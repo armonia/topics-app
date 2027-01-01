@@ -125,17 +125,13 @@ export function runVerdict(needs: Record<string, Need>): State {
   return entries.every((n) => n.result === "success" || n.result === "skipped") ? "success" : "failure";
 }
 
-/** The machines of ours `hcloud` places the e2e shards on: the two repository variables its `if` reads. */
-export type Machines = { permanentNode: boolean; pc: boolean };
-export const machinesOf = (env: Record<string, string | undefined>): Machines => ({ permanentNode: (env.PERMANENT_NODE_CI || "1") !== "0", pc: env.PC_CI === "1" });
-
 /**
  * The blocking jobs ci.yml makes run for this event and this answer of `changes`. A `needs` cannot say
  * "this one had to run", so a skip of one of these is read here as a job that never started: a broken
  * `if` would otherwise be green, and the queue would land a tree nobody measured. Any other skip is one
- * ci.yml chose. Each line says what the `if` of the job says: scripts/ci-supersede.test.ts compares the two.
+ * ci.yml chose, or `hcloud`: our machines make a run faster, never red. Each line says what the `if` of the job says: scripts/ci-supersede.test.ts compares the two.
  */
-export function mustRun(needs: Record<string, Need>, event: string, machines: Machines): string[] {
+export function mustRun(needs: Record<string, Need>, event: string): string[] {
   const answer = needs.changes?.outputs ?? {};
   const pr = event === "pull_request";
   const unjudged = answer.proven !== "true";
@@ -154,21 +150,20 @@ export function mustRun(needs: Record<string, Need>, event: string, machines: Ma
     tauri: !pr && (event === "merge_group" || answer.tauri !== "false"),
     "prepare-e2e": e2eTier,
     e2e: e2eTier,
-    hcloud: !pr && answer.e2e !== "false" && (machines.permanentNode || machines.pc),
   };
   return Object.keys(jobs).filter((job) => jobs[job]);
 }
 
-const neverStarted = (needs: Record<string, Need>, event: string, machines: Machines): string[] =>
-  mustRun(needs, event, machines).filter((job) => needs[job]?.result === "skipped");
+const neverStarted = (needs: Record<string, Need>, event: string): string[] =>
+  mustRun(needs, event).filter((job) => needs[job]?.result === "skipped");
 
 /**
  * The required `verdict` of a pull request or a merge group: runVerdict, and every job of mustRun
  * must have started.
  */
-export function eventVerdict(needs: Record<string, Need>, event: string, machines: Machines = machinesOf(process.env)): { state: State; red: string[] } {
+export function eventVerdict(needs: Record<string, Need>, event: string): { state: State; red: string[] } {
   const red = Object.entries(needs).filter(([, n]) => n.result !== "success" && n.result !== "skipped").map(([name]) => name);
-  for (const job of neverStarted(needs, event, machines)) red.push(`${job} (skipped on ${event})`);
+  for (const job of neverStarted(needs, event)) red.push(`${job} (skipped on ${event})`);
   const state = runVerdict(needs) === "success" && !red.length ? "success" : "failure";
   return { state, red };
 }
@@ -469,7 +464,7 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
   if (argv[0] === "inherit") {
     const needs = parseNeeds(arg(argv, "--needs"));
     // Only a push inherits: a job it had to run and skipped is a red for the commits below too.
-    const state = neverStarted(needs, "push", machinesOf(process.env)).length ? "failure" : runVerdict(needs);
+    const state = neverStarted(needs, "push").length ? "failure" : runVerdict(needs);
     // On the tip itself first: a commit marked late reads this, the same verdict its siblings got.
     await setStatus(repo, sha, token, fetcher, state, `verdict of this full run, inherited by the commits it superseded`, url, VERDICT_CONTEXT).catch(() => false);
     if (!chain) {

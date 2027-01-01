@@ -173,25 +173,24 @@ describe("the verdict covers every blocking job of ci.yml", () => {
   // A `needs` cannot say "this one had to run": a job skipped by a broken `if` must not read as green.
   it("a job the event had to run, and that was skipped, is a red", () => {
     const skip = (job: string, base = fullGreen) => ({ ...base, [job]: { result: "skipped" } });
-    const node = { permanentNode: true, pc: false };
-    for (const job of ["unit", "gates", "check", "gates-2", "process-groups", "hcloud", "prepare-e2e", "e2e", "tauri"]) {
-      expect(eventVerdict(skip(job), "merge_group", node), job).toEqual({ state: "failure", red: [`${job} (skipped on merge_group)`] });
+    for (const job of ["unit", "gates", "check", "gates-2", "process-groups", "prepare-e2e", "e2e", "tauri"]) {
+      expect(eventVerdict(skip(job), "merge_group"), job).toEqual({ state: "failure", red: [`${job} (skipped on merge_group)`] });
     }
     for (const job of ["unit", "gates", "check", "pr-guards", "ink-budget", "process-groups"]) {
-      expect(eventVerdict(skip(job), "pull_request", node).state, job).toBe("failure");
+      expect(eventVerdict(skip(job), "pull_request").state, job).toBe("failure");
     }
   });
 
   it("a job skipped on purpose stays green", () => {
     const skip = (job: string, base = fullGreen) => ({ ...base, [job]: { result: "skipped" } });
-    const node = { permanentNode: true, pc: false };
-    for (const job of ["pr-guards", "ink-budget", "quarantine-cap"]) expect(eventVerdict(skip(job), "merge_group", node).state, job).toBe("success");
-    // No machine of ours is on (PERMANENT_NODE_CI=0, PC_CI=0): there is nothing to place.
-    expect(eventVerdict(skip("hcloud"), "merge_group", { permanentNode: false, pc: false }).state).toBe("success");
-    for (const job of ["gates-2", "hcloud", "prepare-e2e", "e2e", "tauri", "quarantine-cap"]) expect(eventVerdict(skip(job), "pull_request", node).state, job).toBe("success");
+    for (const job of ["pr-guards", "ink-budget", "quarantine-cap"]) expect(eventVerdict(skip(job), "merge_group").state, job).toBe("success");
+    // Our machines only make a run faster. With the node off GitHub skips hcloud through light-placement,
+    // also when the PC is on and its own `if` says yes (run 53029641053, 31/12): never a red.
+    expect(eventVerdict(skip("hcloud"), "merge_group").state).toBe("success");
+    for (const job of ["gates-2", "hcloud", "prepare-e2e", "e2e", "tauri", "quarantine-cap"]) expect(eventVerdict(skip(job), "pull_request").state, job).toBe("success");
     // A pull request that reaches no process-group file.
     const changes = { result: "success", outputs: { process_groups: "false" } };
-    expect(eventVerdict({ ...skip("process-groups"), changes }, "pull_request", node).state).toBe("success");
+    expect(eventVerdict({ ...skip("process-groups"), changes }, "pull_request").state).toBe("success");
   });
 
   it("the rule of the skips says what the `if` of each job says", () => {
@@ -211,8 +210,8 @@ describe("the verdict covers every blocking job of ci.yml", () => {
                   const needs = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success", outputs: j === "changes" ? outputs : {} }]));
                   const vars = { PERMANENT_NODE_CI: permanentNode ? "1" : "0", PC_CI: pc ? "1" : "0" };
                   const c = { github: { event_name: event }, vars, needs } as unknown as Ctx;
-                  const expected = mustRun(needs, event, { permanentNode, pc });
-                  for (const job of BLOCKING) {
+                  const expected = mustRun(needs, event);
+                  for (const job of BLOCKING.filter((j) => j !== "hcloud")) {
                     const text = full.jobs[job]!.if;
                     const runs = text === undefined || truthy(evaluate(String(text), c));
                     if (runs !== expected.includes(job)) wrong.push(`${job} on ${event} ${JSON.stringify({ ...outputs, ...vars })}: if says ${runs}`);
@@ -220,11 +219,6 @@ describe("the verdict covers every blocking job of ci.yml", () => {
                 }
     }
     expect(wrong.slice(0, 5)).toEqual([]);
-  });
-
-  it("ci.yml hands the two machine variables to the verdict and to the inherited one", () => {
-    const text = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-    expect(text.split("          PERMANENT_NODE_CI: ${{ vars.PERMANENT_NODE_CI || '1' }}\n          PC_CI: ${{ vars.PC_CI }}\n").length - 1).toBe(2);
   });
 
   it("the inherited verdict of a push says the same, also on a proven tree", async () => {

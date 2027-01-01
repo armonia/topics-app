@@ -3421,9 +3421,6 @@ jobs:
           # Every blocking job with its result: red when one failed or was cancelled
           # (runVerdict in ci-supersede.ts, also written on this SHA as ci/tip-verdict).
           NEEDS: ${{ toJSON(needs) }}
-          # Which machines of ours are on: what says whether a skipped `hcloud` is a choice (mustRun).
-          PERMANENT_NODE_CI: ${{ vars.PERMANENT_NODE_CI || '1' }}
-          PC_CI: ${{ vars.PC_CI }}
         run: bun run scripts/ci-supersede.ts inherit --sha "$GITHUB_SHA" --needs "$NEEDS" --url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   # THE ONE REQUIRED CHECK (merge queue, T6). A pull request and a merge group are judged
@@ -3460,6 +3457,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           # Reads the run's jobs and their annotations: a macOS leg GitHub never placed is not a red (ci-supersede.ts).
           GITHUB_TOKEN: ${{ github.token }}
-          PERMANENT_NODE_CI: ${{ vars.PERMANENT_NODE_CI || '1' }}
-          PC_CI: ${{ vars.PC_CI }}
         run: bun run scripts/ci-supersede.ts verdict --needs "$NEEDS" --event "${{ github.event_name }}"
