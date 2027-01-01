@@ -623,6 +623,8 @@ async fn a_closed_cards_folder_somebody_works_in_stays_until_they_are_done() {
     publish(&at);
     crate::wire::dispatcher::start(&app);
     let (tree, trash) = (at.0.join("root/demo/tree"), home.join("removed-folders"));
+    // Past the day in which a new installation only tells: until then a closed card removes nothing.
+    wt::mark_announced(&gate::report_dir(), 0, 0, topics_server_core::js::now_ms() - 48 * HOUR).unwrap();
     // Two minutes of nothing, with the folder as its current directory.
     let (program, args): (&str, &[&str]) = if cfg!(windows) { ("ping", &["-n", "120", "127.0.0.1"]) } else { ("sleep", &["120"]) };
     let mut worker = Command::new(program).args(args).current_dir(&tree).stdout(std::process::Stdio::null()).spawn().unwrap();
