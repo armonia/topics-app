@@ -65,7 +65,7 @@ test("the pictures of «Per te» and of a card at 375, 768, 1440 and 3440", asyn
       await expect(page.getByTestId("for-you-request")).toBeVisible();
       await page.screenshot({ path: info.outputPath(`for-you-request-${width}.jpg`), type: "jpeg", quality: 80 });
       await page.goto(`/task/${ids[0]}`);
-      await expect(page.getByTestId("task-detail-drawer").getByTestId("task-mandate")).toBeVisible();
+      await expect(page.getByTestId("task-detail-drawer")).toContainText(ASKS[0]!.ask);
       await page.screenshot({ path: info.outputPath(`drawer-${width}.jpg`), type: "jpeg", quality: 80 });
     }
   } finally {
