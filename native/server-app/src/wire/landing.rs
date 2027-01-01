@@ -86,7 +86,7 @@ mod doors;
 mod flow;
 mod github;
 mod live;
-pub(crate) use live::{live, Live};
+pub(crate) use live::{live, open_turn_sessions, Live};
 mod node_delivery;
 mod node_proof;
 pub(crate) use node_proof::NodeProofs;

@@ -1,10 +1,9 @@
 //! The planned restart (`server/boot/quiescence.ts`): what holds it, and the
 //! wait that ends when stopping the server cuts nothing.
 //!
-//! Nothing runs detached from this server yet, so no turn comes back after a
-//! restart: the wait has no cap. A turn is never cut by a clock, and whoever
-//! cannot be counted holds the restart. `/__daemon/shutdown` is the way to force
-//! it.
+//! The wait has no cap, even for the turns the broker would carry over
+//! (`lossless`): a turn is never cut by a clock, and whoever cannot be counted
+//! holds the restart. `/__daemon/shutdown` is the way to force it.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -21,6 +20,9 @@ use topics_server_system_around::housekeeping::state::{clear_reload_deferred, to
 
 use super::landing::{live, Live};
 use crate::App;
+
+mod lossless;
+pub use lossless::lossless;
 
 /// How this process is restarted, registered by the program that runs it: what
 /// supervises it starts it again.

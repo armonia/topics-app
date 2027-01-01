@@ -195,6 +195,25 @@ impl Install {
         serde_json::from_str(&body[from..=to]).unwrap_or_else(|e| panic!("{method} {path}: {e}: {body}"))
     }
 
+    /// `losslessRestart` as `/__daemon/healthz` says it now (LOSSLESS-09).
+    fn lossless(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            // Just after a boot the state file is written a second time, with a new token.
+            let state: Value = serde_json::from_str(&std::fs::read_to_string(self.root.join("topics/daemon-state.json")).unwrap()).unwrap();
+            let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            write!(stream, "GET /__daemon/healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nAuthorization: Bearer {}\r\n\r\n", state["token"].as_str().unwrap()).unwrap();
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            if answer.starts_with("HTTP/1.1 200") {
+                return answer.contains("\"losslessRestart\":true");
+            }
+            assert!(Instant::now() < deadline, "{answer}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     fn database(&self) -> Connection {
         let db = Connection::open(self.root.join("data/topics.db")).unwrap();
         db.busy_timeout(Duration::from_secs(10)).unwrap();
@@ -248,9 +267,11 @@ fn cut_and_come_back(signal: &str, round: usize) {
     let session = install.chat();
     install.say(&session);
     install.wait_for("the turn did not start", Duration::from_secs(60), || install.model.said.load(Ordering::SeqCst) >= 20);
+    assert!(install.lossless(), "{signal} {round}: the broker keeps this turn");
     install.kill(signal);
     assert!(install.model.said.load(Ordering::SeqCst) < PIECES, "the cut came after the end of the turn");
     install.start();
+    assert!(install.lossless(), "{signal} {round}: it still does after the restart");
     install.json("GET", &format!("/api/history/{session}"), "");
     let opened = install.answers(&session);
     install.wait_for(&format!("{signal} {round}: the turn was not resumed"), Duration::from_secs(20), || {
