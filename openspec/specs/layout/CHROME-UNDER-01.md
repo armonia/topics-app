@@ -17,6 +17,12 @@ In un file il cursore, una parola trovata e i numeri di riga NON SHALL fermarsi 
 Resta sotto la barra, senza passarci dietro, solo la pagina web, che nell'app desktop è
 disegnata sopra tutto il resto.
 
+Un avviso in cima a una pane (un indirizzo che non risponde, una pagina ricaricata, la barra
+di ricerca) SHALL cominciare al fondo della barra, anche sopra una nuova tab, che invece ci
+passa dietro: nome, indirizzo e «Riprova» si leggono e si premono. Lo spazio SHALL essere
+contato una volta sola: sotto l'avviso il resto della pane non lo ripete, e la pagina web
+comincia sotto l'avviso (`.under-chrome-strips`).
+
 Sul telefono la barra è la riga del titolo più l'orologio sopra di lei (`MOBILE-CHROME-15`).
 
 #### Scenario: una pagina dell'app che scorre
@@ -33,3 +39,9 @@ Sul telefono la barra è la riga del titolo più l'orologio sopra di lei (`MOBIL
 - **GIVEN** un file scorso fino a metà
 - **WHEN** il cursore risale riga per riga, o la ricerca salta a una parola
 - **THEN** la riga si ferma sotto la barra
+
+#### Scenario: un indirizzo che non risponde
+- **GIVEN** una tab aperta su una porta dove nessuno risponde
+- **THEN** la fascia che lo dice è tutta sotto la barra, e «Riprova» si preme
+- **WHEN** la cella si espande
+- **THEN** la fascia è ancora tutta sotto la barra
