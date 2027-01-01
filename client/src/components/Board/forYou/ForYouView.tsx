@@ -9,7 +9,7 @@ import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import type { BoardTask } from '../../../lib/board';
 import type { Locale } from '../../../lib/i18n';
-import { forgetUnsent, useDecisions, useUnsent } from '../../../state/cardDecisions';
+import { HOLD_MS, forgetUnsent, useDecisions, useUnsent } from '../../../state/cardDecisions';
 import { useFindPaneId } from '../../../state/findRegistry';
 import { useClaimImmersive } from '../../../state/immersiveDetail';
 import { setPaneBack } from '../../../state/paneBack';
@@ -18,7 +18,7 @@ import type { LiveUsage } from '../constants';
 import { HANDS_KINDS } from '../../../../../shared/person-wait';
 import { Receipt, WaitAge } from '../ReviewFace';
 import { ForYouRequest, type ForYouKeys } from './ForYouRequest';
-import { ASIDE_REASONS, byTopic, FOR_YOU_GROUPS, newestFirst, nextCard, UNDO_MS, type ForYou, type ForYouGroup } from './forYouModel';
+import { ASIDE_REASONS, byTopic, FOR_YOU_GROUPS, newestFirst, nextCard, type ForYou, type ForYouGroup } from './forYouModel';
 import { forYouTitle, waitingSince } from './forYouText';
 import { prefetchCard } from './useFullCard';
 import { WorkingRows } from './WorkingRows';
@@ -150,7 +150,7 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
   // A choice the window took with it: said, never sent behind the person's back.
   const unsentStrip = useUnsent().slice(-3).map((u) => (
     <div key={u.id} data-testid="for-you-unsent" role="status" className="flex shrink-0 items-start gap-2 border-b border-app-border px-4 py-2">
-      <p className="min-w-0 flex-1 break-words text-compact leading-4 text-app-text">{tr('board.forYou.unsent', { answer: u.said, title: u.title, seconds: String(UNDO_MS / 1000) })}</p>
+      <p className="min-w-0 flex-1 break-words text-compact leading-4 text-app-text">{tr('board.forYou.unsent', { answer: u.said, title: u.title, seconds: String(HOLD_MS / 1000) })}</p>
       <Button testId="for-you-unsent-ok" variant="ghost" onClick={() => forgetUnsent(u.id)} className="coarse:h-11">{tr('board.forYou.unsentOk')}</Button>
     </div>
   ));

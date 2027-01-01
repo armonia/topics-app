@@ -67,19 +67,6 @@ describe('what was just decided', () => {
     expect(__unsent()).toEqual([]);
   });
 
-  test('a longer pause holds that long, and «Undo» leaves nothing to tell', async () => {
-    decide({ task: card('a'), question: 'q', said: 'Sì', next: '', hold: true, holdMs: 8_000, changeable: false, send: async () => { sent.push('a'); return true; } });
-    jest.advanceTimersByTime(7_999);
-    expect(sent).toEqual([]);
-    jest.advanceTimersByTime(1);
-    await settle();
-    expect(sent).toEqual(['a']);
-    choose(card('b'), true);
-    dropDecision('b');
-    cancelHeld();
-    expect(__unsent()).toEqual([]);
-  });
-
   test('a card that changed under the choice, or is gone, gives it up; one that did not keeps it', () => {
     for (const id of ['same', 'moved', 'gone']) choose(card(id), true);
     const live = new Map([card('same'), card('moved', { deliveryCommit: 'def' })].map((t) => [t.id, t]));

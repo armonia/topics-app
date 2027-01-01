@@ -32,7 +32,7 @@ import { readRoutedQuestion } from '../cardAsk';
 import { asksYesNo } from '../../../lib/asksYesNo';
 import { HANDS_KINDS } from '../../../../../shared/person-wait';
 import { reviewPlaceOf } from '../../../lib/reviewPlace';
-import { numberNeedsEnter, UNDO_MS, type ForYouGroup } from './forYouModel';
+import { numberNeedsEnter, type ForYouGroup } from './forYouModel';
 import { askedPictures, askersWords, forYouAsk, forYouPictures, forYouSource, forYouTitle, isAttachedSheet, splitAsk, threadQuestion, titleOfAsk, waitingSince } from './forYouText';
 import { useFullCard } from './useFullCard';
 
@@ -101,7 +101,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
   const { question, step, steps, back, answers, evidence, consent, askClass, reply, say, busy, why } = useCardDecision(task, {
     asked: forYouAsk(task, tr, comment), source, change: null, comment, usable, buttons: 'all', replying: false,
     onReplying: (open) => { if (open) toField(); }, onDone: onRefetch, onError: setError, onLanding: () => {},
-    decision, height: () => undefined, holdAll: true, holdMs: UNDO_MS,
+    decision, height: () => undefined, holdAll: true,
   });
   const settled = !!decision && decision.phase !== 'changing';
   const reviewing = task.status === 'review';

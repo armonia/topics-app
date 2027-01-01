@@ -13,8 +13,8 @@ import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from 're
 import { cardTurns, type TurnCard } from '../../../shared/person-turns';
 import type { BoardTask } from '../lib/board';
 
-/** The pause before a choice that cannot be undone. */
-export const HOLD_MS = 5_000;
+/** The pause before a held choice leaves: one, wherever it is given (cards, «For you»). */
+export const HOLD_MS = 8_000;
 /** How long an answered card keeps its place, with «Change» on it. */
 export const SETTLE_MS = 6_000;
 /** A choice that waited its pause and cannot be changed: the time to read that it has left. */
@@ -43,10 +43,8 @@ export interface CardDecision {
 }
 
 export interface NewDecision extends Pick<CardDecision, 'task' | 'question' | 'said' | 'next' | 'words' | 'changeable' | 'height'> {
-  /** It cannot be undone: it leaves after `HOLD_MS`. */
+  /** It waits `HOLD_MS`, with «Undo», before it leaves. */
   hold: boolean;
-  /** How long it is held, where the pause is not `HOLD_MS`. */
-  holdMs?: number;
   /** Sends it. `false`: it was refused, and the card already says why. */
   send: () => Promise<boolean>;
 }
@@ -103,15 +101,15 @@ async function leave(id: string, d: CardDecision, send: NewDecision['send']): Pr
   }
 }
 
-export function decide({ hold, holdMs = HOLD_MS, send, ...said }: NewDecision): void {
+export function decide({ hold, send, ...said }: NewDecision): void {
   const id = said.task.id;
   if (['held', 'sending'].includes(decisions.get(id)?.phase ?? '')) return;
   // Answered again: the choice that never left is history.
   if (unsent.some((u) => u.id === id)) forgetUnsent(id);
-  const d: CardDecision = { ...said, phase: 'held', until: Date.now() + holdMs };
+  const d: CardDecision = { ...said, phase: 'held', until: Date.now() + HOLD_MS };
   if (!hold) { void leave(id, d, send); return; }
   write(id, d);
-  later(id, holdMs, () => {
+  later(id, HOLD_MS, () => {
     if (Date.now() > d.until + SLEPT_MS) dropDecision(id);
     else void leave(id, d, send);
   });

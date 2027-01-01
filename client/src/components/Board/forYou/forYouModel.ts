@@ -69,8 +69,6 @@ export function newestFirst(cards: readonly BoardTask[], stamps: Map<string, str
   return [...cards].sort((a, b) => at(b) - at(a) || a.id.localeCompare(b.id));
 }
 
-/** How long an answer given here can be taken back before it leaves. */
-export const UNDO_MS = 8_000;
 
 /** The classes whose answer may leave on its number alone. Money, public, irreversible, people, none or one nobody knows: confirmed. */
 const LIGHT_CLASSES: ReadonlySet<string> = new Set(['visual', 'decision', 'technical', 'system']);

@@ -45,8 +45,6 @@ interface Around {
   height: () => number | undefined;
   /** Every choice waits its pause, with «Undo»: where an answer moves on to the next card, that pause is the way back. */
   holdAll?: boolean;
-  /** How long that pause is, where it is not the card's own. */
-  holdMs?: number;
   /** Which question is on screen, where the caller already chose it: the answers are that one's (`forYouSource`). */
   source?: 'ask' | 'thread' | 'open';
 }
@@ -65,7 +63,7 @@ function readGiven(raw: string, first: string): string[] {
 }
 
 export function useCardDecision(task: BoardTask, around: Around) {
-  const { asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision, height, holdAll = false, holdMs, source } = around;
+  const { asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision, height, holdAll = false, source } = around;
   const tr = useT();
   const place = reviewPlaceOf(task);
   const reason = place?.section === 'you' ? place.reason : null;
@@ -135,7 +133,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     // The correction to an answer already given leaves at once: that one could be changed, so this one can too.
     if (changing) dropDecision(task.id);
     decide({
-      task, question, hold: holdAll || consent, holdMs, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
+      task, question, hold: holdAll || consent, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
       said: steps.length > 1 ? tr('board.review.allAnswered', { n: steps.length }) : said,
       send: async () => {
         const ok = await send(whole, each);
@@ -149,7 +147,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const act = (choice: TaskChoice, said: string, next: string, hold: boolean, option?: string) => {
     onReplying(false);
     onError(null);
-    decide({ task, question, said, next, hold: holdAll || hold, holdMs, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
+    decide({ task, question, said, next, hold: holdAll || hold, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
   };
 
   const decisions = reviewDecisions(task, tr);
