@@ -241,8 +241,13 @@ impl NodeCheckouts {
 
     /// Deletes what an earlier process left under the root, and says which paths.
     pub fn sweep(&self) -> Vec<PathBuf> {
+        self.sweep_in_turns(&|| ())
+    }
+
+    /// The same, with what `turn` gives held for one checkout at a time: each is tens of
+    /// thousands of files, and between two of them others may go first.
+    pub fn sweep_in_turns<T>(&self, turn: &dyn Fn() -> T) -> Vec<PathBuf> {
         let pool = &self.0;
-        let _sweeping = pool.sweeping.lock().unwrap_or_else(PoisonError::into_inner);
         let Ok(entries) = std::fs::read_dir(&pool.root) else { return Vec::new() };
         let names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
         // An empty name would be the root itself.
@@ -251,6 +256,9 @@ impl NodeCheckouts {
         let mut repos = BTreeSet::new();
         for card in cards {
             let path = pool.root.join(card);
+            let _turn = turn();
+            // Only for this checkout: one that is being opened waits for it, not for the sweep.
+            let _sweeping = pool.sweeping.lock().unwrap_or_else(PoisonError::into_inner);
             if pool.lock().leased.contains(&path) {
                 continue;
             }
