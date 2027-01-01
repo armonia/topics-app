@@ -562,6 +562,9 @@ La regola SHALL valere in tema CHIARO e in tema SCURO, e la misura SHALL essere
 fatta sui fondi COMPOSITATI: quattro alpha dello stesso colore del fondo sono
 quattro superfici diverse sulla carta e una sola sullo schermo.
 
+Il gradino lo dice il fondo: il NOME SHALL avere l'inchiostro pieno su tutte e tre.
+Un'attiva senza fuoco col nome più tenue di quelle a riposo direbbe il contrario.
+
 Una scheda di PROGETTO SHALL rispondere alla stessa scala: è la superficie con
 cui si legge se il progetto è quello selezionato.
 

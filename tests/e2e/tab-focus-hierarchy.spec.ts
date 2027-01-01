@@ -178,6 +178,11 @@ test("CHROME-13: l'attiva di una cella senza fuoco sta FRA le altre due", async 
   expect(contrastRatio(softFill, restingFill), `attiva-senza-fuoco ${softFill.map(Math.round)} contro riposo ${restingFill.map(Math.round)}`)
     .toBeGreaterThanOrEqual(PERCEPTIBLE);
 
+  // The fill says the rung, never the ink: the name is as strong on all three.
+  const inkOf = (id: string) => page.locator(`${tabSelector(id)} [data-testid="pane-tab-label"]`).evaluate((el) => getComputedStyle(el).color);
+  const full = await inkOf(tre.id);
+  expect([await inkOf(due.id), await inkOf(uno.id)]).toEqual([full, full]);
+
   const ground = await effectiveBgOf(page, '[role="main"]');
   const offGround = (c: Rgb) => contrastRatio(c, ground);
   expect(offGround(selectedFill)).toBeGreaterThan(offGround(softFill));
