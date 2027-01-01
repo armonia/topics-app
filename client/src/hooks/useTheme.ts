@@ -54,8 +54,11 @@ function syncThemeColorMeta(): void {
   meta.setAttribute('content', value);
 }
 
+/** The theme nobody chose: the system's. */
+export const DEFAULT_THEME_MODE: ThemeMode = 'system';
+
 export function useTheme(onMessage?: (handler: (msg: WSMessage) => void) => () => void) {
-  const [themeMode, setThemeMode] = useServerState<ThemeMode>('theme', 'system', {
+  const [themeMode, setThemeMode] = useServerState<ThemeMode>('theme', DEFAULT_THEME_MODE, {
     localStorageKey: 'theme',
     debounceMs: 300,
     onMessage,

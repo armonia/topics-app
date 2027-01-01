@@ -1,6 +1,7 @@
 /**
- * EVERY SETTING LIVES IN THE USER MENU: the preferences as direct controls, the
- * forms as wider levels (the 02/10/2026 change), and no Settings panel.
+ * WHERE THE SETTINGS LIVE, seen from the user menu: the preferences are
+ * sections of the Settings page one row away, and so are the devices, the account
+ * and the machines; there is no Settings panel.
  *
  * Every assertion here is about a door that moved (change
  * `sidebar-menu-settings`): the control has to be where the person now looks,
@@ -23,7 +24,8 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { openProfileMenu } from "./helpers/open-perf-panel";
-import { openOrganizationPage, openOwnProfile, openUserMenuLevel, openSettingsFromMenu } from "./helpers/user-menu";
+import { openOrganizationPage, openOwnProfile, openSettingsFromMenu } from "./helpers/user-menu";
+import { openDeviceMenu, pickInDeviceMenu } from "./helpers/device-menu";
 
 hermetic(test);
 
@@ -152,9 +154,8 @@ test.describe("il menu utente: le preferenze sono le pagine delle Impostazioni",
     const level = page.getByTestId("settings-section-notifications");
     await expect(level).toBeVisible({ timeout: 10_000 });
     await expect(level.getByTestId("notif-enabled")).toHaveAttribute("role", "switch");
-    // The push block is two levels: this device always, the others when there are some.
-    await level.getByTestId("notif-this-device").click();
-    await expect(page.getByTestId("notif-this-device-menu").getByTestId("push-status")).toBeVisible({ timeout: 10_000 });
+    // This device always has its row, the others when there are some.
+    await expect(level.getByTestId("push-status")).toBeVisible({ timeout: 10_000 });
 
     // A muted project is listed there and comes back with one gesture.
     const before = await (await request.get("/api/ui-state/settings")).json() as unknown;
@@ -187,25 +188,29 @@ test.describe("il menu utente: le preferenze sono le pagine delle Impostazioni",
   });
 });
 
-test.describe("il menu utente: i dispositivi si gestiscono dove si vedono", () => {
-  test("USERMENU-04: rinomina, Di chi è con due persone, revoca con conferma in linea, i revocati un livello sotto", async ({ page }) => {
+test.describe("i dispositivi si gestiscono dove si vedono", () => {
+  test("USERMENU-04: rinomina, Di chi è con due persone, revoca con conferma in linea, i revocati sotto il loro titolo", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-04" });
     const people = [{ id: "p-1", name: "Proprietario", owner: true }];
     const calls = await fakeDevices(page, people);
     await goToApp(page);
-    let level = await openUserMenuLevel(page, "devices");
+    let level = await openSettingsFromMenu(page, "devices");
     const rows = level.getByTestId("device-row");
     await expect(rows).toHaveCount(2, { timeout: 10_000 });
 
-    // The computer has neither pencil nor bin.
-    await expect(rows.first().getByTestId("device-rename")).toHaveCount(0);
+    // The computer has neither menu nor bin.
+    await expect(rows.first().getByTestId("device-more")).toHaveCount(0);
     await expect(rows.first().getByTestId("device-revoke")).toHaveCount(0);
     // One person: no «whose is it».
-    await expect(level.getByTestId("device-whose")).toHaveCount(0);
-
     const phone = rows.nth(1);
-    // Escape cancels the rename and leaves the menu open.
-    await phone.getByTestId("device-rename").click();
+    const menu = await openDeviceMenu(phone);
+    await expect(menu.getByRole("menuitem", { name: "Rinomina" })).toBeVisible();
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    // Escape cancels the rename and leaves the page there.
+    await pickInDeviceMenu(phone, "Rinomina");
     const field = level.getByTestId("device-rename-field");
     await expect(field).toBeFocused();
     await field.fill("Nome che non resta");
@@ -215,22 +220,18 @@ test.describe("il menu utente: i dispositivi si gestiscono dove si vedono", () =
     await expect(phone.getByTestId("device-name")).toHaveText("Telefono di prova");
 
     // Enter saves.
-    await phone.getByTestId("device-rename").click();
+    await pickInDeviceMenu(phone, "Rinomina");
     await level.getByTestId("device-rename-field").fill("Telefono di Anna");
     await page.keyboard.press("Enter");
-    await expect(level.getByTestId("device-name")).toHaveText("Telefono di Anna", { timeout: 10_000 });
+    await expect(phone.getByTestId("device-name")).toHaveText("Telefono di Anna", { timeout: 10_000 });
     expect(calls).toContainEqual({ method: "PATCH", body: { name: "Telefono di Anna" } });
 
     // A second person: the row gains «whose is it», which moves the device.
     people.push({ id: "p-2", name: "Collega", owner: false });
-    await page.keyboard.press("Escape");
-    await expect(level).toBeHidden({ timeout: 10_000 });
-    level = await openUserMenuLevel(page, "devices");
+    await openSettingsFromMenu(page, "appearance");
+    level = await openSettingsFromMenu(page, "devices");
     await expect(level.getByTestId("device-owner")).toContainText("Proprietario", { timeout: 10_000 });
-    await level.getByTestId("device-whose").click();
-    const whose = page.getByTestId("device-whose-menu");
-    await expect(whose).toBeVisible();
-    await whose.getByTestId("device-whose-p-2").click();
+    await pickInDeviceMenu(level.getByTestId("device-row").nth(1), "Collega");
     await expect(level.getByTestId("device-owner")).toContainText("Collega", { timeout: 10_000 });
     expect(calls).toContainEqual({ method: "PATCH", body: { personId: "p-2" } });
 
@@ -242,7 +243,7 @@ test.describe("il menu utente: i dispositivi si gestiscono dove si vedono", () =
     await expect(level.getByTestId("device-row")).toHaveCount(1, { timeout: 10_000 });
     expect(calls.some((c) => c.method === "DELETE")).toBe(true);
     await level.getByTestId("devices-revoked-level").click();
-    await expect(page.getByTestId("devices-revoked-level-menu").getByTestId("device-revoked-row")).toContainText("Telefono di Anna");
+    await expect(level.getByTestId("devices-revoked").getByTestId("device-revoked-row")).toContainText("Telefono di Anna");
   });
 
   test("USERMENU-04b: ogni riga dice quando è stata vista e da dove, un revocato quando, e una lettura fallita lo dice con Riprova", async ({ page }) => {
@@ -264,42 +265,50 @@ test.describe("il menu utente: i dispositivi si gestiscono dove si vedono", () =
       })
       : route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "down" }) }));
     await goToApp(page);
-    const level = await openUserMenuLevel(page, "devices");
-    const failed = level.getByTestId("devices-load-failed");
-    await expect(failed).toContainText("Non riesco a leggere l’elenco dei dispositivi.", { timeout: 10_000 });
+    const level = await openSettingsFromMenu(page, "devices");
+    const failed = level.getByText("Non riesco a leggere l’elenco dei dispositivi.");
+    await expect(failed).toBeVisible({ timeout: 10_000 });
 
     answers = true;
-    await failed.getByTestId("devices-retry").click();
+    await level.getByTestId("devices-retry").click();
     await expect(failed).toHaveCount(0, { timeout: 10_000 });
     const away = level.getByTestId("device-row").nth(1);
     await expect(away.getByTestId("device-name")).toHaveText("Telefono lontano");
-    await expect(away.getByTestId("device-seen")).toHaveText("visto 3 h fa · da 192.168.1.4");
+    // Paired before Topics kept what a device is: the line waits for its next use.
+    await expect(away.getByTestId("device-kind")).toHaveCount(0);
+    await expect((await openDeviceMenu(away)).getByRole("menuitem", { name: "Primo accesso da 192.168.1.4" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(away.getByTestId("device-when")).toHaveText("3 h fa");
 
     await level.getByTestId("devices-revoked-level").click();
-    const revoked = page.getByTestId("devices-revoked-level-menu").getByTestId("device-revoked-row");
+    const revoked = level.getByTestId("devices-revoked").getByTestId("device-revoked-row");
     await expect(revoked).toContainText("Tablet perso");
     await expect(revoked.getByTestId("device-revoked-when")).toHaveText("revocato 2 g fa");
   });
 
-  test("USERMENU-06: ⌘, apre il menu utente, il Piano e le Macchine sono suoi livelli, e Macchine ha l'aggiunta di un nodo ma non l'elenco dei dispositivi", async ({ page }) => {
+  test("USERMENU-06: ⌘, apre la pagina Impostazioni, il menu non ha righe per Piano e form, e Macchine ha l'aggiunta di un nodo ma non l'elenco dei dispositivi", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-06" });
     await goToApp(page);
     const menu = page.getByTestId("profile-menu");
     await expect(async () => {
       await page.keyboard.press("Meta+Comma");
-      await expect(menu).toBeVisible({ timeout: 2_000 });
+      await expect(page.getByTestId("settings-pane")).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 20_000 });
+    await expect(menu).toHaveCount(0);
     // No Settings window and no row that opens one: one home per setting.
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
+    await openProfileMenu(page);
     await expect(menu.getByTestId("topics-menu-settings")).toHaveCount(0);
-    // The machines inside Devices; the plan on its Settings page; the forms
-    // live where they are used (SETHOME-01).
+    // The plan and the machines on their Settings page; the forms live where
+    // they are used (SETHOME-01).
     for (const row of ["plan", "nodes", "providers", "tools", "calendar"]) {
       await expect(menu.getByTestId(`topics-menu-${row}`)).toHaveCount(0);
     }
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
-    const nodes = await openUserMenuLevel(page, "nodes");
+    const machines = (await openSettingsFromMenu(page, "devices")).locator('[data-setting="machines"]');
+    await machines.getByTestId("settings-machine-add").click();
+    const nodes = machines.getByTestId("settings-page-nodes");
     await expect(nodes.getByTestId("settings-node-pair")).toBeVisible({ timeout: 15_000 });
     await expect(nodes.getByTestId("device-row")).toHaveCount(0);
     await expect(nodes.getByTestId("devices-active")).toHaveCount(0);
@@ -334,20 +343,21 @@ test.describe("chi sei sta nella tab Profilo", () => {
     await revoke.click();
     await expect(outside.getByTestId("profile-public-error")).toBeVisible({ timeout: 10_000 });
     await expect(revoke).toBeVisible();
-    // The profile tab has no field to sign in: that is the user menu's.
+    // The profile tab has no field to sign in: that is on «Profile and plan».
     await expect(page.getByTestId("profile-pane").getByTestId("account-email")).toHaveCount(0);
   });
 });
 
 test.describe("il menu da tastiera", () => {
-  test("USERMENU-07: dalla card, con le frecce, fino alla pagina Aspetto e al tema", async ({ page, request }) => {
+  test("USERMENU-07: dalla card, con le frecce, fino alle Impostazioni (Aspetto) e al tema", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-07" });
     await request.put("/api/ui-state/theme", { data: JSON.stringify("system"), headers: { "Content-Type": "application/json" } });
     try {
       await goToApp(page);
       await openProfileMenu(page);
-      const row = page.getByTestId("topics-menu-settings-appearance");
-      // Down the first level until the Appearance row holds the focus.
+      const row = page.getByTestId("topics-menu-settings-row");
+      // Down the first level until the Settings row holds the focus; the page
+      // opens on Appearance.
       for (let i = 0; i < 40; i += 1) {
         if (await row.evaluate((el) => el === document.activeElement)) break;
         await page.keyboard.press("ArrowDown");
@@ -368,7 +378,7 @@ test.describe("il menu da tastiera", () => {
 test.describe("sul telefono il menu del titolo è il menu utente", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("USERMENU-09: dal menu del titolo si accede, si esce, si rinomina e si revoca, e i livelli sono fogli da 44 px", async ({ page }) => {
+  test("USERMENU-09: dalla mia riga si accede e si esce, dalla pagina si rinomina e si revoca, con bersagli da 44 px", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "USERMENU-09" });
     let linked = false;
     await page.route("**/api/auth/account", async (route) => {
@@ -392,91 +402,46 @@ test.describe("sul telefono il menu del titolo è il menu utente", () => {
     const calls = await fakeDevices(page, [{ id: "p-1", name: "Proprietario", owner: true }]);
 
     await goToApp(page);
-    // A level takes the place of the sheet's rows, with the way back on top and
-    // no target under 44px (USERMENU-07 on the phone).
-    const devices = await openUserMenuLevel(page, "devices");
-    await expect(devices.getByTestId("level-back")).toBeVisible();
-    const box = await page.getByTestId("sidebar-topics-menu-panel").boundingBox();
-    expect(box, "the level is laid out").not.toBeNull();
-    expect(Math.round(box!.width)).toBe(390);
-    expect(Math.round(box!.y + box!.height)).toBeGreaterThanOrEqual(840);
-    const small = await devices.evaluate((el) => Array.from(
-      el.querySelectorAll<HTMLElement>('button, [role="spinbutton"], [role="radio"], [role="switch"], [role="combobox"]'),
+    // Your row is the way in: one tap from the sheet, and the field is in sight.
+    await openProfileMenu(page);
+    await expect(page.getByTestId("account-line")).toHaveText("Non collegato", { timeout: 15_000 });
+    await page.getByTestId("account-identity").click();
+    await expect(page.getByTestId("sidebar-topics-menu-panel")).toHaveCount(0);
+    const people = page.getByTestId("settings-section-people");
+    const addressField = people.getByTestId("account-email");
+    await expect(addressField).toBeInViewport({ timeout: 15_000 });
+    await addressField.fill("someone@example.invalid");
+    await people.getByTestId("account-send-code").click();
+    await people.getByTestId("account-code").fill("123456");
+    await people.getByTestId("account-verify").click();
+    const signOut = people.getByTestId("account-signout");
+    await expect(signOut).toBeVisible({ timeout: 10_000 });
+    await expect(people.getByTestId("settings-profile-line")).toContainText("someone@example.invalid");
+
+    // Rename and revoke from the Devices page, with no target under 44px (USERMENU-07).
+    const level = await openSettingsFromMenu(page, "devices");
+    const mine = level.getByTestId("device-row").nth(1);
+    await expect(mine.getByTestId("device-more")).toBeVisible({ timeout: 10_000 });
+    const small = await level.evaluate((el) => Array.from(
+      el.querySelectorAll<HTMLElement>('button, input, [role="spinbutton"], [role="radio"], [role="combobox"]'),
     ).filter((b) => b.getBoundingClientRect().height > 0 && b.getBoundingClientRect().height < 44)
       .map((b) => `${b.getAttribute("data-testid") ?? b.getAttribute("aria-label") ?? b.textContent}: ${Math.round(b.getBoundingClientRect().height)}`));
     expect(small).toEqual([]);
-    await page.keyboard.press("Escape");
-    await expect(devices).toBeHidden({ timeout: 10_000 });
-
-    const sheet = page.getByTestId("sidebar-topics-menu-panel");
-    // Sign in: the account block is at the top of the title menu.
-    const addressField = sheet.getByTestId("account-email");
-    await expect(addressField).toBeVisible({ timeout: 15_000 });
-    await addressField.fill("someone@example.invalid");
-    await sheet.getByTestId("account-send-code").click();
-    await sheet.getByTestId("account-code").fill("123456");
-    await sheet.getByTestId("account-verify").click();
-    const signOut = sheet.getByTestId("account-signout");
-    await expect(signOut).toBeVisible({ timeout: 10_000 });
-
-    // Rename and revoke from the Devices level, in the same sheet.
-    await sheet.getByTestId("profile-menu-devices").click();
-    const level = page.getByTestId("profile-menu-devices-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    await level.getByTestId("device-rename").click();
+    await pickInDeviceMenu(mine, "Rinomina");
     await level.getByTestId("device-rename-field").fill("Telefono rinominato");
     await page.keyboard.press("Enter");
-    await expect(level.getByTestId("device-name")).toHaveText("Telefono rinominato", { timeout: 10_000 });
-    await level.getByTestId("device-revoke").click();
+    await expect(level.getByTestId("device-row").getByText("Telefono rinominato")).toBeVisible({ timeout: 10_000 });
+    await pickInDeviceMenu(mine, "Revoca");
     await level.getByTestId("device-revoke-confirm").click();
     await expect(level.getByTestId("device-row")).toHaveCount(1, { timeout: 10_000 });
     expect(calls.map((c) => c.method)).toEqual(["PATCH", "DELETE"]);
 
-    // Sign out: the confirmation is asked from inside the menu, which stays
-    // open behind it (`ConfirmInsidePopoverContext`).
-    await page.keyboard.press("Escape");
-    await expect(level).toBeHidden({ timeout: 10_000 });
+    // Sign out: asked first, and the way in is back in its place.
+    await openSettingsFromMenu(page, "people");
     await signOut.click();
     const dialog = page.getByRole("dialog", { name: "Scollega" });
     await expect(dialog).toBeVisible({ timeout: 5_000 });
     await dialog.getByRole("button", { name: "Conferma" }).click();
-    await openProfileMenu(page);
-    await expect(page.getByTestId("sidebar-topics-menu-panel").getByTestId("account-email")).toBeVisible({ timeout: 10_000 });
-  });
-});
-
-test.describe("in a 390 window with a mouse the menu is a sheet, and its levels wait for a click", () => {
-  // A narrow desktop window, not a phone: the pointer is a mouse.
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: false, isMobile: false });
-
-  test("USERMENU-09b: ⌘, opens the sheet under a resting pointer, and the row under it does not open its level by hover", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "USERMENU-09" });
-    await goToApp(page);
-    // Where the sheet is going to rise: the pointer rests in the lower half.
-    await page.mouse.move(195, 700);
-    await page.keyboard.press("Control+,");
-    // Devices is a row of the sheet's root that opens a level. Out and back onto
-    // it, so the hover measured below is a true entry and not a row born under
-    // a pointer that sat there already.
-    const row = page.getByTestId("profile-menu-devices");
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    const box = await row.boundingBox();
-    expect(box, "the row is laid out").not.toBeNull();
-    await page.mouse.move(10, 10, { steps: 2 });
-    // The person moves onto the row, as the hand does after a shortcut.
-    await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2, { steps: 4 });
-    const level = page.getByTestId("profile-menu-devices-menu");
-    // A NEGATIVE needs a happens-after: hover opened a level 120 ms after the
-    // pointer came to rest, so the absence is read well past that.
-    const restedAt = Date.now();
-    await expect.poll(() => Date.now() - restedAt, { timeout: 5_000, intervals: [200] }).toBeGreaterThan(800);
-    await expect(level, "a level in a sheet opened by hover alone").toHaveCount(0);
-    await expect(row).toHaveAttribute("aria-expanded", "false");
-    // The click still opens it: the level steps inside the sheet, and «‹» leads out.
-    await row.click();
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    await level.getByTestId("level-back").click();
-    await expect(level).toHaveCount(0);
-    await expect(row).toBeVisible();
+    await expect(people.getByTestId("account-email")).toBeVisible({ timeout: 10_000 });
   });
 });

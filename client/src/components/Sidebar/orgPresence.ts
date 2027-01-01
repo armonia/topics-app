@@ -166,28 +166,6 @@ export function gentePresenza(
       || a.nome.localeCompare(b.nome));
 }
 
-/**
- * The people of several organisations in a single list, with no repeats.
- *
- * Like `unisciFacce`, except that here the same person can arrive twice in two
- * different states (online in group A because that server saw them a minute
- * ago, offline in group B which has not seen them since yesterday): the PRESENT
- * copy wins. Saying "offline" about somebody who is typing is the worse of the
- * two mistakes, because it is the one that makes people stop writing to them.
- */
-export function mergePeople(gruppi: readonly PresenceRow[][]): PresenceRow[] {
-  const perId = new Map<string, PresenceRow>();
-  for (const gruppo of gruppi) {
-    for (const r of gruppo) {
-      const gia = perId.get(r.id);
-      if (!gia || (r.presente && !gia.presente) || (r.vistoA ?? 0) > (gia.vistoA ?? 0)) perId.set(r.id, r);
-    }
-  }
-  return [...perId.values()].sort((a, b) => Number(b.presente) - Number(a.presente)
-    || (b.vistoA ?? 0) - (a.vistoA ?? 0)
-    || a.nome.localeCompare(b.nome));
-}
-
 /** Seen within the threshold. A `lastSeenAt` in the future counts as present. */
 function online(m: MembroPresenza, adesso: number, sogliaMs: number): boolean {
   return m.lastSeenAt !== null

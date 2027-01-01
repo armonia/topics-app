@@ -1,13 +1,13 @@
 import '../../lib/i18n-people-words';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { appSettingsApi, profileApi, type AppBehaviorSettings, type ProfileStats } from '../../lib/api';
+import { profileApi, type ProfileStats } from '../../lib/api';
 import { copyText } from '../../lib/clipboard';
 import { bannerMarkdown } from '../../lib/bannerShare';
-import { publicProfileUrl, type RelayEndpoint } from '../../lib/publicProfileUrl';
-import { serverHttpBase, apiFetch } from '../../lib/shell/net';
+import { serverHttpBase } from '../../lib/shell/net';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
 import { compactCount } from '../../lib/compactCount';
+import { usePublicPage } from './usePublicPage';
 
 /**
  * LE TUE STATISTICHE: quanto lavoro è passato davvero di qui.
@@ -53,19 +53,6 @@ function Sparkline({ serie }: { serie: ProfileStats['activity']['last30'] }) {
 
 
 
-/**
- * What the server said about a failed publish or revoke, or `null` when it said
- * nothing at all.
- *
- * `lib/api.request` already carries the server's `error` field into the thrown
- * message, so there is usually something true to show; the empty case is the
- * caller's, because the phrase that replaces it has to go through i18n.
- */
-function failureText(e: unknown): string | null {
-  const message = e instanceof Error ? e.message.trim() : '';
-  return message || null;
-}
-
 export function ProfileStatsSection() {
   const t = useT();
   const [stats, setStats] = useState<ProfileStats | null>(null);
@@ -75,45 +62,17 @@ export function ProfileStatsSection() {
   // L'avviso vive finche' non si ricopia: e' la risposta a un gesto.
   const [avviso, setAvviso] = useState<string | null>(null);
   const [copiatoLink, setCopiatoLink] = useState(false);
-  const [appSettings, setAppSettings] = useState<AppBehaviorSettings | null>(null);
-  const [relay, setRelay] = useState<RelayEndpoint | null>(null);
-  /** In-flight: 'publishing' | 'revoking' | null */
-  const [tokenBusy, setTokenBusy] = useState<'publishing' | 'revoking' | null>(null);
-  /** Why the last «Publish» or «Revoke» did not go through. Both used to end in
-   *  an empty `catch`, and on the revoke side that silence is the dangerous
-   *  one: the person walks away believing a public URL is closed while it is
-   *  still answering. */
-  const [tokenError, setTokenError] = useState<string | null>(null);
+  const {
+    known: settingsKnown, token, url: publicUrl, reach, busy: tokenBusy, error: tokenError, publish: handlePublish, revoke: handleRevoke,
+  } = usePublicPage();
 
   useEffect(() => {
     let vivo = true;
     profileApi.stats()
       .then((r) => { if (vivo) { setStats(r.stats); setNome(r.name); } })
       .catch(() => { if (vivo) setErrore(true); });
-    appSettingsApi.get()
-      .then((s) => { if (vivo) setAppSettings(s); })
-      .catch(() => { /* non bloccante */ });
-    // The relay is the only address that leaves this machine. Whether there is
-    // one decides how far the link travels; the URL itself is built below.
-    apiFetch('/api/auth/relay', { credentials: 'same-origin' })
-      .then((r) => r.json())
-      .then((r: RelayEndpoint) => { if (vivo) setRelay(r); })
-      .catch(() => { if (vivo) setRelay({ enabled: false, baseUrl: null, relayId: null }); });
     return () => { vivo = false; };
   }, []);
-
-  // Il token rende la pagina raggiungibile. Senza token la pagina non esiste.
-  // The origin is NOT `window.location.origin` alone: under the desktop shell
-  // that is `tauri://localhost`, which is not an address. `publicProfileUrl`
-  // knows the fallback and how far the result reaches.
-  const token = appSettings?.profileShareToken ?? null;
-  const link = publicProfileUrl(
-    typeof window !== 'undefined' ? window.location.origin : '',
-    serverHttpBase(),
-    relay,
-    token,
-  );
-  const publicUrl = link.url;
 
   // Absolute on purpose: under the desktop shell a relative href is normalised
   // against `tauri://localhost`, which the OS handler refuses. `serverHttpBase()`
@@ -125,39 +84,6 @@ export function ProfileStatsSection() {
     const query = params.toString();
     return `${serverHttpBase()}/api/profile/banner.svg${query ? `?${query}` : ''}`;
   };
-
-  /** Genera il token di condivisione (idempotente). */
-  const handlePublish = useCallback(async () => {
-    if (tokenBusy) return;
-    setTokenBusy('publishing');
-    setTokenError(null);
-    try {
-      const tok = await appSettingsApi.publishProfile();
-      setAppSettings((s) => s ? { ...s, profileShareToken: tok } : s);
-    } catch (e) {
-      setTokenError(failureText(e) ?? t('profile.public.failed'));
-    } finally {
-      setTokenBusy(null);
-    }
-  }, [t, tokenBusy]);
-
-  /** Revoca il token: il vecchio URL diventa 404 immediatamente. */
-  const handleRevoke = useCallback(async () => {
-    if (tokenBusy) return;
-    setTokenBusy('revoking');
-    setTokenError(null);
-    try {
-      await appSettingsApi.revokeProfile();
-      // Only AFTER the server has confirmed it. The link is what this button is
-      // about: showing it as closed on a request that failed is the one lie
-      // this panel must never tell.
-      setAppSettings((s) => s ? { ...s, profileShareToken: null } : s);
-    } catch (e) {
-      setTokenError(failureText(e) ?? t('profile.public.failed'));
-    } finally {
-      setTokenBusy(null);
-    }
-  }, [t, tokenBusy]);
 
   if (errore) {
     return (
@@ -288,7 +214,7 @@ export function ProfileStatsSection() {
                     type="button"
                     data-testid="profile-public-publish"
                     onClick={handlePublish}
-                    disabled={tokenBusy != null || appSettings == null}
+                    disabled={tokenBusy != null || !settingsKnown}
                     className="flex items-center rounded border border-app-border px-2 py-0.5 text-mini text-app-text hover:bg-app-hover disabled:opacity-50 coarse:min-h-11"
                   >
                     {tokenBusy === 'publishing' ? t('profile.public.publishing') : t('profile.public.publish')}
@@ -341,9 +267,9 @@ export function ProfileStatsSection() {
               <p className="text-mini text-app-text-muted">
                 {!token
                   ? t('profile.public.notPublished')
-                  : link.reach === 'public'
+                  : reach === 'public'
                   ? t('profile.public.hint')
-                  : link.reach === 'lan'
+                  : reach === 'lan'
                   ? t('profile.public.hintLanOnly')
                   : t('profile.public.hintThisComputer')}
               </p>

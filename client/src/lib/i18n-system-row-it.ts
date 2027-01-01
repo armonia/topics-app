@@ -8,8 +8,6 @@ import type { Dict } from './i18n-types';
 
 const SYSTEM_ROW_IT: Dict = {
   'system.row': 'Sistema',
-  'system.rowTitle': 'Salute, harness, strumenti e memorie degli agenti',
-  'system.rowProblems': '{n} da sistemare',
   'userBar.memory': 'Memoria usata da Topics, app e server: {value}',
   'userBar.memoryPartial': 'Memoria usata da Topics, app e server: circa {value}, una delle due parti non si misura da qui',
   'userBar.memoryOpens': 'Clic: apre Processi, con cosa pesa adesso',
@@ -25,8 +23,6 @@ const SYSTEM_ROW_IT: Dict = {
   'userBar.mac.scale': 'È il Mac intero, non solo Topics: verde sotto il 60%, ambra fino all’85%, rosso sopra.',
   'userBar.mac.axisCpu': 'CPU',
   'userBar.mac.axisRam': 'RAM',
-  'userBar.menuShortcut': '{keys} apre il menu',
-  'userBar.activity': 'Attività',
 };
 
 export default SYSTEM_ROW_IT;

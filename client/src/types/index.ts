@@ -1363,8 +1363,16 @@ export interface WSNoticeTestMessage {
   sound: NoticeSound | null;
 }
 
+/** An unanswered «decide» rings again: a sound alone, `id` is one per round. */
+export interface WSNoticeRingMessage {
+  type: 'notice:ring';
+  id: string;
+  sound: NoticeSound;
+}
+
 export type WSMessage =
   | WSNoticeTestMessage
+  | WSNoticeRingMessage
   | WSAttentionInitMessage
   | WSAttentionUpdatedMessage
   | WSAttentionHistoryMessage
@@ -1774,13 +1782,6 @@ export interface AppSettings {
    */
   showBoardRow: boolean;
   /**
-   * The live-terminals branch in the «+» and «Topics» menus (`LiveTerminalsLevel`): every
-   * terminal running on the Mac, Topics or not, to read and to write into.
-   * On by default: the door for remotely driving hand-opened sessions.
-   * Costs nothing while closed, polls only while open.
-   */
-  showLiveTerminals: boolean;
-  /**
    * Where the open tabs are listed on a desktop: in the sidebar column
    * (`side`) or in the strip across the top of the window (`top`). Never both:
    * `lib/tabsPlacement.ts` decides, and with the column closed the strip comes
@@ -1800,6 +1801,10 @@ export interface AppSettings {
    * command and ⌘W leaves it open, so the pins are always at hand. View level.
    */
   pinnedClosable: boolean;
+  /** The figures on the user card, at the foot of the column: each can be put away. */
+  footMemory: boolean;
+  footCpu: boolean;
+  footFps: boolean;
 }
 
 // Qui c'erano due descrizioni senza lettori. `ScriptProcess`: la UI degli

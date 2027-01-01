@@ -1,25 +1,5 @@
-/**
- * COME SI SCRIVE L'INVENTARIO, per le due superfici che lo mostrano.
- *
- * Il tooltip della barra e il pannello rispondono alla stessa domanda e devono
- * derivare dallo STESSO elenco e dalle stesse regole: due superfici che dicono
- * cose diverse sulla stessa cosa si contraddicono, e chi legge non ha modo di
- * sapere a quale credere. E' la stessa ragione per cui `verdict.ts` tiene una
- * sola soglia per la riga del residente.
- *
- * QUELLO CHE CAMBIA FRA LE DUE e' solo QUANTE righe: un tooltip lungo quanto un
- * pannello non si legge, e le righe in fondo — che sono le piu' leggere — sono
- * proprio quelle che non servono a nessuno. Quindi il tooltip taglia, il
- * pannello no; l'ordine e il testo sono identici.
- */
-
+/** How the inventory of what holds memory is written, for the page that lists it (`SettingsPage/system/PerformancePart`). */
 import type { VocePeso } from './featureWeight';
-
-/** Quante righe stanno in un tooltip prima che smetta di essere leggibile.
- *  Il tooltip del totale ne ha gia' una decina di suo fra le due meta' e la
- *  riga del residente: cinque e' cio' che si aggiunge senza farlo diventare una
- *  parete di testo. */
-export const RIGHE_NEL_TOOLTIP = 5;
 
 /**
  * COME SI CHIAMANO LE COSE CHE UNA FUNZIONALITA' TIENE.
@@ -131,25 +111,6 @@ export function fmt(n: number): string {
   // una semplificazione.
   const raggruppato = s.length < 5 ? s : s.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return n < 0 ? `-${raggruppato}` : raggruppato;
-}
-
-/**
- * Il blocco per il TOOLTIP: intestazione, le prime righe, e quante ne restano.
- *
- * La coda si DICHIARA («e altre 4») invece di sparire: un elenco troncato in
- * silenzio fa credere di aver visto tutto, ed e' lo stesso difetto che rende
- * inutile un inventario incompleto.
- *
- * Torna `null` quando non c'e' niente da dire: nessuna intestazione vuota, che
- * e' peggio dell'assenza — occupa una riga per dire zero.
- */
-export function bloccoTooltip(voci: readonly VocePeso[], limite = RIGHE_NEL_TOOLTIP): string | null {
-  if (voci.length === 0) return null;
-  const mostrate = voci.slice(0, limite);
-  const resto = voci.length - mostrate.length;
-  const righe = mostrate.map(v => `· ${rigaVoce(v)}`);
-  if (resto > 0) righe.push(`· e altre ${resto}`);
-  return ['Cosa tiene questo numero:', ...righe].join('\n');
 }
 
 /** Le voci di una natura sola, per il pannello che le mostra in due sezioni. */

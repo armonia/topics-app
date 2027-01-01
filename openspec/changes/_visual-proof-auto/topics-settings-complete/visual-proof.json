@@ -1,0 +1,602 @@
+[
+  {
+    "component": "client/src/components/SettingsPage/ConnectionSettings.tsx",
+    "widths": {
+      "375": "connections-375.jpg",
+      "768": "connections-768.jpg",
+      "1440": "connections-1440.jpg",
+      "3440": "connections-3440.jpg"
+    },
+    "reference": "connections-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/EntryRow.tsx",
+    "widths": {
+      "375": "connections-375.jpg",
+      "768": "connections-768.jpg",
+      "1440": "connections-1440.jpg",
+      "3440": "connections-3440.jpg"
+    },
+    "reference": "connections-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/Mark.tsx",
+    "widths": {
+      "375": "connections-375.jpg",
+      "768": "connections-768.jpg",
+      "1440": "connections-1440.jpg",
+      "3440": "connections-3440.jpg"
+    },
+    "reference": "connections-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/Permissions.tsx",
+    "widths": {
+      "375": "connections-375.jpg",
+      "768": "connections-768.jpg",
+      "1440": "connections-1440.jpg",
+      "3440": "connections-3440.jpg"
+    },
+    "reference": "connections-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/McpDetail.tsx",
+    "widths": {
+      "375": "mcp-375.jpg",
+      "768": "mcp-768.jpg",
+      "1440": "mcp-1440.jpg",
+      "3440": "mcp-3440.jpg"
+    },
+    "reference": "mcp-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/GrantList.tsx",
+    "widths": {
+      "375": "mcp-375.jpg",
+      "768": "mcp-768.jpg",
+      "1440": "mcp-1440.jpg",
+      "3440": "mcp-3440.jpg"
+    },
+    "reference": "mcp-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/CalendarDetail.tsx",
+    "widths": {
+      "375": "calendar-375.jpg",
+      "768": "calendar-768.jpg",
+      "1440": "calendar-1440.jpg",
+      "3440": "calendar-3440.jpg"
+    },
+    "reference": "calendar-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/MailRulesDetail.tsx",
+    "widths": {
+      "375": "mail-375.jpg",
+      "768": "mail-768.jpg",
+      "1440": "mail-1440.jpg",
+      "3440": "mail-3440.jpg"
+    },
+    "reference": "mail-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/connections/AddServer.tsx",
+    "widths": {
+      "375": "add-server-375.jpg",
+      "768": "add-server-768.jpg",
+      "1440": "add-server-1440.jpg",
+      "3440": "add-server-3440.jpg"
+    },
+    "reference": "add-server-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/DeviceSettings.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/Accesses.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/DeviceName.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/MachineLines.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/MachineRequests.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/Machines.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/OtherDevices.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/PairMachine.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/devices/ThisDevice.tsx",
+    "widths": {
+      "375": "devices-375.jpg",
+      "768": "devices-768.jpg",
+      "1440": "devices-1440.jpg",
+      "3440": "devices-3440.jpg"
+    },
+    "reference": "devices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/HelpSettings.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/help/HelpRows.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/help/ShellFact.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/help/ShortcutsBlock.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/help/VersionBlock.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/help/WhatsNew.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/NoticeSounds.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/Segmented.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/AppClosed.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/ComputerNotices.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/MutedProjects.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/NoticeScene.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/ProxyAlerts.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/SendTest.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/SoundRules.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/TickBox.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/notices/WaveBars.tsx",
+    "widths": {
+      "375": "notices-375.jpg",
+      "768": "notices-768.jpg",
+      "1440": "notices-1440.jpg",
+      "3440": "notices-3440.jpg"
+    },
+    "reference": "notices-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/PeopleSettings.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/GroupNote.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Profile/PersonAvatar.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/AccountAccess.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/FriendsBlock.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/OrganizationsBlock.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/OutsideBlock.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/PersonLine.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/PlanBlock.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/PrivacyBlock.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/people/ProfileCard.tsx",
+    "widths": {
+      "375": "people-375.jpg",
+      "768": "people-768.jpg",
+      "1440": "people-1440.jpg",
+      "3440": "people-3440.jpg"
+    },
+    "reference": "people-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/SystemSettings.tsx",
+    "widths": {
+      "375": "health-375.jpg",
+      "768": "health-768.jpg",
+      "1440": "health-1440.jpg",
+      "3440": "health-3440.jpg"
+    },
+    "reference": "health-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/JumpBar.tsx",
+    "widths": {
+      "375": "health-375.jpg",
+      "768": "health-768.jpg",
+      "1440": "health-1440.jpg",
+      "3440": "health-3440.jpg"
+    },
+    "reference": "health-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/HealthPart.tsx",
+    "widths": {
+      "375": "health-375.jpg",
+      "768": "health-768.jpg",
+      "1440": "health-1440.jpg",
+      "3440": "health-3440.jpg"
+    },
+    "reference": "health-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/rows.tsx",
+    "widths": {
+      "375": "health-375.jpg",
+      "768": "health-768.jpg",
+      "1440": "health-1440.jpg",
+      "3440": "health-3440.jpg"
+    },
+    "reference": "health-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/AgentsJobsPart.tsx",
+    "widths": {
+      "375": "jobs-375.jpg",
+      "768": "jobs-768.jpg",
+      "1440": "jobs-1440.jpg",
+      "3440": "jobs-3440.jpg"
+    },
+    "reference": "jobs-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PendingWords.tsx",
+    "widths": {
+      "375": "jobs-375.jpg",
+      "768": "jobs-768.jpg",
+      "1440": "jobs-1440.jpg",
+      "3440": "jobs-3440.jpg"
+    },
+    "reference": "jobs-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/PerformancePart.tsx",
+    "widths": {
+      "375": "performance-375.jpg",
+      "768": "performance-768.jpg",
+      "1440": "performance-1440.jpg",
+      "3440": "performance-3440.jpg"
+    },
+    "reference": "performance-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/TerminalsPart.tsx",
+    "widths": {
+      "375": "terminals-375.jpg",
+      "768": "terminals-768.jpg",
+      "1440": "terminals-1440.jpg",
+      "3440": "terminals-3440.jpg"
+    },
+    "reference": "terminals-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/ProcessesPart.tsx",
+    "widths": {
+      "375": "processes-375.jpg",
+      "768": "processes-768.jpg",
+      "1440": "processes-1440.jpg",
+      "3440": "processes-3440.jpg"
+    },
+    "reference": "processes-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/DiskPart.tsx",
+    "widths": {
+      "375": "disk-375.jpg",
+      "768": "disk-768.jpg",
+      "1440": "disk-1440.jpg",
+      "3440": "disk-3440.jpg"
+    },
+    "reference": "disk-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/system/AgentToolsPart.tsx",
+    "widths": {
+      "375": "tools-375.jpg",
+      "768": "tools-768.jpg",
+      "1440": "tools-1440.jpg",
+      "3440": "tools-3440.jpg"
+    },
+    "reference": "tools-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PersonRow.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SystemProblemCount.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Profile/ProfilePane.tsx",
+    "widths": {
+      "375": "profile-375.jpg",
+      "768": "profile-768.jpg",
+      "1440": "profile-1440.jpg",
+      "3440": "profile-3440.jpg"
+    },
+    "reference": "profile-1440.jpg"
+  }
+]

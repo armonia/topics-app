@@ -197,3 +197,8 @@ pub(crate) fn uuid() -> Result<String, Done> {
 pub(crate) fn short_uuid() -> Result<String, Done> {
     Ok(uuid()?.replace('-', ""))
 }
+
+/// A user agent as it is kept (`storedUserAgent`): none when empty, never longer than a real one.
+pub fn stored_user_agent(ua: Option<&str>) -> Option<String> {
+    ua.map(str::trim).filter(|ua| !ua.is_empty()).map(|ua| ua.chars().take(400).collect())
+}

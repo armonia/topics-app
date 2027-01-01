@@ -1,9 +1,7 @@
-import { Suspense, type Dispatch, type SetStateAction } from 'react';
+import { Suspense } from 'react';
 import { createPortal } from 'react-dom';
-import { ConfirmInsidePopoverContext } from '../hooks/confirmInsidePopover';
-import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import { SheetGrabber } from '../components/Shared/SheetGrabber';
-import { MobileIdentityMenuItems, SidebarSystemMenu, TopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
+import { MobileUserMenu } from '../components/Sidebar/mobileUserMenuLazy';
 import { MOBILE_SHEET_MAX_H, POPOVER_SURFACE, POPOVER_MARGIN, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM, menuWidthCss } from '../lib/popoverStyles';
 import { LevelFrame } from '../components/Shared/LevelFrame';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -11,17 +9,13 @@ import type { TopicsMenuState } from './useTopicsMenu';
 interface TopicsMenuPortalProps {
   isMobile: boolean;
   topicsMenu: TopicsMenuState;
-  menuPreferences: ReturnType<typeof useMenuPreferences>;
-  setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
 }
 
 /** The «Topics» title menu, portaled to the body to escape the sidebar's overflow. */
-export function TopicsMenuPortal({
-  isMobile, topicsMenu, menuPreferences, setShowChangelogFromMenu,
-}: TopicsMenuPortalProps) {
+export function TopicsMenuPortal({ isMobile, topicsMenu }: TopicsMenuPortalProps) {
   const {
     showTopicsMenu, setShowTopicsMenu,
-    topicsDropdownRef, topicsScrimRef, topicsMenuPos, topicsMenuRequest,
+    topicsDropdownRef, topicsScrimRef, topicsMenuPos,
   } = topicsMenu;
   return (
     <>
@@ -73,57 +67,12 @@ export function TopicsMenuPortal({
           }
         >
           {isMobile && <SheetGrabber />}
-          {/* A question asked in here (a form's «remove?», «sign out?») is part
-              of the menu: the dialog leaves it open (`useConfirm`). */}
-          <ConfirmInsidePopoverContext.Provider value={true}>
           <LevelFrame width="list">
-          {/* WHO YOU ARE, at the top, as on the desktop card: the account, the
-              people, the groups and the devices are the same component in
-              both hosts (USERMENU-09). Before, the phone reached sign-in,
-              rename and revoke only through the Settings panel. */}
-          {/* ONE FLOOR on the phone too: who you are, then the same rows as the
-              desktop card. The identity is the same component in both hosts
-              (USERMENU-09). */}
-          {isMobile && (
-            <>
-              <Suspense fallback={null}>
-                <MobileIdentityMenuItems
-                  key={topicsMenuRequest.n}
-                  onClose={() => setShowTopicsMenu(false)}
-                  openLevel={topicsMenuRequest.level}
-                />
-              </Suspense>
-              <div className="border-t border-app-border" />
-            </>
-          )}
-          {/* THE ROWS ARE A COMPONENT, not a copy. The same ones sit in the
-              user card's menu at the foot of the column, which on the desktop
-              is the only door of this chrome. */}
+          {/* The same body as the desktop card's menu (USERMENU-09). */}
           <Suspense fallback={null}>
-            <TopicsMenuItems
-              key={topicsMenuRequest.n}
-              isMobile={isMobile}
-              preferences={menuPreferences}
-              onClose={() => setShowTopicsMenu(false)}
-            />
-          </Suspense>
-          {/* THE STATE SITS AT THE BOTTOM, under the commands: above the things
-              that DO something, below the things that SAY something. Same
-              component on both screens, never a second copy counting the same
-              memory. The alarms are NOT in here: they stay at the foot of the
-              column, visible without opening anything (`SidebarStatusBar`). */}
-          <div className="my-1 border-t border-app-border" />
-          <Suspense fallback={null}>
-            <SidebarSystemMenu
-              key={topicsMenuRequest.n}
-              isMobile={isMobile}
-              openLevel={topicsMenuRequest.level}
-              onNavigate={() => setShowTopicsMenu(false)}
-              onOpenChangelog={(version) => { setShowTopicsMenu(false); setShowChangelogFromMenu(version); }}
-            />
+            <MobileUserMenu onClose={() => setShowTopicsMenu(false)} />
           </Suspense>
           </LevelFrame>
-          </ConfirmInsidePopoverContext.Provider>
         </div>
         </>,
         document.body

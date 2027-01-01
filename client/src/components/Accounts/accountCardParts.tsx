@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
 import type { Power } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ACTIVE_TEXT, DANGER_TEXT, POPOVER_ITEM, POPOVER_ITEM_DANGER, WARNING_TEXT } from '../../lib/popoverStyles';
-import { HOT_QUOTA_AT } from '../Sidebar/hotQuota';
+import { HOT_QUOTA_AT } from '../../lib/hotQuota';
 import type { AccountCommand } from '../../lib/accountQuotas';
 
 export type Tr = ReturnType<typeof useT>;

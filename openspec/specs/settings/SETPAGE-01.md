@@ -9,6 +9,9 @@ dell'app o malformato NON SHALL spostare questa. Sul telefono l'indice SHALL
 essere una schermata, con un tasto per tornarci. Dove c'è posto per tre pagine a
 larghezza di lettura, Aspetto, Colonna e Notifiche SHALL stare affiancate.
 
+Sul telefono SHALL esserci un titolo solo, nella riga in alto: il nome della sezione, con una
+freccia sola che torna all'indice.
+
 #### Scenario: Un indirizzo porta alla sua voce
 - **GIVEN** la tab Impostazioni
 - **WHEN** apro `#impostazioni/sidebar/order`

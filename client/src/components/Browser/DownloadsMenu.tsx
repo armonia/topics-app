@@ -108,8 +108,8 @@ export function DownloadsMenu({ items, activeCount, startedCount, onDismiss, onC
   // the case the feature exists for. Zero is the value a pane resets to, so a
   // genuinely fresh mount still opens nothing.
   //
-  // A REQUEST OLDER THAN THIS COMPONENT OPENS ONE TASK LATER, as a click would
-  // (the rule of `SubmenuItem`'s `defaultOpen`). Drawn inside a level of the tab
+  // A REQUEST OLDER THAN THIS COMPONENT OPENS ONE TASK LATER, as a click would.
+  // Drawn inside a level of the tab
   // sheet, this list mounts in the SAME commit as the level that holds it, and
   // its effects run before the level's: opened in that commit it registers as a
   // popover while its level is not registered yet, so the registry cannot see

@@ -33,11 +33,23 @@ const loadProfileMenu = retryingChunk('ProfileMenu', async () => {
 
 export const ProfileMenu = lazyWarm(loadProfileMenu, (m) => m.ProfileMenu);
 
-let prefetched = false;
+/** The week's quota, asked on the hover: the menu opens with its figure. */
+async function warmFigures(): Promise<void> {
+  const { refreshWeekUse } = await import('@/state/weekUse');
+  await refreshWeekUse();
+}
 
-/** Warms the menu, the account panel at its top included: they are one chunk. */
+/** The menu alone, warmed while the app is idle: a touch or a shortcut never announces itself with a hover. */
+export function warmProfileMenu(): void {
+  warm(loadProfileMenu).catch(() => { /* asked again on the hover, and by the open */ });
+}
+
+let figuresAsked = false;
+
+/** The pointer is coming: the menu, if it is not warm yet, and the week's figure. */
 export function prefetchProfileMenu(): void {
-  if (prefetched) return;
-  prefetched = true;
-  warm(loadProfileMenu).catch(() => { prefetched = false; });
+  warmProfileMenu();
+  if (figuresAsked) return;
+  figuresAsked = true;
+  void warmFigures().catch(() => { /* the menu asks again when it opens */ });
 }

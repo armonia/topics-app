@@ -1,3 +1,4 @@
+import type { MenuWidth } from '../../lib/popoverStyles';
 import { Menu } from './Menu';
 
 interface DropdownPortalProps {
@@ -6,6 +7,8 @@ interface DropdownPortalProps {
   onClose: () => void;
   children: React.ReactNode;
   align?: 'left' | 'right';
+  /** A role of the one scale. */
+  width?: MenuWidth;
 }
 
 /**
@@ -17,9 +20,9 @@ interface DropdownPortalProps {
  * New code should import `Menu` directly; this shim exists so the migration
  * needs no changes at those call-sites.
  */
-export function DropdownPortal({ open, anchorRef, onClose, children, align = 'right' }: DropdownPortalProps) {
+export function DropdownPortal({ open, anchorRef, onClose, children, align = 'right', width }: DropdownPortalProps) {
   return (
-    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align={align}>
+    <Menu open={open} anchorRef={anchorRef} onClose={onClose} align={align} width={width}>
       {children}
     </Menu>
   );

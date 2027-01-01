@@ -12,6 +12,7 @@
  * The card's button and its action are SIBLINGS: nothing interactive inside
  * anything interactive (A11Y-01).
  */
+import '../../lib/i18n-settings-parts-words';
 import '../../lib/i18n-settings-words';
 import { useId } from 'react';
 import { Button } from '../../ui/primitives/Button';

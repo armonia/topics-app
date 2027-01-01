@@ -19,9 +19,10 @@
  * hanno otto e sette, e a schermo diventa una chiave nuda in mezzo alla pagina.
  */
 export type { MotivoLicenza } from '../../../../shared/licenza-motivi';
+import '../../lib/i18n-settings-parts-words';
 import type { MotivoLicenza } from '../../../../shared/licenza-motivi';
 
-export interface StatoPiano {
+export interface PlanState {
   plan: 'free' | 'team';
   seats: number;
   remoteAccess: boolean;
@@ -31,7 +32,7 @@ export interface StatoPiano {
   installationId: string;
 }
 
-export interface StatoPagamento {
+export interface PaymentState {
   /** Si può aprire un checkout: serve la chiave E il listino. */
   configured: boolean;
   webhookConfigured: boolean;
@@ -54,21 +55,6 @@ export function mostraMotivo(r: MotivoLicenza): boolean {
   return r !== 'valid' && r !== 'no_token';
 }
 
-/**
- * Di CHI è il problema.
- *
- * `no_verification_key` è nostro: questa build non ha con cosa controllare
- * nessuna licenza, quindi nessun gettone potrà mai funzionare e incollarne un
- * altro è tempo perso. Dirlo cambia cosa fa la persona dopo — smette di
- * riprovare e ci scrive.
- *
- * `expired` e `other_installation` sono suoi, nel senso che ha in mano
- * qualcosa da sistemare: rinnovare, o chiedere un gettone per QUESTA macchina.
- */
-export function colpaNostra(r: MotivoLicenza): boolean {
-  return r === 'no_verification_key';
-}
-
 /** La chiave della frase da mostrare per un motivo. */
 export function chiaveMotivo(r: MotivoLicenza): string {
   return `plan.reason.${r}`;
@@ -82,7 +68,7 @@ export function chiaveMotivo(r: MotivoLicenza): string {
  * `not_configured` è peggio di nessun bottone, perché il rifiuto arriva dopo
  * il clic e sembra un guasto.
  */
-export function siPuoComprare(p: StatoPagamento | null): boolean {
+export function siPuoComprare(p: PaymentState | null): boolean {
   return !!p?.configured && !!p.installationId;
 }
 

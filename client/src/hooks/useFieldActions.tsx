@@ -5,14 +5,15 @@
  */
 import { useMemo, type ReactNode } from 'react';
 import {
-  BarChart3, Bell, Blocks, Bot, CalendarDays, CreditCard, Gauge, GitBranch, HardDrive, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
-  Palette, Plug, RotateCcw, ScrollText, Server, Settings, ShieldCheck, Sun, Workflow, type LucideIcon,
+  BarChart3, Bell, Blocks, Bot, Building2, CalendarDays, CreditCard, Gauge, GitBranch, HardDrive, Grid2x2, KeyRound, Layers, Link2, Mail, Monitor, MonitorCog, Moon,
+  Palette, Plug, RotateCcw, ScrollText, Server, Settings, ShieldCheck, Sun, Users, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { describeTabTarget } from '../../../shared/tab-link';
 import { openHome, type SettingHome } from '../lib/openHome';
 import { openUserMenu } from '../lib/openUserMenu';
 import { fieldDoors } from '../lib/newTabLaunch';
 import { openSettingsPlace } from '../components/SettingsPage/settingsNav';
+import { apriProfilo } from '../state/profileTarget';
 import { openSystemPlace } from '../components/System/systemNav';
 import { tabTargetForPane } from '../state/pane/adapters';
 import { usePaneStore } from '../state/pane/store';
@@ -24,7 +25,6 @@ import { useT } from './useT';
 import { addCatalogue } from '../lib/i18n';
 import MAIL_RULES_IT from '../lib/i18n-mail-rules-it';
 import MAIL_RULES_EN from '../lib/i18n-mail-rules-en';
-import '../lib/i18n-disk-words';
 
 // The panel brings its own words: without them its row would show a bare key, and no name would find it.
 addCatalogue('it', MAIL_RULES_IT);
@@ -57,10 +57,16 @@ const HOMES: readonly [SettingHome, string, LucideIcon][] = [
 
 const utility = (type: string) => () => { window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type } })); };
 
+/** Yours and always there, whatever the installation has. */
+const ALWAYS: readonly [string, string, string, LucideIcon, () => void][] = [
+  ['usage', 'usage.open', 'usage.openHint', BarChart3, utility('dashboard')],
+  ['friends', 'statusBar.friends.title', 'home.palette.friends', Users, () => { apriProfilo('followers'); }],
+  ['organizations', 'statusBar.orgs.title', 'home.palette.organizations', Building2, () => { apriProfilo('organization'); }],
+];
+
 /** Views open through the utility bus; the others are levels of a page that is already there. */
 const HUB: readonly [string, string, string, LucideIcon, () => void][] = [
   ['accounts', 'accounts.open', 'accounts.openHint', Gauge, utility('accounts')],
-  ['usage', 'usage.open', 'usage.openHint', BarChart3, utility('dashboard')],
   ['processes', 'processes.open', 'processes.openHint', MonitorCog, utility('processes')],
   ['agents', 'agentsJobs.open', 'agentsJobs.openHint', Bot, () => { openUserMenu('agents'); }],
   ['context', 'palette.context', 'palette.contextHint', Layers, () => { openSystemPlace('harness'); }],
@@ -95,6 +101,7 @@ export function useFieldActions(seatPaneId: string | undefined): readonly FieldA
         icon: icon(theme === 'light' ? Sun : theme === 'dark' ? Moon : Monitor),
       },
       ...(hub ? HUB.map(([id, label, hint, Icon, run]) => ({ id, place: id === 'agent-sessions' ? 'agents' : id === 'automations' ? id : undefined, label: tr(label), hint: tr(hint), icon: icon(Icon), run })) : []),
+      ...ALWAYS.map(([id, label, hint, Icon, run]) => ({ id, label: tr(label), hint: tr(hint), icon: icon(Icon), run })),
       { id: 'settings', label: tr('palette.settings'), hint: tr('palette.settingsHint'), icon: icon(Settings), run: () => { openSettingsPlace('appearance'); } },
       ...HOMES.map(([home, label, Icon]) => ({ id: `home-${home}`, place: home, label: tr(label), hint: tr(`home.palette.${home}`), icon: icon(Icon), run: () => { openHome(home); } })),
     ];

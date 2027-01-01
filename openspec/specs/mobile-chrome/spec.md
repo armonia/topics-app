@@ -31,7 +31,7 @@ l'app di Claude). La lista SHALL partire a `--sat`, con le due porte 6 px sotto
 Il desktop non cambia.
 
 Il foglio del titolo (che sul telefono È il menu utente) SHALL avere un piano
-solo: l'identità, poi le stesse righe del menu del desktop (USERMENU-01).
+solo: le stesse sei righe del menu del desktop, ognuna con la sua pagina (USERMENU-01).
 
 #### Scenario: niente riga in alto, i comandi nel Profilo
 - **GIVEN** un viewport da telefono sulla home
@@ -41,7 +41,7 @@ solo: l'identità, poi le stesse righe del menu del desktop (USERMENU-01).
 
 #### Scenario: il menu Topics si raggiunge dal menu utente
 - **GIVEN** il foglio aperto
-- **THEN** la riga «Impostazioni», l'Attività e la versione si vedono insieme, senza scendere di piano
+- **THEN** la persona, Impostazioni, Sistema e Aiuto e versione si vedono insieme, senza scendere di piano
 
 ### Requirement: MOBILE-CHROME-08 — La fila in basso tiene raggi, aria e bilanciamento
 
@@ -100,8 +100,8 @@ il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 Sotto i 768px la porta «Chat ferme» SHALL essere sempre abilitata: con la coda
 fa il passo di ⌘J (CHAT-WAIT-04, provato lì), a coda vuota SHALL aprire la
 pagina Da guardare (il Now dell'Inbox) invece di restare muta. A coda vuota la
-porta SHALL chiamarsi «Da guardare» e portare il numero della campanella, che
-allora il Profilo non ripete (MOBILE-CHROME-16). Il nome accessibile SHALL portare il numero,
+porta SHALL chiamarsi «Da guardare» e portare il numero della campanella;
+il Profilo non lo ripete mai (MOBILE-CHROME-16). Il nome accessibile SHALL portare il numero,
 zero compreso.
 
 #### Scenario: a coda vuota apre il Now

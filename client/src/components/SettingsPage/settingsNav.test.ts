@@ -1,6 +1,7 @@
 /** @covers SETPAGE-01, SETPAGE-02 */
 import { describe, expect, test } from 'bun:test';
-import { SETTINGS, SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, settingsHash } from './settingsNav';
+import { settingsHash } from './settingsNav';
+import { SETTINGS_SECTIONS, SETTINGS, searchSettings, settingsPlaceFromHash } from './settingsIndex';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
 
@@ -48,6 +49,12 @@ describe('SETPAGE-02: the search finds a setting by what the person wants', () =
     expect(first.word).toBeNull();
   });
 
+  test('SETPAGE-02h: people and devices are found like any other setting', () => {
+    expect(searchSettings('amici', it)[0]).toMatchObject({ id: 'friends', section: 'people' });
+    expect(searchSettings('membri', it)[0]).toMatchObject({ id: 'organizations', word: 'membri' });
+    expect(searchSettings('rubato', it)[0]).toMatchObject({ id: 'devices', word: 'rubato' });
+  });
+
   test('SETPAGE-02e: every word has to match, and nothing typed finds nothing', () => {
     expect(searchSettings('buio zzz', it)).toEqual([]);
     expect(searchSettings('   ', it)).toEqual([]);
@@ -67,4 +74,10 @@ describe('SETPAGE-02: the search finds a setting by what the person wants', () =
       }
     }
   });
+});
+
+test('an entry this installation has not is not a result', () => {
+  const tr = (key: string) => (key.startsWith('settingsPage.words.') ? 'memoria' : key);
+  expect(searchSettings('processes', tr).map((h) => h.id)).toContain('processes');
+  expect(searchSettings('processes', tr, ['processes']).map((h) => h.id)).not.toContain('processes');
 });

@@ -19,15 +19,13 @@
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { updateOffer } from "../../client/src/components/Sidebar/updateOffer";
 
 const RADICE = resolve(import.meta.dir, "../..");
-const POPOVER = readFileSync(resolve(RADICE, "client/src/components/Sidebar/VersionPanel.tsx"), "utf8");
-// THE MENU, NOT THE STRIP ANY MORE. The strip at the foot of the column is
-// gone: the version and its popover are rows of the «Topics» menu now
-// (`SidebarSystemMenu`), on every screen. Still reading the old file would have
-// left two assertions that CANNOT fail — there is no badge and no version left
-// in there — which is two guards green forever.
-const BARRA = readFileSync(resolve(RADICE, "client/src/components/Sidebar/SidebarSystemMenu.tsx"), "utf8");
+const POPOVER = readFileSync(resolve(RADICE, "client/src/components/SettingsPage/help/VersionBlock.tsx"), "utf8");
+// The row that says the version, in the user menu on every screen: reading a
+// file with no version in it would leave two assertions that cannot fail.
+const BARRA = readFileSync(resolve(RADICE, "client/src/components/Sidebar/UserMenuBody.tsx"), "utf8");
 const IT = readFileSync(resolve(RADICE, "client/src/lib/i18n-settings-it.ts"), "utf8");
 const EN = readFileSync(resolve(RADICE, "client/src/lib/i18n-settings-en.ts"), "utf8");
 
@@ -41,12 +39,11 @@ describe("in automatico l'app non chiede di aggiornare a mano", () => {
   });
 
   it("con l'auto acceso NON compare il bottone «Scarica»", () => {
-    // Il ramo dell'automatico deve stare PRIMA del blocco che disegna il
-    // bottone: dopo, sarebbe codice morto e il difetto resterebbe identico.
-    const branchAuto = POPOVER.indexOf("if (autoUpdate)");
-    const buttonDownload = POPOVER.indexOf("onClick={onDownload}");
-    expect(branchAuto, "il ramo dell'automatico deve esistere").toBeGreaterThan(0);
-    expect(branchAuto, "…e venire prima del bottone che deve evitare").toBeLessThan(buttonDownload);
+    // What is offered is decided in one place (`updateOffer`), read by the menu
+    // and by the Settings page: in automatic mode it offers nothing.
+    const offer = updateOffer({ available: true, status: { state: "update-available" }, swUpdate: false, autoUpdate: true });
+    expect(offer).toMatchObject({ kind: "auto", action: null });
+    expect(POPOVER).toContain("updateOffer(");
   });
 
   it("dice comunque che sta arrivando: silenzio no, gesto inutile nemmeno", () => {
@@ -71,19 +68,17 @@ describe("la riga di stato non porta piu' il badge ne' la data", () => {
     expect(BARRA).not.toContain('data-testid="auto-update-badge"');
   });
 
-  it("la data dell'ultimo aggiornamento e' scesa nel dropdown", () => {
+  it("la data dell'ultimo aggiornamento sta nella pagina, non sulla riga", () => {
     // In riga di stato competeva per larghezza con fps, memoria e versione,
     // che si guardano di continuo, per rispondere a una domanda che si fa una
     // volta ogni tanto. Nel pannello della versione ci sta insieme al numero
     // di build, che e' il posto dove quella domanda si va a fare.
-    expect(BARRA).not.toContain("buildIsRecent");
-    const POPOVER_SRC = readFileSync(
-      resolve(RADICE, "client/src/components/Sidebar/VersionPanel.tsx"), "utf8",
-    );
-    expect(POPOVER_SRC).toContain('data-testid="version-built-at"');
+    expect(BARRA).toContain("menu-version-tail");
+    expect(BARRA).not.toContain("buildIso");
+    expect(POPOVER).toContain("'settings-version-built'");
     // E porta il tempo TRASCORSO accanto alla data: una data assoluta dice
     // quando, il tempo trascorso dice se e' vecchia - ed e' la domanda vera.
-    expect(POPOVER_SRC).toContain("buildAgo");
+    expect(POPOVER).toContain("buildAge(");
     expect(IT).toContain("version.agoMin");
   });
 });

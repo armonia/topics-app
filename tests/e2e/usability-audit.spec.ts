@@ -576,34 +576,15 @@ function groups(vp: Viewport) {
     recorder.assertClean();
   });
 
-  test("user menu, system level and settings levels", async ({ page }) => {
+  test("user menu and the pages it opens", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "UI-READ-01" }, { type: "spec", description: "CONTRAST-01" });
     const recorder = new Recorder(page, "user-menu", vp);
     await openApp(page, vp);
     await recorder.step("user menu", async () => {
       await openProfileMenu(page);
-      await recorder.measure("user menu", await markScope(page, '[data-testid="sidebar-system-menu"]', "user-menu"));
+      await recorder.measure("user menu", await markScope(page, '[data-testid="user-menu-rows"]', "user-menu"));
     });
-    for (const [surface, row] of [
-      ["system menu (status level)", "menu-system-status"],
-      ["settings: devices", "profile-menu-devices"],
-    ] as const) {
-      await recorder.step(surface, async () => {
-        await openProfileMenu(page);
-        const trigger = page.getByTestId(row);
-        await expect(trigger).toBeVisible({ timeout: 10_000 });
-        await trigger.click();
-        // The level's body is a lazy chunk: the panel frame shows first, empty.
-        const panel = page.getByTestId(`${row}-menu`);
-        await expect(panel.locator("button, input, select, [role=menuitem], [role=switch], [role=radio]").first()).toBeVisible({ timeout: 15_000 });
-        await recorder.measure(surface, `[data-testid="${row}-menu"]`);
-        // Back to the root of the menu for the next level.
-        await page.keyboard.press("Escape");
-        await page.keyboard.press("Escape");
-        await expect(page.getByTestId("sidebar-system-menu")).toHaveCount(0, { timeout: 5_000 }).catch(() => {});
-      });
-    }
-    for (const name of ["appearance", "notifications", "view"] as const) {
+    for (const name of ["appearance", "notifications", "view", "system", "devices", "people", "help"] as const) {
       await recorder.step(`settings: ${name}`, async () => {
         const section = await openSettingsFromMenu(page, name);
         await expect(section.locator("button, [role=switch], [role=radio]").first()).toBeVisible({ timeout: 15_000 });

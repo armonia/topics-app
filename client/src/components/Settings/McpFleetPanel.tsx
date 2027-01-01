@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-parts-words';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, LogIn, Plug, RefreshCw } from 'lucide-react';
 import { useT } from '../../hooks/useT';
@@ -30,7 +31,7 @@ const AUTH_POLL_WINDOW_MS = 5 * 60 * 1000;
  * So the REASON is the point of the card, not a detail at the bottom of it.
  *
  * IT READS ONCE, WHEN IT IS ON SCREEN. The panel is mounted only while the
- * «Tools» level of the user menu is open (`Sidebar/FormLevels.tsx`), so
+ * «Tools» panel is open (`Settings/HomePanelHost.tsx`), so
  * mounting IS being visible and one fetch on mount is the whole subscription.
  * There is no interval: the fleet changes when a person edits their global
  * config, which is not something to poll for, and `GET /api/mcp/fleet` mounts

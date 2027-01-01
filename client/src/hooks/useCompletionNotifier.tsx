@@ -3,15 +3,16 @@ import type { AppSettings, WSMessage } from '../types';
 import { useRefMirror } from './useRefMirror';
 import { shellKind } from '../lib/shell';
 import { notificationStatus, notifyNative, webNotificationPermission } from '../lib/shell/app';
-import { noticesApi } from '../lib/apiNotices';
+import { answerNoticeTest } from '../lib/apiNoticeAnswer';
 import { describeNativeNotifications } from '../lib/notificationStatus';
-import { playNoticeSound } from '../lib/notify/noticeSound';
+import { loadNoticeSamples, playNoticeSound } from '../lib/notify/noticeSound';
 import { runNoticeTest } from '../lib/notify/noticeTest';
 import { noticeChannelOfDevice } from '../../../shared/notice-routing';
 import { initFocusStatus, isFocusSilencing } from '../lib/shell/focus';
 import { bannerClaimant, claimMessageBanner } from '../lib/notify/messageBannerClaim';
-import { announceBannerOf, createAnnounceLedger } from '../lib/notify/announceBanner';
+import { announceBannerOf, createAnnounceLedger, ringSoundOf } from '../lib/notify/announceBanner';
 import { isPushSubscribed } from '../state/pushDevice';
+import { whenIdle } from '../lib/whenIdle';
 
 interface CompletionNotifierProps {
   /** WS subscription registrar from useWebSocket().onMessage. */
@@ -62,6 +63,7 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
   // "notify normally" default). See lib/shell/focus.ts.
   useEffect(() => {
     initFocusStatus();
+    whenIdle(() => { loadNoticeSamples().catch(() => { /* asked again by the first sound */ }); });
   }, []);
 
   const settingsRef = useRefMirror(settings);
@@ -83,8 +85,20 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
           show: () => { notifyNative(msg.title, msg.body, { silent: true, tag: 'notice-test' }); },
           play: playNoticeSound,
         });
-        await noticesApi.answerTest(msg.id, outcome);
+        await answerNoticeTest(msg.id, outcome);
       }).catch(() => { /* no answer: the server says no device heard it */ });
+      return;
+    }
+    if (msg.type === 'notice:ring') {
+      const sound = ringSoundOf(msg, {
+        notificationsEnabled: !!settingsRef.current.notificationsEnabled,
+        notificationsSound: !!settingsRef.current.notificationsSound,
+        device: DEVICE,
+      });
+      if (!sound) return;
+      void claimMessageBanner(`notice-ring:${msg.id}`, bannerClaimant()).then((won) => {
+        if (won && !isFocusSilencing()) void playNoticeSound(sound);
+      });
       return;
     }
     if (msg.type !== 'attention:init' && msg.type !== 'attention:updated') return;
@@ -99,7 +113,7 @@ export function useCompletionNotifier({ onWSMessage, settings }: CompletionNotif
     void claimMessageBanner(banner.claimKey, bannerClaimant()).then((won) => {
       if (!won || isFocusSilencing()) return;
       notifyNative(banner.title, banner.body, { silent: true, target: banner.target, tag: banner.tag, actions: banner.actions });
-      if (banner.sound && settingsRef.current.notificationsSound) playNoticeSound(banner.sound);
+      if (banner.sound && settingsRef.current.notificationsSound) void playNoticeSound(banner.sound);
     });
   }), [onWSMessage, settingsRef]);
 }

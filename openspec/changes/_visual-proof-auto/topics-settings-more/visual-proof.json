@@ -1,0 +1,22 @@
+[
+  {
+    "component": "client/src/components/SettingsPage/values/ChangedSettings.tsx",
+    "widths": {
+      "375": "changed-375.jpg",
+      "768": "changed-768.jpg",
+      "1440": "changed-1440.jpg",
+      "3440": "changed-3440.jpg"
+    },
+    "reference": "changed-1440.jpg"
+  },
+  {
+    "component": "client/src/components/SettingsPage/values/TransferBlock.tsx",
+    "widths": {
+      "375": "transfer-375.jpg",
+      "768": "transfer-768.jpg",
+      "1440": "transfer-1440.jpg",
+      "3440": "transfer-3440.jpg"
+    },
+    "reference": "transfer-1440.jpg"
+  }
+]

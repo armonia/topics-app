@@ -73,9 +73,8 @@ describe('system health copy follows the selected language', () => {
       ...['ok', 'warn', 'error', 'off'].map((state) => `systemHealth.state.${state}`),
       ...reasons.map((reason) => `systemHealth.reason.${reason}`),
       ...actions.map((reason) => `systemHealth.action.${reason}`),
-      'systemHealth.unavailable', 'systemHealth.section', 'systemHealth.actionLabel',
+      'systemHealth.unavailable', 'systemHealth.actionLabel',
       'systemHealth.lastErrorLabel', 'systemHealth.lastError',
-      'systemHealth.openTabs',
     ];
     for (const key of keys) {
       expect(IT[key], `${key} missing from Italian`).toBeTruthy();

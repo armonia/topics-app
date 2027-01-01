@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import '../../lib/i18n-settings-parts-words';
 import { useT } from '../../hooks/useT';
 import { ShieldCheck, Trash2 } from 'lucide-react';
-import { toolGrantsApi, type ToolGrant } from '../../lib/api';
+import { useToolGrants } from './useToolGrants';
 import { AgentJobsChoice } from './AgentJobsChoice';
 import { PasskeyRegister } from './PasskeyRegister';
 import { Spinner } from '../Shared/Spinner';
@@ -22,33 +22,7 @@ import { Spinner } from '../Shared/Spinner';
  */
 export function PermissionsSection() {
   const tr = useT();
-  const [grants, setGrants] = useState<ToolGrant[] | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setGrants(await toolGrantsApi.list());
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'non è stato possibile leggere le regole');
-      setGrants([]);
-    }
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
-
-  async function revoke(pattern: string) {
-    setBusy(pattern);
-    try {
-      setGrants(await toolGrantsApi.remove(pattern));
-      setError(null);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'revoca non riuscita');
-    } finally {
-      setBusy(null);
-    }
-  }
+  const { grants, busy, error, revoke } = useToolGrants();
 
   return (
     <div className="space-y-4" data-testid="settings-permissions">

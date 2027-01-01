@@ -10,8 +10,11 @@
  * page apart from a box in the middle of a scroll.
  */
 import '../../lib/i18n-settings-words';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { useIdentityPresence } from '../../hooks/useIdentityPresence';
 import { useT } from '../../hooks/useT';
+import { PressArea } from '../../ui/primitives/Bare';
 import { IdentitySection } from './IdentitySection';
 import { OrgProjectsSection } from './OrgProjectsSection';
 
@@ -51,9 +54,17 @@ function Page({ testid, titleKey, blurbKey, children }: {
  * on Danceroom's page exactly as they did on Armonia's, because nothing told
  * the panel a second group existed.
  */
-export function OrganizationPage() {
+export function OrganizationPage({ onBack, initialOrgId }: { onBack: () => void; initialOrgId?: string }) {
+  const t = useT();
   const [orgId, setOrgId] = useState<string | null>(null);
+  const { orgs } = useIdentityPresence({ orgs: true });
+  const online = useMemo(() => new Set(orgs.flatMap((o) => o.people.filter((p) => p.presente).map((p) => p.id))), [orgs]);
   return (
+    <>
+    <PressArea onClick={onBack} data-testid="organization-back" className="mb-3 inline-flex items-center gap-1.5 text-compact text-app-text-secondary hover:text-primary coarse:min-h-11">
+      <ArrowLeft size={13} />
+      {t('profile.back')}
+    </PressArea>
     <Page
       testid="settings-page-organization"
       titleKey="settings.page.organization.title"
@@ -63,8 +74,9 @@ export function OrganizationPage() {
           `/api/auth/orgs`, the picker when there is more than one, members,
           roles, creation and deletion. It was never missing a feature: it was
           missing a door with its destination written on it. */}
-      <IdentitySection onOrgChange={setOrgId} />
+      <IdentitySection initialOrgId={initialOrgId} onOrgChange={setOrgId} online={online} />
       <OrgProjectsSection orgId={orgId} />
     </Page>
+    </>
   );
 }

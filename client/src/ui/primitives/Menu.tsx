@@ -41,7 +41,7 @@ function MenuHeaderBody({ header }: { header: MenuHeaderModel }) {
  * `onClose`. An optional `header` (avatar, name, a line under it) sits above
  * the items.
  */
-export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align = 'left', side = 'below', id, className }: {
+export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align = 'left', side = 'below', width = 'menu', id, className }: {
   items: MenuItemModel[];
   header?: MenuHeaderModel;
   onSelect: (id: string) => void;
@@ -53,6 +53,8 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
   align?: 'left' | 'right';
   /** Whether the anchored menu hangs under its parent or stands over it. */
   side?: 'below' | 'above';
+  /** A role of the one scale (`MENU_WIDTH`). */
+  width?: 'menu' | 'row';
   id?: string;
   className?: string;
 }) {
@@ -80,8 +82,8 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
         tabIndex={-1}
         onKeyDown={onKeyDown}
         style={{
-          width: menuWidthCss('menu'),
-          ...(atPoint && { left: `min(${x}px, calc(100vw - ${MENU_WIDTH.menu + POPOVER_MARGIN}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` }),
+          width: menuWidthCss(width),
+          ...(atPoint && { left: `min(${x}px, calc(100vw - ${MENU_WIDTH[width] + POPOVER_MARGIN}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` }),
         }}
         className={clsx(
           FLOAT_SURFACE, LAYER_FLOAT,
@@ -159,12 +161,14 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
 }
 
 const TRIGGER_VARIANT = {
+  primary: 'bg-primary text-on-primary hover:bg-primary-hover',
   secondary: 'bg-black/[0.05] text-app-text hover:bg-black/[0.08] dark:bg-white/[0.08] dark:hover:bg-white/[0.12]',
   ghost: 'text-app-text-secondary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
 } as const;
 
 /** The trigger while its menu is open: the hover fill, held. */
 const TRIGGER_OPEN = {
+  primary: 'bg-primary-hover text-on-primary',
   secondary: 'bg-black/[0.08] text-app-text dark:bg-white/[0.12]',
   ghost: 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]',
 } as const;
@@ -260,7 +264,7 @@ export function MenuButton({ label, icon: Icon, items, onSelect, variant = 'seco
       >
         {Icon && <Icon size={iconOnly ? s.icon + 1 : s.icon} className="shrink-0" aria-hidden="true" />}
         {!iconOnly && <span className="min-w-0 truncate">{label}</span>}
-        {!iconOnly && <ChevronDown size={s.icon - 2} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />}
+        {!iconOnly && <ChevronDown size={s.icon - 2} className={clsx('shrink-0', variant !== 'primary' && 'text-app-text-tertiary')} aria-hidden="true" />}
       </button>
       {open && <Menu id={menuId} items={items} ariaLabel={label} align={align} side={side} onSelect={onSelect} onClose={close} />}
     </span>

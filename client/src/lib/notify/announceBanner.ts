@@ -124,3 +124,15 @@ export function announceBannerOf(raw: unknown, settings: AnnounceSettings, ledge
     ...(announce.actions?.length ? { actions: announce.actions } : {}),
   };
 }
+
+/**
+ * The sound a `notice:ring` asks of this window, or null (NOTIF-ROUTE-07): a
+ * computer's alone, under the same switches as the first notice. A push
+ * subscription does not silence it: no push carries a ring.
+ */
+export function ringSoundOf(
+  ring: { sound: NoticeSound },
+  settings: { notificationsEnabled: boolean; notificationsSound: boolean; device: NoticeDeviceChannel },
+): NoticeSound | null {
+  return settings.device === 'mac' && settings.notificationsEnabled && settings.notificationsSound ? ring.sound : null;
+}

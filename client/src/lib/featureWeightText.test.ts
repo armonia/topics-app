@@ -1,6 +1,6 @@
 /** @covers RES-ATTR-06 */
 import { describe, it, expect } from 'bun:test';
-import { rigaVoce, bloccoTooltip, vociPerNatura, quantitaBreve, fmt, RIGHE_NEL_TOOLTIP } from './featureWeightText';
+import { rigaVoce, vociPerNatura, quantitaBreve, fmt } from './featureWeightText';
 import type { VocePeso } from './featureWeight';
 
 const v = (p: Partial<VocePeso>): VocePeso => ({
@@ -117,44 +117,6 @@ describe('l\'invariante delle due nature (RES-ATTR-07)', () => {
       v({ natura: 'misurato', peso: { entries: 1, memoryMB: 0 } }),
     ];
     for (const c of casi) expect(rigaVoce(c)).toContain('MB');
-  });
-});
-
-describe('bloccoTooltip', () => {
-  const molte = Array.from({ length: 9 }, (_, i) =>
-    v({ id: `v${i}`, label: `Voce ${i}`, peso: { entries: 9 - i } }));
-
-  it('taglia alle prime righe e DICHIARA quante ne restano', () => {
-    const t = bloccoTooltip(molte)!;
-    expect(t.split('\n')).toHaveLength(1 + RIGHE_NEL_TOOLTIP + 1); // titolo + righe + coda
-    expect(t).toContain('e altre 4');
-  });
-
-  it('senza coda non scrive «e altre 0»', () => {
-    const t = bloccoTooltip(molte.slice(0, 3))!;
-    expect(t).not.toContain('e altre');
-  });
-
-  it('esattamente al limite non dichiara una coda', () => {
-    const t = bloccoTooltip(molte.slice(0, RIGHE_NEL_TOOLTIP))!;
-    expect(t).not.toContain('e altre');
-  });
-
-  it('un inventario vuoto non produce un\'intestazione a vuoto', () => {
-    // Un titolo «Cosa tiene questo numero:» senza righe sotto occupa una riga
-    // per dire zero, che e' peggio dell'assenza.
-    expect(bloccoTooltip([])).toBeNull();
-  });
-
-  it('ha un\'intestazione che dice di cosa e\' l\'elenco', () => {
-    expect(bloccoTooltip([v({})])!.split('\n')[0]).toBe('Cosa tiene questo numero:');
-  });
-
-  it('rispetta l\'ordine che riceve: l\'ordinamento e\' deciso a monte, una volta sola', () => {
-    const t = bloccoTooltip([
-      v({ id: 'a', label: 'Prima' }), v({ id: 'b', label: 'Seconda' }),
-    ])!;
-    expect(t.indexOf('Prima')).toBeLessThan(t.indexOf('Seconda'));
   });
 });
 

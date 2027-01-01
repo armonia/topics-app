@@ -8,36 +8,77 @@
  * the phone the index as a screen of its own with a way back.
  */
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bell, Bot, ChevronLeft, ChevronRight, Palette, PanelLeft, Search } from 'lucide-react';
-import { useMobile } from '../../hooks/useMobile';
+import { Bell, Bot, ChevronLeft, ChevronRight, LifeBuoy, MonitorSmartphone, Palette, PanelLeft, Plug, Search, ShieldCheck, Undo2, User } from 'lucide-react';
+import { useLayoutMobile, useMobile } from '../../hooks/useMobile';
+import { usePhoneSettingsPlace } from '../../state/phoneSettingsPlace';
 import { useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
+import VALUES_IT from '../../lib/i18n-settings-values-it';
+import VALUES_EN from '../../lib/i18n-settings-values-en';
 import { shortcut } from '../../lib/shortcutLabel';
 import { registerFindFallback, useFindPaneId } from '../../state/findRegistry';
+import { useHubEverRead } from '../../state/hubLive';
+import { usePendingMachineRequests } from '../../hooks/usePendingMachineRequests';
+import { NotificationBadge } from '../Shared/NotificationBadge';
 import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
+import { nodeRequestsLabel } from '../Sidebar/formLevelTails';
 import { SidebarSettings } from './SidebarSettings';
-import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
+import { CHANGED_PAGE, SETTINGS_SECTIONS, writeSettingsPlace, type SettingsPageId, type SettingsSection, SETTINGS, searchSettings, settingsPlaceFromHash, type SettingHit, type SettingsPlace } from './settingsIndex';
+import { ChangedSettings } from './values/ChangedSettings';
+import { SettingsValuesContext } from './values/context';
+import { useImport } from './values/importState';
+import { changedValues } from './values/registry';
+import { useSettingsValues } from './values/useSettingsValues';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
 addCatalogue('it', SETTINGS_IT);
 addCatalogue('en', SETTINGS_EN);
+addCatalogue('it', VALUES_IT);
+addCatalogue('en', VALUES_EN);
 
+// Read when they are opened: each brings the bodies of a whole subject.
 const AgentSettings = lazy(async () => {
   const { AgentSettings: Body } = await import('./AgentSettings');
   return { default: Body };
 });
+const ConnectionSettings = lazy(async () => {
+  const { ConnectionSettings: Body } = await import('./ConnectionSettings');
+  return { default: Body };
+});
+const DeviceSettings = lazy(async () => {
+  const { DeviceSettings: Body } = await import('./DeviceSettings');
+  return { default: Body };
+});
+const PeopleSettings = lazy(async () => {
+  const { PeopleSettings: Body } = await import('./PeopleSettings');
+  return { default: Body };
+});
+const SystemSettings = lazy(async () => {
+  const { SystemSettings: Body } = await import('./SystemSettings');
+  return { default: Body };
+});
+const HelpSettings = lazy(async () => {
+  const { HelpSettings: Body } = await import('./HelpSettings');
+  return { default: Body };
+});
 
-const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot } as const;
+const BODY = {
+  appearance: AppearanceSettings, sidebar: SidebarSettings, notifications: NotificationSettings, agents: AgentSettings,
+  connections: ConnectionSettings, devices: DeviceSettings, people: PeopleSettings, system: SystemSettings, help: HelpSettings,
+  changed: ChangedSettings,
+} as const;
+
+const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot, connections: Plug, devices: MonitorSmartphone, people: User, system: ShieldCheck, help: LifeBuoy } as const;
 
 /** How long the setting just reached stays lit: long enough to find it, gone before it is in the way. */
 const LIT_MS = 2400;
 
 /** The pages that sit side by side where there is room, and the width of the pane that is room enough for three. */
-const NEIGHBORS: readonly (readonly SettingsSection[])[] = [['appearance', 'sidebar', 'notifications'], ['agents']];
+const NEIGHBORS: readonly (readonly SettingsPageId[])[] = [['appearance', 'sidebar', 'notifications'], ['agents'], ['connections', 'devices', 'people'], ['system', 'help']];
 const ROOMY_PX = 2400;
 
 export function SettingsPane() {
@@ -52,8 +93,17 @@ export function SettingsPane() {
   const [cursor, setCursor] = useState(0);
   // Counts the arrivals, so asking twice for the same setting lights it twice.
   const [arrival, setArrival] = useState(0);
-  const section: SettingsSection | null = place?.section ?? (isMobile ? null : 'appearance');
-  const hits = useMemo(() => searchSettings(query, tr), [query, tr]);
+  const section: SettingsPageId | null = place?.section ?? (isMobile ? null : 'appearance');
+  const read = useSettingsValues();
+  // How many choices differ from the first values, in all and section by section.
+  const changed = changedValues(read.values).map(({ entry }) => SETTINGS.find((s) => s.id === entry.setting)!.section);
+  const changedIn = (s: SettingsSection) => changed.filter((of) => of === s).length;
+  const changedWords = (n: number) => tr(n === 1 ? 'settingsPage.changedOne' : 'settingsPage.changed', { n });
+  // An import or its undo writes behind the pages already on screen: those read again.
+  const imported = useImport((s) => s.revision);
+  // Processes reads the usage hub: without it the page has no such row.
+  const hub = useHubEverRead();
+  const hits = useMemo(() => searchSettings(query, tr, hub ? [] : ['processes']), [query, tr, hub]);
 
   const go = useCallback((next: SettingsPlace | null) => {
     setPlace(next);
@@ -93,6 +143,20 @@ export function SettingsPane() {
     return () => { watch.disconnect(); clearTimeout(timer); };
   }, [setting, arrival]);
 
+  // One title on a phone, the shell's: it says the section, and its arrow comes back here.
+  const shellTitle = useLayoutMobile();
+  const titled = shellTitle && section ? tr(`settingsPage.section.${section}`) : null;
+  useEffect(() => {
+    usePhoneSettingsPlace.setState({ place: titled ? { title: titled, back: () => go(null) } : null });
+    return () => usePhoneSettingsPlace.setState({ place: null });
+  }, [titled, go]);
+
+  const asking = usePendingMachineRequests(arrival);
+  /** What waits behind a page, said in the index. */
+  const waiting = (s: SettingsSection) => s === 'devices' && asking > 0 && (
+    <NotificationBadge count={asking} testId="settings-nav-devices-requests" ariaLabel={nodeRequestsLabel(asking, tr)} title={nodeRequestsLabel(asking, tr)} className="flex-none" />
+  );
+
   const indexOnly = isMobile && !section;
   // Room for three pages at a reading width: the neighbors sit side by side instead of leaving the screen empty.
   const [roomy, setRoomy] = useState(false);
@@ -113,6 +177,7 @@ export function SettingsPane() {
     return registerFindFallback(findPaneId, () => { searchField.current?.focus(); searchField.current?.select(); });
   }, [findPaneId]);
 
+  const pick = (hit: SettingHit) => go({ section: hit.section, setting: hit.id });
   const onSearchKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       if (!hits.length) return;
@@ -120,7 +185,7 @@ export function SettingsPane() {
       setCursor((c) => (c + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length);
     } else if (e.key === 'Enter' && hits[cursor]) {
       e.preventDefault();
-      go({ section: hits[cursor].section, setting: hits[cursor].id });
+      pick(hits[cursor]);
     } else if (e.key === 'Escape' && query) {
       e.preventDefault();
       e.stopPropagation();
@@ -141,12 +206,12 @@ export function SettingsPane() {
       {!isMobile && !query && <kbd className="kbd" aria-hidden="true">{shortcut('F')}</kbd>}
     </label>
   );
-  const results = query.trim() ? <SearchResults query={query} hits={hits} cursor={cursor} onPick={(h) => go({ section: h.section, setting: h.id })} /> : null;
+  const results = query.trim() ? <SearchResults query={query} hits={hits} cursor={cursor} onPick={pick} /> : null;
 
   if (indexOnly) {
     return (
-      <div ref={root} data-testid="settings-pane" data-place="index" className="h-full overflow-y-auto bg-surface px-4 pb-10 pt-4">
-        <h1 className="mb-3 text-title font-semibold text-app-text">{tr('settingsPage.title')}</h1>
+      <div ref={root} data-testid="settings-pane" data-place="index" className="under-chrome under-chrome-scroll min-h-0 flex-1 overflow-y-auto bg-surface px-4 pb-10 pt-4">
+        <h1 className={shellTitle ? 'sr-only' : 'mb-3 text-title font-semibold text-app-text'}>{tr('settingsPage.title')}</h1>
         {search}
         {results ?? (
           <nav aria-label={tr('settingsPage.index')} className="mt-3 divide-y divide-app-border border-y border-app-border">
@@ -159,65 +224,92 @@ export function SettingsPane() {
                     <span className="block text-body-lg text-app-text">{tr(`settingsPage.section.${s}`)}</span>
                     <span className="block text-compact text-app-text-secondary">{tr(`settingsPage.sectionHint.${s}`)}</span>
                   </span>
+                  {changedIn(s) > 0 && <span data-testid={`settings-nav-${s}-changed`} className="flex-none text-mini text-app-text-secondary">{changedWords(changedIn(s))}</span>}
+                  {waiting(s)}
                   <ChevronRight size={16} aria-hidden="true" className="flex-none text-app-text-muted" />
                 </PressArea>
               );
             })}
+            {changed.length > 0 && (
+              <PressArea data-testid={`settings-nav-${CHANGED_PAGE}`} onClick={() => go({ section: CHANGED_PAGE, setting: null })} className="flex min-h-14 w-full items-center gap-3 px-0.5 text-left">
+                <Undo2 size={18} aria-hidden="true" className="flex-none text-app-text-secondary" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body-lg text-app-text">{tr(`settingsPage.section.${CHANGED_PAGE}`)}</span>
+                  <span className="block text-compact text-app-text-secondary">{tr(`settingsPage.sectionHint.${CHANGED_PAGE}`)}</span>
+                </span>
+                <span data-testid="settings-nav-changed-count" className="flex-none text-compact tabular-nums text-app-text-secondary">{changed.length}</span>
+                <ChevronRight size={16} aria-hidden="true" className="flex-none text-app-text-muted" />
+              </PressArea>
+            )}
           </nav>
         )}
       </div>
     );
   }
 
-  const current = section ?? 'appearance';
+  const current: SettingsPageId = section ?? 'appearance';
   const shown = roomy ? NEIGHBORS.find((group) => group.includes(current)) ?? [current] : [current];
   return (
-    <div ref={root} tabIndex={-1} data-testid="settings-pane" data-place={current} className="@container h-full overflow-hidden bg-surface outline-none">
+    <div ref={root} tabIndex={-1} data-testid="settings-pane" data-place={current} className="under-chrome @container min-h-0 flex-1 overflow-hidden bg-surface outline-none">
       <div className="flex h-full min-h-0 flex-col @4xl:flex-row">
         {!isMobile && (
-          <div className="flex-none px-5 pt-3 @4xl:w-58 @4xl:overflow-y-auto @4xl:border-r @4xl:border-app-border @4xl:px-2 @4xl:pb-3">
+          <div className="flex-none border-b border-app-border px-5 pb-2 pt-[calc(var(--chat-gutter)+0.75rem)] @4xl:w-58 @4xl:border-b-0 @4xl:overflow-y-auto @4xl:border-r @4xl:border-app-border @4xl:px-2 @4xl:pb-3">
             {search}
             {results ?? (
-              <nav aria-label={tr('settingsPage.index')} className="mt-2.5 flex gap-1 @4xl:flex-col @4xl:gap-0.5">
+              <nav aria-label={tr('settingsPage.index')} className="mt-2.5 flex flex-wrap gap-1 @4xl:flex-col @4xl:flex-nowrap @4xl:gap-0.5">
                 {SETTINGS_SECTIONS.map((s) => {
                   const Icon = SECTION_ICON[s];
                   const on = s === current;
                   return (
                     <PressArea
                       key={s} data-testid={`settings-nav-${s}`} aria-current={on ? 'page' : undefined} onClick={() => go({ section: s, setting: null })}
-                      className={`flex min-h-8.5 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-compact transition-colors @4xl:flex-none @4xl:flex-row @4xl:justify-start @4xl:gap-2.5 @4xl:py-0 @4xl:text-prose ${on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
+                      className={`flex min-h-8.5 min-w-0 items-center gap-2 rounded-lg px-2.5 text-compact transition-colors coarse:min-h-11 @4xl:gap-2.5 @4xl:text-prose ${on ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
                     >
                       <Icon size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
-                      <span className="max-w-full text-center leading-tight @4xl:truncate @4xl:text-left">{tr(`settingsPage.section.${s}`)}</span>
+                      <span className="truncate">{tr(`settingsPage.section.${s}`)}</span>
+                      {changedIn(s) > 0 && <span data-testid={`settings-nav-${s}-changed`} className="ml-auto flex-none whitespace-nowrap text-mini font-normal text-app-text-secondary">{changedWords(changedIn(s))}</span>}
+                      {waiting(s)}
                     </PressArea>
                   );
                 })}
+                {changed.length > 0 && (
+                  <PressArea
+                    data-testid={`settings-nav-${CHANGED_PAGE}`} aria-current={current === CHANGED_PAGE ? 'page' : undefined} onClick={() => go({ section: CHANGED_PAGE, setting: null })}
+                    className={`flex min-h-8.5 min-w-0 items-center gap-2 rounded-lg px-2.5 text-compact transition-colors coarse:min-h-11 @4xl:gap-2.5 @4xl:text-prose ${current === CHANGED_PAGE ? 'bg-app-hover font-medium text-app-text' : 'text-app-text hover:bg-app-hover'}`}
+                  >
+                    <Undo2 size={15} aria-hidden="true" className="flex-none text-app-text-secondary" />
+                    <span className="truncate">{tr(`settingsPage.section.${CHANGED_PAGE}`)}</span>
+                    <span data-testid="settings-nav-changed-count" className="ml-auto flex-none text-mini font-normal tabular-nums text-app-text-secondary">{changed.length}</span>
+                  </PressArea>
+                )}
               </nav>
             )}
           </div>
         )}
-        <div data-testid="settings-body" className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div data-testid="settings-body" className={`under-chrome-scroll min-h-0 min-w-0 flex-1 overflow-y-auto ${isMobile ? '' : '@max-4xl:chat-gutter-none'}`}>
           <div className={shown.length > 1 ? 'grid min-h-full auto-cols-fr grid-flow-col divide-x divide-app-border' : 'mx-auto w-full max-w-250'}>
-            {shown.map((s) => (
-              <section key={s} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
-                <div className="mb-4 flex items-center gap-1">
-                  {isMobile && (
+            {shown.map((s) => {
+              const Body = BODY[s];
+              return (
+              <section key={s === 'help' ? s : `${s}-${imported}`} aria-label={tr(`settingsPage.section.${s}`)} data-testid={`settings-section-${s}`} className="@container mx-auto w-full min-w-0 px-4 pb-16 pt-4 md:px-5 @4xl:px-8 @4xl:pt-5.5">
+                <div className={shellTitle ? 'contents' : 'mb-4 flex items-center gap-1'}>
+                  {isMobile && !shellTitle && (
                     <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={() => go(null)} className={`-ml-3 flex h-11 w-11 items-center justify-center rounded-lg text-app-text`}>
                       <ChevronLeft size={20} aria-hidden="true" />
                     </PressArea>
                   )}
-                  <h1 className="text-title font-semibold text-app-text">{tr(`settingsPage.section.${s}`)}</h1>
+                  <h1 className={shellTitle ? 'sr-only' : 'text-title font-semibold text-app-text'}>{tr(`settingsPage.section.${s}`)}</h1>
                 </div>
-                <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
-                  <div className="flex flex-col gap-7">
-                    {s === 'appearance' && <AppearanceSettings />}
-                    {s === 'sidebar' && <SidebarSettings />}
-                    {s === 'notifications' && <NotificationSettings />}
-                    {s === 'agents' && <Suspense fallback={<div className="h-96" />}><AgentSettings /></Suspense>}
-                  </div>
-                </PageRowsContext.Provider>
+                <SettingsValuesContext.Provider value={read}>
+                  <PageRowsContext.Provider value={{ lit: setting ? lit : null }}>
+                    <div className="flex flex-col gap-7">
+                      <Suspense fallback={<div className="h-96" />}><Body /></Suspense>
+                    </div>
+                  </PageRowsContext.Provider>
+                </SettingsValuesContext.Provider>
               </section>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

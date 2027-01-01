@@ -1,3 +1,4 @@
+import { healthReason } from '../../lib/healthReason';
 import { useCallback, useEffect, type RefObject } from 'react';
 import type { Topic, ChatMessage, CompactionMarker, UpdateTopicRequest } from '../../types';
 import type { SendMessageOptions } from '../../hooks/useChat';
@@ -190,7 +191,7 @@ export function useSlashCommandHandler(params: SlashCommandParams) {
         const health = await getSystemHealth();
         const stateLabel: Record<string, string> = { ok: tr('systemHealth.state.ok'), warn: tr('systemHealth.state.warn'), error: tr('systemHealth.state.error'), off: tr('systemHealth.state.off') };
         const rows = health.subsystems.flatMap((item) => [
-          { label: tr(`systemHealth.name.${item.id}`), value: `${stateLabel[item.state]}: ${tr(`systemHealth.reason.${item.reason}`, item.params)}` },
+          { label: tr(`systemHealth.name.${item.id}`), value: `${stateLabel[item.state]}: ${healthReason(item, tr)}` },
           ...(item.state !== 'ok' ? [{ label: tr('systemHealth.actionLabel'), value: tr(`systemHealth.action.${item.reason}`, item.params) }] : []),
           ...(item.lastError ? [{ label: tr('systemHealth.lastErrorLabel'), value: tr('systemHealth.lastError', { message: item.lastError.message, at: new Date(item.lastError.at).toLocaleString(locale) }) }] : []),
         ]);

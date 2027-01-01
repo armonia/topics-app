@@ -85,6 +85,15 @@ const TRIGGER_BASE =
   'transition-colors hover:bg-app-hover ' +
   'disabled:cursor-not-allowed disabled:opacity-50';
 
+/** The longest of the words, in the trigger's own font: the rows are written in the same one. */
+function longestLabel(trigger: HTMLElement, labels: string[]): number {
+  const pen = document.createElement('canvas').getContext('2d');
+  if (!pen) return 0;
+  const { fontStyle, fontWeight, fontSize, fontFamily } = getComputedStyle(trigger);
+  pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+  return Math.max(0, ...labels.map((label) => pen.measureText(label).width));
+}
+
 export function Select<T extends string>({
   value,
   options,
@@ -105,11 +114,9 @@ export function Select<T extends string>({
   // says what is being chosen and how to go back.
   const { isMobile } = useMobile();
   const [open, setOpen] = useState(false);
-  // La larghezza del pannello segue il grilletto, come fa un `<select>`: si
-  // misura all'APERTURA, non a ogni render, perché fra un'apertura e l'altra il
-  // grilletto non si muove e una misura per render costerebbe un reflow ogni
-  // volta che il valore cambia.
-  const [anchorWidth, setAnchorWidth] = useState(0);
+  // The list follows the trigger and its longest choice, as a native one does.
+  // Measured when it OPENS, not at every render: a reflow per value is not worth it.
+  const [size, setSize] = useState({ anchor: 0, longest: 0 });
 
   useEffect(() => {
     if (autoFocus) anchorRef.current?.focus({ preventScroll: true });
@@ -162,7 +169,8 @@ export function Select<T extends string>({
         data-testid={testId}
         onClick={() => {
           if (!open) {
-            setAnchorWidth(anchorRef.current?.getBoundingClientRect().width ?? 0);
+            const trigger = anchorRef.current;
+            if (trigger) setSize({ anchor: trigger.getBoundingClientRect().width, longest: longestLabel(trigger, options.map((o) => o.label)) });
             onOpen?.();
           }
           setOpen((v) => !v);
@@ -181,7 +189,7 @@ export function Select<T extends string>({
         role={footer || isMobile ? 'dialog' : 'listbox'}
         ariaLabel={ariaLabel}
         // A command can carry a name of any length: at the trigger's width it broke letter by letter.
-        width={footer ? 'list' : { anchor: anchorWidth }}
+        width={footer ? 'list' : size}
       >
         {isMobile && <LevelBack title={ariaLabel} onBack={() => setOpen(false)} />}
         {footer || isMobile ? <div role="listbox" aria-label={ariaLabel}>{rows}</div> : rows}

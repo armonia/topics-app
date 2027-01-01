@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { answerNoticeTest } from './apiNoticeAnswer';
 import { noticesApi } from './apiNotices';
 
 /**
@@ -26,16 +27,34 @@ describe('noticesApi', () => {
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
   });
 
+  test('a file of the person is one write, with the mark and as a gesture', async () => {
+    const seen = record();
+    await noticesApi.keepOwnSound('look', 'Bell', new Uint8Array([82, 73, 255]));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toEndWith('/api/notifications/own-sound');
+    expect([seen[0].init.method, seen[0].init.body, seen[0].init.personGesture]).toEqual(['PUT', '{"type":"look","name":"Bell","wav":"Ukn/"}', true]);
+    expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
+  });
+
+  test('one change to several types is one write, with the mark and as a gesture', async () => {
+    const seen = record();
+    await noticesApi.chooseMany(['look', 'finished'], { sound: { volume: 30 } });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].url).toEndWith('/api/notifications/preferences');
+    expect([seen[0].init.method, seen[0].init.body, seen[0].init.personGesture]).toEqual(['PUT', '{"types":["look","finished"],"patch":{"sound":{"volume":30}}}', true]);
+  });
+
   test('a test notice carries the mark and never asks for a signature', async () => {
     const seen = record();
-    await noticesApi.sendTest('decide');
+    await noticesApi.sendTest('decide', 'phone');
+    expect(seen[0].init.body).toBe('{"type":"decide","channel":"phone"}');
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');
     expect(seen[0].init.personGesture).toBeUndefined();
   });
 
   test('the answer to a test goes back as the window, without a signature', async () => {
     const seen = record();
-    await noticesApi.answerTest('t1', { banner: 'delivered', sound: 'off' });
+    await answerNoticeTest('t1', { banner: 'delivered', sound: 'off' });
     expect(seen[0].url).toEndWith('/api/notifications/test/t1/answer');
     expect([seen[0].init.method, seen[0].init.body]).toEqual(['POST', '{"banner":"delivered","sound":"off"}']);
     expect(new Headers(seen[0].init.headers).get('X-Topics-Action-Origin')).toBe('interface');

@@ -11,10 +11,11 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
-import { openProfileMenu } from "./helpers/open-perf-panel";
+import { openProfileMenu, pickSettingsSection } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { VIDEO_ON } from "./video-evidence";
-import { SETTINGS } from "../../client/src/components/SettingsPage/settingsNav";
+import { SETTINGS } from "../../client/src/components/SettingsPage/settingsIndex";
+import { sendToSettings } from "./helpers/settings-section";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -22,13 +23,7 @@ test.use({ video: VIDEO_ON });
 const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
 const DAY = 86_400_000;
 
-async function openSettings(page: Page, place = "appearance") {
-  await page.evaluate((hash) => {
-    window.location.hash = hash;
-    window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
-  }, `#impostazioni/${place}`);
-  await expect(page.getByTestId("settings-pane")).toBeVisible();
-}
+const openSettings = (page: Page, place = "appearance") => sendToSettings(page, place);
 
 interface AxeWindow { axe: { run: (root: string) => Promise<{ violations: Array<{ id: string; nodes: Array<{ target: unknown; failureSummary?: string }> }> }> } }
 
@@ -64,28 +59,35 @@ test.describe("the page", () => {
     await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "sidebar");
   });
 
-  test("SETPAGE-08: every setting of the page is two presses away", async ({ page }) => {
+  test("SETPAGE-08: every setting of the page is the menu's row and a section away", async ({ page }) => {
+    test.setTimeout(90_000); // nine times the whole road, on a busy runner
     // The whole list, written out: a setting that leaves the page has to leave this list by hand.
     const PAGES = {
-      appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone", "shortcuts", "help"],
-      sidebar: ["tabs", "order", "boardRow", "archived", "liveTerminals", "closeArchives", "pinnedClosable"],
-      notifications: ["notices", "noticeTypes", "dockCount", "finishedSeen"],
+      appearance: ["theme", "fontSize", "density", "chatWidth", "language", "timeZone"],
+      sidebar: ["tabs", "order", "boardRow", "archived", "closeArchives", "pinnedClosable", "footMemory", "footCpu", "footFps"],
+      notifications: ["notices", "noticeTypes", "noticeVolume", "noticeRepeat", "noticeAgain", "quietHours", "noticeWhileOpen", "dockCount", "finishedSeen", "noticeAppClosed"],
       agents: [
         "providers", "defaultProvider", "defaultModel", "effort", "fast", "subagentModel",
         "runtime", "checkpoints", "keepAwake", "commandLimit", "readable", "mediaCleanup",
         "projectLimit", "subagentCaps", "consumption", "rotation",
         "worktrees", "diskFloor", "copiesPerProject", "idleBranch", "copiesFolder", "quarantineDays", "otherCopies",
-        "rustBuild", "deletableFolders", "finishedPhrases", "plan", "agentTools", "system", "diskSpace",
+        "rustBuild", "deletableFolders", "finishedPhrases",
       ],
+      connections: ["mcpServers", "calendar", "mailRules"],
+      devices: ["thisDevice", "devices", "machines", "accesses"],
+      people: ["profileCard", "plan", "friends", "organizations", "privacy", "outside"],
+      system: ["health", "agentsJobs", "performance", "terminals", "diskSpace", "agentTools"],
+      help: ["version", "shortcuts", "transfer", "firstRun", "support", "restart"],
     };
     // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
-    // They sit on the same pages, so the two presses hold for them too.
-    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts"];
+    // They sit on the same pages, so the same road holds for them too.
+    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts", "processes"];
     expect([...Object.values(PAGES).flat(), ...CONDITIONAL].sort()).toEqual(SETTINGS.map((s) => s.id).sort());
     await goToApp(page);
     for (const [section, ids] of Object.entries(PAGES)) {
-      await openProfileMenu(page); // first press: the user card
-      await page.getByTestId(`topics-menu-settings-${section}`).click(); // second press: the row, or one of its marks
+      await openProfileMenu(page); // the user card
+      await page.getByTestId("topics-menu-settings-row").click(); // the Settings row
+      await pickSettingsSection(page, section as keyof typeof PAGES); // the index
       await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", section);
       for (const id of ids) await expect(setting(page, id).first(), `${section}/${id}`).toBeVisible();
     }
@@ -152,6 +154,29 @@ test.describe("the page", () => {
     await page.reload();
     await expect(closes).toHaveAttribute("aria-checked", "false");
     await expect(back).toHaveCount(0);
+  });
+
+  test("SETPAGE-04j: each figure at the foot of the column is put away by its switch, in the picture and in the app, and stays so", async ({ page }) => {
+    await goToApp(page);
+    await openSettings(page, "sidebar");
+    const card = page.getByTestId("identity-block");
+    const picture = page.getByTestId("settings-column-preview").locator("[data-preview-foot]");
+    await expect(picture).toContainText("60 fps");
+    for (const [id, figure, sample] of [["footMemory", "figure-memory", "402 MB"], ["footCpu", "figure-cpu", "5%"], ["footFps", "figure-fps", "60 fps"]] as const) {
+      await expect(card.getByTestId(figure)).toBeVisible({ timeout: 20_000 });
+      const put = saved(page, `"${id}":false`);
+      await page.getByTestId(`settings-${id}`).click();
+      await expect(card.getByTestId(figure)).toHaveCount(0);
+      await expect(picture).not.toContainText(sample);
+      await put;
+    }
+    await expect(card.getByTestId("identity-name")).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId("settings-footFps")).toHaveAttribute("aria-checked", "false");
+    await expect(card.getByTestId("figure-fps")).toHaveCount(0);
+    // The value it was born with is beside its name, one press away.
+    await setting(page, "footFps").getByRole("button").click();
+    await expect(card.getByTestId("figure-fps")).toBeVisible({ timeout: 20_000 });
   });
 
   test("SETPAGE-04c: the number on the Dock, the finished ones and the background command are kept by the server", async ({ page }) => {
@@ -363,7 +388,7 @@ test.describe("Working copies", () => {
     await expect(page.getByRole("combobox", { name: "Modello che impagina" })).toContainText("Haiku 5.5");
 
     const free = page.getByTestId("settings-free-models");
-    await expect(free).toContainText("Modelli gratuiti · 2");
+    await expect(free).toContainText("2 modelli · Gratuiti oggi");
     await expect(page.getByTestId("settings-free-model")).toHaveCount(0);
     await free.getByRole("button").click();
     await expect(page.getByTestId("settings-free-model")).toHaveCount(2);
@@ -419,20 +444,24 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900], [3440, 1440
           await expect(page.getByTestId("threshold-line")).toBeVisible({ visible: width >= 1440 });
         }
         if (place.includes("/")) await expect(setting(page, "rustBuild")).toBeVisible();
+        // The waveforms are drawn one at a time after the page.
+        if (place === "notifications") await expect(page.getByTestId("notice-scene").locator("svg rect").first()).toBeVisible();
+        // Uploaded by the CI as `visual-proof-shots-<shard>`: the pages, light and dark, at the four widths.
+        if (!place.includes("/")) {
+          await page.getByTestId("settings-body").evaluate((body) => body.scrollTo(0, 0));
+          await page.screenshot({ path: `test-results/visual-proof/settings-${place}-${scheme}-${width}.png` });
+        }
         // The archived row is the palest thing the picture draws: it has to be read too.
         const archived = page.getByTestId("settings-archived");
-        if (place === "sidebar" && (await archived.getAttribute("aria-checked")) === "false") await archived.click();
+        const shown = place === "sidebar" && (await archived.getAttribute("aria-checked")) === "false";
+        if (shown) await archived.click();
         const sideways = await page.getByTestId("settings-body").evaluate((body) => body.scrollWidth - body.clientWidth);
         expect.soft(sideways, `${place} ${scheme}`).toBeLessThanOrEqual(1);
         const cut = await page.getByTestId("settings-body").locator('[role="combobox"] .truncate').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
         expect.soft(cut, `${place} ${scheme}`).toEqual([]);
         if (width === 3440 && !place.startsWith("agents")) await expect(page.locator('[data-testid^="settings-section-"]')).toHaveCount(3);
         expect.soft(await axeViolations(page), `${place} ${scheme}`).toEqual([]);
-        // Uploaded by the CI as `visual-proof-shots-<shard>`: the pages, light and dark, at the four widths.
-        if (!place.includes("/")) {
-          await page.getByTestId("settings-body").evaluate((body) => body.scrollTo(0, 0));
-          await page.screenshot({ path: `test-results/visual-proof/settings-${place}-${scheme}-${width}.png` });
-        }
+        if (shown) await archived.click();
       }
     }
   });

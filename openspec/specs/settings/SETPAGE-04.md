@@ -8,6 +8,9 @@ di partenza SHALL mostrarlo accanto al nome, con un clic per tornarci. I
 controlli dello stesso tipo SHALL finire sullo stesso bordo, e le tendine avere
 una sola larghezza.
 
+Memoria, processore e fluidità in fondo alla colonna SHALL avere ognuno il suo interruttore,
+accesi all'inizio: spento, la cifra SHALL sparire dalla colonna e dall'anteprima, il nome resta.
+
 #### Scenario: Il testo più grande si vede subito
 - **GIVEN** Aspetto con il testo a 13 px
 - **WHEN** porto il testo a 16 px

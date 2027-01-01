@@ -5,7 +5,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { hermetic } from './fixtures/hermetic';
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { openPerfPanel, openProfileMenu } from "./helpers/open-perf-panel";
+import { openPerfPanel } from "./helpers/open-perf-panel";
 
 /**
  * IL PANNELLO PRESTAZIONI, SUL PERCORSO CHE L'UTENTE PERCORRE DAVVERO.
@@ -56,24 +56,23 @@ test.describe('pannello prestazioni', () => {
                                role: 'owner', personId: 'io' }) }));
   });
 
-  test('si apre dalla barra di stato e mostra numeri, non chiavi', async ({ page }) => {
+  test('si apre dal menu utente e mostra numeri, non chiavi', async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "PERFPANEL-01" });
     await page.goto('/');
     await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
 
-    // The real gesture, now in two steps: the bar lives in the «Topics» menu.
+    // The real gesture: the menu, «Sistema», «Prestazioni».
     await openPerfPanel(page);
 
-    // «Quanto costa» è la riga che porta il numero della memoria — quella che
-    // ha prodotto la segnalazione «1,8 GB».
-    const costo = page.locator('[data-testid="perf-cost"]');
+    // La cifra della memoria — quella che ha prodotto la segnalazione «1,8 GB».
+    const costo = page.locator('[data-testid="settings-figure-memory"]');
     await expect(costo).toBeVisible({ timeout: 10_000 });
     const testoCosto = await costo.innerText();
     expect(testoCosto).toMatch(/\d/); // c'è un numero, non un trattino solo
 
     // NESSUNA CHIAVE GREZZA, da nessuna parte nel pannello. È il difetto che
     // una traduzione mancante produce, ed è invisibile a un test di funzione.
-    const pannello = page.locator('[data-testid="perf-cost"]').locator('xpath=ancestor::div[3]');
+    const pannello = page.locator('[data-testid="settings-performance"]');
     const testo = await pannello.innerText();
     expect(testo).not.toMatch(/\bperf\.[a-zA-Z.]+/);
 
@@ -147,18 +146,14 @@ test.describe('pannello prestazioni', () => {
     expect(testo).not.toMatch(/\bperf\.[a-zA-Z.]+/);
   });
 
-  test('la PRIMA RIGA del menu dice quanta memoria, senza espandere il pannello', async ({ page }) => {
+  test('la card dice quanta memoria senza aprire niente, e la pagina quanta è in RAM adesso', async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "PERFPANEL-01" });
-    // Il numero che l'utente vede per primo è quello della riga CHIUSA, non
-    // quello del pannello: fino al 2026-08-20 la spiegazione stava due clic più
+    // Il numero che l'utente vede per primo è quello della card, non quello
+    // del pannello: fino al 2026-08-20 la spiegazione stava due clic più
     // in là, e chi leggeva «1,8 GB» restava con un numero che significa altro.
     //
-    // It said «the BAR, without opening anything», and that bar is gone from
-    // the desktop: its contents are inside the «Topics» menu
-    // (SIDEBAR-STATUS-01). The half that mattered was not «without opening» —
-    // it was that the number not sit under a SECOND gesture, because a cost
-    // paid to read a datum is a datum nobody reads. That half is still here:
-    // the menu opens and the number is already there, panel still closed.
+    // The number must not sit under a second gesture, because a cost paid to
+    // read a datum is a datum nobody reads: it is on the card.
     await shellWithMetrics(page, {
       version: 'e2e', total_mb: 1989, resident_mb: 594,
       renderer_mb: 1400, gpu_mb: 130, other_mb: 459,
@@ -168,19 +163,14 @@ test.describe('pannello prestazioni', () => {
 
     await page.goto('/');
     await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
-    // ONE gesture: open the menu. The panel stays closed — that is the point.
-    await openProfileMenu(page);
-    // The TOTAL's tooltip, the big number on the row: read by hovering it,
-    // without expanding the panel. Scoped to the menu, because the user card
-    // now carries a `metrics-total` of its own (STATUSLINE-04) and that one
-    // has no tooltip: it IS the glance.
-    const totale = page.locator('[data-testid="sidebar-system-menu"] [data-testid="metrics-total"]');
-    await expect(totale).toBeVisible({ timeout: 15_000 });
-    await expect.poll(async () => (await totale.getAttribute('title')) ?? '', { timeout: 10_000 })
-      .toContain('594');
-    const titolo = (await totale.getAttribute('title'))!;
-    expect(titolo).toMatch(/in RAM adesso|in RAM right now/);
-    expect(titolo).not.toMatch(/\bstatusBar\.[a-zA-Z.]+/);
+    // NO gesture: the number is on the card.
+    await expect(page.getByTestId('identity-me-profile').getByTestId('figure-memory')).toHaveText(/\d.*(MB|GB)/, { timeout: 20_000 });
+    // And what that number means is one line of the page.
+    const part = await openPerfPanel(page);
+    const held = part.getByTestId('settings-split-resident');
+    await expect(held).toContainText('594', { timeout: 10_000 });
+    await expect(held).toContainText(/in RAM adesso|in RAM right now/);
+    expect(await held.innerText()).not.toMatch(/\bperf\.[a-zA-Z.]+/);
   });
 
   test('una misura PARZIALE non produce nessuna riga, invece di inventarne una', async ({ page }) => {
@@ -201,7 +191,7 @@ test.describe('pannello prestazioni', () => {
     await expect(page.locator('[aria-label="Topics sidebar"]').first()).toBeVisible({ timeout: 20_000 });
     await openPerfPanel(page);
     // Il pannello si apre lo stesso e mostra il costo…
-    await expect(page.locator('[data-testid="perf-cost"]')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('[data-testid="settings-figure-memory"]')).toBeVisible({ timeout: 10_000 });
     // …ma sugli stessi numeri del primo caso NON dice il 71%: la misura non
     // regge quell'affermazione.
     const verdetto = page.locator('[data-testid="perf-verdict"]');
@@ -236,9 +226,7 @@ test.describe('pannello prestazioni', () => {
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
       await expect.poll(readEnabled, { timeout: 10_000 }).toBe(false);
-      const stateHint = page.getByTestId('perf-native-git-status').locator('xpath=..');
-      await expect.poll(() => stateHint.innerText(), { timeout: 20_000 })
-        .toMatch(/Spento: si usa git|Off: using git/);
+      await expect(page.getByTestId('settings-section-system').getByText(/Spento: si usa git|Off: using git/)).toBeVisible({ timeout: 20_000 });
 
       await page.reload();
       await openPerfPanel(page);

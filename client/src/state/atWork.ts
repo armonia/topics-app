@@ -1,5 +1,5 @@
 /**
- * WHO IS AT WORK, ONE NUMBER (22/11): the pill on the identity card, the
+ * WHO IS AT WORK, ONE NUMBER (22/11): the tooltip of the identity card, the
  * tail of the agents row in System and the foot of the bell («14 at work»)
  * all say this. Before, the pill and the
  * foot counted Topics alone through two different rules and System added the

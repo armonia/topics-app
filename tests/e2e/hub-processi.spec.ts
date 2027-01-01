@@ -24,7 +24,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { hermetic } from "./fixtures/hermetic";
 import { holdDispatchReconcile, resetPaneStore } from "./helpers/api-fixtures";
 import { openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
-import { openPerfPanel } from "./helpers/open-perf-panel";
+import { openSystemPage, openSystemPart } from "./helpers/open-perf-panel";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { feedRounds, seedRunningCard, type RunningCard } from "./helpers/session-seed";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -47,8 +47,7 @@ async function waitForHub(request: APIRequestContext): Promise<void> {
 
 async function open(page: Page): Promise<void> {
   await page.goto("/");
-  await openPerfPanel(page);
-  await page.getByTestId("menu-system-processes").click();
+  await (await openSystemPart(page, "processes")).getByTestId("settings-open-processes").click();
   await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("machine-processes-mac")).toBeVisible({ timeout: 20_000 });
 }
@@ -155,8 +154,9 @@ test.describe("processes: sessions at the centre", () => {
 
 test("hub off: no Mac, no backup line", async ({ page }) => {
   await page.goto("/");
-  await openPerfPanel(page);
-  await page.getByTestId("menu-system-processes").click().catch(() => {});
+  const system = await openSystemPage(page);
+  await expect(system.getByTestId("settings-system-jump-health")).toBeVisible();
+  await expect(system.getByTestId("settings-open-processes")).toHaveCount(0);
   await expect(page.getByTestId("machine-processes-mac")).toHaveCount(0);
   await expect(page.getByTestId("machine-backup")).toHaveCount(0);
 });

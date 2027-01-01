@@ -1,0 +1,42 @@
+[
+  {
+    "component": "client/src/components/Sidebar/WeekUseRow.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PeopleRow.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PersonRow.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/UserMenuBody.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  }
+]

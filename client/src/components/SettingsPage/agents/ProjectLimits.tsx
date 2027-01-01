@@ -14,8 +14,8 @@ import { QUOTA_LIMIT_CHOICES, type ProjectQuotaRow } from '../../../../../shared
 import { Segmented } from '../../Shared/Segmented';
 import { Select } from '../../Shared/Select';
 import { SettingSpot } from '../SettingSpot';
+import { DEFAULT_PROJECT_LIMIT_PCT } from '../../../../../shared/setting-defaults';
 
-const PROPOSED = 10;
 /** Shares this small would be empty bars: they are counted, not drawn. */
 const SHOWN_FROM = 0.1;
 
@@ -31,7 +31,7 @@ export function ProjectLimits() {
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const proposed = settings?.quotaDefaultUnit === 'currency' ? PROPOSED : settings?.quotaDefaultLimit ?? PROPOSED;
+  const proposed = settings?.quotaDefaultUnit === 'currency' ? DEFAULT_PROJECT_LIMIT_PCT : settings?.quotaDefaultLimit ?? DEFAULT_PROJECT_LIMIT_PCT;
   const used = (r: ProjectQuotaRow) => (week ? r.points7d : r.measured24h !== null && r.limitUnit !== 'currency' ? r.measured24h : r.points24h);
   const all = [...(quota?.projects ?? [])].sort((a, b) => (used(b) ?? 0) - (used(a) ?? 0));
   const rows = all.filter((r) => (used(r) ?? 0) >= SHOWN_FROM || r.limitValue !== null);

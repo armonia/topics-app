@@ -2,21 +2,25 @@
  * A LINK TO «AGENTI E LAVORI» ON ONE FILTER (hub-smistamento, HUBBR-13).
  *
  * The hub's «Lavori» page kept its filter in the address (`#work/<filter>`),
- * and the tray linked there. In Topics the list is a level of System, so the
- * address is `/lavori` or `/lavori/<filter>` (one slug per filter, `SLUGS`):
- * opened, it lands on System > Agenti e lavori with that filter chosen, and is
- * consumed (`replaceState('/')`) like the `/tab/` permalinks, so a reload does
- * not open the menu again. A door inside the app (the palette, a row) asks
+ * and the tray linked there. In Topics the list is a part of Settings > System,
+ * so the address is `/lavori` or `/lavori/<filter>` (one slug per filter,
+ * `SLUGS`): opened, it lands there with that filter chosen, and is consumed
+ * (`replaceState('/')`) like the `/tab/` permalinks, so a reload does not open
+ * the page again. A door inside the app (the palette, a row) asks
  * the same way with `openAgentsJobs(filter)`.
  *
- * Set down AND announced, like `automationTarget`: the level is a lazy chunk
- * that mounts after the request, so it takes the filter when it mounts. The
- * request expires, so a later unrelated open is not steered by an old one.
+ * Set down AND announced, like `automationTarget`: the list is a lazy chunk
+ * that mounts after the request, so it takes the filter when it mounts, or on
+ * the announcement if it is already there. The request expires, so a later
+ * unrelated open is not steered by an old one.
  */
 import { openUserMenu } from './openUserMenu';
 import type { JobFilter } from './agentsJobs';
 
 const VALID_MS = 15_000;
+
+/** Said when a filter is asked for, to a list already on screen. */
+export const AGENTS_JOBS_FILTER_EVENT = 'topics:agents-jobs-filter';
 
 /** The address words of each filter: what a link from the tray or the brief writes. */
 const SLUGS: Record<string, JobFilter> = { 'in-corso': 'running', 'in-attesa': 'waiting', finiti: 'finished' };
@@ -35,10 +39,11 @@ export function takeAgentsJobsFilter(nowMs: number = Date.now()): JobFilter | nu
   return fresh;
 }
 
-/** Open System > Agenti e lavori, on `filter` when given. */
+/** Open «Agenti e lavori», on `filter` when given. */
 export function openAgentsJobs(filter: JobFilter | null = null, nowMs: number = Date.now()): void {
   pending = { filter, at: nowMs };
   openUserMenu('agents');
+  window.dispatchEvent(new Event(AGENTS_JOBS_FILTER_EVENT));
 }
 
 /** The filter an address names: `undefined` when it is not a link to the level, null for `/lavori` alone. */

@@ -47,9 +47,6 @@
   "client/src/components/SettingsPage/agents/WorkCopies.tsx": {
     "draft": "path or address, not a sentence"
   },
-  "client/src/components/Shared/LiveTerminalsLevel.tsx": {
-    "text": "typed into a live terminal, which may be asking for a password: never saved"
-  },
   "client/src/components/Modals/TopicSettingsModal.tsx": {
     "topicName": "short name or identifier, not a sentence",
     "projectPath": "path or address, not a sentence",
@@ -134,15 +131,6 @@
     "subject": "short match patterns of a mail rule",
     "messageClass": "short match patterns of a mail rule"
   },
-  "client/src/components/Settings/NodesSection.tsx": {
-    "nodeAddress": "path or address, not a sentence"
-  },
-  "client/src/components/Settings/PlanSection.tsx": {
-    "gettone": "access token: never saved"
-  },
-  "client/src/components/Sidebar/DevicesLevel.tsx": {
-    "name": "short name or identifier, not a sentence"
-  },
   "client/src/state/pane/devOverlay/MutationLogOverlay.tsx": {
     "filter": "search box: retyped in a second, never sent anywhere"
   },
@@ -181,7 +169,10 @@
   },
   "client/src/components/Automations/WorkflowFields.tsx": {
     "step.title": "short name or identifier, not a sentence",
-    "step.text": { "reason": "a step of the form, moved and removed with no stable key; its command line may carry a token", "count": 2 }
+    "step.text": {
+      "reason": "a step of the form, moved and removed with no stable key; its command line may carry a token",
+      "count": 2
+    }
   },
   "client/src/components/Board/BoardSettingsPanel.tsx": {
     "text": {
@@ -213,5 +204,23 @@
   },
   "client/src/components/Shared/SuggestField.tsx": {
     "value": "a short name picked from names in use, not a sentence"
+  },
+  "client/src/components/SettingsPage/people/AccountAccess.tsx": {
+    "code": "one-time code from the email: never saved"
+  },
+  "client/src/components/SettingsPage/people/PlanBlock.tsx": {
+    "token": "access token: never saved"
+  },
+  "client/src/components/SettingsPage/devices/DeviceName.tsx": {
+    "edit.name": "short name or identifier, not a sentence"
+  },
+  "client/src/components/SettingsPage/devices/PairMachine.tsx": {
+    "pair.address": "path or address, not a sentence"
+  },
+  "client/src/components/SettingsPage/connections/AddServer.tsx": {
+    "path": "path or address, not a sentence"
+  },
+  "client/src/components/SettingsPage/system/TerminalsPart.tsx": {
+    "text": "typed into a live terminal, which may be asking for a password: never saved"
   }
 }

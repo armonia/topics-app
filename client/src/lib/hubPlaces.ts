@@ -11,13 +11,15 @@
 import { automationKeyOfLink, hubPlaceOfLink, type HubPlace } from './hubSystem';
 import { OPEN_INBOX_EVENT, type OpenInboxDetail } from './inboxEvents';
 import { openUserMenu } from './openUserMenu';
+import { openSystemPlace } from '../components/System/systemNav';
 import { openProcessesLog } from '../state/processesLog';
 import { openAutomation } from '../state/automationTarget';
 import { onServerHydrated } from '../state/pane/middleware/serverHydrated';
 
 /** Open the place of Topics that took over a page of the hub. */
 export function openHubPlace(place: HubPlace): void {
-  if (place.kind === 'menu') openUserMenu(place.level);
+  if (place.kind === 'jobs') openUserMenu('agents');
+  else if (place.kind === 'context') openSystemPlace('harness');
   else if (place.kind === 'log') openProcessesLog();
   else if (place.kind === 'bell') window.dispatchEvent(new CustomEvent<OpenInboxDetail>(OPEN_INBOX_EVENT, { detail: { tab: place.tab } }));
   else window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: place.type } }));

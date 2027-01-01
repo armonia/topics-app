@@ -6,7 +6,7 @@ use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_metering::schedule::deliver::settings::{parse_delivery_settings, QuietHours};
 
 use super::routing::{NoticePreference, SoundPreference};
-use super::types::{NoticeSound, NoticeType, NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS};
+use super::types::{notice_sound_id_of, NoticeSound, NoticeType, DECIDE_AGAIN_MINUTES, NOTICE_REPEAT_MAX, NOTICE_SOUND_IDS, OWN_SOUND_ID};
 
 /// The key of an installation that has no owner row yet.
 const NO_PERSON: &str = "owner";
@@ -41,7 +41,7 @@ fn quiet_hours_of(value: &Value) -> Option<QuietHours> {
 pub fn read_notice_preference(db: &Connection, person_id: &str, notice: NoticeType) -> NoticePreference {
     let read = db
         .query_row(
-            "SELECT mac, phone, sound, sound_id, sound_volume, sound_repeat, quiet_from, quiet_to, quiet_tz FROM notice_preferences WHERE person_id = ? AND type = ?",
+            "SELECT mac, phone, sound, sound_id, sound_volume, sound_repeat, quiet_from, quiet_to, quiet_tz, sound_again_min FROM notice_preferences WHERE person_id = ? AND type = ?",
             params![person_id, notice.as_str()],
             |r| {
                 let id: String = r.get(3)?;
@@ -52,11 +52,12 @@ pub fn read_notice_preference(db: &Connection, person_id: &str, notice: NoticeTy
                         on: r.get::<_, i64>(2)? != 0,
                         sound: NoticeSound {
                             // A sound a later release added and this one does not know.
-                            id: if NOTICE_SOUND_IDS.contains(&id.as_str()) { id } else { NoticeSound::default().id },
+                            id: notice_sound_id_of(&id).map_or_else(|| NoticeSound::default().id, String::from),
                             volume: r.get(4)?,
                             repeat: r.get(5)?,
                         },
                         quiet_hours: quiet_hours_of(&json!({ "from": r.get::<_, Option<String>>(6)?, "to": r.get::<_, Option<String>>(7)?, "tz": r.get::<_, Option<String>>(8)? })),
+                        again_min: r.get::<_, Option<i64>>(9)?.filter(|m| DECIDE_AGAIN_MINUTES.contains(m)),
                     },
                 })
             },
@@ -85,7 +86,7 @@ pub fn preference_json(p: &NoticePreference) -> Map<String, Value> {
     out.insert("phone".into(), p.phone.into());
     out.insert(
         "sound".into(),
-        json!({ "id": p.sound.sound.id, "volume": p.sound.sound.volume, "repeat": p.sound.sound.repeat, "on": p.sound.on, "quietHours": quiet }),
+        json!({ "id": p.sound.sound.id, "volume": p.sound.sound.volume, "repeat": p.sound.sound.repeat, "on": p.sound.on, "quietHours": quiet, "againMin": p.sound.again_min }),
     );
     out
 }
@@ -97,27 +98,27 @@ fn whole_in(value: &Value, min: i64, max: i64) -> Option<i64> {
 }
 
 /// `current` with the fields of `patch` on top, or why it is refused. Unknown fields are refused too.
-pub fn patch_notice_preference(current: &NoticePreference, patch: &Value) -> Result<NoticePreference, String> {
+pub fn patch_notice_preference(current: &NoticePreference, patch: &Value, notice: NoticeType) -> Result<NoticePreference, String> {
     let Some(patch) = patch.as_object().filter(|p| !p.is_empty()) else { return Err("nothing to update".into()) };
     let mut next = current.clone();
     for (key, value) in patch {
         match key.as_str() {
             "mac" => next.mac = value.as_bool().ok_or("mac must be a boolean")?,
             "phone" => next.phone = value.as_bool().ok_or("phone must be a boolean")?,
-            "sound" => patch_sound(&mut next.sound, value.as_object().ok_or("sound must be an object")?)?,
+            "sound" => patch_sound(&mut next.sound, value.as_object().ok_or("sound must be an object")?, notice)?,
             other => return Err(format!("unknown field: {other}")),
         }
     }
     Ok(next)
 }
 
-fn patch_sound(sound: &mut SoundPreference, patch: &Map<String, Value>) -> Result<(), String> {
+fn patch_sound(sound: &mut SoundPreference, patch: &Map<String, Value>, notice: NoticeType) -> Result<(), String> {
     for (key, value) in patch {
         match key.as_str() {
             "on" => sound.on = value.as_bool().ok_or("sound.on must be a boolean")?,
             "id" => {
-                let id = value.as_str().filter(|id| NOTICE_SOUND_IDS.contains(id));
-                sound.sound.id = id.ok_or_else(|| format!("sound.id must be one of: {}", NOTICE_SOUND_IDS.join(", ")))?.into();
+                let id = value.as_str().and_then(notice_sound_id_of);
+                sound.sound.id = id.ok_or_else(|| format!("sound.id must be one of: {}, {OWN_SOUND_ID}", NOTICE_SOUND_IDS.join(", ")))?.into();
             }
             "volume" => sound.sound.volume = whole_in(value, 0, 100).ok_or("sound.volume must be a whole number from 0 to 100")?,
             "repeat" => {
@@ -130,6 +131,16 @@ fn patch_sound(sound: &mut SoundPreference, patch: &Map<String, Value>) -> Resul
                 }
                 sound.quiet_hours = quiet;
             }
+            "againMin" => {
+                if notice != NoticeType::Decide {
+                    return Err("sound.againMin is for decide only".into());
+                }
+                let minutes = DECIDE_AGAIN_MINUTES.into_iter().find(|m| value.as_f64() == Some(*m as f64));
+                if !value.is_null() && minutes.is_none() {
+                    return Err("sound.againMin must be null or one of: 2, 5, 15".into());
+                }
+                sound.again_min = minutes;
+            }
             other => return Err(format!("unknown field: sound.{other}")),
         }
     }
@@ -140,8 +151,8 @@ pub fn write_notice_preference(db: &Connection, person_id: &str, notice: NoticeT
     let quiet = p.sound.quiet_hours.as_ref();
     db.execute(
         "INSERT OR REPLACE INTO notice_preferences
-           (person_id, type, mac, phone, sound, sound_id, sound_volume, sound_repeat, quiet_from, quiet_to, quiet_tz, updated_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+           (person_id, type, mac, phone, sound, sound_id, sound_volume, sound_repeat, quiet_from, quiet_to, quiet_tz, sound_again_min, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
         params![
             person_id,
             notice.as_str(),
@@ -154,6 +165,7 @@ pub fn write_notice_preference(db: &Connection, person_id: &str, notice: NoticeT
             quiet.map(|q| q.from.as_str()),
             quiet.map(|q| q.to.as_str()),
             quiet.and_then(|q| q.tz.as_deref()),
+            p.sound.again_min,
             now_iso
         ],
     )?;

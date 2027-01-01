@@ -1,58 +1,27 @@
 /**
  * WHAT A ROW THAT OPENS A FORM SAYS BEFORE YOU OPEN IT.
  *
- * Plan, AI providers, tools, calendar and machines used to be pages of a
- * Settings window, and the only way to learn "which plan am I on" or "is the
- * calendar connected" was to open it and read. Now each lives where it is used
- * (SETHOME-01): the plan and the machines in the user menu, the providers at the
- * foot of the model selector, the tools in the composer's «+», the calendar in
- * its tile's menu. The row that opens each answers the common question in its
- * tail, the way «View» already says the order of the column.
+ * AI providers, tools and calendar live where they are used (SETHOME-01): the
+ * foot of the model selector, the composer's «+», the calendar tile's menu. The
+ * row that opens each answers the common question in its tail («is it
+ * connected»), so nobody opens a form to read it.
  *
  * Pure on purpose. The surfaces fetch the facts while they are open and hand
- * them here; what a fact becomes on screen is the part that can be wrong in silence
- * (a free plan announced as a team, a subscription label made up from a field
- * we do not understand), so it is the part with tests (`formLevelTails.test.ts`).
+ * them here; what a fact becomes on screen is the part that can be wrong in
+ * silence (a subscription label made up from a field we do not understand), so
+ * it is the part with tests (`formLevelTails.test.ts`).
  */
 import type { McpFleetStatus } from '../../../../shared/session-environment';
 import type { ProviderSnapshotEntry, ProvidersSnapshot } from '../../types';
-import { giorniAllaScadenza, scadenzaVicina } from '../Settings/pianoState';
 import { PLAN_USAGE_WARN_AT } from '../../../../shared/provider-hold';
 import { cardsCount, providerCards } from '../Settings/providersModel';
 
 import type { Translate } from '../../../../shared/queue-reason-text';
 
-/** The three facts of `/api/license` the Plan tail reads. */
-export interface LicensePlan {
-  plan: 'free' | 'team';
-  seats: number;
-  /** ms epoch, `null` on the free plan. */
-  expiresAt: number | null;
-}
-
 /** A tail: the words, and whether they ask for attention. */
 export interface Tail {
   text: string;
   warn: boolean;
-}
-
-/** The Plan row's label: the plan's name where the word «Plan» is, not a «Team» on the right. */
-export function planRowLabel(plan: LicensePlan | null, tr: Translate): string {
-  return plan?.plan === 'team' ? tr('userMenu.plan.rowTeam') : tr(plan ? 'userMenu.plan.rowFree' : 'settings.section.plan');
-}
-
-/** What the Plan row adds to its label: the seats of a team, or the expiry that is close. */
-export function planRowTail(plan: LicensePlan | null, now: number, tr: Translate): Tail | null {
-  if (!plan) return null;
-  const seats = plan.plan === 'team'
-    ? (plan.seats === 1 ? tr('userMenu.plan.seatsOne') : tr('userMenu.plan.seats', { n: plan.seats }))
-    : null;
-  if (!scadenzaVicina(plan.expiresAt, now)) return seats === null ? null : { text: seats, warn: false };
-  const days = giorniAllaScadenza(plan.expiresAt, now) ?? 0;
-  const expiry = days < 0
-    ? tr('userMenu.plan.expired')
-    : days === 0 ? tr('userMenu.plan.expiresToday') : tr('userMenu.plan.expiresIn', { n: days });
-  return { text: expiry, warn: true };
 }
 
 /**
@@ -146,13 +115,6 @@ export function calendarTail(settings: { calendarFeedUrl?: string | null; calend
   if (!settings) return null;
   if (!settings.calendarFeedUrl) return tr('userMenu.calendar.none');
   return settings.calendarEnabled === true ? tr('userMenu.calendar.on') : tr('userMenu.calendar.paused');
-}
-
-/** How many nodes this board spans (the local machine is not one). */
-export function nodesTail(nodes: number | null, tr: Translate): string | null {
-  if (nodes === null) return null;
-  if (nodes === 0) return tr('userMenu.none');
-  return nodes === 1 ? tr('userMenu.nodes.one') : tr('userMenu.nodes.many', { n: nodes });
 }
 
 /** The badge's words for requests from other nodes, singular for one. */

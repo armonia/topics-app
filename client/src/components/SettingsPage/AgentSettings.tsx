@@ -32,24 +32,26 @@ import { Select } from '../Shared/Select';
 import { Stepper } from '../Shared/Stepper';
 import { PreferenceRow } from '../Sidebar/PreferenceRow';
 import { TopSessionsSection } from '../Sidebar/TopSessionsSection';
-import { AccountAndComputer } from './agents/AccountAndComputer';
 import { ProjectLimits } from './agents/ProjectLimits';
 import { ProviderRows } from './agents/ProviderRows';
 import { WorkCopies } from './agents/WorkCopies';
+import { PressArea } from '../../ui/primitives/Bare';
+import { JumpBar } from './JumpBar';
+import { showPart } from './system/jumpToPart';
 import { SettingSpot } from './SettingSpot';
 import { useNow } from './useNow';
-import { PressArea } from '../../ui/primitives/Bare';
+import { DEFAULT_COMMAND_MAX_MINUTES, DEFAULT_SUBAGENT_CAPS_PCT } from '../../../../shared/setting-defaults';
 
 const COMMAND_MINUTES = [10, 30, 60, 120, 0] as const;
-/** What the server does when nobody chose (`DEFAULT_COMMAND_MAX_MINUTES`). */
-const COMMAND_DEFAULT = 10;
 const CAPS = [
-  { id: 'child', field: 'subagentChildCap', initial: 4 },
-  { id: 'chain', field: 'subagentChainCap', initial: 10 },
-  { id: 'parent', field: 'subagentParentCap', initial: 12 },
+  { id: 'child', field: 'subagentChildCap', initial: DEFAULT_SUBAGENT_CAPS_PCT.child },
+  { id: 'chain', field: 'subagentChainCap', initial: DEFAULT_SUBAGENT_CAPS_PCT.chain },
+  { id: 'parent', field: 'subagentParentCap', initial: DEFAULT_SUBAGENT_CAPS_PCT.parent },
 ] as const;
 
-const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees', 'computer'] as const;
+const JUMPS = ['providers', 'chats', 'limits', 'consumption', 'finished', 'worktrees'] as const;
+
+const agentPartId = (id: string) => `settings-part-${id}`;
 
 export function AgentSettings() {
   const tr = useT();
@@ -63,17 +65,12 @@ export function AgentSettings() {
   const signIn = (command: string) => window.dispatchEvent(new CustomEvent('topics:open-terminal-with-command', { detail: { command } }));
   const jump = (id: string) => {
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    document.getElementById(`settings-part-${id}`)?.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' });
+    const part = document.getElementById(agentPartId(id));
+    if (part) showPart(part, still ? 'auto' : 'smooth');
   };
   return (
     <>
-      <nav aria-label={tr('settingsPage.agents.jump')} className="sticky top-0 z-20 -mx-2 -mb-2 flex gap-1 overflow-x-auto border-b border-app-border bg-surface px-2 py-1.5">
-        {JUMPS.map((id) => (
-          <PressArea key={id} onClick={() => jump(id)} className={`h-7 flex-none rounded-md px-2.5 text-compact text-app-text-secondary transition-colors hover:bg-app-hover hover:text-app-text coarse:h-11`}>
-            {tr(`settingsPage.agents.jump.${id}`)}
-          </PressArea>
-        ))}
-      </nav>
+      <JumpBar label={tr('settingsPage.agents.jump')} parts={JUMPS.map((id) => ({ id, label: tr(`settingsPage.agents.jump.${id}`) }))} partId={agentPartId} onJump={jump} testId="settings-agents-jump" />
 
       {accounts.present && accounts.decision && <div><Decide decision={accounts.decision} held={accounts.hold !== null} canHold={accounts.hub.gates !== undefined} run={accounts.run} clock={accounts.clock} /></div>}
       {accounts.failure && <p role="alert" className={`text-compact ${DANGER_TEXT}`}>{accounts.failure}</p>}
@@ -166,10 +163,6 @@ export function AgentSettings() {
       <Part id="worktrees">
         <SettingSpot id="worktrees"><SettingGroup title={tr('settingsPage.item.worktrees')} description={tr('settingsPage.agents.worktrees.hint')}><WorkCopies /></SettingGroup></SettingSpot>
       </Part>
-
-      <Part id="computer">
-        <AccountAndComputer />
-      </Part>
     </>
   );
 }
@@ -181,14 +174,14 @@ function Part({ id, children }: { id: (typeof JUMPS)[number]; children: React.Re
 function CommandLimitRow() {
   const tr = useT();
   const { settings, error, patch } = useAppSettingsPatch();
-  const value = settings?.commandMaxMinutes ?? COMMAND_DEFAULT;
+  const value = settings?.commandMaxMinutes ?? DEFAULT_COMMAND_MAX_MINUTES;
   // A number written by hand elsewhere stays visible as itself.
   const steps = (COMMAND_MINUTES as readonly number[]).includes(value) ? [...COMMAND_MINUTES] : [value, ...COMMAND_MINUTES];
   return (
     <PreferenceRow setting="commandLimit" label={tr('settingsPage.item.commandLimit')} hint={error ? tr('settingsPage.saveFailed') : tr('settingsPage.agents.commandLimit.hint')}>
       <Select
         value={String(value)} disabled={!settings} ariaLabel={tr('settingsPage.item.commandLimit')} testId="settings-command-limit" align="right"
-        onChange={(v) => { void patch({ commandMaxMinutes: Number(v) === COMMAND_DEFAULT ? null : Number(v) }); }}
+        onChange={(v) => { void patch({ commandMaxMinutes: Number(v) === DEFAULT_COMMAND_MAX_MINUTES ? null : Number(v) }); }}
         options={steps.map((n) => ({ value: String(n), label: n === 0 ? tr('settingsPage.never') : tr('settingsPage.minutes', { n }) }))}
       />
     </PreferenceRow>

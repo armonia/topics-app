@@ -111,8 +111,6 @@ const SURFACE_IT: Dict = {
   'suggest.loading': 'Carico…',
   'suggest.empty': 'Nessun risultato',
   'pin.here': 'Fissa qui',
-  'systemStatus.archived': 'Archiviati',
-  'systemStatus.refreshing': 'Aggiorno…',
   'pin.unpin': 'Togli pin',
   'mute.on': 'Muta notifiche',
   'mute.off': 'Riattiva notifiche',

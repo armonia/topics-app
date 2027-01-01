@@ -3,7 +3,7 @@
  * sees them. The hub is the fake one (helpers/fake-hub.ts), up for real because
  * a hub known to be down is not asked (HUBBR-04); the command that would switch
  * Hetzner off is stopped in the browser. So the run never touches the real hub
- * nor Hetzner. `HUB_MACHINES_FILE` swaps the machines for a saved hub answer, and `HUB_SHOT` saves the open level as a
+ * nor Hetzner. `HUB_MACHINES_FILE` swaps the machines for a saved hub answer, and `HUB_SHOT` saves the page as a
  * PNG: that is how the proof screenshot is taken without a real browser window.
  *
  * @covers MACHINE-04
@@ -14,7 +14,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { startFakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
-import { pressUserCard } from "./helpers/user-card";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -29,15 +29,7 @@ const fixture = [
 
 async function openDevices(page: Page) {
   await goToApp(page);
-  const card = page.getByTestId("identity-me-profile");
-  await expect(card).toBeVisible({ timeout: 20_000 });
-  await pressUserCard(card);
-  const menu = page.getByTestId("profile-menu");
-  await expect(menu).toBeVisible({ timeout: 10_000 });
-  await menu.getByTestId("profile-menu-devices").click();
-  const level = page.getByTestId("profile-menu-devices-menu");
-  await expect(level).toBeVisible({ timeout: 10_000 });
-  return level;
+  return openSettingsFromMenu(page, "devices");
 }
 
 test("il PC e il server Hetzner stanno tra i dispositivi, e «Spegni tutti» chiede prima", async ({ page, request }) => {
@@ -56,7 +48,9 @@ test("il PC e il server Hetzner stanno tra i dispositivi, e «Spegni tutti» chi
 
     await expect(rows).toHaveCount(2);
     await expect(rows.nth(0)).toContainText("PC");
-    await expect(rows.nth(1)).toContainText("3,83 € su 20 € questo mese");
+    await expect(rows.nth(1)).toContainText("19%");
+    // Money is said as a share of the cap, never as a sum.
+    await expect(rows.nth(1)).not.toContainText("€");
     // the first press only asks
     await rows.nth(1).getByTestId("hub-machine-action").click();
     await expect(level.getByTestId("hub-machine-confirm-text")).toContainText("Cancellare il server acceso?");

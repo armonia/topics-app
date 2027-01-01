@@ -56,7 +56,6 @@ const FIRST_RUN_IT: Dict = {
   'firstRun.account': 'Apri Account',
   'firstRun.done': 'Fatto',
   'firstRun.skip': 'Salta',
-  'firstRun.reopen': 'Configurazione iniziale',
   'firstRun.nameError': 'Non siamo riusciti a salvare il nome.',
   'firstRun.loadError': 'Non siamo riusciti a leggere lo stato di questa macchina.',
 };

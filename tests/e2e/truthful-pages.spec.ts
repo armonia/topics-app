@@ -1,7 +1,7 @@
 /**
- * What is read is always true, for the three places `read-states.spec.ts` does
- * not reach: the consumption tree on its first look, the memory figure of the
- * user card, and the usage row of the menu where no quota was read.
+ * What is read is always true, for the two places `read-states.spec.ts` does
+ * not reach: the consumption tree on its first look and the memory figure of
+ * the user card.
  *
  * Mutation: with `useConsumptionTree` asking a second time only once, the
  * first test is red; with the server's tree always on the shared table, the
@@ -9,7 +9,6 @@
  *
  * @covers USAGE-38
  * @covers STATUSLINE-04
- * @covers HUBBR-12
  */
 import { expect, type Page } from "@playwright/test";
 import type { ConsumptionNode, ConsumptionTreeAnswer } from "../../shared/consumption-tree";
@@ -17,10 +16,7 @@ import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { resetPaneStore } from "./helpers/api-fixtures";
-import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
-import { openProfileMenu } from "./helpers/open-perf-panel";
 import { populated, stubIdentity, withMachineNumbers } from "./helpers/identity-stub";
-import { stubQuotaRate } from "./helpers/quota-rate";
 import { E2E_BASE } from "./helpers/test-server";
 import { pressUserCard } from "./helpers/user-card";
 import { VIDEO_ON } from "./video-evidence";
@@ -115,25 +111,4 @@ test("the memory figure of the card opens Processes, the rest of the card its me
   await memory.click();
   await expect(page.getByTestId("profile-menu")).toHaveCount(0);
   await expect(page.getByTestId("machine-processes")).toBeVisible();
-});
-
-test.describe("the usage row of the menu", () => {
-  let hub: FakeHub | null = null;
-  test.beforeAll(async () => { hub = await startFakeHub(); });
-  test.afterAll(async () => { await hub?.close(); });
-
-  for (const size of SIZES) {
-    test(`${size.width}: with no quota read it says the tokens alone, never a dash`, async ({ page }) => {
-      await page.route("**/api/usage/quota-rate", (route) => route.fulfill({ json: { pointsPerUsd: null } }));
-      await page.setViewportSize(size);
-      await goToApp(page);
-      await openProfileMenu(page);
-      await expect(page.getByTestId("menu-usage-tail")).toHaveText(/^oggi [\d,]+ [Mk] tok$/, { timeout: 20_000 });
-      await page.unrouteAll({ behavior: "ignoreErrors" });
-      await stubQuotaRate(page);
-      await page.reload();
-      await openProfileMenu(page);
-      await expect(page.getByTestId("menu-usage-tail")).toHaveText(/^oggi [\d,]+ [Mk] tok · ≈[\d,.]+% sett\.$/, { timeout: 20_000 });
-    });
-  }
 });

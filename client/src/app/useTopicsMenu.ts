@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { useUserMenuRequest } from '../hooks/useUserMenuHost';
-import { prefetchTopicsMenuItems } from '../components/Sidebar/topicsMenuItemsLazy';
+import { prefetchMobileUserMenu } from '../components/Sidebar/mobileUserMenuLazy';
 import { useSheetDrag } from '../hooks/useSheetDrag';
 import { useDismissable } from '../hooks/useDismissable';
 import { useExitGhost } from '../lib/exitGhost';
@@ -41,18 +41,17 @@ export function useTopicsMenu(isMobile: boolean) {
 
   // On the phone the title menu IS the user menu: it answers `openUserMenu`.
   const openTopicsMenu = useCallback(() => setShowTopicsMenu(true), []);
-  const [topicsMenuRequest, resetTopicsMenuRequest] = useUserMenuRequest(isMobile, openTopicsMenu);
+  useUserMenuRequest(isMobile, openTopicsMenu);
   // The phone's title menu rows are a lazy chunk, warmed once the phone layout is up.
   useEffect(() => {
     if (!isMobile) return;
-    const timer = setTimeout(prefetchTopicsMenuItems, 0);
+    const timer = setTimeout(prefetchMobileUserMenu, 0);
     return () => clearTimeout(timer);
   }, [isMobile]);
   return {
     showTopicsMenu, setShowTopicsMenu,
     topicsMenuRef, topicsDropdownRef, topicsScrimRef,
     topicsMenuPos, setTopicsMenuPos,
-    topicsMenuRequest, resetTopicsMenuRequest,
   };
 }
 

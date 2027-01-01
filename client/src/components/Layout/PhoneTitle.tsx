@@ -17,6 +17,7 @@ import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { tabRenameKey } from '../../lib/renamePane';
 import { TITLE_LABEL } from '../../lib/selectionStyles';
 import { endInlineRename, useInlineRename } from '../../state/inlineRename';
+import { usePhoneSettingsPlace } from '../../state/phoneSettingsPlace';
 import { openTabSheet } from '../../state/tabSheet';
 import { hasPathField } from '../../lib/tabPathField';
 import { FolderTabWords } from '../Shared/FolderTabWords';
@@ -40,7 +41,8 @@ export function PhoneTitle({ pane, actions, leading }: { pane: Pane; actions: Ta
   const sheetKey = `title:${pane.id}`;
   const channelLabel = useChannelLabel();
   const raw = pane.type === 'browser' ? browserTabLabel(pane) : (pane.type === 'channel' && channelLabel) || (pane.type === 'chat' ? chatLabel(pane.title, tr) : pane.title) || getPaneConfig(pane.type).label;
-  const label = pane.type === 'browser' && raw === NEW_TAB_LABEL ? tr('newTab.title') : raw;
+  const section = usePhoneSettingsPlace((s) => (pane.type === 'settings' ? s.place?.title : undefined));
+  const label = section ?? (pane.type === 'browser' && raw === NEW_TAB_LABEL ? tr('newTab.title') : raw);
   const hasAddress = ((pane.type === 'browser' && raw !== NEW_TAB_LABEL) || hasPathField(pane)) && !save;
   return (
     <div

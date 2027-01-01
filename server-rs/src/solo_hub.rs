@@ -93,16 +93,21 @@ fn principals(value: &Value) -> Option<Principals> {
 
 /// What the gate leaves to the one who writes the database (`applyFrontVerdict`):
 /// a device seen again, a credential that is a node's from now on.
-pub(crate) async fn apply_effects(ctx: &Ctx, verdict: &Value) {
+pub(crate) async fn apply_effects(ctx: &Ctx, verdict: &Value, headers: &HeaderMap) {
+    let agent = topics_server_people::solo::stored_user_agent(headers.get(USER_AGENT).and_then(|v| v.to_str().ok()));
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
-    for (key, sql) in [
-        ("touch", "UPDATE devices SET last_seen_at = ?1 WHERE id = ?2"),
-        ("markNode", "INSERT OR IGNORE INTO node_devices (device_id, machine_id, created_at, origin) VALUES (?2, NULL, ?1, 'learned')"),
-    ] {
-        let Some(device) = verdict[key].as_str().map(str::to_string) else { continue };
-        // Best effort, as Bun's `bestEffortWrite`.
-        if let Err(error) = ctx.db.write(move |db| db.execute(sql, params![now, device])).await {
-            eprintln!("[solo] {key} not written: {error}");
+    let device = |key: &str| verdict[key].as_str().map(str::to_string);
+    // Best effort, as Bun's `bestEffortWrite`.
+    if let Some(device) = device("touch") {
+        let written = ctx.db.write(move |db| db.execute("UPDATE devices SET last_seen_at = ?1, user_agent = COALESCE(?2, user_agent) WHERE id = ?3", params![now, agent, device]));
+        if let Err(error) = written.await {
+            eprintln!("[solo] touch not written: {error}");
+        }
+    }
+    if let Some(device) = device("markNode") {
+        let written = ctx.db.write(move |db| db.execute("INSERT OR IGNORE INTO node_devices (device_id, machine_id, created_at, origin) VALUES (?1, NULL, ?2, 'learned')", params![device, now]));
+        if let Err(error) = written.await {
+            eprintln!("[solo] markNode not written: {error}");
         }
     }
 }
@@ -131,7 +136,7 @@ async fn open(State(app): State<Arc<App>>, mut req: Request<Body>) -> Response<B
         return plain(StatusCode::FORBIDDEN, "Forbidden");
     };
     let Some(verdict) = verdict.0.to_str().ok().and_then(|v| serde_json::from_str::<Value>(v).ok()) else { return plain(StatusCode::FORBIDDEN, "Forbidden") };
-    apply_effects(&solo.ctx, &verdict).await;
+    apply_effects(&solo.ctx, &verdict, req.headers()).await;
     if !verdict["refusal"].is_null() {
         return refused(&verdict["refusal"], req.headers().get(ORIGIN));
     }

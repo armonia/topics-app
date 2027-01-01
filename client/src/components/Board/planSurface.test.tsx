@@ -13,7 +13,7 @@
  * is exactly the size of change a later refactor drops without noticing.
  *
  * WHY THIS TEST READS THE SOURCE INSTEAD OF MOUNTING. Mounting is the stronger
- * proof and it is what `ThreadRuns.test.tsx` and `VersionChip.test.tsx` do. It
+ * proof and it is what `ThreadRuns.test.tsx` and `ShellFact.test.tsx` do. It
  * was not available while the surface lived inside `TaskDetail.tsx`, which
  * imports through the `@/…` alias that Vite resolves and `bun test` does not
  * (measured: "Cannot find module '@/lib/popoverStyles'"). The file's other

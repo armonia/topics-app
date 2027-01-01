@@ -3,7 +3,7 @@
  * the rows of the Agents page and the headings of the model selector. The tick
  * is where a steady pace would be by now.
  */
-import { HOT_QUOTA_AT } from '../Sidebar/hotQuota';
+import { HOT_QUOTA_AT } from '../../lib/hotQuota';
 import { WARNING_TEXT } from '../../lib/popoverStyles';
 import { useT } from '../../hooks/useT';
 

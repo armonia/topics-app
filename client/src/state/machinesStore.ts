@@ -20,6 +20,7 @@ import { apiFetch } from '../lib/shell/net';
 
 let machines: Machine[] | null = null;
 let inflight: Promise<void> | null = null;
+let readFailed = false;
 const listeners = new Set<() => void>();
 let unsubFrames: (() => void) | null = null;
 
@@ -37,8 +38,11 @@ async function load(): Promise<void> {
       if (!r.ok) throw new Error(String(r.status));
       const body = await r.json() as { machines?: Machine[] };
       machines = (body.machines ?? []).slice().sort(byName);
+      readFailed = false;
       publish();
     } catch {
+      readFailed = true;
+      publish();
       // "Not known" stays null and never becomes an empty list: `[]` would read
       // as "no node paired" and hide the chip on a card that HAS one, which is
       // worse than a picker that is still loading.
@@ -105,6 +109,7 @@ function subscribe(cb: () => void): () => void {
 }
 
 const snapshot = () => machines;
+const failedSnapshot = () => readFailed;
 const noopSubscribe = () => () => {};
 const getNull = () => null;
 
@@ -121,6 +126,11 @@ export function useMachines(enabled = true): Machine[] | null {
     enabled ? snapshot : getNull,
     getNull,
   );
+}
+
+/** The last read did not answer: a page that lists the machines says so and offers to ask again. */
+export function useMachinesFailed(): boolean {
+  return useSyncExternalStore(subscribe, failedSnapshot, () => false);
 }
 
 /** The paired nodes: every machine except the local row. */

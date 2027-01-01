@@ -119,7 +119,7 @@ export function ContextMenu({ x, y, topic, onClose, onUpdate, onDelete, isPinned
   // right-clicked row. Its levels are `SubmenuItem`s: the menu used to swap its
   // own content, with no way back and a different width at each step.
   return (
-    <ContextMenuPortal open x={x} y={y} onClose={onClose} ariaLabel={tr('names.actionsFor', { name: chatLabel(topic.name, tr) })}>
+    <ContextMenuPortal open width="row" x={x} y={y} onClose={onClose} ariaLabel={tr('names.actionsFor', { name: chatLabel(topic.name, tr) })}>
       {/* STOP FIRST, ARCHIVE AFTER: the trailing rail's order
           (`rowCommandSequence`), said here by which row comes first. Shown
           only while a turn is working, because a row with nothing to stop

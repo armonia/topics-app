@@ -67,8 +67,8 @@ decimals, the numbers computed from the Tailwind theme for the tokens the module
 ### Requirement: STATUS-VISUAL-01d — The chrome signals and the popover inks are aliases
 
 `SEGNALE_ATTESA` and `WARNING_TEXT` SHALL both be `STATUS_INK.wait`; `SEGNALE_GUASTO`
-and `DANGER_TEXT` SHALL both be `STATUS_INK.danger`; `SEGNALE_OK`, `PALLINO_OK` and
-`PALLINO_ATTESA` SHALL be `STATUS_INK.ok`, `STATUS_DOT.ok` and `STATUS_DOT.wait`. The
+and `DANGER_TEXT` SHALL both be `STATUS_INK.danger`; `PALLINO_OK` and
+`PALLINO_ATTESA` SHALL be `STATUS_DOT.ok` and `STATUS_DOT.wait`. The
 source of `chromeSignals.ts` and `popoverStyles.ts` SHALL NOT spell those pairs again.
 
 #### Scenario: the two names of one colour
@@ -90,13 +90,13 @@ SHALL take amber and sign from that table; the mobile waiting door is a door and
 ### Requirement: STATUS-VISUAL-01f — "Working" is sky blue, never green
 
 The `working` entries of the Agents pane (`DOT`, `TEXT` and the group count), of
-`AgentLines` (`SIGNALS.working.tint`), of `AgentsRow` and of the sidebar sub-agents dot
+`AgentsRow` and of the sidebar sub-agents dot
 SHALL use `STATUS_DOT.working` or `STATUS_INK.working`, and `DISPATCH_CHIP.working`
 SHALL use `STATUS_CHIP.working`. None of them SHALL use a green token or `STATUS_*.ok`.
 
 #### Scenario: an agent at work drawn green
-- **GIVEN** the `working` entry of `SIGNALS` in `AgentLines.tsx`, written over several lines
-- **WHEN** its `tint` is set to `STATUS_INK.ok`
+- **GIVEN** the `working` entry of `TEXT` in `AgentSessions.tsx`
+- **WHEN** its ink is set to `STATUS_INK.ok`
 - **THEN** the wiring test fails
 
 ### Requirement: STATUS-VISUAL-01g — Failures are the danger red on card and detail

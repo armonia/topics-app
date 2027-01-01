@@ -4,7 +4,7 @@ import { NavArrow, NavArrows } from '../Shared/NavArrows';
 import { InboxCount, useInboxBadge } from '../Sidebar/Inbox';
 import { useChatInFront } from '../../state/chatInFront';
 import { useT } from '../../hooks/useT';
-import { Search } from 'lucide-react';
+import { ChevronLeft, Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, PanelTab, CompactionMarker } from '../../types';
 import type { GestureOptions } from '../../lib/shell/personGesture';
@@ -23,7 +23,9 @@ import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, load
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
-import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_PHONE, CHROME_BAR_PHONE_STYLE, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS } from '../../lib/selectionStyles';
+import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_PHONE, CHROME_BAR_PHONE_STYLE, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_BUTTON, TAB_GAP_CLASS, tabButton } from '../../lib/selectionStyles';
+import { PressArea } from '../../ui/primitives/Bare';
+import { usePhoneSettingsPlace } from '../../state/phoneSettingsPlace';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
 import { isUtilityPanelId, parseUtilityPanelType } from './UtilityPanel';
 import { utilityPanelName, utilityPanelSubject } from '../../state/pane/adapters/utilityPanelId';
@@ -496,6 +498,8 @@ export function StandaloneChatGroup({
   }, [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, toolPanes, projectNames]);
 
   const surfaceInFront = panes.find((p) => p.id === activePaneId);
+  // On a section of the Settings the row's one arrow goes back to their index.
+  const settingsBack = usePhoneSettingsPlace((s) => (surfaceInFront?.type === 'settings' ? s.place?.back : undefined));
   // The Agents page carries its glyph and the bell in the phone's header (HUBBR-14).
   const agentsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && ['agents', 'automations'].includes(parseUtilityPanelType(activePaneId) ?? '');
   // Build tab notification badge map from context. Project tabs inherit their
@@ -1165,7 +1169,11 @@ export function StandaloneChatGroup({
             // project stands before it (LAYOUT-TITLE-02).
             <div data-testid="phone-title-row" data-phone-title-row="" className={`flex-1 flex items-center min-w-0 self-stretch overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
               <span className="-ml-1.5 mr-0.5 flex flex-shrink-0">
-                <NavArrow way="back" />
+                {settingsBack ? (
+                  <PressArea data-testid="settings-back" aria-label={tr('settingsPage.back')} onClick={settingsBack} className={`${TAB_BUTTON} ${tabButton(false)} select-none app-no-drag`} {...NO_DRAG_REGION}>
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </PressArea>
+                ) : <NavArrow way="back" />}
               </span>
               {projectInTitle && projectTitleTaken && <PhoneProjectCrumb projectPath={getProjectPathFromPaneId(surfaceInFront.id) ?? ''} />}
               {projectInTitle && <div ref={setTitleTabSlot} className="flex flex-1 items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}

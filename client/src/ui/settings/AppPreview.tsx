@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowUp, Archive, Bot, Folder, Kanban, MessageSquare, SquareTerminal } from 'lucide-react';
+import { Activity, ArrowUp, Archive, Bot, Cpu, Folder, Kanban, MemoryStick, MessageSquare, SquareTerminal } from 'lucide-react';
 import clsx from 'clsx';
 import { inPicture, PREVIEW_BUSY, PREVIEW_PALETTE, PREVIEW_PRIMARY, PREVIEW_SCALE, type PreviewTheme } from './previewLook';
 
@@ -43,8 +43,12 @@ function Glyph({ icon: Icon, size = 1.4 }: { icon: typeof Folder; size?: number 
   return <Icon aria-hidden="true" style={{ width: `${size}em`, height: `${size}em`, flex: 'none' }} />;
 }
 
+/** The card at the foot of the column: your name and the figures that are on. */
+export interface PreviewFoot { name: string; memory: boolean; cpu: boolean; fps: boolean }
+
 /** The column: the doors on top, then the projects with what they hold. */
-export function PreviewColumn({ theme, rows, words, board = true, width = '24em' }: {
+export function PreviewColumn({ theme, rows, words, board = true, width = '24em', foot }: {
+  foot?: PreviewFoot;
   theme: PreviewTheme;
   rows: PreviewRow[];
   words: PreviewWords;
@@ -84,8 +88,21 @@ export function PreviewColumn({ theme, rows, words, board = true, width = '24em'
           </div>
         );
       })}
+      {foot && (
+        <div data-preview-foot="" className="mt-auto flex h-28 flex-none items-center gap-6 px-4" style={{ color: p.soft }}>
+          <span className="flex h-20 w-20 flex-none items-center justify-center rounded-full font-semibold text-white" style={{ background: PREVIEW_PRIMARY }}><span className="text-[length:--spacing(10)]">{foot.name.slice(0, 1)}</span></span>
+          <span className="min-w-0 flex-1 truncate text-[length:--spacing(12)]" style={{ color: p.text }}>{foot.name}</span>
+          {foot.memory && <PreviewFigure icon={MemoryStick} text="402 MB" />}
+          {foot.cpu && <PreviewFigure icon={Cpu} text="5%" />}
+          {foot.fps && <PreviewFigure icon={Activity} text="60 fps" />}
+        </div>
+      )}
     </div>
   );
+}
+
+function PreviewFigure({ icon, text }: { icon: typeof Folder; text: string }) {
+  return <span className="flex flex-none items-center gap-2"><Glyph icon={icon} size={1.1} /><span className="text-[length:--spacing(11)]">{text}</span></span>;
 }
 
 /** The chat beside it: text size, room between the messages and column width are the ones given. */

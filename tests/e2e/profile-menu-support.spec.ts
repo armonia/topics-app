@@ -1,5 +1,5 @@
 /**
- * SUPPORT AND COMMUNITY, one row at the foot of the «Appearance» page of the
+ * SUPPORT AND COMMUNITY, one row of the «Help and version» page of the
  * Settings, one URL behind it.
  *
  * The row opens the project's Discord invite outside the app (a system tab on
@@ -24,9 +24,9 @@ test.describe("la voce di supporto nelle Impostazioni", () => {
     // The invite host redirects to another domain; stub it so the popup keeps
     // the URL the row opened instead of the redirect target.
     await page.context().route("https://discord.gg/**", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<html></html>" }));
-    await openSettingsFromMenu(page, "appearance");
+    await openSettingsFromMenu(page, "help");
 
-    const row = page.getByTestId("menu-support");
+    const row = page.getByTestId("settings-support");
     await expect(row).toBeVisible();
     await expect(row).toHaveText(/./);
 
@@ -44,8 +44,8 @@ test.describe("la voce di supporto nelle Impostazioni", () => {
       // Below the desktop breakpoint the sidebar is a drawer, closed by default.
       const sidebar = page.locator('[aria-label="Topics sidebar"]').first();
       if (width < 800 && (await sidebar.getAttribute("data-drawer")) === "closed") await page.keyboard.press("ControlOrMeta+b");
-      await openSettingsFromMenu(page, "appearance");
-      const row = page.getByTestId("menu-support");
+      await openSettingsFromMenu(page, "help");
+      const row = page.getByTestId("settings-support");
       await expect(row).toBeVisible();
       await page.screenshot({ path: `test-results/profile-menu-support/menu-${width}.png` });
     }

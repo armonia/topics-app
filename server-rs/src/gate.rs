@@ -177,7 +177,7 @@ pub async fn layer(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo
             println!("[auth] device {device} called the node routes as a Topics server: it is a node credential from now on");
         }
         let effects = json!({ "touch": outcome.effects.touch_last_seen, "markNode": outcome.effects.mark_node });
-        crate::solo_hub::apply_effects(&solo.ctx, &effects).await;
+        crate::solo_hub::apply_effects(&solo.ctx, &effects, req.headers()).await;
         if outcome.refusal.is_some() {
             return superseded(app.solo.as_deref(), &pathname, req.headers(), &outcome).unwrap_or_else(|| {
                 let mut response = refused(&outcome);

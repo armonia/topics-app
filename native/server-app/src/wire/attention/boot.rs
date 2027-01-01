@@ -35,7 +35,7 @@ use topics_server_tasks::pure::board_questions::{is_thread_speech, parse_questio
 
 use tokio::sync::Notify;
 
-use super::notices::{locked, open_connection};
+use super::notices::{locked, open_connection, run_decide_reminder};
 use super::Questions;
 use crate::wire::claude_code::ClaudeCodeEngine;
 use crate::wire::tasks::Board;
@@ -127,6 +127,10 @@ impl CardTasks for Sources<'_> {
 
     fn review_words(&self, task_id: &str) -> Result<(Value, bool), String> {
         Ok(words_of(self.card(task_id)?.as_ref()))
+    }
+
+    fn board_muted(&self, board_id: &str) -> bool {
+        super::notices::board_muted(self.db, board_id)
     }
 }
 
@@ -357,6 +361,8 @@ pub fn start(app: &Arc<App>) {
         recompose(&app, &db, runtime.clone());
         super::live::follow(&app, live, &runtime);
         read_waits(&app, &db, true);
+        // Only now: before the reread, a question may still look open (NOTIF-ROUTE-07).
+        runtime.spawn(run_decide_reminder(app.clone()));
         runtime.spawn(async move {
             let db = Arc::new(Mutex::new(db));
             let nudge = app.services.get::<WaitsNudge>();

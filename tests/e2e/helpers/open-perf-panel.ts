@@ -1,7 +1,9 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
 import { openPhoneHomeTools } from "./phone-home-tools";
 import { pressUserCard } from "./user-card";
+
+export type SettingsSectionName = "appearance" | "sidebar" | "notifications" | "agents" | "connections" | "devices" | "people" | "system" | "help";
 
 /**
  * THE ONE DOOR OF THE CHROME, opened through the gesture a person makes.
@@ -11,8 +13,8 @@ import { pressUserCard } from "./user-card";
  * being a menu when the five doors of the chrome (three chips at the foot, a
  * dropdown at the top) were folded into one. On the phone the column is a
  * drawer and the identity band does not exist, so the same rows still hang off
- * the title button there. Same rows, one component (`TopicsMenuItems` plus
- * `SidebarSystemMenu`), reached from two different triggers: this helper is
+ * the title button there. Same rows, one component (`UserMenuBody`), reached
+ * from two different triggers: this helper is
  * the only place that knows which trigger belongs to which screen, so a spec
  * asks for "the menu" and never for a testid that exists on one screen only.
  *
@@ -24,7 +26,7 @@ import { pressUserCard } from "./user-card";
  * it shut on the way in.
  */
 export async function openProfileMenu(page: Page): Promise<void> {
-  const rows = page.getByTestId("sidebar-system-menu");
+  const rows = page.getByTestId("user-menu-rows");
   const width = page.viewportSize()?.width ?? Number.POSITIVE_INFINITY;
   const phone = width < LAYOUT_MOBILE_WIDTH;
   // On the phone the trigger left the column with its top row (MOBILE-CHROME-07):
@@ -55,91 +57,79 @@ export async function openProfileMenu(page: Page): Promise<void> {
   await expect(rows).toBeVisible({ timeout: 15_000 });
 }
 
+/** Opens the menu and presses «Sistema» (USERMENU-01): the menu closes on the System page. Hands back the page's section. */
+export async function openSystemPage(page: Page): Promise<Locator> {
+  await openProfileMenu(page);
+  await page.getByTestId("menu-system-status").click();
+  await expect(page.getByTestId("user-menu-rows")).toHaveCount(0, { timeout: 5_000 });
+  const section = page.getByTestId("settings-section-system");
+  await expect(section).toBeVisible({ timeout: 15_000 });
+  return section;
+}
+
+/** One part of the System page (`health`, `agentsJobs`, `performance`, `terminals`, `processes`, `diskSpace`, `agentTools`), reached from the menu and its index on top. */
+export async function openSystemPart(page: Page, part: string): Promise<Locator> {
+  const section = await openSystemPage(page);
+  await section.getByTestId(`settings-system-jump-${part}`).click();
+  const spot = section.locator(`[data-setting="${part}"]`);
+  await expect(spot).toBeInViewport({ timeout: 15_000 });
+  return spot;
+}
+
 /**
- * Opens the performance panel, through the gesture a person actually makes.
- *
- * It used to be one click on the status bar at the foot of the column. That bar
- * is gone from the desktop column since 2026-08-31 (SIDEBAR-STATUS-01): its
- * contents are rows inside the menu, and the row that opens the panel is
- * `menu-system-status`. So the gesture is two steps, open the menu and press
- * the row, and eight call sites across two specs were repeating both.
- *
- * The panel is a LEVEL now, not an accordion under the row (STATUSLINE-05):
- * the row it hangs off is the same one, and it also carries the agents at
- * work: «who is running» and «what it costs» were two rows for one question.
- *
- * AND SINCE 4763a62b IT IS ONE BRANCH DEEPER. That level holds three doors -
- * what is RUNNING, what it has COST, what the MACHINE is doing - and the
- * numbers this helper is after live behind the first, `menu-system-performance`.
- * Before that card the running names and the megabytes sat flat at the top of
- * the level, the only subject without a door of its own next to «usage» and
- * «machine», which both had one.
+ * Opens the performance figures, through the gesture a person actually makes:
+ * the menu, «Sistema», «Prestazioni» in the index of the page. What this
+ * installation holds (open tabs, archived, the bridge) is their last group.
  *
  * `connection-status` did NOT come along: that testid stayed OUTSIDE, on the
  * dot of the user card, because half the suite uses it to know the app is up
  * (layout.fixture, multi-client, tab-sync) and a handle behind a menu cannot
  * answer that question.
  */
-export async function openPerfPanel(page: Page): Promise<void> {
-  await openProfileMenu(page);
-  const button = page.locator('[data-testid="menu-system-status"]');
-  await expect(button).toBeVisible({ timeout: 15_000 });
-  await button.click();
-  const status = page.getByTestId("menu-system-status-menu");
-  await expect(status).toBeVisible({ timeout: 15_000 });
-  const performance = status.getByTestId("menu-system-performance");
-  await expect(performance).toBeVisible({ timeout: 15_000 });
-  await performance.click();
-  await expect(page.getByTestId("menu-system-performance-menu")).toBeVisible({ timeout: 15_000 });
-  // AND THE POINTER LEAVES, which a level opened by a CLICK survives: it is
-  // pinned until something explicit closes it. `TooltipDelegate` strips the
-  // `title` of whatever sits under the pointer, so a spec reading those titles
-  // would find one of them empty and blame the panel.
+export async function openPerfPanel(page: Page): Promise<Locator> {
+  const part = await openSystemPart(page, "performance");
+  // The figures are read only while they are in sight: wait for the first answer.
+  await expect(part.getByTestId("settings-figure-memory")).toBeVisible({ timeout: 15_000 });
+  // AND THE POINTER LEAVES: `TooltipDelegate` strips the `title` of whatever
+  // sits under the pointer, so a spec reading those titles would find one of
+  // them empty and blame the page.
   await page.mouse.move(0, 0);
+  return part;
+}
+
+/** Shuts the menu, open or not. */
+export async function closeProfileMenu(page: Page): Promise<void> {
+  const rows = page.getByTestId("user-menu-rows");
+  if ((await rows.count()) > 0) await page.keyboard.press("Escape");
+  await expect(rows).toHaveCount(0, { timeout: 5_000 });
 }
 
 /**
- * SHUTS THE MENU, however many levels are open.
- *
- * One Escape closes the level under the pointer, not the whole menu: a spec
- * that opened a sub-level and then pressed Escape once was left with the menu
- * still over the column, and the click it made next went to the dismiss layer
- * instead of the row it aimed at. What that looks like from the outside is a
- * row that was clicked and did nothing.
+ * Picks a section in the index of an open (or opening) Settings page; hands back
+ * the section. The phone shows the index or one section, never both: a page left
+ * on a section goes back to the index first.
  */
-export async function closeProfileMenu(page: Page): Promise<void> {
-  const rows = page.getByTestId("sidebar-system-menu");
-  for (let i = 0; i < 4 && (await rows.count()) > 0; i++) {
-    await page.keyboard.press("Escape");
-    await expect(rows).toHaveCount(0, { timeout: 2_000 }).catch(() => {});
-  }
-  await expect(rows).toHaveCount(0, { timeout: 5_000 });
+export async function pickSettingsSection(page: Page, section: SettingsSectionName): Promise<Locator> {
+  const pane = page.getByTestId("settings-pane");
+  await expect(pane).toBeVisible({ timeout: 15_000 });
+  const back = page.getByTestId("settings-back");
+  if (await back.isVisible()) await back.click();
+  await pane.getByTestId(`settings-nav-${section}`).click();
+  const panel = page.getByTestId(`settings-section-${section}`);
+  await expect(panel).toBeVisible({ timeout: 15_000 });
+  return panel;
 }
 
 /**
  * WHAT THE COLUMN SHOWS: archived and order.
  *
- * They are on the «Sidebar» page of the Settings, two presses from anywhere.
- * The specs address them by testid: `settings-archived` and `settings-order`.
+ * They are on the «Sidebar» page of the Settings: the menu's row, then the
+ * index. The specs address them by testid: `settings-archived` and
+ * `settings-order`.
  */
 export async function openColumnViewMenu(page: Page): Promise<void> {
   await openProfileMenu(page);
-  await page.getByTestId("topics-menu-settings-sidebar").click();
-  await expect(page.getByTestId("settings-section-sidebar")).toBeVisible({ timeout: 15_000 });
-  await page.mouse.move(0, 0);
-}
-
-/**
- * WHAT WAS «THIS COMPUTER»: the status rows of this installation (open tabs,
- * archived, the health list, the gateway) under Performance.
- *
- * The machine is a view of its own now (the machine's Processes, with the
- * usage hub), and what the level said about this window moved under
- * Performance, next to the agents and the weights. So the gesture is the
- * performance one, and this name stays for the specs that read a status row.
- */
-export async function openMachinePanel(page: Page): Promise<void> {
-  await openPerfPanel(page);
-  await expect(page.getByTestId("system-status-panel")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("topics-menu-settings-row").click();
+  await pickSettingsSection(page, "sidebar");
   await page.mouse.move(0, 0);
 }

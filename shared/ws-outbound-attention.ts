@@ -84,6 +84,17 @@ export const noticeTestSchema = z.looseObject({
 });
 
 /**
+ * An unanswered «decide» rings again, to the windows of one person: a sound, no
+ * banner. `id` is one per round, what the windows claim so that one plays it.
+ * Sender `server/notices/decide-reminder.ts`.
+ */
+export const noticeRingSchema = z.looseObject({
+  type: z.literal('notice:ring'),
+  id: z.string(),
+  sound: noticeSoundSchema,
+});
+
+/**
  * One subject's state changed: state, epoch, seen, unread, tasks. `live` is
  * false for a recomposition at boot, which never announces. `announce` comes
  * with a new epoch: the banner's words, and `bornSeen` when the subject was in

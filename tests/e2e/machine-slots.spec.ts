@@ -1,7 +1,7 @@
 import { test, expect } from "./fixtures/test-fixtures";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -26,7 +26,7 @@ test("the Machines section declares how many cards a node runs at once", async (
     await route.fulfill({ json: { ...node, slots: 4 } });
   });
   await goToApp(page);
-  const panel = await openUserMenuLevel(page, "nodes");
+  const panel = await openSettingsFromMenu(page, "devices");
   const field = panel.getByTestId("node-slots-pc-1");
   await expect(field).toBeVisible({ timeout: 15_000 });
   await field.fill("4");
@@ -57,14 +57,14 @@ test("the cloud row shows its limit and an emptied field saves no limit", async 
     await route.fulfill({ json: view() });
   });
   await goToApp(page);
-  const panel = await openUserMenuLevel(page, "nodes");
+  const panel = await openSettingsFromMenu(page, "devices");
   const field = panel.getByTestId("node-slots-cloud-1");
   const seats = panel.getByTestId("node-cloud-seats-cloud-1");
   await expect(field).toHaveValue("8", { timeout: 15_000 });
   await expect(field).toHaveAttribute("max", "32");
   await expect(seats).toContainText("8");
   const shots = process.env.SHOTS_DIR;
-  if (shots) await panel.getByTestId("node-slots").screenshot({ path: `${shots}/cloud-limit-8.png` });
+  if (shots) await panel.getByTestId("settings-page-nodes").screenshot({ path: `${shots}/cloud-limit-8.png` });
   if (shots) await page.screenshot({ path: `${shots}/settings-limit-8.png` });
   await field.fill("");
   await field.blur();
@@ -72,6 +72,6 @@ test("the cloud row shows its limit and an emptied field saves no limit", async 
   expect(patches[0]).toEqual({ slots: null });
   await expect(seats).toContainText("32");
   await expect(field).toHaveValue("");
-  if (shots) await panel.getByTestId("node-slots").screenshot({ path: `${shots}/cloud-no-limit.png` });
+  if (shots) await panel.getByTestId("settings-page-nodes").screenshot({ path: `${shots}/cloud-no-limit.png` });
   if (shots) await page.screenshot({ path: `${shots}/settings-no-limit.png` });
 });

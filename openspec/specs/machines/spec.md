@@ -107,23 +107,23 @@ MISURA: `bun test server/routes/machines.model-token.test.ts` verde.
 
 ### Requirement: MACHINE-04 — Il PC e il server Hetzner stanno tra i dispositivi come li vede l'hub
 
-Il livello Dispositivi SHALL elencare, sotto «questo computer», le macchine non locali
+La pagina Dispositivi SHALL elencare, fra le Macchine, le macchine non locali
 dell'hub (`GET /api/hub/machines`: il PC e il server Hetzner a consumo) con stato,
-spesa sul tetto e pallino; un hub che non risponde SHALL non produrre righe, mai un
+quota del tetto di spesa e pallino; un hub che non risponde SHALL non produrre righe, mai un
 errore. Un comando della macchina («Spegni tutti») SHALL chiedere conferma con la
 frase dell'hub e partire solo dal secondo tasto, verso un percorso `/api/...` del
 solo hub (`/api/hub/<resto>`).
 
-MISURA: `cd client && bun test src/lib/hubMachines.test.ts src/components/Sidebar/HubMachineRows.test.tsx` verde.
+MISURA: `cd client && bun test src/lib/hubMachines.test.ts src/components/SettingsPage/devices/MachineLines.test.tsx` verde.
 
 #### Scenario: le macchine non locali dell'hub
 - **GIVEN** l'hub risponde con il Mac locale, il PC e il server Hetzner
-- **THEN** il livello Dispositivi SHALL mostrare una riga per il PC e una per il server Hetzner, con stato, spesa sul tetto e pallino
+- **THEN** la pagina Dispositivi SHALL mostrare una riga per il PC e una per il server Hetzner, con stato, quota del tetto di spesa e pallino
 - **AND** il Mac locale SHALL restare fuori, perché è già «questo computer»
 
 #### Scenario: un hub che non risponde
 - **GIVEN** un hub che non risponde
-- **THEN** il livello Dispositivi SHALL non produrre righe e nessun errore
+- **THEN** la pagina Dispositivi SHALL non produrre righe e nessun errore
 
 #### Scenario: «Spegni tutti» chiede prima
 - **GIVEN** una macchina con il comando «Spegni tutti»

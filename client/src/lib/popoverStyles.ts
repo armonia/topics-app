@@ -62,6 +62,8 @@ export const POPOVER_MARGIN = 8;
 export const MENU_WIDTH = {
   /** Commands, and every level of a menu of commands. */
   menu: 240,
+  /** The menu of a row of the sidebar, and its levels: chat, project, folder, page, terminal. One width, whatever the row. */
+  row: 320,
   /** A list to search or read, or a short form. */
   list: 320,
   /** A form with buttons beside its fields, a panel of data. */
@@ -78,20 +80,33 @@ export const MENU_WIDTH = {
   viewer: 736,
 } as const;
 
-/** A role of the scale; the trigger's own width, inside bounds (`Select`, as a
+/** A role of the scale; the trigger's own width and its longest choice (`Select`, as a
  *  native one does); the width of the field a list is typed into; or of the
- *  card a panel describes (`SessionPeek`: as wide as it, column or phone). */
-export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number } | { field: number } | { card: number };
+ *  card a panel describes (`SessionPeek`: as wide as it, column or phone); or of
+ *  the sidebar row a menu stands on: as wide as the column, never under a list. */
+export type MenuWidth = keyof typeof MENU_WIDTH | { anchor: number; longest: number } | { field: number } | { card: number } | { sidebar: number };
+
+/** A level as narrow as a list: the gloss of a preference goes under its line, and its select takes the room left. */
+export const isListWide = (width: MenuWidth): boolean => width === 'list' || width === 'row';
 
 /** How far a list may follow its trigger. */
 const ANCHOR_WIDTH = { min: 160, max: 320 } as const;
+
+/** What a row of a `Select` has around its words: borders 2, padding 24, tick 13, gap 8, scrollbar 4. */
+const CHOICE_ROOM = 51;
+/** The same less what the trigger has around them (37): a list this much wider holds every line the trigger holds. */
+const TICK_ROOM = 14;
 
 /** The width in px, before the window's ceiling. */
 export function menuWidthPx(width: MenuWidth): number {
   if (typeof width === 'string') return MENU_WIDTH[width];
   if ('field' in width) return Math.round(width.field);
   if ('card' in width) return Math.round(width.card);
-  return Math.round(Math.min(ANCHOR_WIDTH.max, Math.max(ANCHOR_WIDTH.min, width.anchor)));
+  if ('sidebar' in width) return Math.max(MENU_WIDTH.list, Math.round(width.sidebar));
+  const wide = width.anchor + TICK_ROOM;
+  const followed = Math.min(ANCHOR_WIDTH.max, Math.max(ANCHOR_WIDTH.min, wide));
+  // A choice that stays on one line in the trigger stays on one line in the list.
+  return Math.ceil(Math.max(followed, Math.min(width.longest + CHOICE_ROOM, Math.max(MENU_WIDTH.panel, wide))));
 }
 
 /** The CSS width: never wider than the window minus its margins. */

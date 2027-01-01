@@ -182,7 +182,7 @@ function FolderBlock({ node, renderRow, countsOf, holdsFront, searching, pinned,
       </Shell>
 
       {menu && (
-        <ContextMenuPortal open x={menu.x} y={menu.y} onClose={() => setMenu(null)} testId="folder-menu">
+        <ContextMenuPortal open width="row" x={menu.x} y={menu.y} onClose={() => setMenu(null)} testId="folder-menu">
           <RowMenuItem icon={Pencil} label={tr('folders.editEntry')} testId="folder-edit" onClick={() => { setMenu(null); edit(folder.id); }} />
           <MoveToFolderEntries entry={{ folder: folder.id }} onDone={() => setMenu(null)} />
           {onTogglePin && (

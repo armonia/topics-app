@@ -27,7 +27,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
-import { openSettingsFromMenu } from "./helpers/user-menu";
+import { openHomePanel, requestUserMenu } from "./helpers/user-menu";
 import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import {
@@ -41,7 +41,7 @@ import {
   watch,
 } from "./helpers/motion-surface";
 import { mockHistoryWithMedia } from "./helpers/sse-helpers";
-import { reachVersionChip } from "./helpers/open-version-chip";
+import { openVersionPage } from "./helpers/open-version-page";
 import { E2E_BASE } from "./helpers/test-server";
 import { pressUserCard } from "./helpers/user-card";
 
@@ -144,18 +144,16 @@ test.describe("Floating surfaces enter and leave", () => {
     await expectExit(page, "notification panel", "popover", POPOVER_MAX_MS);
   });
 
-  // A form level (the plan, on its Settings page; the machines, in the menu)
-  // moves like every level, with no veil of its own.
-  test("MOTION-04e: a form level (Plan)", async ({ page }) => {
+  // A form that opens over its anchor moves like every popover, with no veil of its own.
+  test("MOTION-04e: a form in its panel (Tools)", async ({ page }) => {
     await ready(page);
-    await openSettingsFromMenu(page, "agents");
-    await watch(page, '[data-testid="topics-menu-plan-menu"]');
-    await page.getByTestId("topics-menu-plan").click();
-    await expect(page.getByTestId("topics-menu-plan-menu")).toBeVisible();
-    await expectEntrance(page, "form level", POPOVER_MAX_MS, COMPOSITOR_PROPS);
+    const panel = '[data-testid="home-panel-tools"]';
+    await watch(page, panel);
+    await openHomePanel(page, "tools");
+    await expectEntrance(page, "form panel", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("topics-menu-plan-menu")).toHaveCount(0);
-    await expectExit(page, "form level", "popover", POPOVER_MAX_MS);
+    await expect(page.locator(panel)).toHaveCount(0);
+    await expectExit(page, "form panel", "popover", POPOVER_MAX_MS);
   });
 
   test("MOTION-04f: the palette, its veil and the same exit", async ({ page }) => {
@@ -206,17 +204,14 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     await expectExit(page, "user menu", "popover", POPOVER_MAX_MS);
   });
 
-  test("MOTION-04n: a level of the user menu (the version row)", async ({ page }) => {
+  test("MOTION-04n: the user menu that leaves for a page goes with the same exit", async ({ page }) => {
     await ready(page);
+    await watch(page, '[data-testid="profile-menu"]');
     await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("profile-menu")).toBeVisible();
-    await watch(page, '[data-testid="menu-version-menu"]');
     await page.getByTestId("menu-version").click();
-    await expect(page.getByTestId("menu-version-menu")).toBeVisible();
-    await expectEntrance(page, "user menu level", POPOVER_MAX_MS, COMPOSITOR_PROPS);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("menu-version-menu")).toHaveCount(0);
-    await expectExit(page, "user menu level", "popover", POPOVER_MAX_MS);
+    await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    await expectExit(page, "user menu", "popover", POPOVER_MAX_MS);
   });
 
   test("MOTION-04o: the keyboard shortcuts dialog", async ({ page }) => {
@@ -276,9 +271,9 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
       }],
     }));
     await ready(page);
-    await (await reachVersionChip(page)).click();
+    const help = await openVersionPage(page);
     await watch(page, ':has(> [data-testid="changelog-modal"]) > :first-child');
-    await page.getByTestId("changelog-open").click();
+    await help.getByTestId("settings-changelog-all").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();
     await expectEntrance(page, "changelog veil", MODAL_MAX_MS, ["opacity"]);
@@ -287,8 +282,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     await expectExit(page, "changelog", "modal", MODAL_MAX_MS);
 
     // The fold, read on the list the "under the hood" button reveals.
-    await (await reachVersionChip(page)).click();
-    await page.getByTestId("changelog-open").click();
+    await help.getByTestId("settings-changelog-all").click();
     await expect(modal).toBeVisible();
     const fold = '[data-testid="changelog-modal"] button + ul';
     await watch(page, fold);
@@ -588,10 +582,12 @@ test.describe("Reduced motion, everywhere", () => {
     await expect(page.getByTestId("inbox-panel")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("inbox-panel")).toHaveCount(0);
-    await page.keyboard.press("Meta+,");
+    await requestUserMenu(page);
     await expect(page.getByTestId("profile-menu")).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    await page.keyboard.press("Meta+,");
+    await expect(page.getByTestId("settings-pane")).toBeVisible();
     await page.keyboard.press("Meta+k");
     await expect(page.getByTestId("command-palette")).toBeVisible();
     await page.keyboard.press("Escape");

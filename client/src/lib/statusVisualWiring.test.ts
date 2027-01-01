@@ -110,7 +110,7 @@ function elementAround(src: string, anchor: string): string {
 }
 
 const ROSE = /\b(?:rose|pink)-\d/;
-const GREEN = /\b(?:emerald|green)-\d|STATUS_(?:DOT|INK|CHIP)\.ok\b|PALLINO_OK|SEGNALE_OK|SUCCESS_TEXT/;
+const GREEN = /\b(?:emerald|green)-\d|STATUS_(?:DOT|INK|CHIP)\.ok\b|PALLINO_OK|SUCCESS_TEXT/;
 const DANGER = /STATUS_CHIP\.danger|STATUS_INK\.danger|DANGER_TEXT/;
 
 describe('statusVisual wiring', () => {
@@ -155,10 +155,6 @@ describe('statusVisual wiring', () => {
     expect(groupCount).toContain('STATUS_INK.working');
     expect(groupCount).toContain('<AgentStateGlyph state="working" />');
     expect(groupCount).not.toMatch(GREEN);
-
-    const lines = entry(objectOf(read('Sidebar/AgentLines.tsx'), 'SIGNALS'), /\bworking:\s*/);
-    expect(lines).toContain('tint: STATUS_INK.working');
-    expect(lines).not.toMatch(GREEN);
 
     // The Agents tile says it in a pill tinted by its tone (card 76c69af7).
     const row = read('Sidebar/AgentsRow.tsx');

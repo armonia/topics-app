@@ -8,7 +8,6 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
 import { openNotices } from "./helpers/system-notice";
 import { clickModel, modelDoor } from "./helpers/chat-work";
-import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 // The app's service worker has a fetch handler. Once it controls the page (from
@@ -161,28 +160,6 @@ test.describe("model chip: a menu chunk that fails to load is never silent", () 
     await expect(page.getByTestId("session-profile-panel")).toBeVisible();
     await expect(prompt).toHaveCount(0);
     expect(await page.evaluate(() => (window as unknown as { __staleSignals: number }).__staleSignals)).toBe(0);
-  });
-
-  test("the update panel's warm-up that fails is reported, not swallowed", async ({ page }) => {
-    test.info().annotations.push({ type: "spec", description: "BUNDLE-TOAST-02" });
-    const logged: string[] = [];
-    page.on("console", (message) => { if (message.type() === "error") logged.push(message.text()); });
-    let hits = 0;
-    await page.route(/\/assets\/VersionPanel-[^/]+\.js(\?.*)?$/, (route) => {
-      hits += 1;
-      return route.fulfill({
-        status: 200,
-        contentType: "text/javascript",
-        body: "throw new Error('version-panel-eval-bug');\nexport const VersionPanel = null;\n",
-      });
-    });
-    await goToApp(page);
-    // The system menu warms the panel as soon as it mounts, i.e. when the
-    // card's menu opens.
-    await pressUserCard(page.getByTestId("identity-me-profile"));
-    await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
-    await expect.poll(() => hits).toBeGreaterThan(0);
-    await expect.poll(() => logged.some((line) => line.includes("failed to evaluate"))).toBe(true);
   });
 
   test("with the sidebar collapsed the prompt is still in view", async ({ page }) => {

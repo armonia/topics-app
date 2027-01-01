@@ -124,9 +124,9 @@ fn card_of_row(db: &Connection, table: &str, row: i64) -> Option<String> {
 }
 
 /// The card as the service answers it, read before the store is locked.
-struct Read(Option<(Value, Vec<Value>)>);
+struct Read<'a>(Option<(Value, Vec<Value>)>, &'a Connection);
 
-impl CardTasks for Read {
+impl CardTasks for Read<'_> {
     fn wait_on_person(&self, _task_id: &str) -> Result<Option<String>, String> {
         Ok(wait_of(self.0.as_ref()))
     }
@@ -134,12 +134,36 @@ impl CardTasks for Read {
     fn review_words(&self, _task_id: &str) -> Result<(Value, bool), String> {
         Ok(words_of(self.0.as_ref()))
     }
+
+    fn board_muted(&self, board_id: &str) -> bool {
+        super::notices::board_muted(self.1, board_id)
+    }
 }
 
 fn sync(app: &Arc<App>, db: &Connection, store: &Mutex<AttentionStore>, runtime: &Handle, id: &str) -> Result<(), String> {
     // Only a review and a park are read whole: every other card is one row.
     let sql = "SELECT 1 FROM tasks WHERE id = ? AND archived = 0 AND status IN ('review', 'backlog')";
     let can_wait = db.query_row(sql, [id], |_| Ok(())).optional().map_err(|e| e.to_string())?.is_some();
-    let read = Read(if can_wait { Sources::new(app, db, runtime.clone()).card(id)? } else { None });
+    let read = Read(if can_wait { Sources::new(app, db, runtime.clone()).card(id)? } else { None }, db);
     sync_card(&mut locked(store), db, &read, id)
+}
+
+#[cfg(test)]
+mod muted_tests {
+    use super::*;
+
+    /// A card that moves on a live server follows the same setting as one read at the start.
+    #[test]
+    fn a_card_that_moves_knows_its_board_is_muted() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE ui_state (key TEXT, value TEXT); CREATE TABLE projects (id TEXT, path TEXT); \
+             INSERT INTO projects VALUES ('b1', '/work/quiet'), ('b2', '/work/loud'); \
+             INSERT INTO ui_state VALUES ('settings', '{\"mutedProjects\":[\"/work/quiet\"]}')",
+        )
+        .unwrap();
+        let read = Read(None, &db);
+        assert!(read.board_muted("b1"));
+        assert!(!read.board_muted("b2"));
+    }
 }

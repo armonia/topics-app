@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import '../../lib/i18n-people-words';
 import { useCallback, useEffect, useState } from 'react';
 import { User, UserRound, Pencil, Plus, X, Trash2, Lock } from 'lucide-react';
@@ -7,6 +8,7 @@ import { useConfirm } from '../../hooks/useConfirm';
 import { membriDaRisposta, splitMembri, type Membro, type Ruolo } from './membri';
 import { Select } from '../Shared/Select';
 import { openPersonProfile } from '../../state/profileTarget';
+import { PALLINO_OK } from '../Sidebar/chromeSignals';
 import { apiFetch } from '../../lib/shell/net';
 
 /**
@@ -137,7 +139,11 @@ export function TolliQueue({ tolti, onDelete, inCorso, rifiuto, t }: {
   );
 }
 
-export function IdentitySection({ onOrgChange }: {
+export function IdentitySection({ onOrgChange, online, initialOrgId }: {
+  /** The group a door asked for: selected once the list holds it. */
+  initialOrgId?: string;
+  /** Who else is around right now, by person. */
+  online?: ReadonlySet<string>;
   /**
    * Called whenever the SELECTED group changes — creation, deletion, the
    * picker above two groups, or the installation's own group settling in on
@@ -200,7 +206,12 @@ export function IdentitySection({ onOrgChange }: {
     } catch { setMembri([]); }
   }, []);
 
-  useEffect(() => { void carica(); void loadGroups(); }, [carica, loadGroups]);
+  useEffect(() => {
+    void carica();
+    void loadGroups().then((list) => {
+      if (initialOrgId && list.some((g) => g.id === initialOrgId)) setScelto(initialOrgId);
+    });
+  }, [carica, loadGroups, initialOrgId]);
 
   // La selezione parte dal gruppo dell'INSTALLAZIONE — quello che
   // `/api/auth/me` dichiara — e si sposta solo se quello scelto sparisce
@@ -561,7 +572,10 @@ export function IdentitySection({ onOrgChange }: {
               </div>
             ) : (
               <div className="flex items-center gap-2">
-                <User size={13} className="flex-shrink-0 text-app-text-tertiary" />
+                <span className="relative flex-shrink-0 text-app-text-tertiary">
+                  <User size={13} />
+                  {online?.has(m.id) && <span data-testid={`org-member-online-${m.id}`} role="img" aria-label={t('profile.online')} title={t('profile.online')} className={`absolute -bottom-px -right-px h-1.5 w-1.5 rounded-full ring-1 ring-surface ${PALLINO_OK}`} />}
+                </span>
                 <button
                   onClick={() => {
                     setBozzaNome(m.name);

@@ -1120,7 +1120,8 @@ nata vista se il soggetto è nato visto, anche quando nessuna spinta parte. Il c
 SHALL scrivere righe per fine turno, attesa o terminale.
 
 Solo l'ingresso in `needs-you` e in `finished` SHALL annunciare. Il server NON SHALL
-annunciare per un soggetto silenziato (o nel progetto silenziato), archiviato o di un
+annunciare per un soggetto silenziato (o nel progetto silenziato: di una chat e di una
+card), archiviato o di un
 agente di board; la riga sì, tranne che per l'archiviato. I testi e i tasti SHALL seguire
 PUSH-04.
 
