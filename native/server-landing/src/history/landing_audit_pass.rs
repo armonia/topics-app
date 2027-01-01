@@ -10,10 +10,11 @@ use std::rc::Rc;
 
 use serde_json::json;
 
+use super::audit_memory::AuditMemory;
 use super::landing_audit::{audit_landings, classify_landing_outcome, AuditSources, AuditSummary, AuditTask, OnMain};
 use super::landing_verdict::{classify_branch_landing, classify_commit_landing, main_line_index, AgainstMain, LandingOutcome, MainLines};
-use super::squash_landed::{squash_landed_on_main, SquashLanded};
-use super::text::{filled, head};
+use super::squash_landed::{squash_landed_with, Prints, SquashLanded};
+use super::text::{filled, head, lines, parse_date, trim};
 use super::Git;
 use crate::api::{CommitStatus, LandingState};
 use crate::ports::history::{AuditBoard, LandText, ProjectPaths, RepoReads};
@@ -25,6 +26,8 @@ pub struct AuditWiring<'a> {
     pub text: &'a dyn LandText,
     pub board: &'a dyn AuditBoard,
     pub projects: &'a dyn ProjectPaths,
+    /// What the passes before this one told, and from what.
+    pub memory: &'a AuditMemory,
 }
 
 type Candidates<'a> = Box<dyn Fn() -> Result<Vec<AuditTask>, String> + 'a>;
@@ -37,11 +40,15 @@ struct Pass<'a> {
     /// The line index costs a `git grep` of the whole tree: once per repo per pass.
     indexes: RefCell<HashMap<String, Rc<MainLines>>>,
     main_refs: RefCell<HashMap<String, String>>,
+    /// The tips of each repo as they were when the pass met it, by full reference.
+    tips: RefCell<HashMap<String, Rc<HashMap<String, String>>>>,
+    /// A commit never changes: the same sixty of main were read again for every card.
+    prints: Prints,
 }
 
 impl<'a> Pass<'a> {
     fn new(wiring: &'a AuditWiring<'a>, list: Candidates<'a>, announce: bool) -> Self {
-        Self { wiring, list, announce, path_of: wiring.projects.candidates(), indexes: RefCell::default(), main_refs: RefCell::default() }
+        Self { wiring, list, announce, path_of: wiring.projects.candidates(), indexes: RefCell::default(), main_refs: RefCell::default(), tips: RefCell::default(), prints: Prints::default() }
     }
 
     /// "Landed" means on origin's main where there is one, not on this disk.
@@ -61,6 +68,35 @@ impl<'a> Pass<'a> {
         let built = Rc::new(main_line_index(Git::query(self.wiring.runner), repo, main_ref));
         self.indexes.borrow_mut().insert(repo.into(), built.clone());
         built
+    }
+
+    fn tips(&self, repo: &str) -> Rc<HashMap<String, String>> {
+        if let Some(known) = self.tips.borrow().get(repo) {
+            return known.clone();
+        }
+        let out = Git::query(self.wiring.runner).run(repo, &["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/", "refs/remotes/"]);
+        let found: HashMap<String, String> = if out.code == 0 {
+            lines(&out.stdout).filter_map(|line| line.split_once(' ')).map(|(tip, name)| (name.to_owned(), tip.to_owned())).collect()
+        } else {
+            HashMap::new()
+        };
+        let found = Rc::new(found);
+        self.tips.borrow_mut().insert(repo.into(), found.clone());
+        found
+    }
+
+    /// Everything a verdict of "not on main" is made from, and the instant; `None` when a
+    /// part cannot be told: then the card is judged.
+    fn made_from(&self, task: &AuditTask) -> Option<(String, i64)> {
+        let commit = filled(task.delivery_commit.as_deref())?;
+        let repo = (self.path_of)(&task.project_id).filter(|r| !r.is_empty())?;
+        let tips = self.tips(&repo);
+        let tip = |name: &str| ["refs/heads/", "refs/remotes/"].iter().find_map(|kind| tips.get(&format!("{kind}{name}")));
+        let main = tip(trim(&self.main_ref(&repo)))?;
+        // The local main too: a land that did not leave this disk reads `unpushed`.
+        let work = tip(&work_branch::of(Path::new(&repo)))?;
+        let branch = task.delivery_branch.as_deref().and_then(|b| tips.get(&format!("refs/heads/{b}"))).map_or("gone", String::as_str);
+        Some((format!("{main} {work} {branch} {commit} {}", task.status), parse_date(&self.now())?))
     }
 
     fn broadcast(&self, project_id: &str, frame: &serde_json::Value) {
@@ -103,7 +139,7 @@ impl AuditSources for Pass<'_> {
                 None => vec![commit.to_owned()],
             };
             let input = SquashLanded { task_id: &task.id, branch: task.delivery_branch.as_deref(), own_commits: &own };
-            if squash_landed_on_main(git, self.wiring.text, repo, &input, &main_ref) {
+            if squash_landed_with(git, self.wiring.text, repo, &input, &main_ref, &self.prints) {
                 return Some(LandingState::Landed);
             }
         }
@@ -158,6 +194,16 @@ impl AuditSources for Pass<'_> {
         self.wiring.board.get(task_id).and_then(|card| card.landing_state)
     }
 
+    fn unchanged(&self, task: &AuditTask) -> bool {
+        self.made_from(task).is_some_and(|(from, now)| self.wiring.memory.unchanged(&task.id, &from, now))
+    }
+
+    fn judged(&self, task: &AuditTask, state: LandingState) {
+        if let Some((from, now)) = self.made_from(task) {
+            self.wiring.memory.note(&task.id, state, &from, now);
+        }
+    }
+
     fn newly_unlanded(&self, task: &AuditTask) {
         let board = self.wiring.board;
         // Not in review, where "not on main" is what the column means.
@@ -193,9 +239,13 @@ pub fn run_landing_audit(wiring: &AuditWiring<'_>, list: &dyn Fn() -> Result<Vec
     if let Err(error) = wiring.board.backfill() {
         wiring.board.warn(&format!("[landing-audit] backfill failed {error}"));
     }
-    audit_landings(&Pass::new(wiring, Box::new(list), true))
+    let told = audit_landings(&Pass::new(wiring, Box::new(list), true))
         .map_err(|error| wiring.board.warn(&format!("[landing-audit] sweep failed {error}")))
-        .ok()
+        .ok();
+    if let Err(error) = wiring.memory.save(parse_date(&wiring.board.now()).unwrap_or(0)) {
+        wiring.board.warn(&format!("[landing-audit] verdicts not kept for the next start: {error}"));
+    }
+    told
 }
 
 /// The DEDUCED verdict on one card, asked by a land that did not see the outcome.
@@ -268,6 +318,11 @@ mod tests {
 
     /// The board after one pass over a card delivered on `topics/x`.
     fn pass(repo: &Repo, status: &str, before: Option<LandingState>) -> Board {
+        pass_after(repo, status, before, &AuditMemory::default()).0
+    }
+
+    /// The same, after the passes `memory` knows of; with the cards that stood as they were.
+    fn pass_after(repo: &Repo, status: &str, before: Option<LandingState>, memory: &AuditMemory) -> (Board, usize) {
         // With the branch pruned, the commit is found by its subject: it outlives the branch.
         let mut tip = repo.git(&["for-each-ref", "--format=%(objectname)", "refs/heads/topics/x"]);
         if tip.is_empty() {
@@ -282,10 +337,11 @@ mod tests {
             frame: json!({ "id": "abcdef12-3" }),
         };
         let board = Board { card: RefCell::new(card.clone()), comments: RefCell::default(), frames: RefCell::default() };
-        let wiring = AuditWiring { runner: &LocalRunner, repos: &Repos, text: &Text, board: &board, projects: &Paths(repo.path()) };
+        let wiring = AuditWiring { runner: &LocalRunner, repos: &Repos, text: &Text, board: &board, projects: &Paths(repo.path()), memory };
         let task = AuditTask { id: "abcdef12-3".into(), project_id: "p".into(), delivery_branch: card.delivery_branch, delivery_commit: card.delivery_commit, status: status.into() };
-        assert_eq!(run_landing_audit(&wiring, &|| Ok(vec![task.clone()])).map(|s| s.checked), Some(1));
-        board
+        let told = run_landing_audit(&wiring, &|| Ok(vec![task.clone()])).unwrap();
+        assert_eq!(told.checked, 1);
+        (board, told.unchanged)
     }
 
     fn state(board: &Board) -> Option<LandingState> {
@@ -310,6 +366,29 @@ mod tests {
         assert_eq!((again.comments.borrow().len(), again.frames.borrow().len()), (0, 0));
         let review = pass(&repo, "review", None);
         assert_eq!((review.comments.borrow().len(), review.frames.borrow().len()), (0, 1));
+    }
+
+    /// @covers PERF-ROUNDS-02
+    #[test]
+    fn a_card_is_judged_again_only_when_something_moved() {
+        let repo = delivered("pass-stands");
+        let file = repo.dir.join("judged.json");
+        let unlanded = Some(LandingState::Unlanded);
+        let again = |status: &str, before| {
+            // Read from the disk each time, as after a restart.
+            let (board, unchanged) = pass_after(&repo, status, before, &AuditMemory::at(file.clone()));
+            (state(&board), unchanged)
+        };
+        assert_eq!(again("done", None), (unlanded, 0));
+        assert_eq!(again("done", unlanded), (unlanded, 1), "nothing moved");
+        // The row lost its verdict: a land that asks anew is never answered from memory.
+        assert_eq!(again("done", None), (unlanded, 0));
+        assert_eq!(again("review", unlanded), (unlanded, 0), "the card moved");
+        assert_eq!(again("review", unlanded), (unlanded, 1));
+        repo.commit("other", "x", "main moves, without the work");
+        assert_eq!(again("review", unlanded), (unlanded, 0), "main moved");
+        repo.commit("other", "y", "adapted by hand (card abcdef12)");
+        assert_eq!(again("done", unlanded), (Some(LandingState::Landed), 0), "and the work arrived");
     }
 
     #[test]
