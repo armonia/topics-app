@@ -239,6 +239,8 @@ pub trait IntakePort {
     async fn enforce_context_ceiling(&self, key: &str, topic_id: Option<&str>, provider: &str) -> Value;
     fn delegation_nudge(&self, used: &Value) -> String;
     async fn recall_memory(&self, content: &str, working_dir: Option<&str>) -> Option<String>;
+    /// A chat made with a list of tools (CHAT-FORK-06): its text can be of strangers.
+    fn is_limited_chat(&self, session_key: &str) -> bool;
     fn push_snapshot(&self, envelope: &Value);
     fn inline_dedup_off(&self) -> bool;
     fn claude_session_id(&self, key: &str) -> Option<String>;
@@ -1389,6 +1391,8 @@ pub trait ForkPorts: SessionStore {
     fn fork_point(&self, session_key: &str, at_text: Option<&str>) -> Option<Value>;
     fn cli_fork_blocker(&self, thread: &[Value], point: usize, last: Option<&Value>) -> Option<String>;
     fn copy_thread_for_fork(&self, thread: &[Value]) -> Vec<Value>;
+    /// The characters of history a limited chat on this model holds (CHAT-FORK-07).
+    fn history_room(&self, model: Option<&str>, with_tools: bool) -> usize;
     fn slugify(&self, name: &str) -> String;
     /// `SELECT COUNT(*) FROM topics`.
     fn count_topic_rows(&self) -> i64;

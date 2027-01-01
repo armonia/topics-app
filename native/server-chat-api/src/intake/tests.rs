@@ -265,6 +265,14 @@ async fn the_send_options_and_the_nudge() {
     assert_eq!((plan.mode, plan.rekey_from.as_deref(), plan.marked_inline), (SendMode::Send, Some("c#0"), true));
 }
 
+/// @covers CHAT-FORK-08
+#[tokio::test]
+async fn a_limited_chat_is_recalled_nothing() {
+    let port = FakePort::new(world(json!({ "recall": "OWNER-CARD", "limitedChat": true })));
+    let plan = prepare_send(&port, &turn("topics"), &json!({ "userMessage": { "content": "hi" } }), "p", None).await;
+    assert_eq!(plan.user_content, "hi");
+}
+
 #[tokio::test]
 async fn how_a_drive_settles() {
     let port = FakePort::new(world(json!({})));

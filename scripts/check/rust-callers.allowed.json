@@ -474,8 +474,7 @@
       "topics_server_native_agent::sleep_unless_aborted native/server-native-agent/src/engine/retry.rs",
       "topics_server_native_agent::strip_all_images native/server-native-agent/src/engine/compaction.rs",
       "topics_server_native_agent::tool_result_content native/server-native-agent/src/engine/agent_loop.rs",
-      "topics_server_native_agent::turn_temp_dir native/server-native-agent/src/guard/permissions.rs",
-      "topics_server_native_agent::window_for native/server-native-agent/src/engine/compaction.rs"
+      "topics_server_native_agent::turn_temp_dir native/server-native-agent/src/guard/permissions.rs"
     ]
   },
   {
@@ -1109,7 +1108,6 @@
       "topics_server_metering::start_project_quota_sweep native/server-metering/src/machine/quota_sweep.rs",
       "topics_server_metering::write_live_quota native/server-metering/src/machine/job_quota.rs",
       "topics_server_native_agent::load_skill native/server-native-agent/src/tools/mod.rs",
-      "topics_server_native_agent::topic_row native/server-native-agent/src/host/facts.rs",
       "topics_server_prefs::init_envelope native/server-prefs/src/ui_state.rs",
       "topics_server_prefs::mark_group_seen native/server-prefs/src/notifications.rs",
       "topics_server_prefs::mark_target_seen native/server-prefs/src/notifications.rs",

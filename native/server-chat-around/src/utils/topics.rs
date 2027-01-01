@@ -148,7 +148,7 @@ fn quoted(text: &str, out: &mut Vec<u8>) {
     let _ = serde_json::to_writer(out, text);
 }
 
-const FORKS: &str = "SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id";
+const FORKS: &str = "SELECT f.session_key, f.parent_name, f.fork_point_message_id, f.history_from, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id";
 
 /// The relations of every topic (or of one half), grouped once per list.
 struct Relations {
@@ -297,6 +297,10 @@ fn topic_of(db: &Connection, ports: &dyn TopicPorts, row: &Cells<'_, '_>, rels: 
         from.insert("topicId".into(), fork["parent_id"].clone());
         from.insert("name".into(), fork["parent_name"].clone());
         from.insert("atMessageId".into(), fork["fork_point_message_id"].clone());
+        // Only when a part of the asked history did not fit the model (CHAT-FORK-07).
+        if !fork["history_from"].is_null() {
+            from.insert("historyFrom".into(), fork["history_from"].clone());
+        }
         topic.put("forkedFrom", Value::Object(from));
     }
     if rels.is_none_or(|r| r.limited.contains(&session_text)) {
@@ -558,7 +562,7 @@ mod tests {
              CREATE TABLE topic_pinned_messages (topic_id TEXT, message_id TEXT);
              CREATE TABLE topic_disabled_sources (topic_id TEXT, source_id TEXT);
              CREATE TABLE subagents (session_key TEXT, parent_session_key TEXT, runtime TEXT, adopted_at TEXT);
-             CREATE TABLE chat_forks (session_key TEXT, parent_name TEXT, fork_point_message_id TEXT, parent_topic_id TEXT);
+             CREATE TABLE chat_forks (session_key TEXT, parent_name TEXT, fork_point_message_id TEXT, parent_topic_id TEXT, history_from TEXT);
              INSERT INTO topics VALUES ('full', 'Ünï \"q\"\n', 'full', 'boss', 's-full', '#000', '💬', 'c', 'u', 0, 'auto', 3, 'prompt', '/work/a', 2,
                  'yolo', 'ask', 'topics', 'm', 0, 'high', 1, 1, 'w', 'hi', 1, 1, 'all', '{\"a\":1}');
              INSERT INTO topics (id, name, session_key, archived, sort_order) VALUES ('boss', '', 's-boss', 0, 0), ('child', NULL, 's-child', 0, NULL),
@@ -569,7 +573,7 @@ mod tests {
              INSERT INTO topic_pinned_messages VALUES ('full', 'm1');
              INSERT INTO topic_disabled_sources VALUES ('full', 'x');
              INSERT INTO subagents VALUES ('s-child', 's-full', 'topics', NULL), ('s-adopted', 's-full', 'topics', 'now');
-             INSERT INTO chat_forks VALUES ('s-child', 'Full', 'm9', 'full');",
+             INSERT INTO chat_forks VALUES ('s-child', 'Full', 'm9', 'full', '2026-12-20T10:00:00.000Z');",
         )
         .unwrap();
         db

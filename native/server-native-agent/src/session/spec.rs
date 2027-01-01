@@ -66,6 +66,11 @@ pub struct TurnSpec {
     pub tools: Vec<ToolSpec>,
     pub mcp_tools: Vec<ToolSpec>,
     pub policy: Option<Policy>,
+    /// A chat with a list of tools of its own: no hook of the person who owns
+    /// the installation speaks in it (CHAT-FORK-08). Absent for every other chat,
+    /// sub-agents included.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub limited: bool,
     pub autonomy: String,
     pub workspace: String,
     pub topics: Option<TopicsToolContext>,

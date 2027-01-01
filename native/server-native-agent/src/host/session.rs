@@ -175,6 +175,12 @@ impl SessionHost for Sessions {
         let found = facts::tool_policy(&self.0.db, session_key)?;
         Some(SubagentPolicy { allowed: found.allowed.map(|a| a.into_iter().collect()), no_delegation: found.no_delegation })
     }
+    fn is_limited_chat(&self, session_key: &str) -> bool {
+        facts::is_limited_chat(&self.0.db, session_key)
+    }
+    fn topic_model(&self, session_key: &str) -> Option<String> {
+        facts::topic_row(&self.0.db, session_key)?.model.filter(|m| !m.is_empty())
+    }
     fn tool_allowed_by_policy(&self, policy: &SubagentPolicy, name: &str) -> bool {
         let policy = facts::ToolPolicy { allowed: policy.allowed.as_ref().map(|a| a.iter().cloned().collect()), no_delegation: policy.no_delegation };
         policy.allows(name)

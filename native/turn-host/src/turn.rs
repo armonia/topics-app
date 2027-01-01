@@ -295,7 +295,9 @@ async fn agent_loop(
     // A `session-start` hook speaks once, on the first turn of a session. A call
     // sent once is no session: a judge or a title would run it at every call,
     // with the hook's words added to its prompt.
-    if !crate::cache::one_shot(spec) && hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
+    // Nor in a limited chat (CHAT-FORK-08): its text can be of strangers, and the
+    // hook's words are of the person who owns the installation.
+    if !crate::cache::one_shot(spec) && spec["limited"] != true && hooks::declares(&hooks::Event::SessionStart) && !history.iter().any(|m| m["role"] == "assistant") {
         let start = ctl.pumped(hooks::run(hooks::Event::SessionStart, spec["sessionKey"].as_str().unwrap_or(""), &workspace.to_string_lossy(), None)).await;
         if let Some(c) = start.additional_context {
             append_reminder(&mut history, &c);

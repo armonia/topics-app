@@ -463,6 +463,15 @@ pub trait SessionHost: Send + Sync {
     // agents/*, lib/agent-*-settings.ts, lib/subagent-tool-policy.ts
     fn agent_turn(&self, workspace: Option<&str>, fleet_allowed: bool, global_orchestrator: bool, continuation: bool) -> AgentTurnProfile;
     fn subagent_policy(&self, session_key: &str) -> Option<SubagentPolicy>;
+    /// A chat made with a list of tools of its own (CHAT-FORK-06). Not a
+    /// sub-agent, which has a policy too.
+    fn is_limited_chat(&self, _session_key: &str) -> bool {
+        false
+    }
+    /// The model chosen for the chat.
+    fn topic_model(&self, _session_key: &str) -> Option<String> {
+        None
+    }
     fn tool_allowed_by_policy(&self, policy: &SubagentPolicy, name: &str) -> bool;
     // provider-hold, registries, pricing, turn-steer, stray answers, boot
     /// `providerHold()` as JSON, `null` when none.
