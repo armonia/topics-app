@@ -40,7 +40,8 @@ beforeAll(async () => {
       put(join(home, ".claude/CLAUDE.md"), "OWNER-RULES");
       put(join(home, ".claude/skills/sample/SKILL.md"), "---\nname: sample\ndescription: OWNER-SKILL\n---\nbody\n");
       put(join(home, "bin/memrecall"), `#!/bin/sh\nprintf '%s' '{"hookSpecificOutput":{"additionalContext":"OWNER-CARD"}}'\n`, 0o755);
-      put(join(home, "topics-home/hooks.json"), JSON.stringify({ hooks: [{ event: "session-start", cmd: `printf '%s' '{"additionalContext":"OWNER-HOOK"}'` }] }));
+      // The Topics home is beside the person's home, as `target.ts` sets it.
+      put(join(home, "../topics-home/hooks.json"), JSON.stringify({ hooks: [{ event: "session-start", cmd: `printf '%s' '{"hookSpecificOutput":{"additionalContext":"OWNER-HOOK"}}'` }] }));
     },
     env: { ANTHROPIC_BASE_URL: fake.baseUrl, TOPICS_CACHE_KEEPALIVE: "off" },
   });
