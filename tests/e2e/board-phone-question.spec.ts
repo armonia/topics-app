@@ -54,6 +54,8 @@ const SIZES = [
   { width: 375, height: 667, keyboard: 260, answers: 2 },
   { width: 390, height: 844, keyboard: 335, answers: 3 },
   { width: 768, height: 1024, keyboard: 335, answers: 4 },
+  { width: 1440, height: 900, keyboard: 0, answers: 4 },
+  { width: 3440, height: 1440, keyboard: 0, answers: 4 },
 ];
 
 async function seed(request: APIRequestContext, long: boolean): Promise<string> {
@@ -155,7 +157,7 @@ test.afterAll(async ({ request }) => {
 
 for (const long of [false, true]) {
   for (const size of SIZES) {
-    for (const up of [false, true]) {
+    for (const up of size.keyboard ? [false, true] : [false]) {
       const phone = size.width < 768;
       const shape = `${long ? 'long' : 'short'}${up ? '-keyboard' : ''}`;
       test(`KANBAN-161: ${shape} question at ${size.width}: ${phone ? 'the bar and the question are in view on open' : 'the wide drawer is as it was'}`, async ({ page, request }, testInfo) => {

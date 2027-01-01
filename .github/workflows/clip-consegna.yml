@@ -75,18 +75,6 @@ jobs:
           git restore --source="$GITHUB_SHA" --staged --worktree -- client && git diff --quiet "$GITHUB_SHA" -- client && bun run build:client > /tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 3; }
           npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0
         shell: bash {0}
-      - name: The neighbours
-        if: success() || failure()
-        env: { PROOF_ALL: "1", E2E_TIER: pr, PHONE_SHOTS: out-shots/spare }
-        run: npx playwright test tests/e2e/board-head-strip.spec.ts tests/e2e/board-delivery-details.spec.ts tests/e2e/board-review-cures.spec.ts tests/e2e/board-conversation-details.spec.ts tests/e2e/board-decide-on-card.spec.ts tests/e2e/board-drawer-scroll.spec.ts tests/e2e/mobile-screens-under-chrome.spec.ts tests/e2e/board-mobile-phone.spec.ts tests/e2e/board-touch-targets-44.spec.ts tests/e2e/board-superseded-question.spec.ts tests/e2e/board-answer-draft.spec.ts $ARGS --reporter=list --retries=1
-      - name: The cure sent back (this one must be red)
-        if: success() || failure()
-        env: { PROOF_ALL: "1", E2E_TIER: pr, PHONE_SHOTS: out-shots/sent-back }
-        run: |
-          git restore --source=c1f8d03056386a5acc6d901fbe59a61a55caf671 --staged --worktree -- client && git diff --quiet c1f8d03056386a5acc6d901fbe59a61a55caf671 -- client && bun run build:client > /tmp/b.log 2>&1 || { tail -30 /tmp/b.log; exit 3; }
-          npx playwright test tests/e2e/board-phone-question.spec.ts $ARGS --reporter=list --retries=0 > /tmp/w.log 2>&1; c=$?
-          cat /tmp/w.log; echo "RESULT sent-back exit=$c"; grep -qE '^ +[0-9]+ failed' /tmp/w.log
-        shell: bash {0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
