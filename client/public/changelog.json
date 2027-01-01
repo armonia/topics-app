@@ -1,5 +1,72 @@
 [
   {
+    "version": "3.0.1",
+    "date": "2027-01-02",
+    "sections": {
+      "new": [
+        {
+          "it": "La colonna ha una scheda per ogni cartella e progetto, grigia finché non scegli un colore, e in alto i nomi delle schede restano interi finché c'è spazio",
+          "en": "The sidebar has a card for every folder and project, grey until you pick a colour, and the names of the tabs on top stay whole while there is room",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "su Mac e Linux, con tante risposte in corso, il server non finisce più i file che può aprire",
+          "en": "on Mac and Linux, with many answers at work, the server no longer runs out of files it may open",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "dopo un riavvio o un risveglio la risposta resta intera e si vede una volta sola, e una domanda aperta non compare due volte",
+          "en": "after a restart or a wake the answer stays whole and is shown once, and an open question is not shown twice",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con una tua chiave Claude o OpenAI gli agenti aprono e leggono di nuovo le pagine web",
+          "en": "with your own Claude or OpenAI key agents open and read web pages again",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "fermare un agente ferma anche quelli che aveva lanciato nel terminale, e i comandi di una card finiscono quando è unita",
+          "en": "stopping an agent stops the ones it had started in a terminal too, and the commands of a card end when it is merged",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un agente che aspetta un evento viene svegliato, e uno interrotto da un riavvio riprende invece di consegnare a metà",
+          "en": "an agent that waits for an event is woken, and one cut by a restart goes on instead of handing back half its work",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "sul telefono una card si apre sulla sua domanda, e una risposta premuta arriva sempre all'agente",
+          "en": "on the phone a card opens on its question, and an answer you press always reaches the agent",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "⌘K premuto appena si apre la finestra non si perde più",
+          "en": "⌘K pressed as the window opens is no longer lost",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "il server lavora meno, perché non rilegge ciò che non è cambiato, e la finestra si apre più leggera",
+          "en": "the server works less, since it does not read again what has not changed, and the window opens lighter",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "internal": []
+    }
+  },
+  {
     "version": "3.0.0",
     "date": "2027-01-01",
     "sections": {
