@@ -396,26 +396,23 @@ La riga SHALL esistere solo quando c'è qualcuno: NON SHALL essere disegnata a
 zero. È l'opposto della regola che valeva per le tre pastiglie (restavano a zero
 perché il loro posto si imparasse) ed è coerente col motivo di quella regola: le
 pastiglie erano l'unica via d'accesso, questa riga no — le stesse persone, e
-anche quelle non connesse, stanno a un click nel menu della card.
+anche quelle non connesse, stanno nel Profilo, che il menu della card apre.
 
 **LA CARD È L'UNICA PORTA.** SHALL portare la faccia, il NOME SENZA COGNOME e il
-CONSUMO di Topics (memoria, CPU, fluidità), più quanti agenti lavorano. Un fatto
-sta in un posto solo: la card NON SHALL portare i problemi del Sistema (sono righe
-della campanella, HUBBR-06), le quote, il carico del Mac (è nel menu) né una spia
+CONSUMO di Topics (memoria, CPU, fluidità), e nessun altro numero. Un fatto
+sta in un posto solo: la card NON SHALL portare quanti agenti lavorano (li conta
+«Agenti e lavori», in Sistema), quante cose aspettano (è sulla campanella), i problemi del Sistema (sono righe
+della campanella, HUBBR-06), le quote, il carico del Mac (è in Sistema) né una spia
 di collegamento (SIDEBAR-STATUS-01). Il numero della memoria SHALL portare con
 un clic a Processi, dove si legge cosa pesa, e il suo tooltip SHALL dirlo; il
 resto della card apre il menu. Il nome SHALL leggersi intero già nella
 colonna più stretta, quando lo spazio c'è.
 Il cognome è la metà che una colonna da 240px tronca comunque, e resta nel
 tooltip, nel nome accessibile e nel blocco account. Aprendola SHALL comparire un
-menu solo, che tiene: account, amici, organizzazioni, i comandi della colonna e
-lo stato della macchina.
+menu solo: le sei righe di USERMENU-01.
 
-**LE LISTE SI APRONO DI LATO**, come ogni altro sottolivello di questo menu:
-vedi STATUSLINE-05, che è il requisito dove quella regola vive. Qui c'era la
-regola opposta (tutto dentro il pannello, un popover per volta) e l'ha smentita
-l'uso: dentro, ogni lista spingeva in giù tutte le righe sotto di sé e il menu
-diventava una colonna da scorrere.
+**IL MENU NON HA LIVELLI** (STATUSLINE-05): ciò che c'è da leggere o da scegliere
+sta nella pagina che la riga apre.
 
 Ogni chip e la card SHALL avere un nome accessibile, e ogni stringa SHALL passare
 dal dizionario.
@@ -424,7 +421,7 @@ dal dizionario.
 
 - **GIVEN** una persona con amici, nessuno dei quali online
 - **THEN** la riga delle chip NON esiste
-- **AND** la card è comunque lì, e il menu elenca gli amici
+- **AND** la card è comunque lì, e il Profilo elenca gli amici
 
 #### Scenario: tre persone connesse
 
@@ -643,11 +640,11 @@ installato (quello che l'updater sostituisce davvero), il bundle client in
 `public/` (quello che gira a schermo) e il `package.json` del repo (quello che
 `/api/version` legge). Misurati: 2.2.179, 2.2.211, 2.2.214.
 
-Il chip SHALL continuare a seguire il CLIENT: è il segnale «il deploy è
+Il numero SHALL continuare a seguire il CLIENT: è il segnale «il deploy è
 atterrato», e sovrascriverlo con il numero del guscio faceva leggere un client
 appena consegnato col numero vecchio. Ma quando guscio e client divergono il
-chip SHALL DIRLO, nominando il numero del guscio, senza che si debba aprire
-niente: altrimenti l'avviso di nuova versione che il guscio merita davvero
+SHALL essere DETTO, nominando il numero del guscio e cosa sostituisce un
+aggiornamento, nella pagina «Aiuto e versione» che la riga apre: altrimenti l'avviso di nuova versione che il guscio merita davvero
 sembra un difetto dell'avviso.
 
 L'avviso di aggiornamento del guscio NON SHALL essere zittito in modalità di
@@ -655,22 +652,18 @@ sviluppo: la consegna a caldo aggiorna il client, non il guscio, e tacerlo
 toglierebbe l'unico segnale che dice a che versione è l'app installata.
 
 Lo stato «installazione di sviluppo» (`devReload`, cioè `topics-dev.json`)
-SHALL essere leggibile ACCANTO AL NUMERO e non solo dentro il pannello della
-versione, perché è la ragione per cui il secondo numero resta indietro.
-
-*(Diceva «dalla riga di stato». Quella riga sul desktop non esiste più — il suo
-contenuto è nel menu «Topics», SIDEBAR-STATUS-01 — e il vincolo era sul posto
-sbagliato: non contava che fosse una BARRA, contava che il fatto stesse dove si
-legge il numero invece che dietro un altro gesto. Il badge accanto al chip
-soddisfa questo, in tutti e due i posti in cui il chip vive.)*
+SHALL essere leggibile nella stessa pagina, fra i fatti della versione, perché è
+la ragione per cui il secondo numero resta indietro. La riga del menu porta un fatto solo
+(USERMENU-01): il numero, in tono d'avviso quando il bundle è più vecchio del
+server.
 
 #### Scenario: guscio alla 2.2.179, client alla 2.2.214
 - **GIVEN** il ponte del guscio che risponde 2.2.179 e un client alla 2.2.214
-- **THEN** il chip SHALL mostrare 2.2.214 e SHALL nominare anche la 2.2.179
+- **THEN** la riga del menu SHALL dire 2.2.214, e la pagina 2.2.214 e anche 2.2.179
 
 #### Scenario: app installata e allineata
 - **GIVEN** guscio e client sullo stesso numero
-- **THEN** il chip SHALL restare largo un numero solo
+- **THEN** la pagina NON SHALL avere la riga dell'app nativa
 
 ### Requirement: TOPIC-LINK-01 — Un collegamento fra discorsi è SIMMETRICO e si scrive ATOMICAMENTE
 
@@ -727,9 +720,9 @@ tre pastiglie in fondo e un menu in alto — e portavano tutte nella stessa casa
 In alto SHALL restare la sola parola «Topics», accanto ai comandi della finestra:
 NON SHALL essere un accordion e NON SHALL portare un pallino suo.
 
-Dentro il menu le statistiche SHALL essere RIGHE, una per fatto — prestazioni,
-versione, riavvio — larghe quanto le voci che stanno sopra (cronologia,
-impostazioni) e con lo stesso attacco a sinistra. NON SHALL essere una striscia
+Dentro il menu lo stato SHALL essere RIGHE — Sistema, Aiuto e versione — larghe
+quanto le altre e con lo stesso attacco a sinistra, e ognuna SHALL aprire la sua
+pagina delle Impostazioni, dove stanno le cifre, la versione e il riavvio. NON SHALL essere una striscia
 orizzontale di cifre: una striscia dice le stesse cose in un carattere che si
 legge solo avvicinandosi, e in un menu fatto di righe si legge come un residuo.
 E SHALL essere la STESSA implementazione su desktop e su telefono: due copie
@@ -783,17 +776,15 @@ schermo anche sotto i 768px SENZA aprire il cassetto; l'identita' no.
 - **AND** succede senza che nessuno abbia aperto niente
 
 #### Scenario: i numeri si leggono dal menu
-- **GIVEN** un desktop
-- **WHEN** si apre il menu dalla card dell'utente
-- **THEN** la riga delle prestazioni dice memoria e CPU senza espandere altro
-- **AND** premendola il pannello delle prestazioni compare DI LATO, non dentro
-  la colonna (STATUSLINE-05)
+- **GIVEN** un desktop, con memoria e CPU già sulla card
+- **WHEN** si apre il menu dalla card dell'utente e si preme la riga Sistema
+- **THEN** il menu è chiuso e la pagina «Sistema» è aperta
+- **AND** le Prestazioni dicono fluidità, processore e memoria, e cosa la tiene
 
 #### Scenario: una riga per fatto, come le voci sopra
 - **GIVEN** un desktop col menu della card aperto
-- **THEN** prestazioni, versione e riavvio sono tre righe distinte, una sotto
-  l'altra
-- **AND** ciascuna attacca dove attacca «Cronologia» ed è larga quanto lei
+- **THEN** Sistema e Aiuto e versione sono righe distinte
+- **AND** ciascuna attacca dove attacca «Impostazioni» ed è larga quanto lei
 
 #### Scenario: l'identita' non si muove
 - **GIVEN** un desktop
@@ -861,115 +852,53 @@ un colore scelto con la stessa forma si legge come uno stato che non c'e'.
 - **GIVEN** un topic con un colore scelto
 - **THEN** il colore SHALL avere angolo quadrato e NON SHALL usare `rounded-full`
 
-### Requirement: STATUSLINE-05 — I livelli del menu utente si aprono DI LATO, e gli agenti in corso si contano dal pulsante
+### Requirement: STATUSLINE-05 — Il menu utente non ha livelli, e chi lavora si conta dove è elencato
 
-Le voci del menu della card SHALL essere raggruppate per gerarchia, separate da
-una riga sottile, ciascuna con la sua icona: account, persone, comandi della
-colonna, macchina e app.
+Le voci del menu della card SHALL essere la persona e, sotto una riga sottile, le
+altre cinque di USERMENU-01, ciascuna con la sua icona. NESSUNA voce SHALL aprire un
+livello, né di lato né ad accordion: premerla SHALL aprire la sua pagina
+e chiudere il menu, che quindi NON SHALL mai cambiare altezza.
 
-NESSUNA ECCEZIONE, ed e' la meta' che mancava: la regola valeva per le liste di
-persone e per gli agenti, mentre «prestazioni e sistema» e «versione» si
-aprivano ancora DENTRO la colonna. Un menu in cui due voci su sei si comportano
-in modo diverso non ha una regola, ha due abitudini. Quindi QUALUNQUE voce con
-un sottolivello SHALL aprirlo di lato.
+*(Prima ogni voce apriva un livello di lato, e prima ancora ad accordion. Le stesse
+funzioni hanno la loro pagina, con più posto, un indirizzo e la ricerca: il livello
+era la seconda copia.)*
 
-Un livello annidato NON SHALL aprirsi ad accordion. Un accordion spinge in giu'
-tutte le righe sotto di se': con tre sezioni il menu diventa una colonna da
-scorrere e la voce che si e' appena premuta non e' piu' dove la si era lasciata.
-Il livello SHALL aprirsi come un secondo pannello ACCANTO alla riga, a destra, e
-a sinistra quando a destra non c'e' spazio. SHALL essere lo STESSO componente di
-menu di tutta l'app (una seconda implementazione di tendina diverge il giorno
-dopo su posizione, chiusura e occlusione della pane browser nativa), quindi il
-pannello ospite NON SHALL cambiare altezza quando un livello si apre.
+Freccia su, giù, Home ed End SHALL muovere il fuoco fra le righe, Invio SHALL
+aprire la pagina, Escape SHALL chiudere il menu e riportare il fuoco sulla card.
 
-Il livello SHALL aprirsi al passaggio del puntatore e da tastiera con la freccia
-DESTRA; la freccia SINISTRA SHALL chiuderlo e riportare il fuoco sulla riga da
-cui e' partito. Escape SHALL chiudere UN livello per volta: il primo il livello,
-il secondo il menu.
+CHI LAVORA E QUANTO COSTA STANNO NELLA STESSA PAGINA, «Sistema»: il numero senza i
+nomi non dice cosa spegnere, i nomi senza il numero non dicono se conviene. La
+pagina SHALL avere «Agenti e lavori» coi nomi di chi lavora (HUBBR-13, coi filtri In
+corso, In attesa e Finiti e il conto di ciascuno) e «Prestazioni» con le misure e il
+dettaglio di QUANTO PESA CIASCUNA SEZIONE (le sessioni, i pannelli browser, i task in
+memoria). Ciò che è più grande di una schermata (i processi della macchina) SHALL
+avere una vista sua, che la pagina apre.
 
-Gli agenti attivi SHALL essere UNA riga di riepilogo col conteggio, e l'elenco
-SHALL stare nel livello che quella riga apre.
+Il pulsante che apre il menu NON SHALL portare un numero: accanto a un nome si
+legge come qualcosa che riguarda la persona. Chi lavora lo dice la riga della sua
+chat; quanti sono SHALL dirlo il suggerimento del pulsante e il filtro «In corso» di
+«Agenti e lavori», contando le righe che quell'elenco mostra.
 
-QUELLA RIGA E' ANCHE QUELLA DELLE PRESTAZIONI. «Chi sta lavorando» e «quanto
-costa questa macchina» erano due voci una sopra l'altra, e sono la stessa
-domanda a due ingrandimenti: il numero senza i nomi non dice cosa spegnere, i
-nomi senza il numero non dicono se conviene. SHALL essere una voce sola, che in
-coda porta i conteggi e il consumo (memoria e CPU, leggibili senza aprire
-niente) e nel livello i nomi di chi lavora («Agenti e lavori», HUBBR-13, coi
-filtri In corso, In attesa e Finiti) accanto alle misure («Prestazioni»).
-Il dettaglio di QUANTO PESA CIASCUNA SEZIONE (le sessioni, i pannelli browser,
-i task in memoria) SHALL essere leggibile in quel livello, e cio' che e' piu'
-grande di una schermata SHALL scendere di un livello ancora invece di allungare
-il primo: la macchina in se' (processi, dischi, il server) e' l'esempio.
-
-I COMANDI DELLA COLONNA SHALL essere GERARCHIZZATI, non una fila piatta. Sei
-righe alla pari («mostra archiviati», «vista per stato», «riunisci i pannelli»,
-«disponi a griglia», «cronologia», «impostazioni») costringono a leggerle tutte
-per trovarne una: SHALL essere raccolte per soggetto (cosa mostra la colonna,
-com'e' disposta la finestra), e la voce che le raccoglie SHALL dire in coda come
-sta adesso, cosi' il raggruppamento non costa lo sguardo che fa risparmiare.
-
-LE IMPOSTAZIONI SHALL portare direttamente alla loro sezione. Aprire il
-pannello e poi cercare la riga dentro sono due ricerche per una intenzione
-sola: il livello SHALL elencare le sezioni, e ciascuna SHALL aprire il pannello
-GIA' su quella. L'elenco SHALL essere lo stesso dato da cui il pannello disegna
-la sua colonna, mai una seconda lista scritta a mano.
-
-IL CONTEGGIO DEGLI AMICI SHALL comparire solo quando c'e' qualcuno online (o
-qualcuno da accettare). «0 di 7 online» spende la coda della riga sull'unico
-stato che non ha niente da dire, e un totale che non cambia mai non e' una
-notizia: e' la stessa regola che le chip in fondo alla colonna gia' seguono.
-
-Il pulsante che apre il menu SHALL portare, gia' a menu chiuso, il numero degli
-agenti che stanno lavorando, come pastiglia numerica dello stesso stile dei badge
-di notifica. Quel numero e la lista SHALL venire dalla STESSA derivazione: un
-badge che conta con una regola sua e' un badge che un giorno dice due mentre la
-lista ne mostra tre, e chi guarda crede al badge.
-
-#### Scenario: un gruppo con sottolivello
+#### Scenario: nessun livello
 - **GIVEN** un desktop col menu della card aperto
-- **WHEN** si preme una riga che ha un sottolivello
-- **THEN** il pannello del livello SHALL cominciare al bordo destro del menu che
-  lo possiede, o oltre
-- **AND** il menu che lo possiede NON SHALL diventare piu' alto
-- **AND** il livello NON SHALL essere un discendente del pannello ospite
+- **WHEN** il puntatore si ferma su ogni riga
+- **THEN** non si apre nessun pannello e nessuna riga ha una freccia o `aria-haspopup`
 
 #### Scenario: dalla tastiera
-- **GIVEN** il fuoco su una riga con sottolivello
-- **WHEN** si preme la freccia destra
-- **THEN** il livello SHALL aprirsi
-- **AND** la freccia sinistra SHALL richiuderlo col fuoco di nuovo sulla riga
-- **AND** Escape SHALL chiudere prima il livello e poi il menu
+- **GIVEN** il menu aperto da un comando, col fuoco sulla persona
+- **WHEN** si scende con le frecce fino a Sistema e si preme Invio
+- **THEN** la pagina «Sistema» è aperta e il menu è chiuso
 
 #### Scenario: due agenti al lavoro
 - **GIVEN** due sessioni che stanno rispondendo
-- **THEN** il pulsante in fondo alla colonna SHALL mostrare 2 a menu chiuso
-- **AND** il livello degli agenti SHALL elencare quelle due sessioni
-- **AND** il numero sul pulsante SHALL essere esattamente quante righe elenca
+- **THEN** il pulsante in fondo alla colonna NON SHALL mostrare un numero
+- **AND** nella pagina «Sistema» il filtro «In corso» SHALL dire 2 ed elencare quelle due sessioni
 
-#### Scenario: le prestazioni non si aprono dentro
-- **GIVEN** un desktop col menu della card aperto
-- **WHEN** si preme la riga degli agenti e delle prestazioni
-- **THEN** il livello SHALL aprirsi ACCANTO alla riga
-- **AND** SHALL contenere sia i nomi di chi sta lavorando sia le misure
-- **AND** il menu che lo possiede NON SHALL diventare piu' alto
-
-#### Scenario: anche la versione
+#### Scenario: la versione
 - **GIVEN** lo stesso menu
-- **WHEN** si preme la riga della versione
-- **THEN** il pannello della versione SHALL aprirsi di lato, non sopra il menu
-- **AND** il numero, il segno di build vecchia e il badge «dev» SHALL restare
-  leggibili sulla riga, senza aprire niente
-
-#### Scenario: nessun amico online
-- **GIVEN** una persona con amici, nessuno dei quali online e nessuna richiesta
-- **THEN** la riga degli amici NON SHALL portare nessun conteggio
-- **AND** appena uno di loro e' online la coda SHALL dire quanti
-
-#### Scenario: dritto a una sezione delle impostazioni
-- **GIVEN** il menu della card aperto
-- **WHEN** si apre il livello delle impostazioni e si sceglie una sezione
-- **THEN** il pannello SHALL aprirsi gia' su quella sezione
+- **THEN** la riga «Aiuto e versione» dice il numero, in tono d'avviso se il codice a schermo è indietro
+- **WHEN** la si preme
+- **THEN** la pagina dice in parole la build vecchia, l'installazione di sviluppo e l'app nativa
 
 ### Requirement: TOPIC-COLOR-01 — Il colore scelto per una chat si vede sulla riga e sulla tab
 

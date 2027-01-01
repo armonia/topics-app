@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::Request;
+use base64::Engine;
 use serde_json::{json, Value};
 use topics_server_core::{Caller, Ctx, Role};
 use topics_server_db::{MigrationSource, OpenOptions, SystemEnv};
@@ -134,6 +135,32 @@ async fn the_persons_notice_preferences_are_written_read_and_tried() {
     assert_eq!(status, 200);
     let finished = body["types"].as_array().and_then(|types| types.iter().find(|t| t["type"] == "finished")).unwrap();
     assert_eq!(finished["phone"], false);
+
+    // One change to several types: refused to an agent, all or none, the rest untouched.
+    let night = json!({ "types": ["look", "finished"], "patch": { "sound": { "volume": 30, "quietHours": { "from": "22:00", "to": "08:00" } } } });
+    assert_eq!(ask(&app, "PUT", "/api/notifications/preferences", night.clone(), true).await.0, 403);
+    let wrong = json!({ "types": ["broken", "nope"], "patch": { "mac": false } });
+    assert_eq!(ask(&app, "PUT", "/api/notifications/preferences", wrong, false).await.0, 400);
+    let (status, body) = ask(&app, "PUT", "/api/notifications/preferences", night, false).await;
+    assert_eq!((status, &body["types"][4]["sound"]["quietHours"]["from"], &body["types"][4]["phone"]), (200, &json!("22:00"), &json!(false)), "{body}");
+    assert_eq!((&body["types"][0]["sound"]["volume"], &body["types"][1]["mac"], &body["types"][3]["sound"]["volume"]), (&json!(50), &json!(true), &json!(30)), "{body}");
+
+    // The person's own sound: refused to an agent, kept, given to the type it was chosen for, and read back.
+    let own = json!({ "sound": { "id": "own" } });
+    let (status, _) = ask(&app, "PUT", "/api/notifications/preferences/finished", own.clone(), false).await;
+    assert_eq!(status, 400, "there is no file yet");
+    let mut wav = b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x44\xac\0\0\x88\x58\x01\0\x02\0\x10\0data\x04\0\0\0".to_vec();
+    wav.extend([1, 0, 2, 0]);
+    let file = json!({ "type": "finished", "name": "Bell", "wav": base64::engine::general_purpose::STANDARD.encode(&wav) });
+    assert_eq!(ask(&app, "PUT", "/api/notifications/own-sound", file.clone(), true).await.0, 403);
+    assert_eq!(ask(&app, "GET", "/api/notifications/own-sound", Value::Null, false).await.0, 404);
+    let (status, body) = ask(&app, "PUT", "/api/notifications/own-sound", file, false).await;
+    assert_eq!((status, &body["ownSound"]), (200, &json!("Bell")), "{body}");
+    assert_eq!((&body["types"][4]["sound"]["id"], &body["types"][4]["phone"]), (&json!("own"), &json!(false)));
+    let (status, body) = ask(&app, "GET", "/api/notifications/own-sound", Value::Null, false).await;
+    assert_eq!(status, 200);
+    assert!(body.as_str().is_some_and(|text| text.starts_with("RIFF")), "{body}");
+    assert_eq!(ask(&app, "PUT", "/api/notifications/preferences/look", own, false).await.0, 200);
 
     let (status, body) = ask(&app, "POST", "/api/notifications/test", json!({ "type": "finished" }), false).await;
     assert_eq!((status, &body["type"]), (200, &json!("finished")), "{body}");

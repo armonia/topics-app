@@ -8,7 +8,7 @@
  */
 import { describe, expect, it } from 'bun:test';
 import {
-  chiaveErroreCheckout, chiaveMotivo, colpaNostra, giorniAllaScadenza,
+  chiaveErroreCheckout, chiaveMotivo, giorniAllaScadenza,
   mostraMotivo, POSTI_MAX_ACQUISTO, POSTI_MIN_ACQUISTO, postiValidi,
   scadenzaVicina, siPuoComprare, type MotivoLicenza,
 } from './pianoState';
@@ -43,26 +43,6 @@ describe('motivo · si tace sui due casi normali, si parla sugli altri cinque', 
     // rimetterebbe insieme proprio ciò che il server separa.
     const chiavi = TUTTI.map(chiaveMotivo);
     expect(new Set(chiavi).size).toBe(TUTTI.length);
-  });
-});
-
-describe('motivo · di chi è il problema', () => {
-  it('senza chiave di verifica la colpa è NOSTRA', () => {
-    // Cambia cosa fa la persona dopo: smette di incollare gettoni, perché
-    // nessuno potrà mai funzionare su questa build.
-    expect(colpaNostra('no_verification_key')).toBe(true);
-  });
-
-  it('scaduto e per-un-altra-macchina non lo sono', () => {
-    // Qui c'è qualcosa da fare: rinnovare, o chiedere il gettone giusto.
-    expect(colpaNostra('expired')).toBe(false);
-    expect(colpaNostra('other_installation')).toBe(false);
-  });
-
-  it('e non è vero per tutti: il predicato distingue davvero', () => {
-    // Controllo positivo del criterio: senza, un `return true` passerebbe i due
-    // casi qui sopra a metà e questo blocco non se ne accorgerebbe.
-    expect(TUTTI.filter(colpaNostra)).toEqual(['no_verification_key']);
   });
 });
 

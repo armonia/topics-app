@@ -1,28 +1,17 @@
 /**
- * THE USER MENU OPENS SIDEWAYS, AND THE CARD COUNTS THE AGENTS.
+ * THE USER MENU IS FOUR DOORS, AND THE NAME CARRIES NO NUMBER.
  *
- * Two facts that only exist on screen, so only a browser can say whether they
- * are true.
- *
- * 1. A LEVEL IS NOT AN ACCORDION. The nested sections of this menu used to
- *    unfold IN PLACE: the row stayed where it was and a list grew under it,
- *    pushing every row below it down. With three such sections the menu became
- *    a scrolling column, and the thing you clicked was no longer where you left
- *    it. The level now opens BESIDE the row, as a second panel, and the only
- *    way to prove that is to measure the two rectangles: the sublevel starts at
- *    or past the right edge of the panel that owns it, and the panel it came
- *    from does not get taller.
- *
- * 2. THE NUMBER ON THE BUTTON IS THE LIST BEHIND IT. A badge that counts with
- *    its own rule is a badge that will one day say two while the list shows
- *    three, and whoever sees it will trust the badge. So the test does not
- *    check the badge against a constant: it opens the level and counts the
- *    rows, then asserts the badge says exactly that.
+ * 1. NO LEVELS. Every row opens its page of the Settings and closes the menu: a
+ *    pointer resting on a row, or the arrow keys, open nothing beside or inside it.
+ * 2. WHAT THE LEVELS SAID IS ON THE PAGES, and it is read the same way: the
+ *    devices from the route each time, the agents counted where they are listed.
+ * 3. NO NUMBER ON YOUR NAME: the test counts the rows and compares them with the
+ *    figure of the list.
  *
  * The agents are seeded through the route the app really reads
  * (`/api/topics/streaming`, the authoritative snapshot of the chats mid-reply),
  * not by poking a store: what is being tested is the whole path from the server
- * fact to the digit on the card.
+ * fact to the digit on the page.
  *
  * @covers STATUSLINE-05
  *
@@ -35,9 +24,13 @@ import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { presenceSummary, type PresenceCounts } from "../../shared/presence-phrase";
 import { attentionUpdated } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { openSystemPart } from "./helpers/open-perf-panel";
 import { pressUserCard } from "./helpers/user-card";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 
 hermetic(test);
+
+const ROWS = ["account-identity", "menu-usage", "menu-people", "topics-menu-settings-row", "menu-system-status", "menu-version"];
 
 /** Opens the one door of the chrome and hands back its panel. */
 async function openProfileMenu(page: Page): Promise<Locator> {
@@ -105,231 +98,114 @@ test.describe("il menu utente si apre intero", () => {
   });
 });
 
-test.describe("il menu utente apre i livelli di lato", () => {
-  test("un gruppo con sottolivello apre un pannello A DESTRA, e il menu non cresce", async ({ page }) => {
+test.describe("il menu utente sono porte, non livelli", () => {
+  test("nessuna riga apre un pannello, nemmeno col puntatore fermo sopra, e il menu non cambia altezza", async ({ page }) => {
     await goToApp(page);
     const menu = await openProfileMenu(page);
-
-    const row = menu.getByTestId("profile-menu-friends");
-    await expect(row).toBeVisible();
-    await expect(row).toHaveAttribute("aria-haspopup", "menu");
-    await expect(row).toHaveAttribute("aria-expanded", "false");
     const before = await box(menu);
-
-    await row.click();
-    const level = page.getByTestId("profile-menu-friends-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    await expect(row).toHaveAttribute("aria-expanded", "true");
-
-    // TO THE RIGHT, and measured rather than assumed. The 4px slack is the gap the placement leaves
-    // between the trigger and the panel: without it this would be an assertion
-    // about a constant instead of about a side.
-    const parent = await box(menu);
-    const child = await box(level);
-    expect(
-      child.left,
-      `the level starts at ${child.left}, the panel that owns it ends at ${parent.right}`,
-    ).toBeGreaterThanOrEqual(parent.right - 4);
-    // AND NO WIDER THAN THE MENU. On a fresh install this level holds only the
-    // hint on how friends arrive, and that one unwrapped sentence pulled it to
-    // 441px beside a 288px menu: the level wraps it at the host's width.
-    expect(child.right - child.left, `the level is ${child.right - child.left}px, the menu ${parent.right - parent.left}px`)
-      .toBeLessThanOrEqual(parent.right - parent.left + 1);
-
-    // AND NOT IN LINE: an accordion would have made the panel taller. The
-    // level lives in its own portal, so the host keeps the exact height it had.
-    expect(parent.height, `the panel was ${before.height} and is now ${parent.height}`).toBe(before.height);
-    const inside = await level.evaluate(
-      (el) => document.querySelector('[data-testid="profile-menu"]')?.contains(el) ?? true,
-    );
-    expect(inside, "the level is a child of the panel, so it is still an accordion").toBe(false);
-  });
-
-  test("OGNI voce con sottolivello si apre di lato, nessuna esclusa", async ({ page }) => {
-    // The half that was missing. The rule held for the people and the agents,
-    // while «performance and system» and «version» still opened INSIDE the
-    // column: a menu where two rows out of six behave differently does not
-    // have a rule, it has two habits. So the check is not on one row, it is on
-    // the WHOLE menu: every row that declares a level opens it beside itself,
-    // and the panel that owns it never grows.
-    await goToApp(page);
-    const menu = await openProfileMenu(page);
-    const host = await box(menu);
-
-    // A form level declares a dialog (its body holds fields), a list level a
-    // menu: both open beside the row, so both are walked.
-    const rows = await menu.locator('[aria-haspopup="menu"], [aria-haspopup="dialog"]').evaluateAll(
-      (els) => els.map((el) => el.getAttribute("data-testid") ?? ""),
-    );
-    // The five groups plus the two that used to be accordions: if this list
-    // ever shrinks to the point of proving nothing, the count says so.
-    expect(rows.length, `rows with a level: ${rows.join(", ")}`).toBeGreaterThanOrEqual(5);
-    expect(rows, "the two former accordions are levels now").toEqual(
-      expect.arrayContaining(["menu-system-status", "menu-version"]),
-    );
-
-    for (const id of rows) {
-      const row = menu.getByTestId(id);
-      await row.click();
-      const level = page.getByTestId(`${id}-menu`);
-      await expect(level, `${id} opens a level`).toBeVisible({ timeout: 10_000 });
-      const child = await box(level);
-      expect(child.left, `${id}: the level starts at ${child.left}, the menu ends at ${host.right}`)
-        .toBeGreaterThanOrEqual(host.right - 4);
-      const after = await box(menu);
-      expect(after.height, `${id}: the host was ${host.height} and is now ${after.height}`).toBe(host.height);
-      const inside = await level.evaluate(
-        (el) => document.querySelector('[data-testid="profile-menu"]')?.contains(el) ?? true,
-      );
-      expect(inside, `${id}: the level is inside the panel, so it is an accordion`).toBe(false);
+    await expect(menu.locator("[aria-haspopup], [aria-expanded]")).toHaveCount(0);
+    for (const id of ROWS) {
+      await menu.getByTestId(id).hover();
+      // Longer than the 150 ms a level waited before it opened on a resting pointer: two animation frames past the row's own hover.
+      await page.evaluate(() => new Promise<void>((done) => { const from = performance.now(); const tick = () => { if (performance.now() - from > 400) done(); else requestAnimationFrame(tick); }; tick(); }));
+      await expect(page.locator('[role="menu"], [role="dialog"]:not([data-testid="profile-menu"])')).toHaveCount(0);
+      expect((await box(menu)).height, `${id}: the menu changed height`).toBe(before.height);
     }
-
-    // AND ONE AT A TIME: walking the rows leaves one level open, not seven
-    // panels stacked across the screen.
-    await expect(page.locator('[role="menu"][data-testid$="-menu"], [role="dialog"][data-testid$="-menu"]:not([data-testid="profile-menu"])')).toHaveCount(1);
   });
 
-  test("da tastiera: destra apre, sinistra torna indietro, Escape chiude un livello per volta", async ({ page }) => {
+  test("da tastiera: le frecce scendono fra le righe, Invio apre la pagina, Escape torna alla card", async ({ page }) => {
     await goToApp(page);
     const menu = await openProfileMenu(page);
-    const row = menu.getByTestId("profile-menu-friends");
-    const level = page.getByTestId("profile-menu-friends-menu");
+    await menu.getByTestId("account-identity").focus();
+    await page.keyboard.press("ArrowDown");
+    for (const id of ["menu-usage", "menu-people"]) {
+      await expect(menu.getByTestId(id)).toBeFocused();
+      await page.keyboard.press("ArrowDown");
+    }
+    await expect(menu.getByTestId("topics-menu-settings-row")).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(menu.getByTestId("menu-system-status")).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(menu.getByTestId("menu-version")).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(menu.getByTestId("account-identity")).toBeFocused();
 
-    await row.focus();
-    await page.keyboard.press("ArrowRight");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-
-    await page.keyboard.press("ArrowLeft");
-    await expect(level).toBeHidden({ timeout: 10_000 });
-    // The way back is the row you came from: the dismissal contract restores
-    // focus to the trigger, so the next arrow key keeps working.
-    await expect(row).toBeFocused();
-
-    await page.keyboard.press("ArrowRight");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-
-    // ONE LEVEL PER PRESS. The first Escape closes the level and leaves the
-    // menu standing; the second closes the menu. A single Escape that took
-    // everything down would lose the level you were reading and the menu with it.
     await page.keyboard.press("Escape");
-    await expect(level).toBeHidden({ timeout: 10_000 });
-    await expect(menu).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden({ timeout: 10_000 });
+    await expect(menu).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId("identity-me-profile")).toBeFocused();
+
+    const again = await openProfileMenu(page);
+    await again.getByTestId("menu-system-status").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("settings-section-system")).toBeVisible({ timeout: 15_000 });
+    await expect(again).toHaveCount(0);
   });
 
-  test("i dispositivi sono un livello che parte dal computer, e senza telefoni non si allarga", async ({ page }) => {
+  test("i dispositivi partono dal computer che usi, e senza telefoni la pagina dice cosa fare", async ({ page }) => {
     // The real test server, no stub: a fresh install on a Mac with no phone,
-    // which is the state most people meet this level in.
+    // which is the state most people meet this list in.
     await goToApp(page);
-    const menu = await openProfileMenu(page);
-    const host = await box(menu);
-
-    const row = menu.getByTestId("profile-menu-devices");
-    await expect(row).toBeVisible({ timeout: 10_000 });
-    // Nothing paired, nothing to count.
-    await expect(row.getByTestId("devices-count")).toHaveCount(0);
-    await row.click();
-    const level = page.getByTestId("profile-menu-devices-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-
-    // THE DEVICE YOU ARE LOOKING FROM IS IN THE LIST. The route sends it apart
-    // (`thisComputer`), and a level that read only `devices` dropped it: the
-    // «From this device» row had left the account block as a duplicate of this
-    // level, so the current device was then written nowhere in the menu.
-    const rows = level.getByTestId("device-row");
-    await expect(rows).toHaveCount(1);
-    await expect(rows.first()).toContainText("Questo computer");
-    await expect(rows.first()).toContainText("stai qui");
-
-    // A SHORT EMPTY LINE, NOT THE SETTINGS SENTENCE, IN A LEVEL AS WIDE AS THE
-    // MENU. That sentence, 130 characters on one line, pulled the level out to
-    // 662px; and it promises a pairing request "here", which never shows up in
-    // this level.
-    await expect(level.getByTestId("devices-none")).toBeVisible();
-    const own = await box(level);
-    expect(own.right - own.left, `the level is ${own.right - own.left}px, the menu ${host.right - host.left}px`)
-      .toBeLessThanOrEqual(host.right - host.left + 1);
-    await expect(level).not.toContainText("richiesta");
+    const section = await openSettingsFromMenu(page, "devices");
+    // THE DEVICE YOU ARE LOOKING FROM IS THERE. The route sends it apart
+    // (`thisComputer`), and a list that read only `devices` dropped it.
+    const mine = section.getByTestId("settings-this-device");
+    await expect(mine.getByTestId("device-row")).toHaveCount(1, { timeout: 10_000 });
+    await expect(mine.getByTestId("device-name")).not.toBeEmpty();
+    await expect(mine).toContainText("Lo stai usando adesso");
+    await expect(section.getByTestId("device-row")).toHaveCount(1);
+    await expect(section.getByTestId("devices-none")).toBeVisible();
   });
 
-  test("il livello dei dispositivi elenca computer e telefoni, e si rilegge a ogni apertura", async ({ page }) => {
+  test("la pagina elenca computer e telefoni, e si rilegge ogni volta che ci torni", async ({ page }) => {
     let phone = "iPhone";
     let ipadConnected = false;
     await page.route("**/api/auth/devices", (r) =>
       r.fulfill({ status: 200, contentType: "application/json", body: devicesRoute(phone, ipadConnected) }));
     await goToApp(page);
-    const menu = await openProfileMenu(page);
+    let section = await openSettingsFromMenu(page, "devices");
+    const rows = section.getByTestId("device-row");
+    // The computer first, and the only one «in use»: a loopback request matches no paired device.
+    await expect(rows).toHaveCount(3, { timeout: 10_000 });
+    await expect(rows.nth(1)).toContainText("iPhone");
+    await expect(rows.nth(2)).toContainText("iPad");
+    await expect(section.getByText("Lo stai usando adesso")).toHaveCount(1);
+    expect(await section.locator('[data-testid="device-row"][data-connected="true"]').count(), "the computer and the iPhone are live").toBe(2);
 
-    // THE ROW KEEPS ONE LINE with a count in its tail. «Dispositivi
-    // autorizzati» plus «1 connessi di 2» did not fit the 288px menu and
-    // wrapped: a row 48px tall among 30px siblings.
-    const row = menu.getByTestId("profile-menu-devices");
-    const count = row.getByTestId("devices-count");
-    await expect(count).toBeVisible({ timeout: 10_000 });
-    const sibling = await box(menu.getByTestId("profile-menu-friends"));
-    const own = await box(row);
-    expect(own.height, `devices row ${own.height}px, friends row ${sibling.height}px`).toBe(sibling.height);
-
-    await row.click();
-    const level = page.getByTestId("profile-menu-devices-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    // The computer first, as in Settings, and the only «you are here»: a
-    // loopback request matches no paired device.
-    const rows = level.getByTestId("device-row");
-    await expect(rows).toHaveText([/Questo computer/, /iPhone/, /iPad/]);
-    await expect(rows.first()).toContainText("stai qui");
-    await expect(level.getByText("stai qui")).toHaveCount(1);
-    // THE NUMBER ON THE ROW IS THE LIST IT OPENS: read off the level, not
-    // written here. It counted the paired devices only, so it said «1 di 2»
-    // over three rows; the computer is a row, and a connected one, since it
-    // is the machine answering this very request.
-    const listed = await rows.count();
-    const live = await level.locator('[data-testid="device-row"][data-connected="true"]').count();
-    expect(`${live}/${listed}`, "the level lists the computer, the iPhone and the iPad, two of them live").toBe("2/3");
-    await expect(count).toHaveText(`${live} di ${listed} connessi`);
-
-    // A RENAME IN SETTINGS SENDS NO EVENT, and the level shows names: it reads
-    // the route again when it opens, not only when the page mounted.
-    await page.keyboard.press("Escape");
-    await expect(level).toBeHidden({ timeout: 10_000 });
+    // A RENAME ELSEWHERE AND A PHONE CONNECTING SEND NO EVENT: the page reads the
+    // route again when you come back to it, from another section or another tab.
     phone = "iPhone di Anna";
-    await row.click();
-    await expect(level.getByTestId("device-row").nth(1)).toContainText("iPhone di Anna", { timeout: 10_000 });
-
-    // A PHONE CONNECTING SENDS NO EVENT EITHER, and the count sits on the row,
-    // in sight before any level opens: the menu reads the route as it opens.
-    await page.keyboard.press("Escape");
-    await expect(level).toBeHidden({ timeout: 10_000 });
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden({ timeout: 10_000 });
     ipadConnected = true;
-    const again = await openProfileMenu(page);
-    await expect(again.getByTestId("devices-count")).toHaveText("3 di 3 connessi", { timeout: 10_000 });
+    await openSettingsFromMenu(page, "appearance");
+    section = await openSettingsFromMenu(page, "devices");
+    await expect(rows.nth(1)).toContainText("iPhone di Anna", { timeout: 10_000 });
+    await expect(section.locator('[data-testid="device-row"][data-connected="true"]')).toHaveCount(3);
+
+    phone = "iPhone di Bruno";
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })); });
+    await expect(page.getByTestId("profile-pane")).toBeVisible({ timeout: 15_000 });
+    await expect(section).toBeHidden();
+    await page.evaluate(() => { window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } })); });
+    await expect(rows.nth(1)).toContainText("iPhone di Bruno", { timeout: 10_000 });
   });
 
-  test("dall'iPad il computer non si chiama «Questo computer», e stai qui è sull'iPad", async ({ page }) => {
+  test("dall'iPad il computer non si chiama «Questo computer», e quello in uso è l'iPad", async ({ page }) => {
     // The same route answering a request from the iPad: the computer is the
-    // one the server runs on, not the one in your hand, so «this computer»
-    // would be false on the very row that sits next to «you are here».
+    // one the server runs on, not the one in your hand.
     await page.route("**/api/auth/devices", (r) =>
       r.fulfill({ status: 200, contentType: "application/json", body: devicesRoute("iPhone", true, true) }));
     await goToApp(page);
-    const menu = await openProfileMenu(page);
-    await menu.getByTestId("profile-menu-devices").click();
-    const level = page.getByTestId("profile-menu-devices-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    const rows = level.getByTestId("device-row");
-    await expect(rows).toHaveText([/Il computer/, /iPhone/, /iPad/]);
-    await expect(level).not.toContainText("Questo computer");
-    await expect(rows.nth(2)).toContainText("stai qui");
-    await expect(level.getByText("stai qui")).toHaveCount(1);
+    const section = await openSettingsFromMenu(page, "devices");
+    const mine = section.getByTestId("settings-this-device");
+    await expect(mine).toContainText("iPad", { timeout: 10_000 });
+    await expect(mine).toContainText("Lo stai usando adesso");
+    await expect(section.getByText("Lo stai usando adesso")).toHaveCount(1);
+    await expect(section).not.toContainText("Questo computer");
+    await expect(section.getByTestId("device-row").filter({ hasText: "Il computer dei dati" })).toHaveCount(1);
+    await expect(section.getByTestId("device-row").filter({ hasText: "iPhone" })).toHaveCount(1);
   });
 
-  test("il menu e il livello della versione non seguono una colonna larga, e il numero non ha un tooltip né un secondo evidenziato", async ({ page }) => {
-    // The column at its widest drag: the menu keeps the width of its role, and
-    // its levels keep the menu's (MENU-01).
+  test("il menu è largo come la card, e il numero della versione non ha un tooltip né un secondo evidenziato", async ({ page }) => {
+    // The column at its widest drag: the menu spans the card it stands on (MENU-01).
     await page.addInitScript(() => {
       const raw = localStorage.getItem("app-settings");
       const settings: Record<string, unknown> = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
@@ -342,49 +218,28 @@ test.describe("il menu utente apre i livelli di lato", () => {
     const host = await box(menu);
     const card = await box(page.getByTestId("identity-me-profile"));
     expect(card.right - card.left, "the column did not widen, so this proves nothing").toBeGreaterThan(340);
-    expect(host.right - host.left).toBe(320);
+    expect(host.right - host.left, "the menu is not as wide as the card").toBe(card.right - card.left);
+    expect(host.left, "the menu does not start where the card starts").toBe(card.left);
 
-    // The number carried a tooltip repeating what the level says one click away.
-    const anchor = menu.locator("[data-version-anchor]");
-    await expect(anchor).toBeVisible({ timeout: 10_000 });
-    // Soft, so a regression of both halves reports both.
-    await expect.soft(anchor).not.toHaveAttribute("title", /./);
-
-    await menu.getByTestId("menu-version").click();
-    const level = page.getByTestId("menu-version-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-    // AND NO SECOND HIGHLIGHT ON THE NUMBER. With the level open and the
-    // pointer on the row, the row carries its hover and the number carried a
-    // pill of its own inside it, a leftover of when the number was the
-    // trigger: one row, one highlight.
-    await expect.soft(anchor).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    const own = await box(level);
-    expect(own.right - own.left).toBe(320);
+    const tail = menu.getByTestId("menu-version-tail");
+    await expect(tail).toBeVisible({ timeout: 10_000 });
+    await menu.getByTestId("menu-version").hover();
+    // Soft, so a regression of both halves reports both: one row, one highlight.
+    await expect.soft(tail).not.toHaveAttribute("title", /./);
+    await expect.soft(tail).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   });
 
-  test("il menu è corto: queste righe e nessun'altra, una sola porta alle Impostazioni", async ({ page }) => {
+  test("il menu è corto: sei righe e nessun'altra, una sola porta alle Impostazioni", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "SETHOME-01" }, { type: "spec", description: "USERMENU-01" });
     await goToApp(page);
     const menu = await openProfileMenu(page);
-
-    // THE EXACT LIST, written out: a row added to the menu has to be added here
-    // by hand. No usage hub and no live-terminals setting off: the rows of this
-    // installation. The account block is the head, not a row.
-    const rows = [
-      "menu-usage", "profile-menu-friends", "profile-menu-orgs",
-      "topics-menu-settings-row", "live-terminals",
-      "menu-system-status", "profile-menu-devices", "menu-version",
-    ];
-    await expect(menu.getByTestId("topics-menu-settings-row")).toBeVisible();
-    const found = await menu.evaluate((panel) => Array.from(panel.querySelectorAll('button, [data-testid="topics-menu-settings-row"]'))
-      // Outside the account block, and the marks of the one Settings row are that row.
-      .filter((el) => !el.closest('[data-testid="account-identity"]') && !el.parentElement?.closest('[data-testid="topics-menu-settings-row"]'))
-      .map((el) => el.getAttribute("data-testid")));
-    expect(found).toEqual(rows);
-    await expect(menu.getByRole("menuitem", { name: "Impostazioni", exact: true })).toHaveCount(1);
+    // THE EXACT LIST, written out: a row added to the menu has to be added here by hand.
+    const found = await menu.evaluate((panel) => Array.from(panel.querySelectorAll("button, a, input, [role]")).map((el) => el.getAttribute("data-testid")));
+    expect(found).toEqual(ROWS);
+    await expect(menu.getByRole("button", { name: "Impostazioni", exact: true })).toHaveCount(1);
   });
 
-  test("il pulsante mostra quanti agenti stanno lavorando, ed è il numero della lista", async ({ page, request }) => {
+  test("la scheda col nome non porta numeri, e «Agenti e lavori» conta le righe che elenca", async ({ page, request }) => {
     // Two chats mid-reply, said by the route the app polls for exactly this.
     const first = await createTopic(request, "E2E Agent One");
     const second = await createTopic(request, "E2E Agent Two");
@@ -402,53 +257,21 @@ test.describe("il menu utente apre i livelli di lato", () => {
 
     await goToApp(page);
 
-    // IN PREVIEW: the number is on the closed card, before any gesture.
-    const badge = page.getByTestId("identity-agents-badge").locator("[data-notification-count]");
-    await expect(badge).toBeVisible({ timeout: 20_000 });
-    await expect(badge).toHaveAttribute("data-notification-count", "2", { timeout: 20_000 });
+    // The card knows (its tooltip says so in words) and carries no number.
+    const card = page.getByTestId("identity-me-profile");
+    await expect.poll(() => card.getAttribute("title"), { timeout: 20_000 }).toMatch(/\b2 al lavoro/);
+    await expect(card.locator("[data-notification-count]")).toHaveCount(0);
 
-    const menu = await openProfileMenu(page);
-    // ONE ROW FOR THE WORK AND ITS COST (STATUSLINE-05): «active agents» and
-    // «performance» were two rows asking the same question at two zooms, so
-    // the names of the sessions and the machine's numbers live in one level.
-    const row = menu.getByTestId("menu-system-status");
-    await expect(row).toBeVisible();
-    await row.click();
-    const status = page.getByTestId("menu-system-status-menu");
-    await expect(status).toBeVisible({ timeout: 10_000 });
-
-    // THE NAMES HAVE THEIR OWN LEVEL. Who is working sat on top of
-    // Performance; with the usage hub it is one list with the proxy's
-    // sessions, the hub's queue and the workflows (HUBBR-13), so it moved to
-    // «Agenti e lavori», and the rows are still the badge's.
-    await status.getByTestId("menu-system-agents").click();
-    const level = page.getByTestId("menu-system-agents-menu");
-    await expect(level).toBeVisible({ timeout: 10_000 });
-
+    // The names and the number live on the same page as what the work costs
+    // (STATUSLINE-05): the filter counts the rows it lists.
+    const level = await openSystemPart(page, "agentsJobs");
+    await expect(level.getByTestId("agents-jobs-filter-running-count")).toHaveText("2", { timeout: 10_000 });
     const rows = level.getByTestId("active-agent-row");
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText("E2E Agent");
-    // The badge is not checked against a constant: it is checked against the
-    // list it summarises.
-    const listed = await rows.count();
-    await expect(badge).toHaveAttribute("data-notification-count", String(listed));
+    expect(await rows.count()).toBe(2);
 
-    // EVIDENCE, one frame: the card with its digit, the open menu and the
-    // level it counts. Clipped to the column that holds them, never the whole
-    // page: a full-page shot is a haystack, this is the needle.
-    const card = await box(page.getByTestId("identity-me-profile"));
-    const host = await box(menu);
-    const levelBox = await box(level);
-    const top = Math.max(0, Math.min(card.top, host.top, levelBox.top) - 8);
-    const bottom = Math.max(card.top + card.height, host.top + host.height, levelBox.top + levelBox.height) + 8;
-    const right = Math.max(card.right, host.right, levelBox.right) + 8;
-    // The frame stays wider than it is tall (height/width <= 0.70) so the
-    // reviewer sees the column, not a strip of it.
-    const width = Math.min(1440, Math.max(right, Math.ceil((bottom - top) / 0.7)));
-    await page.screenshot({
-      path: "test-results/profile-menu/badge.png",
-      clip: { x: 0, y: top, width, height: bottom - top },
-    });
+    await page.screenshot({ path: "test-results/profile-menu/agents.png" });
   });
 
   test("una chat in attesa del suo lavoro in background è un agente al lavoro, fra gli altri", async ({ page, request }) => {
@@ -486,39 +309,22 @@ test.describe("il menu utente apre i livelli di lato", () => {
         state: "working",
         background: [{ id: "agent-1", kind: "agent", label: "Verifica build", startedAt: new Date().toISOString() }],
       }));
-      const badge = page.getByTestId("identity-agents-badge").locator("[data-notification-count]");
-      await expect(badge).toHaveAttribute("data-notification-count", "1", { timeout: 20_000 });
-      // THE CARD'S TOOLTIP says the badge's number too. Composed from the
-      // route's working count it read "no agent at work" beside a badge
-      // reading 1: the same number and its text disagreeing, one hover apart.
+      // THE CARD'S TOOLTIP counts the rows of the level, not the route's
+      // working count, which would read "no agent at work" here.
       // Built with the phrase's own function, so no wording is frozen here.
       const card = page.getByTestId("identity-me-profile");
       await expect.poll(() => card.getAttribute("title"), { timeout: 20_000 })
         .toContain(presenceSummary({ ...presence, workingSessions: 1 }, "it"));
       expect(await card.getAttribute("title")).not.toContain(presenceSummary(presence, "it"));
 
-      const menu = await openProfileMenu(page);
-      // The chat's turn is closed and it waits on its job: the tail counts it
-      // as pending (indigo), not working, and the badge still counts it (BGVIS-03).
-      const tailPending = menu.getByTestId("presence-summary").locator('[data-signal="pending"]');
-      await expect(tailPending).toHaveText("1", { timeout: 10_000 });
-      await expect(tailPending).toHaveAttribute("data-loader-state", "pending");
-      await expect(menu.getByTestId("presence-summary").locator('[data-signal="working"]')).toHaveCount(0);
-      await menu.getByTestId("menu-system-status").click();
-      const status = page.getByTestId("menu-system-status-menu");
-      await expect(status).toBeVisible({ timeout: 10_000 });
-      await status.getByTestId("menu-system-agents").click();
-      const level = page.getByTestId("menu-system-agents-menu");
-      await expect(level).toBeVisible({ timeout: 10_000 });
-
-      // One row per chat, among the working ones: a job it waits for is work.
+      const level = await openSystemPart(page, "agentsJobs");
+      // One row per chat, among the ones at work: a job it waits for is work,
+      // and the row says it is pending (BGVIS-03).
       const rows = level.getByTestId("active-agent-row");
-      await expect(rows).toHaveCount(1);
+      await expect(rows).toHaveCount(1, { timeout: 10_000 });
       await expect(rows.first()).toContainText("E2E Background Agent");
-      // The number on the card and the digit in the tail are the rows they summarise.
-      const listed = String(await rows.count());
-      await expect(badge).toHaveAttribute("data-notification-count", listed);
-      await expect(tailPending).toHaveText(listed);
+      await expect(rows.first().getByTestId("agents-jobs-pending")).toBeVisible();
+      await expect(level.getByTestId("agents-jobs-filter-running-count")).toHaveText("1");
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }

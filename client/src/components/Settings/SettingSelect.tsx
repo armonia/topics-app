@@ -1,5 +1,6 @@
 import { useContext } from 'react';
 import { LevelFrameContext } from '../Shared/levelFrameContext';
+import { isListWide } from '../../lib/popoverStyles';
 import { AUTO } from './providerFormat';
 import { Select } from '../Shared/Select';
 import { SettingLine } from '../../ui/settings/SettingList';
@@ -43,7 +44,7 @@ export function SettingSelect({
   // choice the same width, so on the same x, its text on a second line rather
   // than cut, and the gloss under the row. Left to their content, two choices of
   // five fell under their label, each with a width of its own.
-  const inMenu = useContext(LevelFrameContext).width === 'list';
+  const inMenu = isListWide(useContext(LevelFrameContext).width);
   const { page, label, hint } = useRowWords(setting, ownLabel, ownHint);
   const gloss = hint && <span className={`text-mini text-app-text-muted break-words${inMenu ? ' basis-full' : ''}`}>{hint}</span>;
   const select = (

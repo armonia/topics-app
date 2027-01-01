@@ -1,5 +1,6 @@
 import { User } from 'lucide-react';
 import type { ProfiloGitHubClient } from '@/lib/api';
+import { iniziali } from '../Sidebar/identityLabel';
 
 /**
  * ONE FACE, drawn the same way everywhere.
@@ -16,10 +17,13 @@ import type { ProfiloGitHubClient } from '@/lib/api';
  */
 export function PersonAvatar({
   github,
+  name,
   size = 36,
   className = '',
 }: {
   github: ProfiloGitHubClient | null;
+  /** Without a picture the face is the person's initials; without a name either, a plain figure. */
+  name?: string;
   /** Side in pixels. The GitHub header uses 80, lists use 36. */
   size?: number;
   className?: string;
@@ -34,6 +38,18 @@ export function PersonAvatar({
         className={`flex-shrink-0 rounded-full border border-app-border object-cover ${className}`}
         loading="lazy"
       />
+    );
+  }
+  const letters = name ? iniziali(name) : '';
+  if (letters) {
+    return (
+      <span
+        aria-hidden="true"
+        style={{ ...box, fontSize: Math.round(size * 0.38) }}
+        className={`flex flex-shrink-0 items-center justify-center rounded-full bg-primary/20 font-semibold leading-none text-app-text ${className}`}
+      >
+        {letters}
+      </span>
     );
   }
   return (

@@ -19,7 +19,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fixtures";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
-import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
+import { openHomePanel } from "../e2e/helpers/user-menu";
 import { IPHONE, SQUARE, expectSoundLayout, forceScreenShape, layoutViolations, type ScreenShape } from "./invariants";
 
 hermetic(test);
@@ -27,8 +27,8 @@ hermetic(test);
 const WIDTHS = [375, 390, 402] as const;
 const SHAPES: [string, ScreenShape][] = [["round", IPHONE], ["square", SQUARE]];
 const DOORS = ["mobile-chrome-board", "mobile-chrome-waiting", "mobile-chrome-search", "mobile-chrome-profile"] as const;
-const FORMS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
-const FORM_ID = { plan: "topics-menu-plan", nodes: "devices-machines", providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
+const FORMS = ["providers", "tools", "calendar"] as const;
+const FORM_ID = { providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
 
 let ids: string[] = [];
 
@@ -96,7 +96,7 @@ for (const width of WIDTHS) {
           await forceScreenShape(page, shape);
           // As screens.spec.ts: the locator the helper hands back is the sheet
           // (`home-panel-providers` by testid matches more than one box).
-          const sheet = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
+          const sheet = await openHomePanel(page, form);
           await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
           // The sheet slides up and sizes itself to its content: measure it
           // once its top edge reads the same twice, 250 ms apart.
@@ -107,7 +107,6 @@ for (const width of WIDTHS) {
             last = top;
             return same;
           }, { intervals: [250] }).toBe(true);
-          if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
           // As wide as the screen, inside it.
           const box = await sheet.evaluate((e) => {
             const r = e.getBoundingClientRect();

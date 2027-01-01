@@ -1,13 +1,13 @@
 import { test, expect } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { reachVersionChip } from "./helpers/open-version-chip";
+import { openVersionPage, reachVersion } from "./helpers/open-version-page";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
 hermetic(test);
 
 /**
- * CHANGELOG — the in-app "Novità" surface: version chip → popover → modal.
+ * CHANGELOG — the in-app "Novità" surface: the version row → its page → modal.
  * Hermetic: the version (/api/version) and the changelog data (/changelog.json)
  * are stubbed so the test asserts UI behavior (open, navigate, highlight the
  * running version) without depending on the generated file or the live semver.
@@ -55,18 +55,17 @@ test.describe("Changelog (in-app Novità)", () => {
     await context.route("**/changelog.json", (r) => r.fulfill({ json: FIXTURE }));
   });
 
-  test("CHANGELOG-01: open from the version chip and see the running version's entries", async ({ page }) => {
+  test("CHANGELOG-01: open from the version's page and see the running version's entries", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "CHANGELOG-01" });
     await page.goto("/");
 
-    // The version chip shows the stubbed version and anchors the popover.
-    const chip = await reachVersionChip(page);
-    await expect(chip).toBeVisible();
-    await expect(chip).toHaveText(/v9\.9\.9/);
-    await chip.click();
+    // The menu's row says the stubbed version, and opens the page.
+    const tail = await reachVersion(page);
+    await expect(tail).toHaveText(/v9\.9\.9/);
+    await tail.click();
 
-    // Popover → "Novità" entry point → modal.
-    await page.getByTestId("changelog-open").click();
+    // The page → every version → modal.
+    await page.getByTestId("settings-changelog-all").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();
 
@@ -81,8 +80,7 @@ test.describe("Changelog (in-app Novità)", () => {
   test("CHANGELOG-02: navigate to an older version swaps the content", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "CHANGELOG-02" });
     await page.goto("/");
-    await (await reachVersionChip(page)).click();
-    await page.getByTestId("changelog-open").click();
+    await (await openVersionPage(page)).getByTestId("settings-changelog-all").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();
 
@@ -97,8 +95,7 @@ test.describe("Changelog (in-app Novità)", () => {
   test("CHANGELOG-03: 'Sotto il cofano' is collapsed then expandable", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "CHANGELOG-03" });
     await page.goto("/");
-    await (await reachVersionChip(page)).click();
-    await page.getByTestId("changelog-open").click();
+    await (await openVersionPage(page)).getByTestId("settings-changelog-all").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();
 
@@ -149,8 +146,7 @@ test.describe("Changelog (real data end-to-end)", () => {
     ][0].it;
 
     await page.goto("/");
-    await (await reachVersionChip(page)).click();
-    await page.getByTestId("changelog-open").click();
+    await (await openVersionPage(page)).getByTestId("settings-changelog-all").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();
 

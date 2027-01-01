@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import {
-  _adoptForTests, _everReadForTests, _readForTests, _resetForTests, _seedForTests, _setSnapshotFetchForTests, subscribeHubLive, hubFetch, refreshHubLive,
+  _adoptForTests, hubEverRead, _readForTests, _resetForTests, _seedForTests, _setSnapshotFetchForTests, subscribeHubLive, hubFetch, refreshHubLive,
 } from './hubLive';
 
 afterEach(() => {
@@ -61,12 +61,12 @@ describe('HUBBR-03: hub live data in the client', () => {
   });
 
   it('remembers that the hub was read once, even after it goes down', () => {
-    expect(_everReadForTests()).toBe(false);
+    expect(hubEverRead()).toBe(false);
     _adoptForTests({ type: 'hub:live', topic: 'mac', error: 'hub down', at: 1 });
-    expect(_everReadForTests()).toBe(false);
+    expect(hubEverRead()).toBe(false);
     _adoptForTests({ type: 'hub:live', topic: 'mac', data: { cpu: 1 }, at: 2 });
     _adoptForTests({ type: 'hub:live', topic: 'mac', error: 'hub down', at: 3 });
-    expect(_everReadForTests()).toBe(true);
+    expect(hubEverRead()).toBe(true);
     expect(_readForTests().mac).toEqual({ error: 'hub down', at: 3 });
   });
 

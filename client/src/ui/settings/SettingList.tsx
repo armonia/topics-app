@@ -45,8 +45,10 @@ const ONE_SELECT_WIDTH = 'has-[>[role=combobox]]:max-w-[60%] @2xl:has-[>[role=co
  * right edge. `id` is its address (`setting-<id>`), `lit` marks the one a search
  * or a link just led to.
  */
-export function SettingLine({ id, label, hint, changed, control, lit, wide }: {
+export function SettingLine({ id, icon, label, hint, changed, control, lit, wide }: {
   id?: string;
+  /** Only in a list of things to open or connect, where it tells the rows apart. */
+  icon?: ReactNode;
   label: ReactNode;
   hint?: ReactNode;
   /** Shown beside the name when the value is not the one it was born with. */
@@ -67,6 +69,7 @@ export function SettingLine({ id, label, hint, changed, control, lit, wide }: {
         lit && 'bg-primary/10',
       )}
     >
+      {icon && <span aria-hidden="true" className="flex w-5 flex-none justify-center text-app-text-secondary">{icon}</span>}
       <div className={clsx('min-w-0 flex-1', wide && 'basis-full @2xl:basis-0')}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-prose leading-5 text-app-text">
           <span>{label}</span>
@@ -74,24 +77,26 @@ export function SettingLine({ id, label, hint, changed, control, lit, wide }: {
         </div>
         {hint && <div className="text-compact leading-4.5 text-app-text-secondary">{hint}</div>}
       </div>
-      <div className={clsx('flex shrink-0 items-center justify-end', ONE_SELECT_WIDTH, wide && 'max-w-full')}>{control}</div>
+      <div className={clsx('flex shrink-0 items-center justify-end', ONE_SELECT_WIDTH, wide && 'w-full max-w-full [&>[role=radiogroup]]:w-full @2xl:w-auto @2xl:[&>[role=radiogroup]]:w-auto')}>{control}</div>
     </div>
   );
 }
 
-/** The value a setting was born with: pressing it puts that value back. */
-export function ChangedMark({ value, label, onReset }: { value: string; label: string; onReset: () => void }) {
+/** The value a setting was born with: pressing it puts that value back. `said` writes the whole gesture, where the value alone reads as one more value. */
+export function ChangedMark({ value, label, said, onReset }: { value: string; label: string; said?: boolean; onReset: () => void }) {
   return (
     <PressArea
       aria-label={label}
-      data-tip={label}
+      data-tip={said ? undefined : label}
       onClick={onReset}
       className={clsx(
-        'inline-flex h-6 items-center gap-1 rounded-md bg-app-hover px-1.5 text-mini text-app-text-secondary transition-colors hover:text-app-text coarse:h-11 coarse:px-3',
+        'inline-flex min-h-6 max-w-full items-center gap-1 text-left rounded-md bg-app-hover px-1.5 text-mini text-app-text-secondary transition-colors hover:text-app-text coarse:min-h-11 coarse:px-3',
+        // Alone on its line it takes the whole of it (`action` of `EntryRow`).
+        said && 'grow justify-center',
       )}
     >
-      <Undo2 size={11} aria-hidden="true" className="text-primary" />
-      {value}
+      <Undo2 size={11} aria-hidden="true" className="flex-none text-primary" />
+      {said ? label : value}
     </PressArea>
   );
 }

@@ -181,7 +181,6 @@ const IDENTITY_EN: Dict = {
   'account.err.unavailable': 'Accounts are not available on this database.',
   // ── The plan. Free is not a lack: the paid line is ORG-08, i.e. everything local
   // and everything on your own network is free, forever and without an account.
-  'plan.blurb': 'On your machine and from your own network everything works, forever and without an account. What you pay for is being reached from ANOTHER network, and seats for the people who work with you.',
   'plan.current.free': 'Free plan · 1 seat',
   'plan.current.team': 'Team plan · {posti} seats',
   'plan.remote.on': 'This installation can be reached from outside your network.',
@@ -190,15 +189,12 @@ const IDENTITY_EN: Dict = {
   'plan.expiredSince': 'The licence expired {giorni} days ago. Everything local keeps working.',
   'plan.seatsLabel': 'Seats',
   'plan.subscribe': 'Subscribe',
-  'plan.tokenHint': 'Got a licence? Paste it here.',
   'plan.tokenLabel': 'Licence token',
   'plan.tokenPlaceholder': 'Paste the token',
-  'plan.install': 'Install',
   'plan.installationId': 'Installation',
   'plan.copyId': 'Copy the identifier',
   'plan.remove': 'Remove the licence',
   'plan.removeConfirm': 'Remove the licence from this machine? This is how you move it to another one. You go back to the free plan: local work is unchanged, you lose reachability from outside your network.',
-  'plan.footnote': 'The licence is checked here, without calling anyone: it works offline too. Removing it is how you move it to another machine.',
   'plan.reason.valid': 'Licence valid.',
   'plan.reason.no_token': 'No licence installed.',
   'plan.reason.no_verification_key': 'This build of the app has nothing to verify a licence with, so no token can work here. This is not your mistake: write to us.',
@@ -252,15 +248,11 @@ const IDENTITY_EN: Dict = {
   'auth.err.subject_required': 'The recipient is missing.',
   'auth.err.bad_person_id': 'The person given is not in a valid shape.',
   'auth.err.unknown_level': 'That access level does not exist.',
-  'devices.hubSpend': '{eur} € of {cap} € this month',
   'devices.nodeSlots': '{n} seats',
   'devices.hubActionFailed': 'Not done: {why}',
-  'devices.nodeOnline': 'online',
   'devices.nodeSeen': 'last beat {when}',
-  'devices.youAreHere': 'you are here',
   'devices.ofPerson': 'of {nome}',
   'devices.loadFailed': 'I cannot read the list of devices.',
-  'devices.retry': 'Retry',
   'devices.connectedNow': 'connected now',
   'devices.seen': 'seen {quando}',
   'devices.fromIp': 'from {ip}',
@@ -278,7 +270,6 @@ const IDENTITY_EN: Dict = {
   'devices.you': '(you)',
   'devices.cancelLabel': 'Cancel',
   'devices.revokeName': 'Revoke {nome}',
-  'devices.revokeTitle': 'Revoke this device’s access',
 };
 
 export default IDENTITY_EN;

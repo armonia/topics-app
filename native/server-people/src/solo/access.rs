@@ -102,6 +102,7 @@ fn pair_request(db: &Connection, here: &Here, ask: &Ask) -> Done {
         code: code.clone(),
         claim: claim.clone(),
         name: name.clone(),
+        user_agent: super::stored_user_agent(ua),
         ip: ask.ip.clone(),
         created_at: here.now_ms,
         state: pairing::State::Pending,
@@ -249,8 +250,8 @@ fn pair_decide(db: &Connection, here: &Here, ask: &Ask, deny: bool) -> Done {
     let person = decided.and_then(|d| d.0).filter(|p| !p.is_empty());
     let written = || -> Result<()> {
         db.execute(
-            "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, role) VALUES (?, ?, ?, ?, ?, ?, NULL, ?)",
-            params![device_id, entry.name, db::hash_token(&token), now, now, entry.ip, role],
+            "INSERT INTO devices (id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, role, user_agent) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)",
+            params![device_id, entry.name, db::hash_token(&token), now, now, entry.ip, role, entry.user_agent],
         )?;
         if screen {
             db.execute("INSERT INTO screen_devices (device_id, created_at) VALUES (?, ?)", params![device_id, now])?;
@@ -295,7 +296,7 @@ fn devices(db: &Connection, here: &Here, ask: &Ask) -> Done {
     thrown(|| {
         let rows = db::all(
             db,
-            "SELECT id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at
+            "SELECT id, name, token_hash, created_at, last_seen_at, first_ip, revoked_at, user_agent
                FROM devices ORDER BY revoked_at IS NOT NULL, last_seen_at DESC, created_at DESC",
             [],
         )?;
@@ -311,7 +312,7 @@ fn devices(db: &Connection, here: &Here, ask: &Ask) -> Done {
             list.push(json!({
                 "id": r[0], "name": r[1],
                 "role": if node { "node" } else if confined { "guest" } else { "owner" },
-                "createdAt": r[3], "person": person, "lastSeenAt": r[4], "firstIp": r[5], "revokedAt": r[6],
+                "createdAt": r[3], "person": person, "lastSeenAt": r[4], "firstIp": r[5], "userAgent": r[7], "revokedAt": r[6],
                 "connected": (here.connected)(id),
                 "current": this_hash.as_deref().is_some_and(|h| r[2].as_str() == Some(h)),
             }));

@@ -11,6 +11,9 @@ rifiutate con 429 e l'attesa in millisecondi.
 La prova e la risposta della finestra SHALL rifiutare con 403 chi non viene dall'interfaccia, e
 NON SHALL mai chiedere una firma alla persona.
 
+La prova SHALL poter nominare un canale solo (`mac` o `phone`): all'altro NON SHALL arrivare
+niente. La sezione Notifiche SHALL chiederlo sempre, e dire l'esito di quello.
+
 #### Scenario: permesso negato sul Mac
 - **GIVEN** una finestra aperta e i banner di Topics negati dal sistema
 - **WHEN** la persona manda una prova

@@ -35,18 +35,12 @@
  * because this is the card you glance at, and «is it fine» is the question that
  * gets asked all day.
  *
- * The work signals (agents running, turns waiting) went the other way, INTO the
- * menu: two families of digits in one 240px row is the pile this redesign was
- * called in to undo, and the sentence that explains them was always in the
- * panel anyway. One number comes back out, as a pill and not as a glyph: how
- * many agents are WORKING right now, a chat waiting on work its last turn left
- * running included, because that is the one figure you want without opening
- * anything, and it is the same list the menu names row by row
- * (`useActiveAgentRows`, `activeAgentCount`), so the pill and the list cannot
- * disagree. The card says that number wherever it says one: the pill, the
- * working digit in the menu's tail and the tooltip's phrase.
+ * NO NUMBER ON YOUR NAME (31/12): who works is on each chat's own row and
+ * counted in the menu's «Agents and jobs», and what waits for you is on the bell. A count beside a name reads as
+ * something about the person, and it was not. The tooltip still says it in
+ * words, from the rows the System level lists (`activeAgentCount`).
  */
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useState } from 'react';
 import { Monitor, Smartphone } from 'lucide-react';
 import { usePresenceSummary } from '@/hooks/usePresenceSummary';
 import { presenceSummary } from '../../../../shared/presence-phrase';
@@ -54,22 +48,19 @@ import { openPersonProfile } from '@/state/profileTarget';
 import { IDENTITY_GLYPH_BOX, IDENTITY_GLYPH_INK, ROW_INSET } from '@/lib/selectionStyles';
 import { chipClass, meRowClass } from './identityChip';
 import { PALLINO_OK } from './chromeSignals';
-import type { SidebarCommands } from './ProfileMenu';
 import { ProfileMenu, prefetchProfileMenu } from './profileMenuLazy';
 import { useIdentityMenuData, type IdentityMenuData } from '@/hooks/useIdentityMenuData';
-import { OPEN_USER_MENU_EVENT, type OpenUserMenuDetail, type UserMenuRequest } from '@/lib/openUserMenu';
+import { useAppFlag } from '@/hooks/useAppSetting';
+import { useUserMenuRequest } from '@/hooks/useUserMenuHost';
 import { useLoadSampler } from '@/hooks/useLoadSampler';
 import { friendChips, firstName } from './friendChips';
-import { workSignals } from './workSignals';
-import { activeAgentCount, pendingAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
+import { activeAgentCount, useActiveAgentRows, useAgentActivityCounts } from '@/state/signals';
 import { useOutsideAgents } from '../../state/atWork';
-import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useTopics, useTerminalSessions } from '@/contexts/TopicsContext';
 import { useLocale, useT } from '@/hooks/useT';
-import { MOD } from '@/lib/shortcutLabel';
 import { FpsFigureChip, LoadFigureChips } from './UserBarFigures';
 
-export function IdentityBlock({ commands }: { commands: SidebarCommands }) {
+export function IdentityBlock() {
   const identity = useIdentityMenuData();
   const chips = friendChips(identity.friends.rows);
   return (
@@ -85,7 +76,7 @@ export function IdentityBlock({ commands }: { commands: SidebarCommands }) {
       style={{ paddingInline: ROW_INSET, paddingBottom: ROW_INSET }}
     >
       <FriendChipsRow chips={chips} />
-      <UserCard identity={identity} commands={commands} />
+      <UserCard identity={identity} />
     </div>
   );
 }
@@ -161,35 +152,27 @@ function FriendChipsRow({ chips }: { chips: ReturnType<typeof friendChips> }) {
  * that have to be true without opening anything - you are signed in, as whom,
  * and the machine is fine - and it opens the one menu that holds the rest.
  */
-function UserCard({ identity, commands }: {
-  identity: IdentityMenuData;
-  commands: SidebarCommands;
-}) {
+function UserCard({ identity }: { identity: IdentityMenuData }) {
   const tr = useT();
   const locale = useLocale();
-  const { session, who, readDevices } = identity;
+  const { session, who } = identity;
+  const footMemory = useAppFlag('footMemory');
+  const footCpu = useAppFlag('footCpu');
+  const footFps = useAppFlag('footFps');
   const [open, setOpen] = useState(false);
-  // Read by the request listener, which is bound once.
-  const openRef = useRef(open);
-  useEffect(() => { openRef.current = open; }, [open]);
-  // A level asked for from elsewhere (the bell's gear, an old deep link): the
-  // menu remounts on every request so the level opens even when it is asked
-  // for twice in a row (`lib/openUserMenu`).
-  const [request, setRequest] = useState<UserMenuRequest>({ level: null, n: 0 });
+  // How many times a door asked for the menu since the person last pressed the
+  // card: each one puts the focus on the first row, the menu open or not.
+  const [asked, setAsked] = useState(0);
+  useUserMenuRequest(true, useCallback(() => { setAsked((n) => n + 1); setOpen(true); }, []));
   const [card, setCard] = useState<HTMLButtonElement | null>(null);
   const { counts } = usePresenceSummary();
   const roster = useTerminalSessions();
   const topics = useTopics();
   const agentCounts = useAgentActivityCounts(roster, topics);
-  // The badge and the working digit in the tail of the menu's system row count
-  // the SAME rows the menu lists, through one function (active-agent-row): a
-  // chat waiting on its job is one of them.
   const agentRows = useActiveAgentRows(roster, topics);
   // WHO IS AT WORK, one number (`state/atWork`): the bell's foot and System's
   // «Agenti e lavori» say the same, the hub's agents outside Topics included.
   const activeAgents = activeAgentCount(agentRows) + useOutsideAgents();
-  const pendingAgents = pendingAgentCount(agentRows);
-  const agentsTitle = tr('statusBar.signals.working', { n: activeAgents - pendingAgents });
   // The card is always mounted, so it is the window's one reader of the load.
   const load = useLoadSampler();
 
@@ -198,52 +181,13 @@ function UserCard({ identity, commands }: {
     window.dispatchEvent(new CustomEvent('topics:open-utility', { detail: { type: 'processes' } }));
   };
 
-  useEffect(() => {
-    const onRequest = (e: Event) => {
-      const level = (e as CustomEvent<OpenUserMenuDetail>).detail?.level ?? null;
-      readDevices();
-      // ALREADY OPEN AND NO LEVEL ASKED (⌘,): no remount. `key={request.n}`
-      // would rebuild the menu and lose whatever is half typed in an open level
-      // (⌘, pressed from inside the licence field). The same menu takes the
-      // focus instead. A LEVEL asked for is a place to go, and remounts.
-      if (openRef.current && level === null) {
-        setRequest((r) => ({ level, n: r.n, focusFirst: level === null, focusN: (r.focusN ?? 0) + 1 }));
-        return;
-      }
-      setRequest((r) => ({ level, n: r.n + 1, focusFirst: level === null }));
-      setOpen(true);
-    };
-    window.addEventListener(OPEN_USER_MENU_EVENT, onRequest);
-    return () => window.removeEventListener(OPEN_USER_MENU_EVENT, onRequest);
-  }, [readDevices]);
-
   if (session.status !== 'paired') return null;
   const local = session.as === 'loopback';
   const DeviceIcon = local ? Monitor : Smartphone;
 
   const awaitingDone = agentCounts ? agentCounts.awaiting - agentCounts.awaitingInput : 0;
-  // Two counts and no more: what is answering now, and how much is open. The
-  // sessions parked on a question and the turns nobody read are the `waiting`
-  // lines just below, spelled out in words.
-  //
-  // THE WORKING DIGIT IS THE BADGE'S NUMBER (BGVIS-03): the tail sums up the
-  // level it opens, and a chat waiting on background work is a row of that
-  // level. Read from the server's presence it would count by a rule of its own
-  // (archived chats, sessions with no chat), and could say 1 beside a list
-  // that reads "no agent is working". The open digit stays the installation's
-  // count, which no list here names row by row.
-  // The chats that wait on their own work get their own indigo digit, as on the folder.
-  const signals = workSignals({
-    openSessions: counts?.openSessions ?? 0,
-    workingSessions: activeAgents - pendingAgents,
-    pendingSessions: pendingAgents,
-  }).map((s) => (s.kind === 'working' ? { ...s, title: agentsTitle } : s));
-  // THE TOOLTIP'S PHRASE SAYS THE SAME NUMBER. The route's `workingSessions`
-  // counts open streams and busy terminals, so it leaves a chat waiting on
-  // background work out by construction: composed from it, the tooltip read
-  // "no agent at work" beside a badge reading 1. The open chats, the board
-  // tasks, the project and the sessions outside Topics stay the route's. The
-  // Discord presence keeps the route's number whole: it names no list.
+  // The route's `workingSessions` leaves a chat waiting on background work out,
+  // so the phrase takes the number of the rows the System level lists.
   const summary = counts ? presenceSummary({ ...counts, workingSessions: activeAgents }, locale) : null;
   const waiting = [
     agentCounts && agentCounts.awaitingInput > 0
@@ -256,16 +200,7 @@ function UserCard({ identity, commands }: {
       <button
         ref={setCard}
         data-testid="identity-me-profile"
-        // READ AGAIN ON EVERY OPEN. A phone going on or offline sends no
-        // event, and the devices row counts the connected ones in its tail:
-        // a list read once at mount would show a stale count.
-        onClick={() => {
-          if (!open) {
-            readDevices();
-            setRequest((r) => ({ level: null, n: r.n, focusN: r.focusN }));
-          }
-          setOpen((v) => !v);
-        }}
+        onClick={() => { setAsked(0); setOpen((v) => !v); }}
         onPointerEnter={prefetchProfileMenu}
         onFocus={prefetchProfileMenu}
         aria-haspopup="dialog"
@@ -278,7 +213,6 @@ function UserCard({ identity, commands }: {
         title={[
           `${who.nome}${who.dettaglio ? ` \u00b7 ${who.dettaglio}` : ''}`,
           summary ?? '', ...waiting,
-          tr('userBar.menuShortcut', { keys: `${MOD},` }),
         ].filter(Boolean).join('\n')}
       >
         {/* THE FACE, and only when there is a person: a disc holding the
@@ -302,21 +236,9 @@ function UserCard({ identity, commands }: {
           data-testid="metrics-total"
           className="ml-auto flex flex-shrink-0 items-center gap-1 text-app-text-secondary tabular-nums"
         >
-          <LoadFigureChips load={load} onMemory={openProcesses} />
-          <FpsFigureChip />
+          <LoadFigureChips load={load} onMemory={openProcesses} memory={footMemory} cpu={footCpu} />
+          {footFps && <FpsFigureChip />}
         </span>
-        {/* AGENTS AT WORK, as a pill. Last on the row, after the
-            load numbers. Rendered
-            only above zero, so a closed test can ask for its absence. */}
-        {activeAgents > 0 && (
-          <span data-testid="identity-agents-badge" className="flex flex-shrink-0 items-center">
-            <NotificationBadge
-              count={activeAgents}
-              title={agentsTitle}
-              ariaLabel={agentsTitle}
-            />
-          </span>
-        )}
       </button>
 
       {/* The boundary only ever shows on a COLD open (no hover, no focus
@@ -325,15 +247,11 @@ function UserCard({ identity, commands }: {
       {open && (
         <Suspense fallback={null}>
           <ProfileMenu
-            key={request.n}
             anchorEl={card}
             onClose={() => setOpen(false)}
             identity={identity}
-            signals={signals}
-            commands={commands}
-            openLevel={request.level}
-            focusFirstRow={request.focusFirst === true}
-            focusRequest={request.focusN ?? 0}
+            focusFirstRow={asked > 0}
+            focusRequest={asked}
           />
         </Suspense>
       )}

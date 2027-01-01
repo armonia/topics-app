@@ -5,8 +5,7 @@
  * number after it are. A bare «1.9 GB 12%» was two numbers without a
  * subject. Each figure now has a glyph that says its kind (a memory stick, a
  * processor, the frame-rate curve) and a tooltip plus accessible name that say
- * it in a sentence (`loadFigures`). The menu's «Performance and agents» tail
- * mounts the same chips, so a figure reads the same in both places.
+ * it in a sentence (`loadFigures`).
  *
  * ── THE FRAME RATE COSTS NOTHING MORE THAN IT DID ──────────────────────────
  * The sparkline reads `useFpsHistory`, the ring buffer of the one shared
@@ -16,7 +15,7 @@
  * the cost the monitor's resting cadence (a 0.4 s burst every ~4.4 s, paused
  * whenever the window is hidden or unfocused) exists to avoid. The curve is
  * therefore made of resting samples, a real reading each, one every few
- * seconds; the performance level still switches to 1 Hz while it is open.
+ * seconds; the Performance part of the Settings page switches to 1 Hz while it is in sight.
  */
 import { Cpu, MemoryStick } from 'lucide-react';
 import { useFpsHistory } from '../../lib/fpsMonitor';
@@ -33,14 +32,10 @@ addCatalogue('en', SYSTEM_ROW_EN);
 
 const GLYPH = 11;
 
-function FigureChip({ figure, testId, icon: Icon, labelled, onOpen }: {
+function FigureChip({ figure, testId, icon: Icon, onOpen }: {
   figure: Figure;
   testId: string;
   icon: typeof Cpu;
-  /** False inside a host that carries its own tooltip (the menu tail, whose
-   *  hover lists what holds the memory): the sentence stays as the accessible
-   *  name, the native tooltip is the host's. */
-  labelled: boolean;
   /** Where the figure itself leads. The host is a button already, so this is a
    *  place for the pointer inside it and not a second button: the keyboard
    *  gets there from the menu the host opens. */
@@ -51,7 +46,7 @@ function FigureChip({ figure, testId, icon: Icon, labelled, onOpen }: {
       data-testid={testId}
       role="img"
       aria-label={figure.label}
-      title={labelled ? figure.label : undefined}
+      title={figure.label}
       onClick={onOpen && ((e) => { e.stopPropagation(); onOpen(); })}
       // The place is as tall as the card, not as the eleven pixels of the digits.
       className={`flex flex-shrink-0 items-center gap-0.5 ${onOpen ? 'relative rounded-xs before:absolute before:-inset-x-0.5 before:-inset-y-2.5 hover:text-app-text hover:underline underline-offset-2' : ''}`}
@@ -63,15 +58,21 @@ function FigureChip({ figure, testId, icon: Icon, labelled, onOpen }: {
 }
 
 /** Memory and CPU of Topics, app and server. `onMemory`: the memory leads to what holds it, and its sentence says so. */
-export function LoadFigureChips({ load, labelled = true, onMemory }: { load: SystemLoad | null; labelled?: boolean; onMemory?: () => void }) {
+export function LoadFigureChips({ load, onMemory, memory: showMemory, cpu: showCpu }: {
+  load: SystemLoad | null;
+  onMemory?: () => void;
+  /** The person can put each figure away («Column and tabs»). */
+  memory: boolean;
+  cpu: boolean;
+}) {
   const tr = useT();
   const held = memoryFigure(load, tr);
   const memory = held && onMemory ? { ...held, label: `${held.label}. ${tr('userBar.memoryOpens')}` } : held;
   const cpu = cpuFigure(load, tr);
   return (
     <>
-      {memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} labelled={labelled} onOpen={onMemory} />}
-      {cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} labelled={labelled} />}
+      {showMemory && memory && <FigureChip figure={memory} testId="figure-memory" icon={MemoryStick} onOpen={onMemory} />}
+      {showCpu && cpu && <FigureChip figure={cpu} testId="figure-cpu" icon={Cpu} />}
     </>
   );
 }

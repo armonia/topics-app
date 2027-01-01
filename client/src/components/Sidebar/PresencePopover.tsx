@@ -19,10 +19,11 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useAnchorWidth } from '@/hooks/useAnchorWidth';
 import { useDismissable } from '@/hooks/useDismissable';
-import { computeMenuPosition } from '@/lib/popoverPosition';
+import { computeMenuPosition, flushLeft } from '@/lib/popoverPosition';
 import { toFixed } from '@/lib/fixedFrame';
-import { POPOVER_PANEL, Z_POPOVER, menuWidthCss, type MenuWidth } from '@/lib/popoverStyles';
+import { POPOVER_PANEL, Z_POPOVER, menuWidthCss } from '@/lib/popoverStyles';
 import { LevelFrame } from '../Shared/LevelFrame';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useMenuKeyboard } from '@/hooks/useMenuKeyboard';
@@ -32,7 +33,6 @@ export function PresencePopover({
   onClose,
   children,
   testId,
-  width = 'menu',
   focusFirstRow = false,
   focusRequest = 0,
 }: {
@@ -40,9 +40,7 @@ export function PresencePopover({
   onClose: () => void;
   children: React.ReactNode;
   testId?: string;
-  /** A role of the one scale (`MENU_WIDTH`, default 'menu'). */
-  width?: MenuWidth;
-  /** Opened from the keyboard (⌘,): the focus goes to the first row instead
+  /** Asked for by a command: the focus goes to the first row instead
    *  of the panel, so Enter acts and the arrows continue from there. */
   focusFirstRow?: boolean;
   /** Changes when the panel is asked for again while already open: the
@@ -52,6 +50,8 @@ export function PresencePopover({
   const pannello = useRef<HTMLDivElement>(null);
   const ancora = useRef<HTMLElement | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  // The row it stands on spans the column, so its width is the column's.
+  const across = useAnchorWidth(anchorEl);
 
   // The anchor arrives as a raw element: it is mirrored into a ref (inside an
   // effect, not during render) because `useDismissable` only counts refs as
@@ -102,17 +102,20 @@ export function PresencePopover({
     const measure = () => {
       const a = anchorEl.getBoundingClientRect();
       const p = panel.getBoundingClientRect();
-      setPos(toFixed(computeMenuPosition(
+      const at = computeMenuPosition(
         { top: a.top, right: a.right, bottom: a.bottom, left: a.left },
         { width: p.width, height: p.height },
         { align: 'left', gap: 6 },
-      )));
+      );
+      setPos(toFixed({ ...at, left: flushLeft(a, p.width, at.left) }));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
+    // And when the column is dragged wider or narrower under it.
+    observer.observe(anchorEl);
     return () => observer.disconnect();
-  }, [anchorEl, width]);
+  }, [anchorEl]);
 
   // Focus moves INTO the panel once it is placed (a hidden element refuses
   // `focus()`), so the arrows work from the first press, as in `Menu`.
@@ -167,7 +170,7 @@ export function PresencePopover({
       onKeyDown={onKeyDown}
       className={`fixed ${POPOVER_PANEL} overflow-hidden outline-none`}
       style={{
-        width: menuWidthCss(width),
+        width: menuWidthCss({ sidebar: across }),
         zIndex: Z_POPOVER,
         top: pos?.top ?? 0,
         left: pos?.left ?? 0,
@@ -176,7 +179,7 @@ export function PresencePopover({
         visibility: pos ? 'visible' : 'hidden',
       }}
     >
-      <LevelFrame width={width}>{children}</LevelFrame>
+      <LevelFrame width="list">{children}</LevelFrame>
     </div>,
     document.body,
   );

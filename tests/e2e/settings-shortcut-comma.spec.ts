@@ -8,6 +8,7 @@ import {
   openShellViaSidebar,
 } from "./helpers/terminal-workspace";
 import { hermetic } from "./fixtures/hermetic";
+import { requestUserMenu } from "./helpers/user-menu";
 
 hermetic(test);
 
@@ -15,9 +16,9 @@ hermetic(test);
  * Ctrl+, MUST REACH SETTINGS WHILE YOU ARE TYPING, and must not reach it while
  * a terminal owns the keyboard.
  *
- * «Settings» is the user menu since the 02/10/2026 change: every setting is one
- * of its levels and there is no Settings window, so the shortcut opens the
- * menu (`profile-menu`) with its first row focused.
+ * «Settings» is the Settings page (`settings-pane`), the one the user menu's row
+ * opens. The menu itself is asked for by a command (`topics:open-user-menu`),
+ * and then its first row has the focus.
  *
  * Mapping the panel on Windows (card cb88f460) left one row unexplained: the
  * Settings shortcut did nothing. The handler in `useKeyboardShortcuts` yielded
@@ -57,7 +58,7 @@ test.describe("Settings shortcut, comma", () => {
     await cleanupTerminalTopic(request, topicId);
   });
 
-  test("CMD-COMMA-01: Ctrl+, opens the user menu from the chat composer", async ({ page, request }) => {
+  test("CMD-COMMA-01: Ctrl+, opens the Settings page from the chat composer", async ({ page, request }) => {
     await resetTerminalWorkspace(request, topicId);
     // The permalink, not the sidebar: this spec proves a shortcut, and reaching
     // the chat through the sidebar tree is the flaky step on a crowded test
@@ -70,15 +71,25 @@ test.describe("Settings shortcut, comma", () => {
     await composer.click();
     await expect(composer).toBeFocused();
 
-    await page.keyboard.press("Control+,");
-    await expect(page.getByTestId("profile-menu")).toBeVisible({ timeout: 10_000 });
-    // From the keyboard, the focus is on the menu's first row, not left in the
-    // composer: Enter acts, the arrows continue from there.
-    await expect(page.getByTestId("account-identity")).toBeFocused();
+    // The permalink brings its chat back in front once more when the panes land; the shortcut only
+    // opens the page, so pressing it again is the same request.
+    await expect(async () => {
+      await page.keyboard.press("Control+,");
+      await expect(page.getByTestId("settings-pane")).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
+    await expect(page.getByTestId("profile-menu")).toHaveCount(0);
     await expect(page.getByTestId("settings-panel")).toHaveCount(0);
+    // The menu asked for by a command: the focus is on its first row, so Enter
+    // acts and the arrows continue from there.
+    // Asked again while open it gives the focus again: the permalink's late return to its chat can
+    // take it in between.
+    await expect(async () => {
+      await requestUserMenu(page);
+      await expect(page.getByTestId("account-identity")).toBeFocused({ timeout: 2_000 });
+    }).toPass({ timeout: 15_000 });
   });
 
-  test("CMD-COMMA-02: in the terminal Ctrl+, is the terminal's key, Meta+, still opens the user menu", async ({
+  test("CMD-COMMA-02: in the terminal Ctrl+, is the terminal's key, Meta+, still opens the Settings page", async ({
     page,
     request,
     terminalPage,
@@ -88,7 +99,7 @@ test.describe("Settings shortcut, comma", () => {
     await openShellViaSidebar(page, terminalPage);
     await terminalPage.focus();
 
-    const settings = page.getByTestId("profile-menu");
+    const settings = page.getByTestId("settings-pane");
     await page.keyboard.press("Control+,");
 
     // A NEGATIVE assertion needs a happens-after, not a stopwatch. `toHaveCount(0)`

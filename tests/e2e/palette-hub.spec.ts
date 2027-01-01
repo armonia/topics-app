@@ -6,7 +6,8 @@
  * automations as views; the agents-and-jobs and agents-context entries as the
  * System levels, opened in the user menu with System already open; the log
  * entry as the processes view with its log section open and in sight. With
- * the hub gone, after a reload, none of the eight is offered.
+ * the hub gone, after a reload, only usage is still offered among the eight,
+ * with friends and organizations, which never needed the hub.
  *
  * The hub is a fake (helpers/fake-hub.ts) on the port the test server reads;
  * the real :3360 is never touched.
@@ -109,12 +110,11 @@ test.describe("palette: one entry per place of the hub", () => {
       await expect(page.getByTestId(place).first()).toBeVisible({ timeout: 20_000 });
     }
 
-    // The two levels of System, opened in the user menu.
+    // Agents and jobs is a part of the System page of Settings.
     await choose(page, "Agenti e lavori", "agents");
-    await expect(page.getByTestId("menu-system-status-menu")).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByTestId("agents-jobs-level")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "system", { timeout: 15_000 });
+    await expect(page.locator('[data-setting="agentsJobs"]')).toBeInViewport({ timeout: 15_000 });
     await closeAll(page);
-    await expect(page.getByTestId("agents-jobs-level")).toHaveCount(0);
 
     await choose(page, "Contesto", "context");
     await expect(page.getByTestId("context-level")).toBeVisible({ timeout: 15_000 });
@@ -142,7 +142,7 @@ test.describe("palette: one entry per place of the hub", () => {
     await expect(page.getByTestId("context-level")).toBeVisible({ timeout: 15_000 });
   });
 
-  test("hub gone, after a reload: none of the eight is offered", async ({ page, request }) => {
+  test("hub gone, after a reload: of the eight only usage is offered, with friends and organizations", async ({ page, request }) => {
     await hub?.close();
     hub = null;
     await waitForHubDown(request);
@@ -155,7 +155,11 @@ test.describe("palette: one entry per place of the hub", () => {
     await expect(search).toBeVisible({ timeout: 5_000 });
     for (const q of ["Account", "Consumi", "Processi", "Agenti", "Contesto", "Funzionalità", "Log", "Automazioni"]) {
       await search.fill(q);
-      for (const id of ["accounts", "usage", "processes", "agents", "context", "features", "log", "automations"]) await expect(entry(page, id), id).toHaveCount(0);
+      for (const id of ["accounts", "processes", "agents", "context", "features", "log", "automations"]) await expect(entry(page, id), id).toHaveCount(0);
+    }
+    for (const [q, id] of [["Consumi", "usage"], ["Amici", "friends"], ["Organizzazioni", "organizations"]] as const) {
+      await search.fill(q);
+      await expect(entry(page, id), id).toBeVisible();
     }
     expect(errors).toEqual([]);
   });

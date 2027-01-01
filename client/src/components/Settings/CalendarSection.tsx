@@ -1,15 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Switch } from '../Shared/Switch';
 import { Select } from '../Shared/Select';
-import {
-  CALENDAR_HORIZON_CHOICES,
-  CALENDAR_REFRESH_CHOICES,
-  DEFAULT_CALENDAR_HORIZON_DAYS,
-  DEFAULT_CALENDAR_REFRESH_MINUTES,
-} from '../../../../shared/calendar';
-import { appSettingsApi, calendarApi, type AppBehaviorSettings, type CalendarProbe } from '../../lib/api';
+import { calendarDials, type CalendarDial } from './calendarDials';
+import { useCalendarSettings } from './useCalendarSettings';
 import { Spinner } from '../Shared/Spinner';
 
 /**
@@ -36,57 +30,7 @@ import { Spinner } from '../Shared/Spinner';
  */
 export function CalendarSection() {
   const t = useT();
-  const [settings, setSettings] = useState<AppBehaviorSettings | null>(null);
-  const [feedUrl, setFeedUrl] = useState('');
-  const [probe, setProbe] = useState<CalendarProbe | null>(null);
-  const [probing, setProbing] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const alive = useRef(true);
-
-  useEffect(() => {
-    alive.current = true;
-    void appSettingsApi.get().then((s) => { if (alive.current) setSettings(s); }).catch(() => {});
-    return () => { alive.current = false; };
-  }, []);
-
-  const patch = useCallback(async (body: Partial<AppBehaviorSettings>) => {
-    setSaveError(null);
-    try {
-      const next = await appSettingsApi.update(body);
-      if (alive.current) setSettings(next);
-      return true;
-    } catch (err) {
-      if (alive.current) setSaveError(err instanceof Error ? err.message : t('calendar.saveFailed'));
-      return false;
-    }
-  }, [t]);
-
-  const configured = !!settings?.calendarFeedUrl;
-  const enabled = settings?.calendarEnabled === true && configured;
-
-  const save = async () => {
-    const url = feedUrl.trim();
-    if (!url) return;
-    // Saving the address is also what turns the sync on: someone who pastes a
-    // feed and walks away has not asked for a switch to flip later.
-    const ok = await patch({ calendarFeedUrl: url, calendarEnabled: true });
-    if (ok && alive.current) setFeedUrl('');
-  };
-
-  const test = async () => {
-    const url = feedUrl.trim();
-    if (!url) return;
-    setProbing(true);
-    setProbe(null);
-    try {
-      const result = await calendarApi.probe(url);
-      if (alive.current) setProbe(result);
-    } catch {
-      if (alive.current) setProbe({ ok: false, error: t('calendar.unreachable') });
-    } finally {
-      if (alive.current) setProbing(false);
-    }
-  };
+  const { settings, feedUrl, editUrl, probe, probing, saveError, patch, configured, enabled, save, test, forget } = useCalendarSettings();
 
   return (
     <div className="space-y-5">
@@ -128,7 +72,7 @@ export function CalendarSection() {
             spellCheck={false}
             value={feedUrl}
             placeholder={configured ? t('calendar.feedUrl.set') : t('calendar.feedUrl.placeholder')}
-            onChange={(e) => { setFeedUrl(e.target.value); setProbe(null); }}
+            onChange={(e) => editUrl(e.target.value)}
             className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2.5 py-1.5 text-compact text-app-text placeholder:text-app-text-muted coarse:min-h-11"
           />
           <button
@@ -171,7 +115,7 @@ export function CalendarSection() {
           <button
             type="button"
             data-testid="calendar-forget"
-            onClick={() => { void patch({ calendarFeedUrl: null, calendarEnabled: false }); }}
+            onClick={() => { void forget(); }}
             className="text-compact text-app-text-muted underline-offset-2 hover:text-app-text hover:underline"
           >
             {t('calendar.forget')}
@@ -179,23 +123,8 @@ export function CalendarSection() {
         )}
       </div>
 
-      {/* The two dials. Closed sets, not free numbers: "every minute" written
-          by hand would hammer a provider from a machine that cannot see it. */}
       <div className="space-y-1 border-t border-app-border pt-3">
-        <Dial
-          label={t('calendar.refresh')}
-          hint={t('calendar.refresh.hint')}
-          value={settings?.calendarRefreshMinutes ?? DEFAULT_CALENDAR_REFRESH_MINUTES}
-          options={CALENDAR_REFRESH_CHOICES.map((m) => ({ value: String(m), label: t('calendar.minutes', { n: String(m) }) }))}
-          onChange={(v) => { void patch({ calendarRefreshMinutes: Number(v) }); }}
-        />
-        <Dial
-          label={t('calendar.horizon')}
-          hint={t('calendar.horizon.hint')}
-          value={settings?.calendarHorizonDays ?? DEFAULT_CALENDAR_HORIZON_DAYS}
-          options={CALENDAR_HORIZON_CHOICES.map((d) => ({ value: String(d), label: t('calendar.days', { n: String(d) }) }))}
-          onChange={(v) => { void patch({ calendarHorizonDays: Number(v) }); }}
-        />
+        {calendarDials({ settings, patch }, t).map((d) => <Dial key={d.label} {...d} />)}
       </div>
     </div>
   );
@@ -204,13 +133,7 @@ export function CalendarSection() {
 /** A labelled dropdown over a closed set. `SettingSelect` is not reused here:
  *  it carries an "Auto (env/default)" entry, and these two dials have no such
  *  state -- a calendar always refreshes at SOME interval. */
-function Dial({ label, hint, value, options, onChange }: {
-  label: string;
-  hint: string;
-  value: number;
-  options: Array<{ value: string; label: string }>;
-  onChange: (value: string) => void;
-}) {
+function Dial({ label, hint, value, options, onChange }: CalendarDial) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
       <span className="flex min-w-0 flex-col">

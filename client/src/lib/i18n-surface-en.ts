@@ -108,8 +108,6 @@ const SURFACE_EN: Dict = {
   'suggest.loading': 'Loading…',
   'suggest.empty': 'No matches',
   'pin.here': 'Pin here',
-  'systemStatus.archived': 'Archived',
-  'systemStatus.refreshing': 'Refreshing…',
   'pin.unpin': 'Unpin',
   'mute.on': 'Mute notifications',
   'mute.off': 'Unmute notifications',

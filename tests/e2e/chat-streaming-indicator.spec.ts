@@ -584,23 +584,19 @@ test.describe("Chat waiting on background work", () => {
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
     const line = page.locator(WORK_LINE);
-    // The card's badge counts this chat among the active agents (BGVIS-03).
-    const badge = page.getByTestId("identity-agents-badge");
     await expect(line).toBeVisible({ timeout: 15_000 });
     await expect(row.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
-    await expect(badge.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
 
     // The field's Stop is the turn's alone: with none open there is the microphone. This work stops from the list.
     await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);
     const stop = (await openChatWork(page)).getByTestId("chat-work-stop");
     await expect(stop).toHaveText("Ferma tutti");
     await stop.click();
-    // Well under the 15 s poll interval: the glyph, the line and the agent row
-    // (the badge is drawn only above zero) all go with the Stop. The list was opened by
+    // Well under the 15 s poll interval: the glyph, the line and the row's state
+    // all go with the Stop. The list was opened by
     // hand and stays (CHAT-WORK-01): the line says nothing any more, and goes with the list.
     await expect(line.getByTestId("chat-standing")).toHaveCount(0, { timeout: 3_000 });
     await expect(row.locator("[data-loader-state]")).toHaveCount(0);
-    await expect(badge).toHaveCount(0, { timeout: 3_000 });
     await page.getByTestId("chat-work-close").click();
     await expect(line).toHaveCount(0);
     await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);

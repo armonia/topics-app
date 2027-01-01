@@ -44,21 +44,26 @@ impl Viewer<'_> {
         self.io.as_deref() == Some(id)
     }
 
-    /// Me, who I follow, who follows me, my friends and my co-members.
-    fn reachable(&self) -> Vec<String> {
+    /// The live members of my organisations, or of this installation's.
+    fn members(&self) -> Vec<String> {
         let mut orgs = self.device_id.and_then(|d| db::resolve_principals(self.db, d).ok()).map(|p| p.orgs).unwrap_or_default();
         if orgs.is_empty() {
             orgs = db::installation_org_id(self.db).into_iter().collect();
         }
-        let mut out: Vec<String> = Vec::new();
-        if !orgs.is_empty() {
-            let sql = format!(
-                "SELECT DISTINCT p.id FROM people p JOIN org_members om ON om.person_id = p.id
-                  WHERE om.org_id IN ({}) AND om.revoked_at IS NULL AND om.local_blocked_at IS NULL AND p.revoked_at IS NULL",
-                db::placeholders(orgs.len())
-            );
-            out = ids(db::all(self.db, &sql, params_from_iter(orgs)));
+        if orgs.is_empty() {
+            return Vec::new();
         }
+        let sql = format!(
+            "SELECT DISTINCT p.id FROM people p JOIN org_members om ON om.person_id = p.id
+              WHERE om.org_id IN ({}) AND om.revoked_at IS NULL AND om.local_blocked_at IS NULL AND p.revoked_at IS NULL",
+            db::placeholders(orgs.len())
+        );
+        ids(db::all(self.db, &sql, params_from_iter(orgs)))
+    }
+
+    /// Me, who I follow, who follows me, my friends and my co-members.
+    fn reachable(&self) -> Vec<String> {
+        let mut out = self.members();
         if let Some(io) = &self.io {
             out.push(io.clone());
             out.extend(following(self.db, io));
@@ -442,7 +447,14 @@ pub fn route(db: &Connection, env: &Env, req: &Request) -> Result<Outcome> {
 
     if method == "GET" && path == "/api/people" {
         let with_stats = js::param(req.query, "stats").as_deref() != Some("0");
-        let people: Vec<Value> = viewer.visible_cards(&viewer.reachable(), with_stats).into_iter().map(Value::Object).collect();
+        // The menu counts who is here among friends and co-members: a follow alone is neither.
+        let mates = viewer.members();
+        let marked = |mut card: Map<String, Value>| {
+            let mate = card["id"].as_str().is_some_and(|id| mates.iter().any(|m| m == id));
+            card.insert("sameOrg".into(), mate.into());
+            Value::Object(card)
+        };
+        let people: Vec<Value> = viewer.visible_cards(&viewer.reachable(), with_stats).into_iter().map(marked).collect();
         return answer(Reply::json(200, json!({ "people": people })));
     }
 

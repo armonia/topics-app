@@ -10,6 +10,8 @@ pub struct SoundPreference {
     pub sound: NoticeSound,
     pub on: bool,
     pub quiet_hours: Option<QuietHours>,
+    /// «decide» only: minutes before an unanswered question rings again (`decide_reminder`).
+    pub again_min: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,7 +24,7 @@ pub struct NoticePreference {
 impl Default for NoticePreference {
     /// How notices went before the preferences existed: everywhere, with the one tone.
     fn default() -> Self {
-        Self { mac: true, phone: true, sound: SoundPreference { sound: NoticeSound::default(), on: true, quiet_hours: None } }
+        Self { mac: true, phone: true, sound: SoundPreference { sound: NoticeSound::default(), on: true, quiet_hours: None, again_min: None } }
     }
 }
 
@@ -41,7 +43,7 @@ pub fn route_notice(silenced: bool, born_seen: bool, preference: &NoticePreferen
     if silenced {
         return NoticeDecision { announce: false, push: false, route: NoticeRoute { mac: false, phone: false, sound: None } };
     }
-    let SoundPreference { sound, on, quiet_hours } = &preference.sound;
+    let SoundPreference { sound, on, quiet_hours, .. } = &preference.sound;
     // The quiet hours stop the sound alone. A zone that cannot be read errs towards the sound.
     let quiet = is_quiet_now(quiet_hours.as_ref(), at_ms, device_zone).unwrap_or(false);
     NoticeDecision {

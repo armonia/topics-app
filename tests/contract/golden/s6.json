@@ -130,7 +130,8 @@
       "name": "Proprietario"
      },
      "revokedAt": null,
-     "role": "owner"
+     "role": "owner",
+     "userAgent": "Mozilla/5.0 (Linux; Android 15) Mobile"
     }
    ],
    "people": [
@@ -201,7 +202,8 @@
       "name": "Proprietario"
      },
      "revokedAt": "<ms>",
-     "role": "guest"
+     "role": "guest",
+     "userAgent": "Mozilla/5.0 (Linux; Android 15) Mobile"
     }
    ],
    "people": [
@@ -261,7 +263,8 @@
       "name": "Proprietario"
      },
      "revokedAt": "<ms>",
-     "role": "guest"
+     "role": "guest",
+     "userAgent": "Mozilla/5.0 (Linux; Android 15) Mobile"
     },
     {
      "connected": false,
@@ -276,7 +279,8 @@
       "name": "Proprietario"
      },
      "revokedAt": "<ms>",
-     "role": "guest"
+     "role": "guest",
+     "userAgent": null
     }
    ],
    "people": [

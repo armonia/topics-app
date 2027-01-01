@@ -322,7 +322,6 @@ const APP_SHELL_IT = {
   // Monitor): it includes whatever the system has already compressed or pushed
   // into swap. This row says how much of it is REALLY taken, right on the
   // number people read first instead of two clicks further along.
-  'statusBar.residenteInline': 'di cui in RAM adesso: {mb} MB (il resto e\' gia\' compresso o in swap)',
   'statusBar.agents.awaitingInput': '· {n} in attesa di una tua risposta',
   'statusBar.agents.toLookAt': '· {n} da guardare (turno finito o in pausa)',
   'statusBar.wsTitle': 'Stato connessione realtime al server Topics',
@@ -342,67 +341,42 @@ const APP_SHELL_IT = {
   'statusBar.planUsage.remaining': 'La quota rimanente è condivisa tra chat e agenti Claude.',
   'statusBar.degraded.fix': 'Avvia server',
   'statusBar.degraded.fixFailed': "Non ci sono riuscito: elimina il file a mano e riapri Topics.",
-  'statusBar.devBuildTitle': 'Build di sviluppo (Vite dev server / hot reload). In produzione questo badge sparisce.',
   // The two sentences the badge next to the number cannot hold: what a
   // development install is, and which number an update actually replaces.
-  'statusBar.devInstallTitle': 'Installazione di sviluppo: il client arriva da se\' a ogni ricostruzione. Il guscio nativo no, quello resta la versione installata.',
-  'statusBar.shellGapTitle': 'A schermo gira il client v{client}, l\'app installata e\' la v{shell}. L\'aggiornamento sostituisce l\'app, non il client.',
+  'statusBar.shellGapTitle': 'A schermo gira il client v{client}, l’app installata è la v{shell}. Un aggiornamento sostituisce l’app, non il client.',
   'statusBar.lastCodeUpdateAgo': ' Ultimo aggiornamento codice: {t} fa.',
   'statusBar.restartApp': "Riavvia l'app",
-  'statusBar.updateAvailable': 'Aggiornamento disponibile',
-  'statusBar.reload': 'Ricarica',
   // THE THREE IDENTITY ROWS at the bottom of the column: me, the
   // organisations, the friends. Every row shows a fact AND leads to the page
   // that governs it, so every row carries two texts: what it says, and where
   // the click takes you.
-  'statusBar.orgs.presence': '{n} di {tot} online adesso',
   // THE CHIP SIGNALS: on the row they are a glyph and a digit, here is the
   // word that glyph draws. The number stays inside the sentence because the
   // tooltip is read on its own, detached from the row that produced it.
   'statusBar.signals.working': '{n} sessioni al lavoro adesso',
-  'statusBar.signals.pending': '{n} sessioni in attesa del proprio lavoro',
-  'statusBar.signals.open': '{n} sessioni aperte',
   'statusBar.agents.title': 'Agenti attivi',
   'statusBar.system.title': 'Sistema',
-  'statusBar.system.performance': 'Prestazioni',
-  'statusBar.version.title': 'Versione',
   // THE PANELS the three chips open. The chip gives the short answer, the
   // panel shows it in full and carries the actions: these are the only texts
   // that can afford a whole sentence, because in there the space exists.
   // One word: with the count in its tail the row holds one line at the
   // menu's 288px floor, where «Dispositivi autorizzati» wrapped to two.
-  'statusBar.me.devicesRow': 'Dispositivi',
-  'statusBar.me.devicesCount': '{n} di {tot} connessi',
   // The devices level with no paired device: the computer is the row above it.
-  'statusBar.me.devicesNone': 'Nessun altro dispositivo autorizzato',
   'statusBar.me.thisComputer': 'Questo computer',
   // The same machine seen from a phone: the one the server runs on, which is
   // not «this» one to whoever is holding the phone.
-  'statusBar.me.hostComputer': 'Il computer',
-  'statusBar.orgs.manageOne': 'Gestisci questa organizzazione',
-  'statusBar.orgs.manageAll': 'Gestisci le organizzazioni',
   // THE SUBJECT AT ZERO. The chip stays even with no group at all, and this is
   // the only place that explains what an organisation is to somebody in none.
-  'statusBar.orgs.noneHint': 'Le organizzazioni raccolgono le persone con cui lavori. Entri in una quando qualcuno ti invita.',
   // THE ONE CARD holding every group. It is the panel title when the groups
   // are more than one: with a single group the title is that group's name,
   // because repeating the word over a card that holds one thing says nothing.
   'statusBar.orgs.title': 'Organizzazioni',
-  'statusBar.orgs.alone': 'Sei l’unico membro',
   'statusBar.friends.title': 'Amici',
-  'statusBar.friends.none': 'Non hai ancora amici',
-  'statusBar.friends.noneHint': 'Apri il profilo di una persona e chiedile l’amicizia: quando accetta, compare qui.',
-  'statusBar.friends.manage': 'Gestisci gli amici',
-  'statusBar.friends.count': '{n} di {tot} online',
-  'statusBar.friends.online': '{n} online',
   'statusBar.friends.pendingCount': '{n} da accettare',
   'statusBar.friends.pending': '{n} in attesa di una tua risposta',
   // ── The panel behind the left chip: the account, not "your profile".
-  'statusBar.account.why': 'Serve a essere raggiunti da fuori dalla tua rete e a ritrovare le stesse persone su un’altra installazione.',
-  'statusBar.account.signIn': 'Accedi',
   // The group of absent people in the open list: their being there is not a
   // mistake, it is the reason the list gets opened at all.
-  'statusBar.presence.offlineGroup': 'Non online',
   // ── Sidebar rows.
   'sidebar.noTabs': 'Nessuna tab',
   'sidebar.closeBrowser': 'Chiudi browser',
@@ -416,26 +390,13 @@ const APP_SHELL_IT = {
   // The user menu's preference levels and the Settings panel's five forms (sidebar-menu-settings).
   // The tails of the user menu's form levels, and their frame (the 02/10/2026 change).
   'userMenu.none': 'Nessuno',
-  'userMenu.plan.free': 'Gratuito',
-  'userMenu.plan.rowFree': 'Piano Gratuito',
-  'userMenu.plan.rowTeam': 'Piano Team',
-  'userMenu.plan.seats': '{n} posti',
-  'userMenu.plan.seatsOne': '1 posto',
-  'statusBar.friends.noneOnline': 'Nessun amico online',
   'statusBar.me.thisDevice': 'Questo dispositivo',
-  'userMenu.plan.team': 'Team · {n} posti',
-  'userMenu.plan.teamOne': 'Team · 1 posto',
-  'userMenu.plan.expiresIn': 'Scade tra {n} g',
-  'userMenu.plan.expiresToday': 'Scade oggi',
-  'userMenu.plan.expired': 'Scaduto',
   'userMenu.tools.off': 'Spenti',
   'userMenu.tools.one': '1 attivo',
   'userMenu.tools.many': '{n} attivi',
   'userMenu.calendar.on': 'Collegato',
   'userMenu.calendar.paused': 'In pausa',
   'userMenu.calendar.none': 'Non collegato',
-  'userMenu.nodes.one': '1 nodo',
-  'userMenu.nodes.many': '{n} nodi',
   'userMenu.nodes.requestOne': '1 richiesta da un altro computer aspetta una risposta',
   'userMenu.nodes.requests': '{n} richieste da altri computer aspettano una risposta',
   'userMenu.subscription': 'Abbonamento Claude {plan}',
@@ -465,6 +426,8 @@ const APP_SHELL_IT = {
   'home.palette.tools': 'Server MCP e permessi, dal «+» del composer',
   'home.palette.calendar': 'Il feed iCal dell’agenda, dal menu della tessera del calendario',
   'home.palette.plan': 'Il piano di Topics e la licenza, sotto l’account',
+  'home.palette.friends': 'Chi hai fra gli amici, chi c’è adesso e le richieste',
+  'home.palette.organizations': 'I tuoi gruppi, con persone, ruoli e progetti',
   'home.palette.machines': 'Aggiungi un nodo e rispondi alle richieste, in Dispositivi',
   'home.palette.appearance': 'Tema, testo, larghezza della chat, lingua',
   'home.palette.notifications': 'Notifiche, suono, banner di sistema, dispositivi',

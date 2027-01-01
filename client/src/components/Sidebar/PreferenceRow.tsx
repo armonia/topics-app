@@ -3,6 +3,7 @@ import { SettingLine } from '../../ui/settings/SettingList';
 import { usePageRows } from '../Shared/rowLook';
 import { Switch } from '../Shared/Switch';
 import { LevelFrameContext } from '../Shared/levelFrameContext';
+import { isListWide } from '../../lib/popoverStyles';
 
 /**
  * ONE PREFERENCE, ONE LINE: its name on the left, the control on the right.
@@ -33,13 +34,13 @@ export function PreferenceRow({ label, hint, children, testId, icon, setting, ch
   testId?: string;
   icon?: ReactNode;
 }) {
-  const below = useContext(LevelFrameContext).width === 'list';
+  const below = isListWide(useContext(LevelFrameContext).width);
   const gloss = hint && <span className={`block text-mini leading-snug text-app-text-muted${below ? ' basis-full' : ''}`}>{hint}</span>;
   const page = usePageRows();
   if (page) {
     return (
       <div data-testid={testId}>
-        <SettingLine id={setting} lit={!!setting && page.lit === setting} label={label} hint={hint} changed={changed} control={children} wide={wide} />
+        <SettingLine id={setting} lit={!!setting && page.lit === setting} icon={icon} label={label} hint={hint} changed={changed} control={children} wide={wide} />
       </div>
     );
   }
@@ -57,7 +58,8 @@ export function PreferenceRow({ label, hint, children, testId, icon, setting, ch
 }
 
 /** A preference that is on or off: the row and the app's switch. */
-export function SwitchRow({ label, hint, checked, onChange, disabled, testId, setting, changed }: {
+export function SwitchRow({ label, hint, checked, onChange, disabled, testId, setting, changed, icon }: {
+  icon?: ReactNode;
   setting?: string;
   changed?: ReactNode;
   label: string;
@@ -69,15 +71,8 @@ export function SwitchRow({ label, hint, checked, onChange, disabled, testId, se
   testId?: string;
 }) {
   return (
-    <PreferenceRow label={label} hint={hint} setting={setting} changed={changed}>
+    <PreferenceRow icon={icon} label={label} hint={hint} setting={setting} changed={changed}>
       <Switch checked={checked} onChange={onChange} label={label} disabled={disabled} testId={testId} />
     </PreferenceRow>
-  );
-}
-
-/** The quiet heading over a group of rows inside a level. */
-export function LevelHeading({ children }: { children: ReactNode }) {
-  return (
-    <div className="px-3 pb-0.5 pt-1.5 text-mini uppercase tracking-wide text-app-text-muted">{children}</div>
   );
 }

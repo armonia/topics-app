@@ -490,30 +490,31 @@ SHALL dare NIENTE.
 - **GIVEN** un file diventato più corto
 - **THEN** SHALL essere riletto da zero
 
-### Requirement: LIVETERM-01 — Ogni terminale acceso sul Mac si vede, si legge e si scrive da un ramo di menu
+### Requirement: LIVETERM-01 — Ogni terminale acceso sul Mac si vede, si legge e si scrive dalla pagina Sistema
 
-In fondo al menu «+» di ogni barra di tab, e nel menu «Topics», SHALL esserci il ramo «Terminali
-vivi». SHALL elencare le PTY di Topics, i pane tmux e le tab di Terminal.app, un ramo per origine.
-Una sessione di Topics SHALL aprirsi nella sua tab; un terminale di fuori SHALL aprire a lato il suo
-schermo attuale e un campo da cui scriverci, con Invio. Il ramo NON SHALL togliere larghezza alle
-tab e NON SHALL interrogare il server mentre è chiuso. Sul telefono SHALL essere raggiungibile dal
-menu «Topics» senza pressione lunga.
+La pagina «Sistema» delle Impostazioni, a un clic dal menu utente, SHALL avere la parte «Terminali
+vivi». SHALL elencare le PTY di Topics, i pane tmux e le tab di Terminal.app, un gruppo per origine.
+Una sessione di Topics SHALL potersi aprire nella sua tab; ogni terminale SHALL aprire sul posto il
+suo schermo attuale e un campo da cui scriverci, con Invio. L'elenco NON SHALL interrogare il server
+mentre non è a schermo. Sul telefono SHALL essere raggiungibile senza pressione lunga.
 
-#### Scenario: rispondere a un terminale tmux dal menu «+»
+#### Scenario: rispondere a un terminale tmux
 
 - **GIVEN** una sessione tmux accesa sul Mac
-- **WHEN** apro «+» → «Terminali vivi», scelgo il suo pane e scrivo `echo ciao` con Invio
-- **THEN** tmux esegue il comando e lo schermo nel livello mostra `ciao`
+- **WHEN** apro Sistema → «Terminali vivi», scelgo il suo pane e scrivo `echo ciao` con Invio
+- **THEN** tmux esegue il comando e lo schermo nella pagina mostra `ciao`
 
-### Requirement: LIVETERM-02 — Il ramo è un'opzione, acceso di serie
+### Requirement: LIVETERM-02 — L'elenco dei terminali non è un'opzione
 
-L'opzione «Mostra i terminali vivi nei menu «+» e Topics» SHALL stare nel menu Vista, accesa di
-serie. Spenta, il ramo NON SHALL esserci; riaccesa, SHALL tornare senza ricaricare.
+La parte «Terminali vivi» SHALL esserci sempre: non costa niente finché non è a schermo, e l'opzione
+che la accendeva nei menu è uscita con quei menu. Un valore salvato di quell'opzione NON SHALL avere
+effetto e NON SHALL tornare al server.
 
-#### Scenario: spegnere e riaccendere
+#### Scenario: chi l'aveva spenta
 
-- **WHEN** spengo l'opzione nella pagina Colonna
-- **THEN** il menu «+» non ha più il ramo, e riaccesa lo ritrova
+- **GIVEN** un'installazione che aveva spento «Mostra i terminali vivi»
+- **WHEN** apro la pagina Sistema
+- **THEN** «Terminali vivi» c'è, e la pagina «Colonna e tab» non ha quell'interruttore
 
 ### Requirement: LIVETERM-03 — Gli agenti pilotano gli stessi terminali
 

@@ -1,15 +1,13 @@
 import '../../lib/i18n-people-words';
-import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Switch } from '../Shared/Switch';
 import { STATUS_DOT, STATUS_INK } from '../../lib/statusVisual';
 import {
-  appSettingsApi,
-  profileApi,
   type DiscordActivityPreview,
   type DiscordDetailLevel,
   type DiscordPresenceStatus,
 } from '../../lib/api';
+import { useDiscordPresence } from './useDiscordPresence';
 
 /**
  * DISCORD: what this app says about you, to whom, and in how much detail.
@@ -95,52 +93,7 @@ function Anteprima({ activity, vuoto, appName, nomeIgnoto }: { activity: Discord
 
 export function DiscordSection() {
   const t = useT();
-  const [status, setStatus] = useState<DiscordPresenceStatus | null>(null);
-  const [preview, setPreview] = useState<Record<DiscordDetailLevel, DiscordActivityPreview | null> | null>(null);
-  const [inCorso, setInCorso] = useState(false);
-  const [errore, setErrore] = useState<string | null>(null);
-  const vivo = useRef(true);
-
-  const carica = useCallback(async () => {
-    try {
-      const r = await profileApi.discord();
-      if (!vivo.current) return;
-      setStatus(r.status);
-      setPreview(r.preview);
-      setErrore(null);
-    } catch {
-      if (vivo.current) setErrore(t('discord.unreachable'));
-    }
-  }, [t]);
-
-  useEffect(() => {
-    vivo.current = true;
-    void carica();
-    // Il filo si apre (o cade) senza che nessuno tocchi niente: senza un
-    // rinfresco, il pannello aperto mentre Discord parte resterebbe fermo su
-    // «non è aperto» a tempo indeterminato.
-    const id = setInterval(() => { void carica(); }, 5000);
-    return () => { vivo.current = false; clearInterval(id); };
-  }, [carica]);
-
-  /** L'unica porta di scrittura è `PUT /api/app-settings` — la stessa di ogni
-   *  altro knob globale. Dopo, si rilegge: lo stato del filo lo sa il server. */
-  const salva = useCallback(async (patch: { discordPresenceEnabled?: boolean; discordDetailLevel?: DiscordDetailLevel }) => {
-    setInCorso(true);
-    setErrore(null);
-    // Ottimistica sulla sola parte che l'utente ha appena mosso: l'attesa fra
-    // il clic e il giro del server non deve leggersi come «non ha funzionato».
-    setStatus((s) => (s ? { ...s, ...(patch.discordPresenceEnabled !== undefined ? { enabled: patch.discordPresenceEnabled } : {}), ...(patch.discordDetailLevel ? { level: patch.discordDetailLevel } : {}) } : s));
-    try {
-      await appSettingsApi.update(patch);
-      await carica();
-    } catch {
-      setErrore(t('discord.saveFailed'));
-      await carica();
-    } finally {
-      if (vivo.current) setInCorso(false);
-    }
-  }, [carica, t]);
+  const { status, preview, busy: inCorso, error: errore, save: salva } = useDiscordPresence();
 
   const acceso = status?.enabled ?? false;
   const livello = status?.level ?? 'activity';

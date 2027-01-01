@@ -110,13 +110,10 @@ export async function stubIdentity(page: Page, population: Population): Promise<
         outgoing: [],
       }) }));
   // A BUSY INSTALLATION, not a quiet machine: every count the server
-  // publishes is above zero. What reaches the screen is the open digit in the
-  // menu's tail and the open chats and tasks in the card's tooltip. The
-  // working digit is not read from here: it is the card badge's number,
-  // counted from the agent rows the menu lists (BGVIS-03), and with no chat on
-  // screen answering the tail draws the open digit alone. `workingSessions`
-  // stays because it is the route's real shape. The two-digit tail is
-  // PRESENCE-09's case (`org-presence.spec.ts`), which seeds chats answering.
+  // publishes is above zero. What reaches the screen is the open chats and
+  // tasks in the card's tooltip. The working number is not read from here: it
+  // is the card badge's, counted from the agent rows the menu lists (BGVIS-03).
+  // `workingSessions` stays because it is the route's real shape.
   await page.route("**/api/system/presence", (r) =>
     r.fulfill({ status: 200, contentType: "application/json",
       body: JSON.stringify({ openSessions: 12, workingSessions: 3, activeTasks: 2, focusProject: null }) }));
@@ -204,7 +201,7 @@ export function throng(): Population {
   };
 }
 
-/** Friends, none of whom is here: the row must not be drawn, the menu must
+/** Friends, none of whom is here: the row must not be drawn, the profile must
  *  still list them. */
 export function friendsAway(): Population {
   const now = Date.now();

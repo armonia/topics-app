@@ -362,10 +362,12 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   [String.raw`ANY /^\/api\/notifications\/test\/([^/]+)\/answer$/`]: "person",
   [String.raw`POST /^\/api\/notifications\/preferences\/([^/]+)$/`]: "person",
   [String.raw`POST /^\/api\/notifications\/test\/([^/]+)\/answer$/`]: "person",
+  "POST /api/notifications/own-sound": "person",
   "POST /api/notifications/preferences": "person",
   "POST /api/notifications/test": "person",
   [String.raw`PUT /^\/api\/notifications\/preferences\/([^/]+)$/`]: "person",
   [String.raw`PUT /^\/api\/notifications\/test\/([^/]+)\/answer$/`]: "person",
+  "PUT /api/notifications/own-sound": "person",
   "PUT /api/notifications/preferences": "person",
   "PUT /api/notifications/test": "person",
   // server/routes/notifications.ts

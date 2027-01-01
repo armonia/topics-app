@@ -19,7 +19,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { openOrganizationPage, openOwnProfile, openUserMenuLevel } from "./helpers/user-menu";
+import { openOrganizationPage, openOwnProfile, openSettingsFromMenu } from "./helpers/user-menu";
 import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
@@ -60,6 +60,7 @@ test.describe("un rifiuto che nessuno stampa", () => {
 
     await page.goto("/");
     await pressUserCard(page.getByTestId("identity-me-profile"));
+    await page.getByTestId("account-identity").click();
     const signOut = page.getByTestId("account-signout");
     await expect(signOut).toBeVisible({ timeout: 20000 });
     await signOut.click();
@@ -69,13 +70,10 @@ test.describe("un rifiuto che nessuno stampa", () => {
     await expect(dialog).toBeVisible({ timeout: 5000 });
     await dialog.getByRole("button", { name: "Conferma" }).click();
 
-    // The pointer that presses the confirmation falls outside the popover and
-    // `useDismissable` closes it in the capture phase, so the row alone was not
-    // enough: the reason travels as a toast too. Either surface answers the
-    // question, and the test asks for the pair.
-    const row = page.getByTestId("account-error");
-    const toast = page.getByTestId("toast");
-    await expect(row.or(toast).first()).toBeVisible({ timeout: 10000 });
+    // The page does not close behind the question, so the reason has one place:
+    // the line under the button that was refused, with the button still there.
+    await expect(page.getByTestId("account-error")).toBeVisible({ timeout: 10000 });
+    await expect(signOut).toBeVisible();
     await page.screenshot({ path: `${SHOTS}/account-04-signout-refused.png` });
   });
 
@@ -189,8 +187,8 @@ test.describe("un rifiuto che nessuno stampa", () => {
     });
 
     await page.goto("/");
-    // The devices are managed in their level of the user menu (USERMENU-04).
-    const panel = await openUserMenuLevel(page, "devices");
+    // The devices are managed on their page (USERMENU-04).
+    const panel = await openSettingsFromMenu(page, "devices");
     await expect(panel.getByText("Telefono di prova")).toBeVisible({ timeout: 20000 });
 
     const before = reloads;

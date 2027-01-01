@@ -1,0 +1,152 @@
+[
+  {
+    "component": "client/src/components/Sidebar/UserMenuBody.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/ProfileMenu.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/MobileUserMenu.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SettingsRow.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/PresencePopover.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/IdentityBlock.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/IdentityMenuItems.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/AccountPanel.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/DevicesLevel.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "menu-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SidebarSystemMenu.tsx",
+    "widths": {
+      "375": "system-375.jpg",
+      "768": "system-768.jpg",
+      "1440": "system-1440.jpg",
+      "3440": "system-3440.jpg"
+    },
+    "reference": "system-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/SystemMenuItem.tsx",
+    "widths": {
+      "375": "system-375.jpg",
+      "768": "system-768.jpg",
+      "1440": "system-1440.jpg",
+      "3440": "system-3440.jpg"
+    },
+    "reference": "system-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/HubSystemRows.tsx",
+    "widths": {
+      "375": "system-375.jpg",
+      "768": "system-768.jpg",
+      "1440": "system-1440.jpg",
+      "3440": "system-3440.jpg"
+    },
+    "reference": "system-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/UserBarFigures.tsx",
+    "widths": {
+      "375": "system-375.jpg",
+      "768": "system-768.jpg",
+      "1440": "system-1440.jpg",
+      "3440": "system-3440.jpg"
+    },
+    "reference": "system-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/VersionChip.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/VersionPanel.tsx",
+    "widths": {
+      "375": "help-375.jpg",
+      "768": "help-768.jpg",
+      "1440": "help-1440.jpg",
+      "3440": "help-3440.jpg"
+    },
+    "reference": "help-1440.jpg"
+  }
+]

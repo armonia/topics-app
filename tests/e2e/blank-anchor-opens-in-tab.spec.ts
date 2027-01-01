@@ -6,7 +6,7 @@ import {
   resetPaneStore,
   closeAllBrowserContexts,
 } from "./helpers/api-fixtures";
-import { reachVersionChip } from "./helpers/open-version-chip";
+import { openVersionPage } from "./helpers/open-version-page";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -77,9 +77,7 @@ test.describe("LINK-TAB-01 a bare target=_blank anchor opens a Topics tab", () =
     try {
       await goToApp(page);
       await openTopic(page, new RegExp(name));
-      const chip = await reachVersionChip(page);
-      await chip.click();
-      await page.getByTestId("changelog-open").click();
+      await (await openVersionPage(page)).getByTestId("settings-changelog-all").click();
       await expect(page.getByTestId("changelog-modal")).toBeVisible({
         timeout: 15000,
       });

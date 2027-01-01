@@ -25,7 +25,7 @@ import { Menu } from '../Shared/Menu';
 import { NotificationBadge } from '../Shared/NotificationBadge';
 import { useT } from '../../hooks/useT';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
-import { bellSum, numberWords } from '../../lib/bellGroups';
+import { numberWords } from '../../lib/bellGroups';
 import { CLOSE_INBOX_EVENT, OPEN_INBOX_EVENT, type OpenInboxDetail } from '../../lib/inboxEvents';
 import { TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
 import { retryingChunk } from '../../lib/chunkReloadGuard';
@@ -54,9 +54,7 @@ export function useInboxBadge() {
   const label = bell.total === 0 ? tr('inbox.title') : tr('inbox.button.total', { n: bell.total });
   /** What the number counts, said under the pointer: the Board's tile counts something else, the cards that stand on you. */
   const about = numberWords(bell.layout, tr) || undefined;
-  /** What the bell lists under «Other»: it asks nothing and is in no number, but for the notes that sound like another. */
-  const other = bellSum(bell.layout.other);
-  return { model: bell.model, badge, other, label, about, variant: BADGE_VARIANT[badge.tone] };
+  return { model: bell.model, badge, label, about, variant: BADGE_VARIANT[badge.tone] };
 }
 
 export function Inbox({

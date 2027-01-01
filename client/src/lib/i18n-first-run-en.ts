@@ -58,7 +58,6 @@ const FIRST_RUN_EN = {
   'firstRun.account': 'Open Account',
   'firstRun.done': 'Done',
   'firstRun.skip': 'Skip',
-  'firstRun.reopen': 'First setup',
   'firstRun.nameError': 'We could not save the name.',
   'firstRun.loadError': 'We could not read this machine’s status.',
 } satisfies Dict;

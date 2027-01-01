@@ -25,6 +25,8 @@ pub struct Entry {
     /// What takes the token away: it goes to the asker only, never in a frame.
     pub claim: String,
     pub name: String,
+    /// What it showed when it asked: kept with the device, to say what it is.
+    pub user_agent: Option<String>,
     pub ip: Option<String>,
     pub created_at: i64,
     pub state: State,
@@ -202,7 +204,7 @@ mod tests {
     use super::*;
 
     fn entry(id: &str, ip: &str, at: i64) -> Entry {
-        Entry { id: id.into(), code: String::new(), claim: String::new(), name: String::new(), ip: Some(ip.into()), created_at: at, state: State::Pending, token: None, machine_id: None, epoch: None, machine: false }
+        Entry { id: id.into(), code: String::new(), claim: String::new(), name: String::new(), user_agent: None, ip: Some(ip.into()), created_at: at, state: State::Pending, token: None, machine_id: None, epoch: None, machine: false }
     }
 
     /// @covers PAIRING-02

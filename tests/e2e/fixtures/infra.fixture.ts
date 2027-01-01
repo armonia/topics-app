@@ -1,5 +1,5 @@
 import { test as base, type Page } from "@playwright/test";
-import { openMachinePanel } from "../helpers/open-perf-panel";
+import { openPerfPanel, openSystemPage } from "../helpers/open-perf-panel";
 
 /**
  * Mock data for infrastructure panel E2E tests.
@@ -59,15 +59,14 @@ export class InfraPage {
 
   // --- Navigation helpers ---
 
-  async openSystemStatusPanel() {
-    // TWO STEPS, because the status bar is no longer at the foot of the column:
-    // it lives behind the one door of the chrome (SIDEBAR-STATUS-01), and it
-    // is three rows there rather than one dense strip. Which trigger opens
-    // that door (the user card on the desktop, the title on the phone) is the
-    // helper's business: this fixture only knows the row it wants.
-    await openMachinePanel(this.page);
-    // The panel's own handle: its rows change with the status, the testid does not.
-    await this.page.getByTestId("system-status-panel").waitFor({ state: "visible", timeout: 10_000 });
+  /** The performance part of the System page, where the facts of this installation and its switches are. */
+  async openInstallation() {
+    return openPerfPanel(this.page);
+  }
+
+  /** The health part, on top of the same page. */
+  async openHealth() {
+    return (await openSystemPage(this.page)).locator('[data-setting="health"]');
   }
 
   // --- Mock methods (call BEFORE page.goto) ---

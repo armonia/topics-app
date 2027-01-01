@@ -1,65 +1,52 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { openProfileMenu } from "./open-perf-panel";
+import { openProfileMenu, pickSettingsSection } from "./open-perf-panel";
 
 /**
  * EVERY SETTING HAS ONE HOME, and these are its doors.
  *
- * The user menu keeps what is daily: usage, people, devices (with the Machines
- * section inside) as a level, activity, and ONE Settings row whose marks open
- * the other pages (the user card on the desktop, the title menu on the phone:
- * `openProfileMenu` picks). Appearance, notifications and the column are those
- * pages; the plan is a row of the «Models and accounts» page. The
- * other forms live where they are used and one host draws them
- * (`openHomePanel`): AI providers beside the model selector, MCP tools beside
- * the composer's «+», the calendar beside its tile (SETHOME-01). The profile,
- * the followers and the organisation are the Profile tab. A spec asks for the
- * level, the panel or the page, never for the row that opens it on one screen
- * only.
+ * The user menu is six rows: you (profile, account, plan), the Usage page, the
+ * people, Settings where it was left, System, help with the
+ * version (`openProfileMenu` picks the trigger of the screen). Everything else is a
+ * section of that page, picked in its index. The other forms live where they are
+ * used and one host draws them (`openHomePanel`): AI providers beside the model
+ * selector, MCP tools beside the composer's «+», the calendar beside its tile
+ * (SETHOME-01). The profile and the organisation are the Profile tab. A spec asks
+ * for the page or the panel, never for the row that opens it on one screen only.
  */
-const LEVEL_ROW = {
-  plan: "topics-menu-plan",
-  devices: "profile-menu-devices",
-  /** The Machines section, a level inside Devices. */
-  nodes: "devices-machines",
+const SETTINGS_PAGE = {
+  appearance: "appearance", notifications: "notifications", view: "sidebar", agents: "agents", connections: "connections",
+  devices: "devices", people: "people", system: "system", help: "help",
 } as const;
 
-/** What used to be a level and is a page of the Settings now. */
-const SETTINGS_PAGE = { appearance: "appearance", notifications: "notifications", view: "sidebar", agents: "agents" } as const;
-
-export type UserMenuLevelName = keyof typeof LEVEL_ROW;
 export type SettingsPageName = keyof typeof SETTINGS_PAGE;
 
 /**
- * Opens a page of the Settings through the user menu, the two presses of
- * SETPAGE-08; hands back the page's section.
+ * Opens a page of the Settings through the user menu (SETPAGE-08): the row, then
+ * the section in the index; hands back the page's section.
  */
 export async function openSettingsFromMenu(page: Page, name: SettingsPageName): Promise<Locator> {
   const section = SETTINGS_PAGE[name];
   await openProfileMenu(page);
-  await page.getByTestId(`topics-menu-settings-${section}`).click();
-  const panel = page.getByTestId(`settings-section-${section}`);
-  await expect(panel).toBeVisible({ timeout: 15_000 });
-  return panel;
+  await page.getByTestId("topics-menu-settings-row").click();
+  return pickSettingsSection(page, section);
 }
 
-/** Opens the user menu and one of its levels (the plan's is on its Settings
- *  page); hands back the level's panel. */
-export async function openUserMenuLevel(page: Page, level: UserMenuLevelName): Promise<Locator> {
-  if (level === "plan") await openSettingsFromMenu(page, "agents");
-  else await openProfileMenu(page);
-  // The Machines section is a level of Devices: Devices opens first.
-  if (level === "nodes") {
-    const devices = page.getByTestId(LEVEL_ROW.devices);
-    await expect(devices).toBeVisible({ timeout: 15_000 });
-    await devices.click();
-    await expect(page.getByTestId(`${LEVEL_ROW.devices}-menu`)).toBeVisible({ timeout: 15_000 });
-  }
-  const row = page.getByTestId(LEVEL_ROW[level]);
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  await row.click();
-  const panel = page.getByTestId(`${LEVEL_ROW[level]}-menu`);
-  await expect(panel).toBeVisible({ timeout: 15_000 });
-  return panel;
+/**
+ * Asks the app for a page of the Settings the way a door inside it does
+ * (`openSettingsPlace`), with no menu: the section, or one setting of it
+ * (`devices`, `devices/machines`). Retried for the same reason as below.
+ */
+export async function requestSettings(page: Page, place: string): Promise<Locator> {
+  const section = page.getByTestId(`settings-section-${place.split("/")[0]}`);
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 20_000 });
+  await expect(async () => {
+    await page.evaluate((hash) => {
+      window.location.hash = hash;
+      window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "settings" } }));
+    }, `#impostazioni/${place}`);
+    await expect(section).toBeVisible({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
+  return section;
 }
 
 /**
@@ -79,19 +66,15 @@ async function requestProfilePage(page: Page, pagina: string, landed: Locator): 
   }).toPass({ timeout: 20_000 });
 }
 
-/** Asks the app to open the user menu on a level, the way the bell's gear and
- *  the plan-limit notice do (`topics:open-user-menu`). Retried for the same
- *  reason as above. */
-export async function requestUserMenuLevel(page: Page, level: UserMenuLevelName): Promise<Locator> {
-  const panel = page.getByTestId(`${LEVEL_ROW[level]}-menu`);
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 20_000 });
-  await expect(async () => {
-    await page.evaluate((l) => {
-      window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: l } }));
-    }, level);
-    await expect(panel).toBeVisible({ timeout: 3_000 });
-  }).toPass({ timeout: 20_000 });
-  return panel;
+/**
+ * Asks for the user menu without a level, the way `/comandi` and the first-run
+ * setup do: the focus lands on its first row. Once, not retried: wrap it where
+ * the app may not be listening yet.
+ */
+export async function requestUserMenu(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent("topics:open-user-menu"));
+  });
 }
 
 /** Your own profile in the Profile tab, optionally with one of its panels open. */

@@ -45,7 +45,7 @@ describe('hub bookmarks', () => {
     expect(hubBookmarkTarget('#accounts')).toEqual({ place: { kind: 'utility', type: 'accounts' } });
     expect(hubBookmarkTarget('#journal')).toEqual({ place: { kind: 'bell', tab: 'history' } });
     expect(hubBookmarkTarget('#overview')).toEqual({ place: { kind: 'bell', tab: 'now' } });
-    expect(hubBookmarkTarget('#work/in-corso')).toEqual({ place: { kind: 'menu', level: 'agents' } });
+    expect(hubBookmarkTarget('#work/in-corso')).toEqual({ place: { kind: 'jobs' } });
     expect(hubBookmarkTarget('#logs')).toEqual({ place: { kind: 'log' } });
   });
 

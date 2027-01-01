@@ -24,7 +24,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { createClaudeTerminal, postHook } from "./helpers/attention";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
@@ -56,16 +56,15 @@ async function takeContextMenus(page: Page): Promise<boolean[]> {
   });
 }
 
-/** Right-click `target`, expect exactly our menu `testId` (beside `menusAround` hosts), inside the viewport. */
-async function openObjectMenu(page: Page, target: Locator, testId: string, menusAround = 0): Promise<Locator> {
+/** Right-click `target`, expect our menu `testId` and no other, inside the viewport. */
+async function openObjectMenu(page: Page, target: Locator, testId: string): Promise<Locator> {
   await takeContextMenus(page);
   await target.click({ button: "right" });
   const menu = page.getByTestId(testId);
   await expect(menu).toBeVisible();
   await expect(menu).toHaveAttribute("role", "menu");
   await expect(menu).toHaveCount(1);
-  // Ours, plus the popovers the object lives in (the user menu holding a device row).
-  await expect(page.getByRole("menu").filter({ has: page.getByRole("menuitem") })).toHaveCount(1 + menusAround);
+  await expect(page.getByRole("menu").filter({ has: page.getByRole("menuitem") })).toHaveCount(1);
   expect(await takeContextMenus(page), "the system menu was not asked for").toEqual([true]);
   const vp = page.viewportSize()!;
   const box = (await menu.boundingBox())!;
@@ -147,19 +146,19 @@ test.describe("Object menus (CTXMENU-02)", () => {
     });
   });
 
-  test("OBJ-03 settings: a machine row's menu shows its checks, inside the user menu", async ({ page }) => {
+  test("OBJ-03 settings: a machine row's menu shows its checks, on the Devices page", async ({ page }) => {
     await recordContextMenus(page);
     await goToApp(page);
-    const level = await openUserMenuLevel(page, "devices");
+    const level = await openSettingsFromMenu(page, "devices");
     // This computer: the one device a hermetic bench always has.
     const row = level.getByTestId("device-row").first();
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(level.getByTestId("machine-security-checks")).toHaveCount(0);
 
-    await openObjectMenu(page, row, "machine-row-menu", 1);
+    await openObjectMenu(page, row, "machine-row-menu");
     await page.getByTestId("machine-row-menu-checks").click();
     await expect(page.getByTestId("machine-row-menu")).toHaveCount(0);
-    // The user menu that holds the row is still open, and the row unfolded its checks.
+    // The page that holds the row is where it was, and the row unfolded its checks.
     await expect(level).toBeVisible();
     await expect(level.getByTestId("machine-security-checks")).toBeVisible();
   });

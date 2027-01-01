@@ -17,7 +17,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { readJson } from '../lib/readJson';
 import { startVisibleInterval } from './documentVisibility';
-import { setGateWaits } from './gateWaits';
 import { hubLook, type HubLook } from '../lib/automationFaults';
 import { bellAutomations } from '../lib/bellAutomations';
 import type { AutomationWait } from '../lib/hubGates';
@@ -86,12 +85,10 @@ export function refreshBellExtras(automationsKey: string | null, force = false):
       next.automations = [];
       next.look = { rows: [], silent: 0 };
       automationsReadFor = automationsKey;
-      setGateWaits(0);
     } else if (automations !== undefined && automations !== null) {
       Object.assign(next, bellAutomations(automations));
       next.look = hubLook(automations);
       automationsReadFor = automationsKey;
-      setGateWaits(next.automations.filter((a) => a.gate).length);
     }
     publish(next);
   })().finally(() => {

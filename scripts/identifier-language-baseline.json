@@ -499,8 +499,7 @@
       "LIVELLI",
       "acceso",
       "livello",
-      "stato",
-      "vivo"
+      "stato"
     ],
     "client/src/components/Settings/IdentitySection.test.tsx": [
       "Membro",
@@ -536,20 +535,9 @@
     "client/src/components/Settings/OrgProjectsSection.tsx": [
       "vivo"
     ],
-    "client/src/components/Settings/PlanSection.tsx": [
-      "StatoPagamento",
-      "StatoPiano",
-      "bottone",
-      "compra",
-      "conferma",
-      "giorni",
-      "installa",
-      "rimuovi"
-    ],
     "client/src/components/Settings/ProfileStatsSection.tsx": [
       "Cifra",
       "Sparkline",
-      "tok",
       "vivo"
     ],
     "client/src/components/Settings/accountState.test.ts": [
@@ -577,11 +565,8 @@
     "client/src/components/Settings/pianoState.ts": [
       "POSTI_MAX_ACQUISTO",
       "POSTI_MIN_ACQUISTO",
-      "StatoPagamento",
-      "StatoPiano",
       "chiaveErroreCheckout",
       "chiaveMotivo",
-      "colpaNostra",
       "giorniAllaScadenza",
       "mostraMotivo",
       "postiValidi",
@@ -657,12 +642,6 @@
       "raggio",
       "scatole"
     ],
-    "client/src/components/Sidebar/PerfSection.tsx": [
-      "FpsSparkline",
-      "scelta",
-      "vociPeso",
-      "vociTrattenuteVisibili"
-    ],
     "client/src/components/Sidebar/PinnedTiles.tsx": [
       "aperta",
       "apribili",
@@ -696,8 +675,7 @@
     "client/src/components/Sidebar/chromeSignals.ts": [
       "PALLINO_ATTESA",
       "PALLINO_OK",
-      "SEGNALE_ATTESA",
-      "SEGNALE_OK"
+      "SEGNALE_ATTESA"
     ],
     "client/src/components/Sidebar/identityLabel.test.ts": [
       "telefono"
@@ -710,10 +688,8 @@
     ],
     "client/src/components/Sidebar/orgPresence.test.ts": [
       "ADESSO",
-      "accesa",
       "membri",
       "righe",
-      "spenta",
       "tanto"
     ],
     "client/src/components/Sidebar/orgPresence.ts": [
@@ -722,8 +698,6 @@
       "RigaRubrica",
       "facceOnline",
       "gentePresenza",
-      "gia",
-      "gruppo",
       "presentiOra"
     ],
     "client/src/components/Sidebar/pinnedLayout.test.ts": [
@@ -774,7 +748,6 @@
       "SOGLIA_PRESSIONE_MB",
       "Verdetto",
       "compressi",
-      "mostraResidenteInBarra",
       "scegliVerdetto"
     ],
     "client/src/components/Terminal/SingleTerminalPane.tsx": [
@@ -1312,22 +1285,16 @@
     ],
     "client/src/lib/featureWeightText.test.ts": [
       "casi",
-      "molte",
       "tutte"
     ],
     "client/src/lib/featureWeightText.ts": [
       "NOMI",
-      "RIGHE_NEL_TOOLTIP",
-      "bloccoTooltip",
       "coppia",
-      "mostrate",
       "parti",
       "quantita",
       "quantitaBreve",
       "raggruppato",
-      "resto",
       "rigaVoce",
-      "righe",
       "vociPerNatura"
     ],
     "client/src/lib/formatTokens.test.ts": [
@@ -3323,8 +3290,7 @@
       "righeTrattenute",
       "testo",
       "titolo",
-      "tooltipTrattenuti",
-      "totale"
+      "tooltipTrattenuti"
     ],
     "tests/e2e/file-explorer-cache.spec.ts": [
       "albero",
@@ -3613,8 +3579,6 @@
       "pannello",
       "testo",
       "testoCosto",
-      "titolo",
-      "totale",
       "verdetto"
     ],
     "tests/e2e/performance.spec.ts": [
@@ -3791,8 +3755,7 @@
       "origine",
       "pannello",
       "parola",
-      "testi",
-      "voci"
+      "testi"
     ],
     "tests/e2e/settings-mobile.spec.ts": [
       "lista"

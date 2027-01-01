@@ -209,6 +209,7 @@ describe('outbound registry contract', () => {
       'message:media',
       'message:new',
       'message:unheld',
+      'notice:ring',
       'notice:test',
       'open-project',
       'open-questions:updated',
@@ -469,8 +470,9 @@ describe('outbound registry contract', () => {
   // 127 -> 128: `sidebar-folders:updated`, the sidebar's folders changed (TOPIC-FOLDER-03).
   // 128 -> 129: `topic:deleted`, a chat deleted forever leaves every window (CHAT-DELETE-01).
   // 129 -> 130: `plan:comment`, a comment on a version (`server/routes/plan.ts`).
-  test('all 131 v3 outbound types are present', () => {
-    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(131);
+  // 131 -> 132: `notice:ring`, an unanswered «decide» sounds again (NOTIF-ROUTE-07), listener `useCompletionNotifier.tsx`.
+  test('all 132 v3 outbound types are present', () => {
+    expect(REGISTERED_OUTBOUND_TYPES.length).toBe(132);
   });
 });
 

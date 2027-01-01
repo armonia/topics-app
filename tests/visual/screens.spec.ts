@@ -23,7 +23,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "../e2e/helpers/api-fix
 import { seedMessage } from "../e2e/helpers/seed-messages";
 import { E2E_BASE } from "../e2e/helpers/test-server";
 import { hermetic } from "../e2e/fixtures/hermetic";
-import { openHomePanel, openUserMenuLevel } from "../e2e/helpers/user-menu";
+import { openHomePanel } from "../e2e/helpers/user-menu";
 import { IPHONE, SQUARE, expectSoundLayout, expectVisibleFocus, forceScreenShape, type ScreenShape } from "./invariants";
 
 hermetic(test);
@@ -207,8 +207,8 @@ test("settings", async ({ page }) => {
 });
 
 /** Every settings form; on the phone each one is a sheet (SETMOB-01). */
-const FORMS = ["plan", "nodes", "providers", "tools", "calendar"] as const;
-const FORM_ID = { plan: "topics-menu-plan", nodes: "devices-machines", providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
+const FORMS = ["providers", "tools", "calendar"] as const;
+const FORM_ID = { providers: "", tools: "home-panel-tools", calendar: "home-panel-calendar" };
 
 for (const form of FORMS) {
   test(`phone settings ${form}`, async ({ page }) => {
@@ -216,11 +216,9 @@ for (const form of FORMS) {
     test.skip(!isPhone(), "the sheets are the phone's form");
     await page.goto(E2E_BASE);
     await settle(page);
-    const sheet = form === "plan" || form === "nodes" ? await openUserMenuLevel(page, form) : await openHomePanel(page, form);
+    const sheet = await openHomePanel(page, form);
     // Each form is a chunk of its own: photograph the form, not its placeholder.
     await expect(form === "providers" ? page.getByTestId("providers-level") : sheet.getByTestId(`${FORM_ID[form]}-form`)).toBeVisible();
-    // The two menu levels fill their form after a fetch: wait for its field.
-    if (form === "plan" || form === "nodes") await expect(sheet.getByRole("textbox").first()).toBeVisible();
     // The sheet sizes itself to its content as it lands: wait until its top
     // edge reads the same twice, 250 ms apart (the body never settles: the
     // sidebar keeps ticking, so the generic settle helper times out here).

@@ -22,6 +22,8 @@ const DOORS: Array<[method: string, path: string, body: unknown]> = [
   ["PUT", "/api/notifications/preferences", { channel: "push" }],
   ["POST", "/api/notifications/preferences/push", {}],
   ["PUT", "/api/notifications/preferences/push", {}],
+  ["POST", "/api/notifications/own-sound", {}],
+  ["PUT", "/api/notifications/own-sound", {}],
   ["POST", "/api/notifications/test", {}],
   ["PUT", "/api/notifications/test", {}],
   ["POST", "/api/notifications/test/abc/answer", { seen: true }],
@@ -45,8 +47,8 @@ const DOORS: Array<[method: string, path: string, body: unknown]> = [
 
 /** Methods the reading of the sources lists (it errs toward saying more) and no handler serves. */
 const NO_HANDLER = new Set([
-  "POST /api/notifications/preferences", "PUT /api/notifications/preferences", "POST /api/notifications/preferences/push",
-  "PUT /api/notifications/test", "PUT /api/notifications/test/abc/answer",
+  "POST /api/notifications/preferences", "POST /api/notifications/preferences/push",
+  "POST /api/notifications/own-sound", "PUT /api/notifications/test", "PUT /api/notifications/test/abc/answer",
 ]);
 
 /** Does `key` (`<METHOD> <path as the router tests it>`) name this request? */

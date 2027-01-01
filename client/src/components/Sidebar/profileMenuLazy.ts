@@ -33,6 +33,12 @@ const loadProfileMenu = retryingChunk('ProfileMenu', async () => {
 
 export const ProfileMenu = lazyWarm(loadProfileMenu, (m) => m.ProfileMenu);
 
+/** The week's quota, asked on the hover: the menu opens with its figure. */
+async function warmFigures(): Promise<void> {
+  const { refreshWeekUse } = await import('@/state/weekUse');
+  await refreshWeekUse();
+}
+
 let prefetched = false;
 
 /** Warms the menu, the account panel at its top included: they are one chunk. */
@@ -40,4 +46,5 @@ export function prefetchProfileMenu(): void {
   if (prefetched) return;
   prefetched = true;
   warm(loadProfileMenu).catch(() => { prefetched = false; });
+  void warmFigures().catch(() => { /* the menu asks again when it opens */ });
 }

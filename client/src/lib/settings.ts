@@ -44,8 +44,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // La riga «Board generale» in cima alla sidebar: c'è perché la superficie
   // esiste, non perché oggi ci sia lavoro aperto. Vedi AppSettings.
   showBoardRow: true,
-  // The live-terminals menu at the end of the tabs. See AppSettings.
-  showLiveTerminals: true,
   // The column already lists every open surface, so the strip on top is the
   // copy that goes. See AppSettings.
   tabsPosition: 'side',
@@ -53,6 +51,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   closeArchives: false,
   // A pin is never closed by accident.
   pinnedClosable: false,
+  footMemory: true,
+  footCpu: true,
+  footFps: true,
 };
 
 const STORAGE_KEY = 'app-settings';

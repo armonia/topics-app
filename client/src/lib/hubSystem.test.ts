@@ -84,8 +84,8 @@ describe('HUBBR-03: the hub readers', () => {
       { id: 'j', title: 'Diary', link: '#journal' },
     ] });
     expect(items.map((i) => i.place)).toEqual([
-      { kind: 'menu', level: 'agents' }, { kind: 'menu', level: 'agents' }, { kind: 'utility', type: 'processes' }, { kind: 'log' },
-      { kind: 'utility', type: 'accounts' }, { kind: 'utility', type: 'dashboard' }, { kind: 'menu', level: 'context' },
+      { kind: 'jobs' }, { kind: 'jobs' }, { kind: 'utility', type: 'processes' }, { kind: 'log' },
+      { kind: 'utility', type: 'accounts' }, { kind: 'utility', type: 'dashboard' }, { kind: 'context' },
       { kind: 'bell', tab: 'now' }, { kind: 'bell', tab: 'history' },
     ]);
     // Moved into Topics: no hub link left, so nothing depends on the hub page.

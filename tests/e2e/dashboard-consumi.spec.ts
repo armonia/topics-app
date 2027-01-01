@@ -1,8 +1,8 @@
 /**
  * CONSUMI IN THE DASHBOARD (hub-smistamento, HUBBR-12; USAGE-40).
  *
- * «Consumi» in the menu with your name opens the Dashboard. With the hub it is
- * the Usage page: the project past its cap first, with «Alza a N%» written to
+ * «Consumi» opens the Dashboard from Settings › Models and accounts, and from
+ * the palette, with or without the hub. With the hub it is the Usage page: the project past its cap first, with «Alza a N%» written to
  * the hub and read back, then what is left, who uses it and the pace (their own
  * spec is `usage-page.spec.ts`). This one holds the closed technical details
  * to what the page showed before: tokens, input, output and requests, the
@@ -36,7 +36,8 @@ import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
-import { openPerfPanel, openProfileMenu } from "./helpers/open-perf-panel";
+import { openSystemPart } from "./helpers/open-perf-panel";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
@@ -144,21 +145,19 @@ test.describe("consumi in the dashboard", () => {
     }
   });
 
-  test("the row with your name opens Consumi: the hub's numbers as a share of the week, the cap raised on the hub", async ({ page }, testInfo) => {
+  test("Settings, Models and accounts, opens Consumi: the hub's numbers as a share of the week, the cap raised on the hub", async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "dark" });
     await goToApp(page);
     await openMainChat(page, scene!);
 
-    // The usage per project is no longer a level of System.
-    await openPerfPanel(page);
-    await expect(page.getByTestId("menu-system-processes")).toBeVisible();
+    // The usage per project is not a part of System.
+    await expect((await openSystemPart(page, "processes")).getByTestId("settings-open-processes")).toBeVisible();
     await expect(page.getByTestId("menu-usage-projects")).toHaveCount(0);
     await page.reload();
 
-    await openProfileMenu(page);
-    await expect(page.getByTestId("menu-usage-tail")).toHaveText(/^oggi [\d,]+ [Mk] tok · ≈[\d,.]+% sett\.$/, { timeout: 20_000 });
-    await page.getByTestId("menu-usage").click();
+    await openSettingsFromMenu(page, "agents");
+    await page.getByTestId("settings-open-dashboard").click();
     const pane = page.getByTestId(PANE);
     const section = pane.getByTestId("hub-usage-section");
     await expect(section).toBeVisible({ timeout: 20_000 });
@@ -320,10 +319,12 @@ test.describe("consumi in the dashboard", () => {
     hub = null;
     await waitForHubDown(request);
     await goToApp(page);
-    await openProfileMenu(page);
-    await expect(page.getByTestId("menu-usage")).toBeVisible();
-    await expect(page.getByTestId("menu-usage-tail")).toHaveCount(0);
-    await page.getByTestId("menu-usage").click();
+    // The palette offers Consumi without the hub too.
+    await page.keyboard.press("ControlOrMeta+k");
+    const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
+    await expect(search).toBeVisible({ timeout: 5_000 });
+    await search.fill("Consumi");
+    await page.locator('[data-testid="new-tab-row"][data-kind="action"][data-value="usage"]').click();
     const pane = page.getByTestId(PANE);
     await expect(pane.getByTestId("kpi-card-grid")).toBeVisible({ timeout: 20_000 });
     await expect(pane.getByTestId("dashboard-project-usage")).toContainText("Consumo per progetto");

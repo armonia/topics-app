@@ -204,7 +204,7 @@ test.describe.serial("La chrome del telefono", () => {
     // `sidebar-status-bar` was deleted from the client on 2026-08-31, and a
     // guard demanding the absence of a dead testid passes forever.
     await expect(page.locator('[data-testid="metrics-total"]')).toHaveCount(0);
-    await expect(page.locator('[data-version-anchor]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="menu-version-tail"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="identity-me-profile"]')).toHaveCount(0);
 
     // Quel che resta vive nel menu, che sul telefono è un foglio dal basso.
@@ -212,7 +212,7 @@ test.describe.serial("La chrome del telefono", () => {
     const tools = page.locator('[data-testid="profile-home-tools"]');
     await expect(tools).toBeVisible();
     await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
-    const menu = page.locator('[data-testid="sidebar-system-menu"]');
+    const menu = page.locator('[data-testid="user-menu-rows"]');
     await expect(menu).toBeVisible();
     await expect(menu.locator('[data-testid="menu-system-status"]')).toBeVisible();
     await expect(menu.locator('[data-testid="menu-version"]')).toBeVisible();
@@ -263,7 +263,7 @@ test.describe.serial("La chrome del telefono", () => {
     // time until the hit stops reaching that button, and what is left is the
     // height a finger can actually land on.
     const righe = await page.evaluate(() => {
-      const foglio = document.querySelector('[data-testid="sidebar-system-menu"]')!.closest('.bottom-sheet')!;
+      const foglio = document.querySelector('[data-testid="user-menu-rows"]')!.closest('.bottom-sheet')!;
       const reaches = (b: Element, x: number, y: number) => {
         const el = document.elementFromPoint(x, y);
         return !!el && (el === b || b.contains(el));
@@ -285,9 +285,8 @@ test.describe.serial("La chrome del telefono", () => {
         };
       });
     });
-    // Cinque e non sei: la voce dell'account se n'è andata, e questa soglia è
-    // scesa con lei invece di restare indietro a coprire il buco.
-    expect(righe.length).toBeGreaterThanOrEqual(5);
+    // Sei, esatte (USERMENU-01): una soglia più bassa coprirebbe una riga persa.
+    expect(righe.length).toBe(6);
     // The failure NAMES the row: «26 instead of 44» inside a loop does not say
     // WHICH button, and the next reader starts over from a screenshot.
     const narrow = righe.filter((r) => r.band < 44);
@@ -317,7 +316,7 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="settings-panel"]')).toHaveCount(0);
 
     // Il menu «Topics» è rimasto chiuso per tutto il tragitto.
-    await expect(page.locator('[data-testid="sidebar-system-menu"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="user-menu-rows"]')).toHaveCount(0);
   });
 
   test("MOBILE-CHROME-09 — le tab scorrono sotto la safe area, dietro un vetro che a riposo non c'è", async ({ page, request }) => {

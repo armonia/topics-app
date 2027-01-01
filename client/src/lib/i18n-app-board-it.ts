@@ -16,18 +16,9 @@ const APP_BOARD_IT = {
   // the view's own strings come with its chunk (`i18n-accounts-it.ts`).
   'accounts.open': 'Account e quote',
   'accounts.openHint': 'Abbonamenti, riserva API, rotazione e freno',
-  'accounts.count': '{n} account',
-  'accounts.countOne': '1 account',
   // The row and the palette entry of «Consumi», the Dashboard (HUBBR-12).
   'usage.open': 'Consumi',
   'usage.openHint': 'Token, quota della settimana, resa dei piani e consumo per progetto',
-  'usage.todayTail': 'oggi {tokens} tok · {share} sett.',
-  'usage.todayTokens': 'oggi {tokens} tok',
-  'accounts.hot.named': '{provider} {pct}%',
-  'accounts.hot.others': 'Altri piani in uso: {list}',
-  'accounts.hot.title': 'Quota più calda: {who}, {window} {pct}%',
-  'accounts.window.week': 'settimana',
-  'accounts.window.fiveH': '5 ore',
   'accounts.notif': 'Avvisi del proxy degli account',
   'accounts.notifHint': 'Notifiche del Mac su cambi di account, limiti ed errori',
   'topic.settings.model': 'Provider e modello',

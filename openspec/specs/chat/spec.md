@@ -5603,12 +5603,11 @@ riapertura fantasma del turno.
 `activeAgentRowsFrom` (`client/src/state/signals.ts:1313`) SHALL restituire,
 oltre a `working`, `awaitingInput` e `finished`, un gruppo `background`: una riga
 per chat (mai per task), solo per le chat a schermo (`visibleTopicSignalIds`),
-mai anche in `working`. `Sidebar/AgentLines.tsx` SHALL mostrarlo sotto
+mai anche in `working`. L'elenco «Agenti e lavori» SHALL mostrarlo sotto
 un'intestazione propria («In background»), righe con
 `data-testid="background-agent-row"`.
 
-Il numero sul pulsante del menu (`Sidebar/IdentityBlock.tsx:189`) e la coda
-della riga «Agenti attivi» SHALL contare `working + background`, calcolati da
+Il suggerimento del pulsante del menu (`Sidebar/IdentityBlock.tsx`) SHALL contare `working + background`, calcolati da
 una sola funzione sulle stesse righe, così numero ed elenco non possono
 divergere (STATUSLINE-05).
 
@@ -5621,7 +5620,7 @@ nell'elenco ma il numero torna `working.length`, come per `awaitingInput` e
 - **WHEN** si calcola `activeAgentRowsFrom`
 - **THEN** `background` contiene una riga `{id: T, kind: "topic"}`
 - **AND** `working` non contiene T
-- **AND** il numero sul pulsante del menu vale 1
+- **AND** il suggerimento del pulsante del menu conta 1 agente al lavoro
 
 #### Scenario: una chat archiviata non conta
 - **GIVEN** la chat T in background ma archiviata

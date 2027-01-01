@@ -31,7 +31,7 @@ describe('phase to glyph on the card surfaces', () => {
     });
   }
 
-  for (const rel of ['Sidebar/AgentsJobsLevel.tsx', 'Sidebar/AgentLines.tsx']) {
+  for (const rel of ['SettingsPage/system/AgentsJobsPart.tsx']) {
     test(`${rel} draws a live agent with the square loader`, () => {
       const src = read(rel);
       expect(src).toMatch(/<SparkLoader size=\{1[12]\} activity="tool"/);

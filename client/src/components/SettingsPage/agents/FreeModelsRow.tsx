@@ -32,9 +32,9 @@ export function FreeModelsRow() {
       >
         <span className="flex min-w-0 items-center gap-2.5 pr-6 @3xl:pr-0">
           <span className="flex h-8 w-8 flex-none items-center justify-center rounded-lg border border-app-border bg-surface text-app-text"><Gift size={15} aria-hidden="true" /></span>
-          <span className="min-w-0 truncate text-prose font-medium text-app-text">{tr('settings.freeModels')} · {rows.length}</span>
+          <span className="min-w-0 truncate text-prose font-medium text-app-text">{tr('settings.freeModels')}</span>
         </span>
-        <span className="mt-2 block text-compact tabular-nums text-app-text-secondary @3xl:mt-0">{tr('free.usage.today', { tokens: n(usedTokens) })}</span>
+        <span className="mt-2 block text-compact tabular-nums text-app-text-secondary @3xl:mt-0">{tr('settings.freeModels.count', { n: rows.length })} · {tr('free.usage.today', { tokens: n(usedTokens) })}</span>
         <FoldArrow open={open} className={CHEVRON} />
       </PressArea>
       {open && (

@@ -5,18 +5,15 @@ import { DEFAULT_SETTINGS } from '../../lib/settings';
 import { WIDTH_FULL, WIDTH_MAX, WIDTH_MIN, WIDTH_STEP, stepToWidth, widthToStep } from '../../lib/chatWidth';
 import { isDesktop, isTauri } from '../../lib/shell';
 import { tauriInvoke } from '../../lib/shell/tauri';
-import { shortcut } from '../../lib/shortcutLabel';
 import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
-import { Button } from '../../ui/primitives/Button';
 import { Slider } from '../../ui/primitives/Slider';
 import { ChoiceCard, ChoiceGroup } from '../../ui/settings/Appearance';
 import { AppPreview, SplitPreview, type PreviewTheme } from '../../ui/settings/AppPreview';
 import { SettingGroup } from '../../ui/settings/SettingList';
 import { Segmented } from '../Shared/Segmented';
-import { FirstRunRow, SupportRow } from '../Sidebar/IdentityMenuItems';
 import { LanguageRow } from '../Sidebar/LanguageRow';
-import { PreferenceRow, SwitchRow } from '../Sidebar/PreferenceRow';
+import { SwitchRow } from '../Sidebar/PreferenceRow';
 import { TimeZoneRow } from '../Sidebar/TimeZoneRow';
 import { Changed } from './Changed';
 import { useSettingsPageState } from './settingsPageContext';
@@ -32,7 +29,7 @@ export function AppearanceSettings() {
   const tr = useT();
   const { isMobile } = useMobile();
   const { preferences } = useSettingsPageState();
-  const { settings, onSettingChange, themeMode, onThemeChange, onOpenShortcuts } = preferences;
+  const { settings, onSettingChange, themeMode, onThemeChange } = preferences;
   const words = usePreviewWords();
   const rows = usePreviewRows();
   const picture = (theme: PreviewTheme) => <AppPreview theme={theme} rows={rows} words={words} scale="1cqw" />;
@@ -70,19 +67,7 @@ export function AppearanceSettings() {
             checked={settings.floatingSplits} onChange={(v) => onSettingChange('floatingSplits', v)} testId="settings-floating-splits"
           />
         )}
-        {!isMobile && (
-          <PreferenceRow setting="shortcuts" label={tr('settingsPage.item.shortcuts')} hint={tr('settingsPage.shortcuts.hint')}>
-            <Button size="sm" onClick={onOpenShortcuts}>{tr('settingsPage.shortcuts.open')}<kbd className="kbd">{shortcut('/')}</kbd></Button>
-          </PreferenceRow>
-        )}
       </SettingGroup>
-
-      <SettingSpot id="help">
-        <SettingGroup title={tr('settingsPage.item.help')}>
-          <FirstRunRow onClose={() => {}} />
-          <SupportRow onClose={() => {}} />
-        </SettingGroup>
-      </SettingSpot>
     </>
   );
 }
@@ -138,7 +123,7 @@ function Reading({ settings, onSettingChange, theme, isMobile }: {
           >
             <Segmented<AppSettings['messageDensity']>
               value={settings.messageDensity} onChange={(v) => onSettingChange('messageDensity', v)}
-              ariaLabel={tr('appearance.density')} testId="settings-density"
+              ariaLabel={tr('appearance.density')} testId="settings-density" className="max-md:w-full"
               options={[{ value: 'compact', label: densitySay('compact') }, { value: 'comfortable', label: densitySay('comfortable') }]}
             />
           </Knob>
@@ -162,7 +147,7 @@ function Reading({ settings, onSettingChange, theme, isMobile }: {
 
 function Knob({ id, name, value, changed, children }: { id: string; name: string; value?: string; changed?: ReactNode; children: ReactNode }) {
   return (
-    <SettingSpot id={id} className="rounded-none px-4 py-3 @3xl:px-5">
+    <SettingSpot id={id} flush className="px-4 py-3 @3xl:px-5">
       <div className="flex min-h-6 items-center gap-2 text-prose text-app-text">
         <span className="whitespace-nowrap">{name}</span>
         {changed}

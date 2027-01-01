@@ -9,7 +9,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::extract::Request;
+use axum::extract::{RawQuery, Request};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -98,7 +98,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     Router::new()
         .route(
             "/api/media-cleanup",
-            get(move |ctx: Ctx| cleanup_preview(ctx, preview.clone()))
+            get(move |ctx: Ctx, RawQuery(query): RawQuery| cleanup_preview(ctx, preview.clone(), query))
                 .put(move |req: Request| cleanup_set(set.clone(), req))
                 .post(move |ctx: Ctx| cleanup_run(ctx, run.clone())),
         )
@@ -240,9 +240,13 @@ async fn blocking(work: impl FnOnce() -> Response + Send + 'static) -> Response 
     tokio::task::spawn_blocking(work).await.unwrap_or_else(|_| Reply::error(500, "Internal Server Error"))
 }
 
-async fn cleanup_preview(ctx: Ctx, paths: cleanup::MediaCleanupPaths) -> Response {
+async fn cleanup_preview(ctx: Ctx, paths: cleanup::MediaCleanupPaths, query: Option<String>) -> Response {
     blocking(move || {
         let rule = cleanup::read_cleanup_rule(&paths);
+        // The rule alone, without walking and hashing the folder: the Settings index asks it on every visit.
+        if query.is_some_and(|q| q.split('&').any(|pair| pair == "only=rule")) {
+            return Reply::json(json!({ "rule": rule }));
+        }
         let enabled = cleanup::CleanupRule { enabled: true, ..rule.clone() };
         let now = now_ms() as f64;
         let verdicts = match ctx.db.read_blocking(|db| cleanup::preview_cleanup(db, &paths, &enabled, now)) {

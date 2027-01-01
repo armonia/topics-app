@@ -437,7 +437,7 @@ costruito sul menu al cursore di `CTXMENU-01`.
 
 Un clic su una voce NON SHALL arrivare all'oggetto (il menu non apre anche la
 card); su un oggetto dentro un altro oggetto SHALL aprirsi solo il menu del più
-interno; su un oggetto dentro un popover aperto (il menu utente) il menu SHALL
+interno; su un oggetto dentro un popover aperto (la campanella) il menu SHALL
 aprirsi senza chiudere il popover che lo contiene; dentro un campo di testo
 SHALL restare il menu di sistema.
 
@@ -456,8 +456,8 @@ selettore aperto, un selettore di vista).
 - **WHEN** l'utente sceglie «Apri task»
 - **THEN** SHALL aprirsi la scheda del task, e il clic NON SHALL raggiungere la striscia
 
-#### Scenario: un oggetto dentro il menu utente
-- **GIVEN** il livello Dispositivi del menu utente aperto
-- **WHEN** l'utente clicca col tasto destro sulla riga di questo computer
-- **THEN** SHALL aprirsi il menu della riga e il menu utente SHALL restare aperto
+#### Scenario: un oggetto dentro un popover
+- **GIVEN** la campanella aperta con un avviso
+- **WHEN** l'utente clicca col tasto destro sull'avviso
+- **THEN** SHALL aprirsi il menu della riga e la campanella SHALL restare aperta
 

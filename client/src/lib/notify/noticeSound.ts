@@ -1,42 +1,54 @@
-import { DEFAULT_NOTICE_SOUND, NOTICE_SOUNDS, type NoticeSound } from '../../../../shared/notice-routing';
+import { DEFAULT_NOTICE_SOUND, NOTICE_SAMPLE_RATE, noticeSoundIdOf, type NoticeSound } from '../../../../shared/notice-routing';
 
-/** Peak gain at volume 100. Volume 50 is the 0.18 the tone always had: discreet even on a loud system. */
-const PEAK_GAIN = 0.36;
+/** At volume 50 `classic` peaks at 0.18, as the tone always did: discreet even on a loud system. */
+const FULL_GAIN = 0.53;
 const PAUSE_S = 0.18;
-const SILENCE = 0.0001;
 
-/**
- * Plays a notice's sound with WebAudio (no asset to bundle, and a gesture has
- * already unlocked audio by the time an agent answers). False when it could
- * not start; it never throws.
- */
-export function playNoticeSound(sound: NoticeSound): boolean {
+/** Loaded ahead, while the app is idle: a window open for days still rings after an update took its files away. */
+export const loadNoticeSamples = () => import('./noticeSamples');
+
+/** Plays a notice's sound with WebAudio. False when it could not start; it never throws. */
+export async function playNoticeSound(sound: NoticeSound): Promise<boolean> {
+  if (sound.volume <= 0) return true;
   // A sound of a newer server: the usual one, not silence.
-  const tone = NOTICE_SOUNDS[sound.id] ?? NOTICE_SOUNDS[DEFAULT_NOTICE_SOUND.id];
-  const peak = PEAK_GAIN * sound.volume / 100;
-  if (peak <= SILENCE) return true;
+  const id = noticeSoundIdOf(sound.id) ?? DEFAULT_NOTICE_SOUND.id;
+  const samples = await loadNoticeSamples().then((m) => m.samplesOf(id)).catch(() => null);
+  return samples !== null && playSamples(samples, sound) !== null;
+}
+
+let stopPreview: (() => void) | null = null;
+
+/** The sound a person just pressed: at once, and in place of the one still playing. */
+export function previewSamples(samples: Float32Array, how: Pick<NoticeSound, 'volume' | 'repeat'>): void {
+  stopPreview?.();
+  stopPreview = playSamples(samples, how);
+}
+
+export function stopPreviewedSound(): void {
+  stopPreview?.();
+  stopPreview = null;
+}
+
+/** Returns what stops it, or null when it could not start. */
+function playSamples(samples: Float32Array, { volume, repeat }: Pick<NoticeSound, 'volume' | 'repeat'>): (() => void) | null {
   try {
     const Ctx: typeof AudioContext | undefined =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return false;
+    if (!Ctx) return null;
     const ctx = new Ctx();
-    let last: OscillatorNode | null = null;
-    for (let i = 0; i < sound.repeat; i++) {
-      const at = ctx.currentTime + i * (tone.length + PAUSE_S);
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(tone.from, at);
-      osc.frequency.exponentialRampToValueAtTime(tone.to, at + tone.glide);
-      gain.gain.setValueAtTime(SILENCE, at);
-      gain.gain.exponentialRampToValueAtTime(peak, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(SILENCE, at + tone.length);
-      osc.start(at);
-      osc.stop(at + tone.length + 0.03);
-      last = osc;
+    const buffer = ctx.createBuffer(1, samples.length, NOTICE_SAMPLE_RATE);
+    buffer.getChannelData(0).set(samples);
+    const gain = ctx.createGain();
+    gain.gain.value = FULL_GAIN * volume / 100;
+    gain.connect(ctx.destination);
+    const each = samples.length / NOTICE_SAMPLE_RATE + PAUSE_S;
+    let last: AudioBufferSourceNode | null = null;
+    for (let i = 0; i < repeat; i++) {
+      last = ctx.createBufferSource();
+      last.buffer = buffer;
+      last.connect(gain);
+      last.start(ctx.currentTime + i * each);
     }
 
     // Closed exactly once. `onended` never fires when the context stays
@@ -49,10 +61,10 @@ export function playNoticeSound(sound: NoticeSound): boolean {
       clearTimeout(fallback);
       ctx.close().catch(() => {});
     };
-    const fallback = setTimeout(close, 1000 + sound.repeat * (tone.length + PAUSE_S) * 1000);
+    const fallback = setTimeout(close, 1000 + repeat * each * 1000);
     if (last) last.onended = close;
-    return true;
+    return close;
   } catch {
-    return false;
+    return null;
   }
 }

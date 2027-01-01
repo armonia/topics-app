@@ -130,8 +130,6 @@ const ATTENTION_EN: Dict = {
   'inbox.number.aboutOne': 'One thing only you can answer',
   'inbox.number.failed': '{n} automations that failed',
   'inbox.number.failedOne': 'One automation that failed',
-  'sidebar.profileDoorWaits': '{n} waiting for you',
-  'sidebar.profileDoorOther': '{n} more to look at',
   'bell.action.answer': 'Answer',
   'bell.action.openPlan': 'Open the plan',
   'bell.action.openCard': 'Open the card',
