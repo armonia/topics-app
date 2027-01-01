@@ -906,7 +906,11 @@ focus before the dwell runs out pauses it, and waking on the same subject runs
 it again. Known limit: below macOS 13.3 the webview has no
 `navigator.userActivation`, so no frame says `chosen` and only the seen door
 engages a child there. That engagement SHALL be written on the child's row
-(`engaged_at`): after a restart the child is still the person's. A closed
+(`engaged_at`): after a restart the child is still the person's. Even then, a turn
+asked by an agent, and not by the person, SHALL NOT light while the parent's chat is
+open: whoever last wrote to the child is the one it answers, and the wakes in between
+do not change that. A wait only the person can end, the answer to what they wrote
+there, and one of those not read yet SHALL keep it lit. A closed
 accordion SHALL show an amber dot while one of its children waits on the
 person.
 
@@ -918,8 +922,16 @@ person.
 
 #### Scenario: the person opens a child
 - **GIVEN** the accordion opened and a child clicked
+- **AND** the person wrote to it
 - **WHEN** that child ends its next turn
 - **THEN** it lights like any chat
+
+#### Scenario: the parent writes to a child the person once opened
+- **GIVEN** a child the person opened, and its parent's chat open
+- **WHEN** the parent sends it a message and that turn ends, with a question for the parent or without
+- **THEN** the child does not light and nothing is pushed
+- **WHEN** it asks a permission, or pins a question for the person
+- **THEN** it needs the person
 
 ### Requirement: SUBAGENT-22 — Un figlio finito esce dalla vista da solo
 

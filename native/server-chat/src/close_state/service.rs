@@ -10,8 +10,8 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
-use super::reader::{read_declarations, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic};
-use super::tail::{follow_up_done, person_wrote_after, read_tail, ChatTail};
+use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic};
+use super::tail::{agent_spoke_last, follow_up_done, person_wrote_after, read_tail, ChatTail};
 use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
 use crate::external::util::parse_iso_ms;
 
@@ -130,6 +130,8 @@ impl Moved {
 struct Answers {
     /// Did the person write after a declaration made at this moment?
     person_wrote: Option<(String, bool)>,
+    /// Did an agent, and not the person, write to it last?
+    for_agent: Option<bool>,
     /// Is the end-of-work turn on record, for a declaration made at this moment?
     follow_up: Option<(Option<String>, bool)>,
 }
@@ -209,8 +211,10 @@ impl CloseStates {
             waits: Vec<CloseWait>,
         }
         let cards = read_open_cards(db)?;
-        let mut pending = read_pending(db, topics, &cards, external, &iso_time(pass.now))?;
         let declarations = read_declarations(db)?;
+        let handed = handed_cards(&cards, &declarations);
+        let followed = read_followed(db)?;
+        let mut pending = read_pending(db, topics, &cards, &handed, external, &iso_time(pass.now))?;
         let mut inputs = Vec::new();
         for topic in topics {
             let working = (pass.working)(topic);
@@ -241,6 +245,16 @@ impl CloseStates {
             if let Some(asked) = (pass.asking)(&topic.id) {
                 facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false });
             }
+            // What a sub-agent asks the agent that wrote to it is that one's to answer.
+            let for_parent = tail.asks
+                && followed.contains(&topic.id)
+                && match answers.for_agent {
+                    Some(known) => known,
+                    None => {
+                        self.reads += 1;
+                        *answers.for_agent.insert(agent_spoke_last(db, &topic.session_key)?)
+                    }
+                };
             let verdict = close_verdict(CloseFacts {
                 working,
                 declaration,
@@ -257,7 +271,7 @@ impl CloseStates {
                     },
                     None => false,
                 },
-                text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks, questions: tail.questions, waits },
+                text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks && !for_parent, questions: tail.questions, waits },
                 unanswered: tail.unanswered,
                 cut_short: tail.cut_short,
                 pending: facts,
@@ -307,7 +321,14 @@ impl CloseStates {
         for (id, TopicVerdict { verdict, .. }) in verdicts.iter().filter(|(id, _)| !board.contains_key(id.as_str())) {
             let handoff = if verdict.phase == Phase::Waiting { offer_of(id, &verdict.waits, &followers, &cards, &self.tails) } else { None };
             let follow_up = unfollowed.contains(id).then_some("missing");
-            states.insert(id.clone(), CloseState { phase: verdict.phase, waits: verdict.waits.clone(), follow_up, handoff });
+            let state = CloseState {
+                phase: verdict.phase,
+                waits: verdict.waits.clone(),
+                follow_up,
+                handoff,
+                handed_cards: handed.get(id.as_str()).cloned().unwrap_or_default(),
+            };
+            states.insert(id.clone(), state);
         }
         self.verdicts = verdicts;
         Ok(states)
@@ -337,7 +358,7 @@ impl CloseStates {
     pub fn answer_for(&self, topic_id: &str) -> CloseState {
         self.published.get(topic_id).cloned().unwrap_or_else(|| {
             let known = self.verdicts.get(topic_id).map(|v| &v.verdict);
-            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None }
+            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None, handed_cards: Vec::new() }
         })
     }
 

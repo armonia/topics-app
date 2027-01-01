@@ -99,6 +99,9 @@ pub struct CloseState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub follow_up: Option<&'static str>,
     pub handoff: Option<HandoffOffer>,
+    /// The cards it opened and left to the board: nothing it waits for.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handed_cards: Vec<String>,
 }
 
 /// What the agent declared at the end of its work, as stored.
