@@ -1,13 +1,13 @@
 /**
  * Fixtures of the knowledge area beyond one document (n13, x03, v03, x04, o03):
- * the collections of the Consorzio di Nocera, every item in them, the
+ * the collections of the Consorzio di Pontesempio, every item in them, the
  * procedures the AI wrote, and the map of who knows what.
  *
- * Facts about the organization are from DATI-VERI.md. For a law the wording is
+ * Facts about the organization are invented. For a law the wording is
  * quoted only where it is known exactly; every other article carries its
  * subject and says «testo da caricare» with the official source it has to be (allow-italian: quotes the Italian interface)
  * loaded from (`pending`), so nothing in the text of a law is invented. The
- * summaries the Consorzio itself published in its 2025 yearbook say so in
+ * summaries from the example 2025 yearbook say so in
  * their source chip. Counts are derived from these lists; the few estimates
  * (questions per month, how many people use Claude) are declared where they sit.
  */
@@ -70,7 +70,7 @@ export interface OriginalSeed {
   notLoaded?: string;
   /** Where the original lives on the web. */
   site?: { label: string; url: string };
-  /** What was checked against the site. */
+  /** What the screen says was checked. */
   siteCheck?: string;
 }
 
@@ -156,21 +156,21 @@ export interface CollectionSeed {
 export const COLLECTIONS: CollectionSeed[] = [
   { id: 'norme', label: 'Norme e leggi', viewers: 'tutti', source: 'caricate', description: 'Le leggi e i decreti che il Consorzio applica, divisi per articolo e comma: ogni risposta cita il comma esatto.' }, // allow-italian: fixture data, shown as written
   { id: 'regolamenti', label: 'Regolamenti', viewers: 'tutti', source: 'caricate', description: "I regolamenti e i piani approvati dal Consorzio e dalla Regione che valgono per il suo territorio." }, // allow-italian: fixture data, shown as written
-  { id: 'pubblicazioni', label: 'Pubblicazioni', viewers: 'tutti', source: "Libro dell'anno 2025, dal sito", description: "Le pubblicazioni del Consorzio, lette e divise per capitolo: ogni passaggio si cita con la sua pagina." }, // allow-italian: fixture data, shown as written
+  { id: 'pubblicazioni', label: 'Pubblicazioni', viewers: 'tutti', source: "Rapporto annuale 2025, dal sito", description: "Le pubblicazioni del Consorzio, lette e divise per capitolo: ogni passaggio si cita con la sua pagina." }, // allow-italian: fixture data, shown as written
   { id: 'delibere', label: "Delibere dall'albo", viewers: 'tutti', source: 'albo pretorio, ogni notte', description: "Le delibere pubblicate nell'albo pretorio, caricate ogni notte con il loro numero e la loro data." }, // allow-italian: fixture data, shown as written
   { id: 'procedure', label: 'Procedure interne', viewers: 'tutti', source: 'scritte dai flussi', description: "Come si lavora, passo per passo. Cresce da sola: dopo un flusso l'AI propone la procedura, una persona la approva." }, // allow-italian: fixture data, shown as written
   { id: 'personale', label: 'Personale', viewers: 'Personale, Direzione', source: 'SharePoint', description: 'I fascicoli del personale: li vedono solo il Personale e la Direzione, e restano su SharePoint.', roles: ['operatore', 'direzione'] }, // allow-italian: fixture data, shown as written
 ];
 
 /**
- * The personnel of the Consorzio at 31/12/2024 (DATI-VERI.md, conto economico
- * 2024): 3 dirigenti, 30 impiegati, 96 operai. Only the counts: a folder per
+ * The personnel of the Consorzio at 31/12/2024 (invented figures,
+ * example): 3 dirigenti, 27 impiegati, 82 operai. Only the counts: a folder per
  * person stays on SharePoint.
  */
 export const STAFF_COUNTS = [
   { id: 'dirigenti', label: 'Dirigenti', count: 3 }, // allow-italian: fixture data, shown as written
-  { id: 'impiegati', label: 'Impiegati', count: 30 }, // allow-italian: fixture data, shown as written
-  { id: 'operai', label: 'Operai', count: 96 }, // allow-italian: fixture data, shown as written
+  { id: 'impiegati', label: 'Impiegati', count: 27 }, // allow-italian: fixture data, shown as written
+  { id: 'operai', label: 'Operai', count: 82 }, // allow-italian: fixture data, shown as written
 ];
 
 /** Estimates printed in the panel of a collection; declared as such where they appear. */

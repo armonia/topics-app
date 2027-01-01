@@ -1,4 +1,4 @@
-//! What the processes of Topics take from the machine (`server/lib/fleet-usage.ts`).
+//! What the processes of Topics take from the machine (`scripts/lib/usage/fleet-usage.ts`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};

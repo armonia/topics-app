@@ -34,7 +34,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 const SQL = readFileSync(
-  resolve(import.meta.dir, "../../server/db/migrations/20260818110000-machine-notes-are-service.sql"),
+  resolve(import.meta.dir, "../../runtime/db/migrations/20260818110000-machine-notes-are-service.sql"),
   "utf8",
 );
 

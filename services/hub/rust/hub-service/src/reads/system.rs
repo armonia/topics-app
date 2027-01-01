@@ -4,12 +4,26 @@
 //! - `/api/mac`: each agent tree carries a `project` name that comes from the same project resolution (`place.mjs`,
 //!   `jcode.mjs`, the chats index of the channels service). The machines card does not need the trees, so it is native.
 use super::hetzner::{self, Node, Reader};
-use super::macstate::{self, Extras, History, View};
+use super::macstate::{self, Effort, Extras, History, View};
+use super::macview;
 use super::{Paths, Ttl, footprint::Footprints, machines, now_ms, out};
 use crate::shed::Mac;
 use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
+
+/// What one reading of the Mac gives.
+struct Measure {
+    now: u64,
+    sample: crate::shed::Mac,
+    verdict: crate::shed::Verdict,
+    mem: Option<Value>,
+    swap_used_mb: Option<f64>,
+    swap_total_mb: Option<f64>,
+    disk: Option<(f64, f64)>,
+    effort: Effort,
+    history: Value,
+}
 
 pub struct System {
     pub paths: Paths,
@@ -26,6 +40,8 @@ pub struct System {
     hz_slot: Ttl<(Option<Value>, Option<String>)>,
     samples: Mutex<Vec<Mac>>,
     history: Mutex<History>,
+    /// The last `/api/mac`: waited for once older than 20 s, never served stale (the tray may not have asked for hours).
+    mac: tokio::sync::Mutex<Option<(std::time::Instant, Value)>>,
     ticks: Mutex<Option<(f64, f64)>>,
     host_name: OnceLock<String>,
     mem_total: OnceLock<f64>,
@@ -47,6 +63,7 @@ impl System {
             hz_slot: Ttl::default(),
             samples: Mutex::new(Vec::new()),
             history: Mutex::new(History::default()),
+            mac: Default::default(),
             // the first read already has an interval to measure
             ticks: Mutex::new(macstate::cpu_ticks()),
             host_name: OnceLock::new(),
@@ -107,8 +124,8 @@ impl System {
         *self.mem_total.get_or_init(|| t)
     }
 
-    /// One measure of the Mac, shaped for the card.
-    async fn mac_view(&self) -> Option<View> {
+    /// One measure of the Mac: what the machines card and `/api/mac` both read.
+    async fn measure(&self) -> Option<Measure> {
         let (vm_out, swap_out, gpu_out, lvl_out) = tokio::join!(
             out("/usr/bin/vm_stat", &[], 4),
             out("/usr/sbin/sysctl", &["-n", "vm.swapusage"], 4),
@@ -126,13 +143,13 @@ impl System {
         let load1 = if n >= 1 { load[0] } else { 0.0 };
         let now = now_ms();
         let sample = macstate::to_sample(&vm, now as f64, cores as f64, load1);
-        let sustained = {
+        let verdict = {
             let mut s = self.samples.lock().unwrap_or_else(|e| e.into_inner());
             s.retain(|x| now as f64 - x.at < 180_000.0);
             if s.last().is_none_or(|l| now as f64 - l.at >= 5_000.0) {
                 s.push(sample.clone());
             }
-            macstate::sustained(&s, now as f64)
+            crate::shed::swap_verdict(&s, now as f64)
         };
         let ticks = macstate::cpu_ticks();
         let cpu_pct = {
@@ -152,24 +169,66 @@ impl System {
             disk_free_gb: disk.map(|d| d.1),
             disk_total_gb: disk.map(|d| d.2),
         };
-        let effort = macstate::effort(Some(sample.load_per_core), sustained, &extras);
+        let effort = macstate::effort(Some(sample.load_per_core), verdict.sustained, &extras);
         let history = {
             let mut h = self.history.lock().unwrap_or_else(|e| e.into_inner());
             h.push(now / 1000, &effort);
             h.series()
         };
+        Some(Measure { now, sample, verdict, mem: macstate::mem_breakdown(&vm, self.mem_total().await), swap_used_mb: vm.swap_used_mb, swap_total_mb: vm.swap_total_mb, disk: disk.map(|d| (d.1, d.2)), effort, history })
+    }
+
+    /// One measure of the Mac, shaped for the card.
+    async fn mac_view(&self) -> Option<View> {
+        let m = self.measure().await?;
         let registry = std::fs::read_to_string(self.paths.cache.join("paused.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
         Some(View {
-            cores: cores as u32,
-            effort,
-            history,
-            swap_used_gb: vm.swap_used_mb.map(|m| m / 1024.0),
-            swap_total_gb: vm.swap_total_mb.map(|m| m / 1024.0),
-            swap_sustained: sustained,
-            mem: macstate::mem_breakdown(&vm, self.mem_total().await),
-            disk: disk.map(|d| (d.1, d.2)),
+            cores: m.sample.cores as u32,
+            effort: m.effort,
+            history: m.history,
+            swap_used_gb: m.swap_used_mb.map(|x| x / 1024.0),
+            swap_total_gb: m.swap_total_mb.map(|x| x / 1024.0),
+            swap_sustained: m.verdict.sustained,
+            mem: m.mem,
+            disk: m.disk,
             paused: macstate::paused_labels(&registry),
         })
+    }
+
+    /// `GET /api/mac` without the backup (the service adds it), computed at most every 20 s; callers that arrive
+    /// together share one measure. `None` where `vm_stat` does not answer.
+    pub async fn mac(&self, config: &Value, root: &std::path::Path) -> Option<Value> {
+        let mut last = self.mac.lock().await;
+        if let Some((_, v)) = last.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(20)) {
+            return Some(v.clone());
+        }
+        let v = self.mac_now(config, root).await?;
+        *last = Some((std::time::Instant::now(), v.clone()));
+        Some(v)
+    }
+
+    async fn mac_now(&self, config: &Value, root: &std::path::Path) -> Option<Value> {
+        let (m, ps) = tokio::join!(self.measure(), out("/bin/ps", &["-axo", "pid=,ppid=,pcpu=,rss=,etime=,command="], 6));
+        let m = m?;
+        let table = macview::parse_table(&ps);
+        let home = &self.paths.home;
+        let read = |f: std::path::PathBuf| std::fs::read_to_string(f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+        let place = super::place::Place::new(home, root, config, &read(crate::settings::budgets_file()));
+        let trees = macview::trees(&table, &place, || super::chats::Chats::read(home, &config["jarvis"], &self.paths.cache.join("discord-parents.json"))).await;
+        let fps = macview::footprints(&table, &macview::wanted_pids(&table, &trees), &self.paths.cache_new, m.now).await;
+        let registry = std::fs::read_to_string(self.paths.cache.join("paused.json")).unwrap_or_default();
+        let note = read(self.paths.cache.join("mac-state.json"))["note"].as_str().unwrap_or("").to_string();
+        let reason = macview::strain(m.sample.load_per_core, &m.verdict);
+        let gb = |x: Option<f64>| x.map_or(Value::Null, |x| super::num(x / 1024.0));
+        let opt = |x: Option<f64>| x.map_or(Value::Null, super::num);
+        Some(json!({
+            "at": now_ms(), "cores": m.sample.cores as u32, "load1": super::num(m.sample.load1), "loadPerCore": super::num(m.sample.load_per_core),
+            "maxLoadPerCore": macstate::MAX_LOAD_PER_CORE, "swapUsedGB": gb(m.swap_used_mb), "swapTotalGB": gb(m.swap_total_mb),
+            "swapSustained": m.verdict.sustained, "pagesReadBackPerS": opt(m.verdict.pages_read_back_per_s), "debtGBPerMin": opt(m.verdict.debt_gb_per_min),
+            "strained": !reason.is_empty(), "reason": reason, "hogs": macview::hogs(&table, &fps), "effort": macview::effort_json(&m.effort), "history": m.history,
+            "mem": m.mem, "disk": m.disk.map(|(free, total)| json!({ "freeGB": super::num(free), "totalGB": super::num(total) })),
+            "trees": macview::trees_json(trees, &fps), "paused": macview::paused(&registry), "note": note,
+        }))
     }
 
     /// The `pcName` of the hub's config file, or «PC».

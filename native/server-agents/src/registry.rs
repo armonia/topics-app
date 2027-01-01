@@ -159,9 +159,9 @@ pub fn create(env: &Env, body: &Value) -> Option<Result<Value, String>> {
     if id.is_empty() {
         return Some(Err("name produces no usable id".into()));
     }
-    // A name of the object prototype: Bun finds it already there.
+    // A name of the object prototype, which Bun found already there.
     if id == "constructor" {
-        return None;
+        return Some(Err(format!("agent {id} already exists")));
     }
     let file = env.channels_home.join("engine.json");
     let mut engine = engine_file(&env.channels_home)?;
@@ -604,7 +604,7 @@ pub fn persona(env: &Env, agent: &str, flags: &PersonaFlags) -> Option<Option<Va
         let (content, files) = read_all(&[file("SOUL.md"), file("AGENTS.md")]);
         let mut own = layer("agent", &content);
         own["files"] = Value::Array(files);
-        let base = env.root.join("server").join("agents").join("base").join("SOUL.md");
+        let base = env.root.join("runtime").join("agents").join("base").join("SOUL.md");
         vec![layer("base", &read_safe(&base)), layer("rules", &read_safe(&home.join("RULES.md"))), layer("profile", &profile), identity, own]
     };
     if !flags.walled && flags.owner && flags.private {

@@ -1,44 +1,47 @@
 /**
- * The Rust routes of slice S7 against the Bun routers, on the same files, the
- * same database and the same fake switchboard, with data the recorded contract
- * does not have (voices with something to say, rules, log lines, proxy rows).
+ * The Rust routes of slice S7 against the answers recorded from the Bun routers
+ * (`parity.cases.json`), on files, a database and a fake switchboard made here,
+ * with data the recorded contract does not have (voices with something to say,
+ * rules, log lines, proxy rows). The answers do not move with the clock.
  *
  *   cargo build --release --manifest-path native/server-machine/Cargo.toml
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   bun test ./native/server-machine/parity.test.ts
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { closeDatabase, databaseFilePath, initDatabase } from "../../server/db";
-import { resolveDataDir } from "../../server/lib/data-dir";
-import { createHubRouter } from "../../server/routes/hub";
-import { createMailRulesRouter } from "../../server/routes/mail-rules";
-import { createSystemHealthRouter } from "../../server/routes/system-health";
-import { createTopicsCheckRouter } from "../../server/routes/topics-check";
-import { createHeavySlotBroker } from "../../server/services/heavy-slot";
+import { Database } from "bun:sqlite";
+import { recordedCases } from "../recorded";
 
-const REPO = join(import.meta.dir, "../..");
 const DRIVER = process.env.TOPICS_MACHINE_DRIVER ?? join(import.meta.dir, "target/release", process.platform === "win32" ? "driver.exe" : "driver");
+const MIGRATOR = join(import.meta.dir, "../server-db/target/release", process.platform === "win32" ? "driver_db.exe" : "driver_db");
 const HOUR = 3_600_000;
 
 const root = mkdtempSync(join(tmpdir(), "machine-parity-"));
 const home = join(root, "home");
 const channels = join(root, "channels");
 const history = join(root, "history");
+process.env.TZ = "Europe/Rome";
 const NOW = Date.now();
+/** The wall clock `k` days back: the proxy rows hang from it, so the day and hour of each one never move. */
+const daysAgo = (k: number, hour = 0, ms = 0) => {
+  const d = new Date(NOW);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - k, hour, 0, 0, ms).getTime();
+};
+const cases = recordedCases(import.meta.path, { root });
+const was = cases.take;
 const iso = (ago: number) => new Date(NOW - ago).toISOString();
 
 let dbPath: string;
 let env: Record<string, string>;
 let switchboard: ReturnType<typeof Bun.serve>;
-let router: (url: URL) => Promise<Response | null>;
 let driver: ReturnType<typeof startDriver>;
-const saved = new Map<string, string | undefined>();
 
 function startDriver() {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-machine/Cargo.toml`);
@@ -62,12 +65,12 @@ function proxyRows(): unknown[] {
   const rows: unknown[] = [null, 7, { model: "no-ts" }, { ts: "1" }];
   for (let i = 0; i < 400; i++) {
     rows.push({
-      ts: NOW - (i * 97 * 60_000) % (40 * 24 * HOUR), model: models[i % models.length], account: accounts[i % accounts.length],
+      ts: i < 10 ? daysAgo(0, 0, i) : daysAgo(Math.floor(i / 10), 3 + (i % 18)), model: models[i % models.length], account: accounts[i % accounts.length],
       repo: repos[i % repos.length], branch: i % 3 ? `topics/b"${i % 4}` : "", inputTokens: (i * 1237) % 200_000,
       outputTokens: (i * 331) % 9000, cacheReadTokens: i % 2 ? (i * 7919) % 300_000 : 0, cacheCreationTokens: i % 5 ? 0 : 1200,
     });
   }
-  rows.push({ ts: NOW - 1000, inputTokens: -4, outputTokens: "9" });
+  rows.push({ ts: daysAgo(0), inputTokens: -4, outputTokens: "9" });
   return rows;
 }
 
@@ -79,13 +82,10 @@ beforeAll(async () => {
     HOME: home, TZ: "Europe/Rome", TOPICS_SWITCHBOARD_URL: `http://127.0.0.1:${switchboard.port}/`,
     JARVIS_CHANNELS_HOME: channels, JARVIS_CHANNELS_DB: join(channels, "channels.sqlite"), TOPICS_USAGE_HISTORY_DIR: history,
   };
-  for (const [name, value] of Object.entries(env)) {
-    saved.set(name, process.env[name]);
-    process.env[name] = value;
-  }
 
-  const db = initDatabase(REPO, root);
-  dbPath = databaseFilePath(resolveDataDir(root));
+  dbPath = join(root, "topics.db");
+  migrate(dbPath);
+  const db = new Database(dbPath);
   db.query("UPDATE app_settings SET mailboxes_json = ?, topics_check_json = ? WHERE id = 1").run(
     JSON.stringify([
       { name: " work ", rulesEnabled: true, adapter: { argv: ["/bin/true"], canDraft: true }, classifier: { argv: [" "] } },
@@ -126,7 +126,7 @@ beforeAll(async () => {
 
   writeFileSync(join(channels, "engine.json"), JSON.stringify({ agents: { main: { workspace: "/w" }, side: { workspace: "/s", account: "acct" }, ghost: { account: "other" } } }));
   writeFileSync(join(channels, "jobs.json"), JSON.stringify([{ id: "j1", run: { kind: "agent", agent: "side" } }, { id: "j2", run: { kind: "shell" } }]));
-  const turns = new (await import("bun:sqlite")).Database(join(channels, "channels.sqlite"));
+  const turns = new Database(join(channels, "channels.sqlite"));
   turns.run("CREATE TABLE turns (id INTEGER PRIMARY KEY, chat TEXT, thread TEXT, channel TEXT, meta TEXT)");
   for (const [chat, thread, channel, title] of [["c1", null, "discord", "Old"], ["c1", null, "discord", "Room"], ["c1", "7", "discord", "Thread"], ["g@g.us", "", "whatsapp", "Group"]]) {
     turns.query("INSERT INTO turns (chat, thread, channel, meta) VALUES (?,?,?,?)").run(chat, thread, channel, JSON.stringify({ chat_title: title }));
@@ -146,39 +146,66 @@ beforeAll(async () => {
     { t: 1600, s: { "claude|a|5h": 2 } }, { t: 1700, s: { "claude|a|5h": 3 }, r: { "claude|a|5h": 4000 } },
   ].map((l) => JSON.stringify(l)).concat("not json", "").join("\n"));
 
-  const json = (data: unknown, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
-  const ctx = { db, json } as never;
-  const hub = createHubRouter(ctx);
-  const routers = [hub, createMailRulesRouter(ctx, db), createTopicsCheckRouter(ctx), createSystemHealthRouter(ctx)];
-  router = async (url) => {
-    const req = new Request(url);
-    for (const route of routers) {
-      const res = await route(req, url, url.pathname, "GET");
-      if (res) return res;
-    }
-    return null;
-  };
+  db.close();
   driver = startDriver();
 });
 
 afterAll(() => {
   driver?.stop();
   switchboard?.stop(true);
-  closeDatabase();
-  for (const [name, value] of saved) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
   rmSync(root, { recursive: true, force: true });
 });
 
 const ask = (path: string, query = "") => driver.ask({ env, home, db: dbPath, method: "GET", path, query, body: "" });
 
-/** The two answers are taken at two instants: what follows the clock is left out. */
-function still(body: unknown): unknown {
-  const b = body as Record<string, unknown>;
-  if (b && "at" in b && "buckets" in b) delete b.at;
-  return b;
+/**
+ * The clock of the run is not the clock of the recording: a moment is kept as `say` puts it, as long as it
+ * is near enough to today to be one of this run's.
+ */
+function still(body: string, say: (ms: number) => string): string {
+  const near = (ms: number) => Math.abs(NOW - ms) < 400 * 24 * HOUR;
+  return body
+    .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, (t) => (near(Date.parse(t)) ? say(Date.parse(t)) : t))
+    // A bare number of the JSON becomes a string, one inside a text or a CSV cell stays in it.
+    .replace(/(?<=[:,[])\d{13}(?=[,}\]])/g, (n) => (near(Number(n)) ? `"${say(Number(n))}"` : n))
+    .replace(/(?<![\d.])\d{13}(?![\d.])/g, (n) => (near(Number(n)) ? say(Number(n)) : n));
+}
+/** A moment the test seeded as so long before now. */
+const fromNow = (ms: number) => `{now${ms - NOW}}`;
+/** A moment of the usage reading: its days from today and its wall clock, both the same on any day. */
+const onTheWall = (ms: number) => {
+  const d = new Date(ms), today = new Date(NOW);
+  const days = (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate())) / (24 * HOUR);
+  return `{day${days} ${d.toTimeString().slice(0, 8)}.${d.getMilliseconds()}}`;
+};
+/**
+ * The usage reading without what only says what time it is: the instant of the answer, and the hours of today
+ * gone by after the first one (every row of today is in the first, so the others are empty).
+ */
+function withoutInstant(body: string): string {
+  const b = JSON.parse(body) as { at?: number; sinceMs: number; unit?: string; buckets?: number[]; series: Array<{ tokens: number[]; listUsd: number[] }> };
+  if (!b || b.at === undefined || !b.buckets) return body;
+  if (b.unit === "hour") {
+    const hours = Math.min(24, Math.floor((b.at - b.sinceMs) / HOUR) + 1);
+    const rest = b.series.flatMap((s) => [...s.tokens.slice(1), ...s.listUsd.slice(1)]);
+    if (b.buckets.length !== hours || b.series.some((s) => s.tokens.length !== hours) || rest.some((v) => v !== 0)) throw new Error(`hours of today: ${body}`);
+    b.buckets.length = 1;
+    for (const s of b.series) s.tokens.length = s.listUsd.length = 1;
+  }
+  delete b.at;
+  return JSON.stringify(b);
+}
+/** An answer as it is recorded and compared. */
+const settled = (path: string, text: string) => {
+  const say = path.startsWith("/api/hub-usage") ? onTheWall : fromNow;
+  return still(path.endsWith(".csv") ? text : withoutInstant(text), say);
+};
+
+/** The tables the Rust server makes. */
+function migrate(db: string): void {
+  if (!existsSync(MIGRATOR)) throw new Error(`no migrator at ${MIGRATOR}: cargo build --release --manifest-path native/server-db/Cargo.toml`);
+  const run = spawnSync(MIGRATOR, [], { input: `${JSON.stringify({ op: "migrate", db, dir: null })}\n`, encoding: "utf8" });
+  if (run.status !== 0 || !run.stdout.includes("ok")) throw new Error(`migrate failed: ${run.stdout}${run.stderr}`);
 }
 
 const CASES: Array<[string, string?]> = [
@@ -204,24 +231,22 @@ const CASES: Array<[string, string?]> = [
   ["/api/hub-usage.csv", "days=1&repo=Beta"],
 ];
 
-describe("slice S7, Rust against the Bun routers", () => {
+describe("slice S7, Rust against the recorded answers of the Bun routers", () => {
   for (const [path, query = ""] of CASES) {
     test(`${path}${query && `?${query}`}`, async () => {
-      const bun = (await router(new URL(`http://x${path}${query && `?${query}`}`)))!;
+      const bun = was(`${path}?${query}`);
       const rust = (await ask(path, query))!;
       expect(rust.status).toBe(bun.status);
-      expect(rust.contentType.split(";")[0]).toBe(bun.headers.get("content-type")!.split(";")[0]!);
-      const text = await bun.text();
+      expect(rust.contentType.split(";")[0]).toBe(bun.type);
       if (path.endsWith(".csv")) {
-        expect(rust.body).toBe(text);
+        expect(settled(path, rust.body)).toBe(bun.body);
         expect(rust.body.split("\n").length).toBeGreaterThan(1);
         return;
       }
-      const expected = still(JSON.parse(text));
-      const got = still(JSON.parse(rust.body));
-      expect(got).toEqual(expected as object);
+      const got = settled(path, rust.body);
+      expect(JSON.parse(got)).toEqual(JSON.parse(bun.body));
       // The order of the keys too.
-      expect(JSON.stringify(got)).toBe(JSON.stringify(expected));
+      expect(got).toBe(bun.body);
     });
   }
 
@@ -253,19 +278,7 @@ function script(seed: number) {
 test("the queue of heavy commands answers as the Bun broker does", async () => {
   for (const seed of [1, 7, 4242]) {
     const steps = script(seed);
-    let step = steps[0]!;
-    const broker = createHeavySlotBroker({
-      now: () => step.now,
-      pressure: () => ({ availableMemGB: step.mem ?? null, cpuPct: step.cpu ?? null, loadPerCore: step.load ?? null }),
-      alive: (pid) => !step.dead.includes(pid),
-    });
-    const expected = steps.map((s) => {
-      step = s;
-      if (s.op === "request") return broker.request({ label: s.label, pid: s.pid, id: s.id });
-      if (s.op === "renew") return broker.renew(s.id);
-      if (s.op === "release") return broker.release(s.id);
-      return structuredClone(broker.status());
-    });
+    const expected = was(`queue ${seed}`);
     const got = await driver.ask({ script: steps });
     expect(JSON.stringify(got)).toBe(JSON.stringify(expected));
   }

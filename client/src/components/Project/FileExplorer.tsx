@@ -1738,7 +1738,7 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
 });
 
 // «This cannot be undone» adesso sarebbe una bugia: il server sposta nel
-// cestino di sistema (server/lib/trash.ts) invece di cancellare. Il testo dice
+// cestino di sistema (scripts/lib/git/trash.ts) invece di cancellare. Il testo dice
 // dove finisce la roba, perche' e' l'unica informazione che serve a decidere.
 function DeleteConfirmDialog({ paths, onConfirm, onCancel }: { paths: string[]; onConfirm: () => void; onCancel: () => void }) {
   const tr = useT();

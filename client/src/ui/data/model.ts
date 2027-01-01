@@ -227,7 +227,7 @@ export interface SchemaDetailModel {
   id: string;
   label: string;
   about: string;
-  /** Where its rows live: «vive in Topics», «in Prunes». */
+  /** Where its rows live: «vive in Topics», «in VisurePro». */
   home: string;
   states?: Array<{ id: string; label: string; state: 'done' | 'current' | 'todo' }>;
   fields: Array<{ id: string; label: string; typeText: string; linkTo?: string; from: string; editedBy: string; required: string }>;

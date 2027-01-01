@@ -233,6 +233,12 @@ pub trait HookRunner: Send + Sync {
 pub trait ThreadStore: Send + Sync {
     fn load_active_thread(&self, session_key: &str) -> Result<Vec<serde_json::Value>, String>;
 
+    /// Whether the rows of the messages a turn carries are left out already: then
+    /// only the newest row is the message being sent.
+    fn leaves_out_waiting(&self) -> bool {
+        false
+    }
+
     /// What the person wrote in this chat, by the sender recorded on each row.
     /// `None`: the store cannot say (no rows), and a compaction reads it off the
     /// messages it removes. Read at every turn: a store loads it lean.
@@ -271,7 +277,7 @@ pub trait ClaudeModels: Send + Sync {
     fn newest_tested(&self, family: &str) -> Option<String>;
 }
 
-/// `writeFileAtomic` (`server/lib/atomic-write.ts`): temp beside the target,
+/// `writeFileAtomic` (`scripts/lib/state/atomic-write.ts`): temp beside the target,
 /// `mode` set before the rename, temp removed on failure.
 pub trait AtomicFiles: Send + Sync {
     fn write(&self, path: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()>;
@@ -291,7 +297,7 @@ pub trait SecurityCli: Send + Sync {
     fn run_sync(&self, args: &[String]) -> SecurityOutput;
     /// `run_sync` with `input` on stdin: how a secret stays out of argv.
     fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput;
-    /// 5 s deadline without blocking the runtime (`server/lib/bounded-spawn.ts`).
+    /// 5 s deadline without blocking the runtime (`scripts/lib/git/bounded-spawn.ts`).
     async fn run(&self, args: &[String]) -> SecurityOutput;
 }
 
@@ -309,7 +315,7 @@ pub struct ResolvedMcpFleet {
     pub source: Option<String>,
 }
 
-/// `withoutGatewayToken()` (`server/lib/child-env.ts`): the environment a
+/// `withoutGatewayToken()` (`scripts/lib/bridge/child-env.ts`): the environment a
 /// stdio MCP server starts from.
 pub trait McpChildEnv: Send + Sync {
     fn vars(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)>;

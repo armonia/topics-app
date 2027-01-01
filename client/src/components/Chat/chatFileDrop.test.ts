@@ -37,7 +37,7 @@ describe('chatAcceptsFileDrag', () => {
 });
 
 /**
- * The frame stayed up for good on topic:64095902 (07/10): a drag released off
+ * The frame stayed up for good on topic:11111111 (07/10): a drag released off
  * the transcript, or cancelled, never reached its dragleave/drop in WKWebView.
  */
 describe('watchFileDragEnd', () => {

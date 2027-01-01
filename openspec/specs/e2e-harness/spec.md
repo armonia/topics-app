@@ -339,13 +339,14 @@ non esiste.
 
 ### Requirement: E2E-GATE-08 — Il banco notturno CHIUDE ciò che apre, e il lavoro di scrittura porta la propria identità
 
-Il flusso notturno SHALL CHIUDERE da sé la segnalazione che ha aperto, quando
-torna verde. Il ramo che lo fa esiste — ma misurato su venti corse, in ognuna
-risultava SALTATO: non è mai stato eseguito in produzione.
+Il flusso notturno SHALL CHIUDERE da sé ciò che un suo rosso ha aperto (la card
+della board, GATE-48), quando torna verde. Il ramo verde è quello che nessuno
+esegue finché la notte è rossa: misurato su venti corse della segnalazione che la
+card sostituisce, in ognuna risultava SALTATO.
 
-L'apertura e la chiusura SHALL usare la STESSA etichetta, il passo dell'esito
-SHALL girare ANCHE quando la suite passa, e la PROMESSA scritta nella
-segnalazione SHALL corrispondere al codice che dovrebbe mantenerla.
+L'esito verde SHALL essere pubblicato come il rosso, nello STESSO file che la
+board legge; il passo dell'esito SHALL girare ANCHE quando la suite passa, e la
+PROMESSA scritta nella card SHALL corrispondere al codice che dovrebbe mantenerla.
 
 Nel flusso di verifica, OGNI passo dopo la preparazione SHALL portare la guardia
 che lo fa girare comunque: prima erano decine di passi in fila senza condizioni,

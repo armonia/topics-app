@@ -235,6 +235,7 @@ async fn an_executor_that_lets_go_is_not_waited_for() {
     assert_eq!(mac.hub.delegates().pane_state(CARD), None);
 }
 
+/// @covers NATDEL-05
 #[tokio::test(start_paused = true)]
 async fn a_call_waits_for_a_dropped_pane_and_never_acts_twice() {
     let mac = mac(true);

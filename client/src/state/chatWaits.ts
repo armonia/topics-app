@@ -10,6 +10,7 @@ import { useT } from '../hooks/useT';
 import { useBoardTasks } from '../lib/boardTasksStore';
 import { openCardsOf, taskCardPhase } from '../lib/taskCardState';
 import { useChatCardIds } from './chatCards';
+import { useCloseState } from './closeStates';
 import { useTopicBackgroundDetail, useTopicBackgroundTasks } from './signals';
 import { useSharedNow } from './useSharedNow';
 import { deriveWorkLongevity } from './workLongevity';
@@ -37,10 +38,12 @@ export function useChatWaits(topicId: string, sessionKey: string | undefined): r
   const tasks = useTopicBackgroundTasks(topicId);
   const board = useBoardTasks();
   const sent = useChatCardIds(sessionKey);
+  // What it left to the board is no wait of its: the server says which (`CloseState`).
+  const handed = useCloseState(topicId)?.handedCards;
   return useMemo(() => groupWaits([
     ...tasks,
-    ...openCardsOf(board, topicId, sent).map((c) => ({ kind: 'card', label: `${c.text} (${tr(`chat.taskCard.phase.${taskCardPhase(c)}`)})`, startedAt: c.inProgressAt ?? c.updatedAt })),
-  ]), [tasks, board, topicId, sent, tr]);
+    ...openCardsOf(board, topicId, sent).filter((c) => !handed?.includes(c.id)).map((c) => ({ kind: 'card', label: `${c.text} (${tr(`chat.taskCard.phase.${taskCardPhase(c)}`)})`, startedAt: c.inProgressAt ?? c.updatedAt })),
+  ]), [tasks, board, topicId, sent, handed, tr]);
 }
 
 /** Two things only the CLI knows of the work it left running: a report is waking it right now, or nothing has been heard for long (ms). */

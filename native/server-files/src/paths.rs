@@ -1,4 +1,4 @@
-//! The boundary: which paths a request may name. Mirrors `server/lib/path-containment.ts`,
+//! The boundary: which paths a request may name. Mirrors `scripts/lib/bundle/path-containment.ts`,
 //! `real-path.ts`, `topics-secret-path.ts` and `protected-app-data.ts`.
 
 use std::io::ErrorKind;
@@ -33,6 +33,19 @@ pub fn join(base: &Path, tail: &str) -> PathBuf {
 
 pub fn text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
+}
+
+/// `encodeURIComponent`, stricter on punctuation: the decoded value is the same.
+pub fn encode_uri_component(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// `realpathSync`, without the `\\?\` that Windows puts in front.
@@ -79,8 +92,25 @@ pub fn is_inside(candidate: &Path, dir: &Path) -> bool {
     below(candidate, dir).is_some()
 }
 
+/// What Topics and the agents sign in with, wherever a copy of it stands. The files a
+/// project keeps for itself (its `.env`, a certificate) are the person's to edit.
+const CREDENTIAL_FILES: [&str; 11] = [
+    "daemon-state.json", ".topics-server-env", "session-signing.key", "topics-hook-token", "hook-token", ".credentials.json",
+    ".git-credentials", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+];
+const CREDENTIAL_FOLDERS: [&str; 2] = [".topics-secrets", "session-tokens"];
+
+/// A path no route of the files opens. Compared without case: the disk of a Mac has none.
 pub fn is_secret(path: &str) -> bool {
-    path.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case(".topics-secrets"))
+    let named = |part: &str, names: &[&str]| names.iter().any(|name| part.eq_ignore_ascii_case(name));
+    path.split(['\\', '/']).any(|part| named(part, &CREDENTIAL_FOLDERS) || named(part, &CREDENTIAL_FILES))
+}
+
+/// A folder that holds keys and is no project, whatever chat was opened on it: the one
+/// of Topics and the one of Claude, or anything above them. What lives inside is known
+/// when it is recorded on its own.
+pub fn is_above_keys(real: &Path, home: &Path, topics_home: &Path) -> bool {
+    [topics_home.to_path_buf(), home.join(".claude")].iter().any(|keys| is_inside(&real_or_same(keys), real))
 }
 
 /// The real path of an entry that may not exist yet. A dangling symlink is an

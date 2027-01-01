@@ -287,6 +287,7 @@ fn open_options(v: &Value) -> OpenPaneOptions {
         force_open: v["forceOpen"].as_bool(),
         navigation_fatal: v["navigationFatal"].as_bool(),
         surface: opt(&v["surface"]),
+        keep_page: v["keepPage"].as_bool().unwrap_or(false),
     }
 }
 

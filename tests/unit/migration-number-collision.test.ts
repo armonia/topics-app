@@ -6,7 +6,7 @@
  * `schema_migrations` era indicizzato per NUMERO, quindi la seconda 089 non si
  * sarebbe applicata MAI, in silenzio, mentre il codice che presupponeva quelle
  * colonne landava lo stesso. Vedi scripts/check-migration-numbers.ts (il
- * cancello) e server/db.ts (il registro, ora per nome).
+ * cancello) e scripts/lib/db/db.ts (il registro, ora per nome).
  *
  * Il primo test è la rete sul repo vero; gli altri provano che la rete morde
  * davvero — su un repo git di prova con due `089` costruito qui dentro.
@@ -171,7 +171,7 @@ describe("numeri di migration", () => {
   });
 
   it("base non risolvibile senza manifest da controllare: esce 0, il numero-check si salta", () => {
-    // No server/db/migrations-embedded.ts in this fixture: there is no drift
+    // No scripts/lib/db/migrations-embedded.ts in this fixture: there is no drift
     // to check, so with no resolvable base the gate has no real red to give
     // (scripts/check-migration-numbers.ts decides drift FIRST, independently
     // of the base).

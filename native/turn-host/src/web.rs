@@ -113,7 +113,7 @@ async fn fetch_as_text(url: reqwest::Url, cap: usize, mut abort: watch::Receiver
 
 async fn exchange(url: reqwest::Url, cap: usize, say: Say<'_>) -> Out {
     let shown = url.to_string();
-    let client = match reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
+    let client = match crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
         Ok(c) => c,
         Err(e) => return err(format!("could not fetch {shown}: {e}")),
     };
@@ -402,6 +402,7 @@ pub fn html_to_markdown(html: &str, base_url: Option<&str>) -> Page {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-NTOOL-02
     #[test]
     fn a_page_keeps_headings_lists_links_and_code() {
         let html = r##"<html><head><title>T &amp; co</title><style>x{}</style></head><body>

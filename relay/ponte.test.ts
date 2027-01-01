@@ -21,12 +21,10 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createMediaRouter } from "../server/routes/media";
-import type { AppContext } from "../server/types";
 import worker from "./src/worker";
 import { SessioneRelay } from "./src/relay-do";
 import { creaPonte, SID_PONTE } from "./src/ponte";
-import { creaProxyTubo } from "../server/services/relay-client";
+import { creaProxyTubo } from "../scripts/lib/relay-client";
 import {
   leggiFramePayload, scriviFrame, TUBO_LIMITE_CLOUDFLARE,
 } from "../shared/relay-protocol";
@@ -825,17 +823,23 @@ describe("ponte · a media file above the response ceiling is served in ranges",
   const ready = Bun.write(file, content);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  // The real `/api/media` route behind the tunnel port, not an imitation of it.
-  const media = createMediaRouter({
-    isPathAllowed: (p: string) => p.startsWith(dir),
-    resolveProjectPath: () => null,
-    getMimeType: () => "video/mp4",
-  } as unknown as AppContext);
+  // The single-range answer `/api/media` gives, which is all the tunnel sees of it.
+  const media = async (req: Request): Promise<Response> => {
+    const body = Bun.file(file);
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") ?? "");
+    const headers: Record<string, string> = { "content-type": "video/mp4", "accept-ranges": "bytes" };
+    if (!range) return new Response(body, { headers: { ...headers, "content-length": String(body.size) } });
+    // `bytes=-N` asks for the last N bytes.
+    const start = range[1] ? Number(range[1]) : Math.max(0, body.size - Number(range[2]));
+    const end = Math.min(range[1] && range[2] ? Number(range[2]) : body.size - 1, body.size - 1);
+    headers["content-range"] = `bytes ${start}-${end}/${body.size}`;
+    headers["content-length"] = String(end - start + 1);
+    return new Response(body.slice(start, end + 1), { status: 206, headers });
+  };
   const serveMedia = async (a: Arrivata): Promise<Response> => {
     await ready;
-    const url = new URL(a.percorso, "http://127.0.0.1");
-    const req = new Request(url, { method: a.metodo, headers: a.intestazioni });
-    return (await media(req, url, url.pathname, a.metodo))!;
+    const req = new Request(new URL(a.percorso, "http://127.0.0.1"), { method: a.metodo, headers: a.intestazioni });
+    return media(req);
   };
   const path = `/i/inst-1/api/media?path=${encodeURIComponent(file)}`;
 

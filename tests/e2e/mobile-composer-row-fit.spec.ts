@@ -89,7 +89,7 @@ for (const [width, height] of [[402, 874], [375, 812]] as const) {
       await expect(row).toBeVisible();
       await expect(page.getByTestId("message-content-assistant")).toBeVisible();
       // MEDIUM is an override on this topic, so the pill carries it.
-      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
+      await expect(row.getByTestId("session-profile-pill-effort")).toContainText("Medio");
       const label = row.getByTestId("session-profile-pill-label");
       // The pill names the model alone, never «Automatico · engine».
       await expect(label).not.toHaveText(/Automatico|Automatic|·/);
@@ -157,7 +157,7 @@ for (const [width, height] of [[768, 1024], [1440, 900]] as const) {
     test(`COMPOSER-BAR-02 — effort badge on the pill fits MEDIUM at ${width}px`, async ({ page }) => {
       await page.goto(`${E2E_BASE}/topic/${topicId}`);
       const row = page.getByTestId("composer-row");
-      await expect(row.getByTestId("session-profile-pill-effort")).toContainText(/medium/i);
+      await expect(row.getByTestId("session-profile-pill-effort")).toContainText("Medio");
       await page.screenshot({ path: test.info().outputPath(`composer-row-${width}.png`) });
       expect(await spilledText(row), "text spills out of its chip").toEqual([]);
     });

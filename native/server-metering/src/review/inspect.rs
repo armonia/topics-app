@@ -22,7 +22,7 @@ pattern!(E2E_FOLDER, "(^|/)e2e/");
 /// Folders of the repository with installed packages of their own: the root and the web client.
 const PACKAGE_DIRS: [&str; 2] = ["", "client"];
 /// The roots of the unit suite the CI runs (`SUITE_ROOTS` of `scripts/test-unit-shards.ts`).
-const CI_UNIT_ROOTS: [&str; 8] = ["client/src", "server", "shared", "relay", "tests/unit", "tests/integration", "scripts", "cli"];
+const CI_UNIT_ROOTS: [&str; 9] = ["client/src", "server", "runtime", "shared", "relay", "tests/unit", "tests/integration", "scripts", "cli"];
 const TURN_HOST_CRATE: &str = "native/turn-host";
 
 /// Where a checkout has its own turn host, once built.
@@ -85,8 +85,10 @@ pub fn inspect_delivery(repo: &Path, task_id: &str, commit: &str, files: &[Strin
     let git = |args: &[&str], timeout: u64| system.run_git(repo, args, timeout, &[]);
     let unmeasured = |why: String| Ok(InspectionReport::Unmeasured { why });
     // A fetch that fails inspects against the main this machine has.
-    git(&["fetch", "--quiet", "origin", "main"], WRITE_MS);
-    let merge = git(&["merge-tree", "--write-tree", "--name-only", "origin/main", commit], QUERY_MS);
+    let work = topics_server_core::work_branch::of(repo);
+    let main = format!("origin/{work}");
+    git(&["fetch", "--quiet", "origin", &work], WRITE_MS);
+    let merge = git(&["merge-tree", "--write-tree", "--name-only", &main, commit], QUERY_MS);
     if merge.code == 1 && TREE_LINE.is_match(&merge.stdout) {
         return Ok(InspectionReport::Conflict { files: conflicted_files(&merge.stdout) });
     }

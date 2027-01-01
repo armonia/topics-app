@@ -37,7 +37,7 @@ struct Reference {
 
 impl DeliveryReferenceDeps for Reference {
     fn resolve_main_ref(&self, repo: &str) -> Option<String> {
-        Some(trees::resolve_main_ref(Path::new(repo)).to_string())
+        Some(trees::resolve_main_ref(Path::new(repo)))
     }
     fn delivery_pointer(&self, repo: &str, branch: &str, main_ref: &str, own_refs: &[String]) -> Option<DeliveryPointer> {
         let options = trees::OwnCommitsOptions { main_ref, own_refs, ..Default::default() };
@@ -77,11 +77,11 @@ impl DeliveryCaptureDeps for Capture<'_> {
         (found.mode == "branch" && Path::new(&found.abs_path).is_dir()).then_some(found.abs_path)
     }
     fn own_commit_files(&self, cwd: &str) -> Option<Vec<TaskFile>> {
-        let found = topics_server_tasks_api::own_commit_files(&git_ports(self.desk.host.ctx.db.clone()), cwd, "main");
+        let found = topics_server_tasks_api::own_commit_files(&git_ports(self.desk.host.ctx.db.clone()), cwd, &topics_server_core::work_branch::of(std::path::Path::new(cwd)));
         files(found.map_err(|e| eprintln!("[delivery] own files of {cwd}: {e}")).ok()?)
     }
     fn own_branch_files(&self, repo: &str, branch: &str) -> Option<Vec<TaskFile>> {
-        let found = topics_server_tasks_api::own_branch_files(&git_ports(self.desk.host.ctx.db.clone()), repo, branch, "main");
+        let found = topics_server_tasks_api::own_branch_files(&git_ports(self.desk.host.ctx.db.clone()), repo, branch, &topics_server_core::work_branch::of(std::path::Path::new(repo)));
         files(found.map_err(|e| eprintln!("[delivery] own files of {branch}: {e}")).ok()?)
     }
 }

@@ -208,7 +208,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "revs_of_range" => Ok(git::revs(env, &text(0), &text(1), arg(args, 2).as_bool().unwrap_or(false))),
         "serve_diff_blob" => git::serve_blob(env, arg(args, 0), &text(1), &text(2)),
         "run_git" => Ok(git::run_git_port(&text(0), arg(args, 1), arg(args, 2), arg(args, 3))),
-        "list_own_commits" => Ok(json!(git::list_own_commits(&text(0), &text(1), arg(args, 2).as_str().unwrap_or("main")))),
+        "list_own_commits" => Ok(json!(git::list_own_commits(&text(0), &text(1), &arg(args, 2).as_str().map_or_else(|| topics_server_core::work_branch::of(std::path::Path::new(&text(0))), str::to_string)))),
         "merge_name_status" => Ok(git::merge_name_status(arg(args, 0))),
         "run_deploy_command" => run_deploy_command(&text(0), &text(1), arg(args, 2)),
 
@@ -239,7 +239,7 @@ fn column(db: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
 // ── Project folders (`services/project-path-resolver.ts`) ──
 
 fn workspace_dir(env: &Env) -> PathBuf {
-    env.app.ctx.data_dir.join("workspace")
+    crate::wire::capacity::peaks::app_data_dir(&env.app).join("workspace")
 }
 
 /// `path.resolve` of an absolute path.

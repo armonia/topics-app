@@ -137,7 +137,7 @@ fn built(base: &Path, url: &str) -> Arc<App> {
         } else {
             std::env::temp_dir().join(format!("guard-{}-{name}.sock", std::process::id()))
         };
-        let script = checkout.join("server/ai-bridge.mjs").to_string_lossy().into_owned();
+        let script = checkout.join("runtime/bridges/ai-bridge.mjs").to_string_lossy().into_owned();
         let launch = Launch { cmd: "node".into(), args: vec![script] };
         app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::new(socket.to_string_lossy().into_owned(), base.join("bridge"), launch))));
     }

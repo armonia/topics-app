@@ -205,7 +205,7 @@ export interface SettingsCopy {
       injection: string;
       password: (robot: string) => string;
       renewed: (when: string) => string;
-      /** The robot password Halley changed on 05/11 and nobody renewed since. */
+      /** The robot password ComunePro changed on 05/11 and nobody renewed since. */
       expired: (when: string) => string;
       renew: string;
       job: { title: string; steps: string[]; done: string };
@@ -284,7 +284,7 @@ export interface SettingsCopy {
     fallbackReply: string;
   };
   compliance: {
-    scopes: { nocera: string; orbit: string; topics: string };
+    scopes: { pontesempio: string; orbit: string; topics: string };
     groups: Record<StandardGroup, string>;
     columns: { standard: string; about: string; how: string; proof: string; state: string };
     statuses: Record<StandardStatus, string>;

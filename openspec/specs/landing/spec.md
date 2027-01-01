@@ -832,6 +832,19 @@ inclusa, NON SHALL essere rilanciata.
 
 ### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
 
+Il ramo di lavoro di un repo è `git config topics.mainBranch`, altrimenti `main`:
+il ramo a cui punta `origin/HEAD` non lo sceglie da solo; dove questo requisito dice `main` si legge
+quel ramo. La PR di una consegna SHALL nascere con quel ramo come base; la misura
+della CI, il diff letto dal revisore, la merge queue interrogata, il land e le
+prove che il lavoro è atterrato SHALL leggerlo, e il land NON SHALL toccare
+`main` quando il ramo di lavoro è un altro. Una PR con una base diversa da quel
+ramo NON SHALL essere landata, anche se la base è il ramo di default di GitHub.
+I testi che mandano un agente a rifare la base (primo messaggio, riallineamento,
+conflitto, ripasso, CI della PR) SHALL nominare quel ramo. La dichiarazione SHALL
+viaggiare con la corsa verso un nodo: il nodo appaiato la scrive nel git config
+del suo checkout e ne parte, la sessione cloud parte da quel ramo. Una corsa
+delegata da un ospite non la porta.
+
 Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
 `mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
 il land NON SHALL spingere `main` né fondere in locale: SHALL pubblicare il
@@ -852,6 +865,11 @@ nel ramo, senza push né auto-merge, e una PR unita in un altro ramo NON SHALL
 risultare atterrata. Quando la risposta di GitHub non dice quale sia la base o
 il ramo principale, la base è ignota: la PR NON SHALL essere fermata come basata
 altrove, e una PR unita NON SHALL risultare atterrata, il land riprova.
+
+#### Scenario: un repo che lavora su un ramo diverso da main
+- **GIVEN** un repo con `topics.mainBranch=trunk` e `main` come ramo di default su GitHub
+- **WHEN** la card viene consegnata e poi landata
+- **THEN** la PR SHALL nascere con `--base trunk`, il land SHALL entrare in `trunk` e `main` SHALL restare dov'era
 
 #### Scenario: PR con base diversa da main
 - **GIVEN** una card la cui PR ha come base `topics/rust-port`

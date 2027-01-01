@@ -62,6 +62,8 @@ function routes(theme: string): Route[] {
     [/\/boards\/[^/]+\/settings\b/, (u, a) => json(a.boardSettings(pathParam(u, /\/boards\/([^/]+)\/settings/)))],
     [/\/scripts\/[^/]+\/output\b/, (_u, a) => json(a.scriptOutput)],
     [/\/scripts\b/, (_u, a) => json({ scripts: a.scripts })],
+    // The bell reads the list inside: the generic `[]` has none, and the demo did not boot.
+    [/\/scheduled-jobs\b/, () => json({ jobs: [], startsPaused: false })],
     [/\/terminal\/sessions\b/, (_u, a) => json(a.terminalSessions)],
     [/\/providers\/snapshot\b/, (_u, a) => json(a.providersSnapshot)],
     [/\/providers\b/, (_u, a) => json(a.providers)],

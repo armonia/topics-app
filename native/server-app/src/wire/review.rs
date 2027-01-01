@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use serde_json::{json, Value};
@@ -38,6 +38,7 @@ use topics_server_landing::ports::flow::{ChecksLeg as LandingLeg, Interrupt};
 use topics_server_core::{Ctx, Db};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
 use topics_server_prompt::service::PromptService;
+use topics_server_metering::machine::governor::{add_freezable_source, FreezableRun as GovernedRun};
 use topics_server_review::api::ci::{self as ci_api, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_shared::server::{project_scripts, quiet_mode};
 use topics_server_system_around::integrations::backlog_triage;
@@ -63,7 +64,7 @@ use topics_server_tasks::ports::Clock;
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
 use topics_server_tasks::side::cards::pull_request as card_pr;
 use topics_server_tasks::side::misc::dedupe;
-use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, SystemAction, Task, TaskError, TaskService, UpdateArgs, UpdateTaskPatch};
 
 #[cfg(test)]
 pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
@@ -329,9 +330,24 @@ fn quiet(what: &str) -> bool {
 }
 
 /// The name this machine registers itself with; `None` when it cannot be told.
+/// Remembered for a minute: a pass over the cards asks it once per card, and each answer is a process.
 pub(super) fn hostname() -> Option<String> {
-    let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+    static KNOWN: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+    remembered(&KNOWN, || {
+        let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+    })
+}
+
+/// What `ask` answers, kept for a minute. No answer is not kept.
+fn remembered(known: &Mutex<Option<(Instant, String)>>, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+    let mut known = known.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, name)) = known.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(60)) {
+        return Some(name.clone());
+    }
+    let name = ask()?;
+    *known = Some((Instant::now(), name.clone()));
+    Some(name)
 }
 
 fn worktree_row(db: &Connection, id: &str) -> rusqlite::Result<Option<preview_api::PreviewWorktree>> {
@@ -416,7 +432,32 @@ impl cp::CheckWords for ReviewHost {
     }
 }
 
-/// Kept here: the governor that freezes runs (`server-metering`) has no door for them yet.
+/// What the load brake weighs and stops, and what the queue counts: the commands of
+/// the checks, as they are at that instant.
+fn offer_runs_to_the_governor(host: &ReviewHost) {
+    let inner = Arc::downgrade(&host.0);
+    add_freezable_source(move || {
+        let inner = inner.upgrade()?;
+        let runs = lock(&inner.runs).clone();
+        Some(runs.into_iter().filter_map(governed).collect())
+    });
+}
+
+fn governed(run: Arc<cp::FreezableRun>) -> Option<GovernedRun> {
+    let (stopped, let_go) = (run.clone(), run.clone());
+    Some(GovernedRun {
+        id: run.id.clone(),
+        pid: i32::try_from(run.pid).ok()?,
+        name: run.name.clone(),
+        task_id: run.task_id.clone(),
+        started_at: run.started_at as f64,
+        tree_kb: run.tree_kb(),
+        queued: run.queued(),
+        on_freeze: Some(Arc::new(move || stopped.frozen())),
+        on_thaw: Some(Arc::new(move |_| let_go.thawed())),
+    })
+}
+
 impl cp::RunRegistry for ReviewHost {
     fn register_run(&self, run: Arc<cp::FreezableRun>) {
         let mut runs = lock(&self.0.runs);
@@ -615,7 +656,7 @@ impl cp::BounceDesk for ReviewHost {
 
 fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTask>> {
     db.query_row(
-        "SELECT id, project_id, delivery_commit, delivery_branch, human_ask, checks_state, checks_commit, created_at, land_intent FROM tasks WHERE id = ?1",
+        "SELECT id, project_id, delivery_commit, delivery_branch, human_ask, checks_state, checks_commit, created_at, land_intent, claude_task_id FROM tasks WHERE id = ?1",
         [id],
         |r| {
             Ok(cp::SweepTask {
@@ -628,6 +669,7 @@ fn sweep_task(db: &Connection, id: &str) -> rusqlite::Result<Option<cp::SweepTas
                 checks_commit: r.get(6)?,
                 created_at: r.get(7)?,
                 land_intent: r.get(8)?,
+                claude_task_id: r.get(9)?,
             })
         },
     )
@@ -678,14 +720,6 @@ impl cp::ReviewDesk for ReviewHost {
             host.phase()?.after_delivery(&project, &task).await
         })
     }
-    fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String> {
-        let phase = self.phase()?;
-        let how = if no_outcome { ci_api::BounceAs::NoOutcome } else { ci_api::BounceAs::Red };
-        let (project, task, why) = (project_id.to_string(), task_id.to_string(), why.to_string());
-        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
-        let bounce = move || runtime.block_on(phase.bounce_with_reason(&project, &task, &why, how));
-        topics_server_core::off_the_loop(|| std::thread::scope(|scope| scope.spawn(bounce).join())).map_err(|_| "the bounce stopped".to_string())
-    }
     /// `None`: there is no repository to ask, or `gh` did not say.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> cp::BoxFuture<Option<String>> {
         let (host, task_id, branch) = (self.clone(), task_id.to_string(), branch.to_string());
@@ -705,8 +739,10 @@ impl cp::ReviewDesk for ReviewHost {
             .flatten()
         })
     }
-    fn reviewer_covers(&self, project_id: &str) -> bool {
-        cp::BounceDesk::reviewer_covers(self, project_id).is_ok_and(|covers| !covers.is_empty())
+    fn declares_bar(&self, project_id: &str) -> bool {
+        let project = project_id.to_string();
+        let Ok(board) = self.board() else { return false };
+        board.read(|svc| svc.get_board_settings(&project)).is_ok_and(|s| s["reviewChecks"].as_array().is_some_and(|c| !c.is_empty()))
     }
     /// False without a repository or an answer: nothing is taken for green.
     fn github_ci_green(&self, task: &cp::SweepTask) -> cp::BoxFuture<bool> {
@@ -768,6 +804,10 @@ impl cp::ReviewDesk for ReviewHost {
         let asked = self.change(move |svc| svc.update(&args))?;
         self.0.ctx.events.publish(updated_frame(&asked));
         Ok(())
+    }
+    fn add_note(&self, task_id: &str, content: &str) -> Result<(), String> {
+        let args = AddCommentArgs { task_id: task_id.into(), author: "system".into(), content: content.into(), kind: Some("service".into()), once: Some(true), ..Default::default() };
+        self.change(move |svc| svc.add_comment(&args).map(drop))
     }
     fn task(&self, task_id: &str) -> Option<cp::SweepTask> {
         self.read_now(|db| sweep_task(db, task_id)).unwrap_or_else(|e| {
@@ -925,6 +965,18 @@ impl ci::Board for ReviewHost {
     asynk!(fn create<>(&'z self, task: ci::NewTask) -> ci::Got<ci::Task> {
         let input: CreateTaskInput = reshape!(task)?;
         reshape!(self.write_card(move |svc| svc.create(&input)).await?)
+    });
+    asynk!(fn close_by_system<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, proof: &'c str) -> ci::Got<ci::Task> {
+        let args = UpdateArgs {
+            task_id: task_id.into(),
+            actor: Actor::Agent,
+            by: "system".into(),
+            project_id: Some(project_id.into()),
+            patch: UpdateTaskPatch { status: Some("done".into()), ..Default::default() },
+            system_action: Some(SystemAction { reason: "cause_gone".into(), close_proof: Some(proof.into()) }),
+            ..Default::default()
+        };
+        reshape!(self.write_card(move |svc| svc.update(&args)).await?)
     });
     asynk!(fn merged_into_twin<'a, 'b, 'c, 'd, 'e>(&'z self, project_id: &'a str, text: &'b str, description: &'c str, created_by: &'d str, fingerprint: &'e str) -> ci::Got<bool> {
         let request = dedupe::AutomationCardRequest {
@@ -1358,7 +1410,7 @@ impl ev::TaskCards for ReviewHost {
         if task_id.is_empty() || task_id.contains(['/', '\\']) || task_id.contains("..") {
             return Ok(None);
         }
-        Ok(sheet::write_sheet(&self.0.ctx.data_dir, task_id, svg).map(|path| path.to_string_lossy().into_owned()))
+        Ok(sheet::write_sheet(&super::capacity::peaks::app_data_dir_of(&self.0.ctx.home), task_id, svg).map(|path| path.to_string_lossy().into_owned()))
     }
     fn set_sheet_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
@@ -1429,7 +1481,8 @@ impl ev::DeliveryFiles for ReviewHost {
         let (task_id, commit) = (task_id.to_string(), commit.to_string());
         self.desk(move |desk| {
             let repo = desk.delivery_ref(&task_id)?.repo_path;
-            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, "main")
+            let base = topics_server_core::work_branch::of(std::path::Path::new(&repo));
+            landing_files(Git::land(desk.runner().as_ref()), &repo, &commit, &base)
         })
         .await
     }
@@ -1612,7 +1665,8 @@ impl pv::PreviewHost for ReviewHost {
         Ok(self.read(move |db| topic_worktree(db, &id)).await?)
     }
     async fn touches_interface(&self, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
-        Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, "main").await)
+        let base = topics_server_core::work_branch::of(std::path::Path::new(&wt.abs_path));
+        Ok(preview_api::worktree_touches_interface(self, &wt.abs_path, &base).await)
     }
     fn resolve_command(&self, _source_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<Option<preview_api::PreviewCommand>> {
         Ok(preview_api::resolve_preview_command(&wt.abs_path, &|name| std::env::var(name).ok(), self))
@@ -1748,7 +1802,7 @@ impl pv::PreviewHost for ReviewHost {
         Ok(std::fs::read_to_string(file).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()))
     }
     fn ensure_media_dir(&self) -> pv::HostResult<()> {
-        std::fs::create_dir_all(media_dir(&self.0.ctx)).map_err(|e| pv::HostError(e.to_string()))
+        std::fs::create_dir_all(media_dir(&self.0.ctx.home)).map_err(|e| pv::HostError(e.to_string()))
     }
     async fn screenshot(&self, url: &str, out_path: &str, width: u32) -> pv::HostResult<bool> {
         Ok(self.0.photos.screenshot(url, out_path, width, preview_api::ShotFormat::Png).await)
@@ -1835,11 +1889,13 @@ impl pv::PreviewHost for ReviewHost {
         evidence_api::holds_own_evidence(self, current, explain, evidence_api::preview_file_exists)
     }
     async fn needs_visual_proof(&self, task_id: &str, wt: &preview_api::PreviewWorktree) -> pv::HostResult<bool> {
-        let base = evidence_api::proof_base_ref(self.card_text(task_id, "base_branch").await?.as_deref());
+        let own = self.card_text(task_id, "base_branch").await?.filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(Path::new(&wt.abs_path)));
+        let base = evidence_api::proof_base_ref(Some(&own));
         Ok(evidence_api::has_touched_ui_files(self, Path::new(&wt.abs_path), &base).await?)
     }
     async fn write_visual_proof(&self, request: preview_api::VisualProofRequest<'_>) -> pv::HostResult<Option<String>> {
-        let base_ref = evidence_api::proof_base_ref(self.card_text(request.task_id, "base_branch").await?.as_deref());
+        let own = self.card_text(request.task_id, "base_branch").await?.filter(|b| !b.is_empty()).unwrap_or_else(|| topics_server_core::work_branch::of(Path::new(&request.wt.abs_path)));
+        let base_ref = evidence_api::proof_base_ref(Some(&own));
         let proof = evidence_api::ProofRequest {
             cwd: PathBuf::from(&request.wt.abs_path),
             base_ref,
@@ -1908,8 +1964,9 @@ impl pv::TopicCommands for ReviewHost {
 
 // ---- wiring ----
 
-fn media_dir(ctx: &Ctx) -> PathBuf {
-    ctx.data_dir.join("media").join("task-previews")
+/// Under the app data, where `/api/media` serves from.
+fn media_dir(home: &Path) -> PathBuf {
+    super::capacity::peaks::app_data_dir_of(home).join("media").join("task-previews")
 }
 
 /// `TOPICS_CHECKS_LANES`, else two on a machine with 12 cores or more.
@@ -1935,6 +1992,7 @@ fn chat_preview_cap(forced: Option<&str>) -> usize {
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
+    offer_runs_to_the_governor(&host);
     app.services.put(Arc::new(host.clone()));
     let lanes = process_checks_lanes();
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
@@ -1950,7 +2008,7 @@ pub fn install(app: &Arc<App>) {
     let previews = preview_api::PreviewManager::new(
         host.clone(),
         preview_api::PreviewConfig {
-            media_dir: media_dir(&app.ctx).to_string_lossy().into_owned(),
+            media_dir: media_dir(&app.ctx.home).to_string_lossy().into_owned(),
             max_chat_previews: Some(chat_preview_cap(std::env::var("TOPICS_MAX_CHAT_PREVIEWS").ok().as_deref())),
             ..Default::default()
         },
@@ -2103,6 +2161,17 @@ mod tests {
 
     fn host(app: &Arc<App>) -> Arc<ReviewHost> {
         app.services.get::<ReviewHost>()
+    }
+
+    /// A preview saved outside the folders `/api/media` serves is a broken picture.
+    #[tokio::test]
+    async fn a_preview_is_written_where_the_media_route_serves() {
+        use topics_server_files::{host::ServerHost, Host};
+        let folder = Folder::new("preview-folder");
+        let app = app(&folder);
+        let app_data = crate::wire::capacity::peaks::app_data_dir(&app);
+        let served = ServerHost::new(folder.0.clone(), app_data, folder.0.join("topics"), folder.0.join("home"), Vec::new).media_dirs();
+        assert!(served.iter().any(|dir| media_dir(&app.ctx.home).starts_with(dir)), "{}", media_dir(&app.ctx.home).display());
     }
 
     /// Fixtures, on a connection of their own: the rows point at others the test does not need.
@@ -2705,5 +2774,21 @@ mod tests {
         }
         armed.abort();
         assert_ne!(column(&app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref(), Some("running"));
+    }
+
+    mod nightly;
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_pass_over_the_cards_asks_the_name_of_the_machine_once() {
+        let (known, asked) = (Mutex::new(None), std::cell::Cell::new(0));
+        let ask = |answer: Option<&str>| {
+            super::remembered(&known, || {
+                asked.set(asked.get() + 1);
+                answer.map(str::to_string)
+            })
+        };
+        assert_eq!((ask(None), ask(Some("desk")), ask(Some("other"))), (None, Some("desk".into()), Some("desk".into())));
+        assert_eq!(asked.get(), 2);
     }
 }

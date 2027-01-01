@@ -41,7 +41,7 @@ async fn a_deadline_with_no_zone_is_the_time_of_this_machine() {
     let dir = std::env::temp_dir().join(format!("deadline-zone-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("t.db");
-    let schema = include_str!("../../../server/db/migrations/20261226154600-local-waits.sql");
+    let schema = include_str!("../../../runtime/db/migrations/20261226154600-local-waits.sql");
     // The second row is one written by hand, with no zone: the round reads it again.
     let written = "CREATE TABLE messages (session_key TEXT, client_message_id TEXT);
         INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('by-hand', 'c', 'file', '/nobody/has/this', '2027-03-12T18:00:00', '2027-03-10T00:00:00.000Z');";

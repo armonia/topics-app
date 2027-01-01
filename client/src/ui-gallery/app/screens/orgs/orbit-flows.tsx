@@ -1,5 +1,5 @@
 /**
- * w07 for ORBIT: the list of its flows and one flow as steps and paths. The
+ * w07 for VERDEA: the list of its flows and one flow as steps and paths. The
  * report flow has five lanes by type of report, side by side; the others are
  * plain steps.
  */

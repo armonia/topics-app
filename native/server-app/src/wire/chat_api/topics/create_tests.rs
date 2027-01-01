@@ -1,6 +1,6 @@
 //! A chat born with a limit on its tools, against the real tables and their constraints.
 //!
-//! @covers CHAT-FORK-06
+//! @covers CHAT-FORK-06, TOPIC-01
 
 use axum::body::Body;
 use axum::handler::Handler;
@@ -61,4 +61,19 @@ async fn a_limit_that_cannot_be_written_leaves_no_chat_without_it() {
     let (status, body) = create(&app, json!({ "name": "split", "provider": "topics", "tools": [] })).await;
     assert!(!status.is_success(), "{status} {body}");
     assert_eq!((count(&app, "topics").await, count(&app, "chat_tool_limits").await), (before, 0));
+}
+
+/// The quality bar runs this one by name (`scripts/quality-bar.ts`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_takes_model_and_effort_in_one_post() {
+    let app = crate::wire::nodes::test_app("chat-one-call");
+    let (status, body) = create(&app, json!({ "name": "one-call", "model": "claude-opus-5-5", "effort": "High" })).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let topic: Value = serde_json::from_str(&body).expect("json");
+    assert_eq!((&topic["model"], &topic["effort"]), (&json!("claude-opus-5-5"), &json!("high")));
+
+    let before = count(&app, "topics").await;
+    let (status, body) = create(&app, json!({ "name": "bad-effort", "effort": "turbo-nonsense" })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(count(&app, "topics").await, before, "no chat is created");
 }

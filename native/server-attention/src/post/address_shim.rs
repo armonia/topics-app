@@ -1,4 +1,4 @@
-//! PROVISIONAL: `server/mail/address.ts` belongs to the inbox area. These carry
+//! PROVISIONAL: `scripts/mail-adapters/lib/address.ts` belongs to the inbox area. These carry
 //! the same names, to be replaced by its functions when the areas are merged.
 
 use super::js::{is_js_space, trim};

@@ -17,7 +17,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { closeClaimConflicts } from "../shared/close-phrase";
-import { decideYourselfQuestion } from "../server/lib/decide-yourself";
+import { decideYourselfQuestion } from "./lib/decide-yourself";
 
 type Env = Record<string, string | undefined>;
 

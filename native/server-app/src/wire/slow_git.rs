@@ -50,7 +50,21 @@ impl Drop for Stopped {
     fn drop(&mut self) {
         // An empty file takes the place of the pipe first: the next git goes straight on.
         let plain = self.pipe.with_extension("plain");
+        let old = self.pipe.with_extension("old");
+        let _ = std::fs::remove_file(&old);
+        std::fs::hard_link(&self.pipe, &old).unwrap();
         std::fs::write(&plain, "").unwrap();
         std::fs::rename(&plain, &self.pipe).unwrap();
+        // A git that looked the pipe up just before the rename may open it long after, and with
+        // no writer it would wait there until its own deadline. Keep letting such ones through:
+        // opened for reading and writing, a pipe waits for nobody.
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                let writer = OpenOptions::new().read(true).write(true).open(&old);
+                std::thread::sleep(Duration::from_millis(50));
+                drop(writer);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
     }
 }

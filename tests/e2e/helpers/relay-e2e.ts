@@ -28,7 +28,7 @@ import {
 } from "../../../shared/relay-fake";
 import { involucro, leggiFramePayload, leggiMessaggio, type FrameTubo } from "../../../shared/relay-protocol";
 import type { Intestazioni } from "../../../shared/relay-http";
-import { creaRelayClient } from "../../../server/services/relay-client";
+import { creaRelayClient } from "../../../scripts/lib/relay-client";
 import {
   creaPonte, macchinaSpenta, PERCORSO_PONTE, upgradeRifiutato, type SocketPonte,
 } from "../../../relay/src/ponte";

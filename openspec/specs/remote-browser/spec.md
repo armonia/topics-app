@@ -46,6 +46,12 @@ The system SHALL provide a remote browser panel with URL navigation, back/forwar
 - **THEN** the system SHALL send a navigate request to POST /api/browsers/:id/interact with action "navigate"
 - **AND** the panel SHALL display a loading indicator overlay
 
+#### Scenario: A localhost address opened while a remote web client is connected
+- **GIVEN** a web client reached through a host that is not this machine
+- **WHEN** a pane is asked to open `http://localhost:3000`
+- **THEN** the pane SHALL store, and send to whoever loads the page, `http://localhost:3000` unchanged
+- **AND** only that client's own <iframe>, framing probe and external open SHALL use the address rewritten to the host it was reached through
+
 #### Scenario: Page screenshot renders after navigation completes
 - **GIVEN** the user has navigated to a valid URL
 - **WHEN** the server returns a successful navigate response
@@ -2647,7 +2653,9 @@ La barra della finestra SHALL elencare le schede della topic, con la scheda atti
 che mostra la pagina viva; le schede aperte da altre superfici del progetto SHALL
 essere raggiungibili dal «+», non elencate. Con più schede di quante ne stanno, la
 barra SHALL scorrere di lato invece di stringerle: ogni scheda SHALL restare larga
-almeno 88 px, il titolo leggibile accanto alla sua X; la scheda attiva SHALL essere
+almeno 88 px, il titolo leggibile accanto alla sua X; una scheda tagliata dal bordo SHALL
+essere sbiadita e senza X, che da sola chiuderebbe una pagina che non si legge; un file di
+questa macchina SHALL avere il nome del file, mai quello del trasporto («media …»); la scheda attiva SHALL essere
 in vista, anche quando la barra si stringe sotto di lei (la finestra minimizzata); il
 «+» SHALL restare intero (24 px) e visibile fuori dalla parte che scorre.
 
@@ -3967,7 +3975,10 @@ un altro cancello e' ancora chiuso.
 Quando un agente trova un muro di login (password, passkey, secondo fattore) SHALL chiamare
 `request_login`, che apre l'URL in una scheda nuova portata in primo piano, in una finestra
 staccata se richiesto, e scrive nello storico una notifica col link al topic. L'agente non
-SHALL scrivere credenziali. Poi SHALL aspettare che la pagina lasci il login, con un tetto
+SHALL scrivere credenziali. Unica eccezione: per gli account del proprietario dell'installazione,
+che lo ha chiesto, l'agente PUÒ scrivere l'indirizzo mail e leggere e inserire il codice o il
+link di verifica arrivati nella sua posta. Password, carte e passkey restano alla persona, e
+così una verifica anti-robot, che l'agente non aggira e non ritenta. Poi SHALL aspettare che la pagina lasci il login, con un tetto
 di 30 minuti, scaduto il quale la card passa a needs_input con la scheda ancora aperta.
 
 #### Scenario: login richiesto con finestra staccata

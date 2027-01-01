@@ -151,7 +151,7 @@ impl LandingHost {
         // Two sources, each best effort on its own.
         let mut extra = self.read(|db| column(db, "SELECT DISTINCT project_path FROM topics")).unwrap_or_default();
         extra.extend(self.read(|db| column(db, "SELECT DISTINCT cwd FROM terminal_sessions")).unwrap_or_default());
-        Ok(build_project_candidates(&registered, &self.ctx.data_dir.join("workspace").to_string_lossy(), &extra))
+        Ok(build_project_candidates(&registered, &crate::wire::capacity::peaks::app_data_dir_of(&self.ctx.home).join("workspace").to_string_lossy(), &extra))
     }
 
     /// Board id to checkout.
@@ -401,6 +401,9 @@ impl CollisionRules for Collisions {
     }
     fn migrations_dir(&self) -> String {
         migration_numbers::MIGRATIONS_DIR.to_string()
+    }
+    fn legacy_migrations_dir(&self) -> Option<String> {
+        Some(migration_numbers::LEGACY_MIGRATIONS_DIR.to_string())
     }
     fn number_collisions(&self, mine: &[String], base: &[String]) -> Vec<(i64, Vec<String>)> {
         // Migration counters are small whole numbers.
@@ -706,7 +709,7 @@ impl RepoReads for LandingHost {
         status_of(trees::commit_status_from_repo(self, Path::new(repo), Some(commit), main_ref))
     }
     fn branch_is_merged(&self, repo: &str, branch: &str) -> bool {
-        trees::branch_status_from_repo(Path::new(repo), Some(branch), "main") == trees::BranchStatus::Merged
+        trees::branch_status_from_repo(Path::new(repo), Some(branch), &topics_server_core::work_branch::of(Path::new(repo))) == trees::BranchStatus::Merged
     }
     fn branch_exists(&self, repo: &str, branch: &str) -> bool {
         trees::branch_exists_in_repo(Path::new(repo), Some(branch))

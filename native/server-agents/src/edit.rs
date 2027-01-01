@@ -281,6 +281,7 @@ mod tests {
         env
     }
 
+    /// @covers AGCFG-02
     #[test]
     fn a_job_is_paused_with_a_backup_and_a_bad_edit_writes_nothing() {
         let env = env("job");

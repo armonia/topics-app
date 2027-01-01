@@ -11,10 +11,10 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { MIGRATION_STEPS } from "../../server/db/migration-steps";
-import { PROJECT_ROOT, createTestAppContext, setupTestDataDir, testTmpDir } from "./helpers";
+import { MIGRATION_STEPS } from "../../scripts/lib/db/migration-steps";
+import { PROJECT_ROOT, setupTestDataDir, testTmpDir } from "./helpers";
 
-const DIR = path.join(PROJECT_ROOT, "server/db/migrations");
+const DIR = path.join(PROJECT_ROOT, "runtime/db/migrations");
 const FILE = readdirSync(DIR).find((f) => f.endsWith("-topic-name-source.sql"))!;
 const SQL = readFileSync(path.join(DIR, FILE), "utf-8");
 const NAMES = ["Rimborsi dicembre", "Potresti sistemare la pagina dei", "New website for Bari", "New Chat", "new chat", ""];
@@ -53,15 +53,5 @@ describe("migration topic-name-source", () => {
     expect(names()).toEqual(before);
     expect(db.query("SELECT id FROM topics WHERE name_source = 'auto'").all()).toEqual([{ id: "first-words" }]);
     db.close();
-  });
-
-  test("the source and the rounds survive a save, and a topic saved without them is the person's", async () => {
-    const ctx = await createTestAppContext();
-    const now = new Date().toISOString();
-    const topic = { id: "n1", name: "New Chat", slug: "new-chat", parentId: null, links: [], sessionKey: "topic:n1", color: "#000", icon: "x", createdAt: now, updatedAt: now, archived: false };
-    ctx.saveSingleTopic({ ...topic, nameSource: "auto", nameRounds: 1 });
-    expect(ctx.getTopicById("n1")).toMatchObject({ nameSource: "auto", nameRounds: 1 });
-    ctx.saveSingleTopic({ ...topic, name: "Rimborsi" });
-    expect(ctx.getTopicById("n1")!.nameSource).toBeUndefined();
   });
 });

@@ -37,7 +37,7 @@ const RECORD_START: &str = include_str!("../page-js/record-start.js");
 const RECORD_STOP: &str = include_str!("../page-js/record-stop.js");
 const STORAGE_SCRIPT: &str = include_str!("../vendor/storage-script.js");
 /// The recorder the server ships, at the version of the client's replayer.
-const RRWEB: &str = include_str!("../../../server/assets/rrweb.min.js");
+const RRWEB: &str = include_str!("../../../runtime/assets/rrweb.min.js");
 
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(700);
 const RECORDER_TIMEOUT: Duration = Duration::from_secs(3);
@@ -1922,6 +1922,7 @@ pub async fn switch_engine(engine: &dyn BrowserEngine, registry: &sidecar::Engin
 mod tests {
     use super::*;
 
+    /// @covers CDPPORT-01
     #[test]
     fn ports_and_density() {
         let env = |port: &'static str| move |k: &str| (k == "BUN_PORT").then(|| port.to_owned());

@@ -30,7 +30,7 @@ pub use crate::user_row_marks::{answers_wake_row, repeated_row_marks, user_row_m
 
 pub use crate::media_ownership::attribute_media;
 pub use crate::media_size::MediaSizer;
-pub use crate::reattach_merge::{merge_reattached_row, replayed_view};
+pub use crate::reattach_merge::{merge_reattached_row, replayed_view, AdoptedRow};
 pub use crate::tool_finalize_status::{failed_tool_text, tool_outcome_at_turn_end};
 pub use crate::tool_grants::{
     add_project_tool_grant, add_tool_grant, decide_grant, decide_grant_for_tool, decide_grant_for_tool_in_project, list_project_grant_patterns, list_tool_grants,

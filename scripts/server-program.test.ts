@@ -1,13 +1,13 @@
 /**
- * With the Rust server on, a release runs the program of its own sources or is not switched
- * on. `release.sh` and the launch block of `start-prod.sh` are the real ones; `gh`, the
+ * A release runs the program of its own sources or is not switched on; a program that
+ * cannot run gives way to the previous one. `release.sh` and the launch block of `start-prod.sh` are the real ones; `gh`, the
  * server, the signing tools and the program are stand-ins.
  *
  * @covers RUSTSRV-11
  */
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -80,8 +80,8 @@ const green = () => Object.fromEntries(ALL_JOBS.map((name) => [name, "success"])
 const OWN_BUILD = BUILD_JOBS[`${process.platform}-${process.arch}`]!;
 const ALL_JOBS = [...new Set([...Object.values(BUILD_JOBS), "build (windows-latest)", ...JOBS_EVERY_SYSTEM_NEEDS])];
 
-/** A repository with two ready releases, `old` in service, and the Rust server on. */
-async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/migrations/2.sql" | "client/app.ts") {
+/** A repository with two ready releases, `old` in service, and the old one in service. */
+async function machine(change: "server-rs/main.rs" | "native/a.rs" | "runtime/db/migrations/2.sql" | "client/app.ts") {
   const root = mkdtempSync(join(tmpdir(), "server-program-"));
   folders.push(root);
   const [repo, releases, home, ghDir] = ["repo", "releases", "home", "gh"].map((name) => join(root, name)) as [string, string, string, string];
@@ -98,7 +98,7 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
     return git("rev-parse", "HEAD");
   };
   git("init", "-q", "-b", "main");
-  for (const path of ["server-rs/lib.rs", "native/lib.rs", "server/db/migrations/1.sql"]) put(join(repo, path), path);
+  for (const path of ["server-rs/lib.rs", "native/lib.rs", "runtime/db/migrations/1.sql"]) put(join(repo, path), path);
   const old = commit("client/index.ts");
   const next = commit(change);
   for (const sha of [old, next]) {
@@ -106,7 +106,6 @@ async function machine(change: "server-rs/main.rs" | "native/a.rs" | "server/db/
     put(join(releases, sha, ".release-ok"), "{}");
   }
   spawnSync("ln", ["-s", join(releases, old), join(releases, "current")]);
-  writeFileSync(join(home, "server-engine"), "rust\n");
   put(join(root, "bin/gh"), GH, 0o755);
   put(join(root, "bin/codesign"), CODESIGN, 0o755);
   put(join(root, "bin/security"), `#!/bin/bash\ncat "$FAKE_GH/identities" 2>/dev/null\n`, 0o755);
@@ -161,30 +160,29 @@ type Machine = Awaited<ReturnType<typeof machine>>;
 /** The launch block of the supervisor, as it is in the file, run once on the release in service. */
 function launch(m: Machine): string {
   const supervisor = readFileSync(join(SCRIPTS, "start-prod.sh"), "utf8");
-  const start = supervisor.indexOf("  ENGINE=bun\n");
-  const end = supervisor.indexOf('  elif [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then', start);
+  const start = supervisor.indexOf("  # The program of THIS tree");
+  const end = supervisor.indexOf("  SERVER_PID=$!\n", start);
   expect(start).toBeGreaterThan(0);
   expect(end).toBeGreaterThan(start);
-  const block = `while true; do\n${supervisor.slice(start, end)}  fi\n  wait; echo "ENGINE=$ENGINE"; break\ndone`;
-  mkdirSync(join(m.root, "data"), { recursive: true });
-  new Database(join(m.root, "data/topics.db")).run("CREATE TABLE IF NOT EXISTS t (id INTEGER)");
-  const env = { ...m.env, ENGINE_HOME: m.home, BUN: process.execPath, CODE_DIR: join(SCRIPTS, ".."), RUN_DIR: join(m.releases, m.current()) };
-  const out = spawnSync("bash", ["-c", `RUN_ENV=(X=1)\n${block}`], { env, encoding: "utf8" });
+  const block = `while true; do\n${supervisor.slice(start, end)}  wait; break\ndone`;
+  const env = { ...m.env, BUN: process.execPath, CODE_DIR: join(SCRIPTS, ".."), RUN_DIR: join(m.releases, m.current()), TOPICS_ENGINE_HOLD_S: "0" };
+  // With nothing to run the block asks for ever: once is enough here.
+  const out = spawnSync("bash", ["-c", `RUN_ENV=(X=1)\nsleep() { exit 3; }\n${block}`], { env, encoding: "utf8" });
   return out.stdout + out.stderr;
 }
 
-describe.skipIf(process.platform === "win32")("release.sh with the Rust server on", () => {
+describe.skipIf(process.platform === "win32")("release.sh and the program of a release", () => {
   test("same key: the program of the release in service is used again, and CI is not asked", async () => {
     const m = await machine("client/app.ts");
     const done = m.release("switch", m.next);
     expect(done.stdout).toContain(`live ${m.next}`);
     expect(m.current()).toBe(m.next);
     expect(m.calls()).toBe("");
-    expect(launch(m)).toContain("ENGINE=rust");
+    launch(m);
     expect(m.ran()).toBe(`${m.cached(m.old)} ${join(m.releases, m.next)}/`);
   });
 
-  for (const change of ["server-rs/main.rs", "native/a.rs", "server/db/migrations/2.sql"] as const) {
+  for (const change of ["server-rs/main.rs", "native/a.rs", "runtime/db/migrations/2.sql"] as const) {
     test(`new key (${change}), green run: its program is downloaded, kept and started`, async () => {
       const m = await machine(change);
       // A later commit with the same key was built, not the released one: that is enough.
@@ -236,7 +234,7 @@ describe.skipIf(process.platform === "win32")("release.sh with the Rust server o
     });
   }
 
-  for (const job of new Set(["build (ubuntu-latest)", "contract (with-bun)", "contract (without-bun)", OWN_BUILD])) {
+  for (const job of new Set(["build (ubuntu-latest)", "contract (without-bun)", OWN_BUILD])) {
     test(`new key, ${job} red: the release waits and the log names it`, async () => {
       const m = await machine("server-rs/main.rs");
       m.runs([{ commit: m.next, conclusion: "failure", jobs: { ...green(), [job]: "failure" } }]);
@@ -290,20 +288,20 @@ describe.skipIf(process.platform === "win32")("release.sh with the Rust server o
 });
 
 describe.skipIf(process.platform === "win32")("the supervisor", () => {
-  test("refuses a program of another key and starts Bun", async () => {
+  test("refuses a program of another key and says there is none to start", async () => {
     const m = await machine("server-rs/main.rs");
     put(m.cached(m.old), program("f".repeat(40)), 0o755);
-    expect(launch(m)).toContain("ENGINE=bun");
+    put(join(m.root, "bin/cargo"), "#!/bin/bash\nexit 1\n", 0o755);
+    expect(launch(m)).toContain("no server to start");
     expect(m.ran()).toBe("");
-    expect(existsSync(join(m.home, "server-engine"))).toBe(false);
-    expect(readFileSync(join(m.home, "server-engine-verdict.json"), "utf8")).toContain(`the Rust program was built for key ffffffffff, the release needs ${m.key(m.old).slice(0, 10)}`);
   });
 
-  test("starts Bun on a release whose program is not here, whatever other programs are", async () => {
+  test("runs the program of the previous release when this one's is not here", async () => {
     const m = await machine("server-rs/main.rs");
     spawnSync("ln", ["-sfn", join(m.releases, m.next), join(m.releases, "current")]);
-    expect(launch(m)).toContain("ENGINE=bun");
-    expect(m.ran()).toBe("");
+    spawnSync("ln", ["-sfn", join(m.releases, m.old), join(m.releases, "previous")]);
+    expect(launch(m)).toContain("of a previous version");
+    expect(m.ran()).toBe(`${m.cached(m.old)} ${realpathSync(join(m.releases, m.old))}/`);
   });
 });
 
@@ -321,11 +319,11 @@ describe.skipIf(process.platform === "win32")("the signature macOS knows the pro
     // Installed before programs were signed: the next switch to it signs it, no download.
     expect(m.release("switch", m.old).status).toBe(0);
     expect(m.calls()).toBe("");
-    expect(launch(m)).toContain("ENGINE=rust");
+    launch(m);
     expect(m.ran()).toBe(`${m.fixed} ${join(m.releases, m.old)}/`);
     const before = readFileSync(m.fixed, "utf8");
 
-    expect(switchAndLaunch(m)).toContain("ENGINE=rust");
+    switchAndLaunch(m);
     expect(m.ran()).toBe(`${m.fixed} ${join(m.releases, m.next)}/`);
     expect(readFileSync(m.fixed, "utf8")).toBe(readFileSync(m.cached(m.next), "utf8"));
     expect(readFileSync(m.fixed, "utf8")).not.toBe(before);
@@ -356,7 +354,7 @@ describe.skipIf(process.platform === "win32")("the signature macOS knows the pro
     test(`${name}: the program stays as CI built it, in the folder of its key`, async () => {
       const m = await machine("native/a.rs");
       prepare(m);
-      expect(switchAndLaunch(m)).toContain("ENGINE=rust");
+      switchAndLaunch(m);
       expect(readFileSync(m.cached(m.next), "utf8")).toBe(program(m.key(m.next)));
       expect(m.ran()).toStartWith(`${m.cached(m.next)} `);
       expect(existsSync(m.fixed)).toBe(false);
@@ -378,7 +376,7 @@ describe.skipIf(process.platform === "win32")("the signature macOS knows the pro
     m.app(true);
     switchAndLaunch(m);
     put(m.fixed, program("f".repeat(40)), 0o755);
-    expect(launch(m)).toContain("ENGINE=rust");
+    launch(m);
     expect(readFileSync(m.fixed, "utf8")).toBe(readFileSync(m.cached(m.next), "utf8"));
   });
 
@@ -396,18 +394,4 @@ test("the jobs a release waits for are the ones the workflow has", () => {
     ...[...workflow.matchAll(/^ {4}name: (build \([^$]+\))$/gm)].map((found) => found[1]!),
   ];
   for (const job of [...Object.values(BUILD_JOBS), ...JOBS_EVERY_SYSTEM_NEEDS]) expect(names).toContain(job);
-});
-
-test.skipIf(process.platform === "win32")("Rust off: a release with a new key goes live as before, and nothing asks for a program", async () => {
-  const m = await machine("server-rs/main.rs");
-  rmSync(join(m.home, "server-engine"));
-  m.runs([{ commit: m.next, conclusion: "failure" }]);
-  const done = m.release("switch", m.next);
-  expect(done.status).toBe(0);
-  expect(done.stdout).toContain(`live ${m.next}`);
-  expect(m.restarts()).toBe("x");
-  expect(m.calls()).toBe("");
-  expect(m.log()).not.toContain("WAITING");
-  expect(existsSync(m.cached(m.old))).toBe(true);
-  expect(launch(m)).toContain("ENGINE=bun");
 });

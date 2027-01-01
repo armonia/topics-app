@@ -18,6 +18,30 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 
+/// The body field of a message the project pause holds: the id of its project.
+pub const PAUSED_PROJECT: &str = "pausedProject";
+
+/// The rows of a chat whose message the project pause still holds.
+pub const HELD_ROWS_SQL: &str =
+    "SELECT row_id FROM waiting_messages WHERE session_key = ? AND row_id IS NOT NULL AND json_extract(body, '$.pausedProject') IS NOT NULL";
+
+/// The block such a row is read with while it waits. Never stored on the row:
+/// the line says what is held, so nothing has to be cleared once it goes.
+pub fn held_mark() -> Value {
+    serde_json::json!({ "kind": "held", "reason": "project-paused" })
+}
+
+/// Adds [`held_mark`] to the row of a page that is in `held`.
+pub fn mark_held_row(row: &mut Value, held: &[String]) {
+    if !row["id"].as_str().is_some_and(|id| held.iter().any(|h| h == id)) {
+        return;
+    }
+    match row["blocks"].as_array_mut() {
+        Some(blocks) => blocks.push(held_mark()),
+        None => row["blocks"] = Value::Array(vec![held_mark()]),
+    }
+}
+
 /// One message in line.
 #[derive(Debug, Clone, Default)]
 pub struct Waiting {
@@ -53,12 +77,24 @@ pub struct Waiting {
 pub trait WaitingStore: Send + Sync + std::fmt::Debug {
     fn save(&self, session_key: &str, waiting: &Waiting) -> Result<(), String>;
     fn delete(&self, session_key: &str, key: &str);
+    /// Writes down that a person's Stop gave this message back to its phone.
+    fn hand_back(&self, _session_key: &str, _key: &str, _id: &str) {}
+    /// The key is accepted in line again: what an earlier Stop said of it is over.
+    fn forget_handed_back(&self, _session_key: &str, _key: &str) {}
+    /// Asked by the message's id or by its key.
+    fn was_handed_back(&self, _session_key: &str, _id_or_key: &str) -> bool {
+        false
+    }
 }
 
 impl Waiting {
     /// Who sent it, for a sender that resends without a key.
     fn from(&self) -> (&Option<Value>, &Value) {
         (&self.author, &self.sender["route"])
+    }
+
+    pub fn held_by_pause(&self) -> bool {
+        self.body[PAUSED_PROJECT].is_string()
     }
 
     /// May the turn that `body` asks for carry this message too?
@@ -156,6 +192,9 @@ impl WaitingRoom {
         }
         if !waiting.volatile {
             self.save(session_key, &waiting)?;
+            if let Some(store) = &self.store {
+                store.forget_handed_back(session_key, &waiting.key);
+            }
         }
         self.lock().lines.entry(session_key.to_string()).or_default().push(waiting);
         Ok(())
@@ -288,7 +327,8 @@ impl WaitingRoom {
     pub fn adopt(&self, session_key: &str) -> Vec<String> {
         let mut inner = self.lock();
         let line = inner.lines.get_mut(session_key).into_iter().flatten();
-        line.filter(|w| !w.taken && w.row.is_some()).map(|w| {
+        // What the pause holds was never read: the turn being adopted started without it.
+        line.filter(|w| !w.taken && w.row.is_some() && !w.held_by_pause()).map(|w| {
             w.taken = true;
             w.key.clone()
         }).collect()
@@ -306,6 +346,32 @@ impl WaitingRoom {
             if let Err(error) = self.save(session_key, &waiting) {
                 eprintln!("[chat] waiting line, {session_key} {key}: {error}");
             }
+        }
+    }
+
+    /// A person's Stop: what a phone handed over leaves the line unsent, for
+    /// the phone kept its copy. Written down first. Their ids.
+    pub fn drop_handed_over(&self, session_key: &str) -> Vec<String> {
+        let back: Vec<Waiting> = self.lock().lines.get(session_key).into_iter().flatten()
+            .filter(|w| !w.taken && w.body["handedOver"] == Value::Bool(true)).cloned().collect();
+        for waiting in &back {
+            if let Some(store) = &self.store {
+                store.hand_back(session_key, &waiting.key, &waiting.id);
+            }
+            self.leave(session_key, &waiting.key);
+        }
+        back.into_iter().map(|w| w.id).collect()
+    }
+
+    pub fn was_handed_back(&self, session_key: &str, id_or_key: &str) -> bool {
+        self.store.as_ref().is_some_and(|store| store.was_handed_back(session_key, id_or_key))
+    }
+
+    /// A handed-over message asked to join the running turn: out of the line,
+    /// for that turn to take.
+    pub fn leave_handed_over(&self, session_key: &str, key: &str) {
+        if self.get(session_key, key).is_some_and(|w| !w.taken && w.body["handedOver"] == Value::Bool(true)) {
+            self.leave(session_key, key);
         }
     }
 
@@ -390,6 +456,27 @@ mod tests {
         let keys = |list: &[Waiting]| list.iter().map(|w| w.key.clone()).collect::<Vec<_>>();
         assert_eq!((keys(&before), keys(&after)), (vec!["a".to_string()], vec!["c".to_string()]));
         assert_eq!(room.take("s", None, None, &json!({})).before.len(), 0);
+    }
+
+    /// @covers CHAT-QUEUE-12
+    #[test]
+    fn a_stop_takes_only_what_a_phone_handed_over() {
+        let room = WaitingRoom::default();
+        room.join("s", Waiting { id: "w1".into(), key: "k1".into(), body: serde_json::json!({ "handedOver": true }), ..Waiting::default() }).unwrap();
+        room.join("s", waiting("k2", "from the desk", "a")).unwrap();
+        assert_eq!(room.drop_handed_over("s"), ["w1"]);
+        assert!(room.get("s", "k1").is_none() && room.get("s", "k2").is_some());
+    }
+
+    /// @covers CHAT-QUEUE-12
+    #[test]
+    fn a_handed_over_message_leaves_the_line_to_join_the_turn() {
+        let room = WaitingRoom::default();
+        room.join("s", Waiting { id: "w1".into(), key: "k1".into(), body: serde_json::json!({ "handedOver": true }), ..Waiting::default() }).unwrap();
+        room.join("s", waiting("k2", "from the desk", "a")).unwrap();
+        room.leave_handed_over("s", "k1");
+        room.leave_handed_over("s", "k2");
+        assert!(room.get("s", "k1").is_none() && room.get("s", "k2").is_some());
     }
 
     #[test]

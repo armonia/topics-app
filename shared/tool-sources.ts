@@ -6,8 +6,6 @@
  */
 import type { SkillState } from "./harness-startup";
 
-export const USAGE_WINDOW_DAYS = 30;
-
 export type ToolSourceKind = "server" | "gateway-child" | "connector" | "builtin" | "skill" | "catalog";
 
 /** What the person can do about a source; absent when nothing can be done from here. */

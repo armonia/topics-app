@@ -1,6 +1,6 @@
 /**
  * Case 2417: a contested payment notice, appealed by a taxpayer. The Legale
- * confirmed the classification, and then the Halley robot stopped on its
+ * confirmed the classification, and then the ContaPro robot stopped on its
  * refused password (run e-0412), so the case has no protocol number yet and
  * the run is the thing that holds it. Legal path of the PEC flow, office
  * Legale. A lighter case: it exists so that the stopped run, the Registro and
@@ -10,7 +10,7 @@ import type { CaseSeed } from '../types';
 
 export const CASE_2417: CaseSeed = {
   id: '2417',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'ricorso',
   title: 'Avviso contestato, ricorso del contribuente', // allow-italian: fixture data, shown as written
   subject: 'Ricorso avverso avviso di pagamento contestato', // allow-italian: fixture data, shown as written
@@ -21,7 +21,7 @@ export const CASE_2417: CaseSeed = {
   counterpart: 'Contribuente (esempio)', // allow-italian: fixture data, shown as written
   status: 'in-lavorazione',
   assignee: 'protocollo',
-  proposal: 'Legale · protocollo fermo, il robot di Halley aspetta la password', // allow-italian: fixture data, shown as written
+  proposal: 'Legale · protocollo fermo, il robot di ContaPro aspetta la password', // allow-italian: fixture data, shown as written
   fields: [],
   deadlines: [],
   steps: [
@@ -32,7 +32,7 @@ export const CASE_2417: CaseSeed = {
   documents: [],
   history: [
     { at: '2026-11-05 08:52', who: 'Flusso PEC', what: 'PEC consegnata su protocollo@' }, // allow-italian: fixture data, shown as written
-    { at: '2026-11-06 09:50', who: 'Halley', what: 'Il robot si è fermato: password rifiutata, 3 tentativi, nessun dato scritto' }, // allow-italian: fixture data, shown as written
+    { at: '2026-11-06 09:50', who: 'ContaPro', what: 'Il robot si è fermato: password rifiutata, 3 tentativi, nessun dato scritto' }, // allow-italian: fixture data, shown as written
   ],
   primaryAction: {
     label: 'Invia le controdeduzioni', // allow-italian: fixture data, shown as written

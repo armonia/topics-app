@@ -2,7 +2,7 @@
  * Il cancello del hot-reload rifiuta una migration SQL rotta.
  *
  * Il bun build prova l'albero JS, ma le migration SQL non passano di lì.
- * server/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
+ * scripts/lib/db/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
  * morire il boot. Il 17/08: 506 boot falliti in 10 minuti e 38 secondi
  * (01:00:48 → 01:11:26), un tentativo al secondo, senza nessun freno.
  *
@@ -45,8 +45,8 @@ function fakeAppDir(opts: {
 }): string {
   const dir = mkdtempSync(join(tmpdir(), "gate-test-"));
 
-  // server/db/migrations/
-  const migsDir = join(dir, "server", "db", "migrations");
+  // runtime/db/migrations/
+  const migsDir = join(dir, "runtime", "db", "migrations");
   mkdirSync(migsDir, { recursive: true });
 
   // server.ts finto che bun build risolve (albero JS minimale).
@@ -86,7 +86,7 @@ function fakeAppDir(opts: {
  * Lancia il cancello vero nel dir fornito.
  *
  * Per default NON inietta DATA_DIR: il cancello deve trovare il DB dal percorso
- * di default (<APP_DIR>/data/topics.db), identico a quello di server/db.ts.
+ * di default (<APP_DIR>/data/topics.db), identico a quello di scripts/lib/db/db.ts.
  * Passa `env.DATA_DIR` esplicitamente solo se vuoi sovrascrivere il default
  * (es. test D che punta a una dir vuota per simulare il primo avvio).
  */
@@ -239,14 +239,14 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
   it.skipIf(!HAS_SQLITE3)("F: migration ROTTA senza DATA_DIR → exit 1 (percorso default = APP_DIR/data) (saltato senza sqlite3)", () => {
     // Questo è il caso che falsificava il cancello:
-    //   $ echo "CREATE TABEL rotta(" > server/db/migrations/29990101000000-prova-rotta.sql
+    //   $ echo "CREATE TABEL rotta(" > runtime/db/migrations/29990101000000-prova-rotta.sql
     //   $ bash scripts/server-reload-gate.sh <appdir>
     //   exit=0   ← SBAGLIATO, doveva essere 1
     //
     // La causa: lo script cercava topics.db nella vecchia radice dei dati (non esistente),
     // trovava `if [ ! -f "$DB_PATH" ] → exit 0` e usciva verde senza guardare niente.
     // La correzione: se DATA_DIR non è nell'env, il default è <APP_DIR>/data,
-    // identico a server/db.ts:17 — così il cancello guarda dove guarda il server.
+    // identico a scripts/lib/db/db.ts:17 — così il cancello guarda dove guarda il server.
     const dir = fakeAppDir({
       migrations: [
         { name: "20260817120000-ok.sql", sql: "SELECT 1;", applied: true },

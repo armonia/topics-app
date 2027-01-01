@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{json, Map, Value};
-use topics_server_core::dirs;
+use topics_server_core::{dirs, work_branch};
 use topics_server_dispatcher::ports::{PortError, PortFuture, PortResult};
 use topics_server_dispatcher::ports_helpers::SupportHost;
 use topics_server_dispatcher::ports_remote::{NodeError, NodeResult};
@@ -183,8 +183,21 @@ impl Run {
     }
 }
 
+/// `git config topics.mainBranch` is not cloned: a repository that declares one says it in the run.
+fn declare_work_branch(lane: &RemoteNodes, project_id: Option<&str>, run: &mut Run) {
+    let declared = project_id.and_then(|id| checkout(lane, id)).and_then(|repo| work_branch::configured(&repo));
+    if let Some(branch) = declared {
+        run.body.insert("workBranch".into(), branch.into());
+    }
+}
+
 pub(super) fn create_run(lane: &RemoteNodes, input: &Value) -> PortFuture<NodeResult<Value>> {
-    let run = Run::read(input);
+    let mut run = Run::read(input);
+    let task = run.body.get("originTaskId").and_then(Value::as_str).map(str::to_string);
+    let project = task.and_then(|id| {
+        lane.app.ctx.db.read_blocking(|c| c.query_row("SELECT project_id FROM tasks WHERE id = ?1", [&id], |r| r.get::<_, Option<String>>(0))).ok().flatten()
+    });
+    declare_work_branch(lane, project.as_deref(), &mut run);
     let app = lane.app.clone();
     on_server(async move {
         if is_cloud_base_url(Some(&run.base_url)) {
@@ -215,7 +228,9 @@ pub(super) fn create_run_with_bundle(
     branch: &str,
 ) -> Option<PortFuture<NodeResult<Option<Value>>>> {
     let desk = lane.app.services.find::<LandingDesk>()?;
-    let run = Arc::new(Run::read(input));
+    let mut run = Run::read(input);
+    declare_work_branch(lane, Some(project_id), &mut run);
+    let run = Arc::new(run);
     let (repo, branch, app) = (checkout(lane, project_id), branch.to_string(), lane.app.clone());
     Some(on_server(async move {
         let client = crate::wire::fleet::node_client(&app).ok_or_else(|| plain("no node client on this server"))?;

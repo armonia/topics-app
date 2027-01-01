@@ -32,6 +32,7 @@ fn a_handle_is_one_path_segment() {
     assert!(safe_handle("..").is_err());
 }
 
+/// @covers KEEPLIST-01
 #[test]
 fn the_keep_list_reads_both_shapes_even_in_broken_json() {
     let blobs = [r#"{"panes":["browser:b","browser:\/srv\/a"]}"#, r#"{"contextId": "a", broken"#];
@@ -55,6 +56,7 @@ impl LocalFiles for Media {
     }
 }
 
+/// @covers LOCALURL-01
 #[test]
 fn an_agent_sees_a_local_file_over_http_and_never_as_a_file() {
     let resolve = |url: &str, relative| resolve_agent_nav_url(url, "browser_open", relative, Some(&Media), false);

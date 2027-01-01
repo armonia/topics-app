@@ -1195,7 +1195,8 @@ sono partiti sullo stesso giro. Il comando SHALL quindi aspettare anche:
 Non c'è un prezzo per comando: con la suite unit letta dalla CI della PR
 (`github-ci:unit`, KANBAN-84) nessun comando di consegna di topics-app supera 1 GB
 (tsc 460 MB, build vite 316 MB, misurati il 15/09), e la riga è il pavimento. SHALL
-fallire aperto solo sulla memoria: un giro aspetta al massimo 30 minuti IN TOTALE,
+fallire aperto solo sulla memoria, e mai sopra 3 di carico per core
+(KANBAN-CHECKS-LOAD-01): un giro aspetta al massimo 30 minuti IN TOTALE,
 poi i comandi rimasti partono comunque, mai con lo swap sostenuto; una memoria che
 non si misura (fuori da macOS) non fa aspettare. Il rilascio dopo un'attesa SHALL
 comparire nel log con i secondi aspettati, e ogni cambio di motivo di attesa una volta.
@@ -5256,7 +5257,7 @@ nota. Una vista scelta a mano vince.
 - tenere `path` alle regole di `gitDiffFilePatch`: relativo, senza `..`, senza
   NUL, letto con `--literal-pathspecs`;
 - su `worktree`, leggere dal disco solo se il `realpath` del file sta dentro il
-  `realpath` del worktree (`isInsideDir`, `server/lib/path-containment.ts:28`):
+  `realpath` del worktree (`isInsideDir`, `scripts/lib/bundle/path-containment.ts:28`):
   un symlink che esce SHALL essere `404`;
 - servire solo le estensioni della mappa condivisa, con il loro MIME; il resto
   `415`;
@@ -6422,9 +6423,9 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 - **WHEN** it calls `create_task(text, blockedByTaskId=A)` through its session route
 - **THEN** the new card SHALL carry the link, and its kickoff SHALL have said to do so
 
-### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
+### Requirement: KANBAN-125 — The backlog sorts itself as cards change, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL read a backlog card with a cheap model when the card changes after its placement, or when it has been quiet for long enough to be parked, and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
@@ -6658,6 +6659,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a delivery planted from a node whose branch cannot be published
 - **WHEN** the board would move it to review
 - **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
+
+#### Scenario: origin is read-only
+- **GIVEN** a push refused because the repository is archived or the account has no write access
+- **WHEN** another publication or remote cleanup of that repository follows within an hour
+- **THEN** the system SHALL NOT push to origin again and SHALL have said it once in the log, while a protected branch, a hook or an unreachable network are not remembered
 
 #### Scenario: a node delivery whose push is slow but alive
 - **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)

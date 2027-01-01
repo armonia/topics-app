@@ -1,8 +1,9 @@
 /**
  * @covers RUSTSRV-05
- * Bun against Rust on the same database and the same requests: the routers of
- * `server/routes/{auth,account,people,profile}.ts` and `native/server-people`
- * (through `examples/parity_answer.rs`). Build the driver first:
+ * `native/server-people` (through `examples/parity_answer.rs`) held to what the
+ * routers of Bun's `routes/{auth,account,people,profile}.ts` answered on the same
+ * database and the same requests (`people.parity.cases.json`: each answer as a
+ * hash, and the rows left). Build the driver first:
  *
  *   cargo build --manifest-path native/server-people/Cargo.toml --example parity_answer
  *   bun test ./native/server-people/tests/parity/people.parity.test.ts
@@ -10,22 +11,34 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, rmSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
-import { runMigrations } from "../../../../server/db";
-import { createAccountRouter } from "../../../../server/routes/account";
-import { createAuthRouter } from "../../../../server/routes/auth";
-import { createPeopleRouter } from "../../../../server/routes/people";
-import { createProfileRouter } from "../../../../server/routes/profile";
+import { migratedDatabase } from "../../../chat-schema";
+import { recordedCases } from "../../../recorded";
 import { projectIdForPath } from "../../../../shared/board";
 
 const CRATE = join(import.meta.dir, "..", "..");
-const ROOT = join(CRATE, "..", "..");
 const BIN = join(process.env.CARGO_TARGET_DIR ?? join(CRATE, "target"), "debug", "examples", "parity_answer");
 const T0 = 1_800_000_000_000;
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+const cases = recordedCases(import.meta.path);
+
+/** The name Rust gives this computer (`src/install.rs`), worked out here on its own. */
+function installationName(): string {
+  const clean = (raw: string) => raw.replace(/[\x00-\x1f\x7f]/g, " ").split(/\s+/).filter(Boolean).join(" ").slice(0, 64);
+  const given = process.platform === "darwin" ? clean(Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"]).stdout.toString()) : "";
+  return given || clean(hostname().replace(/\.local$/i, ""));
+}
+const INSTALLATION = `"installationName":${JSON.stringify(installationName())}`;
+
+/** This computer's name is recorded by name; any other name in that field still differs. */
+function anywhere(answer: any): unknown {
+  if (typeof answer?.body !== "string") return answer;
+  return { ...answer, body: answer.body.replace(INSTALLATION, '"installationName":"{{installation}}"') };
+}
+const digest = (answer: unknown) => hash(JSON.stringify(anywhere(answer))).slice(0, 12);
 
 const PEOPLE = ["own", "hex", "alice", "bob", "carol", "dave", "gone", "shy", "a b", "é/x", "p%25"];
 const DEVICES = ["dOwn", "dAlice", "dBob", "dCarol", "dShy", "dPlain", "dRevoked", "dGone", "dScreen", "dNode", "d é"];
@@ -204,94 +217,39 @@ const dump = (path: string) => {
 
 test("Rust answers what Bun answers, and leaves the same rows", async () => {
   const dir = mkdtempSync(join(tmpdir(), "people-parity-"));
-  const realNow = Date.now;
-  const realFetch = globalThis.fetch;
   const log = { ...console };
   console.log = console.warn = console.error = () => {};
   try {
-    const bunPath = join(dir, "bun.db");
     const rustPath = join(dir, "rust.db");
-    const setup = new Database(bunPath);
-    runMigrations(setup, ROOT);
+    const setup = migratedDatabase(rustPath);
     seed(setup);
     setup.close();
-    copyFileSync(bunPath, rustPath);
-
-    let now = T0;
-    Date.now = () => now;
-    globalThis.fetch = (async () => { throw new Error("no network in this test"); }) as never;
-    const db = new Database(bunPath);
-    let asking: Asked;
-    const env: Record<string, string | undefined> = {};
-    const matchRoute = (pathname: string, pattern: string) => {
-      const want = pattern.split("/");
-      const have = pathname.split("/");
-      if (want.length !== have.length) return null;
-      const params: Record<string, string> = {};
-      for (let i = 0; i < want.length; i++) {
-        if (want[i].startsWith(":")) params[want[i].slice(1)] = decodeURIComponent(have[i]);
-        else if (want[i] !== have[i]) return null;
-      }
-      return params;
-    };
-    const ctx = {
-      db,
-      matchRoute,
-      json: (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }),
-      errorResponse: (status: number, error: string) => new Response(JSON.stringify({ error }), { status, headers: { "Content-Type": "application/json" } }),
-      readJSON: async (req: Request) => { try { return await req.json(); } catch { return null; } },
-      requestIdentity: () => (asking.device ? { deviceId: asking.device, role: "owner" } : null),
-      requestIp: () => (asking.loopback ? "127.0.0.1" : "10.1.2.3"),
-      broadcast: () => {},
-    } as never;
-    const routers = [createAuthRouter(ctx), createAccountRouter(ctx, { env } as never), createPeopleRouter(ctx), createProfileRouter(ctx)];
 
     const all = requests().map(normalised);
-    const bun: unknown[] = [];
-    for (const [i, a] of all.entries()) {
-      now = T0 + 1000 + i;
-      a.now = now;
-      asking = a;
-      env.TOPICS_ACCOUNT_URL = a.accountUrl ?? undefined;
-      const url = new URL(`http://127.0.0.1:3333${a.path}${a.query ? `?${a.query}` : ""}`);
-      const req = new Request(url, { method: a.method, headers: a.cookie ? { cookie: a.cookie } : {} });
-      try {
-        let res: Response | null = null;
-        for (const router of routers) {
-          res = (await router(req, url, url.pathname, a.method)) as Response | null;
-          if (res) break;
-        }
-        bun.push(res ? { status: res.status, body: await res.text(), cache: res.headers.get("Cache-Control") } : { delegate: true });
-      } catch {
-        bun.push({ failed: true });
-      }
-    }
-    db.close();
-    Date.now = realNow;
-
+    for (const [i, a] of all.entries()) a.now = T0 + 1000 + i;
+    const bun = cases.take<{ answers: string[]; rows: unknown }>("answers and rows");
+    expect(bun.answers.length).toBe(all.length);
     const rust = Bun.spawnSync([BIN, rustPath], { stdin: Buffer.from(all.map((a) => JSON.stringify(a)).join("\n") + "\n"), maxBuffer: 1 << 30 });
     expect(rust.stderr.toString()).toBe("");
     const answers = rust.stdout.toString().trim().split("\n").map((l) => JSON.parse(l));
     expect(answers.length).toBe(all.length);
 
     // The route table of the slice never hands Rust these, so it delegates them.
-    const differences = new Map<string, { asked: Asked; bun: unknown; rust: unknown; count: number }>();
+    const differences = new Map<string, { asked: Asked; rust: unknown; count: number }>();
     for (const [i, a] of all.entries()) {
       const r = answers[i];
       if (r.delegate && a.path.endsWith("//members")) continue;
-      if (JSON.stringify(r) === JSON.stringify(bun[i])) continue;
-      const key = `${a.method} ${a.path.replace(/people\/[^/]*/, "people/:id")} ${(r.status ?? Object.keys(r)[0])}/${(bun[i] as any).status ?? Object.keys(bun[i] as object)[0]}`;
+      if (digest(r) === bun.answers[i]) continue;
+      const key = `${a.method} ${a.path.replace(/people\/[^/]*/, "people/:id")} ${(r.status ?? Object.keys(r)[0])}`;
       const seen = differences.get(key);
       if (seen) seen.count++;
-      else differences.set(key, { asked: a, bun: bun[i], rust: r, count: 1 });
+      else differences.set(key, { asked: a, rust: r, count: 1 });
     }
     log.log(`${all.length} requests, ${differences.size} kinds of difference`);
     expect([...differences.values()].slice(0, 15)).toEqual([]);
-    expect(dump(rustPath)).toEqual(dump(bunPath));
+    expect(dump(rustPath)).toEqual(bun.rows as never);
   } finally {
     Object.assign(console, log);
-    Date.now = realNow;
-    globalThis.fetch = realFetch;
     rmSync(dir, { recursive: true, force: true });
   }
 }, 120_000);

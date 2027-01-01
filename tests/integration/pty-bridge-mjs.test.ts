@@ -1,6 +1,6 @@
 // Il ponte PTY che QUESTA macchina esegue davvero.
 //
-// Il server sotto launchd usa `server/pty-bridge.mjs` a meno che
+// Il server sotto launchd usa `runtime/bridges/pty-bridge.mjs` a meno che
 // `TOPICS_PTY_BRIDGE_BIN` non sia impostata (lo fa solo Tauri). Le quattro
 // modifiche della campagna sui `kill` erano arrivate a entrambi i ponti, ma il
 // test — `desktop-tauri/pty-bridge/tests/kill.rs` — copriva solo quello Rust:
@@ -15,14 +15,14 @@ import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import { testTmpDir, PROJECT_ROOT } from "./helpers";
-import { resolveNodeBin, nodeMancanteMessage } from "../../server/lib/test-node-bin";
+import { resolveNodeBin, missingNodeMessage } from "../helpers/test-node-bin";
 // Every window below is written for a quiet machine and widened with the load:
 // in the four-shard round the SIGTERM case went red twice on 2026-09-07 with a
 // fixed 5 s for the child to die, and was green alone (5/5 in 7 s) each time.
 import { slackMs } from "../helpers/time-slack";
 
 const ROOT = testTmpDir("pty-bridge-mjs");
-const BRIDGE = path.join(PROJECT_ROOT, "server", "pty-bridge.mjs");
+const BRIDGE = path.join(PROJECT_ROOT, "runtime", "bridges", "pty-bridge.mjs");
 const RUST_BRIDGE = process.env.TOPICS_PTY_BRIDGE_TEST_BIN;
 
 /** L'eseguibile Node con cui lanciare il ponte: il PATH di chi esegue i test
@@ -74,7 +74,7 @@ class Bridge {
       // cinque rossi che sembravano difetti dello shutdown, e sono costati una
       // diagnosi: il rosso deve dire cosa manca e come si ripara.
       if (RUST_BRIDGE) throw new Error(`binario Rust del ponte PTY non avviabile (${RUST_BRIDGE}): ${String(e)}`);
-      throw new Error(nodeMancanteMessage(NODE, e));
+      throw new Error(missingNodeMessage(NODE, e));
     }
     // Ready means a connect goes through, the rule `ensureBridge` already uses: the
     // socket file appears at bind(), a beat before listen(), and a connect in that

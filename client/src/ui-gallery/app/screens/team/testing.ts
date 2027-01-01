@@ -244,6 +244,6 @@ export function flowTrialRunning(flow: FlowSeed, tests: TestsSlice): boolean {
  */
 export function trialsRunning(tests: TestsSlice, orgs: OrgKey[]): number {
   const flows = FLOWS.filter((f) => orgs.includes(f.org) && flowTrialRunning(f, tests)).length;
-  const things = orgs.includes('nocera') ? TESTABLE_THINGS.filter((t) => thingState(t, tests) === 'collaudo').length : 0; // allow-italian: state value compared by value, not shown
+  const things = orgs.includes('pontesempio') ? TESTABLE_THINGS.filter((t) => thingState(t, tests) === 'collaudo').length : 0; // allow-italian: state value compared by value, not shown
   return flows + things;
 }

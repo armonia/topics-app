@@ -57,7 +57,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-app-shell-en.ts", "client/src/lib/i18n-app-workspace-it.ts", "client/src/lib/i18n-app-workspace-en.ts", "client/src/lib/i18n-app-board-it.ts", "client/src/lib/i18n-app-board-en.ts", "client/src/lib/i18n-app-agents-it.ts", "client/src/lib/i18n-app-agents-en.ts", "client/src/lib/i18n-settings-en.ts", "client/src/lib/i18n-card-en.ts", "client/src/lib/i18n-code-en.ts", "client/src/lib/i18n-first-run-en.ts", "client/src/lib/i18n-board-view-en.ts", "client/src/lib/i18n-perf-en.ts", "client/src/lib/i18n-share-en.ts",
   "client/src/lib/i18n-types.ts", "client/src/lib/i18n-surface-it.ts", "client/src/lib/i18n-surface-en.ts",
   "client/src/lib/i18n-mail-waits-it.ts", "client/src/lib/i18n-mail-rules-it.ts", "client/src/lib/i18n-mail-rules-en.ts", "client/src/lib/i18n-mail-waits-en.ts", "client/src/lib/i18n-local-waits-it.ts", "client/src/lib/i18n-local-waits-en.ts",
-  "client/src/lib/i18n-spend-it.ts", "client/src/lib/i18n-spend-en.ts",
+  "client/src/lib/i18n-spend-it.ts", "client/src/lib/i18n-spend-en.ts", "client/src/lib/i18n-chat-work-it.ts", "client/src/lib/i18n-chat-work-en.ts", "client/src/lib/i18n-chat-slash-it.ts", "client/src/lib/i18n-chat-slash-en.ts",
   "client/src/lib/i18n-channel-it.ts", "client/src/lib/i18n-channel-en.ts", "client/src/lib/i18n-column-it.ts", "client/src/lib/i18n-column-en.ts", "client/src/lib/i18n-pane-commands.ts", "client/src/lib/i18n-row-state-it.ts", "client/src/lib/i18n-row-state-en.ts",
   "client/src/lib/i18n-chat-it.ts",
   "client/src/lib/i18n-chat-en.ts",

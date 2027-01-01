@@ -125,7 +125,7 @@ export function structureScreen(_p: Record<string, string>, ctx: ScreenCtx): Rea
         rights={rights}
         proposals={proposals}
         you={{ role: roleLabel(me.role), rows: youRows }}
-        flows={flowsOf('nocera').map((f) => ({ value: f.id, label: f.name }))}
+        flows={flowsOf('pontesempio').map((f) => ({ value: f.id, label: f.name }))}
         onPropose={onPropose}
         canPropose={ctx.can('edit:data')}
         proposeTitle={ctx.deniedTitle('edit:data')}
@@ -138,7 +138,7 @@ export function structureScreen(_p: Record<string, string>, ctx: ScreenCtx): Rea
 export const STRUCTURE_SCREEN: ScreenDef = {
   id: 'c03',
   path: '/impostazioni/struttura',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'settings',
   needs: 'view:settings',
   samples: [P.settings('struttura')],

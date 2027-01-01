@@ -36,14 +36,3 @@ export const EMPTY_SESSION_DEFAULTS: SessionDefaults = {
   subagentModel: null,
 };
 
-/** Per field, the first non-null layer wins. Layers go from most to least specific. */
-export function resolveSessionDefaults(...layers: Array<Partial<SessionDefaults> | null | undefined>): SessionDefaults {
-  const out: SessionDefaults = { ...EMPTY_SESSION_DEFAULTS };
-  for (const key of Object.keys(out) as Array<keyof SessionDefaults>) {
-    for (const layer of layers) {
-      const v = layer?.[key];
-      if (v !== null && v !== undefined) { (out as unknown as Record<string, unknown>)[key] = v; break; }
-    }
-  }
-  return out;
-}

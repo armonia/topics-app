@@ -99,6 +99,7 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    /// @covers TERM-SEND-01
     #[test]
     fn send_decisions() {
         assert!(resolve_terminal_send(Some("claude-code"), "\x1a").dropped);

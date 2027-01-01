@@ -349,6 +349,7 @@ async fn an_isolated_child_works_in_a_worktree_of_its_own() {
     assert_eq!(row, Ok((CHECKOUT.to_string(), "topics/calm-fjord".to_string())));
 }
 
+/// @covers SUBAGENT-36
 #[tokio::test(flavor = "multi_thread")]
 async fn the_refusals_of_the_routes() {
     let w = world("subagents-refusals");
@@ -383,6 +384,7 @@ async fn a_stopped_child_comes_back_and_an_exit_of_a_stopped_one_is_no_news() {
     assert_eq!(runtime, "asked");
 }
 
+/// @covers SUBAGENT-05
 #[test]
 fn a_prompt_is_recognised_in_a_transcript_and_its_file_found() {
     let home = Scratch::new("discovery");

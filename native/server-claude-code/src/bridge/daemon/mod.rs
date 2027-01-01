@@ -1,4 +1,4 @@
-//! The detached daemon (`server/ai-bridge.mjs`): it owns the CLI children so a
+//! The detached daemon (`runtime/bridges/ai-bridge.mjs`): it owns the CLI children so a
 //! turn outlives the server, and keeps each child's stdout in an append-only,
 //! offset-addressed store a client replays from.
 //!
@@ -340,7 +340,7 @@ impl Core {
                     c.server_pid = Some(pid as i64);
                 }
                 let live = self.sessions.values().filter(|s| s.alive && !s.killing).count();
-                let pong = json!({ "type": "pong", "pid": std::process::id(), "session": platform::gui_session_name(), "live": live });
+                let pong = json!({ "type": "pong", "pid": std::process::id(), "session": platform::gui_session_name(), "live": live, "program": super::DAEMON_PROGRAM });
                 self.reply(client, msg, pong);
             }
             _ => {

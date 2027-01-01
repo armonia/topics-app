@@ -22,9 +22,10 @@ use axum::extract::{ConnectInfo, State};
 use axum::middleware::Next;
 use axum::Router;
 use hyper::header::{self, HeaderMap, HeaderValue};
-use hyper::{Method, Request, Response};
+use hyper::{Method, Request, Response, StatusCode};
 use serde_json::Value;
 use topics_server_core::{dirs, settings, Bun, Caller as Asker, Ctx, Db, Events, Slice};
+use topics_server_fleet::primary::fence::Fence;
 
 use crate::channel::{Caller, Via};
 use crate::config::Config;
@@ -174,8 +175,29 @@ pub fn router(app: Arc<App>) -> Router {
     // The gate is outside the routers: it judges, and may rewrite the path, before any of them matches.
     let routes = Router::new().fallback_service(routes);
     // Between the gate and every route, as in Bun: a route that takes any method never sees a preflight.
-    let routes = if app.solo.is_some() { routes.layer(axum::middleware::from_fn(solo::preflight)) } else { routes };
+    let routes = if app.solo.is_some() {
+        routes.layer(axum::middleware::from_fn(solo::preflight)).layer(axum::middleware::from_fn_with_state(app.clone(), primary_fence))
+    } else {
+        routes
+    };
     routes.layer(axum::middleware::from_fn_with_state(app, gate::layer))
+}
+
+/// `gatedRefusal`, after the gate: a primary handed over, or one waiting for its
+/// nodes, refuses a write on EVERY route.
+async fn primary_fence(State(app): State<Arc<App>>, req: Request<Body>, next: Next) -> Response<Body> {
+    let fence = app.solo.as_ref().and_then(|solo| solo.services.find::<Fence>());
+    let (path, method) = (req.uri().path(), req.method().as_str());
+    let refusal = fence.and_then(|f| f.retired_refusal(path, method).or_else(|| f.boot_hold_refusal(path, method)));
+    let Some(refusal) = refusal else { return next.run(req).await };
+    let mut res = Response::new(Body::from(refusal.body));
+    *res.status_mut() = StatusCode::from_u16(refusal.status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE);
+    for (name, value) in refusal.headers {
+        if let Ok(value) = header::HeaderValue::from_str(value) {
+            res.headers_mut().insert(name, value);
+        }
+    }
+    res
 }
 
 async fn front_door(State(app): State<Arc<App>>, ConnectInfo(caller): ConnectInfo<Caller>, req: Request<Body>) -> Response<Body> {

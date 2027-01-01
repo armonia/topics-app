@@ -272,11 +272,12 @@ impl<'a> Scanner<'a> {
                         self.pos += 1;
                     }
                     if self.pos > w {
-                        let word = &self.src[w..self.pos];
+                        // In bytes: an escape before a non-ASCII character leaves `w` inside it.
+                        let word = &self.b[w..self.pos];
                         let starts = w == start || is_meta(self.b[w - 1]);
-                        if starts && word == "case" {
+                        if starts && word == b"case" {
                             case_depth += 1;
-                        } else if starts && word == "esac" && case_depth > 0 {
+                        } else if starts && word == b"esac" && case_depth > 0 {
                             case_depth -= 1;
                             if case_depth == 0 {
                                 case_parens = 0;
@@ -435,7 +436,6 @@ impl<'a> Scanner<'a> {
     /// `scanArithmeticBody` from a `((` at `pos`: true when it is arithmetic, with `pos` past its `))`.
     pub fn scan_arith(&mut self) -> bool {
         self.pos += 2;
-        let body_start = self.pos;
         let mut depth = 1usize;
         let mut paren = 0usize;
         let mut parent_paren = 0usize;
@@ -506,10 +506,8 @@ impl<'a> Scanner<'a> {
                 _ => self.pos += 1,
             }
         }
-        // Never closed, with code in it: bash runs none of it, and unbash's reading of it
-        // (arithmetic or a substitution) is not ported. Not read is refused.
-        let body = &self.b[body_start..self.pos.min(self.end)];
-        if depth > 0 && body.windows(2).any(|w| matches!(w, [b'$' | b'<' | b'>', b'('])) || depth > 0 && body.contains(&b'`') {
+        // Never closed: bash stops with an error, and what was read of it is a guess. Not read is refused.
+        if depth > 0 {
             self.errors += 1;
         }
         self.pos = self.pos.min(self.end);

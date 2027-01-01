@@ -1,8 +1,7 @@
 #!/usr/bin/env bun
 /**
- * A FAKE CLI WHOSE TURN STARTS A `run_command` MID-TURN, through the same
- * code the Topics MCP bridge runs for that tool (`callRunCommand`), with the
- * bridge's own arguments read from the `--mcp-config` the server hands the CLI.
+ * A FAKE CLI WHOSE TURN STARTS A `run_command` MID-TURN, through the Topics
+ * MCP bridge named in the `--mcp-config` the server hands the CLI.
  *
  * "cmdwatch-start" opens a turn that says "HOLDING" and waits for the file
  * `run` in `$CMDWATCH_DIR`: the command starts as late in the turn as the test
@@ -21,7 +20,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { callRunCommand } from "../../../server/mcp/command-tools";
+import { bridgeOfArgv, callBridgeTool } from "./topics-bridge";
 
 const SESSION_ID = "00000000-0000-4000-8000-0000000000c8";
 const DIR = process.env.CMDWATCH_DIR ?? "";
@@ -50,23 +49,6 @@ function finish(text: string): void {
   out({ type: "result", subtype: "success", is_error: false, num_turns: 1, stop_reason: "end_turn", session_id: SESSION_ID, result: text, duration_ms: 90, total_cost_usd: 0 });
 }
 
-/** The bridge's arguments, as `topicsMcpBridgeSpec` writes them into the session's MCP config. */
-function bridgeArgs(): { baseUrl: string; sessionKey: string; topicsHome?: string } | null {
-  const i = process.argv.indexOf("--mcp-config");
-  if (i < 0 || !process.argv[i + 1]) return null;
-  try {
-    const config = JSON.parse(readFileSync(process.argv[i + 1]!, "utf8")) as { mcpServers?: { topics?: { args?: string[] } } };
-    const args = config.mcpServers?.topics?.args ?? [];
-    const flag = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-    const baseUrl = flag("base-url");
-    const sessionKey = flag("session-key");
-    // No token in the config: the bridge code reads the daemon token from this home.
-    return baseUrl && sessionKey ? { baseUrl, sessionKey, topicsHome: flag("topics-home") } : null;
-  } catch {
-    return null;
-  }
-}
-
 async function runCommand(): Promise<void> {
   // It also stops once the test's folder is gone: a failed run must not leave it looping.
   const wait = TICKS
@@ -74,10 +56,10 @@ async function runCommand(): Promise<void> {
     : `while [ -d '${DIR}' ] && [ ! -f '${join(DIR, "finish")}' ]; do sleep 0.2; done`;
   const input = { command: `${wait}; echo CMDWATCH-OUT; echo CMDWATCH-LAST 42`, description: JOB_DESCRIPTION };
   out({ type: "assistant", session_id: SESSION_ID, message: { role: "assistant", content: [{ type: "tool_use", id: TOOL, name: "mcp__topics__run_command", input }], model: "claude-finto" } });
-  const args = bridgeArgs();
+  const bridge = bridgeOfArgv();
   let result: string;
   try {
-    result = args ? await callRunCommand(args, input) : "NO-MCP-CONFIG";
+    result = bridge ? await callBridgeTool(bridge, "run_command", input) : "NO-MCP-CONFIG";
   } catch (err) {
     result = `RUN-FAILED ${err instanceof Error ? err.message : String(err)}`;
   }

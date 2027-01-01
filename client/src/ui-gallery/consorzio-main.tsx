@@ -1,6 +1,6 @@
 /**
  * The Consorzio edition of the preview (`consorzio.html`): the same app as
- * `orbit.html`, with the Consorzio di Bonifica Integrale Comprensorio Sarno as
+ * `orbit.html`, with the Consorzio di Bonifica di Pontesempio as
  * the only organization. `?theme=dark` and `?lang=en` work as there; the state
  * is kept apart from the other previews.
  *
@@ -12,10 +12,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import './app/app.css';
-import { NOCERA_WORLD } from '../ui/fixtures/nocera-org/world';
+import { PONTESEMPIO_WORLD } from '../ui/fixtures/pontesempio-org/world';
 import { setWorld } from './orbit/world';
 
-setWorld(NOCERA_WORLD);
+setWorld(PONTESEMPIO_WORLD);
 
 async function start() {
   const [{ UI_COPY_IT }, { UI_COPY_EN }, { App }, { CONSORZIO_EDITION }] = await Promise.all([

@@ -37,7 +37,7 @@ fn database() -> Arc<Mutex<Connection>> {
          CREATE TABLE deliveries (key TEXT PRIMARY KEY, kind TEXT, state TEXT, attempts INTEGER DEFAULT 0, detail TEXT, payload_json TEXT, created_at TEXT, updated_at TEXT);",
     )
     .unwrap();
-    for migration in [include_str!("../../../../server/db/migrations/20261128140000-mail-waits.sql")] {
+    for migration in [include_str!("../../../../runtime/db/migrations/20261128140000-mail-waits.sql")] {
         db.execute_batch(migration).unwrap();
     }
     Arc::new(Mutex::new(db))
@@ -280,6 +280,7 @@ impl DigestPorts for Digest {
     }
 }
 
+/// @covers HOLD-43
 #[test]
 fn the_digest_goes_out_once_per_slot_and_its_reply_answers_the_card() {
     let dir = std::env::temp_dir().join(format!("attention-digest-{}", std::process::id()));

@@ -37,7 +37,7 @@ export function InboxPlace({ ctx, item }: { ctx: ScreenCtx; item?: string }) {
   const [editing, setEditing] = ctx.ui<string>(EDIT_KEY, '');
 
   const queue = queueFor(ctx.state, ctx.persona);
-  const visible = visibleCases(ctx.state, ctx.persona, 'nocera');
+  const visible = visibleCases(ctx.state, ctx.persona, 'pontesempio');
   /* Without a filter match the first of the list is on show; an address names its own. */
   const probe = inboxOf(queue, { filter, office, query }, undefined, undefined, ctx.copy, ctx.now);
   const shown = probe.shown;

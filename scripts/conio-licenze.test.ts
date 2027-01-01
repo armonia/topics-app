@@ -19,7 +19,7 @@ import {
 } from "./conio-licenze";
 import type { FetchLike } from "./conio-licenze";
 import { caricaPrivata, coniaGettone, leggiCaricoNonVerificato } from "./conio-lib";
-import { caricaChiavi, verificaGettone } from "../server/lib/licenza";
+import { caricaChiavi, verificaGettone } from "./lib/licenza";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Una coppia di prova (NON quella di produzione: quella non sta in un file)

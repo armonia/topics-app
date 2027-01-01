@@ -14,7 +14,7 @@ const OWNER_SENTENCE: &str = "Attiva il banner di benvenuto sulla pagina home";
 /// The server's own schema, from its migrations.
 fn database() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/db/migrations");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "sql")).collect();
     files.sort();
     for file in files {
@@ -43,6 +43,7 @@ fn with_project() -> Connection {
     db
 }
 
+/// @covers KANBAN-OWNER-ARCHIVE-01
 #[test]
 fn an_archive_that_does_not_quote_the_owner_is_refused() {
     let db = with_project();

@@ -7,7 +7,7 @@ use crate::{ReviewDecisionArgs, TaskService};
 /// The server's own schema, from its migrations.
 fn database() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/db/migrations");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "sql")).collect();
     files.sort();
     for file in files {
@@ -89,6 +89,7 @@ fn a_refused_send_back_leaves_the_card_in_review() {
     assert!(thread(&db, "a").contains(&"red".to_string()));
 }
 
+/// @covers KANBAN-58
 #[test]
 fn a_merge_moves_thread_steps_and_waiters_and_archives_the_card() {
     let db = database();

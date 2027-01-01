@@ -15,6 +15,7 @@
  */
 import { createContext, useContext } from 'react';
 import type { SidebarItem } from '@/lib/buildSidebarItems';
+import type { FolderNode } from '@/lib/sidebarFolderRows';
 import { topicBySessionKey } from '@/lib/topicList';
 import type { Topic } from '../../types';
 import { projectRootOf } from '../../state/projectRoots';
@@ -35,8 +36,6 @@ export interface ColumnState {
   isOpen: (item: SidebarItem) => boolean;
   isProjectOpen: (item: SidebarItem) => boolean;
   isTileOpen: (item: SidebarItem) => boolean;
-  /** The chat a folded project keeps in sight under its header. */
-  frontChatOf: (project: SidebarItem) => string | undefined;
 }
 
 export const tileKey = (id: string) => `tile:${id}`;
@@ -52,13 +51,8 @@ export function rowOf(item: SidebarItem, state: ColumnState): ColumnRow {
     const kids = under(item.subAgents);
     return { key: item.id, ids: idsOf(item), ...(state.isOpen(item) ? { shown: kids, folded: [] } : { shown: [], folded: kids }) };
   }
-  if (state.isProjectOpen(item)) return { key: item.id, ids: idsOf(item), shown: under(item.children), folded: [] };
-  const front = state.frontChatOf(item);
-  return {
-    key: item.id, ids: idsOf(item),
-    shown: under(item.children?.filter((c) => c.id === front)),
-    folded: under(item.children?.filter((c) => c.id !== front)),
-  };
+  const rows = under(item.children);
+  return { key: item.id, ids: idsOf(item), ...(state.isProjectOpen(item) ? { shown: rows, folded: [] } : { shown: [], folded: rows }) };
 }
 
 /** A pinned tile: a project's rows are drawn in its band; a chat's sub-agents have no place there. */
@@ -70,6 +64,15 @@ export function tileOf(item: SidebarItem, state: ColumnState): ColumnRow {
 /** A group or a section: its rows are drawn while it is open. */
 export const boxOf = (key: string, open: boolean, rows: readonly ColumnRow[]): ColumnRow =>
   ({ key, ids: [key], ...(open ? { shown: rows, folded: [] } : { shown: [], folded: rows }) });
+
+/**
+ * One of the person's folders, with what is filed in it: those rows are drawn
+ * here and nowhere else. No key: folded, the folder counts its chats by itself.
+ */
+export const folderOf = (node: FolderNode, searching: boolean, row: (item: SidebarItem) => ColumnRow): ColumnRow => {
+  const rows = node.entries.map((e) => ('folder' in e ? folderOf(e.folder, searching, row) : row(e.item)));
+  return { ids: [], ...(node.folder.open || searching ? { shown: rows, folded: [] } : { shown: [], folded: rows }) };
+};
 
 /** Whom to ask next for a subject with no row at all, nearest first: `project:` its parent, a chat its mother and its project. */
 export function climbFrom(

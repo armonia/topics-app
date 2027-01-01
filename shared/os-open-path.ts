@@ -25,19 +25,6 @@
  */
 import type { TabTarget } from './tab-link';
 
-/** I marcatori che dicono "qui comincia un repository". Vincono sugli altri. */
-export const VCS_MARKERS: readonly string[] = ['.git', '.hg', '.svn'];
-
-/**
- * I marcatori che dicono "qui comincia un progetto" senza essere un repo: il
- * manifesto di un gestore di pacchetti. Servono per le cartelle che non sono
- * (ancora) sotto versione, e come ripiego dentro un monorepo senza `.git`.
- */
-export const MANIFEST_MARKERS: readonly string[] = [
-  'package.json', 'Cargo.toml', 'go.mod', 'pyproject.toml', 'deno.json', 'deno.jsonc',
-  'requirements.txt', 'Gemfile', 'composer.json', 'pom.xml', 'build.gradle', 'CMakeLists.txt',
-];
-
 /** I fatti che il filesystem deve dire prima che qui si possa decidere. */
 export interface OsPathFacts {
   /** Il path è una cartella? (falso = file esistente) */

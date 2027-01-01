@@ -168,6 +168,9 @@ fn text(value: &Value) -> &str {
     value.as_str().unwrap_or("")
 }
 
+/// Under the 30 s heartbeat, so every tick of the timer still writes.
+const LOCAL_FRESH_MS: i64 = 20_000;
+
 #[derive(Clone)]
 pub struct MachineStore {
     db: Db,
@@ -183,6 +186,27 @@ fn daemon_version(base_dir: &std::path::Path) -> String {
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|p| p["version"].as_str().map(str::to_string))
         .unwrap_or_else(|| "0.0.0".into())
+}
+
+/// Insert or refresh the row of the machine called `host`, and answer its id.
+pub(crate) fn upsert_local_row(db: &Connection, host: &str, version: &str) -> rusqlite::Result<String> {
+    upsert_local_row_as(db, host, version, &random_uuid())
+}
+
+/// The same, with the id a new row takes.
+pub(crate) fn upsert_local_row_as(db: &Connection, host: &str, version: &str, new_id: &str) -> rusqlite::Result<String> {
+    let now = now();
+    if let Some(existing) = one(db, "hostname", host)? {
+        let id = text(&existing.id).to_string();
+        db.execute("UPDATE machines SET daemon_version = ?1, status = 'online', last_heartbeat_at = ?2, last_seen_at = ?2, updated_at = ?2 WHERE id = ?3", params![version, now, id])?;
+        return Ok(id);
+    }
+    let id = new_id.to_string();
+    db.execute(
+        "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
+        params![id, host, host::arch(), host::platform(), version, now],
+    )?;
+    Ok(id)
 }
 
 /// A random version 4 UUID.
@@ -261,27 +285,20 @@ impl MachineStore {
         Ok(rows.into_iter().map(|m| self.dress(m)).collect())
     }
 
-    /// Insert or refresh the local row.
+    /// The local row, inserted or refreshed. Nearly every caller only wants to
+    /// know which machine this is, several times a second: a row still fresh is
+    /// read and left alone, or each call is a page the replica ships.
     pub async fn upsert_local(&self) -> Result<Machine, StoreError> {
         let (host, version) = (self.hostname.clone(), daemon_version(&self.base_dir));
+        if let Some(row) = self.get_local().await? {
+            let fresh_since = js::iso_time(js::now_ms() - LOCAL_FRESH_MS);
+            if text(&row.status) == "online" && text(&row.daemon_version) == version && text(&row.last_heartbeat_at) > fresh_since.as_str() {
+                return Ok(row);
+            }
+        }
         let row = self
             .change(move |db| {
-                let now = now();
-                let id = match one(db, "hostname", &host)? {
-                    Some(existing) => {
-                        let id = text(&existing.id).to_string();
-                        db.execute("UPDATE machines SET daemon_version = ?1, status = 'online', last_heartbeat_at = ?2, last_seen_at = ?2, updated_at = ?2 WHERE id = ?3", params![version, now, id])?;
-                        id
-                    }
-                    None => {
-                        let id = random_uuid();
-                        db.execute(
-                            "INSERT INTO machines (id, name, hostname, arch, platform, daemon_version, status, last_heartbeat_at, last_seen_at, acknowledged_warnings, created_at, updated_at) VALUES (?1, ?2, ?2, ?3, ?4, ?5, 'online', ?6, ?6, NULL, ?6, ?6)",
-                            params![id, host, host::arch(), host::platform(), version, now],
-                        )?;
-                        id
-                    }
-                };
+                let id = upsert_local_row(db, &host, &version)?;
                 one(db, "id", &id)
             })
             .await?;

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { expect, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import type { AttentionSnapshot } from "../../../shared/attention";
 import { projectIdForPath } from "../../../shared/board";
-import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
+import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
 import { attentionUpdated, sessionKeyOf } from "./attention";
 import { canonicalTmpDir, removeTmpDir } from "./file-project";
 import { seedMessage } from "./seed-messages";
@@ -75,7 +75,7 @@ export async function seedRowScene(request: APIRequestContext): Promise<RowScene
   scene.terminal = (await createTerminalSession(request, { cwd: path(SHOP), name: "Server del negozio" })).id;
   for (const project of [SHOP, STUDIO, RECIPES, PHOTOS]) {
     await seedProjectPane(request, path(project));
-    await seedProjectInnerPanes(request, path(project), project === SHOP ? [{ id: "browser:row-scene", type: "browser", title: "Anteprima del negozio", url: "http://localhost:5173" }, { id: `terminal:${scene.terminal}`, type: "terminal", title: "Server del negozio" }] : [], inner(project));
+    await seedProjectInnerPanes(request, path(project), project === SHOP ? [{ id: "browser:row-scene", type: "browser", title: "Anteprima del negozio", url: "http://localhost:59999" }, { id: `terminal:${scene.terminal}`, type: "terminal", title: "Server del negozio" }] : [], inner(project));
   }
   const card = async (project: string, text: string, status: string, from?: string) => {
     const board = projectIdForPath(path(project));
@@ -87,6 +87,16 @@ export async function seedRowScene(request: APIRequestContext): Promise<RowScene
   await card(SHOP, "Spedizione calcolata prima di pagare", "review", ROWS.both);
   for (const text of ["Foto della squadra", "Mappa nella pagina contatti"]) await card(STUDIO, text, "todo");
   return scene;
+}
+
+/** A card of the shop with its agent on it: in progress with nobody on it is not at work for any count. */
+export async function cardAtWork(request: APIRequestContext, scene: RowScene, text: string): Promise<{ board: string; id: string }> {
+  const board = projectIdForPath(scene.path(SHOP));
+  const made = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status: "in_progress" } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { id } = (await made.json()) as { id: string };
+  await putAgentOnCard(request, id);
+  return { board, id };
 }
 
 export async function dropRowScene(request: APIRequestContext, scene: RowScene): Promise<void> {
@@ -101,19 +111,18 @@ export async function dropRowScene(request: APIRequestContext, scene: RowScene):
 export function sceneStates(scene: RowScene, now = Date.now()): ReturnType<typeof attentionUpdated>[] {
   const at = (name: string) => new Date(now - (AGO[name] ?? 5) * MIN).toISOString();
   const say = (name: string, over: Partial<AttentionSnapshot> & { state: AttentionSnapshot["state"] }) => attentionUpdated(`topic:${scene.ids[name]}`, { since: at(name), ...over });
-  const agent = (id: string) => ({ id, kind: "agent", label: "prove", startedAt: at(ROWS.family) });
   return [
     say(ROWS.asks, { state: "needs-you", reason: "question", detail: QUESTION }),
-    say(ROWS.family, { state: "working", background: [agent("a"), agent("b")] }),
+    say(ROWS.family, { state: "working" }),
     say(ROWS.unread, { state: "finished", unread: 1 }),
     say(ROWS.failed, { state: "finished", outcome: "error", detail: "il servizio di traduzione non risponde" }),
     say(ROWS.both, { state: "working", background: [{ id: "c", kind: "bash", label: "prove del pagamento", startedAt: at(ROWS.both) }] }),
     say(ROWS.still, { state: "finished", lit: false }),
-    say(KIDS[0], { state: "working", background: [agent("k")] }),
+    say(KIDS[0], { state: "working" }),
     say(KIDS[1], { state: "finished", unread: 1 }),
     say(KIDS[2], { state: "finished", lit: false }),
     say(FOLDED[STUDIO], { state: "needs-you", reason: "question", detail: "quale indirizzo metto?" }),
-    say(FOLDED[RECIPES], { state: "working", background: [agent("r")] }),
+    say(FOLDED[RECIPES], { state: "working" }),
     say(FOLDED[PHOTOS], { state: "finished", lit: false }),
     // The card in review, as the board counts it.
     attentionUpdated(`task:${scene.cards[3]![1]}`, { state: "needs-you", reason: "review", since: at(ROWS.both), projectId: scene.cards[3]![0], cardTitle: "Spedizione calcolata prima di pagare" }),
@@ -123,9 +132,10 @@ export function sceneStates(scene: RowScene, now = Date.now()): ReturnType<typeo
 /**
  * Opens the app on the scene. The attention frames of the server are held back:
  * a card in review wakes its chat, and a real state would take a staged one's
- * place in the middle of a picture. `extra` frames follow the states.
+ * place in the middle of a picture. `extra` frames follow the states;
+ * `states` are more of them, sent again with every first list.
  */
-export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
+export async function openRowScene(page: Page, request: APIRequestContext, scene: RowScene, opts: { width?: number; extra?: object[]; states?: object[]; settings?: Record<string, unknown> } = {}): Promise<{ send(frame: object): void; /** The link goes, and no new socket opens. */ drop(): void }> {
   let socket: WebSocketRoute | null = null;
   let down = false;
   await page.routeWebSocket(/\/ws(?:\?|$)/, (ws) => {
@@ -143,7 +153,7 @@ export async function openRowScene(page: Page, request: APIRequestContext, scene
         return;
       }
       ws.send(JSON.stringify({ ...JSON.parse(text), rows: [] }));
-      for (const frame of sceneStates(scene)) ws.send(JSON.stringify(frame));
+      for (const frame of [...sceneStates(scene), ...(opts.states ?? [])]) ws.send(JSON.stringify(frame));
     });
   });
   // The last touch of each chat, spread over the day as a used column has it.

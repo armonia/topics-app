@@ -35,7 +35,7 @@ export function NewFlowPage({ ctx }: { ctx: ScreenCtx }) {
   const [describe, setDescribe] = ctx.ui('start.describe', '');
   const [invited, setInvited] = ctx.ui('start.invited', false);
   const [picked, setPicked] = useState<TemplateModel | null>(null);
-  const flows = flowsOf(slice, 'nocera');
+  const flows = flowsOf(slice, 'pontesempio');
   const inviteJob = ctx.job('invite-people');
   const rest = FIRST_STEPS.people.total - FIRST_STEPS.people.invited;
   const running = flows.filter((f) => f.status === 'attivo').length; // allow-italian: state identifier, not shown
@@ -124,7 +124,7 @@ export function NewFlowPage({ ctx }: { ctx: ScreenCtx }) {
     <>
       <NewFlowScreen
         copy={ctx.copy}
-        crumbs={[{ label: ctx.copy.flows.root, detail: ORGS.find((o) => o.id === 'nocera')!.name }]}
+        crumbs={[{ label: ctx.copy.flows.root, detail: ORGS.find((o) => o.id === 'pontesempio')!.name }]}
         steps={steps}
         describe={describe}
         onDescribe={fromDescription}

@@ -96,7 +96,7 @@ pub struct BoundedResult {
     pub stdout: String,
 }
 
-/// `runBounded` of `server/lib/bounded-spawn.ts` with stdout captured and
+/// `runBounded` of `scripts/lib/git/bounded-spawn.ts` with stdout captured and
 /// stderr ignored. `Err` is its rejection.
 pub trait BoundedRun {
     fn run_bounded(&self, argv: &[&str], stdin: Option<&str>, timeout_ms: u64, grace_ms: Option<u64>) -> Result<BoundedResult, String>;
@@ -107,7 +107,7 @@ pub trait ProcessTree: Send + Sync {
     fn kill_process_tree(&self, pid: u32);
 }
 
-/// `PortVerdict` of `server/lib/port-squatter.ts`.
+/// `PortVerdict` of `scripts/lib/state/port-squatter.ts`.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "stato", rename_all = "lowercase")]
 pub enum PortVerdict {

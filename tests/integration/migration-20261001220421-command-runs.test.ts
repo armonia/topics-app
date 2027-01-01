@@ -15,10 +15,10 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 
 const NAME = "20261001220421-command-runs.sql";
-const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "server/db/migrations", NAME), "utf-8");
+const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations", NAME), "utf-8");
 
 let tmpRoot: string | null = null;
 let savedDataDir: string | undefined;
@@ -37,9 +37,9 @@ function dbBefore(): Database {
   savedDataDir = process.env.DATA_DIR;
   delete process.env.DATA_DIR;
   tmpRoot = mkdtempSync(join(tmpdir(), "command-runs-migration-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
-  const realMigDir = join(PROJECT_ROOT, "server", "db", "migrations");
+  const realMigDir = join(PROJECT_ROOT, "runtime", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {
     // Only the ones before it: a later migration that alters `command_runs` needs the table first.
     if (f.endsWith(".sql") && parseInt(f, 10) < parseInt(NAME, 10)) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));

@@ -5,7 +5,8 @@
  * `transparent` and `.pane-chrome-bar` is `absolute`, so the conversation
  * scrolls UNDER the labels (that part is measured by `chrome-bar-overlay.spec.ts`,
  * OVERLAY-4). This spec measures the price of that decision, on the one surface
- * that really passes under the glass.
+ * that really passes under the glass. Since 1/1 the card lays a full ground over
+ * the row while something is behind it: the price is that nothing shows through.
  *
  * HOW the pixels are read - the three captures, the coverage mask, the reason
  * the ordinary contrast helper cannot answer this question - lives in
@@ -27,7 +28,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { AA_TESTO } from "./helpers/contrast";
-import { BACKDROP_SPREAD_FLOOR, setTheme, sweepChromeLabels } from "./helpers/chrome-contrast";
+import { BACKDROP_SPREAD_FLOOR, expectContentBehindBar, setTheme, sweepChromeLabels } from "./helpers/chrome-contrast";
 
 hermetic(test);
 
@@ -108,28 +109,15 @@ for (const nome of ["dark", "light"] as const) {
       description: `${nome}: worst ${sweep.worst.ratio.toFixed(2)}:1 (tab #${sweep.worst.index}, offset ${sweep.worst.offset}) su ${sweep.samples.length} letture`,
     });
 
-    // THE PREMISE OF THE WHOLE MEASURE, and for weeks it was false. A backdrop
-    // that never changes across fourteen scroll offsets over deliberately
-    // hostile content is not a hard backdrop: it is NO backdrop. It was exactly
-    // 0.0000 while the transcript, risen under the bar by its negative margin,
-    // was being clipped by an `overflow: hidden` wrapper in between - so the
-    // "worst case" this spec reported was the flat cell background, the easiest
-    // case there is, and the AA verdict below was true about a surface nobody
-    // could see. The threshold is deliberately tiny: it separates "something
-    // passes under the glass" from "nothing does", not one design from another.
-    // MEASURED ON THE BARE BAR, between two cards, and no longer behind the
-    // label. Behind the label was the right place while the text sat on the
-    // transcript; since the cards took the design system's surface (30/08) the
-    // ground behind a label IS the card's fill, so that number goes to 0.0000
-    // by right - and this guard, which exists to catch a transcript that never
-    // reaches the glass, went red on a correct design (CI 33306162264). The bar
-    // paints nothing, so between two cards the transcript really does pass:
-    // there the question still has an answer. Measured: 0.0717 dark and 0.8671
-    // light on the bare bar, against 0.0010 and 0.0248 behind the label.
+    // WHAT GOES BY IS BEHIND A FULL GROUND (CHROME-UNDER-02, 1/1): while the chat is scrolled the card lays one over
+    // the whole row, and nothing is read through it. It is the reverse of what this line asked until then, when the
+    // words showed between two tabs and past the last one (0.0717 dark and 0.8671 light on the bare bar): with that
+    // bar it is red. Read on the bare bar, between two cards, where a ground that went missing shows first.
+    await expectContentBehindBar(page, "the chat");
     expect(
       sweep.spreadBarra,
-      "il fondale sotto la barra non cambia MAI durante la passata: sotto il vetro non ci scorre niente, e la lettura di contrasto qui sotto sta misurando lo sfondo della cella (vedi `.chrome-passthrough-y` in index.css)",
-    ).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+      "what scrolls behind the bar is read through it: the ground of the row is missing or not full (`[data-content-under]::after` in index.css)",
+    ).toBeLessThanOrEqual(BACKDROP_SPREAD_FLOOR);
 
     expect(
       sweep.worst.ratio,

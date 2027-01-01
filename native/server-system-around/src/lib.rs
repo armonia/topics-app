@@ -3,6 +3,8 @@
 //!
 //! Nothing here is wired: the server keeps asking Bun until it is switched on.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod api;
 pub mod ports;
 

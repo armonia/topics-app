@@ -99,6 +99,8 @@ jobs:
           test "$want" = 1.60.0 || { echo "::error::bun.lock has Playwright $want, the image 1.60.0: bump both"; exit 1; }
       - name: Build client
         run: bun run build:client
+      # The image has no cargo, and the bench starts the server program.
+      - uses: ./.github/actions/build-test-server
       - name: Screens
         env:
           HOME: /root
@@ -193,6 +195,8 @@ jobs:
           test "$want" = 1.60.0 || { echo "::error::bun.lock has Playwright $want, the image 1.60.0: bump both"; exit 1; }
       - name: Build client
         run: bun run build:client
+      # The image has no cargo, and the bench starts the server program.
+      - uses: ./.github/actions/build-test-server
       - name: Rewrite the baselines on main
         env:
           HOME: /root

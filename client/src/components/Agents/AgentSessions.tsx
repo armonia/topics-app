@@ -12,7 +12,7 @@ import { useChannelTitles } from '../../state/agentGroups';
 import { agentSessionName } from '../../lib/agentSessions';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import type { AgentGroup, AgentSession, AgentSessionState, AgentTerminal } from '../../lib/agentSessions';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_INK } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { openChatWithQuestions } from '../../state/chatQuestions';
@@ -20,6 +20,10 @@ import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { usePendingReasonKey, useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
 import type { AgentAction } from '../../../../shared/agent-action';
 import { Button, RowButton } from '../../ui/primitives/Button';
+import { FACT_SIGNALS } from '../../lib/rowState';
+
+const Waits = FACT_SIGNALS.waiting.sign!;
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
 type Tr = ReturnType<typeof useT>;
 
@@ -29,12 +33,12 @@ type Tr = ReturnType<typeof useT>;
 export function AgentStateGlyph({ state, action }: { state: AgentSessionState; action?: AgentAction }) {
   // The wrapper names the state, as every other loader slot does (`data-loader-state`): the canvas cannot say it.
   // `pending`: its turn is closed or sits on a wait tool, it waits on work that is not you (`agentGroups`).
-  if (state === 'pending') return <span data-loader-state="pending" className="inline-flex flex-shrink-0"><SparkLoader size={10} state="pending" /></span>;
+  if (state === 'pending') return <span data-loader-state="pending" className={`inline-flex flex-shrink-0 ${FACT_SIGNALS.waiting.ink}`}><Waits size={10} aria-hidden="true" /></span>;
   if (state === 'working') return <span data-loader-state="working" className="inline-flex flex-shrink-0"><SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'} /></span>;
-  if (state === 'waiting') return <STATUS_ICON.wait size={10} aria-hidden="true" className={`flex-shrink-0 ${STATUS_INK.wait}`} />;
+  if (state === 'waiting') return <ASKS.sign size={10} aria-hidden="true" className={`flex-shrink-0 ${ASKS.ink}`} />;
   return <span className="h-2 w-2 flex-shrink-0 rounded-full bg-app-border-light" aria-hidden="true" />;
 }
-const TEXT: Record<AgentSessionState, string> = { working: STATUS_INK.working, pending: STATUS_INK.pending, waiting: STATUS_INK.wait, idle: 'text-app-text-muted' };
+const TEXT: Record<AgentSessionState, string> = { working: STATUS_INK.working, pending: FACT_SIGNALS.waiting.ink, waiting: ASKS.ink, idle: 'text-app-text-muted' };
 
 function openTerminal(id: string, name: string) {
   window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: id, name } }));
@@ -114,9 +118,9 @@ export function AgentSessions({ group }: { group: AgentGroup }) {
   return (
     <div data-testid="agents-group">
       <p data-testid="agents-group-counts" className="m-0 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-mini text-app-text-secondary">
-        {group.waiting > 0 && <span className={`flex items-center gap-1 ${STATUS_INK.wait}`}><AgentStateGlyph state="waiting" />{tr('agents.waitingYou', { n: group.waiting })}</span>}
+        {group.waiting > 0 && <span className={`flex items-center gap-1 ${ASKS.ink}`}><AgentStateGlyph state="waiting" />{tr('agents.waitingYou', { n: group.waiting })}</span>}
         {group.working > 0 && <span className={`flex items-center gap-1 ${STATUS_INK.working}`}><AgentStateGlyph state="working" />{tr('agents.working', { n: group.working })}</span>}
-        {group.pending > 0 && <span data-testid="agents-group-pending" className={`flex items-center gap-1 ${STATUS_INK.pending}`}><AgentStateGlyph state="pending" />{tr('agents.pending', { n: group.pending })}</span>}
+        {group.pending > 0 && <span data-testid="agents-group-pending" className={`flex items-center gap-1 ${FACT_SIGNALS.waiting.ink}`}><AgentStateGlyph state="pending" />{tr('agents.pending', { n: group.pending })}</span>}
         {group.errors > 0 && <span className={`flex items-center gap-1 ${DANGER_TEXT}`}><TriangleAlert size={11} aria-hidden="true" />{tr('agents.errors', { n: group.errors })}</span>}
         <span className="tabular-nums">{group.total === 1 ? tr('agents.sessionsOne') : tr('agents.sessions', { n: group.total })} · {tr('agents.last', { when: ago(group.lastActivity) })}</span>
       </p>

@@ -69,4 +69,4 @@ echo "[dev-qa] casa       : $TOPICS_HOME"
 echo "[dev-qa] bundle     : $REPO_ROOT/public ($(date -r "$REPO_ROOT/public/index.html" '+%d/%m %H:%M'))"
 echo "[dev-qa] produzione : NON toccata (:3333 resta sua)"
 
-exec bun run server.ts
+exec bun run serve

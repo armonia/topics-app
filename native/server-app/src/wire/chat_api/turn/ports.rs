@@ -9,6 +9,7 @@ use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::task::JoinHandle;
+use topics_server_agents_around::terminals::sse_ping::SseNudge;
 use topics_server_chat::api::{is_open_tool, Registration, TurnEnded, TurnLedger, TurnSteer, TurnWriter};
 use topics_server_chat_api::api::TurnMessage;
 use topics_server_chat_around::block_persist_throttle::{BlockPersistThrottle, WriteError};
@@ -43,7 +44,7 @@ pub(super) struct Unsaved {
     pub session_key: String,
     pub row_id: String,
     /// The timeline as the turn last handed it over, and the text it holds.
-    pub blocks: Vec<Value>,
+    pub blocks: Arc<Vec<Value>>,
     pub written: String,
     /// The text and the reasoning as they are now.
     pub content: String,
@@ -71,7 +72,7 @@ impl Unsaved {
 
     /// The timeline with the text that came after the last hand-over.
     pub(super) fn timeline(&self) -> Vec<Value> {
-        let mut blocks = self.blocks.clone();
+        let mut blocks = self.blocks.to_vec();
         let tail = self.tail();
         if tail.is_empty() {
             return blocks;
@@ -235,7 +236,7 @@ impl TurnWriter for TurnBodyRow {
         if !is_open_tool(&unsaved.blocks, tool_call_id) {
             return Ok(());
         }
-        let call = unsaved.blocks.iter_mut().find(|b| b["kind"] == "tool" && b["toolCall"]["id"] == tool_call_id).and_then(|b| b["toolCall"].as_object_mut());
+        let call = Arc::make_mut(&mut unsaved.blocks).iter_mut().find(|b| b["kind"] == "tool" && b["toolCall"]["id"] == tool_call_id).and_then(|b| b["toolCall"].as_object_mut());
         if let (Some(call), Some(patch)) = (call, patch.as_object()) {
             call.extend(patch.iter().map(|(key, value)| (key.clone(), value.clone())));
         }
@@ -251,6 +252,8 @@ pub(super) struct Live {
     pub inbox: Option<UnboundedSender<TurnMessage>>,
     pub sse: Option<UnboundedSender<Vec<u8>>>,
     pub ping: Option<JoinHandle<()>>,
+    /// Behind every write of `sse`, while the stream stays quiet.
+    pub nudge: Option<SseNudge>,
     pub http: Option<HttpStream>,
     /// The row the gateway consumer writes `http` into.
     pub gateway: Option<String>,
@@ -260,6 +263,8 @@ pub(super) struct Live {
     pub flush: Option<Registration>,
     /// Takes back the context marked as sent, for a send that never reached the engine.
     pub inline_mark: Option<Rollback>,
+    /// The row a re-adopted turn took back, by its id.
+    pub adopted: Option<(String, Arc<topics_server_chat_around::reattach_merge::AdoptedRow>)>,
 }
 
 pub(super) struct Ports {
@@ -417,18 +422,28 @@ impl Ports {
     }
 
     pub fn queue_sse(&self, chunk: Vec<u8>) {
-        if let Some(sse) = &lock(&self.live).sse {
+        let mut live = lock(&self.live);
+        if let Some(sse) = &live.sse {
             // The reader is gone: the turn goes on, its row is what matters.
             let _ = sse.send(chunk);
+            if let Some(nudge) = &mut live.nudge {
+                nudge.touch();
+            }
         }
     }
 
-    pub fn close_sse(&self) {
+    /// No more comment lines: the turn is over. They hold the stream open too.
+    pub fn stop_comments(&self) {
         let mut live = lock(&self.live);
         if let Some(ping) = live.ping.take() {
             ping.abort();
         }
-        live.sse = None;
+        live.nudge = None;
+    }
+
+    pub fn close_sse(&self) {
+        self.stop_comments();
+        lock(&self.live).sse = None;
     }
 
     pub fn now(&self) -> i64 {
@@ -448,11 +463,12 @@ impl Ports {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-PERSIST-03
     #[test]
     fn the_text_that_came_after_the_last_write_joins_the_timeline_once() {
-        let mut unsaved = Unsaved { blocks: vec![json!({ "kind": "text", "text": "a b " })], written: "a b ".into(), content: "a b c".into(), ..Unsaved::default() };
+        let mut unsaved = Unsaved { blocks: Arc::new(vec![json!({ "kind": "text", "text": "a b " })]), written: "a b ".into(), content: "a b c".into(), ..Unsaved::default() };
         assert_eq!(unsaved.timeline(), [json!({ "kind": "text", "text": "a b c" })]);
-        unsaved.blocks = vec![json!({ "kind": "tool" })];
+        unsaved.blocks = Arc::new(vec![json!({ "kind": "tool" })]);
         assert_eq!(unsaved.timeline(), [json!({ "kind": "tool" }), json!({ "kind": "text", "text": "c" })]);
         unsaved.written = unsaved.content.clone();
         assert_eq!(unsaved.timeline(), [json!({ "kind": "tool" })]);

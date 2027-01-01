@@ -149,6 +149,9 @@ async fn open(State(app): State<Arc<App>>, mut req: Request<Body>) -> Response<B
         remote: !judged.caller.is_loopback(),
         webkit: req.headers().get(USER_AGENT).and_then(|v| v.to_str().ok()).is_some_and(local::inflates_fragments_badly),
         deflate,
+        desktop_shell: judged.caller.is_loopback()
+            && !judged.caller.via_tunnel
+            && req.headers().get(ORIGIN).and_then(|v| v.to_str().ok()).is_some_and(is_desktop_shell),
     };
 
     let protocol = every(req.headers(), SEC_WEBSOCKET_PROTOCOL);

@@ -34,7 +34,7 @@ export function createFlow(ctx: ScreenCtx, slice: FlowsSlice, setSlice: SetSlice
   const t = ctx.copy.flowBuild;
   const id = `nuovo-${slug(input.name) || 'flusso'}-${slice.created.length + 1}`; // allow-italian: part of an address, not shown
   const flow: CreatedFlow = {
-    id, org: 'nocera', name: input.name, trigger: input.trigger, office: input.office,
+    id, org: 'pontesempio', name: input.name, trigger: input.trigger, office: input.office,
     status: 'bozza', version: 1, perMonth: 0, steps: input.steps,
     from: input.from, origin: input.origin, details: input.details ?? {}, triggerNote: input.triggerNote, createdAt: DEMO_TODAY,
   };

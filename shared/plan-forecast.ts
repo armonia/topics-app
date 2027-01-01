@@ -3,8 +3,6 @@
  * wire types and the pure math. The server computes, the screens only read.
  */
 
-/** Days of the trend series, oldest first, today last. */
-export const TREND_DAYS = 14;
 /** The pace is read from the closures of the last four days, cut in blocks of four hours. */
 export const PACE_WINDOW_MS = 4 * 86_400_000;
 export const PACE_BLOCK_MS = 4 * 3_600_000;
@@ -18,59 +16,6 @@ const FIRST_ETA_CLOSURES = 10;
 const FIRST_ETA_MIN_CLOSURES = 3;
 /** A burst of a few hours is not a pace: the closures must reach back at least this far. */
 const FIRST_ETA_MIN_HISTORY_MS = 86_400_000;
-
-/**
- * A queue an open card sits in. A key, not a sentence: the screen names it.
- * The brake is only this label and its hours: nothing is stopped or moved.
- */
-export type BrakeQueue =
-  | "waiting_person" | "review" | "blocked" | "waiting_condition" | "queued" | "backlog" | "stalled";
-
-export interface ForecastBrake { label: BrakeQueue; hours: number }
-
-export interface ForecastTrends {
-  /** Cards closed per day. */
-  closedPerDay: number[];
-  /** Median hours from open to close of the cards closed that day; null = none closed. */
-  lifeHours: (number | null)[];
-  /** Share of the review exits of that day that went back to work; null = no exit. */
-  bounceShare: (number | null)[];
-}
-
-export interface ForecastBranch {
-  /** null = the branch of the cards with no area. */
-  areaId: string | null;
-  area: string | null;
-  done: number;
-  total: number;
-  working: number;
-  waiting: number;
-}
-
-export interface PlanForecast {
-  projectId: string;
-  title: string;
-  done: number;
-  total: number;
-  working: number;
-  waiting: number;
-  branches: ForecastBranch[];
-  /** When every card is closed, with 90% confidence; null = closed, or no pace to read. */
-  eta90: string | null;
-  /** The first eta90 read from enough history (`enoughForFirstEta`); null until then. */
-  firstEta90: string | null;
-  /** eta90 (or the real end) minus the first estimate, in hours; positive = late. */
-  delayHours: number | null;
-  /** Set when every card is closed. */
-  doneAt: string | null;
-  /** Real end minus first estimate, in hours; only once closed. */
-  errorHours: number | null;
-  brake: ForecastBrake | null;
-  trends: ForecastTrends;
-  computedAt: string;
-  /** The last computation failed: the other fields are the last good ones. */
-  failed: boolean;
-}
 
 /**
  * How many blocks until `remaining` cards are closed, at 90%. Each future block

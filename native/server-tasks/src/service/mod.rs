@@ -20,6 +20,7 @@ pub(crate) mod owner_request;
 mod owner_request_tests;
 pub(crate) mod query;
 pub(crate) mod status;
+mod subtask_counts;
 pub(crate) mod triage;
 pub(crate) mod version_comments;
 pub(crate) mod work_clock;

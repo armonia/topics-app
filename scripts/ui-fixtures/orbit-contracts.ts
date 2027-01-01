@@ -1,5 +1,5 @@
 /**
- * The ORBIT edition's contracts agree with themselves and with the rest of its world
+ * The VERDEA edition's contracts agree with themselves and with the rest of its world
  * (called by `scripts/ui-fixtures-check.ts`).
  *
  * What it pins: the 13 contracts and their cards; the public facts of the seven
@@ -23,49 +23,49 @@ export type Check = (ok: boolean, msg: string) => void;
 
 /** The contracts and, for each, exactly the cards it is linked to. */
 const EXPECTED_CARDS: Record<string, string[]> = {
-  "c-castellabate": ["CT-V07"],
-  "c-albanella": ["CT-F01"],
-  "c-rocca-priora": [],
-  "c-agropoli": [],
-  "c-sarno": [],
-  "c-smart-leaf": ["SG-F10"],
+  "c-castelmodello": ["CT-V07"],
+  "c-albereto": ["CT-F01"],
+  "c-rocca-modello": [],
+  "c-marinella": [],
+  "c-rioprova": [],
+  "c-foglie": ["SG-F10"],
   "c-vallo": ["CT-S02"],
   "c-sub-lavaggio": ["CT-N12"],
   "c-carburante": ["CT-R03", "FT-2611"],
   "c-officina": ["FT-2604"],
-  "c-td-castellabate": ["PE-118"],
-  "c-accordo-castellabate": ["CT-T04"],
+  "c-td-castelmodello": ["PE-118"],
+  "c-accordo-castelmodello": ["CT-T04"],
   "c-accordo-turni": ["CT-A05"],
 };
 
-/** The public facts of the real contracts (TED, ARERA portal, alfaimpianti.it), copied by hand. */
+/** The public facts of the real contracts (TED, ARERA portal, verdea.example), copied by hand. */
 const PUBLIC_FACTS: Record<string, { counterparty: string; value: number; cig?: string; start: string; end: string; signed?: [number, string] }> = {
-  "c-castellabate": { counterparty: "Comune di Castellabate", value: 11375268.92, cig: "B8B7C39D2A", start: "2026-04-01", end: "2030-03-31", signed: [2, "2026-01-29"] },
-  "c-albanella": { counterparty: "Comune di Albanella", value: 7559582.25, cig: "B6242F1551", start: "2026-01-01", end: "2032-12-31" },
-  "c-rocca-priora": { counterparty: "Comune di Rocca Priora", value: 13947325.33, start: "2022-11-02", end: "2030-11-01", signed: [1, "2022-11-02"] },
-  "c-agropoli": { counterparty: "Comune di Agropoli", value: 18061509.16, start: "2022-10-01", end: "2027-09-30" },
-  "c-sarno": { counterparty: "Comune di Sarno", value: 18840049.16, start: "2022-09-30", end: "", signed: [1, "2022-09-30"] },
-  "c-smart-leaf": { counterparty: "AMA S.p.A.", value: 96855274.52, start: "2024-10-01", end: "" },
-  "c-vallo": { counterparty: "Comune di Vallo della Lucania", value: 9298979.61, start: "2017-12-05", end: "2025-03-14", signed: [1, "2017-12-05"] },
+  "c-castelmodello": { counterparty: "Comune di Castelmodello", value: 10200000, cig: "X000000001", start: "2026-03-01", end: "2030-02-28", signed: [2, "2026-01-22"] },
+  "c-albereto": { counterparty: "Comune di Albereto", value: 6840000, cig: "X000000002", start: "2026-02-01", end: "2033-01-31" },
+  "c-rocca-modello": { counterparty: "Comune di Rocca Modello", value: 12480000, start: "2022-11-14", end: "2030-11-13", signed: [1, "2022-11-14"] },
+  "c-marinella": { counterparty: "Comune di Marinella", value: 16200000, start: "2022-09-01", end: "2027-08-31" },
+  "c-rioprova": { counterparty: "Comune di Rioprova", value: 17350000, start: "2022-09-21", end: "", signed: [1, "2022-09-21"] },
+  "c-foglie": { counterparty: "Città Pulita S.p.A.", value: 84000000, start: "2024-11-01", end: "" },
+  "c-vallo": { counterparty: "Comune di Valle di Prova", value: 8150000, start: "2017-12-12", end: "2025-03-21", signed: [1, "2017-12-12"] },
 };
 
 /** Who owns a contract, by kind. */
 const OWNER_BY_KIND: Record<ContractKind, string> = {
-  servizio: "orbit-bruno", appalto: "orbit-bruno", subappalto: "orbit-bruno",
+  servizio: "orbit-avvocato", appalto: "orbit-avvocato", subappalto: "orbit-avvocato",
   fornitura: "orbit-contabilita", personale: "orbit-personale", sindacale: "orbit-personale",
 };
 
 /** The clauses each multi-version contract changes between two versions, and nothing else. */
 const EXPECTED_CHANGES: Array<[string, number, number, string[]]> = [
-  ["c-castellabate", 2, 3, ["art-4", "art-9", "art-12"]],
-  ["c-castellabate", 1, 2, ["art-2", "art-9", "art-12"]],
-  ["c-albanella", 1, 2, ["art-2", "art-7"]],
-  ["c-agropoli", 1, 2, ["art-6"]],
+  ["c-castelmodello", 2, 3, ["art-4", "art-9", "art-12"]],
+  ["c-castelmodello", 1, 2, ["art-2", "art-9", "art-12"]],
+  ["c-albereto", 1, 2, ["art-2", "art-7"]],
+  ["c-marinella", 1, 2, ["art-6"]],
   ["c-carburante", 1, 2, ["art-5", "art-7"]],
   ["c-accordo-turni", 1, 2, ["art-3", "art-5"]],
 ];
 
-/** Flows a contract may link to (the eight of the ORBIT edition). */
+/** Flows a contract may link to (the eight of the VERDEA edition). */
 const FLOW_IDS = ["orbit-segnalazioni", "orbit-foglie", "orbit-fir", "orbit-fatture", "orbit-gara", "orbit-scadenze", "orbit-turni", "orbit-varianti"];
 
 /** The kinds whose value is written in the contract text (for personnel and union agreements it is an estimate of the cost). */
@@ -84,8 +84,8 @@ export function checkOrbitContracts(check: Check): void {
   const flowIds = new Set(ORBIT_OPS_FLOWS.length ? ORBIT_OPS_FLOWS.map((f) => f.id) : FLOW_IDS);
 
   const ids = ORBIT_CONTRACTS.map((c) => c.id);
-  check(new Set(ids).size === ids.length, `contratti ORBIT: id ripetuti (${ids.join(", ")})`);
-  check(sameList([...ids].sort(), Object.keys(EXPECTED_CARDS).sort()), `contratti ORBIT: attesi ${Object.keys(EXPECTED_CARDS).join(", ")}, trovati ${ids.join(", ")}`);
+  check(new Set(ids).size === ids.length, `contratti VERDEA: id ripetuti (${ids.join(", ")})`);
+  check(sameList([...ids].sort(), Object.keys(EXPECTED_CARDS).sort()), `contratti VERDEA: attesi ${Object.keys(EXPECTED_CARDS).join(", ")}, trovati ${ids.join(", ")}`);
 
   const stamp = (where: string, at: string | undefined) => {
     check(!!at && STAMP.test(at), `${where}: data e ora «${at}» non in forma ISO con fuso`);
@@ -95,7 +95,7 @@ export function checkOrbitContracts(check: Check): void {
   const obligationIds = new Set<string>();
   let overdue = 0;
   for (const c of ORBIT_CONTRACTS) checkContract(c);
-  check(overdue >= 1 && overdue <= 2, `contratti ORBIT: gli obblighi in ritardo devono essere 1 o 2, sono ${overdue}`);
+  check(overdue >= 1 && overdue <= 2, `contratti VERDEA: gli obblighi in ritardo devono essere 1 o 2, sono ${overdue}`);
 
   function checkContract(c: Contract) {
     const at = `contratto ${c.id}`;
@@ -233,14 +233,14 @@ export function checkOrbitContracts(check: Check): void {
   }
 
   // the screen's own facts
-  const principal = ORBIT_CONTRACTS.find((c) => c.id === "c-castellabate");
+  const principal = ORBIT_CONTRACTS.find((c) => c.id === "c-castelmodello");
   if (principal) {
-    check(Math.round(variantShare(principal, 3) * 10) / 10 === 4.2, `c-castellabate: la variante vale ${variantShare(principal, 3).toFixed(2)}% del valore iniziale, attesa 4,2%`);
+    check(Math.round(variantShare(principal, 3) * 10) / 10 === 4.2, `c-castelmodello: la variante vale ${variantShare(principal, 3).toFixed(2)}% del valore iniziale, attesa 4,2%`);
     const v3 = versionOf(principal, 3);
-    check(principal.comments.some((m) => m.clause === "art-9" && m.version === 3 && !!v3 && m.at < v3.at), "c-castellabate: manca il commento all'art. 9 scritto prima dell'ultima modifica della versione 3");
+    check(principal.comments.some((m) => m.clause === "art-9" && m.version === 3 && !!v3 && m.at < v3.at), "c-castelmodello: manca il commento all'art. 9 scritto prima dell'ultima modifica della versione 3");
   }
   const sub = ORBIT_CONTRACTS.find((c) => c.id === "c-sub-lavaggio");
-  check(!!sub?.tags?.includes("figlio di c-castellabate") && !!principal?.versions.some((v) => v.clauses.some((k) => k.id === "art-11")), "c-sub-lavaggio: deve dirsi figlio di c-castellabate, che deve avere l'art. 11 sul subappalto");
+  check(!!sub?.tags?.includes("figlio di c-castelmodello") && !!principal?.versions.some((v) => v.clauses.some((k) => k.id === "art-11")), "c-sub-lavaggio: deve dirsi figlio di c-castelmodello, che deve avere l'art. 11 sul subappalto");
 
   // cards that cite a contract cite a clause it has
   for (const card of ORBIT_CARDS) {

@@ -1,7 +1,7 @@
 /**
  * @covers RUSTSRV-05
- * The codex group's pure functions and file readers against `src/codex`, on the
- * same inputs.
+ * The codex group's pure functions and file readers in `src/codex`, against what
+ * Bun's answered on the same inputs, recorded in `codex.cases.json`.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
@@ -10,27 +10,18 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { releaseCodexHoldIfLoginChanged, resetCodexLoginWatch, codexAuthPath, codexLoginIdentity, rememberCodexHoldLogin } from "../../../server/lib/codex-login-watch";
-import { discoverCodexSessionId, codexRolloutPath, readSubagentFileChanges } from "../../../server/lib/codex-session";
-import { parseCodexRollout } from "../../../server/lib/codex-transcript-import";
-import { deriveCodexSessionTitle } from "../../../server/lib/codex-transcript-title";
-import { releaseCodexHoldIfUsageFreed } from "../../../server/lib/codex-usage-watch";
-import { scanCodexSessions } from "../../../server/lib/external-codex-sessions";
-import { clearProviderHold, setProviderHold } from "../../../server/lib/provider-hold";
-import { CodexProvider, codexTopicsMcpProfile, extractCodexContext, extractCodexErrorMessage, extractCodexUsage, parseCodexOneShotJsonl, resolveCodexInvocation } from "../../../server/providers/codex";
-import { buildCodexArgs, buildCodexForkArgs, buildCodexOneshotArgs, buildCodexResumeArgs } from "../../../server/providers/codex/args";
-import { codexContextWindows, codexFallbackModel, codexModelInfo, readCodexConfiguredModel, readCodexModels, readCodexUpgrades } from "../../../server/providers/codex/models";
-import { parseCodexUsageLimit } from "../../../server/providers/codex/usage-limit";
-import { pushEvent } from "../../../server/providers/codex-test-helpers";
-import { bunAnswer, startDriver } from "./harness";
+import { recordedCases } from "../../recorded";
+import { caseKey, startDriver } from "./harness";
 
 process.env.TZ = "UTC";
 const driver = startDriver({ ...process.env, TZ: "UTC" });
 const root = mkdtempSync(join(tmpdir(), "parity-codex-"));
 afterAll(() => { driver.stop(); rmSync(root, { recursive: true, force: true }); });
 
-async function same(op: string, input: unknown, run: () => unknown) {
-  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...(await bunAnswer(run)) });
+const cases = recordedCases(import.meta.path, { root });
+
+async function same(op: string, input: unknown) {
+  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...cases.take<object>(caseKey(op, input, { root })) });
 }
 
 function file(path: string, body: string, mtimeMs?: number): string {
@@ -52,10 +43,10 @@ const USAGE_EVENTS: Record<string, unknown>[] = [
 ];
 
 test("usage, context and error message", async () => {
-  for (const event of USAGE_EVENTS) await same("codex.extractUsage", event, () => extractCodexUsage(event));
+  for (const event of USAGE_EVENTS) await same("codex.extractUsage", event);
   const last = { input_tokens: 100, output_tokens: 5, cached_input_tokens: 20 };
   for (const event of [{}, { info: { last_token_usage: last, model_context_window: 272000 } }, { token_usage_info: { lastTokenUsage: last, modelContextWindow: 1 } }, { last_token_usage: last }, { info: { total_token_usage: last } }, { info: 3, last_token_usage: last }]) {
-    await same("codex.extractContext", event, () => extractCodexContext(event));
+    await same("codex.extractContext", event);
   }
   const inner = JSON.stringify({ error: { message: "unauthorized" } });
   for (const event of [
@@ -63,7 +54,7 @@ test("usage, context and error message", async () => {
     { error: { message: JSON.stringify({ foo: 1, bar: 2 }) } }, { error: { message: { code: 500 } } }, { message: "top-level only" }, { error: "str" },
     { error: { error: "deep" } }, { error: { message: "[1]" } }, { error: { message: "{not json" } }, { error: { message: JSON.stringify({ error: "s" }) } },
     { error: { message: JSON.stringify({ error: { message: "" }, message: "m" }) } }, { error: { message: null }, message: 7 },
-  ]) await same("codex.errorMessage", event, () => extractCodexErrorMessage(event));
+  ]) await same("codex.errorMessage", event);
 });
 
 test("one-shot answers", async () => {
@@ -72,17 +63,17 @@ test("one-shot answers", async () => {
   for (const stdout of [
     "", "plain answer\n", "{not json}\n{\"no\":1}", jsonl(said("first"), said(" last "), usage(10, 2, 4, 9)), jsonl(usage(5, 1, 9), usage(5, 1, 0, 2)),
     jsonl({ type: "turn.failed", error: { message: "boom" } }), jsonl(said("x"), { type: "error", message: "" }), jsonl({ type: "turn.completed" }),
-  ]) await same("codex.oneShot", stdout, () => parseCodexOneShotJsonl(stdout));
+  ]) await same("codex.oneShot", stdout);
 });
 
 test("invocation, profile and argv", async () => {
   const forks = [null, { parentThreadId: "p", parentRolloutExists: true, parentUnchanged: true }, { parentThreadId: "p", parentRolloutExists: true, parentUnchanged: false }, { parentThreadId: "p", parentRolloutExists: false, parentUnchanged: true }];
   for (const storedThreadId of [null, "", "t"]) for (const rolloutExists of [true, false]) for (const fork of forks) {
     const input = { storedThreadId, rolloutExists, fork };
-    await same("codex.invocation", input, () => resolveCodexInvocation(input));
+    await same("codex.invocation", input);
   }
   for (const global of [true, false]) for (const policy of [null, "bridge-only", "x"]) {
-    await same("codex.mcpProfile", { global, policy }, () => codexTopicsMcpProfile(global, policy) ?? null);
+    await same("codex.mcpProfile", { global, policy });
   }
   const bridge = { command: "/usr/bin/bun", args: ["a \"b\"", "--session-key=topic:1", "è\n"] };
   const options = [
@@ -90,10 +81,10 @@ test("invocation, profile and argv", async () => {
     { bridge, reasoningEffort: "" }, { reasoningEffort: "low", isolated: true, model: "m" },
   ];
   for (const opts of options) {
-    await same("codex.args", { kind: "exec", opts }, () => buildCodexArgs(opts as never));
-    await same("codex.args", { kind: "resume", opts, threadId: "t1" }, () => buildCodexResumeArgs({ ...(opts as object), threadId: "t1" } as never));
-    await same("codex.args", { kind: "fork", opts, threadId: "p1" }, () => buildCodexForkArgs({ ...(opts as object), parentThreadId: "p1" } as never));
-    await same("codex.args", { kind: "oneshot", opts }, () => buildCodexOneshotArgs(opts as never));
+    await same("codex.args", { kind: "exec", opts });
+    await same("codex.args", { kind: "resume", opts, threadId: "t1" });
+    await same("codex.args", { kind: "fork", opts, threadId: "p1" });
+    await same("codex.args", { kind: "oneshot", opts });
   }
 });
 
@@ -112,12 +103,7 @@ test("the model catalog", async () => {
   for (const cacheBody of caches) for (const configBody of configs) {
     const cache = file(`m${i}/models_cache.json`, cacheBody);
     const config = file(`m${i++}/config.toml`, configBody);
-    await same("codex.models", { cache, config }, () => {
-      const models = readCodexModels(cache);
-      const configured = readCodexConfiguredModel(config);
-      for (const m of models) m.description = m.description.toWellFormed();
-      return { models, upgrades: readCodexUpgrades(cache), configured, fallback: codexFallbackModel(configured, models.map((m) => m.slug)), info: codexModelInfo(models), windows: codexContextWindows(models) };
-    });
+    await same("codex.models", { cache, config });
   }
 });
 
@@ -127,7 +113,7 @@ test("the usage wall", async () => {
   for (const message of [
     wall("Sep 15th, 2026 11:30 PM"), wall("September 1st, 2026 12:00 AM"), wall("Oct 3rd 2026, 12:05 PM"), wall("Sep 31st, 2026"), wall("Aug 1st, 2026 1:00 AM"),
     wall("Foo 3, 2027 1:00 AM"), wall("Se 3, 2027"), wall("soon"), "try again at Sep 15th, 2026", "you’ve hit your usage limit try again at dec 2 2027 9:01 am", "",
-  ]) await same("codex.usageLimit", { message, nowMs }, () => parseCodexUsageLimit(message, nowMs));
+  ]) await same("codex.usageLimit", { message, nowMs });
 });
 
 test("routing the JSONL events", async () => {
@@ -168,32 +154,7 @@ test("routing the JSONL events", async () => {
   ];
   for (const events of scripts) {
     const input = { events, model: "gpt-m", idPrefix: "p:", fullText: "so far " };
-    await same("codex.route", input, () => {
-      const provider = new CodexProvider({ type: "codex", model: "gpt-m" });
-      const seen: Record<string, unknown>[] = [];
-      const push = (type: string, body: object) => seen.push({ type, ...body });
-      const handler = {
-        onTextDelta: (text: string, fullText: string) => push("textDelta", { text, fullText }),
-        onToolStart: (toolCallId: string, name: string, args?: object) => push("toolStart", { toolCallId, name, args }),
-        onToolExecStart: (toolCallId: string) => push("toolExecStart", { toolCallId }),
-        onToolActivity: (toolCallId: string) => push("toolActivity", { toolCallId }),
-        onToolUpdate: (toolCallId: string, partialResult: string) => push("toolUpdate", { toolCallId, partialResult }),
-        onToolResult: (toolCallId: string, result: string, isError?: boolean) => push("toolResult", { toolCallId, result, isError }),
-        onCompaction: (marker: object) => push("compaction", { marker }),
-        onContextSize: (tokens: number, model?: string, windowTokens?: number) => push("contextSize", { tokens, model, windowTokens }),
-        onUserInputRequired: (toolCallId: string, toolName: string, schema: object) => push("userInputRequired", { toolCallId, toolName, schema }),
-        onError: (error: string) => push("error", { error }),
-        onDone() {},
-      };
-      const sessions = (provider as unknown as { sessionState: Map<string, Record<string, unknown>> }).sessionState;
-      sessions.set("s1", { aborted: false, startedAt: 0, runningTools: new Map(), idPrefix: "p:" });
-      const surfaced: unknown[] = [];
-      for (const event of events) {
-        if (event.abortNow) { sessions.get("s1")!.aborted = true; continue; }
-        surfaced.push(pushEvent(provider, "s1", event, handler, "so far "));
-      }
-      return { surfaced, events: seen, usage: sessions.get("s1")!.usage ?? null, threadId: sessions.get("s1")!.threadId ?? null };
-    });
+    await same("codex.route", input);
   }
 });
 
@@ -206,9 +167,9 @@ test("titles and imported transcripts", async () => {
   ];
   for (const [i, body] of bodies.entries()) {
     const path = file(`title-${i}.jsonl`, body);
-    await same("codex.title", { path }, () => deriveCodexSessionTitle(path)?.toWellFormed() ?? null);
+    await same("codex.title", { path });
   }
-  await same("codex.title", { path: join(root, "missing") }, () => deriveCodexSessionTitle(join(root, "missing")));
+  await same("codex.title", { path: join(root, "missing") });
 
   const item = (payload: unknown, timestamp?: string) => ({ type: "response_item", payload, timestamp });
   const message = (role: string, ...texts: unknown[]) => item({ type: "message", role, content: texts.map((text) => ({ type: "input_text", text })) }, "2026-01-02T03:04:05.000Z");
@@ -226,13 +187,14 @@ test("titles and imported transcripts", async () => {
   };
   for (const parentId of [null, "parent-1"]) {
     const rust = await driver.ask("codex.import", { text, parentId });
-    expect(JSON.stringify(plain(rust.ok as never))).toBe(JSON.stringify(plain(JSON.parse(JSON.stringify(parseCodexRollout(text, { parentId }))))));
+    expect(JSON.stringify(plain(rust.ok as never))).toBe(cases.take(`import under ${parentId}`));
   }
 });
 
 test("rollouts on disk", async () => {
   const sessions = join(root, "disk/sessions");
-  const now = Date.now();
+  // Fixed: the inputs, mtimes included, are part of each recorded case.
+  const now = Date.parse("2026-09-03T12:00:00Z");
   const meta = (id: string, extra: object = {}) => ({ type: "session_meta", payload: { id, cwd: "/w", originator: "codex-tui", ...extra } });
   const put = (day: string, id: string, body: string, mtime = now) => file(`disk/sessions/${day}/rollout-x-${id}.jsonl`, body, mtime);
   const patch = (timestamp: string, changes: unknown, status = "completed", id: unknown = "i1") => ({ timestamp, payload: { type: "item_completed", item: { type: "FileChange", id, status, changes } } });
@@ -247,12 +209,12 @@ test("rollouts on disk", async () => {
   put("2025/01/01", "pz-old", jsonl(meta("pz-old")), now);
 
   for (const input of [{ cwd: "/w", sinceMs: now - 10_000 }, { cwd: "/w", sinceMs: now + 4000 }, { cwd: "/w", sinceMs: now + 60_000 }, { cwd: "/other", sinceMs: 0 }]) {
-    await same("codex.discover", { root: sessions, ...input }, () => discoverCodexSessionId({ root: sessions, ...input }));
+    await same("codex.discover", { root: sessions, ...input });
   }
-  await same("codex.discover", { root: join(root, "none"), cwd: "/w", sinceMs: 0 }, () => discoverCodexSessionId({ root: join(root, "none"), cwd: "/w", sinceMs: 0 }));
-  for (const id of ["pz-sub", "pz-missing", ""]) await same("codex.rolloutPath", { root: sessions, id }, () => codexRolloutPath(id, sessions));
+  await same("codex.discover", { root: join(root, "none"), cwd: "/w", sinceMs: 0 });
+  for (const id of ["pz-sub", "pz-missing", ""]) await same("codex.rolloutPath", { root: sessions, id });
   for (const input of [{ sessionId: "pz-root", sinceMs: now - 60_000 }, { sessionId: "pz-root", sinceMs: now + 60_000 }, { sessionId: "unknown", sinceMs: 0 }]) {
-    await same("codex.subagentChanges", { root: sessions, ...input }, () => readSubagentFileChanges({ root: sessions, ...input }));
+    await same("codex.subagentChanges", { root: sessions, ...input });
   }
 });
 
@@ -273,7 +235,7 @@ test("the census of external sessions", async () => {
   const candidates = ["/p", "/p/app"];
   for (const extra of [{}, { known: ["root-a"] }, { limit: 2 }, { activeMs: 1500 }, { windowMs: 1500 }]) {
     const input = { sessionsDir, now, candidates, ...extra };
-    await same("codex.scan", input, () => scanCodexSessions({ sessionsDir, now, candidatePaths: candidates, projectIdFor: (p) => `id:${p}`, ...extra, knownSessionIds: new Set((extra as { known?: string[] }).known ?? []) }));
+    await same("codex.scan", input);
   }
 });
 
@@ -285,29 +247,17 @@ test("the login and the walls", async () => {
   ];
   for (const [i, body] of logins.entries()) {
     const path = file(`auth-${i}.json`, body);
-    await same("codex.loginIdentity", { path }, () => codexLoginIdentity(path));
+    await same("codex.loginIdentity", { path });
   }
-  await same("codex.loginIdentity", { path: join(root, "nope") }, () => codexLoginIdentity(join(root, "nope")));
-  await same("codex.authPath", { env: { CODEX_HOME: "/c" } }, () => { const before = process.env.CODEX_HOME; process.env.CODEX_HOME = "/c"; try { return codexAuthPath(); } finally { if (before === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = before; } });
+  await same("codex.loginIdentity", { path: join(root, "nope") });
+  await same("codex.authPath", { env: { CODEX_HOME: "/c" } });
 
   const account = (id: string) => JSON.stringify({ tokens: { account_id: id } });
   const steps = [
     { do: "check", write: account("a") }, { do: "check", write: account("a") }, { do: "check" }, { do: "check", write: account("b") },
     { do: "remember", write: account("b") }, { do: "check", write: "{" }, { do: "check", write: account("c") },
   ];
-  const bunPath = join(root, "watch-bun.json");
-  await same("codex.loginWatch", { path: join(root, "watch-rust.json"), steps }, () => {
-    resetCodexLoginWatch();
-    clearProviderHold("codex");
-    const hold = () => setProviderHold({ untilMs: 1e15, window: "usage_limit", reason: "r", provider: "codex" }, 0);
-    hold();
-    return steps.map((step) => {
-      if (step.write === undefined) rmSync(bunPath, { force: true }); else writeFileSync(bunPath, step.write);
-      if (step.do === "remember") { rememberCodexHoldLogin(bunPath); return null; }
-      const lifted = releaseCodexHoldIfLoginChanged(1, bunPath);
-      return lifted;
-    });
-  });
+  await same("codex.loginWatch", { path: join(root, "watch-rust.json"), steps });
 
   const SET = Date.parse("2026-12-13T18:19:00Z"), NOW = Date.parse("2026-12-18T00:30:00Z"), at = (ms: number) => Math.floor(ms / 1000);
   const reading = (week: number | null, t: number, fiveH?: number, provider = "codex") => ({ provider, account: "a", week: week === null ? null : { pct: week, t: at(t) }, fiveH: fiveH === undefined ? null : { pct: fiveH, t: at(t) } });
@@ -317,11 +267,6 @@ test("the login and the walls", async () => {
   ];
   for (const window of ["usage_limit", "api-down"] as const) for (const readings of cases) {
     const input = { nowMs: NOW, hold: { window, sinceMs: SET }, readings };
-    await same("codex.usageWatch", input, () => {
-      clearProviderHold("codex");
-      setProviderHold({ untilMs: NOW + 86_400_000, window, reason: "r", provider: "codex" }, SET);
-      return releaseCodexHoldIfUsageFreed(NOW, readings as never);
-    });
+    await same("codex.usageWatch", input);
   }
-  clearProviderHold("codex");
 });

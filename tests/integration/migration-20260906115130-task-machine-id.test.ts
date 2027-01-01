@@ -23,7 +23,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const DIR = resolve(import.meta.dir, "../../server/db/migrations");
+const DIR = resolve(import.meta.dir, "../../runtime/db/migrations");
 const TASK_MACHINE_ID = readFileSync(resolve(DIR, "20260906115130-task-machine-id.sql"), "utf8");
 const MACHINE_BASE_URL = readFileSync(resolve(DIR, "20260906115131-machine-base-url.sql"), "utf8");
 

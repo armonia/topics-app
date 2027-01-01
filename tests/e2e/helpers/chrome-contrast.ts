@@ -78,6 +78,17 @@ export const SWEEP_WHEEL_STEP = 90;
  */
 export const BACKDROP_SPREAD_FLOOR = 0.0005;
 
+/** Below one level of 255 nothing changed on the screen: what a bar with a whole ground may move as the page goes by. */
+export const ONE_LEVEL = 1 / 255;
+
+/**
+ * Something HAS gone behind the bar (CHROME-UNDER-02): the card says so while the pane in front is scrolled.
+ * Ask it before reading that nothing shows through, or a page that never reaches the bar passes for a covered one.
+ */
+export async function expectContentBehindBar(page: Page, name: string): Promise<void> {
+  await expect(page.locator("[data-split-card][data-content-under]").first(), `${name}: nothing has gone behind the bar`).toBeAttached();
+}
+
 export interface Reading {
   /** WCAG 2.1 ratio between the glyph core and the backdrop actually rendered. */
   ratio: number;
@@ -112,6 +123,8 @@ export interface SweepResult {
    * the glass" is still a question with an answer.
    */
   spreadBarra: number;
+  /** The wider of the two with the page already scrolled: at rest the bar shows the page's own parts, each with its ground. */
+  moving: number;
   /** Every sample, worst first. */
   samples: LabelSample[];
   /** The five worst, formatted for a console line a card can quote. */
@@ -365,6 +378,8 @@ export async function sweepChromeLabels(
     worst: samples[0],
     spread: Math.max(...backdrops) - Math.min(...backdrops),
     spreadBarra: Math.max(...bareBar) - Math.min(...bareBar),
+    moving: Math.max(...[bareBar.slice(1), ...Array.from({ length: howMany }, (_, i) => samples.filter((s) => s.index === i && s.offset > 0).map((s) => s.backdrop))]
+      .filter((of) => of.length > 0).map((of) => Math.max(...of) - Math.min(...of))),
     samples,
     card: samples.slice(0, 5).map((s) => `${s.ratio.toFixed(2)}:1@${s.offset}`).join(" | "),
   };

@@ -31,7 +31,7 @@ pub struct Tunnel {
 }
 
 fn client(accept_self_signed: bool) -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+    crate::outbound_client::client_builder()
         .redirect(reqwest::redirect::Policy::none())
         // A loopback hop never goes through a proxy.
         .no_proxy()

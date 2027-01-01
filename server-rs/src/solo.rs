@@ -39,7 +39,7 @@ pub async fn stand_in() -> Result<u16, Error> {
     Ok(port)
 }
 
-/// What Bun serves, read off its routers by `scripts/rust-port/bun-routes.ts`.
+/// What the Bun server served, read off its routers before it was removed.
 const BUN_ROUTES: &str = include_str!("bun-routes.txt");
 
 enum Shape {
@@ -152,13 +152,15 @@ fn bun_not_found() -> Response {
 /// A checkout with migrations this binary does not carry has a newer schema than
 /// the code here reads and writes: refused before anything is touched.
 pub fn refuse_newer_checkout(root: &Path) -> Result<(), Error> {
-    let dir = root.join("server/db/migrations");
+    // A checkout from before the move keeps its migrations under `server/`.
+    let current = root.join("runtime/db/migrations");
+    let dir = if current.is_dir() { current } else { root.join("server/db/migrations") };
     let unknown = unknown_migrations(&dir).map_err(|e| format!("migrations of {}: {e}", dir.display()))?;
     if unknown.is_empty() {
         return Ok(());
     }
     Err(format!(
-        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or go back to Bun (bun run server:bun)",
+        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or run the program of an earlier version on its own checkout",
         root.display(),
         unknown.len(),
         unknown.join(", ")

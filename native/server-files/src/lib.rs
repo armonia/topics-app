@@ -28,14 +28,17 @@ pub mod served;
 mod trash;
 pub mod watch;
 
-use std::path::PathBuf;
+#[cfg(all(test, unix))]
+mod boundary_tests;
+
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub use files::{invalidate_file_tree, HEAVY_DIRS};
 pub use ignored::all_ignored;
 pub use trash::{has_trash, move_to_trash, move_to_trash_dir};
 pub use git::{invalidate_status, refresh_status};
-pub use native::snapshots as native_snapshots;
+pub use native::{set_git_switch, snapshots as native_snapshots};
 use serde_json::{json, Value};
 
 pub trait Host: Sync {
@@ -171,7 +174,8 @@ pub(crate) fn invalid(message: &str) -> Response {
 pub(crate) type Answer = Result<Response, Response>;
 
 /// `resolveProjectPath`: the resolved path when its REAL path is inside a known project.
-pub(crate) fn project_path(host: &dyn Host, input: &str) -> Option<PathBuf> {
+/// The one boundary: whoever else asks "is this a project folder" calls this.
+pub fn project_path(host: &dyn Host, input: &str) -> Option<PathBuf> {
     if input.is_empty() {
         return None;
     }
@@ -215,6 +219,58 @@ pub fn handle(host: &dyn Host, request: &Request) -> Option<Response> {
         .or_else(|| git::route(host, request, route))
         .or_else(|| media::route(host, request, route))?;
     Some(answer.unwrap_or_else(|refusal| refusal))
+}
+
+/// The same, for who sits at this computer: a file of `~/.claude` that is no
+/// credential also opens and is saved. Only the named file: nothing is listed,
+/// moved or thrown away there, and a link that leaves the folder leads nowhere.
+pub fn handle_here(host: &dyn Host, request: &Request) -> Option<Response> {
+    let asked = match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/api/files/content") => request.filled("path").map(str::to_owned),
+        ("POST", "/api/files/save") => field(&request.json(), "path").map(str::to_owned),
+        _ => None,
+    };
+    match asked.filter(|path| project_path(host, path).is_none()).and_then(|path| claude_file(&path)) {
+        Some(file) => handle(&WithFile { host, file }, request),
+        None => handle(host, request),
+    }
+}
+
+/// The real path of `input` when it is below `~/.claude` and its name, or the one
+/// it leads to, is not the name of a key.
+fn claude_file(input: &str) -> Option<PathBuf> {
+    let home = paths::real_or_same(&exec::home_dir());
+    let path = match input.strip_prefix("~/") {
+        Some(rest) => paths::resolve(home.join(rest)),
+        None => paths::resolve(input),
+    };
+    let real = paths::real_for_new_entry(&path)?;
+    let closed = |path: &Path| paths::is_secret(&paths::text(path)) || home::secret::is_secret_file(&home, path);
+    (paths::is_inside(&real, &paths::real_or_same(&home.join(".claude"))) && !closed(&path) && !closed(&real)).then_some(real)
+}
+
+/// `host`, and one file more.
+struct WithFile<'a> {
+    host: &'a dyn Host,
+    file: PathBuf,
+}
+
+impl Host for WithFile<'_> {
+    fn project_dirs(&self, _fresh: bool) -> Vec<PathBuf> {
+        vec![self.file.clone()]
+    }
+    fn backups_dir(&self) -> PathBuf {
+        self.host.backups_dir()
+    }
+    fn uploads_dir(&self) -> PathBuf {
+        self.host.uploads_dir()
+    }
+    fn app_data_dir(&self) -> PathBuf {
+        self.host.app_data_dir()
+    }
+    fn media_dirs(&self) -> Vec<PathBuf> {
+        self.host.media_dirs()
+    }
 }
 
 /// What `--native-selftest` of the server program reads.

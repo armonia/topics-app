@@ -1,5 +1,7 @@
 //! The cases of Bun's client tests (`server/lib/ai-bridge-*.test.ts`) against a
 //! fake daemon that answers exactly when the test says.
+//!
+//! @covers RUNTIME-28
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -288,6 +290,21 @@ async fn a_mute_daemon_is_asked_again_on_a_new_socket_then_fails_retryable() {
     assert!(error.message().starts_with("ai-bridge: ack timeout (list, muto da"), "{error}");
 }
 
+// @covers RUNTIME-27
+#[tokio::test]
+async fn a_wait_the_server_slept_through_says_so_in_the_failure() {
+    let mut d = daemon();
+    let mut config = client(&d).config().clone();
+    config.stall_forgiveness = Duration::from_millis(100);
+    let c = AiBridgeClient::new(config);
+    let whole = attach_task(&c);
+    d.next().await;
+    // The test runtime has one thread: this stalls the client's own timers.
+    std::thread::sleep(Duration::from_millis(1600));
+    let error = whole.await.expect("task").expect_err("cap");
+    assert!(error.message().contains("tetto 1s, server stuck "), "{error}");
+}
+
 #[tokio::test]
 async fn a_dropped_socket_is_reopened_and_the_callbacks_run_once() {
     let mut d = daemon();
@@ -330,8 +347,115 @@ fn the_watchdog_takes_our_stalls_off_the_silence() {
 
 #[test]
 fn the_daemon_is_launched_with_our_own_executable() {
-    let checkout = ai_bridge_daemon_launch("/repo/server/lib", "/bin/bun", |p| p == "/repo/server/ai-bridge.mjs");
-    assert_eq!(checkout, Launch { cmd: "/bin/bun".into(), args: vec!["/repo/server/ai-bridge.mjs".into()] });
+    let checkout = ai_bridge_daemon_launch("/repo/server/lib", "/bin/bun", |p| p == "/repo/runtime/bridges/ai-bridge.mjs");
+    assert_eq!(checkout, Launch { cmd: "/bin/bun".into(), args: vec!["/repo/runtime/bridges/ai-bridge.mjs".into()] });
     let bundled = ai_bridge_daemon_launch("/$bunfs/root", "/app/topics-server", |_| false);
     assert_eq!(bundled, Launch { cmd: "/app/topics-server".into(), args: vec![AI_BRIDGE_DAEMON_FLAG.into()] });
+}
+
+/// A process that stands for a daemon, reaped as soon as it ends.
+fn stand_in() -> (u32, std::thread::JoinHandle<()>) {
+    let mut child = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
+    let pid = child.id();
+    (pid, std::thread::spawn(move || drop(child.wait())))
+}
+
+fn quick_retirement() -> RetireTiming {
+    RetireTiming { every: Duration::from_millis(20), empty_for: Duration::from_millis(100), end: Duration::from_secs(5) }
+}
+
+/// One look at the daemon, answering its `list` with these sessions.
+async fn look(d: &mut Daemon, c: &AiBridgeClient, sessions: Value) -> Retirement {
+    let looking = {
+        let c = c.clone();
+        tokio::spawn(async move { c.retire_inherited_daemon(quick_retirement()).await })
+    };
+    let list = d.next().await;
+    assert_eq!(list["type"], "list");
+    d.say(with_rid(json!({ "type": "list", "sessions": sessions }), &list["rid"]));
+    looking.await.expect("task")
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn an_earlier_daemon_is_kept_while_it_runs_a_session_and_closed_after() {
+    let mut d = daemon();
+    let c = client(&d);
+    c.ensure_connected().await.expect("connect");
+    assert_eq!(c.retire_inherited_daemon(quick_retirement()).await, Retirement::Unknown);
+    let (pid, ended) = stand_in();
+    d.say(json!({ "type": "pong", "pid": pid, "live": 1 }));
+    settle().await;
+
+    let alive = json!([{ "id": "t", "alive": true }]);
+    assert_eq!(look(&mut d, &c, alive.clone()).await, Retirement::Waiting);
+    // Its session ended: not closed at once, and a new one starts the wait over.
+    assert_eq!(look(&mut d, &c, json!([{ "id": "t", "alive": false }])).await, Retirement::Waiting);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(look(&mut d, &c, alive).await, Retirement::Waiting);
+    assert_eq!(look(&mut d, &c, json!([])).await, Retirement::Waiting);
+    assert!(!ended.is_finished());
+
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(look(&mut d, &c, json!([])).await, Retirement::Retired);
+    ended.join().expect("the earlier daemon was ended");
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn our_own_daemon_is_never_closed() {
+    let d = daemon();
+    let c = client(&d);
+    c.ensure_connected().await.expect("connect");
+    let (pid, ended) = stand_in();
+    d.say(json!({ "type": "pong", "pid": pid, "live": 0, "program": crate::bridge::DAEMON_PROGRAM }));
+    settle().await;
+    assert_eq!(c.retire_inherited_daemon(quick_retirement()).await, Retirement::Ours);
+    assert!(!ended.is_finished());
+    crate::bridge::platform::signal_pid(pid, crate::bridge::platform::SIGKILL);
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn the_daemon_already_there_is_taken_without_a_chat_asking() {
+    let d = daemon();
+    let c = client(&d);
+    let watching = {
+        let c = c.clone();
+        tokio::spawn(async move { c.retire_inherited_daemons(quick_retirement()).await })
+    };
+    settle().await;
+    d.say(json!({ "type": "pong", "pid": std::process::id(), "live": 0, "program": crate::bridge::DAEMON_PROGRAM }));
+    tokio::time::timeout(Duration::from_secs(5), watching).await.expect("connected, and it is ours").expect("task");
+}
+
+/// @covers RUSTSRV-34
+#[tokio::test]
+async fn a_session_born_while_the_last_look_is_on_its_way_keeps_the_daemon() {
+    let mut d = daemon();
+    let c = client(&d);
+    c.ensure_connected().await.expect("connect");
+    let (pid, ended) = stand_in();
+    d.say(json!({ "type": "pong", "pid": pid, "live": 0 }));
+    settle().await;
+    assert_eq!(look(&mut d, &c, json!([])).await, Retirement::Waiting);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let looking = {
+        let c = c.clone();
+        tokio::spawn(async move { c.retire_inherited_daemon(quick_retirement()).await })
+    };
+    let list = d.next().await;
+    assert_eq!(list["type"], "list");
+    // The daemon answers the list without the session, then the spawn: both are
+    // read before the look goes on.
+    let spawning = spawn_task(&c);
+    let spawn = d.next().await;
+    assert_eq!(spawn["type"], "spawn");
+    d.say(with_rid(json!({ "type": "list", "sessions": [] }), &list["rid"]));
+    d.say(with_rid(json!({ "type": "spawned", "id": "t", "pid": 4242 }), &spawn["rid"]));
+    assert_eq!(looking.await.expect("task"), Retirement::Waiting);
+    spawning.await.expect("task").expect("spawned");
+    assert!(!ended.is_finished());
+    crate::bridge::platform::signal_pid(pid, crate::bridge::platform::SIGKILL);
 }

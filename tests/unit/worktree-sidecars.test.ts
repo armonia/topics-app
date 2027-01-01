@@ -25,7 +25,7 @@ import { join } from "node:path";
 import {
   provisionTauriSidecars,
   SIDECAR_DIR_REL,
-} from "../../server/services/worktree-sidecars";
+} from "../../scripts/lib/git/worktree-sidecars";
 
 const REPO_ROOT = join(import.meta.dir, "../..");
 const CRATE_REL = join("desktop-tauri", "src-tauri");

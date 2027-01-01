@@ -609,8 +609,6 @@ pub trait StreamPorts: Send + Sync {
     fn register_body_flush(&self, session_key: &str);
     fn release_body_flush(&self, session_key: &str);
     fn stop_turn_body(&self, row_id: &str);
-    /// Is a late answer being written on this turn's row (`late-answer-lane`)?
-    fn late_answer_open(&self) -> bool;
     fn open_compaction(&self, session_key: &str) -> bool;
     fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value>;
     fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value>;
@@ -1305,6 +1303,8 @@ pub trait AbortPorts: SessionStore {
     /// `recordTurnEnd(key, {...cancelled(cause, "POST /api/chat/abort"), turnId})`.
     fn record_turn_cancelled(&self, session_key: &str, cause: &str, turn_id: Option<&str>);
     fn note_ledger_stopped(&self, session_key: &str);
+    /// `dropHandedOver` then `noteSteerHeld`: a person's Stop gives a phone its queue back.
+    fn return_handed_over(&self, session_key: &str);
     fn log_stop_pressed(&self, session_key: &str, topic_id: Option<&str>);
     fn log_machine_stop(&self, session_key: &str, topic_id: Option<&str>, cause: &str, message_id: &str);
     /// `abort` (not awaited) and `unregisterStreamHandler`.

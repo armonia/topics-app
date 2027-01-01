@@ -1,7 +1,7 @@
 /**
  * The per-tool costs of the 5.5 reprice, back under the message total:
  * `20261026220625-reprice-tool-costs-truncate.sql` plus its step,
- * `truncateToolCostsToTotal` (server/db/migration-steps.ts).
+ * `truncateToolCostsToTotal` (scripts/lib/db/migration-steps.ts).
  *
  * Every test starts from a DB that already ran `20261024180000-reprice-5-5-history.sql`,
  * like production since 24/10: that migration rounded each tool's scaled cost and
@@ -25,12 +25,12 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { PROJECT_ROOT } from "./helpers";
 import { decodeCol, encodeCol } from "../../shared/message-blob";
-import { MIGRATION_STEPS } from "../../server/db/migration-steps";
-import { closeDatabase, initDatabase } from "../../server/db";
+import { MIGRATION_STEPS } from "../../scripts/lib/db/migration-steps";
+import { closeDatabase, initDatabase } from "../../scripts/lib/db/db";
 
 const MIGRATION_NAME = "20261026220625-reprice-tool-costs-truncate.sql";
 const read = (name: string): string =>
-  fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+  fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 const REPRICE_SQL = read("20261024180000-reprice-5-5-history.sql");
 const MIGRATION_SQL = read(MIGRATION_NAME);
 

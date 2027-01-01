@@ -263,7 +263,7 @@ impl RunnerPorts for Collector {
             .flatten()
     }
     fn delivery_is_on_main(&self, repo: &std::path::Path, commit: &str) -> Result<Option<bool>, String> {
-        Ok(match wt::commit_status_from_repo(&Branches(self.0.clone()), repo, Some(commit), "main") {
+        Ok(match wt::commit_status_from_repo(&Branches(self.0.clone()), repo, Some(commit), &topics_server_core::work_branch::of(repo)) {
             wt::CommitStatus::Merged => Some(true),
             wt::CommitStatus::Unmerged | wt::CommitStatus::Reverted => Some(false),
             wt::CommitStatus::Gone | wt::CommitStatus::Empty => None,

@@ -27,6 +27,7 @@ fn facts(v: &Value) -> kickoff::KickoffFacts {
         language_directive: text("languageDirective"),
         lessons: strings("lessons"),
         evidence_dir: text("evidenceDir"),
+        work_branch: text("workBranch"),
     }
 }
 

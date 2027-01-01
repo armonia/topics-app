@@ -90,7 +90,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DEFAULT_PROJECT_ID, THRESHOLDS, type SizeClass } from "./board-baseline";
 import { agentAuthorSql } from "../shared/comment-author";
-import { splitAheadCommits, type GitRunner } from "../server/services/own-commits";
+import { splitAheadCommits, type GitRunner } from "./lib/git/own-commits";
 
 // ── Parametri dichiarati ─────────────────────────────────────────────────────
 
@@ -1045,7 +1045,7 @@ export function saveState(state: DoctorState, path = statePath()): void {
 
 /** Dove stanno le due verita' del controllo 7. Percorsi relativi alla repo. */
 // The tool schemas live in the catalog the MCP server composes, not in the server file.
-export const MCP_SERVER = "server/mcp/tool-catalog.ts";
+export const MCP_SERVER = "native/server-mcp/src/catalog.json";
 export const PROTOCOL_DOCS = ["docs/board-protocol.md"] as const;
 
 /**
@@ -1057,41 +1057,10 @@ export function missingProtocolDocs(repoPath: string, docs: readonly string[] = 
   return docs.filter((doc) => !existsSync(join(repoPath, doc)));
 }
 
-/**
- * Le chiavi di PRIMO livello di un oggetto letterale, contando le graffe.
- *
- * Una regex sul blocco intero sembrava bastare e non bastava: sconfinava nel
- * tool successivo e attribuiva a `list_processes` (che di proprieta' non ne ha)
- * i parametri di `read_process_output`. Erano tre falsi allarmi su quattro, il
- * difetto esatto che questo file esiste per non avere.
- */
-export function topLevelKeys(src: string, openIdx: number): string[] {
-  const keys: string[] = [];
-  let depth = 0;
-  for (let i = openIdx; i < src.length; i++) {
-    const ch = src[i];
-    if (ch === "{" || ch === "[") { depth++; continue; }
-    if (ch === "}" || ch === "]") { depth--; if (depth === 0) break; continue; }
-    if (depth !== 1) continue;
-    const m = src.slice(i, i + 80).match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:/);
-    if (m?.[1] && /[{,\s]/.test(src[i - 1] ?? "")) { keys.push(m[1]); i += m[1].length; }
-  }
-  return keys;
-}
-
 /** tool → proprieta' dichiarate dal suo `inputSchema`. */
-export function declaredToolParams(mcpSource: string): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  const marks = [...mcpSource.matchAll(/\n\s*name:\s*"([a-z_0-9]+)",/g)];
-  for (let k = 0; k < marks.length; k++) {
-    const m = marks[k];
-    if (!m?.[1]) continue;
-    const slice = mcpSource.slice(m.index ?? 0, marks[k + 1]?.index ?? mcpSource.length);
-    const pi = slice.indexOf("properties:");
-    const open = pi < 0 ? -1 : slice.indexOf("{", pi);
-    out.set(m[1], open < 0 ? [] : topLevelKeys(slice, open));
-  }
-  return out;
+export function declaredToolParams(catalog: string): Map<string, string[]> {
+  const { tools } = JSON.parse(catalog) as { tools: Array<{ name: string; inputSchema?: { properties?: object } }> };
+  return new Map(tools.map((t) => [t.name, Object.keys(t.inputSchema?.properties ?? {})]));
 }
 
 /** Le chiamate che un documento insegna: `update_task(previewImage=…)`. */

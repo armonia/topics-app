@@ -69,6 +69,7 @@ import {
   startBareClis,
 } from "./proc";
 import type { Point, ProcRow, TreeMeasure } from "./proc";
+import { buildServerBinary } from "../lib/server-binary";
 
 const REPO_ROOT = resolve(dirname(new URL(import.meta.url).pathname), "../..");
 
@@ -313,9 +314,9 @@ async function main(): Promise<number> {
   try {
     // --- server -----------------------------------------------------------
     console.log(`\n> starting the bench server on :${opts.port} (data ${dataDir})`);
-    const server = Bun.spawn(["bun", "run", "server.ts"], {
+    const server = Bun.spawn([buildServerBinary(REPO_ROOT)], {
       cwd: REPO_ROOT,
-      env,
+      env: { ...env, TOPICS_RUST_SOLO: "1", TOPICS_FRONT_ROOT: REPO_ROOT },
       stdout: "ignore",
       stderr: "ignore",
     });
@@ -527,7 +528,7 @@ async function main(): Promise<number> {
     machine: machineName(),
     tree: {
       _: "What every Topics row sums. The bridge is found by its socket path because it is detached and reparented to pid 1.",
-      server: "bun server.ts on the bench port, and its children",
+      server: "the server program on the bench port, and its children",
       bridge: "the pty-bridge and every `claude`/MCP server under it",
       shell: "Chromium (Playwright), the pane that renders the app",
     },

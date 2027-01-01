@@ -7,6 +7,9 @@
  *   cargo build --release --manifest-path native/server-nodes/Cargo.toml
  *   bun test native/server-nodes/parity.test.ts
  *
+ * Each answer of the driver is held to the one Bun gave (`parity.cases.json`);
+ * the server that takes the fixtures is the Rust one, without Bun.
+ *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -17,6 +20,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { startTarget, type Target } from "../../tests/contract/target";
+import { recordedCases } from "../recorded";
+import { stableAnswers } from "../recorded-stable";
 
 const DRIVER = process.env.TOPICS_NODES_DRIVER
   ?? join(import.meta.dir, "target/release", process.platform === "win32" ? "driver.exe" : "driver");
@@ -30,6 +35,20 @@ interface Identity { owner: boolean; deviceId?: string; delegated?: string }
 const LOOPBACK: Identity = { owner: true };
 
 let target: Target;
+const cases = recordedCases(import.meta.path);
+const STARTED = Date.now();
+/** One instant for every commit: the shas, and the bundles that name them, are the same at each run. */
+const COMMIT_DATE = "2026-01-02T03:04:05Z";
+
+/** An answer as it is recorded. A bundle is held by its header: the pack after it depends on the git that wrote it. */
+function seen(status: number, header: (name: string) => string | null, body: Buffer): unknown {
+  const headers = Object.fromEntries(COMPARED.map((name) => [name, header(name) && name === "etag" ? "<etag>" : header(name)]));
+  const text = body.toString("utf8");
+  const shown = text.startsWith("# v") ? text.slice(0, text.indexOf("\n\n")) : text;
+  return stableAnswers(STARTED - 60_000, () => ({ root: join(target.home, ".."), encodedRoot: encodeURIComponent(join(target.home, "..")) }))({ status, headers, body: shown });
+}
+/** The name of a case: the run it asks about is this run's own. */
+const caseOf = (method: string, path: string) => `${method} ${path.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>").replace(/path=.*/, "path=<path>")}`;
 let db: Database;
 let repo: string;
 let child: ReturnType<typeof spawn>;
@@ -42,6 +61,7 @@ function git(cwd: string, ...args: string[]): string {
     env: {
       PATH: process.env.PATH, HOME: target.home,
       GIT_AUTHOR_NAME: "Parity", GIT_AUTHOR_EMAIL: "parity@example.com", GIT_COMMITTER_NAME: "Parity", GIT_COMMITTER_EMAIL: "parity@example.com",
+      GIT_AUTHOR_DATE: COMMIT_DATE, GIT_COMMITTER_DATE: COMMIT_DATE,
     },
   }).trim();
 }
@@ -52,18 +72,15 @@ async function post(path: string, body: unknown, headers: Record<string, string>
 
 interface Asked { method?: string; identity?: Identity; headers?: Record<string, string>; base?: string }
 
-/** The two answers, which must be equal; returns Bun's. `null` from Rust fails unless `forwarded`. */
+/** Rust's answer, held to Bun's; `null` from Rust fails unless `forwarded`. */
 async function same(path: string, options: Asked = {}): Promise<{ status: number; body: Buffer }> {
-  const { method = "GET", identity = LOOPBACK, headers = {}, base = target.base } = options;
+  const { method = "GET", identity = LOOPBACK, headers = {} } = options;
   const url = new URL(path, "http://x");
   const rust = await ask({ method, pathname: url.pathname, query: url.search.slice(1), headers, identity });
-  const res = await fetch(base + path, { method, headers });
-  const body = Buffer.from(await res.arrayBuffer());
   expect(rust, `${method} ${path} was left to Bun`).not.toBeNull();
-  const text = (b: Buffer) => b.toString("utf8");
-  expect({ status: rust.status, body: text(Buffer.from(rust.body, "base64")) }).toEqual({ status: res.status, body: text(body) });
-  for (const name of COMPARED) expect(rust.headers[name] ?? null, `${name} of ${method} ${path}`).toBe(res.headers.get(name));
-  return { status: res.status, body };
+  const body = Buffer.from(rust.body, "base64");
+  expect(seen(rust.status, (name) => rust.headers[name] ?? null, body)).toEqual(cases.take(caseOf(method, path)));
+  return { status: rust.status, body };
 }
 
 async function forwarded(path: string, options: Asked = {}): Promise<void> {
@@ -74,7 +91,14 @@ async function forwarded(path: string, options: Asked = {}): Promise<void> {
 
 beforeAll(async () => {
   if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-nodes/Cargo.toml`);
-  target = await startTarget();
+  const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
+  process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify([join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs")]);
+  try {
+    target = await startTarget({ env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1" } });
+  } finally {
+    if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
+    else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
+  }
   repo = join(dirname(target.home), "parity-nodes");
   mkdirSync(repo, { recursive: true });
   git(repo, "init", "--initial-branch=main");
@@ -121,7 +145,7 @@ function deliver(run: string, branch: string, attachment: string): void {
     .run(crypto.randomUUID(), run, JSON.stringify([attachment]));
 }
 
-describe("the runs of a node, Rust against Bun", () => {
+describe("the runs of a node, held to what Bun answered", () => {
   let run: string;
   let attachment: string;
 

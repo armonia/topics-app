@@ -48,15 +48,6 @@ export function resolveZone(tz: string, resolveLocal: ZoneResolver = fallbackTim
   return isLocalZone(tz) ? resolveLocal() : tz;
 }
 
-/**
- * The zone a schedule's next occurrence is calculated in, to be saved next to
- * `next_run_at`: the resolved zone for a `local` cron, `null` for anything the
- * zone cannot change (a fixed name, `every`, `at`).
- */
-export function zoneUsedBy(schedule: JobSchedule, resolveLocal: ZoneResolver = fallbackTimeZone): string | null {
-  return schedule.kind === 'cron' && isLocalZone(schedule.tz) ? resolveLocal() : null;
-}
-
 /** First run of a new `every` job: creation + min(N, this). */
 export const EVERY_FIRST_RUN_CAP_MINUTES = 5;
 
@@ -218,6 +209,3 @@ export function firstOccurrence(schedule: JobSchedule, now: Date, resolveLocal?:
   return nextOccurrence(schedule, now, resolveLocal);
 }
 
-
-/** A one-time schedule whose instant is gone: nothing can switch it on any more, so nothing of it waits (AUTO-05). */
-export const isSpentOneTime = (schedule: JobSchedule, at: Date): boolean => schedule.kind === "at" && Date.parse(schedule.at) <= at.getTime();

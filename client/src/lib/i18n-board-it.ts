@@ -43,7 +43,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.pausedActive': 'In pausa: i task di questa board restano in coda. Le altre board continuano.',
   'board.settings.overflow': 'Posto libero altrove: sposta su Cloud o PC',
   'board.settings.overflowTitle': 'Una card che non ha bisogno di questo Mac va su Cloud Claude (se c\'è credito) o sul PC appena uno dei due ha un posto libero, senza aspettare che il Mac sia pieno. Resta su questo Mac solo quando nessuna macchina ha posto, oppure se la card è «solo Mac» o «prima il piano».',
-  'board.settings.backlogTriage': 'Smista il backlog due volte al giorno',
+  'board.settings.backlogTriage': 'Smista il backlog quando una card nasce o cambia',
   'board.settings.backlogTriageTitle': 'Un modello economico sposta in todo le card del backlog che un agente può fare, chiede alla persona dove serve una decisione, e chiude una card già fatta solo con una prova confermata da un secondo modello.',
   'board.settings.stayLocal': 'Solo Mac: non spostare le card',
   'board.settings.stayLocalTitle': 'Le card di questa board toccano il Mac stesso (processi locali, l\'agente di Topics, sessioni, macOS): restano qui anche col Mac pieno.',
@@ -61,7 +61,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.settings.notRepoWarn': 'Questo progetto non è un repo git: con «worktree isolato» acceso ogni task verrà bloccato. Spegnilo per eseguire in-place, oppure inizializza un repo nella cartella del progetto.',
   'board.settings.nestedWorktreeWarn': 'La cartella di questo progetto è già un worktree di un altro repo: con «worktree isolato» acceso ogni task verrà bloccato. Spegnilo per eseguire in-place, oppure punta il progetto al repo originale.',
   // No longer "su Approva": Approve does not merge, and must not. The merge is
-  // decoupled from acceptance (server/routes/tasks.ts, "approve decoupled from
+  // decoupled from acceptance (the tasks route, "approve decoupled from
   // landing"), so this switch has exactly one automatic effect left, entering
   // Done. The label names it for what it does, and the note a card receives
   // when the merge is skipped quotes this same sentence.
@@ -220,6 +220,7 @@ const BOARD_TOOLS_IT: Dict = {
   'board.review.closed': "la card si chiude",
   'board.review.agentResumes': "l'agente riprende",
   'board.review.agentReads': "l'agente legge a fine turno",
+  'board.review.answerRecorded': "risposta registrata",
   'board.review.agentGoesOn': "Intanto l'agente continua",
   'board.review.agentWaits': "L'agente aspetta la tua risposta",
   'board.review.answered': "Hai risposto: {answer}.",
