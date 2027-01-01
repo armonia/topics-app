@@ -269,7 +269,8 @@ fn a_cli_turn_is_followed_again(name: &str, signal: &str) {
     assert_eq!(std::fs::read_to_string(spawned).unwrap().lines().count(), 1, "the turn was run again, not followed");
 }
 
-/// LOSSLESS-09: one turn the server would take down with it is enough, whoever else is safe.
+/// One turn the server would take down with it is enough, whoever else is safe.
+/// @covers LOSSLESS-09
 #[test]
 fn a_turn_inside_the_server_beside_one_in_the_broker_is_a_loss() {
     let (model_port, _) = model();
@@ -285,7 +286,8 @@ fn a_turn_inside_the_server_beside_one_in_the_broker_is_a_loss() {
     std::fs::write(gate, "").unwrap();
 }
 
-/// LOSSLESS-09: with the broker off the turn of a CLI is a child of the server.
+/// With the broker off the turn of a CLI is a child of the server.
+/// @covers LOSSLESS-09
 #[test]
 fn with_the_broker_off_no_restart_is_lossless() {
     let mut server = Server::new("broker-off", true);
