@@ -249,7 +249,10 @@ test("three native turns in flight survive a server restart, nothing redone and 
     test.info().annotations.push({ type: "restart-ms", description: String(backAfterMs) });
     expect(health.status, "the new server answers /__daemon/healthz").toBe(200);
     expect(health.body?.pid, "it is a new process").not.toBe(healthBefore.body?.pid);
-    expect(health.body?.losslessRestart, "the new server says a restart loses no turn").toBe(true);
+    // Asked again for a moment: while the dispatcher takes its card's turn up again the server says false, the safe side.
+    await expect.poll(async () => (await daemonHealth()).body?.losslessRestart, {
+      timeout: 3_000, intervals: [100], message: "the new server says a restart loses no turn",
+    }).toBe(true);
     expect(backAfterMs, "the server is back within 5 s of the SIGTERM").toBeLessThanOrEqual(5_000);
 
     // ── The chat: same row, every piece once, in order. ──
