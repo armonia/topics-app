@@ -43,7 +43,7 @@ export async function expectStableShape(target: Locator, change: () => Promise<u
 }
 
 /** What to follow: a locator, and the number read from it on each frame. */
-export interface Follow { target: Locator; read: "top" | "bottom" | "height" | "width" | "opacity" | "groundOpacity" | "turn" }
+export interface Follow { target: Locator; read: "top" | "bottom" | "height" | "width" | "opacity" | "turn" }
 
 type Sample = { t: number; v: Record<string, number | null> };
 
@@ -72,7 +72,6 @@ export async function sampleFrames(
         if (read === "bottom") return r.bottom;
         if (read === "height") return r.height;
         if (read === "width") return r.width;
-        if (read === "groundOpacity") return Number(getComputedStyle(el, "::before").opacity);
         if (read === "opacity") {
           let o = 1;
           for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
