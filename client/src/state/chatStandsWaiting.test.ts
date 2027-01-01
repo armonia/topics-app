@@ -32,7 +32,7 @@ describe('a chat that waits', () => {
     const card = { key: 'c', kind: 'card', label: 'Appigli', count: 1 };
     const text = (...a: Parameters<typeof saidOf> extends [unknown, unknown, ...infer R] ? R : never) => saidOf(tr as never, 'it', ...a)?.text;
     expect(text(followed('card'), null, none, [card])).toBe('chat.standing.followedBy Gioco');
-    expect(text(followed('question'), null, none, [card])).toBe('chat.standing.questionsOne');
+    expect(text(followed('question'), null, none, [card])).toBe('chat.standing.questionsOne 1');
     expect(text(followed('card'), null, { ...none, agents: 1, atWork: 1, agentNames: ['Spigolo'] }, [card])).toBe('chat.now.agentNamed Spigolo');
     expect(text(followed('card'), null, none, [{ ...card, kind: 'monitor' }])).toBe('chat.standing.waitsFor Appigli');
   });

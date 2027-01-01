@@ -4,13 +4,13 @@
  * for what, neutral, with the hourglass at its head and the words of the line over
  * its field; a shut project says the most urgent of what it holds.
  *
- * @covers LAYOUT-51, CHAT-WORK-02, ATTN-12
+ * @covers LAYOUT-51, CHAT-WORK-02, CHAT-CLOSE-02, ATTN-12
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { attentionUpdated, sessionKeyOf } from "./helpers/attention";
-import { dropRowScene, openRowScene, QUESTION, RECIPES, ROWS, seedRowScene, type RowScene } from "./helpers/row-scene";
+import { dropRowScene, KIDS, openRowScene, QUESTION, RECIPES, ROWS, seedRowScene, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 
@@ -88,6 +88,38 @@ for (const view of [{ name: "288", width: 1440, height: 900, column: 288, touch:
     });
   }
 }
+
+test("a card left to the board holds no row, and a sub-session at rest says which chat follows it", async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const sent = scene.cards.slice(0, 3).map(([, id]) => id);
+  const waits = sent.map((id, i) => ({ key: `card:${id}`, kind: "card", label: ["Carrello: totale sempre in vista", "Carrello: togli un articolo", "Buono sconto nel carrello"][i], taskId: id }));
+  const quiet = [ROWS.family, ...KIDS].map((name) => attentionUpdated(`topic:${scene.ids[name]}`, { state: "finished", lit: false }));
+  const live = await openRowScene(page, request, scene, { width: 288, states: [...states(), ...quiet] });
+  const say = (name: string, state: object) => live.send({ type: "close-state:updated", topicId: scene.ids[name], state: { phase: "waiting", handoff: null, waits: [], ...state } });
+  const [gone, sub] = [row(page, ROWS.family), row(page, ROWS.still)];
+  say(ROWS.family, { waits });
+  say(ROWS.still, { waits: waits.slice(0, 1) });
+  await expect(gone).toHaveAttribute("data-row-state", "waiting");
+  await expect(sub.getByTestId("row-waits")).toHaveText("Aspetta: Carrello: totale sempre in vista");
+  await page.screenshot({ path: info.outputPath("before.png") });
+
+  // The chat said it can be closed after opening them; the other is a sub-agent of an open chat.
+  say(ROWS.family, { phase: "undeclared", handedCards: sent });
+  const followedBy = { topicId: scene.ids[ROWS.family]!, name: "Sviluppo del negozio" };
+  say(ROWS.still, { waits: waits.slice(0, 1), followedBy });
+  await expect(gone).toHaveAttribute("data-row-state", "still");
+  await expect(gone.getByTestId("row-waits")).toHaveCount(0);
+  const words = "Non aspetta te: la segue «Sviluppo del negozio»";
+  await expect(sub.getByTestId("row-waits")).toHaveText(words);
+  await sub.click();
+  const line = page.getByTestId("chat-work-row").filter({ visible: true });
+  await expect(line.getByTestId("chat-standing")).toHaveText(words, { timeout: 15_000 });
+  await page.screenshot({ path: info.outputPath("after.png") });
+
+  // What it asks the person is still said first, in amber.
+  say(ROWS.still, { waits: [{ key: "question:1", kind: "question", label: "x" }, waits[0]], followedBy });
+  await expect(line.getByTestId("chat-standing")).toContainText("Aspetta la tua risposta");
+});
 
 test("the tab of a chat that asks while it works is lit as its row, and one that waits has the hourglass", async ({ page, request }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });
