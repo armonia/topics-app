@@ -557,7 +557,7 @@ impl WorktreeManager {
     /// `delete` at the end of a piece of work (a landed card, a losing attempt, a
     /// dispatcher clean-up): what git ignores in the folder is on no branch, so it goes
     /// to the Trash. One the Trash refuses stays, row and branch included, and the error
-    /// says why. Where the system has no Trash git removes it, without `--force`.
+    /// says why. With no door (`None`) git removes it, without `--force`.
     pub fn delete_to_trash(&self, id: &str, trash: Option<TrashDoor>) -> Result<bool> {
         let row = self.store.get(id)?;
         let project = row.as_ref().and_then(|row| self.ports.project(&row.project_id));

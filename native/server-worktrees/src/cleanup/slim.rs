@@ -131,7 +131,7 @@ fn cargo_clean(cargo: &str, target: &Path) -> bool {
     exec::run(&argv, run, exec::WRITE).is_ok_and(|out| out.ok()) && !target.exists()
 }
 
-fn contains_precious(ports: &dyn WorktreePorts, dir: &Path) -> bool {
+fn contains_precious(is_precious: &dyn Fn(&str) -> bool, dir: &Path) -> bool {
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
         // Unreadable is never "nothing inside".
@@ -140,7 +140,7 @@ fn contains_precious(ports: &dyn WorktreePorts, dir: &Path) -> bool {
             let Ok(entry) = entry else { return true };
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => stack.push(entry.path()),
-                Ok(_) if !ports.is_precious(&entry.file_name().to_string_lossy()) => {}
+                Ok(_) if !is_precious(&entry.file_name().to_string_lossy()) => {}
                 _ => return true,
             }
         }
@@ -149,7 +149,7 @@ fn contains_precious(ports: &dyn WorktreePorts, dir: &Path) -> bool {
 }
 
 struct Scan<'a> {
-    ports: &'a dyn WorktreePorts,
+    is_precious: &'a dyn Fn(&str) -> bool,
     skip: &'a Skip,
     siblings: bool,
     found: Vec<String>,
@@ -172,7 +172,7 @@ impl Scan<'_> {
                 && name == BESIDE.0
                 && !self.skip.contains(&name)
                 && dir.join(BESIDE.1).exists()
-                && !contains_precious(self.ports, &path);
+                && !contains_precious(self.is_precious, &path);
             if beside || is_slimmable_dir_name(&name, |marker| path.join(marker).exists(), self.skip) {
                 self.found.push(relative);
             } else if depth < MAX_DEPTH {
@@ -209,10 +209,15 @@ fn refuse_all(candidates: Vec<String>, reason: SlimRefusal) -> SlimResult {
 }
 
 pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, options: &SlimOptions) -> SlimResult {
+    slim_folder(&|name| ports.is_precious(name), root, skip, options)
+}
+
+/// The same where nobody holds the collector's ports.
+pub(crate) fn slim_folder(is_precious: &dyn Fn(&str) -> bool, root: &Path, skip: &Skip, options: &SlimOptions) -> SlimResult {
     if !root.exists() {
         return SlimResult::default();
     }
-    let mut scan = Scan { ports, skip, siblings: options.sibling_proofs, found: Vec::new() };
+    let mut scan = Scan { is_precious, skip, siblings: options.sibling_proofs, found: Vec::new() };
     scan.walk(root, "", 1);
     let candidates = scan.found;
     if candidates.is_empty() {

@@ -375,7 +375,7 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where the system has none (a headless Linux) the folder SHALL go to Topics' own,
+never as freed. Where the system has none (a headless Linux, Windows) the folder SHALL go to Topics' own,
 `~/.topics/removed-folders`, an expired quarantine included: one door (`folderTrash`) serves the
 timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
@@ -507,6 +507,8 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 #### Scenario: a node with no Trash of its own
 - **GIVEN** a headless Linux, and a folder a land, a clean-up or a timed round takes away
 - **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
+
+> Tests: `native/server-worktrees/src/cleanup/topics_trash_tests.rs` (the rules), `native/server-app/src/wire/worktrees/tests.rs` (a closed card on a system with no Trash).
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

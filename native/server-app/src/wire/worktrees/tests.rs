@@ -388,3 +388,103 @@ async fn a_quiet_copy_arms_no_cleanup_and_any_other_server_does() {
     assert!(app.services.find::<timers::Armed>().is_some());
     assert!(dir.join("server-env.json").is_file());
 }
+
+const HOUR: i64 = 3_600_000;
+
+/// Runs the named case again in a process whose environment has no Trash: the answer is read
+/// there. `Some`: this is that process, with its own `TOPICS_HOME`.
+fn without_a_trash(at: &Scratch, case: &str) -> Option<PathBuf> {
+    const CHILD: &str = "TOPICS_TEST_WITHOUT_TRASH";
+    if std::env::var_os(CHILD).is_some() {
+        return std::env::var_os("TOPICS_HOME").map(PathBuf::from);
+    }
+    let ran = Command::new(std::env::current_exe().unwrap())
+        .args([&format!("wire::worktrees::tests::{case}"), "--exact", "--nocapture"])
+        .envs([(CHILD, "1"), ("TOPICS_E2E", "1"), ("TOPICS_TEST_BOOT_TIMER_MS", "300")])
+        .env("TOPICS_HOME", at.0.join("topics-home"))
+        .output()
+        .unwrap();
+    let said = [ran.stdout, ran.stderr].map(|out| String::from_utf8_lossy(&out).into_owned()).concat();
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}");
+    None
+}
+
+/// A folder Topics put in its own Trash `days` ago, as its card says.
+fn entry_of(trash: &Path, name: &str, days: i64) -> PathBuf {
+    let at = topics_server_core::js::now_ms() - days * 24 * HOUR;
+    let entry = trash.join(format!("{at:013}-{name}"));
+    std::fs::create_dir_all(entry.join("folder")).unwrap();
+    let card = json!({
+        "version": 1, "id": entry.file_name().unwrap().to_str(), "from": "/gone", "name": name, "repo": null, "branch": null,
+        "head": null, "task": null, "at": topics_server_core::js::iso_time(at), "bytes": 0,
+    });
+    std::fs::write(entry.join("entry.json"), card.to_string()).unwrap();
+    entry
+}
+
+async fn within_20_s(done: impl Fn() -> bool) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() && std::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    done()
+}
+
+/// Windows, or a Linux nobody sits at: the folder of a closed card goes to Topics' own
+/// Trash, and the cleanup's round takes it away for good after seven days.
+///
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_seven_days() {
+    let at = Scratch::new("own-trash");
+    let Some(home) = without_a_trash(&at, "where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_seven_days") else { return };
+    let app = app(&at);
+    card_in_a_past_root(&at, &app);
+    // Its work is on origin: nothing else holds the folder.
+    git_in(&at.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+    git_in(&at.0.join("repo"), &["remote", "add", "origin", at.0.join("origin.git").to_str().unwrap()]);
+    git_in(&at.0.join("repo"), &["push", "-q", "origin", "main"]);
+    crate::wire::dispatcher::start(&app);
+    let (tree, trash, reports) = (at.0.join("root/demo/tree"), home.join("removed-folders"), gate::report_dir());
+    // Past the day in which a new installation only tells.
+    wt::mark_announced(&reports, 0, 0, topics_server_core::js::now_ms() - 48 * HOUR).unwrap();
+    let (old, young) = (entry_of(&trash, "aaaaaa", 8), entry_of(&trash, "bbbbbb", 6));
+    timers::arm(&app, false, &reports);
+
+    card_closed(&app, "t1");
+    let moved = || std::fs::read_dir(&trash).ok().and_then(|entries| entries.flatten().map(|e| e.path()).find(|e| e.join("folder/.git").exists()));
+    within_20_s(|| moved().is_some()).await;
+    let notes = Connection::open(topics_server_db::database_file_path(&app.ctx.data_dir, false))
+        .and_then(|db| db.query_row("SELECT GROUP_CONCAT(content) FROM task_comments WHERE task_id = 't1'", [], |r| r.get::<_, Option<String>>(0)));
+    let entry = moved().unwrap_or_else(|| panic!("the folder is not in Topics' own Trash, still in its place: {}, the card says {notes:?}", tree.exists()));
+    assert!(!tree.exists());
+    let card: Value = serde_json::from_slice(&std::fs::read(entry.join("entry.json")).unwrap()).unwrap();
+    assert_eq!((card["task"].as_str(), card["branch"].as_str()), (Some("t1"), Some("work")), "{card}");
+
+    // The round of the same timer: what is there since eight days goes, since six stays.
+    assert!(within_20_s(|| !old.exists()).await, "eight days later it is still there");
+    assert!(young.join("folder").exists() && entry.exists());
+}
+
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn the_switch_off_file_holds_topics_own_trash_and_list_does_not() {
+    let at = Scratch::new("own-trash-off");
+    let Some(home) = without_a_trash(&at, "the_switch_off_file_holds_topics_own_trash_and_list_does_not") else { return };
+    let app = app(&at);
+    sql(&app, "INSERT INTO app_settings (id, worktree_gc_mode) VALUES (1, 'list') ON CONFLICT(id) DO UPDATE SET worktree_gc_mode = 'list';");
+    let old = entry_of(&home.join("removed-folders"), "aaaaaa", 8);
+    let off = gate::report_dir().join("disabled");
+    std::fs::create_dir_all(off.parent().unwrap()).unwrap();
+    std::fs::write(&off, "").unwrap();
+    let db = app.ctx.db.clone();
+    tokio::task::spawn_blocking(move || {
+        gate::empty_topics_trash(&db);
+        assert!(old.exists());
+        std::fs::remove_file(&off).unwrap();
+        gate::empty_topics_trash(&db);
+        assert!(!old.exists());
+    })
+    .await
+    .unwrap();
+}

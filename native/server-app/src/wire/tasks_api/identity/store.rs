@@ -93,7 +93,7 @@ pub(super) fn message_by_id(env: &Env, id: &str) -> Answer {
 /// Git, setup and ports of a losing attempt's checkout go with the row: the manager's work.
 pub(super) fn worktree_delete(env: &Env, id: &str) -> Answer {
     let manager = env.app.services.find::<WorktreeManager>().ok_or_else(|| not_wired("server-worktrees::WorktreeManager::delete_to_trash"))?;
-    manager.delete_to_trash(id, trash_door()).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
+    manager.delete_to_trash(id, Some(trash_door(&env.app.ctx.db))).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
 }
 
 fn machines(env: &Env, what: &str) -> Result<(std::sync::Arc<MachineStore>, tokio::runtime::Handle), PortError> {
