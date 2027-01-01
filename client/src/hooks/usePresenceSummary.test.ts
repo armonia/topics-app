@@ -24,13 +24,15 @@ test('a poll that changed only the age of the sample rewrites nothing', () => {
     },
   };
   const sample = { openSessions: 3, externalSessions: 1, externalWorking: 0, workingSessions: 2, activeTasks: 4, focusProject: 'demo', stale: false };
+  // The age travels with the counts and is no part of their type.
+  const polled = (ageMs: number, workingSessions = sample.workingSessions) => ({ ...sample, workingSessions, ageMs });
 
-  rememberCounts({ ...sample, ageMs: 120 });
-  rememberCounts({ ...sample, ageMs: 8_150 });
-  rememberCounts({ ...sample, ageMs: 16_180 });
+  rememberCounts(polled(120));
+  rememberCounts(polled(8_150));
+  rememberCounts(polled(16_180));
   expect(writes).toBe(1);
 
-  rememberCounts({ ...sample, workingSessions: 5, ageMs: 120 });
+  rememberCounts(polled(120, 5));
   expect(writes).toBe(2);
   expect(JSON.parse(stored!).workingSessions).toBe(5);
 });
