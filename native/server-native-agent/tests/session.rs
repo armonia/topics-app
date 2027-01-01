@@ -63,6 +63,10 @@ async fn the_conversation_sent_to_the_host_is_not_held_while_the_turn_runs() {
     w.broker.spec_written().await;
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(!running.is_finished() && freed.load(std::sync::atomic::Ordering::SeqCst), "the turn holds the copy it has sent");
+    // The text of it stays only until the host proves it has it.
+    assert!(w.detached.keeps_opening("topic:t1"), "a spec lost with its socket could not be sent again");
+    w.broker.feed(ID, &[json!({ "e": "text", "d": "a" })]);
+    assert!(!w.detached.keeps_opening("topic:t1"), "the turn holds the line its host has heard");
     w.broker.feed(ID, &answer("hi"));
     running.await.unwrap().unwrap();
 }

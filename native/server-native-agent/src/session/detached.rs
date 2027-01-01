@@ -255,6 +255,14 @@ impl Follow {
         *lock(&self.opening) = Opening { line: Some(line), sent_at: js::now_ms(), resends: 0 };
     }
 
+    /// A host that has written anything got its turn: the line, the whole conversation as
+    /// text, is never sent again. Called after each of the two that can come last.
+    fn forget_heard_opening(&self) {
+        if lock(&self.bytes).consumed > 0 {
+            lock(&self.opening).line = None;
+        }
+    }
+
     /// Safe to repeat: a host runs one spec per tag, also after its turn ended.
     fn resend_opening(&self, owner: &Inner, now: i64) {
         let mut opening = lock(&self.opening);
@@ -372,6 +380,7 @@ impl BrokerSink for Sink {
             bytes.reader.push_bytes(chunk.get(skip..).unwrap_or_default());
             bytes.reader.state.end.is_some()
         };
+        follow.forget_heard_opening();
         // `end` is the last line the host writes: the turn is over even if the
         // exit frame is late (or lost with a socket).
         if ended {
@@ -630,6 +639,7 @@ impl Detached {
             let line = spec_line(spec.borrow());
             inner.broker.write(&id, &line).map_err(TurnError::Broker)?;
             follow.set_opening(line);
+            follow.forget_heard_opening();
             Ok(())
         };
         if let Err(error) = started.await {
@@ -751,6 +761,12 @@ impl Detached {
             return Ok((ReattachOutcome::Dead, done));
         }
         Ok((if asks { ReattachOutcome::AwaitingInput } else { ReattachOutcome::Live }, done))
+    }
+
+    /// The turn of this session is still kept to be sent again: its host has said nothing yet.
+    pub fn keeps_opening(&self, session_key: &str) -> bool {
+        let follow = lock(&self.inner.followed).get(&broker_id_for(session_key)).cloned();
+        follow.is_some_and(|f| lock(&f.opening).line.is_some())
     }
 
     /// `resyncDetachedTurn`: false when no turn of this session is followed.
