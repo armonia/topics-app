@@ -345,7 +345,10 @@ async function launch(app: string, label: string, updates = true): Promise<App> 
   if (!updates) env.TOPICS_AUTO_UPDATE = "0";
   if (OS === "linux") return { view: await linuxWebview(app, env, log), log };
   const out = openSync(log, "w");
-  spawn(app, [], { stdio: ["ignore", out, out], detached: OS !== "windows", env }).unref();
+  // A Mac person opens the app from the Dock, and the updater relaunches it through `open`: both
+  // start it in `/`. The chat daemon's socket is named after that folder, so an old app started
+  // from this checkout would leave a daemon the new one never looks for.
+  spawn(app, [], { stdio: ["ignore", out, out], detached: OS !== "windows", cwd: OS === "macos" ? "/" : undefined, env }).unref();
   return { view: OS === "windows" ? windowsWebview : null, log };
 }
 
