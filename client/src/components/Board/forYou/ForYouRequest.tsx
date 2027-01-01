@@ -18,7 +18,7 @@ import type { Locale } from '../../../lib/i18n';
 import { isVideoPath } from '../../../lib/mediaKind';
 import { ENTER, MOD_ENTER } from '../../../lib/shortcutLabel';
 import { stripMarkdown } from '../../../lib/stripMarkdown';
-import { changeDecision, useDecision } from '../../../state/cardDecisions';
+import { changeDecision, useDecision, useUnsentAt } from '../../../state/cardDecisions';
 import { Button, RowButton, TextButton } from '../../../ui/primitives/Button';
 import { TextField } from '../../../ui/primitives/Field';
 import { AnswerButtons } from '../AnswerButtons';
@@ -128,6 +128,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
     : asksYesNo(question) || approve ? [yesWords(tr('board.forYou.yes')), noWords(tr('board.forYou.noWhy'))]
     : [];
   const shown: CardAnswer[] = settled ? [] : choicesNow;
+  const lostAt = useUnsentAt(task.id, shown);
   // What the yes does: said by the asker, else by the card's own action. «Read it» is no yes: it says something only
   // when it closes the card.
   const closes = approve ? tr(reviewPlaceOf(task)?.lands ? 'board.forYou.yesLands' : 'board.forYou.yesCloses') : null;
@@ -210,7 +211,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
   const choices = shown.length > 0 && (
     <div data-testid="for-you-answers" className="min-w-0 max-w-full">
       <AnswerButtons
-        answers={shown} marked={chosen ?? marked} enter={chosen !== null || !consent ? ENTER : MOD_ENTER} busy={busy} even={detailed}
+        answers={shown} marked={chosen ?? marked} lostAt={lostAt} enter={chosen !== null || !consent ? ENTER : MOD_ENTER} busy={busy} even={detailed}
         onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
       />
     </div>
@@ -221,6 +222,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
         <div className={phone ? 'min-h-0 overflow-y-auto' : ''}>
           <div className={column}>
             {yesDoes && <p data-testid="for-you-yes" className="line-clamp-3 break-words text-compact leading-4 text-app-text-secondary">{yesDoes}</p>}
+            {lostAt >= 0 && <p role="status" data-testid="answer-unsent" className="mt-1 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.confirmUnsent')}</p>}
             {!settled && why && <p data-testid="review-why" className="text-compact leading-4 text-app-text-secondary">{why}</p>}
             {error && <p role="alert" className="mt-1 text-compact leading-4 text-rose-600 dark:text-rose-400">{error}</p>}
             {/* On a computer «Later» stands at the right end of the first row of answers. */}

@@ -5,10 +5,12 @@
  * the next card would slide under the finger and the second tap would answer the wrong question. And what cannot be
  * undone leaves only after `HOLD_MS`, with an «Undo» on the card.
  *
- * Nothing is written anywhere: a held choice is this window's memory and its timer. Closing the board, the tab or the
- * app inside those seconds means it never left, and the card is as it was.
+ * A held choice is this window's memory and its timer: another page of Topics does not stop it. The page hidden,
+ * closed or reloaded inside those seconds does (`leavePage`): an answer that can be undone leaves at once, one that
+ * cannot never leaves by itself, and is asked again when the person is back.
  */
 import { setAnsweredCards } from '../lib/boardTasksStore';
+import { outliving } from '../lib/shell/net';
 import { useCallback, useEffect, useId, useMemo, useSyncExternalStore } from 'react';
 import { cardTurns, type TurnCard } from '../../../shared/person-turns';
 import type { BoardTask } from '../lib/board';
@@ -45,6 +47,8 @@ export interface CardDecision {
 export interface NewDecision extends Pick<CardDecision, 'task' | 'question' | 'said' | 'next' | 'words' | 'changeable' | 'height'> {
   /** It waits `HOLD_MS`, with «Undo», before it leaves. */
   hold: boolean;
+  /** Once it has left it cannot be undone (irreversible, money, public, people, merges, sends): it never leaves unseen. */
+  commits: boolean;
   /** Sends it. `false`: it was refused, and the card already says why. */
   send: () => Promise<boolean>;
 }
@@ -60,6 +64,8 @@ const feeds = new Map<string, readonly BoardTask[]>();
  */
 let order: Order = new Map();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** What a held choice would send, and whether it commits the person. */
+const waiting = new Map<string, Pick<NewDecision, 'send' | 'commits'>>();
 const listeners = new Set<() => void>();
 
 export const orderOf = (tasks: readonly BoardTask[]): Order => new Map(tasks.filter((t) => t.status === 'review').map((t) => [t.id, t.updatedAt]));
@@ -84,6 +90,7 @@ function later(id: string, ms: number, run: () => void): void {
 export function dropDecision(id: string): void {
   clearTimeout(timers.get(id));
   timers.delete(id);
+  waiting.delete(id);
   if (decisions.has(id)) write(id, null);
 }
 
@@ -101,7 +108,7 @@ async function leave(id: string, d: CardDecision, send: NewDecision['send']): Pr
   }
 }
 
-export function decide({ hold, send, ...said }: NewDecision): void {
+export function decide({ hold, commits, send, ...said }: NewDecision): void {
   const id = said.task.id;
   if (['held', 'sending'].includes(decisions.get(id)?.phase ?? '')) return;
   // Answered again: the choice that never left is history.
@@ -109,9 +116,11 @@ export function decide({ hold, send, ...said }: NewDecision): void {
   const d: CardDecision = { ...said, phase: 'held', until: Date.now() + HOLD_MS };
   if (!hold) { void leave(id, d, send); return; }
   write(id, d);
+  waiting.set(id, { send, commits });
   later(id, HOLD_MS, () => {
-    if (Date.now() > d.until + SLEPT_MS) dropDecision(id);
-    else void leave(id, d, send);
+    // A timer that slept with the machine: nobody is looking, and nothing is lost in silence.
+    if (Date.now() > d.until + SLEPT_MS) giveUp(id, d);
+    else { waiting.delete(id); void leave(id, d, send); }
   });
 }
 
@@ -149,14 +158,33 @@ const onUnsent = (l: () => void): (() => void) => { unsentListeners.add(l); retu
 const unsentNow = (): readonly UnsentChoice[] => unsent;
 export const useUnsent = (): readonly UnsentChoice[] => useSyncExternalStore(onUnsent, unsentNow, unsentNow);
 
+/** Where, among these answers, stands the one chosen on this card that never left; -1: none. */
+export function useUnsentAt(taskId: string, labels: readonly { label: string }[]): number {
+  const lost = useUnsent().find((u) => u.id === taskId);
+  return lost ? labels.findIndex((answer) => answer.label === lost.said) : -1;
+}
+
+/** A held choice that will not leave by itself: written down, to be asked again. */
+function giveUp(id: string, d: CardDecision): void {
+  keepUnsent([...unsent.filter((u) => u.id !== id), { id, title: d.task.text, said: d.said }]);
+  dropDecision(id);
+}
+
 /**
- * Every choice still waiting is given up: whoever made it is no longer looking. It is never sent behind their back,
- * and never lost in silence: what was about to leave is written down for when they are back.
+ * The page is hidden, closed or reloaded with choices still waiting. One that can be undone leaves now, once, in a
+ * request that outlives the page; one that cannot is never sent behind the person's back. Both events of a phone
+ * land here: the second finds nothing left to do.
  */
-export function cancelHeld(): void {
+export function leavePage(): void {
   for (const [id, d] of decisions) {
-    if (d.phase === 'held') keepUnsent([...unsent.filter((u) => u.id !== id), { id, title: d.task.text, said: d.said }]);
-    if (d.phase === 'held' || d.phase === 'changing') dropDecision(id);
+    if (d.phase === 'changing') { dropDecision(id); continue; }
+    if (d.phase !== 'held') continue;
+    const held = waiting.get(id);
+    if (!held || held.commits) { giveUp(id, d); continue; }
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    waiting.delete(id);
+    void outliving(() => leave(id, d, held.send));
   }
 }
 
@@ -207,16 +235,14 @@ export function useStillAsking(tasks: readonly (TurnCard & { id: string })[]): n
   return useSyncExternalStore(subscribe, count, count);
 }
 
-let boards = 0;
-if (typeof window !== 'undefined') window.addEventListener?.('pagehide', cancelHeld);
+if (typeof window !== 'undefined') window.addEventListener?.('pagehide', leavePage);
+if (typeof document !== 'undefined') document.addEventListener?.('visibilitychange', () => { if (document.visibilityState === 'hidden') leavePage(); });
 
 /** The rows a board draws. `onStale`: a card changed under a choice that had not left yet. */
 export function useDecidedRows(feed: readonly BoardTask[], onStale: (taskId: string) => void): readonly BoardTask[] {
   const decided = useSyncExternalStore(subscribe, all, all);
   const board = useId();
   useEffect(() => { feeds.set(board, feed); return () => { feeds.delete(board); }; }, [board, feed]);
-  // With the last board closed nobody can press «Undo».
-  useEffect(() => { boards++; return () => { if (--boards === 0) cancelHeld(); }; }, []);
   useEffect(() => {
     if (![...decided.values()].some((d) => d.phase === 'held')) return;
     giveUpChanged(new Map(feed.map((t) => [t.id, t]))).forEach(onStale);
@@ -228,6 +254,7 @@ export function useDecidedRows(feed: readonly BoardTask[], onStale: (taskId: str
 export function __resetDecisions(): void {
   for (const id of [...timers.keys()]) clearTimeout(timers.get(id));
   timers.clear();
+  waiting.clear();
   decisions = new Map();
   setAnsweredCards(null);
   unsent = [];

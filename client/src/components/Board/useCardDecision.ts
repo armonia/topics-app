@@ -90,6 +90,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const given = useMemo(() => (steps.length > 1 ? readGiven(raw, first).slice(0, steps.length - 1) : []), [raw, first, steps.length]);
   const step = given.length;
   const now = steps[step];
+  // Only what the question declares: nothing is guessed from its words.
+  const cannotUndo = (now?.askClass ?? task.humanAskClass) === 'irreversible';
   // The answers leave together with the last one: it commits the person if any of them does.
   const commits = !!now && (now.consent || (step === steps.length - 1 && steps.some((s) => s.consent)));
   const keepGiven = (next: string[]) => setRaw(next.length ? JSON.stringify({ first, given: next }) : '');
@@ -133,7 +135,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     // The correction to an answer already given leaves at once: that one could be changed, so this one can too.
     if (changing) dropDecision(task.id);
     decide({
-      task, question, hold: holdAll || consent, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
+      task, question, hold: holdAll || consent, commits: consent || cannotUndo, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
       said: steps.length > 1 ? tr('board.review.allAnswered', { n: steps.length }) : said,
       send: async () => {
         const ok = await send(whole, each);
@@ -147,7 +149,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const act = (choice: TaskChoice, said: string, next: string, hold: boolean, option?: string) => {
     onReplying(false);
     onError(null);
-    decide({ task, question, said, next, hold: holdAll || hold, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
+    decide({ task, question, said, next, hold: holdAll || hold, commits: hold || cannotUndo, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
   };
 
   const decisions = reviewDecisions(task, tr);

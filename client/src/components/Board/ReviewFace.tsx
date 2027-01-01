@@ -8,7 +8,7 @@ import { getMinuteClockSnapshot, subscribeMinuteClock } from '../../lib/minuteCl
 import { isComposingKey } from '../../lib/isComposingKey';
 import { ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
-import { changeDecision, dropDecision, useDecision, type CardDecision } from '../../state/cardDecisions';
+import { changeDecision, dropDecision, useDecision, useUnsentAt, type CardDecision } from '../../state/cardDecisions';
 import { Button, TextButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { AnswerButtons, Thumb } from './AnswerButtons';
@@ -104,6 +104,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
     height: () => face.current?.offsetHeight,
   });
   const shown = settled || (replying && !reply.beside) ? [] : answers;
+  const lostAt = useUnsentAt(task.id, shown);
   const marked = useAnswerKeys(card, {
     id: `${task.id}:${step}:${decision?.phase ?? ''}`,
     recommended: shown[0]?.recommended ? 0 : null,
@@ -166,8 +167,9 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
             ? <div onClick={(e) => e.stopPropagation()}><Receipt decision={decision} onChange={() => { changeDecision(task.id); reply.again(); }} /></div>
             : shown.length > 0 && (
               <div data-testid="review-answers" className="mt-2" onClick={(e) => e.stopPropagation()}>
+                {lostAt >= 0 && <p role="status" data-testid="answer-unsent" className="mb-1 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.confirmUnsent')}</p>}
                 <AnswerButtons
-                  answers={shown} marked={marked} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
+                  answers={shown} marked={marked} lostAt={lostAt} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
                   onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
                 />
               </div>

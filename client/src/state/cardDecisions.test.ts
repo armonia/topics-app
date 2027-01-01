@@ -3,15 +3,16 @@ import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import type { BoardTask } from '../lib/board';
 import { boardWaitGroups, boardWorkCounts } from '../lib/boardTabCounts';
 import { __resetBoardTasks, getCountedTasks, setBoardTasks } from '../lib/boardTasksStore';
-import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, __unsent, cancelHeld, changeDecision, decide, dropDecision, giveUpChanged, orderOf, withDecisions } from './cardDecisions';
+import { HOLD_MS, LEFT_MS, SETTLE_MS, __decisions, __resetDecisions, __unsent, leavePage, changeDecision, decide, dropDecision, giveUpChanged, orderOf, withDecisions } from './cardDecisions';
 
+import { apiFetch, outliving } from '../lib/shell/net';
 const card = (id: string, over: Partial<BoardTask> = {}) => ({ id, text: id, status: 'review', archived: false, deliveryCommit: 'abc', ...over }) as BoardTask;
 const phase = (id: string) => __decisions().get(id)?.phase;
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 let sent: string[] = [];
 const choose = (task: BoardTask, hold: boolean, ok = true) => decide({
-  task, question: 'q', said: 'Sì', next: '', hold, changeable: !hold, send: async () => { sent.push(task.id); return ok; },
+  task, question: 'q', said: 'Sì', next: '', hold, commits: hold, changeable: !hold, send: async () => { sent.push(task.id); return ok; },
 });
 
 describe('what was just decided', () => {
@@ -57,14 +58,35 @@ describe('what was just decided', () => {
     expect(phase('a')).toBeUndefined();
   });
 
-  test('closing the board in the pause means nothing leaves, and what was about to is written down until answered again', () => {
+  test('the page closed in the pause: what cannot be undone never leaves, and is written down until answered again', () => {
     choose(card('a'), true);
-    cancelHeld();
+    leavePage();
     jest.advanceTimersByTime(HOLD_MS * 2);
     expect([sent, phase('a')]).toEqual([[], undefined]);
     expect(__unsent()).toEqual([{ id: 'a', title: 'a', said: 'Sì' }]);
     choose(card('a'), true);
     expect(__unsent()).toEqual([]);
+  });
+
+  test('the page hidden in the pause: what can be undone leaves at once, once, and the second event finds nothing', async () => {
+    decide({ task: card('a'), question: 'q', said: 'Sì', next: '', hold: true, commits: false, changeable: false, send: async () => { sent.push('a'); return true; } });
+    leavePage();
+    leavePage();
+    await settle();
+    expect([sent, phase('a'), __unsent()]).toEqual([['a'], 'sent', []]);
+    jest.advanceTimersByTime(HOLD_MS * 2);
+    expect(sent).toEqual(['a']);
+  });
+
+  test('what leaves with the page asks the server in a request that outlives it, and nothing else does', async () => {
+    const asked: (boolean | undefined)[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => { asked.push(init?.keepalive); return new Response('{}'); }) as typeof fetch;
+    try {
+      await apiFetch('/api/x', { method: 'POST' });
+      await outliving(() => apiFetch('/api/x', { method: 'POST' }));
+      expect(asked).toEqual([undefined, true]);
+    } finally { globalThis.fetch = real; }
   });
 
   test('a card that changed under the choice, or is gone, gives it up; one that did not keeps it', () => {
@@ -99,7 +121,7 @@ test('an answer held leaves every number at once, and «Undo» puts it back in a
   setBoardTasks([card]);
   const numbers = () => [boardWorkCounts(getCountedTasks(), null).find((c) => c.kind === 'needsYou')?.n ?? 0, boardWorkCounts(getCountedTasks(), 'p').find((c) => c.kind === 'needsYou')?.n ?? 0, boardWaitGroups(getCountedTasks(), null).length];
   expect(numbers()).toEqual([1, 1, 1]);
-  decide({ task: card, question: 'Ok?', said: 'Sì', next: '', words: 'Sì', changeable: true, height: undefined, hold: true, send: async () => true });
+  decide({ task: card, question: 'Ok?', said: 'Sì', next: '', words: 'Sì', changeable: true, height: undefined, hold: true, commits: false, send: async () => true });
   expect(numbers()).toEqual([0, 0, 0]);
   dropDecision('x');
   expect(numbers()).toEqual([1, 1, 1]);
