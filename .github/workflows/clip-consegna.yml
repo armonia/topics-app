@@ -1,169 +1,170 @@
 name: Clip di consegna (una spec, video)
-
-# LA PROVA FILMATA DI UNA SPEC, SU UNA MACCHINA SCARICA.
-#
-# Il protocollo board chiede un .webm per le card di comportamento, e il Mac non
-# e' il posto dove produrlo: la card 8d9e2ebc e' rimasta aperta esattamente per
-# questo, con la macchina fra 2,7 e 5 GB liberi contro i 6 del pavimento e load
-# fra 74 e 99. Playwright in quelle condizioni da' un timeout, e un timeout non
-# e' una prova. Un runner GitHub e' scarico per definizione.
-#
-# Non duplica la nightly: quella misura la suite, questo produce UN filmato di
-# UNA spec, su richiesta. Gli interruttori esistono gia' in playwright.config.ts
-# (E2E_EVIDENCE accende il trace, E2E_VIDEO aggiunge la clip, E2E_SLOWMO mette i
-# 300 ms davanti a ogni azione perche' sia guardabile da un umano): qui si
-# accendono, non si reinventano.
+# Throwaway branch: the proofs of a delivery on free machines. Never merged.
 on:
   workflow_dispatch:
     inputs:
-      spec:
-        description: "La spec da filmare (percorso, con o senza :riga)"
-        required: true
-        default: "tests/e2e/terminal-input-queue.spec.ts"
-      grep:
-        description: "Filtro sul titolo, per filmare UN test invece di tutto il file"
-        required: false
-        default: ""
-      repeat:
-        description: "Ripeti la spec; sopra 1 disattiva i retry e ripete ogni test"
-        required: false
-        type: number
-        default: 1
-      load:
-        description: "Occupa tutti i core del runner mentre gira la spec"
-        required: false
-        type: boolean
-        default: false
-      slowmo:
-        # DEFAULT `false`, ed e' una lezione pagata: la prima corsa di questo
-        # workflow (run 35395057769) e' uscita ROSSA con slowMo acceso, su una
-        # spec che verde lo e'. `terminal-input-queue` tiene la riconnessione
-        # ferma 2 s e batte 14 tasti dentro quella finestra: a 300 ms per tasto
-        # ci vogliono oltre 4 s, il riattacco arriva a meta' battitura e
-        # l'asserzione «nessuna connessione nuova mentre scrivo» cade. Il
-        # rallentatore non e' neutro, sposta il TEMPO che la spec misura, e un
-        # rosso cosi' fa perdere mezz'ora a cercare un difetto che non c'e'.
-        # La stessa spec, stesso workflow, slowmo=false: verde, run 35396299152,
-        # video.webm da 127 KB.
-        description: "300 ms davanti a ogni azione. Rende il filmato guardabile, ma puo' far cadere le spec che misurano il tempo"
-        required: false
-        default: "false"
-
+      only:
+        description: "Jobs to run: all, or some of browser shots checks unit rust contract"
+        default: all
 concurrency:
-  group: clip-${{ github.ref }}-${{ inputs.spec }}
+  group: clip-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
-
 permissions:
   contents: read
-
+env:
+  SERVER_KEY: delivery-server-${{ github.ref_name }}-055eeee9f1
 jobs:
-  clip:
+  build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/build-test-server
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
-
-      - name: Setup Node (node-pty native bridge used by the server)
-        uses: actions/setup-node@v5
-        with:
-          node-version: 20
-
-      - name: Install server deps (root)
-        run: bun install --frozen-lockfile --ignore-scripts
-
-      - name: Rebuild node-pty (Linux)
-        run: npm rebuild node-pty
-
-      # Stessa ragione scritta per esteso nella nightly: `--ignore-scripts` salta
-      # anche il postinstall della RADICE, e senza il bit +x sugli spawn-helper
-      # il terminale non parte affatto - che per QUESTA spec e' tutto.
-      - name: Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato)
-        run: bun run scripts/fix-node-pty-exec-bit.ts
-
-      - name: Install client deps
-        run: bun install --frozen-lockfile
-        working-directory: client
-
-      - name: Build client
-        run: bun run build:client
-
-      - name: Install Playwright browsers (Chromium + WebKit)
+      - id: kept
+        uses: actions/cache/restore@v4
+        with: { path: bin-keep, key: "${{ env.SERVER_KEY }}" }
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: ./.github/actions/build-test-server
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: mkdir -p bin-keep && cp server-rs/target/release/topics-server-rs bin-keep/ && find native/turn-host/target/release -maxdepth 1 -type f -perm -u+x -exec cp {} bin-keep/ \; && ls -la bin-keep
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: bin-keep, key: "${{ env.SERVER_KEY }}" }
+  browser:
+    needs: build
+    if: inputs.only == 'all' || contains(inputs.only, 'browser') || contains(inputs.only, 'shots')
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        piece: ${{ fromJSON(contains(inputs.only, 'shots') && '["shots chromium", "shots webkit"]' || '["chromium 1/5","chromium 2/5","chromium 3/5","chromium 4/5","chromium 5/5","webkit 1/3","webkit 2/3","webkit 3/3","shots chromium","shots webkit"]') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/cache/restore@v4
+        with: { fail-on-cache-miss: true, path: bin-keep, key: "${{ env.SERVER_KEY }}" }
+      - run: |
+          mkdir -p native/turn-host/target/release && find bin-keep -type f ! -name topics-server-rs -exec cp {} native/turn-host/target/release/ \;
+          echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts && (cd client && bun install --frozen-lockfile) && bun run build:client
+      - name: Browsers
         run: |
-          # packages.microsoft.com answered 403 on 27/11 and failed apt-get update; Playwright's deps come from Ubuntu's archive only.
           sudo grep -rlZ 'packages.microsoft.com' /etc/apt/sources.list.d/ 2>/dev/null | xargs -0 -r sudo rm -f
           npx playwright install --with-deps chromium webkit
-
-      - name: Resolve Chromium path (Linux)
-        id: chromium
-        run: |
-          bin="$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)"
-          test -x "$bin"
-          echo "path=$bin" >> "$GITHUB_OUTPUT"
-
-      - name: Gira la spec con trace e video
-        run: |
-          ARGS=("${{ inputs.spec }}")
-          if [ -n "${{ inputs.grep }}" ]; then
-            ARGS+=(--grep "${{ inputs.grep }}")
-          fi
-          REPEAT="${{ inputs.repeat }}"
-          if ! [[ "$REPEAT" =~ ^[0-9]+$ ]] || (( REPEAT < 1 )); then
-            echo "repeat deve essere un intero maggiore di zero" >&2
-            exit 2
-          fi
-          if (( REPEAT > 1 )); then
-            ARGS+=("--repeat-each=$REPEAT" --retries=0)
-          fi
-          PIDS=()
-          cleanup_load() {
-            for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
-            for pid in "${PIDS[@]}"; do wait "$pid" 2>/dev/null || true; done
-          }
-          trap cleanup_load EXIT
-          if [ "${{ inputs.load }}" = "true" ]; then
-            CORES="$(getconf _NPROCESSORS_ONLN)"
-            for ((i = 0; i < CORES; i++)); do
-              yes > /dev/null &
-              PIDS+=("$!")
-            done
-          fi
-          npx playwright test "${ARGS[@]}" --reporter=line,json
-        env:
-          CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
-          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
-          E2E_EVIDENCE: "1"
-          E2E_VIDEO: "1"
-          # La config legge `E2E_SLOWMO=1` in positivo (`E2E_NO_SLOWMO` esiste
-          # solo nel commento che descrive una forma mai implementata): messo
-          # cosi' perche' l'interruttore vero e' questo, verificato sulla riga
-          # `const SLOWMO = process.env.E2E_SLOWMO === "1"`.
-          E2E_SLOWMO: ${{ inputs.slowmo == 'true' && '1' || '0' }}
-
-      # Le clip sono l'OGGETTO di questo workflow, quindi si caricano anche se la
-      # spec e' rossa: il filmato di un rosso e' la cosa piu' utile che ci sia.
-      - name: Carica le clip
+          echo "CHROMIUM_PATH=$(find "$HOME/.cache/ms-playwright" -maxdepth 3 -type f -name chrome -path '*chrome-linux*' | sort -V | tail -1)" >> "$GITHUB_ENV"
+      - name: The proofs
+        shell: bash {0}
+        run: bash .github/delivery/browser.sh ${{ matrix.piece }}
+      - id: name
         if: always()
-        uses: actions/upload-artifact@v4
+        run: echo "n=$(echo '${{ matrix.piece }}' | tr ' /' '--')" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: clip-webm
+          name: shots-${{ steps.name.outputs.n }}
           path: |
-            test-results/**/*.webm
             test-results/**/*.png
-          if-no-files-found: error
-          retention-days: 7
-
-      - name: Carica il trace e il report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: clip-trace
-          path: |
-            test-results/**/trace.zip
-            test-results/html-report
+            out.txt
           if-no-files-found: ignore
           retention-days: 3
+  checks:
+    if: inputs.only == 'all' || contains(inputs.only, 'checks')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      # The delivered commit, without the files of this throwaway branch.
+      - run: cp -r .github/delivery /tmp/d && git checkout -q HEAD~1 && git log -1 --format='RESULT head %H'
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts && (cd client && bun install --frozen-lockfile)
+      - name: All of them, one line each
+        shell: bash {0}
+        run: bash /tmp/d/checks.sh
+  unit:
+    needs: build
+    if: inputs.only == 'all' || contains(inputs.only, 'unit')
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2] }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - run: git checkout -q HEAD~1
+      - uses: actions/cache/restore@v4
+        with: { fail-on-cache-miss: true, path: bin-keep, key: "${{ env.SERVER_KEY }}" }
+      - run: |
+          mkdir -p server-rs/target/release && cp bin-keep/topics-server-rs server-rs/target/release/
+          echo "TOPICS_TEST_SERVER_BIN=$PWD/bin-keep/topics-server-rs" >> "$GITHUB_ENV"
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty && bun run scripts/fix-node-pty-exec-bit.ts && (cd client && bun install --frozen-lockfile)
+      - name: Every test file by itself
+        shell: bash {0}
+        run: |
+          git ls-files 'client/src/**/*.test.ts' 'client/src/**/*.test.tsx' 'shared/*.test.ts' 'tests/unit/*.test.ts' | awk 'NR%3==${{ matrix.part }}' > /tmp/files
+          one() { bun test --timeout 60000 "./$1" > "/tmp/o-$$" 2>&1 || { echo "RED $1"; grep -aE "\(fail\)|error:" "/tmp/o-$$" | head -8; }; rm -f "/tmp/o-$$"; }
+          export -f one
+          xargs -P4 -I{} bash -c 'one {}' < /tmp/files > /tmp/red
+          cat /tmp/red; echo "RESULT unit part=${{ matrix.part }} files=$(wc -l < /tmp/files) red=$(grep -c '^RED' /tmp/red)"
+          ! grep -q '^RED' /tmp/red
+  rust:
+    if: inputs.only == 'all' || contains(inputs.only, 'rust')
+    strategy:
+      fail-fast: false
+      matrix:
+        crates: ["server-app", "server-people server-attention server-chat-api gate"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: cargo test, one line per crate
+        shell: bash {0}
+        run: |
+          bad=0
+          for c in ${{ matrix.crates }}; do
+            cargo test --locked --no-fail-fast --manifest-path native/$c/Cargo.toml > /tmp/$c.log 2>&1; r=$?
+            echo "RESULT rust_$c exit=$r $(grep -a '^test result' /tmp/$c.log | awk '{p+=$4;f+=$6} END{print p" pass "f" fail"}')"
+            [ $r = 0 ] || { bad=1; grep -aE "^error|\.\.\. FAILED|panicked at" -A2 /tmp/$c.log | head -60 | cut -c1-300; }
+          done
+          exit $bad
+  contract:
+    needs: build
+    if: inputs.only == 'all' || contains(inputs.only, 'contract')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache/restore@v4
+        with: { fail-on-cache-miss: true, path: bin-keep, key: "${{ env.SERVER_KEY }}" }
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version-file: .bun-version }
+      - uses: actions/setup-node@v5
+        with: { node-version: 20 }
+      - run: bun install --frozen-lockfile --ignore-scripts && npm rebuild node-pty
+      - shell: bash {0}
+        run: |
+          mkdir -p server-rs/target/release && cp bin-keep/topics-server-rs server-rs/target/release/
+          export TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin-keep/topics-server-rs\"]"
+          bun test --timeout 60000 ./tests/contract/ > /tmp/c.log 2>&1; r=$?
+          echo "RESULT contract exit=$r $(grep -aE '^ +[0-9]+ (pass|fail)' /tmp/c.log | tr '\n' ' ')"
+          [ $r = 0 ] || grep -aE "\(fail\)|^[-+] |error:" /tmp/c.log | head -60 | cut -c1-220
+          exit $r
