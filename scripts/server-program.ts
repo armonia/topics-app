@@ -8,9 +8,12 @@
  *
  *   ensure <repo> <rev>       the program of <rev>, downloaded from a «Rust server» run of the
  *                             same key with green jobs for this system, when it is not here yet. Never compiles.
+ *   fetch <repo> <rev> <system> <folder>
+ *                             the same for another system (`linux-x64`), left in <folder> as CI built it: for a
+ *                             machine with no GitHub login, which asks it its key before keeping it (node-pool)
  *   prune <repo> <releases>   forgets the programs no release folder and no way back needs
  *
- * `ensure` prints the program and exits 0, or prints what is missing and exits 1.
+ * `ensure` and `fetch` print the program and exit 0, or print what is missing and exit 1.
  * Which of the kept programs the supervisor runs is server-way-back.ts.
  */
 import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
@@ -44,6 +47,8 @@ export const BUILD_JOBS: Record<string, string> = {
   "darwin-x64": "build (macos-latest)",
   "linux-x64": "build (ubuntu-latest)",
 };
+
+const THIS_SYSTEM = `${process.platform}-${process.arch}`;
 
 const programsDir = () => join(topicsHome(), "server-rs");
 const programAt = (key: string) => join(programsDir(), key, BINARY_NAME);
@@ -139,12 +144,11 @@ interface Job { name: string; status: string; conclusion: string | null }
 const state = (of: { status: string; conclusion: string | null }) =>
   of.status === "completed" ? `ended ${of.conclusion}` : `is ${of.status}`;
 
-/** The first job this machine needs that is not green, said as the log prints it; `null` when all are. */
-function missingJob(repo: string, run: Run): string | null {
-  if (run.conclusion === "success") return null;
-  const system = `${process.platform}-${process.arch}`;
+/** The first job `system` needs that is not green, said as the log prints it; `null` when all are. */
+function missingJob(repo: string, run: Run, system: string): string | null {
   const build = BUILD_JOBS[system];
-  if (!build) return `CI builds no Rust program for ${process.platform} ${process.arch}`;
+  if (!build) return `CI builds no Rust program for ${system}`;
+  if (run.conclusion === "success") return null;
   const { jobs } = JSON.parse(gh(repo, ["api", `repos/{owner}/{repo}/actions/runs/${run.id}/jobs?per_page=100`])) as { jobs: Job[] };
   for (const name of new Set([build, ...JOBS_EVERY_SYSTEM_NEEDS])) {
     const job = jobs.find((j) => j.name === name);
@@ -176,16 +180,20 @@ function runsOf(repo: string, key: string): Run[] {
   });
 }
 
-function download(repo: string, run: Run, key: string): string {
-  const artifact = ARTIFACTS[`${process.platform}-${process.arch}`];
-  if (!artifact) throw new Error(`CI builds no Rust program for ${process.platform} ${process.arch}`);
+/** Downloads what `run` built for `system` into `dir`. */
+function download(repo: string, run: Run, system: string, dir: string): string {
+  const artifact = ARTIFACTS[system]!;
+  gh(repo, ["run", "download", String(run.id), "-n", artifact, "-D", dir]);
+  const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).find((path) => basename(path) === BINARY_NAME);
+  if (!file) throw new Error(`${artifact} of run ${run.id} holds no ${BINARY_NAME}`);
+  return join(dir, file);
+}
+
+function downloadAndInstall(repo: string, run: Run, key: string): string {
   mkdirSync(programsDir(), { recursive: true });
   const dir = mkdtempSync(join(programsDir(), ".download-"));
   try {
-    gh(repo, ["run", "download", String(run.id), "-n", artifact, "-D", dir]);
-    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).find((path) => basename(path) === BINARY_NAME);
-    if (!file) throw new Error(`${artifact} of run ${run.id} holds no ${BINARY_NAME}`);
-    return install(join(dir, file), key);
+    return install(download(repo, run, THIS_SYSTEM, dir), key);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -199,17 +207,22 @@ export function ensure(repo: string, rev: string): string {
     // One installed before programs were signed, or before this machine had an identity.
     return !hasStableSignature(kept) && signingIdentity() ? install(kept, key) : kept;
   }
+  return fromCi(repo, key, THIS_SYSTEM, (run) => downloadAndInstall(repo, run, key));
+}
+
+/** What `take` makes of the first run of `key` that is green for `system`. Throws with what is waited for. */
+function fromCi(repo: string, key: string, system: string, take: (run: Run) => string): string {
   const runs = runsOf(repo, key);
   let failure = "";
   const missing = new Map<number, string>();
   for (const run of runs) {
-    const job = missingJob(repo, run);
+    const job = missingJob(repo, run, system);
     if (job) {
       missing.set(run.id, job);
       continue;
     }
     try {
-      return download(repo, run, key);
+      return take(run);
     } catch (error) {
       failure ||= `run ${run.id} is green but its program cannot be taken: ${(error as Error).message}`;
     }
@@ -238,11 +251,13 @@ function prune(repo: string, releases: string): void {
 }
 
 if (import.meta.main) {
-  const [command, tree, extra] = process.argv.slice(2);
+  const [command, tree, extra, system, folder] = process.argv.slice(2);
   try {
     if (command === "ensure" && tree && extra) console.log(ensure(tree, extra));
+    else if (command === "fetch" && tree && extra && system && folder)
+      console.log(fromCi(tree, treeKey(tree, extra), system, (run) => download(tree, run, system, folder)));
     else if (command === "prune" && tree && extra) prune(tree, extra);
-    else throw new Error("usage: server-program.ts ensure <repo> <rev> | prune <repo> <releases>");
+    else throw new Error("usage: server-program.ts ensure <repo> <rev> | fetch <repo> <rev> <system> <folder> | prune <repo> <releases>");
   } catch (error) {
     // On stdout: the caller writes it in its own log.
     console.log(error instanceof Error ? error.message : String(error));

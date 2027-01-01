@@ -112,6 +112,26 @@ fn main() {
                 };
                 const UNHEARD: (bool, bool, bool) = (true, true, true);
                 const HEARD: (bool, bool, bool) = (false, true, false);
+                // On the hosted Mac a media element is now and then left «playing» at 0 s: the engine reports
+                // sound, nothing comes out, muted or not. So a measure counts only once the element advances,
+                // and one that stands still is started again. Web Audio has no such time and has never stuck.
+                let advances = |id: &str, what: &str| -> bool {
+                    if what != "audio" && what != "video" {
+                        return true;
+                    }
+                    let time = || panes::eval(&app, id, "String(document.querySelector('audio,video')?.currentTime)");
+                    for _ in 0..4 {
+                        let from = time();
+                        pause(400);
+                        if time() != from {
+                            return true;
+                        }
+                        println!(".. {what} stands still at {from}: started again");
+                        panes::eval(&app, id, "(()=>{const m=document.querySelector('audio,video');if(m){m.pause();m.play()}return 'ok'})()");
+                        pause(600);
+                    }
+                    false
+                };
 
                 let at_rest = level();
                 check("the output is silent before anything plays".into(), silent(at_rest), format!("{at_rest} dBFS"));
@@ -122,8 +142,9 @@ fn main() {
                     panes::open_muted(&app, &id, &page).expect("the pane");
                     let mut quiet = |when: &str| {
                         let state = wait_for(&id, UNHEARD);
+                        let moves = advances(&id, what);
                         let db = level();
-                        check(format!("{what}, {when}: plays, and is not heard"), state == Some(UNHEARD) && silent(db), format!("{state:?} {db} dBFS"));
+                        check(format!("{what}, {when}: plays, and is not heard"), moves && state == Some(UNHEARD) && silent(db), format!("{state:?} {db} dBFS, advancing: {moves}"));
                     };
                     quiet("just opened by an agent");
                     panes::reload(&app, &id).expect("reload");

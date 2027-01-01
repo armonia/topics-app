@@ -88,6 +88,27 @@ fn modified_and_untracked_files_are_uncommitted_work() {
     assert_eq!(worktree_has_uncommitted(&wt, None), Some(true));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_git_cannot_open_is_neither_clean_nor_dirty() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_root, repo, wt) = repo();
+    fs::create_dir(wt.join("closed")).expect("mkdir");
+    let mode = |bits| fs::set_permissions(wt.join("closed"), fs::Permissions::from_mode(bits)).expect("chmod");
+    let asked = |lost: bool| {
+        if lost {
+            fs::remove_dir_all(repo.join(".git/worktrees/work")).expect("unregister");
+        }
+        mode(0o000);
+        let answer = worktree_has_uncommitted(&wt, Some((&repo, "work")));
+        // Root reads anything.
+        let answer = if fs::read_dir(wt.join("closed")).is_ok() { None } else { answer };
+        mode(0o755);
+        answer
+    };
+    assert_eq!((asked(false), asked(true)), (None, None));
+}
+
 #[test]
 fn an_unregistered_checkout_is_compared_to_its_branch_or_answers_unknown() {
     let (_root, repo, wt) = repo();

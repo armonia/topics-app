@@ -42,6 +42,14 @@ vecchio quindici 15; vecchio cinque 5; vecchio sporco 30 sporco
 vecchio staccato 30; git -C "$T/wt-staccato" checkout -q --detach; g -C "$T/Projects/sano" branch -qD staccato
 find "$T/wt-staccato" -exec touch -h -t "$(date -v-30d +%Y%m%d%H%M)" {} +
 
+# What git status does not say: a repository cloned inside and committed, a directory git cannot open.
+vecchio clone 30; git init -q -b main "$T/wt-clone/tool"; g -C "$T/wt-clone/tool" commit -q --allow-empty -m "only in the clone"
+g -C "$T/wt-clone" add tool 2>/dev/null; GIT_COMMITTER_DATE="@$(date -v-30d +%s)" g -C "$T/wt-clone" commit -qm "with the clone"
+vecchio closed 30; mkdir "$T/wt-closed/dir"; echo draft > "$T/wt-closed/dir/f"
+find "$T/wt-clone" "$T/wt-closed" -exec touch -h -t "$(date -v-30d +%Y%m%d%H%M)" {} +
+chmod 000 "$T/wt-closed/dir"; trap 'chmod 755 "$T/wt-closed/dir"; rm -r "$T"' EXIT
+why() { HOME="$T" PATH="$T/bin:$PATH" "$S" --dry-run 2>&1 | sed -n "s#^tengo  $T/wt-$1 (\(.*\))\$#\1#p"; }
+
 mkdir "$T/bin"; cat > "$T/bin/gh" <<EOF
 #!/bin/bash
 # gh finto: «pr list -R <repo> ... -q» stampa le righe ramo<TAB>sha; per prova/rotto esce 1
@@ -51,7 +59,12 @@ cat "$T/prs"
 EOF
 chmod +x "$T/bin/gh"
 
+ok "a clone inside: the reason" "$(why clone)" "another repository inside: tool"
+case "$(why closed)" in "git cannot read the whole folder: "*dir*) r=0;; *) r=1;; esac; ok "a directory git cannot open: the reason" "$r" 0
+: > "$T/gh.log"
 cd / && out=$(HOME="$T" PATH="$T/bin:$PATH" "$S" 2>&1); rc=$?
+[ -d "$T/wt-clone/tool/.git" ]; ok "a clone inside: kept" "$?" 0
+[ -e "$T/wt-closed/f" ]; ok "a directory git cannot open: kept whole" "$?" 0
 ok "giro: exit" "$rc" 0
 [ -d "$T/wt-unito" ]; ok "PR unita e testa uguale: tolto" "$?" 1
 [ -d "$T/wt-dopo" ]; ok "PR unita ma commit locale dopo: tenuto" "$?" 0
