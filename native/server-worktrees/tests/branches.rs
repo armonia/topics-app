@@ -512,3 +512,24 @@ fn an_origin_that_does_not_answer_is_unclear() {
     sh(&w.work, &["remote", "add", "origin", w.work.join("gone.git").to_str().expect("path")]);
     assert_eq!(work_on_published_main(&w.work, &tip), WorkOnMain::Unclear);
 }
+
+/// @covers PERF-ROUNDS-01
+#[test]
+fn the_checkouts_left_behind_go_one_per_turn_and_others_go_between() {
+    let w = world();
+    let root = w.root.path().join("checks");
+    for card in ["aaaaaaaa", "bbbbbbbb", "cccccccc"] {
+        fs::create_dir_all(root.join(card)).expect("mkdir");
+    }
+    let pool = NodeCheckouts::new(Arc::new(Fake::default()), root, 0, Duration::ZERO);
+    let (turns, opened) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let gone = pool.sweep_in_turns(&|| {
+        turns.set(turns.get() + 1);
+        // Between two removals the pool is free: it would wait for ever otherwise.
+        if let Some(lease) = pool.open(&w.work, "main", None, "0123456789") {
+            opened.set(opened.get() + 1);
+            lease.release();
+        }
+    });
+    assert_eq!((gone.len(), turns.get(), opened.get()), (3, 3, 3));
+}
