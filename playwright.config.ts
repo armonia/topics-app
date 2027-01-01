@@ -5,6 +5,9 @@ import { recordingAllowed, settleRecording } from "./tests/e2e/helpers/recording
 import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
 import { quarantinedGlobs } from "./scripts/e2e-quarantine";
+import { capWorkerHeap } from "./tests/e2e/helpers/worker-heap";
+
+capWorkerHeap(process.env);
 
 // Two-tier E2E: the PR gate runs a fast, deterministic subset; the full suite —
 // including slow/perf/network/two-window/reload-persistence specs — runs nightly

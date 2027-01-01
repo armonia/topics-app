@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join } from 'path';
 import { webkit } from '@playwright/test';
 import {
   dataDirForPort,
+  headlessShellOf,
   resolveChromiumPath,
   resolvePlaywrightBrowsersPath,
   testServerEnv,
@@ -60,7 +62,40 @@ describe('testServerEnv server browsers', () => {
   it('pins CHROMIUM_PATH to an existing binary or leaves it empty', () => {
     const env = testServerEnv(13396);
     const chromium = env.CHROMIUM_PATH ?? '';
-    expect(chromium).toBe(resolveChromiumPath());
+    expect(chromium).toBe(headlessShellOf(resolveChromiumPath()));
     if (chromium) expect(existsSync(chromium)).toBe(true);
+  });
+});
+
+describe('headlessShellOf', () => {
+  const build = (arch: string, shell: string) => {
+    const root = mkdtempSync(join(tmpdir(), 'pw-cache-'));
+    const chrome = join(root, 'chromium-1223', arch, 'chrome');
+    const twin = join(root, 'chromium_headless_shell-1223', shell);
+    return { root, chrome, twin };
+  };
+  const put = (path: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '');
+  };
+
+  it('picks the shell of the same build, on x64 and arm64 Linux', () => {
+    for (const [arch, shell] of [
+      ['chrome-linux64', 'chrome-headless-shell-linux64/chrome-headless-shell'],
+      ['chrome-linux', 'chrome-linux/headless_shell'],
+    ]) {
+      const { root, chrome, twin } = build(arch, shell);
+      put(twin);
+      expect(headlessShellOf(chrome)).toBe(twin);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the browser it was given when there is no shell beside it', () => {
+    const { root, chrome } = build('chrome-linux64', 'unused');
+    expect(headlessShellOf(chrome)).toBe(chrome);
+    expect(headlessShellOf('/usr/bin/chromium')).toBe('/usr/bin/chromium');
+    expect(headlessShellOf('')).toBe('');
+    rmSync(root, { recursive: true, force: true });
   });
 });
