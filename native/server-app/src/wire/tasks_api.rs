@@ -254,6 +254,8 @@ pub(crate) mod owners_tests;
 mod second_mail_wait_tests;
 #[cfg(test)]
 mod superseded_question_tests;
+#[cfg(test)]
+mod wired_tests;
 
 #[cfg(test)]
 mod tests {

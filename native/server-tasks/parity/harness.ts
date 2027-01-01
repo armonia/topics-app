@@ -56,8 +56,8 @@ export function outcomeOf(run: () => unknown): Outcome {
   }
 }
 
-/** Card fields of the dependency chain (`service/deps.rs`), which the Bun server never had. */
-const RUST_ONLY = new Set(["waitsOn", "blockers", "blocking"]);
+/** Card fields the Bun server never had: the dependency chain (`service/deps.rs`), and who wrote the card's question. */
+const RUST_ONLY = new Set(["waitsOn", "blockers", "blocking", "humanAskAuthor"]);
 /** A question drawn on a card names its row (`service/mapping.rs`), so its button says what it answers. Bun's rows had no name there. */
 const unnamed = (rows: unknown): unknown => (Array.isArray(rows) ? rows.map(({ id: _id, ...row }) => row) : rows);
 export const sharedWithBun = <T>(value: T): T =>

@@ -8,7 +8,7 @@ import { getMinuteClockSnapshot, subscribeMinuteClock } from '../../lib/minuteCl
 import { isComposingKey } from '../../lib/isComposingKey';
 import { ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
-import { changeDecision, dropDecision, useDecision, type CardDecision } from '../../state/cardDecisions';
+import { changeDecision, dropDecision, useDecision, useUnsentAt, type CardDecision } from '../../state/cardDecisions';
 import { Button, TextButton } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { AnswerButtons, Thumb } from './AnswerButtons';
@@ -19,7 +19,7 @@ import { fmtWaited } from './format';
 import '../../lib/i18n-card-words';
 
 /** How long it has waited: «11 h», moving with the minute. */
-function WaitAge({ iso, locale, className }: { iso: string | null | undefined; locale: Locale; className: string }) {
+export function WaitAge({ iso, locale, className }: { iso: string | null | undefined; locale: Locale; className: string }) {
   useSyncExternalStore(subscribeMinuteClock, getMinuteClockSnapshot, getMinuteClockSnapshot);
   const waited = fmtWaited(iso, locale);
   return waited && iso ? <span data-testid="review-age" title={new Date(iso).toLocaleString(locale)} className={className}>{waited}</span> : null;
@@ -37,7 +37,7 @@ function useCountdown(until: number, running: boolean): number {
 }
 
 /** What was chosen, and the way back: «Undo» while it has not left, «Change» after, when it can still be changed. */
-function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () => void }) {
+export function Receipt({ decision, onChange, onUndo }: { decision: CardDecision; onChange: () => void; onUndo?: () => void }) {
   const tr = useT();
   const { phase, said, next, until, changeable, task } = decision;
   const left = useCountdown(until, phase === 'held');
@@ -50,9 +50,9 @@ function Receipt({ decision, onChange }: { decision: CardDecision; onChange: () 
       <p data-testid="review-said" data-phase={phase} role="status" title={said} className={`flex min-w-0 flex-1 gap-x-1 text-body-lg leading-5 text-app-text ${wraps ? 'flex-wrap' : ''}`}>
         {/* Long words give way; what happens next, and in how long, is always whole. */}
         <span className="min-w-0 max-w-full truncate font-medium">{said},</span>{' '}
-        <span className={`text-app-text-secondary ${wraps ? 'min-w-0' : 'shrink-0 whitespace-nowrap'}`}>{phase === 'held' ? <span aria-hidden="true" className="tabular-nums">{tr('board.review.leavesIn', { n: left })}</span> : next}</span>
+        <span className={`text-app-text-secondary ${wraps ? 'min-w-0' : 'shrink-0 whitespace-nowrap'}`}>{phase === 'held' ? <span aria-hidden="true" data-testid="review-count" className="tabular-nums">{tr(!decision.commits ? 'board.review.leavesIn' : left === 1 ? 'board.review.leavesCountOne' : 'board.review.leavesCount', { n: left })}</span> : next}</span>
       </p>
-      {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.undo')}</Button>}
+      {phase === 'held' && <Button testId="review-undo" variant="outline" onClick={() => { dropDecision(task.id); onUndo?.(); }} className="coarse:h-11">{tr(decision.commits ? 'board.review.stop' : 'board.review.undo')}</Button>}
       {phase === 'sent' && changeable && <Button testId="review-change" variant="ghost" onClick={onChange} className="coarse:h-11">{tr('board.review.change')}</Button>}
     </div>
   );
@@ -99,14 +99,15 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
   useLayoutEffect(() => { card.current = face.current?.closest<HTMLElement>('[data-task-card]') ?? null; }, []);
   const [viewer, setViewer] = useState<number | null>(null);
   const settled = !!decision && decision.phase !== 'changing';
-  const { question, step, steps, back, answers, evidence, consent, reply, busy } = useCardDecision(task, {
+  const { question, step, steps, back, answers, evidence, consent, cannotUndo, reply, busy } = useCardDecision(task, {
     asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision,
     height: () => face.current?.offsetHeight,
   });
   const shown = settled || (replying && !reply.beside) ? [] : answers;
+  const lostAt = useUnsentAt(task.id, shown);
   const marked = useAnswerKeys(card, {
     id: `${task.id}:${step}:${decision?.phase ?? ''}`,
-    recommended: shown[0]?.recommended ? 0 : null,
+    recommended: shown[0]?.recommended && !cannotUndo ? 0 : null,
     consent, leaves: true, busy,
     canSend: replying && !!reply.text.trim(),
     onPick: (at) => shown[at]?.onPick(),
@@ -152,7 +153,8 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
       {/* A press in here answers; anywhere else it opens the card. */}
       <div className="mt-0.5 flex gap-2.5">
         <div className="min-w-0 flex-1">
-          <p data-testid="review-ask" className={`break-words text-body-lg font-medium leading-5 ${settled ? 'text-app-text-secondary' : 'text-app-text'}`}>
+          {/* With a finger the «…» is 44 px and reaches the first line of the question: the way back, at the end of it, stays clear. */}
+          <p data-testid="review-ask" className={`break-words text-body-lg font-medium leading-5 ${steps > 1 && !settled ? 'coarse:pr-9' : ''} ${settled ? 'text-app-text-secondary' : 'text-app-text'}`}>
             {question}
             {steps > 1 && !settled && <>
               {' '}
@@ -161,12 +163,14 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
                 : <span data-testid="review-step" className="text-compact font-normal tabular-nums text-app-text-secondary">{tr('questionsDeck.counter', { n: 1, total: steps })}</span>}
             </>}
           </p>
+          {cannotUndo && !settled && <p data-testid="cannot-undo" className="mt-0.5 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.noUndo')}</p>}
           {settled
             ? <div onClick={(e) => e.stopPropagation()}><Receipt decision={decision} onChange={() => { changeDecision(task.id); reply.again(); }} /></div>
             : shown.length > 0 && (
               <div data-testid="review-answers" className="mt-2" onClick={(e) => e.stopPropagation()}>
+                {lostAt >= 0 && <p role="status" data-testid="answer-unsent" className="mb-1 text-compact font-medium leading-4 text-amber-700 dark:text-amber-400">{tr('board.review.confirmUnsent')}</p>}
                 <AnswerButtons
-                  answers={shown} marked={marked} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
+                  neutral={cannotUndo} answers={shown} marked={marked} lostAt={lostAt} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
                   onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
                 />
               </div>
@@ -178,7 +182,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
           </span>
         )}
       </div>
-      {!settled && <AgentNow task={task} stopped={usable.length > 0} />}
+      {!settled && <AgentNow task={task} stopped={usable.length > 0 || !task.openQuestions?.length} />}
       {decision?.phase === 'changing' && !replying && (
         <div className="mt-1.5" onClick={(e) => e.stopPropagation()}>
           <Button testId="review-keep" variant="ghost" onClick={() => dropDecision(task.id)} className="coarse:h-11">{tr('board.review.keep', { said: decision.said })}</Button>

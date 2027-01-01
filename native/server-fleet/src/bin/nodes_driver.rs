@@ -300,6 +300,7 @@ async fn answer(a: &Value) -> Result<Value, String> {
                     requires: None,
                     usage: r["usage"].as_object().map(|u| RunUsage { tokens: u["tokens"].as_f64().unwrap_or(0.0), cache_read_tokens: 0.0, cost_cents: u["costCents"].as_f64().unwrap_or(0.0) }),
                     alive_at: r["aliveAt"].as_f64(),
+                    doing: None,
                 };
                 let (next, stalled) = observe_run(watch.as_ref(), &report, poll["now"].as_i64().unwrap_or(0), poll["launchedAt"].as_i64(), NODE_STALL_MS);
                 out.push(json!({ "watch": next, "stalled": stalled }));

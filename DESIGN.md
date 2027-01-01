@@ -610,6 +610,16 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   agenti, lo Stop acceso a risposta finita da 11 minuti → a turno finito lo spazio si chiude subito sotto la riga dell'ora
   (CHAT-SCROLL-02); sul telefono, dentro una chat, un avviso di sistema è un segno nel pannello (CHAT-WORK-02); Stop c'è solo
   mentre la chat risponde (CHAT-FIELD-02).
+- 27/12 «nella kanban dovrei visualizzare quando un task è previsto l'automerge no? tutte le logiche fissate e modificabili
+  dovrebbero essere visualizzabili bene con ui ux top», e sul primo disegno «non mi convince il senso e ui ux di aspettano
+  tranne..» → nessuna frase di regola in cima alla bacheca: un segno piccolo sulla card che entra da sola, col perché al
+  passaggio e il cambio dai tre punti (KANBAN-LANDING-MARK-01).
+- 28/12 «dobbiamo mostrare le opzioni già da card… gestire tutto da board velocemente senza aprire task» e «il sistema di
+  domande dovrebbe esserci anche sulla board» → una scelta mostra le scelte, anche per una card al lavoro, e sta in alto
+  senza scorrere (KANBAN-REVIEW-OPTIONS-01, KANBAN-ASK-WORKING-01).
+  Visto sulle tavole il 31/12 (chat «Topics: design dell'app»): il segno è a parole («entra da sola») accanto al progetto,
+  un'icona sola col dito non si capisce; verde solo il tasto che chi chiede ha marcato come consigliato; «Altro» sulla riga
+  dell'ultima opzione; niente «L'agente aspetta la tua risposta», lo dice già «Tocca a te».
 - 31/12 «vedo ancora che sei in attesa», «vedo tua sotto sessione che aspetta me ma sei tu o autonomo» → chi aspetta
   e chi è aspettato lo decide il server, su ogni superficie: una card lasciata alla board non tiene in attesa la sua chat, e
   una chat figlia si accende solo per ciò che può dare la persona, mai per il resoconto a chi l'ha lanciata (CHAT-CLOSE-02, SUBAGENT-21).

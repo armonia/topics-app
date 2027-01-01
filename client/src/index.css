@@ -456,6 +456,8 @@
   --container-userbar-curve: 224px;
   /* A bar with room for the names of the board's views beside their icons. */
   --container-wide-bar: 112rem;
+  /* From this width of its pane «For you» gives its list more room. */
+  --container-roomy-for-you: 68.75rem;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,

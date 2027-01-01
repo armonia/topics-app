@@ -61,31 +61,27 @@ pub fn merge_needs_you(rows: &[Value]) -> Vec<Value> {
     out
 }
 
-/// One row per question: a card with two asks two things.
-fn question_row(q: &Value, task_id: Option<&str>) -> Value {
+/// One row per question: a card with two asks two things. `card`: the one it is pinned on.
+fn question_row(q: &Value, card: Option<&Value>) -> Value {
+    let task_id = card.and_then(|c| c["id"].as_str());
     let pick = q["options"].as_array().and_then(|o| o.iter().find(|o| o["recommended"] == true));
-    json!({ "key": format!("question:{}", q["id"].as_str().unwrap_or("")), "source": if task_id.is_some() { "card" } else { "chat" },
+    let mut row = json!({ "key": format!("question:{}", q["id"].as_str().unwrap_or("")), "source": if task_id.is_some() { "card" } else { "chat" },
         "title": q["question"], "reason": "question", "class": q["class"], "due": null, "since": ms(&q["createdAt"]),
-        "link": task_id.map(|id| format!("#task={id}")), "taskId": task_id, "recommended": pick.map(|o| o["label"].clone()) })
+        "link": task_id.map(|id| format!("#task={id}")), "taskId": task_id, "recommended": pick.map(|o| o["label"].clone()) });
+    if let Some(card) = card {
+        row["yours"] = card["yours"].clone();
+    }
+    row
 }
 
 /// `STALE_AFTER_MS`: a wait nobody touched for this long, with no deadline ahead, is history.
 const STALE_AFTER_MS: i64 = 7 * 86_400_000;
 
-/// The classes of a question only a person can answer (`PERSON_ASK_CLASSES`).
-const PERSON_ASK_CLASSES: [&str; 6] = ["visual", "money", "public", "people", "irreversible", "decision"];
-
-/// `cardCallOf(..) === "person"`: a class only a person can answer, and a decision not older than seven days.
-fn is_persons_call(row: &Value, now: i64) -> bool {
-    let class = row["class"].as_str().unwrap_or("").trim().to_lowercase();
-    let old = class == "decision" && row["since"].as_i64().is_some_and(|since| now - since > STALE_AFTER_MS);
-    PERSON_ASK_CLASSES.contains(&class.as_str()) && !old
-}
-
-/// `countsOnBell`: the cards only a person can decide, the chats that ask, the entries not gone stale.
+/// What the bell counts: the person's cards (`yours`, judged where the card is whole), the chats that ask, the entries
+/// not gone stale.
 pub fn counts_on_bell(row: &Value, now: i64) -> bool {
     if row["source"] == "card" {
-        return row["reason"] != "parked" && is_persons_call(row, now);
+        return row["yours"] == true;
     }
     let stale = row["since"].as_i64().is_some_and(|since| now - since > STALE_AFTER_MS) && !row["due"].as_i64().is_some_and(|due| due > now);
     row["source"] != "entry" || !stale
@@ -103,14 +99,14 @@ pub fn collect_needs_you(cards: &[Value], entries: &[Value], snapshots: &[Value]
     let mut rows = Vec::new();
     for c in cards {
         let asked = c["openQuestions"].as_array().map(Vec::as_slice).unwrap_or_default();
-        rows.extend(asked.iter().map(|q| question_row(q, c["id"].as_str())));
+        rows.extend(asked.iter().map(|q| question_row(q, Some(c))));
         if !waits_beside_questions(true, &c["waitOnPerson"], &c["openQuestions"]) {
             continue;
         }
         let Some(reason) = c["waitOnPerson"]["reason"].as_str().filter(|r| CARD_REASONS.contains(r)) else { continue };
         let id = c["id"].as_str().unwrap_or("");
         rows.push(json!({ "key": format!("task:{id}"), "source": "card", "title": c["text"], "reason": reason,
-            "class": c["humanAskClass"], "due": null, "since": ms(&c["since"]), "link": format!("#task={id}"), "taskId": id }));
+            "class": c["humanAskClass"], "due": null, "since": ms(&c["since"]), "link": format!("#task={id}"), "taskId": id, "yours": c["yours"] }));
     }
     rows.extend(questions.iter().filter(|q| q["taskId"].is_null()).map(|q| question_row(q, None)));
     for e in entries {

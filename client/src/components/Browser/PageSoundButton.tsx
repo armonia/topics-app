@@ -6,6 +6,7 @@
  * tried to while muted (the crossed speaker). A page that is muted and has not
  * played shows it only `whenQuiet`, where the pointer brings the other commands.
  */
+import '../../lib/i18n-browser-tab-words';
 import type { KeyboardEvent, SyntheticEvent } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import { PressArea } from '../../ui/primitives/Bare';

@@ -3,8 +3,7 @@
  * sheet, context menu, navigation errors), English, the mirror of
  * `i18n-browser-tab-it.ts`.
  *
- * A fragment spread into `i18n-en.ts`, so the catalogue stays under its size
- * ceiling and `t()` sees the same keys as before.
+ * Loaded with the modules that say it (`i18n-browser-tab-words.ts`), not with the entry.
  */
 import type { Dict } from './i18n-types';
 
@@ -59,8 +58,6 @@ const BROWSER_TAB_EN: Dict = {
   'browser.tab.hostStop': 'Stop sharing',
   'browser.tab.hostResume': 'Share again',
   'browser.tab.hostLastFrame': 'last frame {age} ago',
-  'cobrowse.frameUnavailable': 'Content from {host}',
-  'cobrowse.frameUseMac': 'Use it on the Mac',
   'browser.tab.sheet.address': 'Address',
   'browser.tab.engine.playwright': 'Engine: Playwright',
   'browser.tab.engine.chromium': 'Chromium · {n} extensions',
@@ -116,16 +113,12 @@ const BROWSER_TAB_EN: Dict = {
   'browser.navError.timedOut': '{where} did not answer in time.',
   'browser.navError.loopbackStuck': '{where} takes the connection but does not answer.',
   'browser.navError.loopbackStuck.hint': 'The server on that port is running but stuck: restart it, then press Retry.',
-  'browser.load.opening': 'Opening {target}…',
-  'browser.load.silent': 'No answer for {seconds}s',
   'browser.navError.offline': 'No internet connection.',
   'browser.navError.tls': 'Insecure connection to {where}: invalid certificate.',
   'browser.navError.ats': '{where} is on http and the system blocks unencrypted traffic.',
   'browser.navError.ats.hint': 'Try the same page over https.',
   'browser.navError.fileNotFound': 'File not found: {what}',
   'browser.navError.checkedAt': 'Checked at {clock}.',
-  'browser.parked.checking': 'Checking…',
-  'browser.parked.retry': 'Retry',
 };
 
 export default BROWSER_TAB_EN;
