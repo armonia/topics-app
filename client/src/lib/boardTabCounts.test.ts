@@ -10,10 +10,20 @@ import type { BoardTask, TaskStatus } from './board';
 const waits = (reason: string) => ({ reason }) as BoardTask['waitOnPerson'];
 
 function card(status: TaskStatus, over: Partial<BoardTask> = {}, projectId = 'p'): BoardTask {
-  return { projectId, status, dispatchState: null, checksState: null, ...over } as BoardTask;
+  return { humanAsk: 'Ok?', humanAskClass: 'visual', projectId, status, dispatchState: null, checksState: null, ...over } as BoardTask;
 }
 
 describe('cardStanding: it waits for you, an agent is on it, it waits on something else, or none (BGVIS-10)', () => {
+  test('a wait that is not the person\'s is not in their number: technical, system, news, no question', () => {
+    for (const humanAskClass of ['technical', 'system']) expect(cardStanding(card('review', { waitOnPerson: waits('human_ask'), humanAskClass }))).toBeNull();
+    // A written question with no class is still theirs.
+    expect(cardStanding(card('review', { waitOnPerson: waits('human_ask'), humanAskClass: null }))).toBe('needsYou');
+    expect(cardStanding(card('review', { waitOnPerson: waits('human_ask'), humanAskKind: 'news' }))).toBeNull();
+    expect(cardStanding(card('review', { waitOnPerson: waits('review'), humanAsk: undefined }))).toBeNull();
+    // Declared as something only their hands can do: theirs, whatever the class.
+    expect(cardStanding(card('review', { waitOnPerson: waits('human_ask'), humanAskClass: null, humanAskKind: 'password' }))).toBe('needsYou');
+  });
+
   test('an agent on it now, in progress or already started from Todo, is work', () => {
     for (const state of ['working', 'starting'] as const) expect(cardStanding(card('in_progress', { dispatchState: state }))).toBe('working');
     expect(cardStanding(card('in_progress', { dispatchState: 'working', checksState: 'running' }))).toBe('working');

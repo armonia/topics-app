@@ -1,4 +1,5 @@
 // VoiceMessagePlayer v2 - custom player for voice messages
+import '../lib/i18n-browser-tab-words';
 import React, { Fragment, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';

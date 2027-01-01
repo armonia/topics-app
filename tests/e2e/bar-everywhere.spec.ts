@@ -16,6 +16,7 @@ import { sweepChromeLabels, setTheme, readLabel, ONE_LEVEL } from "./helpers/chr
 import { AA_TESTO } from "./helpers/contrast";
 import { behindTheBar } from "./helpers/behind-bar";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { openBoardSheet } from "./helpers/board-sheet";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { appOnThisComputer, clearHome, forgetKey, seedHome } from "./helpers/home-files";
 import { E2E_BASE } from "./helpers/test-server";
@@ -116,10 +117,10 @@ const onThisComputer = async (page: Page, request: APIRequestContext) => {
 const log = Array.from({ length: 300 }, (_, i) => `[dev] ${i} pagina pronta`).join("\n");
 const BOARD = { "topics.board.layout": "grid", "topics.board.groupBy": "none", "topics.board.preset": "all" };
 const SCENES: Record<string, Scene> = {
-  "board, columns": { headed: true, pane: () => ({ id: "__board__", type: "board" }), kept: BOARD, ready: '[data-testid="kanban-column-body-review"]', command: "board-view-selector" },
-  "board, table": { pane: () => ({ id: "__board__", type: "board" }), kept: { ...BOARD, "topics.board.layout": "table" }, ready: '[data-testid="board-table-row"]', command: "board-view-selector" },
-  "board, by project": { pane: () => ({ id: "__board__", type: "board" }), kept: { ...BOARD, "topics.board.groupBy": "project" }, ready: '[data-testid="board-lane"]', command: "board-view-selector" },
-  "board of a project": { headed: true, inProject: true, pane: () => ({ id: "kanban:e2e", type: "kanban", title: "Bacheca" }), kept: BOARD, ready: '[data-testid="kanban-column-body-review"]', command: "board-view-selector" },
+  "board, columns": { headed: true, pane: () => ({ id: "__board__", type: "board" }), kept: BOARD, ready: '[data-testid="kanban-column-body-review"]', command: "board-page" },
+  "board, table": { pane: () => ({ id: "__board__", type: "board" }), kept: { ...BOARD, "topics.board.layout": "table" }, ready: '[data-testid="board-table-row"]', command: "board-page" },
+  "board, by project": { pane: () => ({ id: "__board__", type: "board" }), kept: { ...BOARD, "topics.board.groupBy": "project" }, ready: '[data-testid="board-lane"]', command: "board-page" },
+  "board of a project": { headed: true, inProject: true, pane: () => ({ id: "kanban:e2e", type: "kanban", title: "Bacheca" }), kept: BOARD, ready: '[data-testid="kanban-column-body-review"]', command: "board-page" },
   "file": { inProject: true, pane: () => ({ id: "file:e2e-code", type: "file", title: "prezzi.ts", filePath: join(dir, "src/prezzi.ts") }), ready: ".cm-line", command: "file-bar-commands" },
   "diff": { inProject: true, pane: () => ({ id: "file:e2e-diff", type: "file", title: "prezzi.ts", filePath: join(dir, "src/prezzi.ts"), diff: true, diffProjectPath: dir }), ready: ".cm-mergeView .cm-line", command: "file-diff-sides" },
   "changes": { inProject: true, pane: () => ({ id: "git:e2e", type: "git", title: "Modifiche" }), ready: '[data-testid="git-changes"] >> text=ordine-1.txt', command: "git-bar-commands" },
@@ -222,6 +223,10 @@ test.describe("with the tabs in a strip", () => {
     await open(page, request, { ...alone, more: files });
     await expect(page.getByTestId("board-filters-open")).toBeVisible();
     await expect(onBar).toHaveCount(0);
+    // What left the bar is in its sheet, and the two pages have one place: on the bar, or in there where the tabs take their room too.
+    await openBoardSheet(page);
+    await expect(page.getByTestId("board-filters-sheet").getByTestId("filter-token-input")).toBeVisible();
+    await expect(page.getByTestId("board-page").filter({ visible: true })).toHaveCount(1);
   });
 
   for (const dark of [false, true]) test(`CHROME-UNDER-02c-${dark ? "dark" : "light"}: nothing is read in the gap between two tabs while the page goes by`, async ({ page, request }) => {

@@ -20,7 +20,7 @@ import { EMPTY_WRITES, useBoardDrag, useDragPreview } from './useBoardDrag';
 import { DeliveryControl, LoadAdviceChip, MissionsMenu, WorktreeControl } from './BoardToolbarControls';
 import { BoardCommands } from './BoardCommands';
 import { useLayoutMobile } from '../../hooks/useMobile';
-import { useT } from '../../hooks/useT';
+import { useT, useLocale } from '../../hooks/useT';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
@@ -71,6 +71,15 @@ import { useGoalGathering } from './useGoalGathering';
 import { GoalMenuCommands, GoalToolbar, type GoalCommands } from './GoalToolbar';
 import { effectiveLevels, firstLevelFor, groupTasks, leavesOf, NO_VALUE, type GroupKey, type GroupNode } from './boardGrouping';
 import { effectiveDensity, useBoardViewState } from './useBoardViewState';
+import { ForYouView } from './forYou/ForYouView';
+import { PageSwitch } from './forYou/PageSwitch';
+import { useBoardPage } from './forYou/useBoardPage';
+import { plainProjectName } from './forYou/forYouText';
+import { sortForYou } from './forYou/forYouModel';
+import { cardStanding } from '../../lib/boardTabCounts';
+import { useImmersiveDetail } from '../../state/immersiveDetail';
+import { useShowsForYou } from '../../state/boardForYou';
+import { usePaneAlive } from '../../state/paneLiveness';
 import { draftLaneOf } from './draftPreview';
 import { useCollapsedProjects } from './useCollapsedProjects';
 import { filtersNarrowDone, unloadedInDoneColumn } from './unloadedDone';
@@ -85,6 +94,7 @@ import { mergedParentMap } from '../../../../shared/project-family';
 import { MergedBoardsContext } from './mergedBoards';
 import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { PRIORITY_DOT, priorityLabel, TOOLBAR_CONTROL_H, toolbarGlyphClass, type BoardFilters, type OpenTask } from './constants';
+import { NO_FILTERS } from './constants';
 import { BOARD_PRESET_STORAGE_KEY, initialBoardFilters, presetFilters, taskMatchesFilters } from './taskFilter';
 import { boardCollision } from './boardCollision';
 import { FloatingTaskComposer } from './FloatingTaskComposer';
@@ -400,6 +410,13 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // The view and the grouping are kept PER BOARD (the global one and each project).
   const { detail, setDetail, groupBy: groupByPref, thenBy: thenByPref, setGroupBy, setThenBy, density: densityPref, setDensity, columns: columnsPref, setColumns } = useBoardViewState(mode === 'all' ? 'all' : projectId);
   const cardDensity = effectiveDensity(densityPref, detail);
+  const [page, setPage] = useBoardPage(mode === 'all' ? 'all' : projectId);
+  const immersive = useImmersiveDetail();
+  // Over «Per te» the title's three numbers would say the Board button's again.
+  useShowsForYou(mode === 'all' ? 'all' : projectId, usePaneAlive() && page === 'foryou');
+  // «Old» is seven days: the moment the board was opened is close enough.
+  const [openedAt] = useState(() => Date.now());
+  const locale = useLocale();
   const planVisible = detail === 'plan';
   // The cards view has no columns; the row below it keeps the grid shape.
   const boardLayout: BoardLayout = detail === 'list' ? 'list' : 'grid';
@@ -525,6 +542,13 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   );
   useEffect(() => { clearPinned(); }, [filters, clearPinned]);
   const byStatus = useMemo(() => groupByStatus(visibleTasks, orderScope), [visibleTasks, orderScope]);
+  // «Per te» is its own reading: of the board's filters only the search and the project apply to it.
+  const forYouByStatus = useMemo(
+    () => groupByStatus(tasks.filter((t) => taskMatchesFilters(t, { ...NO_FILTERS, text: filters.text, projectId: filters.projectId }, { personName })), orderScope),
+    [tasks, filters.text, filters.projectId, personName, orderScope],
+  );
+  const forYou = useMemo(() => sortForYou(forYouByStatus, openedAt), [forYouByStatus, openedAt]);
+  const workingNow = useMemo(() => Object.values(forYouByStatus).flat().filter((t) => cardStanding(t) === 'working'), [forYouByStatus]);
 
   /**
    * LA FIRMA DELLE COLONNE, e serve al movimento.
@@ -643,6 +667,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // il composer di qua — un focus-out dalla board non sovrappone proprio niente.
   const [typingElsewhere, setTypingElsewhere] = useState(false);
   useEffect(() => {
+    // Back only once the press that took the focus away is over, and its click with it: drawn at the focus-out, the
+    // composer slid under the finger and took the click of the button it covered.
+    let down = false;
+    let later: ReturnType<typeof setTimeout> | undefined;
     const sync = () => {
       const el = document.activeElement as HTMLElement | null;
       const isField = !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT');
@@ -650,11 +678,25 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       // composer. Il composer stesso e i menu portalati su <body> ne sono fuori
       // per costruzione, quindi non serve escluderli a mano.
       const inColumns = !!el && !!columnsScrollRef.current?.contains(el);
-      setTypingElsewhere(isField && inColumns);
+      clearTimeout(later);
+      if (isField && inColumns) setTypingElsewhere(true);
+      else if (!down) later = setTimeout(() => setTypingElsewhere(false), 0);
     };
+    const press = () => { down = true; };
+    const release = () => { down = false; clearTimeout(later); later = setTimeout(sync, 0); };
     window.addEventListener('focusin', sync);
     window.addEventListener('focusout', sync);
-    return () => { window.removeEventListener('focusin', sync); window.removeEventListener('focusout', sync); };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    return () => {
+      clearTimeout(later);
+      window.removeEventListener('focusin', sync);
+      window.removeEventListener('focusout', sync);
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+    };
   }, []);
   useDragEdgeScroll(activeId !== null);
   const { sensors, onDragStart, onDragEnd } = useBoardDrag({
@@ -985,6 +1027,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       {/* No row of its own under the bar: the commands are ON it, so the cards
           pass behind it from the top of the pane (CHROME-UNDER-04). */}
       <BoardCommands
+        page={page} onPage={setPage}
         filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} personName={personName}
         doneShown={showDone || showArchived} origins={detail !== 'workflow'}
         scope={scopeControls} view={viewSelector} draw={drawControls} group={groupControls}
@@ -996,9 +1039,9 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       {/* On a phone the search keeps a row of its own, a finger high and nearly as
           wide as the screen (KANBAN-MOBILE-02): the title's row has no room for it.
           It stands still, and the cards go behind it and the bar alike. */}
-      {narrow && (
+      {narrow && !immersive && (
         <PhoneBoardHead>
-          <div data-testid="board-phone-search" className="flex shrink-0 px-2 py-1.5"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div>
+          <div data-testid="board-phone-search" className="flex shrink-0 items-center gap-2 px-2 py-1.5"><PageSwitch page={page} onPage={setPage} /><div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div></div>
           <div className="shrink-0 px-2 pb-1.5 empty:hidden"><BrakeChip band /></div>
         </PhoneBoardHead>
       )}
@@ -1069,7 +1112,12 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           (the drawer positions itself; out of flow, the board re-expands). */}
       <div ref={drawerHostRef} className="flex min-h-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {detail === 'workflow' ? (
+          {page === 'foryou' ? (
+            <ForYouView
+              sorted={forYou} working={workingNow} liveById={liveUsage} loading={loading} narrow={narrow} locale={locale} onOpenCard={openTask} onRefetch={refetch}
+              projectLabel={mode === 'all' ? (id) => plainProjectName(id, projectNameById.get(id) ?? '', projectIndex?.find((p) => p.projectId === id)?.path) : undefined}
+            />
+          ) : detail === 'workflow' ? (
             <WorkflowView columns={boardColumns} tasks={tasks} rules={workflow?.rules ?? null} onOpenKanban={() => setDetail('grid')} onOpenSettings={hasProject ? toggleSettings : undefined} />
           ) : detail === 'table' ? (
             <BoardTable
@@ -1213,7 +1261,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
             global={mode === 'all'}
             onCreated={onCreatedHere}
             onError={setError}
-            hidden={typingElsewhere || (mode === 'all' && planVisible)}
+            hidden={page === 'foryou' || typingElsewhere || (mode === 'all' && planVisible)}
             hiddenBelowLg={!!selected || openGoal !== null || proposalsOpen}
             onDraft={setDraft}
             paneSettings={settings}

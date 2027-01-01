@@ -37,6 +37,7 @@
  * because a remount inside the close grace cancels the teardown
  * (`useTauriBrowser`, BROWSER_CLOSE_GRACE_MS).
  */
+import '../../lib/i18n-browser-tab-words';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useActiveTabInView } from '../../hooks/useActiveTabInView';
 import { createPortal } from 'react-dom';

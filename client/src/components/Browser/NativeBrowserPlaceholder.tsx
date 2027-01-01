@@ -14,6 +14,7 @@
  * does NOT expose setVisible. setBounds with zero dimensions is the
  * documented hide pattern (verified via context7 + Electron docs).
  */
+import '../../lib/i18n-browser-tab-words';
 import { PausedPane } from './PausedPane';
 import { NativePageWait } from './NativePageWait';
 import { useEffect, useRef, useState } from 'react';

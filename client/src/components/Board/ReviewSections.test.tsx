@@ -5,14 +5,15 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { columnOfCard, reviewPlaceOf, reviewPlaceText, splitReview, type CardReviewPlace } from '../../lib/reviewPlace';
+import { columnOfCard, reviewPlaceOf, reviewPlaceText, type CardReviewPlace } from '../../lib/reviewPlace';
+import { splitReview } from '../../lib/reviewPlaceRule';
 import { waitsOnPerson } from '../../lib/waitsOnPerson';
 import { AnswerButtons } from './AnswerButtons';
 import { DecideWhenChoice, ReviewSections } from './ReviewSections';
 
 const you = (code: string, question?: string): CardReviewPlace => ({ section: 'you', reason: { key: `board.review.ask.${code}`, vars: question ? { question } : {} }, lands: true });
 const moving = (code: string): CardReviewPlace => ({ section: 'moving', at: { key: `board.review.at.${code}` }, lands: true });
-const card = (id: string, reviewPlace?: CardReviewPlace) => ({ id, text: `Card ${id}`, status: 'review' as const, reviewPlace });
+const card = (id: string, reviewPlace?: CardReviewPlace) => ({ id, projectId: 'p', text: `Card ${id}`, status: 'review' as const, reviewPlace });
 const say = (key: string) => `[${key}]`;
 
 const draw = (cards: ReturnType<typeof card>[]) => {

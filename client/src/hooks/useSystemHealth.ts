@@ -1,3 +1,4 @@
+import '../lib/i18n-system-health-words';
 import { useCallback, useEffect, useState } from 'react';
 import { coalescedFetch } from '../lib/coalesceFetch';
 import type { HealthSubsystem } from '../../../shared/system-health';

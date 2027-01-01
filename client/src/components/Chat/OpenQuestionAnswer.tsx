@@ -41,9 +41,11 @@ interface Props {
   pictures?: boolean;
   /** The answer commits the person even without a class that says so (a plan, a landing): Cmd+Enter, never a plain Enter. */
   consent?: boolean;
+  /** The explanation of a choice is read under it, not only on hover. */
+  explained?: boolean;
 }
 
-export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false }: Props) {
+export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false, explained = false }: Props) {
   const tr = useT();
   const question = useMemo(() => ({ ...asked, options: recommendedFirst(asked.options, (o) => !!o.recommended) }), [asked]);
   const [busy, setBusy] = useState(false);
@@ -81,7 +83,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
             key={opt.label}
             variant={opt.recommended ? RECOMMENDED_VARIANT : 'secondary'}
             size="lg"
-            className={`min-h-11 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
+            className={`min-h-11 max-md:h-auto max-md:whitespace-normal max-md:py-1.5 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'} ${explained && opt.description ? 'h-auto! w-full justify-start! whitespace-normal! py-1.5! text-left' : ''}`}
             title={opt.description}
             testId={optionTestId}
             answerAt={i}
@@ -90,8 +92,12 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
             onClick={busy || disabled ? false : () => send(opt.label)}
           >
             <OptionNumber at={i} on={at === i} fill={fill} />
-            {opt.label}
-            {opt.recommended ? ` · ${tr('ask.recommended')}` : ''}
+            {explained && opt.description ? (
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">{opt.recommended ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}</span>
+                <span className="block text-mini font-normal opacity-75">{opt.description}</span>
+              </span>
+            ) : opt.recommended ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}
           </Button>
         );
         return pictured && opt.image ? (

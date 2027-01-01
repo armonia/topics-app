@@ -15,6 +15,7 @@
  * sempre e si DISABILITANO ai capi della cronologia: una voce che va e viene
  * sposta le altre sotto il cursore.
  */
+import '../../lib/i18n-browser-tab-words';
 import { useCallback } from 'react';
 import {
   ArrowLeft,
