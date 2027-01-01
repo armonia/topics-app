@@ -4,7 +4,7 @@
 set -u
 G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); holder=""
 trap '[ -n "$holder" ] && kill $holder 2>/dev/null; rm -rf "$t"' EXIT; fail=0
-export NODE_DISK_ROOT_HOME=$t/no-root  # never the real /root
+export NODE_DISK_ROOT_HOME=$t/no-root NODE_DISK_OFFLOAD=$t/no-off  # never the real /root nor the real offload folder
 # Builds that other jobs of the same user run meanwhile stay out of sight: only the fake cargo of case (c) counts.
 mkdir -p "$t/bin"; real_ps=$(command -v ps)
 cat > "$t/bin/ps" <<PS
@@ -54,19 +54,24 @@ said "^keeping cargo-target .*fresh_1.*over the 1G cap: written" "why an over-ca
 # (e) a Topics checkout inside a copy, one level deeper; the same with its run alive stays
 mk off/w/deep_1/repo/native/x/target 1100 120
 mk off/w/live_1/repo/native/x/target 1100 120
+# (f) a folder of w that is itself a target
+mk off/w/bare_1 1100 120; mk off/w/barefresh_1 1100 5
 mkdir -p "$t/off/w/.vivi"; echo run > "$t/off/w/.vivi/live_1"
 out=$(run 60)
 chk cargo-target deep_1 drop "(e) deeper level"; chk cargo-target live_1 keep "alive run"
+chk cargo-target bare_1 drop "(f) the folder is the target"; chk cargo-target barefresh_1 keep "(f) written 5 minutes ago"
 
 # Emergency under 12 GB free, on its own shared folder.
 mk em/quiet 200 1; mk em/held 20 1; : > "$t/em/quiet/debug/.cargo-lock"
-em() { NODE_DISK_SRV=$t/no-srv NODE_DISK_OFFLOAD=$t/no-off NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_TMP=$t/tmp NODE_DISK_TOPICS_HOME=$t/no-home \
+mk em-off/w/bare 200 1; mk em-off/w/copy/target 200 1
+em() { NODE_DISK_SRV=$t/no-srv NODE_DISK_OFFLOAD=$t/em-off NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_TMP=$t/tmp NODE_DISK_TOPICS_HOME=$t/no-home \
   NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 NODE_DISK_FREE_GB=$1 NODE_DISK_STATE=$t/s.json bash "$G"; }
 stop() { kill $holder 2>/dev/null; wait $holder 2>/dev/null; holder=""; }
 stop
 sleep 300 < "$t/em/held/debug/deps/bin" & holder=$!; sleep 1
 out=$(em 5)
 chk cargo-shared quiet drop "(a) written a minute ago, 5 GB free"; chk cargo-shared held keep "(b) a file open"
+chk cargo-shared em-off/w/bare drop "(a) a folder of w that is a target"; chk cargo-shared em-off/w/copy keep "(a) a copy with its target inside"
 out=$(em 13)
 chk cargo-shared quiet keep "(d) 13 GB free"
 stop
@@ -76,7 +81,7 @@ chk cargo-shared quiet keep "(c) cargo alive"
 stop; : > "$t/cargo.pid"
 
 # For real, on the fake folder only: a held lock keeps it, a free one empties it and leaves lock and tag.
-real() { NODE_DISK_LIB=1 NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_FREE_GB=5 NODE_DISK_STATE=$t/s.json NODE_DISK_DRY="" \
+real() { NODE_DISK_LIB=1 NODE_DISK_OFFLOAD=$t/em-off NODE_DISK_CARGO_SHARED=$t/em NODE_DISK_FREE_GB=5 NODE_DISK_STATE=$t/s.json NODE_DISK_DRY="" \
   bash -c '. "$1"; cargo_emergency' _ "$G"; }
 ( exec 9< "$t/em/quiet/debug/.cargo-lock"; flock 9; exec sleep 300 ) & holder=$!; sleep 1
 out=$(real)
@@ -91,4 +96,6 @@ out=$(real)
 chk cargo-shared quiet drop "free lock"
 [ ! -e "$t/em/quiet/debug/deps/bin" ] && [ -f "$t/em/quiet/debug/.cargo-lock" ] && [ -f "$t/em/quiet/CACHEDIR.TAG" ] &&
   echo "ok   emptied, lock and tag stay" || { echo "FAIL emptied folder has the wrong content"; fail=1; }
+[ ! -e "$t/em-off/w/bare/debug/deps/bin" ] && [ -f "$t/em-off/w/copy/target/debug/deps/bin" ] &&
+  echo "ok   the folder of w that is a target is emptied, the copy is not" || { echo "FAIL wrong folder of w emptied"; fail=1; }
 exit $fail

@@ -181,10 +181,12 @@ under_cap() {  # folder GB: true also when the size cannot be read
   out=$(du -xsm "$1" 2>/dev/null) || return 0
   [ "${out%%[!0-9]*}" -lt $(( $2 * 1024 )) ]
 }
-# The fourth level is a Topics checkout inside a copy: w/<copy>/repo/native/<program>/target.
+# The fourth level is a Topics checkout inside a copy: w/<copy>/repo/native/<program>/target. A folder of w can also be
+# the target itself (CARGO_TARGET_DIR=/srv/offload/w/<name>): on 01/01/2027 one went from 11 to 48 GB in three hours and
+# nobody looked at it, because it has no target/ inside.
 cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
   local t c why
-  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$OFF"/w/*/*/*/*/target "$CARGO_SHARED"/*; do
+  for t in "$OFF"/w/* "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$OFF"/w/*/*/*/*/target "$CARGO_SHARED"/*; do
     [ -f "$t/CACHEDIR.TAG" ] || continue
     why=""
     case "$t" in
@@ -280,7 +282,7 @@ empty_shared() {  # folder
 cargo_emergency() {
   local t
   disk_low || return 0
-  for t in "$CARGO_SHARED"/*; do
+  for t in "$CARGO_SHARED"/* "$OFF"/w/*; do
     [ -f "$t/CACHEDIR.TAG" ] && [ ! -L "$t" ] && empty_shared "$t"
   done
 }
