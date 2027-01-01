@@ -70,4 +70,34 @@ mod tests {
         assert!(here.exit_code != Some(0) && there.exit_code != Some(0), "git found a repository from a folder that has none");
         assert_eq!(own.exit_code, Some(0), "a repository of its own is left alone");
     }
+
+    /// A linked worktree, its subfolder, a subfolder of a project and a submodule keep their repository.
+    #[tokio::test]
+    async fn a_git_write_from_inside_a_repository_still_finds_it() {
+        let _app = crate::wire::nodes::test_app("git-ceiling-own");
+        let base = std::env::temp_dir().join(format!("git-ceiling-own-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (main, tree) = (base.join("main"), base.join("worktrees").join("w"));
+        std::fs::create_dir_all(main.join("pkg")).unwrap();
+        let git = |args: &[&str], cwd: &std::path::Path| {
+            let who = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"];
+            let argv: Vec<String> = who.iter().chain(args.iter()).map(|a| a.to_string()).collect();
+            let options = SpawnOptions { cwd: Some(cwd.to_path_buf()), env: None, stdin_data: None, timeout: std::time::Duration::from_secs(20), grace: None };
+            async move {
+                let done = run_bounded(&argv, options).await;
+                assert_eq!(done.exit_code, Some(0), "{argv:?}: {}", done.stderr);
+            }
+        };
+        git(&["init", "-q"], &main).await;
+        git(&["commit", "-q", "--allow-empty", "-m", "x"], &main).await;
+        git(&["worktree", "add", "-q", "../worktrees/w", "-b", "w"], &main).await;
+        let module = tree.join("module");
+        git(&["submodule", "add", "-q", main.to_str().unwrap(), "module"], &tree).await;
+        for folder in [main.join("pkg"), tree.clone(), tree.join("pkg"), module.clone(), module.join("pkg")] {
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("note.txt"), "x").unwrap();
+            git(&["add", "note.txt"], &folder).await;
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
