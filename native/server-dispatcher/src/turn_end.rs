@@ -204,6 +204,8 @@ impl Engine {
         // Input buffered mid-turn continues on the same tab. A delivery is not
         // rejected by a message that never saw it, unless the card asked.
         let mut queued = self.core.pending_resume.borrow_mut().shift_remove(task_id).unwrap_or_default();
+        // Nor a reply the agent read from the thread while its question was open.
+        queued.retain(|q| q.comment_ids.is_empty() || self.ports.replies_held_by_asker(&q.comment_ids).len() < q.comment_ids.len());
         // The answers given on the card meanwhile come from their rows, not from memory: a restart keeps them. The ones
         // this very turn started with are not sent again at once (its error path has its own pace).
         // One its agent read on the card during the turn is delivered already.
@@ -549,6 +551,29 @@ mod tests {
             engine.reconcile(true).await;
             assert_eq!(["c1", "c2", "c3"].map(|id| fake.card(id)).to_vec(), before);
             assert!(fake.state().comments.is_empty() && engine.core.retry_waits.borrow().is_empty());
+        });
+    }
+
+    /// @covers ASK-03
+    /// The reply its asker read from the thread does not follow as a message, queued or not.
+    #[test]
+    fn a_reply_already_read_from_the_thread_is_not_sent_again() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({ "status": "in_progress", "assignedTopicId": "abcdefgh-1", "dispatchAttempts": 1 }));
+            fake.state().held_replies = vec!["read".into()];
+            let sent = |fake: &Fake, words: &str| fake.state().turns.iter().filter(|(_, said)| said.contains(words)).count();
+            let queued = crate::types::Pending { text: "queued-reply".into(), at: 0, comment_ids: vec!["read".into()] };
+            engine.core.pending_resume.borrow_mut().insert("c1".into(), vec![queued]);
+            engine.on_turn_end("c1", Some(5), Some(json!({ "end": "done" })), false);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            assert_eq!(sent(&fake, "queued-reply"), 0);
+            fake.add_card("c2", "p", json!({ "status": "in_progress", "assignedTopicId": "ijklmnop-2", "dispatchAttempts": 1 }));
+            let opts = |id: &str| crate::types::ResumeOpts { continuation: false, comment_ids: Some(vec![id.into()]), from_person: true };
+            engine.resume("c2", "direct-reply", opts("read")).await;
+            assert_eq!(sent(&fake, "direct-reply"), 0);
+            // Words written afterwards are another comment, and go out once.
+            engine.resume("c2", "written-again", opts("new")).await;
+            assert_eq!(sent(&fake, "written-again"), 1);
         });
     }
 

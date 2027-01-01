@@ -3,7 +3,7 @@
 //! process memory: [`RoutedAsks`], one per server. After a restart it is empty
 //! and the thread says which question is still waiting.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
 use regex::Regex;
@@ -13,8 +13,10 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_shared::shared::ask_class::{parse_person_ask_class, AskClass};
 
 use super::text;
-use crate::ports::RunPorts;
-use crate::pure::board_questions::{question_block, read_answers_text};
+mod reread;
+pub use reread::{held_by_asker, mark_reply_read, mark_sent, take_for_asker};
+use crate::ports::{ReplyTaken, RunPorts};
+use crate::pure::board_questions::{question_block, read_answers_text, CONFIRM_OPTION};
 use crate::pure::comment_author::is_agent_author;
 use crate::pure::js_text::{collapse_spaces, pattern};
 use crate::service::core::has_column;
@@ -26,6 +28,8 @@ const SUPERSEDED_LINE: &str = "La domanda qui sopra non aspetta più una rispost
 const SUPERSEDED_CANCEL: &str = "the question was replaced on the card: nobody was waiting on it any more";
 pub const DEAD_QUESTION_LINE: &str =
     "Il blocco qui sopra non aspettava piu' una risposta: questo clic non e' stato consegnato a nessuno e non e' partito niente.";
+/// What an asker coming back reads when the board's message got there before it.
+const SENT_ALREADY: &str = "(the person's reply already reached you as a message: read it there, it is not repeated here)";
 pub const ENDED_LINE: &str = "La domanda qui sopra non aspetta piu' una risposta: chi l'aveva posta non c'e' piu'.";
 const ANSWERED_IN_CHAT_LINE: &str = "La domanda qui sopra ha gia' avuto risposta dalla chat."; // allow-italian: line on the card
 
@@ -189,20 +193,36 @@ pub struct RoutedAsks {
     open: Mutex<Vec<RoutedAsk>>,
     /// Questions answered away from the thread, which keeps no trace of it.
     settled: Mutex<HashSet<String>>,
-    /// Questions answered in the thread whose asker has not come for the answer yet.
-    replied: Mutex<HashSet<String>>,
+    /// Questions answered in the thread whose asker has not come for the answer
+    /// yet: who asked, and what.
+    replied: Mutex<HashMap<String, (String, String)>>,
+}
+
+/// What the asker reads for the words a person said.
+fn answers_for(asked: &[Asked], key: &str, said: &str) -> Value {
+    let mut answers = Map::new();
+    let each = (asked.len() > 1).then(|| read_answers_text(said, asked.len())).flatten();
+    match each {
+        Some(each) => asked.iter().zip(each).for_each(|(q, one)| drop(answers.insert(q.key.clone(), q.label_of(&one).into()))),
+        None => drop(answers.insert(key.into(), asked.first().map_or_else(|| said.to_string(), |q| q.label_of(said)).into())),
+    }
+    Value::Object(answers)
+}
+
+/// The question as the thread's writer puts it in a row.
+fn as_written(content: &str, options: &[String]) -> String {
+    let content = text::trim(content);
+    if options.is_empty() {
+        content.to_string()
+    } else {
+        question_block(content, options)
+    }
 }
 
 /// The row asking exactly this, when it is still the last thing said in the
 /// card's thread: the same rows the card draws its buttons from. A reply, a
 /// closing line or anything said since makes the question a new one.
-fn unanswered_row(db: &Connection, task_id: &str, content: &str, options: &[String]) -> Option<String> {
-    let content = text::trim(content);
-    let written = if options.is_empty() {
-        content.to_string()
-    } else {
-        question_block(content, options)
-    };
+fn unanswered_row(db: &Connection, task_id: &str, written: &str) -> Option<String> {
     let quiet = if has_column(db, "task_comments", "quiet") { "AND COALESCE(quiet, 0) = 0" } else { "" };
     let sql = format!(
         "SELECT id, author, content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') {quiet} \
@@ -214,10 +234,12 @@ fn unanswered_row(db: &Connection, task_id: &str, content: &str, options: &[Stri
         .map_err(|e| eprintln!("[tasks] open question in the thread: {e}"))
         .ok()
         .flatten();
-    last.filter(|(_, author, said)| is_agent_author(author.as_deref()) && *said == written).map(|(id, ..)| id)
+    last.filter(|(_, author, said)| is_agent_author(author.as_deref()) && reread::without_note(said) == written).map(|(id, ..)| id)
 }
 
-fn comment(ports: &dyn RunPorts, task_id: &str, project_id: &str, content: &str, options: &[String], media: &[String], session_key: &str) -> Option<String> {
+/// `again` writes the row even when the same words were written a moment ago.
+#[allow(clippy::too_many_arguments)]
+fn comment(ports: &dyn RunPorts, task_id: &str, project_id: &str, content: &str, options: &[String], media: &[String], session_key: &str, again: bool) -> Option<String> {
     let mut args = Map::new();
     args.insert("taskId".into(), task_id.into());
     args.insert("projectId".into(), project_id.into());
@@ -227,6 +249,9 @@ fn comment(ports: &dyn RunPorts, task_id: &str, project_id: &str, content: &str,
         args.insert("media".into(), json!(media));
     }
     args.insert("sessionKey".into(), session_key.into());
+    if again {
+        args.insert("again".into(), true.into());
+    }
     ports.ask_comment(Value::Object(args)).filter(|id| !id.is_empty())
 }
 
@@ -271,12 +296,24 @@ impl RoutedAsks {
             if now - open.touched_at < OWNER_HEARTBEAT_MS && ports.has_pending_ask(&open.session_key) {
                 return Some(outcome(false, None, None, Some(Busy { session_key: open.session_key, asked_at: open.asked_at })));
             }
-            comment(ports, &owner.task_id, &owner.project_id, SUPERSEDED_LINE, &[], &[], &open.session_key);
+            comment(ports, &owner.task_id, &owner.project_id, SUPERSEDED_LINE, &[], &[], &open.session_key, false);
             self.take(|r| r.task_id == owner.task_id);
             // Not on the same session: the rendez-vous is keyed by session.
             if open.session_key != session_key {
                 ports.cancel_ask(&open.session_key, SUPERSEDED_CANCEL);
             }
+        }
+        // A reply still held for this very question: it goes out before anything is written again, however long it took.
+        let held = {
+            let replied = self.replied.lock().unwrap_or_else(|p| p.into_inner());
+            replied.iter().find(|(_, (asker, asked))| asker == session_key && *asked == said).map(|(id, _)| id.clone())
+        };
+        if let Some(ask_id) = held {
+            if ports.holds_answer(session_key) {
+                return Some(outcome(true, Some(ask_id), Some(true), None));
+            }
+            // Expired before anyone collected it: the thread still has it.
+            self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(&ask_id);
         }
         let intro = if owner.is_child { "Una sessione di lavoro di questo task chiede:" } else { "Domanda a meta' turno:" };
         let mut images: Vec<&String> = Vec::new();
@@ -310,9 +347,50 @@ impl RoutedAsks {
                 labels: one.options.clone(),
             })
             .collect();
-        let left = unanswered_row(db, &owner.task_id, &content, &options)
-            .filter(|id| !self.settled.lock().unwrap_or_else(|p| p.into_inner()).contains(id));
-        let Some(ask_id) = left.or_else(|| comment(ports, &owner.task_id, &owner.project_id, &content, &options, &media, session_key)) else {
+        let written = as_written(&content, &options);
+        let settled = |id: &str| self.settled.lock().unwrap_or_else(|p| p.into_inner()).contains(id);
+        let left = unanswered_row(db, &owner.task_id, &written).filter(|id| !settled(id));
+        let mut again = false;
+        // A person spoke after this question and no reply is held for its asker here: a restart lost it, or it was given away.
+        let past = left.is_none().then(|| reread::replied_row(db, &owner.task_id, &written)).flatten();
+        // A choice that will never be handed over: named on the question asked again.
+        let mut unsent = None;
+        if let Some(past) = past.filter(|p| !self.replied.lock().unwrap_or_else(|l| l.into_inner()).contains_key(&p.ask_id)) {
+            // A reply read back never confirms anything: what sends, spends or publishes is asked again.
+            let risky = all.iter().any(|one| {
+                one.options.iter().any(|o| text::trim(o).to_lowercase() == CONFIRM_OPTION) || matches!(one.ask_class, Some("money" | "public" | "irreversible"))
+            });
+            // One delivery per reply, whichever road takes it.
+            let words = past.reply.filter(|_| !settled(&past.ask_id)).and_then(|r| {
+                if !r.clean && !risky && !reread::sent_as_message(db, &r.id) {
+                    return None;
+                }
+                match ports.take_reply(&r.id) {
+                    ReplyTaken::SentAsMessage => Some(SENT_ALREADY.to_string()),
+                    // Taken so the queued message does not leave either, and not handed over.
+                    ReplyTaken::Fresh if risky => {
+                        unsent = Some(r.words);
+                        None
+                    }
+                    ReplyTaken::Fresh => Some(r.words),
+                    ReplyTaken::Before => None,
+                }
+            });
+            if let Some(words) = words {
+                self.replied.lock().unwrap_or_else(|p| p.into_inner()).insert(past.ask_id.clone(), (session_key.to_string(), said.clone()));
+                // Buffered for the leg that is about to wait: no question stays open, so a press finds none.
+                if ports.ask_deliver(session_key, answers_for(&asked, &key, &words)).unwrap_or(false) {
+                    return Some(outcome(true, Some(past.ask_id), Some(true), None));
+                }
+                self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(&past.ask_id);
+            }
+            again = true;
+        }
+        let content = match unsent {
+            Some(choice) => format!("{content}\n\n{}", reread::unsent_note(db, &choice)),
+            None => content,
+        };
+        let Some(ask_id) = left.or_else(|| comment(ports, &owner.task_id, &owner.project_id, &content, &options, &media, session_key, again)) else {
             return Some(outcome(false, None, None, None));
         };
         let mut open = self.lock();
@@ -362,14 +440,9 @@ impl RoutedAsks {
         if body.is_empty() {
             return nothing;
         }
-        self.replied.lock().unwrap_or_else(|p| p.into_inner()).insert(open.ask_id.clone());
-        let mut answers = Map::new();
-        let each = (open.asked.len() > 1).then(|| read_answers_text(body, open.asked.len())).flatten();
-        match each {
-            Some(each) => open.asked.iter().zip(each).for_each(|(q, said)| drop(answers.insert(q.key.clone(), q.label_of(&said).into()))),
-            None => drop(answers.insert(open.question_key, open.asked.first().map_or_else(|| body.to_string(), |q| q.label_of(body)).into())),
-        }
-        RoutedAnswer { delivered: ports.ask_deliver(&open.session_key, Value::Object(answers)).unwrap_or(false), stale: None }
+        self.replied.lock().unwrap_or_else(|p| p.into_inner()).insert(open.ask_id.clone(), (open.session_key.clone(), open.text.clone()));
+        let answers = answers_for(&open.asked, &open.question_key, body);
+        RoutedAnswer { delivered: ports.ask_deliver(&open.session_key, answers).unwrap_or(false), stale: None }
     }
 
     /// `releaseRoutedAsks`: the session's turn is being closed with its question
@@ -397,11 +470,14 @@ impl RoutedAsks {
     /// The asker holds its answer. One given in the chat leaves no trace in the thread: a line says so.
     /// A reply pressed on the card between two legs is there to read, and the next leg had only opened
     /// its question again.
-    pub fn answered(&self, ports: &dyn RunPorts, ask_id: &str) {
-        if !self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(ask_id) {
+    /// True when the answer is the one given on the card.
+    pub fn answered(&self, ports: &dyn RunPorts, ask_id: &str) -> bool {
+        let on_card = self.replied.lock().unwrap_or_else(|p| p.into_inner()).remove(ask_id).is_some();
+        if !on_card {
             self.close(ports, Some(ask_id), ANSWERED_IN_CHAT_LINE);
         }
         self.clear(ask_id);
+        on_card
     }
 
     /// My question is over and nobody answered it in the thread: say so there.
@@ -412,7 +488,7 @@ impl RoutedAsks {
             return false;
         }
         let Some(open) = self.take(|r| r.ask_id == ask_id) else { return false };
-        comment(ports, &open.task_id, &open.project_id, line, &[], &[], &open.session_key);
+        comment(ports, &open.task_id, &open.project_id, line, &[], &[], &open.session_key, false);
         true
     }
 }
