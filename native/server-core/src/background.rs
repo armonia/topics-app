@@ -3,15 +3,41 @@
 //! start, and now and then later, several ran together and the server was slow for whoever
 //! was using it. Here they go one at a time, and not while a person is at work.
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// A person who did something this recently is still at it.
 const AT_WORK: Duration = Duration::from_secs(20);
-/// A round is put off this long at most: a day of work must not leave the disk to fill.
+/// A person puts a round off this long at most, the time it stood in line included: a day of
+/// work must not leave the disk to fill, nor add up over the rounds ahead.
 const PUT_OFF: Duration = Duration::from_secs(10 * 60);
 
-static LANE: Mutex<()> = Mutex::new(());
+/// First come, first served: a plain lock may go back to whoever has just let it go, and the
+/// sweep asks again at every checkout.
+struct Line {
+    /// The next number to give, and the one being served.
+    numbers: Mutex<(u64, u64)>,
+    moved: Condvar,
+}
+
+impl Line {
+    const fn new() -> Self {
+        Self { numbers: Mutex::new((0, 0)), moved: Condvar::new() }
+    }
+
+    /// Waits for everyone who asked before.
+    fn wait(&'static self) -> Turn {
+        let mut numbers = lock(&self.numbers);
+        let mine = numbers.0;
+        numbers.0 += 1;
+        while numbers.1 != mine {
+            numbers = self.moved.wait(numbers).unwrap_or_else(PoisonError::into_inner);
+        }
+        Turn(self)
+    }
+}
+
+static LINE: Line = Line::new();
 static PERSON: Mutex<Option<Instant>> = Mutex::new(None);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -19,17 +45,24 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// The turn of one round, until it is dropped. Never ask for another while holding one.
-pub struct Turn(#[allow(dead_code)] MutexGuard<'static, ()>);
+pub struct Turn(&'static Line);
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        lock(&self.0.numbers).1 += 1;
+        self.0.moved.notify_all();
+    }
+}
 
 /// Waits for the round before this one, then for the person to pause. It blocks: for a thread
 /// of its own, never for a task of the runtime.
 pub fn turn() -> Turn {
-    let lane = lock(&LANE);
     let asked = Instant::now();
+    let turn = LINE.wait();
     loop {
         // Let go before the wait: whoever acts meanwhile has to write here.
         let person = *lock(&PERSON);
-        let Some(wait) = put_off(person, asked, Instant::now()) else { return Turn(lane) };
+        let Some(wait) = put_off(person, asked, Instant::now()) else { return turn };
         std::thread::sleep(wait);
     }
 }
@@ -67,6 +100,31 @@ mod tests {
             }
         });
         assert_eq!(most.load(Ordering::SeqCst), 1);
+    }
+
+    /// Whoever asks again at once, as the sweep does, goes behind who was already waiting, and a
+    /// round that panics leaves the line to the next.
+    /// @covers PERF-ROUNDS-01
+    #[test]
+    fn a_round_in_line_is_not_overtaken_nor_stopped_by_one_that_falls() {
+        static OWN: Line = Line::new();
+        let order = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            let first = OWN.wait();
+            let audit = scope.spawn(|| {
+                let _turn = OWN.wait();
+                lock(&order).push("audit");
+                std::panic::resume_unwind(Box::new("the round falls"));
+            });
+            while lock(&OWN.numbers).0 < 2 {
+                std::thread::yield_now();
+            }
+            drop(first);
+            let _again = OWN.wait();
+            lock(&order).push("sweep");
+            assert!(audit.join().is_err());
+        });
+        assert_eq!(*lock(&order), ["audit", "sweep"]);
     }
 
     /// @covers PERF-ROUNDS-01

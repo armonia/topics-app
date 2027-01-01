@@ -266,17 +266,19 @@ pub(super) fn arm_checkout_sweep(app: &Arc<App>, env: &topics_server_shared::api
     }
     let desk = app.services.find::<LandingDesk>()?;
     let first = Duration::from_millis(boot_timer_delay(CHECKOUT_SWEEP_AFTER_MS, env) as u64);
+    // Read now: in four minutes the folder also holds what this process is measuring and reviewing.
+    let left = desk.node_checkouts().left_behind();
     Some(tokio::spawn(async move {
         tokio::time::sleep(first).await;
-        let swept = tokio::task::spawn_blocking(move || sweep_checkouts(&desk)).await;
+        let swept = tokio::task::spawn_blocking(move || sweep_checkouts(&desk, &left)).await;
         if let Err(error) = swept {
             eprintln!("[node-checks] the sweep of the checkouts left behind failed: {error}");
         }
     }))
 }
 
-fn sweep_checkouts(desk: &LandingDesk) {
-    let gone = desk.node_checkouts().sweep_in_turns(&topics_server_core::background::turn);
+fn sweep_checkouts(desk: &LandingDesk, left: &trees::LeftBehind) {
+    let gone = desk.node_checkouts().sweep_in_turns(left, &topics_server_core::background::turn);
     if !gone.is_empty() {
         let names: Vec<_> = gone.iter().filter_map(|path| path.file_name()).map(|name| name.to_string_lossy()).collect();
         eprintln!("[node-checks] {} checkout lasciati dal processo prima, tolti: {}", gone.len(), names.join(", ")); // allow-italian: the line Bun logs

@@ -37,7 +37,10 @@ fn first(delay: Duration) -> Duration {
 fn taking_turns(round: Box<dyn Fn() + Send>) -> Box<dyn Fn() + Send> {
     Box::new(move || {
         let _turn = topics_server_core::background::turn();
-        round();
+        // A panic would end the thread of this timer, and its rounds until the next start.
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(&round)).is_err() {
+            eprintln!("[worktree-gc] a round of the cleanup fell, the next one runs at its time");
+        }
     })
 }
 
@@ -169,6 +172,15 @@ mod tests {
         drop(other);
         running.join().expect("the round");
         assert!(ran.load(Ordering::SeqCst));
+    }
+
+    /// @covers PERF-ROUNDS-01
+    #[test]
+    fn a_round_that_falls_leaves_its_timer_and_the_line() {
+        let round = taking_turns(Box::new(|| panic!("the round falls")));
+        round();
+        round();
+        drop(topics_server_core::background::turn());
     }
 
     #[tokio::test(flavor = "multi_thread")]

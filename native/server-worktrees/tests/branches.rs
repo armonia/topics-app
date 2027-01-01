@@ -523,7 +523,7 @@ fn the_checkouts_left_behind_go_one_per_turn_and_others_go_between() {
     }
     let pool = NodeCheckouts::new(Arc::new(Fake::default()), root, 0, Duration::ZERO);
     let (turns, opened) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
-    let gone = pool.sweep_in_turns(&|| {
+    let gone = pool.sweep_in_turns(&pool.left_behind(), &|| {
         turns.set(turns.get() + 1);
         // Between two removals the pool is free: it would wait for ever otherwise.
         if let Some(lease) = pool.open(&w.work, "main", None, "0123456789") {
@@ -532,4 +532,25 @@ fn the_checkouts_left_behind_go_one_per_turn_and_others_go_between() {
         }
     });
     assert_eq!((gone.len(), turns.get(), opened.get()), (3, 3, 3));
+}
+
+/// The reviewers open their checkouts in the same folder, outside the pool.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn a_checkout_made_after_the_start_is_not_swept() {
+    let w = world();
+    let root = w.root.path().join("checks");
+    for left in ["review-aaaaaaaa", "reviewer-bbbbbbbb-01234567"] {
+        fs::create_dir_all(root.join(left)).expect("mkdir");
+    }
+    let pool = NodeCheckouts::new(Arc::new(Fake::default()), root.clone(), 0, Duration::ZERO);
+    let left = pool.left_behind();
+    // One review starts anew, one starts again under the name it had before the restart.
+    std::thread::sleep(Duration::from_millis(20));
+    fs::remove_dir_all(root.join("reviewer-bbbbbbbb-01234567")).expect("remove");
+    for made in ["reviewer-bbbbbbbb-01234567", "review-cccccccc"] {
+        fs::create_dir_all(root.join(made)).expect("mkdir");
+    }
+    assert_eq!(pool.sweep_in_turns(&left, &|| ()), [root.join("review-aaaaaaaa")]);
+    assert!(root.join("reviewer-bbbbbbbb-01234567").exists() && root.join("review-cccccccc").exists());
 }
