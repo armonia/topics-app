@@ -1,5 +1,0 @@
-# A row at work has its line of time, the phone's two doors have air and no ring, a project's cards say two states (KANBAN-WORK-METER-02, LAYOUT-47, MOBILE-CHROME-07).
-visual-desktop/chat.png
-visual-desktop/home.png
-visual-phone/home.png
-visual-phone/home-square.png
