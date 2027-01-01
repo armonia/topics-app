@@ -84,7 +84,8 @@ export function MemoryChart({ history, startGB, now, width: initialWidth = 372, 
   // The measured container is ALWAYS this div: if it were the empty-state <p>, when
   // the series arrived the observer would stay attached to a node that is gone.
   if (points.length < 2) {
-    return <div ref={wrap}><p className="text-mini text-app-text-secondary" data-testid="dispatch-chart-empty">{tr('board.dash.chartEmpty')}</p></div>;
+    // As tall as the drawing: the series arrives after the panel is open, and the panel is placed by its height.
+    return <div ref={wrap} style={{ minHeight: VH_CARDS }}><p className="text-mini text-app-text-secondary" data-testid="dispatch-chart-empty">{tr('board.dash.chartEmpty')}</p></div>;
   }
   // The axis runs to NOW, not to the last sample: if the sampler stops
   // the line ends before "now", instead of passing old data off as current.

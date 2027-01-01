@@ -177,6 +177,8 @@ ports! {
     fn dispatcher_busy_count();
     fn dispatcher_admission_preview(board);
     fn dispatcher_node_status();
+    /// `nodeRunDoing(taskId)`: what a run on another machine is doing, or `null`.
+    fn dispatcher_node_run_doing(task_id);
     /// `dispatchWork()`, or `null` without a dispatcher.
     fn dispatcher_dispatch_work();
     /// `memoryQueueSnapshot()`, or `null` without it.
@@ -293,6 +295,7 @@ ports! {
     fn budget_share(cap);
     fn to_feed_task(tasks);
     fn select_task_session_peek(task, messages, tool_name, stream);
+    fn remote_session_peek(task, doing);
     fn decode_memory_queue_ref(reference);
     fn is_task_label(label);
     fn normalize_labels(labels);
@@ -322,6 +325,10 @@ ports! {
     fn ask_class_refusal(ask, raw_class, reserved);
     /// `restartAskRefusal(text)`.
     fn restart_ask_refusal(text);
+    /// The rule of a question for a person (`tasks/ask-fields.ts`), on a PATCH, a delivery and a comment's body.
+    fn ask_patch_errors(agent, patch);
+    fn delivery_ask_refusal(body);
+    fn comment_ask_refusal(body);
     fn parse_ask_class(raw);
     fn parse_requires(raw);
     /// `Date.parse(s)` in ms, `null` for NaN.
@@ -332,6 +339,9 @@ ports! {
 
     // ── Board services ──
     fn confirm_card_origin(input);
+    /// `storeCommentAsk` and `writeAskFields` (`tasks/ask-fields.ts`).
+    fn store_comment_ask(task_id, body, by);
+    fn write_ask_fields(task_id, body, by);
     fn absorb_repeated_request(input, opts);
     fn gate_automation_card(input);
     // `card-cure-project.ts`: a fault card is born where its cure is.

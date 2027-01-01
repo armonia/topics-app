@@ -237,6 +237,11 @@ impl Closing {
         self.current(None).map(|states| states.archivable()).map_err(|e| format!("{e:?}"))
     }
 
+    /// The verdicts as `GET /api/close-states` says them (topic id to verdict), for a count made inside the server.
+    pub(crate) fn verdicts(&self) -> Result<Value, String> {
+        self.current(None).map(|states| states.all()).map_err(|e| format!("{e:?}"))
+    }
+
     fn all(&self) -> Result<Response, CloseRefused> {
         Ok(Reply::json(json!({ "states": self.current(None)?.all() })))
     }

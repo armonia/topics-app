@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Terminal } from '@xterm/xterm';

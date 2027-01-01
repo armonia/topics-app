@@ -145,13 +145,14 @@ test("the board counts the cards that wait, the bell the one only the person can
   for (let i = 0; i < 3; i++) await agent.goOn();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  const saysEverywhere = async (n: number, things: number) => {
-    await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(n - 1), { timeout: 20_000 });
-    await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(n));
+  // One number of cards, on the bell and on the Board button (ATTN-16); the list says every thing asked.
+  const saysEverywhere = async (cards: number, things: number) => {
+    await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(cards), { timeout: 20_000 });
+    await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(cards));
     expect((await (await request.get("/api/needs-you")).json()) as unknown[]).toHaveLength(things);
   };
-  // Two questions of one card, and a finished one: that one asks nothing, so the bell leaves it to «Other».
-  await saysEverywhere(2, 3);
+  // Two questions of one card, and a finished one: that one asks nothing, so it is in no number.
+  await saysEverywhere(1, 3);
   await expect(yours(page).getByTestId("working-yours-count")).toHaveText("2");
 
   await page.getByTestId("inbox-button").click();
@@ -167,5 +168,5 @@ test("the board counts the cards that wait, the bell the one only the person can
   await row.getByRole("button", { name: /Blu notte/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await page.keyboard.press("Escape");
-  await saysEverywhere(2, 2);
+  await saysEverywhere(1, 2);
 });

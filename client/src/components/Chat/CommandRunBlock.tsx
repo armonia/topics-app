@@ -8,6 +8,7 @@
  * follows the end, until the reader scrolls up; once over, a long output
  * shows its LAST twenty lines, because a command says how it went at the end.
  */
+import '../../lib/i18n-browser-tab-words';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Copy, RotateCcw, Send, Square, SquareTerminal } from 'lucide-react';
 import { scriptsApi, type CommandRunInfo } from '../../lib/api';

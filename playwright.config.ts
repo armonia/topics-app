@@ -713,7 +713,7 @@ export default defineConfig({
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
-        "**/board-answer-draft.spec.ts", "**/board-superseded-question.spec.ts",
+        "**/board-answer-draft.spec.ts", "**/board-superseded-question.spec.ts", "**/board-phone-question.spec.ts",
         // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
@@ -724,6 +724,8 @@ export default defineConfig({
         "**/phone-for-you.spec.ts",
         "**/board-card-measure.spec.ts",
         "**/board-ask-while-working.spec.ts",
+        // A card answered from the board, and its words on where it goes: taps and measures on the engine that ships.
+        "**/board-asks-with-answers.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».

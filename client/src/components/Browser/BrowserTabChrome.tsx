@@ -30,6 +30,7 @@
  * (a restored tab whose pane is still cold): the tab keeps its favicon slot,
  * and the dots stay away until there is something behind them.
  */
+import '../../lib/i18n-browser-tab-words';
 import { GlobeInUse } from '../Shared/GlobeInUse';
 import { useCallback } from 'react';
 import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Gauge, CirclePause, Hand, Volume2 } from 'lucide-react';
