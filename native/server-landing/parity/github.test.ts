@@ -304,6 +304,9 @@ function repoPair(dir: string): { origin: string; repo: string } {
   return { origin, repo };
 }
 
+/** What git advises under a refused merge is worded differently from one version to the next. */
+const hinted = (answer: unknown) => JSON.parse(JSON.stringify(answer).replaceAll("hint: \\n", "hint:\\n").replaceAll("git config set advice.", "git config advice."));
+
 test("the land on real repositories: fast forward, local main ahead, no origin, a merge that is not ahead", async () => {
   for (const [name, spoil] of [["behind", () => {}], ["ahead", (r: string) => { commit(r, "local.txt"); }], ["offline", (r: string) => { git(r, "remote", "set-url", "origin", "/nowhere"); }], ["merged", (r: string) => { commit(r, "fork.txt"); }]] as Array<[string, (r: string) => void]>) {
     const run = async () => {
@@ -325,7 +328,7 @@ test("the land on real repositories: fast forward, local main ahead, no origin, 
       const answer = await driver.ask({ op: "land", script: s, cwd: repo, head, realGit: true });
       return { ...answer, main: git(repo, "log", "--format=%s", "main") };
     };
-    expect({ name, ...(await run()) }).toEqual({ name, ...ref(`real land ${name}`) });
+    expect(hinted({ name, ...(await run()) })).toEqual(hinted({ name, ...ref(`real land ${name}`) }));
   }
 });
 

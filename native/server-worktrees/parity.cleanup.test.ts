@@ -16,7 +16,7 @@ import { DAY, NOW, type Json, sh, put, commit, type World, world, still, norm, l
 const driver = openWorlds();
 const bunSaid = recordedCases(import.meta.path);
 /** Holds what the driver did to what Bun did, both with the instants of the run written as distances. */
-const held = (key: string, value: unknown) => expect(still(value)).toEqual(bunSaid.take(key));
+const held = (key: string, value: unknown, as: (v: unknown) => unknown = (v) => v) => expect(as(still(value))).toEqual(as(bunSaid.take(key)));
 
 
 function* booleans(names: string[]): Generator<Json> {
@@ -155,12 +155,19 @@ describe("the disk", () => {
     put(join(w.wt, "a/b/c/d/e/node_modules/deep.js"));
   };
 
+  // The folders are met in the order the file system lists them, which differs from one machine to another.
+  const byPath = (value: unknown) => {
+    const sorted = (list: Json[]) => [...list].sort((a, b) => String(a.relPath).localeCompare(String(b.relPath)));
+    const out = value as { removed?: Json[]; refused?: Json[] };
+    return { ...out, ...(out.removed ? { removed: sorted(out.removed) } : {}), ...(out.refused ? { refused: sorted(out.refused) } : {}) };
+  };
+
   test("slimming", async () => {
     const broken = (w: World) => { litter(w); writeFileSync(join(w.wt, ".git"), "gitdir: /nowhere\n"); };
     for (const [c, change] of [litter, broken, () => {}].entries()) for (const siblingProofs of [false, true]) for (const skip of ["", "node_modules"]) {
       const b = world(change);
       const key = `slimming ${c}, proofs ${siblingProofs}, skip ${skip}`;
-      held(key, norm(await driver.call("slimWorktree", { root: b.wt, siblingProofs, skip }), b));
+      held(key, norm(await driver.call("slimWorktree", { root: b.wt, siblingProofs, skip }), b), byPath);
       held(`${key}: left`, left(b));
     }
   });

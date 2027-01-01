@@ -203,11 +203,17 @@ const repo = (root: string) => {
   return root;
 };
 
+/** The migrations come in the order the file system lists the folder, which differs from one machine to another. */
+const listed = <T extends object>(answer: T): T => {
+  const { migrations } = answer as { migrations?: string[] };
+  return migrations ? { ...answer, migrations: [...migrations].sort() } : answer;
+};
+
 /** The probe of the crate remembers across scenes: they are asked in the order they were recorded. */
 async function sameProbe(scene: Scene) {
   const want = cases.take<{ findings: Array<Array<{ code: string }>> }>("probe");
   const rust = await driver.ask({ op: "probe", ...scene });
-  expect({ reports: scene.reports, ...rust }).toEqual({ reports: scene.reports, ...want });
+  expect({ reports: scene.reports, ...listed(rust) }).toEqual({ reports: scene.reports, ...listed(want) });
   return { codes: want.findings.flat().map((f) => f.code) };
 }
 

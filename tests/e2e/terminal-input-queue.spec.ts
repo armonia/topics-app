@@ -8,6 +8,7 @@ import {
   openShellViaSidebar,
 } from "./helpers/terminal-workspace";
 import { hermetic } from "./fixtures/hermetic";
+import { noticeUnderBar } from "./helpers/notice-under-bar";
 
 hermetic(test);
 
@@ -91,6 +92,7 @@ test.describe("Terminal input queue", () => {
 
     // The pane says it is not attached, instead of letting the cursor imply it is.
     await expect(page.locator('[data-testid="terminal-input-held"]')).toBeVisible({ timeout: SLOW_BOX_MS });
+    expect((await noticeUnderBar(page, "terminal-input-held")).gap, "and says it below the bar, not behind it").toBeGreaterThanOrEqual(0);
 
     // Type into a terminal that has nowhere to send. Character by character,
     // the way a person does, so the ORDER is what is being tested.

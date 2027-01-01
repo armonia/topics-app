@@ -4,9 +4,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { effortBadgeLabel } from "../../client/src/lib/effortBadgeLabel";
-import IT from "../../client/src/lib/i18n-it";
+import LIVE_IT from "../../client/src/lib/i18n-live-it"; // the words of the effort travel with the field of the chat
 
-const tr = (key: string) => (IT as Record<string, string>)[key] ?? key;
+const tr = (key: string) => (LIVE_IT as Record<string, string>)[key] ?? key;
 
 describe("effortBadgeLabel", () => {
   test("shows the tier when one is known", () => {

@@ -1239,5 +1239,11 @@
       "topics_server_worktrees::worktree_gc_mode_of_database native/server-worktrees/src/cleanup/root_check.rs",
       "topics_server_worktrees::write_sweep_report native/server-worktrees/src/cleanup/idle_sweep.rs"
     ]
+  },
+  {
+    "reason": "Asked only by a test (01/01): it proves that the conversation sent to the engine leaves the memory once the engine has answered.",
+    "functions": [
+      "topics_server_native_agent::Detached::keeps_opening native/server-native-agent/src/session/detached.rs"
+    ]
   }
 ]

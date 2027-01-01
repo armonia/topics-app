@@ -12,7 +12,7 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { migratedDatabase } from "../../../chat-schema";
 import { recordedCases } from "../../../recorded";
@@ -24,7 +24,21 @@ const T0 = 1_800_000_000_000;
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 const cases = recordedCases(import.meta.path);
-const digest = (answer: unknown) => hash(JSON.stringify(answer)).slice(0, 12);
+
+/** The name Rust gives this computer (`src/install.rs`), worked out here on its own. */
+function installationName(): string {
+  const clean = (raw: string) => raw.replace(/[\x00-\x1f\x7f]/g, " ").split(/\s+/).filter(Boolean).join(" ").slice(0, 64);
+  const given = process.platform === "darwin" ? clean(Bun.spawnSync(["/usr/sbin/scutil", "--get", "ComputerName"]).stdout.toString()) : "";
+  return given || clean(hostname().replace(/\.local$/i, ""));
+}
+const INSTALLATION = `"installationName":${JSON.stringify(installationName())}`;
+
+/** This computer's name is recorded by name; any other name in that field still differs. */
+function anywhere(answer: any): unknown {
+  if (typeof answer?.body !== "string") return answer;
+  return { ...answer, body: answer.body.replace(INSTALLATION, '"installationName":"{{installation}}"') };
+}
+const digest = (answer: unknown) => hash(JSON.stringify(anywhere(answer))).slice(0, 12);
 
 const PEOPLE = ["own", "hex", "alice", "bob", "carol", "dave", "gone", "shy", "a b", "é/x", "p%25"];
 const DEVICES = ["dOwn", "dAlice", "dBob", "dCarol", "dShy", "dPlain", "dRevoked", "dGone", "dScreen", "dNode", "d é"];

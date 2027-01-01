@@ -43,7 +43,9 @@ afterAll(async () => {
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
 const bunSaid = recordedCases(import.meta.path);
 /** Holds what the driver did to what Bun did. */
-const held = (key: string, value: unknown) => expect(value).toEqual(bunSaid.take(key));
+/** "setup runs" prints the version of the git installed on the machine. */
+const anyGit = (value: unknown) => JSON.parse(JSON.stringify(value ?? null).replace(/git version \d+(\.\d+)+[^"\\]*/g, "git version N"));
+const held = (key: string, value: unknown) => expect(anyGit(value)).toEqual(anyGit(bunSaid.take(key)));
 
 function sh(cwd: string, ...args: string[]): string {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@localhost", ...args], { env: { ...process.env }, cwd, encoding: "utf8", stdio: "pipe" }).trim();

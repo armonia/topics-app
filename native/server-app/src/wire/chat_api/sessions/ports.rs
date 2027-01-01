@@ -1301,8 +1301,7 @@ impl LiveWorkHost for Strip<'_> {
         }
     }
     fn lean_messages(&self, session_key: &str) -> Result<Vec<Value>, Thrown> {
-        let lean = LoadOpts { with_blocks: false, with_tool_calls: false, with_tool_outputs: false };
-        Ok(self.0.host.thread(|t| t.load_active_thread(session_key, lean)).map(values).unwrap_or_default())
+        Ok(self.0.host.thread(|t| t.last_answer(session_key)).map(values).unwrap_or_default())
     }
     fn hydrate_message(&self, message: &mut Value) -> Result<(), Thrown> {
         let mut row = objects(std::slice::from_ref(message));

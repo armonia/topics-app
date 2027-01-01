@@ -38,6 +38,39 @@ async fn a_whole_turn_is_heard_and_the_broker_forgets_it() {
     assert!(w.broker.killed(ID));
 }
 
+/// The conversation of a turn that says when it is freed.
+struct Spec(Value, Arc<std::sync::atomic::AtomicBool>);
+
+impl std::borrow::Borrow<Value> for Spec {
+    fn borrow(&self) -> &Value {
+        &self.0
+    }
+}
+
+impl Drop for Spec {
+    fn drop(&mut self) {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// @covers PERF-REATTACH-01
+#[tokio::test]
+async fn the_conversation_sent_to_the_host_is_not_held_while_the_turn_runs() {
+    let w = World::new();
+    let freed: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+    let (detached, sent) = (w.detached.clone(), Spec(spec(), freed.clone()));
+    let running = tokio::spawn(async move { detached.run(sent, Heard::new(), RunOptions::default()).await });
+    w.broker.spec_written().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!running.is_finished() && freed.load(std::sync::atomic::Ordering::SeqCst), "the turn holds the copy it has sent");
+    // The text of it stays only until the host proves it has it.
+    assert!(w.detached.keeps_opening("topic:t1"), "a spec lost with its socket could not be sent again");
+    w.broker.feed(ID, &[json!({ "e": "text", "d": "a" })]);
+    assert!(!w.detached.keeps_opening("topic:t1"), "the turn holds the line its host has heard");
+    w.broker.feed(ID, &answer("hi"));
+    running.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn a_host_that_dies_without_its_ending_still_tells_the_chat() {
     let w = World::new();

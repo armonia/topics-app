@@ -158,6 +158,8 @@ export function published(w: World) {
   const origin = join(w.base, "origin.git");
   sh(w.base, "init", "-q", "--bare", "-b", "main", "--template=", origin);
   sh(w.repo, "remote", "add", "origin", origin);
+  // Git 2.48 and later writes `origin/HEAD` on a fetch, the git of the recorded answers did not.
+  sh(w.repo, "config", "remote.origin.followRemoteHEAD", "never");
   sh(w.repo, "push", "-q", "origin", "main", "work");
 }
 
