@@ -217,4 +217,5 @@ pub fn start(app: &Arc<App>) {
     chat_around::start_wakes(app);
     let adopting = app.clone();
     chat::resume_turns(app, move || native_agent::adopt_children(&adopting));
+    dispatcher::resume_cards(app);
 }

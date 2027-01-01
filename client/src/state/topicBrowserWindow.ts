@@ -37,6 +37,7 @@ import { subscribeRestoredProjectBrowserPanes } from './pane/adapters/projectBro
 import { releaseArrivedSheetFromLayout } from '../components/Browser/reclaimFromLayout';
 import { isPaneOnScreen } from '../lib/paneOnScreen';
 import { topicWindowOnScreen } from '../lib/topicWindowDoor';
+import { askedFor } from '../lib/chatColumnLive';
 import { EXPANDED_WIDTH_BOUNDS, clampSize } from './topicBrowserWindowGeometry';
 
 // Sizes, bounds and where the minimized window sits live in their own module;
@@ -728,23 +729,25 @@ export const topicBrowserWindow = {
   get: getTopicWindow,
   open: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }, mode?: TopicBrowserMode) => {
     if (sheet.openedBy === 'agent') noteAgentPage(sheet.contextId, sheet.url);
+    else askedFor('window', topicId, 'opened');
     commit(topicId, open(getTopicWindow(topicId), sheet, mode));
   },
   activate: (topicId: string, contextId: string) => commit(topicId, activate(getTopicWindow(topicId), contextId)),
   updateSheet: (topicId: string, contextId: string, patch: { url?: string; title?: string }) =>
     commit(topicId, updateSheet(getTopicWindow(topicId), contextId, patch)),
   close: (topicId: string, contextId: string) => commit(topicId, close(getTopicWindow(topicId), contextId)),
-  setMode: (topicId: string, mode: TopicBrowserMode) => commit(topicId, setMode(getTopicWindow(topicId), mode)),
-  move: (topicId: string, pos: TopicBrowserPosition) => commit(topicId, move(getTopicWindow(topicId), pos)),
+  setMode: (topicId: string, mode: TopicBrowserMode) => {
+    if (mode !== 'exp') askedFor('window', topicId, mode === 'min' ? 'opened' : null);
+    commit(topicId, setMode(getTopicWindow(topicId), mode));
+  },
+  move: (topicId: string, pos: TopicBrowserPosition) => { askedFor('window', topicId, 'placed'); commit(topicId, move(getTopicWindow(topicId), pos)); },
   setWidth: (topicId: string, width: number | null) => commit(topicId, setWidth(getTopicWindow(topicId), width)),
-  resizeFloating: (topicId: string, size: TopicBrowserSize | null, pos?: TopicBrowserPosition) =>
-    commit(topicId, resizeFloating(getTopicWindow(topicId), size, pos)),
+  resizeFloating: (topicId: string, size: TopicBrowserSize | null, pos?: TopicBrowserPosition) => { askedFor('window', topicId, 'placed'); commit(topicId, resizeFloating(getTopicWindow(topicId), size, pos)); },
   promoteToTab: (topicId: string, contextId: string) => commit(topicId, promoteToTab(getTopicWindow(topicId), contextId)),
   releasePromoted: (topicId: string, contextId: string) => commit(topicId, releasePromoted(getTopicWindow(topicId), contextId)),
   reconcilePromoted: (topicId: string, isLive: (contextId: string) => boolean) =>
     commit(topicId, reconcilePromoted(getTopicWindow(topicId), isLive)),
-  returnFromTab: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }) =>
-    commit(topicId, returnFromTab(getTopicWindow(topicId), sheet)),
+  returnFromTab: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }) => { askedFor('window', topicId, 'opened'); commit(topicId, returnFromTab(getTopicWindow(topicId), sheet)); },
   /**
    * A page that leaves a layout for the window: taken back if it was lent,
    * opened as a sheet otherwise.
@@ -757,6 +760,7 @@ export const topicBrowserWindow = {
    * device saves the merged list back, handing the pane to this layout again.
    */
   takeFromLayout: (topicId: string, sheet: { contextId: string; url?: string; title?: string }) => {
+    askedFor('window', topicId, 'opened');
     const cur = getTopicWindow(topicId);
     const next = cur.promoted.includes(sheet.contextId) ? returnFromTab(cur, sheet) : open(cur, sheet);
     commit(topicId, next, 0);

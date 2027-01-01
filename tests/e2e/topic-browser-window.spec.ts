@@ -817,6 +817,8 @@ test.describe("TOPIC-BROWSER-01 la finestra browser della topic", () => {
       // and a reopen that made two new ones would satisfy every assertion
       // below and still have thrown away history, forms and the agent's own
       // view. A node that comes back wearing its mark was never unmounted.
+      // Found open over the text, it is the row of its pages until somebody asks for it.
+      await page.getByTestId("topic-browser-unfold").click();
       const sheetEl = page.locator(`[data-testid="topic-browser-sheet"][data-context-id="${first}"]`);
       await expect(sheetEl).toBeVisible({ timeout: 10000 });
       await sheetEl.evaluate((el) => { el.setAttribute("data-e2e-mark", "alive"); });

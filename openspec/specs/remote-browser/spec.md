@@ -2641,7 +2641,10 @@ topic. La finestra SHALL stare in uno di questi stati:
 
 - **minimizzato**: flottante sopra l'area della topic, con dimensione predefinita,
   trascinabile e ridimensionabile da ogni bordo e angolo; la chat SHALL restare
-  larga e scorrere sotto;
+  larga. Se la persona non l'ha aperta adesso (ricarico, pagina aperta da un agente) NON SHALL
+  coprire il testo: va accanto, si stringe, o dove non c'è posto si riduce alla riga delle sue
+  pagine, che un clic riapre. Aperta o spostata a mano può coprire il testo finché non si chiude.
+  Una domanda che arriva dopo NON SHALL mai starle sotto (CHAT-WORK-01);
 - **espanso**: agganciata al lato destro dell'area della topic; la chat SHALL
   cedere lo spazio che la finestra occupa, e la larghezza SHALL regolarsi
   trascinando il bordo sinistro;
