@@ -4,7 +4,8 @@
 //! On Windows a fresh `powershell.exe` costs 0.4-1.4 s of CPU, mostly its own start;
 //! the same listing in a shell already running costs about 16 ms. The child starts
 //! on the first request, stops after `idle` without one, and by itself when the
-//! server dies: its stdin closes. One that does not answer in time is killed.
+//! server dies: its stdin closes. One that does not answer in time is killed; its first
+//! answer has longer, since it carries the start of the shell.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -16,6 +17,7 @@ struct Running {
     child: Child,
     /// One whole answer at a time, cut at the marker by the reading thread.
     answers: Receiver<String>,
+    answered: bool,
 }
 
 impl Drop for Running {
@@ -38,6 +40,7 @@ pub struct WarmLister {
     argv: Vec<String>,
     marker: String,
     idle: Duration,
+    first: Duration,
     timeout: Duration,
     state: Arc<Mutex<State>>,
 }
@@ -48,11 +51,12 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 
 impl WarmLister {
     pub fn new(argv: Vec<String>, marker: &str) -> Self {
-        Self::with_times(argv, marker, Duration::from_secs(120), Duration::from_secs(10))
+        Self::with_times(argv, marker, Duration::from_secs(120), Duration::from_secs(30), Duration::from_secs(10))
     }
 
-    pub fn with_times(argv: Vec<String>, marker: &str, idle: Duration, timeout: Duration) -> Self {
-        Self { argv, marker: marker.to_owned(), idle, timeout, state: Arc::default() }
+    /// `first` is the limit of a new child's first answer, `timeout` of the others.
+    pub fn with_times(argv: Vec<String>, marker: &str, idle: Duration, first: Duration, timeout: Duration) -> Self {
+        Self { argv, marker: marker.to_owned(), idle, first, timeout, state: Arc::default() }
     }
 
     /// Whether a child is alive right now.
@@ -90,7 +94,7 @@ impl WarmLister {
                 line.clear();
             }
         })?;
-        Ok(Running { child, answers })
+        Ok(Running { child, answers, answered: false })
     }
 
     /// One listing: what the child printed between the request and the marker. `None`
@@ -103,7 +107,9 @@ impl WarmLister {
         }
         let running = state.running.as_mut()?;
         let asked = running.child.stdin.as_mut().is_some_and(|stdin| stdin.write_all(b"\n").and_then(|()| stdin.flush()).is_ok());
-        let answer = asked.then(|| running.answers.recv_timeout(self.timeout).ok()).flatten();
+        let limit = if running.answered { self.timeout } else { self.first };
+        let answer = asked.then(|| running.answers.recv_timeout(limit).ok()).flatten();
+        running.answered = true;
         if answer.is_none() {
             state.running = None;
         }
@@ -136,7 +142,20 @@ mod tests {
 
     fn sh(script: &str, idle: u64, timeout: u64) -> WarmLister {
         let argv = ["/bin/sh", "-c", script].map(String::from).to_vec();
-        WarmLister::with_times(argv, "__END__", Duration::from_millis(idle), Duration::from_millis(timeout))
+        let timeout = Duration::from_millis(timeout);
+        WarmLister::with_times(argv, "__END__", Duration::from_millis(idle), timeout, timeout)
+    }
+
+    /// On a loaded Windows the start of the shell alone took more than the limit of an answer.
+    ///
+    /// @covers HUBBR-21
+    #[test]
+    fn the_first_answer_is_waited_for_longer_than_the_next() {
+        let argv = ["/bin/sh", "-c", "sleep 0.4; read x; echo ok; echo __END__; read x; sleep 5"].map(String::from).to_vec();
+        let (idle, first, timeout) = (Duration::from_secs(60), Duration::from_secs(5), Duration::from_millis(100));
+        let lister = WarmLister::with_times(argv, "__END__", idle, first, timeout);
+        assert_eq!(lister.read().as_deref(), Some("ok\n"));
+        assert_eq!(lister.read(), None);
     }
 
     /// `warm-lister.test.ts`: one child answers many requests, stops when unused and comes back.
