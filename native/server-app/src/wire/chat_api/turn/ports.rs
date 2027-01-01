@@ -44,7 +44,7 @@ pub(super) struct Unsaved {
     pub session_key: String,
     pub row_id: String,
     /// The timeline as the turn last handed it over, and the text it holds.
-    pub blocks: Vec<Value>,
+    pub blocks: Arc<Vec<Value>>,
     pub written: String,
     /// The text and the reasoning as they are now.
     pub content: String,
@@ -72,7 +72,7 @@ impl Unsaved {
 
     /// The timeline with the text that came after the last hand-over.
     pub(super) fn timeline(&self) -> Vec<Value> {
-        let mut blocks = self.blocks.clone();
+        let mut blocks = self.blocks.to_vec();
         let tail = self.tail();
         if tail.is_empty() {
             return blocks;
@@ -236,7 +236,7 @@ impl TurnWriter for TurnBodyRow {
         if !is_open_tool(&unsaved.blocks, tool_call_id) {
             return Ok(());
         }
-        let call = unsaved.blocks.iter_mut().find(|b| b["kind"] == "tool" && b["toolCall"]["id"] == tool_call_id).and_then(|b| b["toolCall"].as_object_mut());
+        let call = Arc::make_mut(&mut unsaved.blocks).iter_mut().find(|b| b["kind"] == "tool" && b["toolCall"]["id"] == tool_call_id).and_then(|b| b["toolCall"].as_object_mut());
         if let (Some(call), Some(patch)) = (call, patch.as_object()) {
             call.extend(patch.iter().map(|(key, value)| (key.clone(), value.clone())));
         }
@@ -263,6 +263,8 @@ pub(super) struct Live {
     pub flush: Option<Registration>,
     /// Takes back the context marked as sent, for a send that never reached the engine.
     pub inline_mark: Option<Rollback>,
+    /// The row a re-adopted turn took back, by its id.
+    pub adopted: Option<(String, Arc<topics_server_chat_around::reattach_merge::AdoptedRow>)>,
 }
 
 pub(super) struct Ports {
@@ -466,7 +468,7 @@ mod tests {
     fn the_text_that_came_after_the_last_write_joins_the_timeline_once() {
         let mut unsaved = Unsaved { blocks: vec![json!({ "kind": "text", "text": "a b " })], written: "a b ".into(), content: "a b c".into(), ..Unsaved::default() };
         assert_eq!(unsaved.timeline(), [json!({ "kind": "text", "text": "a b c" })]);
-        unsaved.blocks = vec![json!({ "kind": "tool" })];
+        unsaved.blocks = Arc::new(vec![json!({ "kind": "tool" })]);
         assert_eq!(unsaved.timeline(), [json!({ "kind": "tool" }), json!({ "kind": "text", "text": "c" })]);
         unsaved.written = unsaved.content.clone();
         assert_eq!(unsaved.timeline(), [json!({ "kind": "tool" })]);
