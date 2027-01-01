@@ -76,8 +76,8 @@ impl Engine {
                 }
                 continue;
             }
-            let Ok(found) = self.ports.get(&task_id, None) else { continue };
-            let status = found.as_ref().and_then(|f| f.get("task")).map(|t| t.status().to_string());
+            let Ok(found) = self.ports.card(&task_id) else { continue };
+            let status = found.as_ref().map(|t| t.status().to_string());
             let status = status.as_deref();
             if status == Some("in_progress") && self.command_wake_owed(&wait.session_key) && self.clock() - since < BACKGROUND_WORK_CAP_MS {
                 continue;
@@ -178,13 +178,12 @@ impl Engine {
             return;
         }
         let Some(task_id) = self.task_waiting_on_session(session_key) else { return };
-        let Ok(Some(found)) = self.ports.get(&task_id, None) else { return };
-        let Some(task) = found.get("task") else { return };
+        let Ok(Some(task)) = self.ports.card(&task_id) else { return };
         // Only while the turn is in flight: after the delivery the chip is decided by the turn end.
         if task.status() != "in_progress" {
             return;
         }
-        let project_id = text(task, "projectId").unwrap_or("");
+        let project_id = text(&task, "projectId").unwrap_or("");
         self.broadcast_awaiting_human(&task_id, project_id, held, source);
         let key = format!("{source}:{session_key}");
         if held {
