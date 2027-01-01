@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { dispatchLifecycle } from '../lib/wsFrameBus';
 import { applyCatchupToMessages } from './streamCatchupMerge';
-import { beginRead, carriedOn, endRead, forgetWhole, noteMore, notePiece, noteStored, noteWholeText, pastTheEndOf, rereadAtEnd } from '../state/liveSinceRead';
+import { beginRead, carriedOn, endRead, forgetWhole, noteMore, notePiece, noteShown, noteStored, noteWholeText, pastTheEndOf, rereadAtEnd } from '../state/liveSinceRead';
 import { HeldToolFacts, withAnnouncedToolCall } from './heldToolFacts';
-import { isPiecedTogether, mergeFetchedHistory } from './reconcileMessages';
+import { isPiecedTogether, liveTailAfter, mergeFetchedHistory } from './reconcileMessages';
 import type { ChatMessage } from '../types';
 
 /**
@@ -212,4 +212,38 @@ test('a call the history brought only in its blocks, announced again by the repl
   expect(again.blocks).toHaveLength(1);
   expect(again.toolCalls).toHaveLength(1);
   expect(again.toolCalls![0]!.status as string).toBe('waiting_for_input');
+});
+
+describe('a history ahead of the pieces heard so far', () => {
+  /** What the window draws: the history lands, then the replay tells the turn again from its first piece. */
+  const drawnWith = (heard: string[], answer: ChatMessage, rest: string[]) => {
+    noteWholeText('s', '', 'r1');
+    beginRead('s');
+    heard.forEach((p) => notePiece('s', p, 'r1'));
+    const live = endRead('s', 'r1');
+    const tail = liveTailAfter([row(heard.join(''))], answer, live);
+    noteShown('s', tail.content ?? '');
+    return (tail.content ?? '') + rest.map((p) => notePiece('s', p, 'r1')).join('');
+  };
+
+  test('ten pieces shown by the history, and the same ten told again after it: once on screen', () => {
+    expect(numbers(drawnWith([], row(text(1, 10)), words(1, 30)))).toEqual(upTo(30));
+  });
+
+  test('the history lands halfway through the replay', () => {
+    expect(numbers(drawnWith(words(1, 4), row(text(1, 10)), words(5, 30)))).toEqual(upTo(30));
+  });
+
+  test('a piece that goes past what is shown is drawn from there on', () => {
+    expect(drawnWith([], row(text(1, 2)), ['p-01 p-', '02 p-03 ', 'p-04 '])).toBe(text(1, 4));
+  });
+
+  test('other words than the ones shown are never swallowed, and the row is read again', () => {
+    expect(drawnWith([], row('one two '), ['three '])).toBe('one two three ');
+    expect(rereadAtEnd.has('s')).toBe(true);
+  });
+
+  test('nobody ahead: every piece is drawn as it comes', () => {
+    expect(numbers(drawnWith(words(1, 10), row(text(1, 8)), words(11, 20)))).toEqual(upTo(20));
+  });
 });
