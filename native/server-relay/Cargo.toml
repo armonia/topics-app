@@ -1,4 +1,5 @@
 [package]
+workspace = "../../server-rs"
 name = "topics-server-relay"
 version = "0.1.0"
 edition = "2021"
@@ -27,9 +28,3 @@ libc = "0.2"
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
 
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 4
-strip = true
-panic = "unwind"
