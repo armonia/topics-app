@@ -16,7 +16,7 @@ import {
 // dipendenze, mentre il vecchio `setMessages` di `useState` ci compariva.
 updateMessages as setMessages
 } from '../state/messageStore';
-import { forgetWhole, noteMore, notePiece, noteWholeText, rereadAtEnd } from '../state/liveSinceRead';
+import { forgetWhole, noteMore, notePiece, noteStored, noteWholeText, rereadAtEnd } from '../state/liveSinceRead';
 import { noteServerTurn, noteStopHeard, noteTurnSnapshot } from '../state/serverTurn';
 import {
 finishStreamTokenRate
@@ -688,6 +688,9 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
     if (event.type?.startsWith('stream:') || event.type === 'message:media') {
       handleStreamEvent(event);
     }
+    if (event.type === 'message:new' && event.role === 'assistant' && event.messageId && event.messageId === streamMessageIdRef.current.get(event.sessionKey)) {
+      noteStored(event.sessionKey, cleanInvisibleMarkers(event.content ?? ''));
+    }
     // A held message has gone to a turn, or been dropped: its row loses the mark.
     if (event.type === 'message:unheld') {
       const { sessionKey: sk, messageId } = event;
@@ -718,7 +721,7 @@ export function useStreamEvents(ctx: StreamEventsCtx) {
     for (const handler of wsHandlersRef.current) {
       try { handler(event); } catch (e) { console.error('[chat] ws handler threw', e); }
     }
-  }, [handleStreamEvent, drainTurnQueueRef, setGatewayConnected, wsHandlersRef]);
+  }, [handleStreamEvent, drainTurnQueueRef, setGatewayConnected, streamMessageIdRef, wsHandlersRef]);
 
   return { onWSMessage, registerWSHandler };
 }
