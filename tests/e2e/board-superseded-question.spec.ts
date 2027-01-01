@@ -126,7 +126,9 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     await shot(page, `before-${size.width}`);
 
     await box.getByTestId('open-question-option').filter({ hasText: 'Sì' }).click();
-    await expect(drawer.getByTestId('task-answer-stale')).toHaveText(SUPERSEDED);
+    const said = drawer.getByTestId('task-answer-stale').last();
+    await expect(said).toHaveText(SUPERSEDED);
+    await expect(said, 'the sentence is in view, whole').toBeInViewport({ ratio: 1 });
     await expect(box).toContainText('seconda versione', { timeout: 15_000 });
     expect(await card.status(), 'the yes merged nothing').toBe('review');
     await shot(page, `after-${size.width}`);
@@ -139,7 +141,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
     await drawer.getByTestId('task-reply-input').fill('Landa su main');
     await drawer.getByTestId('task-composer-submit').click();
     await expect(box).toContainText('terza versione', { timeout: 15_000 });
-    await expect(drawer.getByTestId('task-answer-stale')).toHaveText(SUPERSEDED);
+    await expect(said).toHaveText(SUPERSEDED);
+    await expect(said).toBeInViewport({ ratio: 1 });
     expect([await card.status(), await card.lands()], 'no land was ordered').toEqual(['review', 404]);
     await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, 'narrowed-from-1440');
