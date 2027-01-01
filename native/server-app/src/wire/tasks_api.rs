@@ -248,6 +248,8 @@ mod no_resume_tests;
 mod owners_tests;
 #[cfg(test)]
 mod second_mail_wait_tests;
+#[cfg(test)]
+mod superseded_question_tests;
 
 #[cfg(test)]
 mod tests {
