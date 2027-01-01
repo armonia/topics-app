@@ -448,6 +448,7 @@ impl Ports {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-PERSIST-03
     #[test]
     fn the_text_that_came_after_the_last_write_joins_the_timeline_once() {
         let mut unsaved = Unsaved { blocks: vec![json!({ "kind": "text", "text": "a b " })], written: "a b ".into(), content: "a b c".into(), ..Unsaved::default() };

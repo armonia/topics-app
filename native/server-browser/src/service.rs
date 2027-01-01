@@ -1922,6 +1922,7 @@ pub async fn switch_engine(engine: &dyn BrowserEngine, registry: &sidecar::Engin
 mod tests {
     use super::*;
 
+    /// @covers CDPPORT-01
     #[test]
     fn ports_and_density() {
         let env = |port: &'static str| move |k: &str| (k == "BUN_PORT").then(|| port.to_owned());

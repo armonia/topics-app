@@ -1,6 +1,5 @@
 //! The services of the three areas and what Bun does once at boot: the swap
-//! freezer's thaw, the pane repair, the first `ui_state` snapshot, the end of a
-//! release, and one line for each job left off.
+//! freezer's thaw, the pane repair, the end of a release, and one line for each job left off.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -117,9 +116,8 @@ fn thaw_what_was_frozen(state_dir: &std::path::Path) {
     }
 }
 
-/// The pane repair, then the first snapshot: what was there before any client
-/// writes is kept on disk.
-async fn repair_and_snapshot(app: Arc<App>) {
+/// The pane repair. The `ui_state` copies are taken in `wire/db.rs`, and there only.
+async fn repair_panes(app: Arc<App>) {
     let home = app.ctx.home.to_string_lossy().into_owned();
     let done = app
         .ctx
@@ -134,10 +132,6 @@ async fn repair_and_snapshot(app: Arc<App>) {
                 ),
                 Ok(_) => {}
                 Err(error) => eprintln!("[Startup] ui_state canonical repair failed: {error}"),
-            }
-            match ui_state::snapshot(db, &dirs::topics_home(), js::now_ms()) {
-                Ok(path) => println!("[UiStateBackup] initial snapshot written → {}", path.display()),
-                Err(error) => eprintln!("[UiStateBackup] initial snapshot failed: {error}"),
             }
             Ok(())
         })
@@ -180,7 +174,7 @@ pub(super) fn start(app: &Arc<App>) {
     let state_dir = dirs::state_dir(&app.root);
     // It signals processes of this machine only, those its own ledger names.
     tokio::task::spawn_blocking(move || thaw_what_was_frozen(&state_dir));
-    tokio::spawn(repair_and_snapshot(app.clone()));
+    tokio::spawn(repair_panes(app.clone()));
     if !quiet_skip("production release") {
         let root = app.root.clone();
         tokio::task::spawn_blocking(move || finish_release(&root));

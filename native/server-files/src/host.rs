@@ -2,7 +2,7 @@
 //! records them, and the folders files are kept in. One for the HTTP adapter and
 //! for the wiring that needs the same boundary.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -22,7 +22,14 @@ pub struct ServerHost {
     /// Waits for a slot before a call that reaches GitHub. `None`: no gate.
     pub gate: Option<Box<dyn Fn() -> Result<(), String> + Send + Sync>>,
     pub topics: Option<Box<dyn ContextTopics>>,
-    cached: Mutex<Option<(Instant, Vec<PathBuf>)>>,
+    cached: Mutex<Option<Known>>,
+}
+
+/// The folders of one look, and the recorded paths they came from.
+struct Known {
+    at: Instant,
+    recorded: Vec<String>,
+    dirs: Vec<PathBuf>,
 }
 
 impl ServerHost {
@@ -33,16 +40,19 @@ impl ServerHost {
 
 impl Host for ServerHost {
     fn project_dirs(&self, fresh: bool) -> Vec<PathBuf> {
-        // The same window as `server/utils.ts`: 5 s, or 500 ms before a refusal.
-        let window = if fresh { Duration::from_millis(500) } else { Duration::from_secs(5) };
         let mut cached = self.cached.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some((at, dirs)) = cached.as_ref() {
-            if at.elapsed() < window {
-                return dirs.clone();
-            }
+        if let Some(known) = cached.as_ref().filter(|known| !fresh && known.at.elapsed() < Duration::from_secs(5)) {
+            return known.dirs.clone();
         }
-        let dirs = known_dirs((self.recorded)(), &self.home, &self.app_data.join("workspace"));
-        *cached = Some((Instant::now(), dirs.clone()));
+        // Before a refusal the records are read again: a folder of a chat born a
+        // moment ago is there already. The walk of the disk is the dear half, and
+        // the same records within 500 ms do not repeat it.
+        let recorded = (self.recorded)();
+        if let Some(known) = cached.as_ref().filter(|known| known.at.elapsed() < Duration::from_millis(500) && known.recorded == recorded) {
+            return known.dirs.clone();
+        }
+        let dirs = known_dirs(recorded.clone(), &self.home, &self.topics_home, &self.app_data.join("workspace"));
+        *cached = Some(Known { at: Instant::now(), recorded, dirs: dirs.clone() });
         dirs
     }
     fn backups_dir(&self) -> PathBuf {
@@ -86,7 +96,8 @@ pub fn recorded_paths(db: &Connection) -> rusqlite::Result<Vec<String>> {
     found.extend(column("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''"));
     found.extend(column("SELECT abs_path FROM worktrees"));
     found.extend(column("SELECT DISTINCT cwd FROM terminal_sessions"));
-    for value in column("SELECT value FROM ui_state") {
+    // A browser tab carries the title and the address of a page, which name no folder.
+    for value in column("SELECT value FROM ui_state WHERE key NOT LIKE '%browser%'") {
         found.extend(project_tokens(&value));
     }
     Ok(found)
@@ -129,23 +140,29 @@ const MARKERS: [&str; 15] = [
 ];
 
 /// Real paths, without home or anything above it, and the projects of the workspace.
-fn known_dirs(recorded: Vec<String>, home: &Path, workspace: &Path) -> Vec<PathBuf> {
+/// The folder of Topics itself is no root either: it holds the keys, and what lives
+/// inside it (worktrees, agents, media) is recorded or served on its own.
+fn known_dirs(recorded: Vec<String>, home: &Path, topics_home: &Path, workspace: &Path) -> Vec<PathBuf> {
     let workspace_projects = std::fs::read_dir(workspace).into_iter().flatten().flatten().filter_map(|entry| {
         let name = entry.file_name().to_string_lossy().into_owned();
         let project = entry.file_type().ok()?.is_dir() && !name.starts_with('.') && !SKIPPED.contains(&name.as_str())
             && MARKERS.iter().any(|m| entry.path().join(m).exists());
         project.then(|| entry.path())
     });
-    let home = paths::real_or_same(home);
+    let (home, topics_home) = (paths::real_or_same(home), paths::real_or_same(topics_home));
     let mut seen = std::collections::HashSet::new();
     let mut out = std::collections::BTreeSet::new();
     for path in recorded.into_iter().map(PathBuf::from).chain(workspace_projects) {
         if path.as_os_str().is_empty() || !seen.insert(path.clone()) {
             continue;
         }
+        // Judged when it was written, `..` leads elsewhere once a folder or a link appears before it.
+        if path.components().any(|part| part == Component::ParentDir) {
+            continue;
+        }
         let Ok(real) = paths::real(&path) else { continue };
         // A root at home or above it is no boundary at all.
-        if real.parent().is_none() || paths::is_inside(&home, &real) {
+        if real.parent().is_none() || paths::is_inside(&home, &real) || paths::is_inside(&topics_home, &real) {
             continue;
         }
         out.insert(real);
@@ -161,5 +178,21 @@ mod tests {
     fn project_panes_of_the_saved_state_are_read_in_both_spellings() {
         let value = r#"{"a":"project:%2Fsrv%2Fone","b":["project:/srv/two"],"c":"project:C:\\work"}"#;
         assert_eq!(project_tokens(value), ["/srv/one", "/srv/two", r"C:\work"]);
+    }
+
+    /// The first files asked of a project just added were refused as an invalid path.
+    #[test]
+    fn a_project_recorded_a_moment_ago_is_known_before_a_refusal() {
+        let root = std::env::temp_dir().join(format!("known-dirs-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("new")).unwrap();
+        let root = paths::real(&root).unwrap();
+        let recorded = std::sync::Arc::new(Mutex::new(Vec::<String>::new()));
+        let read = recorded.clone();
+        let host = ServerHost::new(root.join("state"), root.join("data"), root.join("topics"), root.join("home"), move || read.lock().unwrap().clone());
+        let asked = paths::text(&root.join("new/a.txt"));
+        assert!(crate::project_path(&host, &asked).is_none());
+        recorded.lock().unwrap().push(paths::text(&root.join("new")));
+        assert!(crate::project_path(&host, &asked).is_some());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

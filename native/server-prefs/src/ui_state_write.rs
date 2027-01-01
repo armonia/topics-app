@@ -269,6 +269,7 @@ mod tests {
         assert_eq!(read_value(&db, PANE_STORE_KEY).unwrap()["tombstoneSeqs"], json!({ "x": 4 }));
     }
 
+    /// @covers APPSET-02
     #[test]
     fn scroll_offsets_and_sidebar_geometry_are_not_stored() {
         let stored = strip_device_local(json!({ "panes": { "a": { "scrollOffset": 1, "k": 2 } }, "closedStack": [{ "scrollOffset": 3, "pane": { "scrollOffset": 4 } }] }), "x");

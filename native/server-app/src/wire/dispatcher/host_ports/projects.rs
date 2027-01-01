@@ -31,7 +31,7 @@ use crate::App;
 
 /// `DISPATCH_WORKSPACE_DIR`.
 pub(super) fn workspace_dir(app: &App) -> PathBuf {
-    app.ctx.data_dir.join("workspace")
+    crate::wire::capacity::peaks::app_data_dir(app).join("workspace")
 }
 
 /// The name of this reader in [`ProjectReads`].

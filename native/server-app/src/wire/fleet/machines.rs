@@ -5,12 +5,15 @@
 //! yet is named `not wired: <area>::<function>` where it would be used.
 
 mod agents;
+mod claim_run;
 mod dependency_audit;
 mod disk_map;
+mod first_epoch;
 mod memory;
 mod ports;
 pub(crate) mod road;
 mod routes;
+pub(crate) use routes::repository_key_of_folder;
 mod routes_delegated;
 mod routes_primary;
 mod services;
@@ -26,7 +29,9 @@ use topics_server_core::Ctx;
 use crate::App;
 
 pub(super) use services::Client;
-pub use switch_run::{primary_switch, switch_running};
+pub use claim_run::{primary_claim, primary_claim_preview};
+pub(crate) use first_epoch::paired_as_node;
+pub use switch_run::{primary_order, primary_switch, switch_running};
 
 pub(super) fn node_client(app: &App) -> Option<Arc<Client>> {
     app.services.find::<services::Machines>().map(|machines| machines.client.clone())

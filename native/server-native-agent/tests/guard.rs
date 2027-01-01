@@ -25,6 +25,7 @@ fn auto(command: &str) -> bool {
     allowed(command, AutonomyLevel::AutoApply, None)
 }
 
+/// @covers RT-07
 #[test]
 fn levels() {
     assert_eq!(DEFAULT_AUTONOMY, AutonomyLevel::AutoApply);
@@ -39,6 +40,7 @@ fn levels() {
     }
 }
 
+/// @covers RT-12
 #[test]
 fn what_cannot_be_undone_is_refused() {
     // Unset on a bare Linux runner, and then `$TMPDIR` is rightly a path nobody can name.

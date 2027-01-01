@@ -54,6 +54,9 @@ mod tray_menu_hover_view;
 mod tray_menu_detail;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_primary;
+// The tray that calls it exists on macOS alone.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod tray_primary_flow;
 mod tray_menu_procs;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_pic;

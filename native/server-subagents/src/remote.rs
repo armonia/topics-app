@@ -265,6 +265,7 @@ mod tests {
         json!({ "id": id, "author": author, "kind": kind, "content": content, "createdAt": format!("2026-01-01T00:00:0{}.000Z", id.len()) })
     }
 
+    /// @covers SUBAGENT-29
     #[test]
     fn a_cursor_of_another_process_replays_and_junk_is_zero() {
         assert_eq!(decode_log_since(7, encode_log_offset(7, 42) as f64), 42);

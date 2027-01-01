@@ -204,6 +204,7 @@ mod tests {
         assert_eq!(*gate.heartbeat.lock().unwrap(), [true, true, true, true, false]);
     }
 
+    /// @covers RGATE-12
     #[test]
     fn a_parked_question_holds_the_restart_and_is_not_work() {
         let asked = idle_answer(&Live { parked: vec!["topic:a".into()], ..Live::default() }, false);

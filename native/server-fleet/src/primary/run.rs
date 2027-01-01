@@ -32,6 +32,7 @@ use topics_server_core::{js, off_the_loop};
 use super::fence::Fence;
 use super::fsx::{self, remove_all};
 use super::markers::{write_retired, RetiredPhase, RetiredState, RETIRED_FILE};
+use super::order::Order;
 use super::switch::{
     count_rows, sha256_file, snapshot_database, BundleSource, RowCounts, Switch, SwitchDirs, DB_NAME, OUTGOING_DIR,
 };
@@ -64,7 +65,8 @@ pub struct Work {
 pub trait SwitchServer: Send + Sync {
     fn drain(&self, reason: &str);
     fn undrain(&self, reason: &str);
-    fn still_working(&self) -> Vec<Work>;
+    /// An error means the work in flight cannot be told: the switch stops there.
+    fn still_working(&self) -> Result<Vec<Work>, String>;
     /// Stops one piece of work for good; a card goes back to the queue with the note.
     fn park<'a>(&'a self, work: &'a Work, note: &'a str) -> impl Future<Output = Result<(), String>> + Send + 'a;
 }
@@ -92,6 +94,8 @@ impl Default for Timings {
 }
 
 pub struct SwitchRun<S, T> {
+    /// The person's signed request: it travels with the commit.
+    pub order: Option<Order>,
     pub server: S,
     pub transport: T,
     pub fence: Arc<Fence>,
@@ -299,11 +303,11 @@ impl<S: SwitchServer, T: Transport> SwitchRun<S, T> {
         self.server.drain(SWITCH_REASON);
         self.log(&format!(" ({}) at epoch {}: drain started", self.target.id, p.epoch));
         let deadline = Instant::now() + self.timings.drain;
-        while !self.server.still_working().is_empty() && Instant::now() < deadline {
+        while !self.server.still_working()?.is_empty() && Instant::now() < deadline {
             tokio::time::sleep(self.timings.poll).await;
         }
         p.step = "park";
-        for work in self.server.still_working() {
+        for work in self.server.still_working()? {
             self.server.park(&work, PARK_NOTE).await?;
             p.parked.push(work.task_id.clone().unwrap_or_else(|| work.session_key.clone()));
         }
@@ -327,7 +331,7 @@ impl<S: SwitchServer, T: Transport> SwitchRun<S, T> {
         let manifest = json!({
             "version": 1, "epoch": p.epoch, "toMachineId": self.target.id, "toHostname": self.target.hostname,
             "fromMachineId": self.fence.role().local_machine_id(), "createdAt": fsx::now_iso(),
-            "counts": bundle.counts, "files": bundle.files, "confirmSha256": hash,
+            "counts": bundle.counts, "files": bundle.files, "confirmSha256": hash, "proof": self.order,
         });
 
         p.step = "upload";
@@ -386,6 +390,9 @@ impl<S: SwitchServer, T: Transport> SwitchRun<S, T> {
         write_retired(self.fence.app_data_dir(), &retired).map_err(said)?;
         self.fence.set(Some(retired));
         self.fence.role().adopt(&self.target.id, p.epoch)?;
+        if let Some(order) = &self.order {
+            self.fence.role().record_order(order);
+        }
         let _ = remove_all(&self.outgoing());
         self.log(&format!(
             ": handed over at epoch {}, {} transcript files; restarting to set this database aside",

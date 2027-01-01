@@ -72,6 +72,7 @@ async fn a_leftover_notifications_empty_result_is_not_the_persons_answer() {
     assert!(!h.pp("s", |pp| pp.notification_turn_pending));
 }
 
+/// @covers CCLI-05
 /// `claude-code-compaction-result`.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_result_ends_the_turn_and_the_sentinel_does_not() {
@@ -90,6 +91,7 @@ async fn an_empty_result_ends_the_turn_and_the_sentinel_does_not() {
     }
 }
 
+/// @covers CCLI-09
 /// `claude-code-injected-text`.
 #[tokio::test(flavor = "multi_thread")]
 async fn injected_text_stays_out_of_the_answer() {
@@ -191,6 +193,7 @@ fn child_tool(id: usize) -> Value {
     e
 }
 
+/// @covers SUBAGENT-01, SUBAGENT-02
 /// `claude-code-subagent-coalesce`, `claude-code-subagent-agent-name`.
 #[tokio::test(flavor = "multi_thread")]
 async fn sub_agent_updates_are_coalesced_and_the_last_state_arrives() {

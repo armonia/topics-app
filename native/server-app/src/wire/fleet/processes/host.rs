@@ -296,6 +296,14 @@ impl Host for WireHost {
 
     fn push_background_changed(&self, session_key: &str, topic_id: Option<&str>) {
         command_work::push_background_changed(&Frames(&self.ctx), topic_id, session_key, None);
+        // `observeCommandChanged`: the chat's own waits move too. Not here: whoever stops a
+        // command may hold what the reading asks for.
+        let (app, key) = (self.app.clone(), session_key.to_string());
+        self.handle.spawn_blocking(move || {
+            if let Some(app) = app.upgrade() {
+                crate::wire::agents_around::sync_waits(&app, &key);
+            }
+        });
     }
 
     fn publish(&self, frame: Value) {
