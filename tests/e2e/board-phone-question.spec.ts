@@ -207,7 +207,7 @@ for (const long of [false, true]) {
           };
           const measured: Record<string, number[]> = {};
           for (const [what, target] of Object.entries(parts)) measured[what] = await rect(target);
-          const file = `wide-${testInfo.project.name}-${shape}.json`;
+          const file = `wide-${size.width}-${testInfo.project.name}-${shape}.json`;
           writeFileSync(`${shots}/${file}`, JSON.stringify(measured));
           if (process.env.PHONE_WIDE_BASE) expect(measured).toEqual(JSON.parse(readFileSync(`${process.env.PHONE_WIDE_BASE}/${file}`, 'utf8')));
           await expect(scroller.getByTestId('task-brief-header')).toHaveCount(0);
