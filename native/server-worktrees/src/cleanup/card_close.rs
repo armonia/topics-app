@@ -84,7 +84,7 @@ pub struct CardCloser {
 impl CardCloser {
     /// `data_dir`: where the evidence folders are.
     pub fn new(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, data_dir: PathBuf, waits: CloseWaits) -> Arc<Self> {
-        let (mode_host, held_host, read_host) = (host.clone(), host.clone(), host.clone());
+        let (mode_host, held_host, read_host, back_host) = (host.clone(), host.clone(), host.clone(), host.clone());
         let trash = host.trash();
         let gate = CleanupGate::new(GateOptions {
             road: CleanupRoad::CardClose,
@@ -96,6 +96,7 @@ impl CardCloser {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: trash.clone(),
+            given_back: Box::new(move |path| back_host.given_back(path)),
             read_processes: Box::new(move || read_host.read_open_paths()),
             own_ignored: Box::new(move |path, repo| ports.own_ignored(path, Some(repo))),
             clock: js::now_ms,
@@ -339,7 +340,8 @@ impl CardCloser {
     fn remove_evidence(&self, task_id: &str, root: &Path) -> Option<String> {
         let dir = &card_evidence_dir(root, task_id);
         let path = dir.to_string_lossy();
-        let why = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
+        let asked = self.host.given_back(dir).or_else(|| self.taken_back(task_id)).or_else(|| self.held(&path));
+        let why = asked.or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
         if why.is_some() {
             return why;
         }

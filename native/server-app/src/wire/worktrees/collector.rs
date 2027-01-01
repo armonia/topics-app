@@ -192,6 +192,9 @@ impl RunnerPorts for Collector {
     fn trash(&self) -> Option<wt::TrashDoor> {
         Some(super::gate::trash_door(&self.0.db))
     }
+    fn given_back(&self, path: &Path) -> Option<String> {
+        super::gate::given_back(path)
+    }
     fn report_dir(&self) -> Option<std::path::PathBuf> {
         Some(super::gate::report_dir())
     }

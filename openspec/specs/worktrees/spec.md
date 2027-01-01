@@ -418,8 +418,10 @@ something is already there, and one that fails half way SHALL leave the entry wh
 A restore and a round that deletes SHALL NOT run on an entry together.
 What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
 for 7 days the door into Topics' own Trash SHALL refuse that folder before touching any file of it, saying
-who took it back and when: the rounds take up finished work again. A note that cannot be read SHALL count as
-empty; one that cannot be written SHALL NOT stop the restore.
+who took it back and when: the rounds take up finished work again. Every gate of the cleanup SHALL ask this
+first, its preview too: for a folder somebody wanted back no process is stopped, no archive script run and, on
+Windows, no name tried. A note that cannot be read SHALL count as empty; one that cannot be written SHALL NOT
+stop the restore. The answer to a restore SHALL say when git no longer knows the folder (`outOfGit`).
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
@@ -602,9 +604,10 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **GIVEN** the evidence folder of a closed card, put back by its owner
 - **WHEN** the round takes up the folders of closed cards, within 7 days
 - **THEN** it SHALL stay where it is, whole, and the card SHALL say that a person took it back
+- **AND** a checkout taken back SHALL be answered for before its processes are read, its name tried or a line written
 - **AND** after 7 days the door SHALL take it again
 
-> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_given_back_to_a_person_is_left_alone_for_seven_days`, `a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way`; `native/server-app/src/wire/worktrees/tests.rs`, `an_evidence_folder_given_back_is_left_where_it_is_by_the_round`.
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_given_back_to_a_person_is_left_alone_for_seven_days`, `a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way`; `native/server-app/src/wire/worktrees/tests.rs`, `an_evidence_folder_given_back_is_left_where_it_is_by_the_round`; `native/server-worktrees/tests/card_close.rs`, `a_checkout_given_back_is_left_alone_before_anything_is_tried`.
 
 #### Scenario: a folder taken back while its branch is in use
 - **GIVEN** a card opened again that holds the branch of the entry in another checkout
@@ -616,9 +619,9 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 #### Scenario: a folder taken back after its project moved
 - **GIVEN** an entry whose repository was renamed or deleted
 - **WHEN** the owner asks for the folder back
-- **THEN** it SHALL be where it was with every file, not registered in git
+- **THEN** it SHALL be where it was with every file, not registered in git, and the answer SHALL say so
 
-> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_project_that_moved_still_gives_the_folder_back`.
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_project_that_moved_still_gives_the_folder_back`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

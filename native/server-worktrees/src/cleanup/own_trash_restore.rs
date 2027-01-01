@@ -39,10 +39,12 @@ fn taken_back(dir: &Path, now_ms: i64) -> Vec<Taken> {
     folders.unwrap_or_default().into_iter().filter(|taken| now_ms.saturating_sub(taken.at) < KEEP_MS).collect()
 }
 
-/// When a person took `path` back, if that holds it still.
-pub(super) fn given_back_at(dir: &Path, path: &Path, now_ms: i64) -> Option<i64> {
+/// Why the cleanup leaves `path` alone, when a person took it back from `dir` in the last 7 days.
+pub fn given_back(dir: &Path, path: &Path, now_ms: i64) -> Option<String> {
     let wanted = canonical_text(&path.to_string_lossy());
-    taken_back(dir, now_ms).into_iter().find(|taken| canonical_text(&taken.path) == wanted).map(|taken| taken.at)
+    let taken = taken_back(dir, now_ms).into_iter().find(|taken| canonical_text(&taken.path) == wanted)?;
+    let day: String = js::iso_time(taken.at).chars().take(10).collect();
+    Some(format!("l'ha ripresa una persona il {day}: per 7 giorni la pulizia non la tocca"))
 }
 
 /// Whole or not at all, and only what still holds.

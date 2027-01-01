@@ -21,7 +21,7 @@ use topics_server_core::{js, Db};
 
 use super::disk::{names_in, parse_date, topics_home, Env, DAY_MS};
 use super::own_trash_clock::OwnTrashClock;
-use super::own_trash_restore::given_back_at;
+use super::own_trash_restore::given_back;
 use super::process_cwds::refuses_to_move;
 use super::salvage::ARCHIVE_REF_PREFIX;
 use super::saved::{unpublished_commit, SavedMemo};
@@ -135,9 +135,8 @@ fn checkout_facts(path: &Path) -> [Option<String>; 3] {
 /// is a label for whoever looks for it, not a condition.
 pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: i64) -> Result<(), String> {
     // Before a single file is touched: the rounds would take back what a person has just taken out.
-    if let Some(at) = given_back_at(dir, path, now_ms) {
-        let day: String = js::iso_time(at).chars().take(10).collect();
-        return Err(format!("non spostata nel cestino di Topics: l'ha ripresa una persona il {day}: per 7 giorni la pulizia non la tocca"));
+    if let Some(why) = given_back(dir, path, now_ms) {
+        return Err(format!("non spostata nel cestino di Topics: {why}"));
     }
     let id = format!("{now_ms:013}-{:06x}", random() & 0xff_ffff);
     let at = dir.join(&id);

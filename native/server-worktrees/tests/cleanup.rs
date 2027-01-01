@@ -982,6 +982,7 @@ fn only_a_folder_that_goes_is_measured() {
         held: Box::new(|| None),
         db: None,
         trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(|_| None),
         read_processes: Box::new(move || Ok(vec![ProcessCwd { command: "zsh".into(), cwd: wt.clone() }])),
         own_ignored: Box::new(|_, _| OwnIgnored::None),
         clock: js::now_ms,

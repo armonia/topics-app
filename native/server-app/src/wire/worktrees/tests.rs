@@ -684,8 +684,21 @@ async fn the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back() {
     std::fs::remove_dir(&plain).unwrap();
     let (status, body) = through_the_router(&app, "POST", &url).await;
     assert_eq!((status, body["ok"].as_bool(), body["path"].as_str()), (200, Some(true), plain.to_str()), "{body}");
+    assert_eq!(body["outOfGit"], false, "it never was a checkout: {body}");
+    // What every gate of the server asks before it stops, runs or renames anything.
+    assert!(gate::given_back(&plain).is_some_and(|why| why.contains("l'ha ripresa una persona")));
     assert_eq!(std::fs::read_to_string(plain.join("f.txt")).unwrap(), "mine");
     assert_eq!(through_the_router(&app, "POST", &url).await.0, 404);
+
+    // A checkout whose project is gone comes back all the same, and the answer says what it lost.
+    let lost = at.0.join("lost");
+    std::fs::create_dir_all(&lost).unwrap();
+    std::fs::write(lost.join(".git"), "gitdir: /gone/.git/worktrees/lost\n").unwrap();
+    assert_eq!(gate::given_back(&lost), None);
+    gate::own_trash_door(&app.ctx.db, trash.clone())(&lost).unwrap();
+    let url = format!("/api/removed-folders/{}/restore", wt::own_trash_entries(&trash)[0].1.id);
+    let (status, body) = through_the_router(&app, "POST", &url).await;
+    assert_eq!((status, body["outOfGit"].as_bool()), (200, Some(true)), "{body}");
 }
 
 /// The timer takes up the evidence folder of every closed card again: not one a person

@@ -100,6 +100,11 @@ pub fn restore_own_folder(id: &str) -> Result<Option<PathBuf>, String> {
     wt::restore_own_trash(&wt::own_trash_dir(&process_env), id, js::now_ms())
 }
 
+/// Why a folder stays because a person has just taken it back from there.
+pub fn given_back(path: &Path) -> Option<String> {
+    wt::given_back(&wt::own_trash_dir(&process_env), path, js::now_ms())
+}
+
 /// The gate of the roads that are not the collector's (which builds its own).
 pub fn cleanup_gate(db: &Db, road: wt::CleanupRoad) -> wt::CleanupGate {
     let (mode, held) = (db.clone(), db.clone());
@@ -109,6 +114,7 @@ pub fn cleanup_gate(db: &Db, road: wt::CleanupRoad) -> wt::CleanupGate {
         held: Box::new(move || cleanup_mode_now(&held).held),
         db: Some(db.clone()),
         trash: Some(trash_door(db)),
+        given_back: Box::new(given_back),
         read_processes: Box::new(wt::read_open_paths),
         own_ignored: Box::new(|path, repo| find_own_ignored(path, Some(repo))),
         clock: js::now_ms,

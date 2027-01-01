@@ -148,7 +148,7 @@ impl GcRunner {
     }
 
     pub fn with_clock(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, clock: fn() -> i64) -> Self {
-        let (read_host, mode_host, held_host) = (host.clone(), host.clone(), host.clone());
+        let (read_host, mode_host, held_host, back_host) = (host.clone(), host.clone(), host.clone(), host.clone());
         let own = ports.clone();
         let gate = CleanupGate::new(GateOptions {
             road: CleanupRoad::Gc,
@@ -156,6 +156,7 @@ impl GcRunner {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: host.trash(),
+            given_back: Box::new(move |path| back_host.given_back(path)),
             read_processes: Box::new(move || read_host.read_open_paths()),
             own_ignored: Box::new(move |path, repo| own.own_ignored(path, Some(repo))),
             clock,

@@ -10,6 +10,7 @@ use serde_json::json;
 use topics_server_core::{Ctx, Reply};
 use topics_server_worktrees::api as wt;
 use topics_server_worktrees::cleanup::disk::process_env;
+use topics_server_worktrees::lifecycle::worktree_admin_dir;
 
 use super::{listed_own_trash, report_dir, restore_own_folder};
 use crate::App;
@@ -17,6 +18,11 @@ use crate::App;
 fn fell(error: tokio::task::JoinError) -> axum::response::Response {
     eprintln!("[topics-trash] a request fell: {error}");
     Reply::error(500, "Internal Server Error")
+}
+
+/// A checkout git no longer knows: its project was moved or deleted while it was in there.
+fn out_of_git(path: &std::path::Path) -> bool {
+    path.join(".git").is_file() && !worktree_admin_dir(path).is_some_and(|admin| admin.exists())
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -37,7 +43,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
     };
     let restore = |Path(id): Path<String>| async move {
         match tokio::task::spawn_blocking(move || restore_own_folder(&id)).await {
-            Ok(Ok(Some(path))) => Reply::json(json!({ "ok": true, "path": path.to_string_lossy() })),
+            Ok(Ok(Some(path))) => Reply::json(json!({ "ok": true, "path": path.to_string_lossy(), "outOfGit": out_of_git(&path) })),
             Ok(Ok(None)) => Reply::error(404, "Nessuna cartella con questo nome nel cestino di Topics"),
             Ok(Err(why)) => Reply::error(409, &why),
             Err(error) => fell(error),
