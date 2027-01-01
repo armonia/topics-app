@@ -465,6 +465,7 @@ async fn an_answer_nobody_can_read_is_not_asked_for_ever() {
 }
 
 /// A backlog card whose attempts are spent: todo would fail it at once, with nobody on it.
+/// @covers KANBAN-SPENT-CARD-01
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sorter_never_queues_a_card_with_no_attempt_left() {
     let spent = "UPDATE tasks SET dispatch_attempts = 2 WHERE id = '{id}'";

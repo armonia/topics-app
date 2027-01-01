@@ -98,6 +98,7 @@ fn the_last_card_of_a_version_with_no_area_takes_its_conversation_to_nobody_else
 }
 
 /// A scheduled job reopens its alarm card: the fault came back, so an agent works it.
+/// @covers KANBAN-SPENT-CARD-01
 #[test]
 fn a_card_reopened_from_done_by_a_job_starts_a_turn() {
     let db = database();

@@ -631,6 +631,7 @@ mod tests {
         fn log(&self, _message: &str, _error: Option<&str>) {}
     }
 
+    /// @covers KANBAN-SPENT-CARD-01
     #[test]
     fn a_dead_binding_with_no_attempt_left_is_not_failed() {
         with_engine(Fake::new(), |engine, fake| async move {
