@@ -62,7 +62,7 @@ export interface ForYouRequestProps {
   onOpenCard: (id: string) => void;
   /** The answer is on its way (held, with its «Undo»): move on. */
   onAnswered: (id: string) => void;
-  /** «Later»: nothing is sent, the next one opens and this one goes to the foot of its group. */
+  /** «Later»: nothing is sent, the next one opens and this one goes to the foot of the list. */
   onLater: (id: string) => void;
   /** The group it is read in: a picture to judge («look»), a choice, a thing to do, a piece of news. */
   group: ForYouGroup | null;

@@ -137,3 +137,14 @@ export function threadSpeaks(task: Pick<BoardTask, 'humanAsk' | 'openQuestions'>
   if (!task.humanAsk?.trim() && !task.openQuestions?.length) return true;
   return block.question.includes('?') && !block.options.every((option) => isLandActionLabel(option) || isPublishActionLabel(option));
 }
+
+/**
+ * Why sending back comes before approving, when it does. One voice: a card whose question still stands says nothing of
+ * the delivery the agent did not make, or the question recommends one thing and the line under it another. Red checks are
+ * a fact about the work and are always said (such a card is in no list of the person's).
+ */
+export function sendBackWhy(card: { asked: boolean; spent: boolean; correctFirst: boolean; unfinished: boolean }): 'unfinished' | 'checksRed' | null {
+  if (!card.correctFirst || card.spent) return null;
+  if (!card.unfinished) return 'checksRed';
+  return card.asked ? null : 'unfinished';
+}

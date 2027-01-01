@@ -57,6 +57,7 @@ test("the sentence of a card running elsewhere changes by itself, and a hidden w
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
       await expect(page.getByTestId("for-you-view")).toBeVisible({ timeout: 2_000 });
     }).toPass({ timeout: 30_000 });
+    await page.getByTestId("for-you-aside-toggle").click();
     const row = page.getByTestId("for-you-working-row");
     await expect(row).toContainText("Sto scaricando le foto", { timeout: 30_000 });
     said = "Ora le ridimensiono";

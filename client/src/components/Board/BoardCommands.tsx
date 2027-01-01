@@ -1,6 +1,6 @@
 /**
  * The board's commands on the title's bar (CHROME-UNDER-04): the two pages («For you» and all cards), the search,
- * the project and «⋯», where everything else is. Nothing scrolls sideways.
+ * and on all cards the project and «⋯», where everything else is. «For you» has no other command. Nothing scrolls sideways.
  */
 import '../../lib/i18n-board-words';
 import { useEffect, useRef, type ComponentProps, type ReactNode, type RefObject } from 'react';
@@ -94,8 +94,10 @@ export function BoardCommands({ page, onPage, filters, onFiltersChange, tasks, m
         const pagesOnBar = !phone && (!strip || tier > 0 || spare >= STRIP_PAGES_FROM);
         const searchOnBar = tier > 0 && (!strip || tier > 1 || spare >= STRIP_EXTRA);
         const search = <div ref={searchBox} className="flex w-full" style={searchOnBar ? { width: SEARCH_WIDTH } : undefined}><InlineFilters filters={filters} onFiltersChange={onFiltersChange} tasks={tasks} mode={mode} searchOnly /></div>;
-        const projectOnBar = mode === 'all' && tier > 1 && (!strip || spare >= STRIP_EXTRA);
-        const count = sheetFilterCount(projectOnBar ? { ...filters, projectId: [] } : filters) + (unversioned?.on ? 1 : 0);
+        const projectOnBar = all && mode === 'all' && tier > 1 && (!strip || spare >= STRIP_EXTRA);
+        const count = all ? sheetFilterCount(projectOnBar ? { ...filters, projectId: [] } : filters) + (unversioned?.on ? 1 : 0) : 0;
+        // «For you» keeps the menu only where the bar has no room for its two things, the pages and the search.
+        const menu = all || (!phone && !(pagesOnBar && searchOnBar));
         return (
           <div data-testid="board-toolbar" className="flex items-center gap-2 [&>*]:shrink-0">
             {pagesOnBar && <PageSwitch page={page} onPage={onPage} />}
@@ -103,23 +105,23 @@ export function BoardCommands({ page, onPage, filters, onFiltersChange, tasks, m
             {projectOnBar && <div className="flex">{project}</div>}
             {!phone && <BrakeChip short={tier === 0 && spare < NAME_ROOM} />}
             {phone && page === 'foryou' && <SystemNoticeBar sign />}
-            <CommandsMenu label={tr('board.sheet.title')} count={count} testId="board-filters" openRef={openSheet} buttonRef={sheetButtonRef} panel={panel} icon={<MoreHorizontal className="h-4 w-4" aria-hidden="true" />}>
+            {menu && <CommandsMenu label={tr('board.sheet.title')} count={count} testId="board-filters" openRef={openSheet} buttonRef={sheetButtonRef} panel={panel} icon={<MoreHorizontal className="h-4 w-4" aria-hidden="true" />}>
               <div className="flex flex-col gap-4 px-3 pb-3 pt-1">
                 {!phone && !pagesOnBar && <div className="flex empty:hidden"><PageSwitch page={page} onPage={onPage} /></div>}
                 {!searchOnBar && !phone && search}
                 <SheetSection title={tr('board.sheet.show')}>
                   {all && scope}
                   {all && origin('all')}
-                  {!projectOnBar && <div className="flex w-full empty:hidden">{project}</div>}
+                  {all && !projectOnBar && <div className="flex w-full empty:hidden">{project}</div>}
                 </SheetSection>
                 <SheetSection title={tr('board.sheet.view')}>
                   {all && view(true)}
                   {all && draw(true)}
                   {all && group(true)}
                 </SheetSection>
-                <SheetSection title={tr('board.sheet.more')}>{all && goals}{load}{all && more(true, true)}{gear(true)}</SheetSection>
+                <SheetSection title={tr('board.sheet.more')}>{all && goals}{all && load}{all && more(true, true)}{all && gear(true)}</SheetSection>
               </div>
-            </CommandsMenu>
+            </CommandsMenu>}
           </div>
         );
       }}

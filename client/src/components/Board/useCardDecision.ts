@@ -22,7 +22,7 @@ import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media
 import { isAgentWorking } from '../../../../shared/board-base';
 import type { OpenQuestion } from '../../../../shared/open-questions';
 import type { CardAnswer } from './AnswerButtons';
-import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, threadSpeaks, type AskOption } from './cardAsk';
+import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, threadSpeaks, type AskOption, sendBackWhy } from './cardAsk';
 import { choiceOfOption, reviewDecisions, usableQuestionOptions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
@@ -193,6 +193,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     return decisions.correctFirst ? [back, approve] : [approve, back];
   })();
 
+  const sentBack = now ? null : sendBackWhy({ asked: openQuestion, spent, correctFirst: decisions.correctFirst, unfinished: isUnfinishedReview(task) });
   /** Is there a yes here that a plain Enter must not give? Words being written are an answer or a send-back, never a yes. */
   const consent = now ? commits : !spent && !replying;
   const evidence = useMemo(() => {
@@ -212,7 +213,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     /** Words given as the answer, from a button the caller draws itself. */
     say: (words: string, said: string) => answer(words, said, commits),
     /** Why sending back comes before approving: said on the card, or «Approve anyway» is a riddle. */
-    why: !now && !spent && decisions.correctFirst ? tr(isUnfinishedReview(task) ? 'board.review.why.unfinished' : 'board.review.why.checksRed') : null,
+    why: sentBack ? tr(sentBack === 'unfinished' ? 'board.review.why.unfinished' : 'board.review.why.checksRed') : null,
     // What has been sent as a send-back can only be said again in other words.
     answers: changing && !now ? [] : answers,
     busy: decision?.phase === 'sending',

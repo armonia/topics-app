@@ -74,6 +74,7 @@ import { effectiveDensity, useBoardViewState } from './useBoardViewState';
 import { ForYouView } from './forYou/ForYouView';
 import { PageSwitch } from './forYou/PageSwitch';
 import { useBoardPage } from './forYou/useBoardPage';
+import { useColumnsPlace } from './forYou/useColumnsPlace';
 import { plainProjectName } from './forYou/forYouText';
 import { sortForYou } from './forYou/forYouModel';
 import { cardStanding } from '../../lib/boardTabCounts';
@@ -542,10 +543,10 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   );
   useEffect(() => { clearPinned(); }, [filters, clearPinned]);
   const byStatus = useMemo(() => groupByStatus(visibleTasks, orderScope), [visibleTasks, orderScope]);
-  // «Per te» is its own reading: of the board's filters only the search and the project apply to it.
+  // «Per te» is its own reading: of the board's filters only the search applies, the one it shows.
   const forYouByStatus = useMemo(
-    () => groupByStatus(tasks.filter((t) => taskMatchesFilters(t, { ...NO_FILTERS, text: filters.text, projectId: filters.projectId }, { personName })), orderScope),
-    [tasks, filters.text, filters.projectId, personName, orderScope],
+    () => groupByStatus(tasks.filter((t) => taskMatchesFilters(t, { ...NO_FILTERS, text: filters.text }, { personName })), orderScope),
+    [tasks, filters.text, personName, orderScope],
   );
   const forYou = useMemo(() => sortForYou(forYouByStatus, openedAt), [forYouByStatus, openedAt]);
   const workingNow = useMemo(() => Object.values(forYouByStatus).flat().filter((t) => cardStanding(t) === 'working'), [forYouByStatus]);
@@ -866,6 +867,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
   // change it causes (see `useDrawerPresence`). `drawerTask` is `selected`, or
   // the task still fading out after a close.
   const drawerHostRef = useRef<HTMLDivElement>(null);
+  const goPage = useColumnsPlace(drawerHostRef, page, setPage);
   const { shown: drawerTask } = useDrawerPresence(selected, drawerHostRef, columnsSnap);
 
   // The drawer judges a card (its routing switch, the model the dispatcher
@@ -1027,7 +1029,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
       {/* No row of its own under the bar: the commands are ON it, so the cards
           pass behind it from the top of the pane (CHROME-UNDER-04). */}
       <BoardCommands
-        page={page} onPage={setPage}
+        page={page} onPage={goPage}
         filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} personName={personName}
         doneShown={showDone || showArchived} origins={detail !== 'workflow'}
         scope={scopeControls} view={viewSelector} draw={drawControls} group={groupControls}
@@ -1041,7 +1043,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
           It stands still, and the cards go behind it and the bar alike. */}
       {narrow && !immersive && (
         <PhoneBoardHead>
-          <div data-testid="board-phone-search" className="flex shrink-0 items-center gap-2 px-2 py-1.5"><PageSwitch page={page} onPage={setPage} /><div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div></div>
+          <div data-testid="board-phone-search" className="flex shrink-0 items-center gap-2 px-2 py-1.5"><PageSwitch page={page} onPage={goPage} /><div className="flex min-w-0 flex-1"><InlineFilters filters={filters} onFiltersChange={setFilters} tasks={tasks} mode={mode} searchOnly /></div></div>
           <div className="shrink-0 px-2 pb-1.5 empty:hidden"><BrakeChip band /></div>
         </PhoneBoardHead>
       )}
@@ -1114,6 +1116,7 @@ export function KanbanBoardPane({ projectPath, global = false, onMessage, loadHi
         <div className="relative flex min-w-0 flex-1 flex-col">
           {page === 'foryou' ? (
             <ForYouView
+              boardId={mode === 'all' ? 'all' : projectId} projectName={mode === 'project' ? projectPath?.split('/').filter(Boolean).at(-1) : undefined}
               sorted={forYou} working={workingNow} liveById={liveUsage} loading={loading} narrow={narrow} locale={locale} onOpenCard={openTask} onRefetch={refetch}
               projectLabel={mode === 'all' ? (id) => plainProjectName(id, projectNameById.get(id) ?? '', projectIndex?.find((p) => p.projectId === id)?.path) : undefined}
             />

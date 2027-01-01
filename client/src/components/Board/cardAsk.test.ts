@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { questionBlock } from '../../../../shared/board';
-import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, splitExplanation, stoppedQuestion } from './cardAsk';
+import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, splitExplanation, stoppedQuestion, sendBackWhy } from './cardAsk';
 
 const block = (question: string, options: string[]) => ({ content: questionBlock(question, options) });
 
@@ -83,5 +83,21 @@ describe('a question without its own answers', () => {
     const [step] = readHumanAsk('Unisco?', ['Aspetto', 'Unisci (consigliata)'], 'decision');
     expect(step!.options.map((o) => [o.label, o.recommended])).toEqual([['Unisci', true], ['Aspetto', false]]);
     expect(readHumanAsk('Come chiudo?', ['Landa su main', 'No'])[0]!.consent).toBe(true);
+  });
+});
+
+/** @covers KANBAN-FOR-YOU-LIST-01 */
+describe('why send back comes first', () => {
+  const card = { asked: false, spent: false, correctFirst: true, unfinished: true };
+  test('a delivery the agent did not make is said where nothing is asked', () => {
+    expect(sendBackWhy(card)).toBe('unfinished');
+  });
+  test('a question that stands speaks alone', () => {
+    expect(sendBackWhy({ ...card, asked: true })).toBeNull();
+  });
+  test('red checks are said with or without a question; nothing is said when approving comes first', () => {
+    expect(sendBackWhy({ ...card, unfinished: false, asked: true })).toBe('checksRed');
+    expect(sendBackWhy({ ...card, correctFirst: false })).toBeNull();
+    expect(sendBackWhy({ ...card, spent: true })).toBeNull();
   });
 });

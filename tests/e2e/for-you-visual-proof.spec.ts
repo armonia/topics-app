@@ -58,7 +58,7 @@ test("the pictures of «Per te» and of a card at 375, 768, 1440 and 3440", asyn
         await expect(page.getByTestId("for-you-view")).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 30_000 });
       await expect(page.locator(`[data-for-you-row="${ids[0]}"]`)).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId("for-you-working")).toBeVisible();
+      await expect(page.getByTestId("for-you-aside")).toBeAttached();
       await page.screenshot({ path: info.outputPath(`for-you-list-${width}.jpg`), type: "jpeg", quality: 80 });
       // Narrow, one request takes the whole page: it is opened from its row.
       await page.locator(`[data-for-you-row="${ids[0]}"]`).getByTestId("for-you-row").click();

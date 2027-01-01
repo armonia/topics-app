@@ -1,11 +1,12 @@
 import '../../../lib/i18n-board-words';
 /**
- * «PER TE», the page the board opens on: on the left what waits for you split by the gesture it takes, who is working
- * and the count of what is not yours; on the right one request. On a phone one of the two at a time. An answer opens the
+ * «PER TE», the page the board opens on: on the left one list of what waits for you, newest first; a row that is more
+ * than a question says so beside its project. After the last one, closed: the news, and what does not wait for you.
+ * On the right one request. On a phone one of the two at a time. An answer opens the
  * next one and stays undoable for the pause every decision of the board has (`state/cardDecisions.ts`).
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Eye, Hand } from 'lucide-react';
 import { useT } from '../../../hooks/useT';
 import type { BoardTask } from '../../../lib/board';
 import type { Locale } from '../../../lib/i18n';
@@ -18,18 +19,19 @@ import type { LiveUsage } from '../constants';
 import { HANDS_KINDS } from '../../../../../shared/person-wait';
 import { Receipt, WaitAge } from '../ReviewFace';
 import { ForYouRequest, type ForYouKeys } from './ForYouRequest';
-import { ASIDE_REASONS, byTopic, FOR_YOU_GROUPS, newestFirst, nextCard, type ForYou, type ForYouGroup } from './forYouModel';
+import { ASIDE_REASONS, FOR_YOU_GROUPS, newestFirst, nextCard, type ForYou, type ForYouGroup } from './forYouModel';
+import { forYouPlace } from './forYouPlace';
 import { forYouTitle, waitingSince } from './forYouText';
 import { prefetchCard } from './useFullCard';
 import { WorkingRows } from './WorkingRows';
 
 /** Under this the list and the request do not both fit: one at a time, as on a phone. */
 const BOTH_FROM = 720;
-/** Rows of a group, and of who is at work, before «N more»: three groups and who is working fit a laptop screen. */
-const SHOWN = 3;
-const SHOWN_WORKING = 1;
+/** What a row takes when it is more than a question, said by its icon: look at something, or do it by hand. */
+const GESTURE = { look: Eye, do: Hand } as const;
 
-export function ForYouView({ sorted, working, liveById, loading, narrow: phone, locale, projectLabel, onOpenCard, onRefetch }: {
+export function ForYouView({ boardId, sorted, working, liveById, loading, narrow: phone, locale, projectLabel, projectName, onOpenCard, onRefetch }: {
+  boardId: string;
   sorted: ForYou;
   working: readonly BoardTask[];
   liveById: ReadonlyMap<string, LiveUsage>;
@@ -38,16 +40,19 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
   locale: Locale;
   /** The project's name; absent on a project's own board. */
   projectLabel?: (projectId: string) => ReactNode;
+  /** A project's own board: said in the title of the list, there being no filter on the bar to say it. */
+  projectName?: string;
   onOpenCard: (id: string) => void;
   onRefetch: () => void;
 }) {
   const tr = useT();
   const decisions = useDecisions();
   const answered = useCallback((id: string) => { const phase = decisions.get(id)?.phase; return !!phase && phase !== 'changing'; }, [decisions]);
-  const [chosen, setChosen] = useState<string | null>(null);
+  const place = forYouPlace(boardId);
+  const [chosen, setChosen] = useState<string | null>(() => place.chosen);
   /** The last card answered from here: its «Undo» stays in view over the next one. */
   const [last, setLast] = useState<string | null>(null);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => place.open);
   const toggle = (key: string) => setOpen((was) => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; });
   const root = useRef<HTMLDivElement>(null);
   // A tablet beside its sidebar is as tight as a phone: the pane's own width decides. 0 until it has been read, and
@@ -65,18 +70,23 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
   const narrow = phone || (width > 0 && width < BOTH_FROM);
 
   const [stamps] = useState(() => new Map<string, string>());
-  /** Put off with «Later», for as long as the page is open: at the foot of their group, the latest last. */
-  const [later, setLater] = useState<readonly string[]>([]);
-  const groups = useMemo(() => {
-    const at = (g: ForYouGroup) => byTopic(newestFirst(sorted.groups[g], stamps, waitingSince).sort((a, b) => later.indexOf(a.id) - later.indexOf(b.id)));
-    return { look: at('look'), decide: at('decide'), do: at('do'), news: at('news') };
-  }, [sorted, stamps, later]);
-  /** The requests in the order they are read. */
-  const requests = useMemo(() => FOR_YOU_GROUPS.flatMap((g) => groups[g]), [groups]);
+  /** Put off with «Later»: at the foot of the list, the latest last. */
+  const [later, setLater] = useState<readonly string[]>(() => place.later);
+  useEffect(() => { Object.assign(forYouPlace(boardId), { chosen, later, open }); }, [boardId, chosen, later, open]);
+  const scroller = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = forYouPlace(boardId).top; }, [boardId]);
+  /** The requests in the order they are read: one list, newest first, one row a card. */
+  const requests = useMemo(
+    () => newestFirst([...sorted.groups.look, ...sorted.groups.decide, ...sorted.groups.do], stamps, waitingSince).sort((a, b) => later.indexOf(a.id) - later.indexOf(b.id)),
+    [sorted, stamps, later],
+  );
+  /** News asks nothing: it stands under the requests, closed, and is in no number. */
+  const news = useMemo(() => newestFirst(sorted.groups.news, stamps, waitingSince), [sorted, stamps]);
+  const groupOf = (card: BoardTask): ForYouGroup | null => FOR_YOU_GROUPS.find((g) => sorted.groups[g].includes(card)) ?? null;
   const asideCards = useMemo(() => ASIDE_REASONS.flatMap((r) => sorted.aside[r]), [sorted]);
 
   // Beside the list something is always open; on a phone only what was tapped.
-  const found = requests.find((c) => c.id === chosen) ?? asideCards.find((c) => c.id === chosen);
+  const found = requests.find((c) => c.id === chosen) ?? news.find((c) => c.id === chosen) ?? asideCards.find((c) => c.id === chosen);
   const current = found ?? (narrow || !width ? undefined : requests.find((c) => !answered(c.id)) ?? requests[0]);
   // The first one shown is the chosen one from then on: a delivery arriving above must not swap it while it is read.
   if (current && current.id !== chosen) setChosen(current.id);
@@ -96,8 +106,8 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
   // On a phone the open request borrows the title row: its back arrow returns to the list, and it says where one is.
   const paneId = useFindPaneId();
   // ONE NUMBER, AT THE SAME INSTANT AS THE BOARD BUTTON: an answer given, its «Undo» still running, is already out of
-  // every count, and «Undo» puts it back. News asks nothing: it has no number and is not in the total.
-  const counted = useMemo(() => requests.filter((c) => !groups.news.includes(c) && !answered(c.id)), [requests, groups, answered]);
+  // every count, and «Undo» puts it back.
+  const counted = useMemo(() => requests.filter((c) => !answered(c.id)), [requests, answered]);
   const position = current ? counted.indexOf(current) + 1 : 0;
   const openAt = phone && current ? (position ? tr('board.forYou.position', { n: position, total: counted.length }) : '') : null;
   useLayoutEffect(() => {
@@ -156,107 +166,101 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
     </div>
   ));
 
-  /** `together`: the cards of one subject folded into this one row, which a tap opens into its cards. */
-  const row = (card: BoardTask, together: readonly BoardTask[] = []) => {
+  const row = (card: BoardTask) => {
     const decision = decisions.get(card.id);
     const selected = !narrow && card.id === current?.id;
-    // On one screen the first tap only opens the row: opening a card would hide the others again.
-    const pick = () => {
-      if (together.length < 2) { setChosen(card.id); return; }
-      toggle(`topic:${card.humanAskTopic}`);
-      if (!narrow) setChosen(card.id);
-    };
     const needs = card.humanAskKind && HANDS_KINDS.has(card.humanAskKind) ? tr(`board.forYou.needs.${card.humanAskKind}`) : null;
+    const kind = groupOf(card);
+    const gesture = kind === 'look' || kind === 'do' ? kind : null;
+    const Gesture = gesture && GESTURE[gesture];
     return (
-      <li key={card.id} data-for-you-row={card.id}>
+      <li key={card.id} data-for-you-row={card.id} data-answered={answered(card.id) ? '' : undefined}>
         <RowButton
-          data-testid="for-you-row" aria-current={selected ? 'true' : undefined} aria-expanded={together.length > 1 ? false : undefined} onClick={pick}
+          data-testid="for-you-row" aria-current={selected ? 'true' : undefined} onClick={() => setChosen(card.id)}
           className={`block w-full rounded-lg px-3 py-1 text-left ${selected ? 'bg-black/[0.07] dark:bg-white/[0.09]' : 'hover:bg-app-hover'}`}
         >
           {/* The question, not the card's name: the name is in the whole card. */}
-          <span className="line-clamp-2 break-words text-body-lg leading-5 text-app-text">{forYouTitle(card, tr)}</span>
-          <span className="flex items-baseline gap-2 text-compact leading-4 text-app-text-secondary">
+          <span className="line-clamp-3 break-words text-body-lg leading-5 text-app-text">{forYouTitle(card, tr)}</span>
+          {/* Centred, not on the baseline: a box that opens with an icon has the icon's foot as its baseline, and the time
+              on the right would hang below the project's name. */}
+          <span className="flex items-center gap-2 text-compact leading-4 text-app-text-secondary">
             {decision && decision.phase !== 'changing'
               ? <span className="flex min-w-0 flex-1 items-center gap-1"><Check className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" /><span className="truncate">{decision.said}</span></span>
-              : <span className="min-w-0 flex-1 truncate">{needs ?? projectLabel?.(card.projectId)}{together.length > 1 && ` · ${tr('board.forYou.together', { n: together.length })}`}</span>}
+              : (
+                <span className="flex min-w-0 flex-1 items-center gap-1">
+                  {Gesture && (
+                    <span data-gesture={gesture} title={tr(`board.forYou.group.${gesture}`)} className="flex shrink-0 items-center text-app-text-muted">
+                      <Gesture className="h-3 w-3" aria-hidden="true" />
+                      <span className="sr-only">{tr(`board.forYou.group.${gesture}`)}</span>
+                    </span>
+                  )}
+                  <span className="truncate">{needs ?? projectLabel?.(card.projectId)}</span>
+                </span>
+              )}
             <WaitAge iso={stamps.get(card.id) ?? waitingSince(card)} locale={locale} className="shrink-0 tabular-nums" />
           </span>
         </RowButton>
       </li>
     );
   };
-  /** One row per card, one for all the cards of a subject. */
-  const rowsOf = (cards: readonly BoardTask[]) => cards.reduce<BoardTask[][]>((rows, card) => {
-    const last = rows.at(-1);
-    if (card.humanAskTopic && last?.[0]?.humanAskTopic === card.humanAskTopic) last.push(card);
-    else rows.push([card]);
-    return rows;
-  }, []);
-  const groupSection = (g: ForYouGroup) => {
-    const cards = groups[g];
-    if (cards.length === 0) return null;
-    const rows = rowsOf(cards);
-    // The open request is never folded away.
-    const drawn = folded(g, rows, SHOWN, (r) => r.some((c) => c.id === current?.id));
-    return (
-      <section key={g} data-testid={`for-you-group-${g}`}>
-        {heading(tr(`board.forYou.group.${g}`), cards.filter((c) => !answered(c.id)).length)}
-        {/* A subject is one row until it is opened, or until one of its cards is the one read. */}
-        <ul>{drawn.flatMap((r) => (r.length > 1 && (open.has(`topic:${r[0]!.humanAskTopic}`) || r.some((c) => c.id === current?.id)) ? r.map((c) => row(c)) : [row(r[0]!, r)]))}</ul>
-        {more(g, rows.length, drawn.length, SHOWN, (n) => tr('board.forYou.more', { n }))}
-      </section>
-    );
-  };
   const heading = (label: string, n: number) => (
-    <h3 className="px-3 pb-0.5 pt-3 text-body-lg font-semibold leading-5 text-app-text">
-      {label} <span className="ml-1 font-normal tabular-nums text-app-text-secondary">{n}</span>
-    </h3>
+    <h4 className="px-3 pb-0.5 pt-2 text-compact font-medium leading-4 text-app-text-secondary">{label} <span className="tabular-nums">{n}</span></h4>
   );
-  /** Folded: the first ones and the one being read. A single hidden row is shown instead of being announced. */
-  function folded<T>(key: string, rows: readonly T[], limit: number, kept: (row: T) => boolean = () => false): readonly T[] {
-    if (open.has(key)) return rows;
-    const some = rows.filter((r, i) => i < limit || kept(r));
-    return rows.length - some.length === 1 ? rows : some;
-  }
-  /** «N more» says how many are hidden; with none hidden it folds back, where there is something to fold. */
-  const more = (key: string, total: number, drawn: number, limit: number, label: (hidden: number) => string) => (total > drawn || (open.has(key) && total > limit + 1)) && (
-    <TextButton tone="quiet" data-testid={`for-you-more-${key}`} aria-expanded={total === drawn} onClick={() => toggle(key)} className="px-3 py-1 text-compact! coarse:min-h-11">
-      {total === drawn ? tr('board.forYou.less') : label(total - drawn)}
+  /** A closed row under the list: its words, and the cards once opened. */
+  const fold = (key: string, label: ReactNode) => (
+    <TextButton tone="quiet" data-testid={`for-you-${key}-toggle`} aria-expanded={open.has(key)} onClick={() => toggle(key)} className="flex w-full items-center gap-1 px-3 py-1 text-left text-compact! coarse:min-h-11">
+      {open.has(key) ? <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+      <span className="min-w-0 truncate">{label}</span>
     </TextButton>
   );
 
-  const asideCount = asideCards.length;
+  // Everything that does not wait for you is one row: who is at work first, then the others, each said once.
+  const atWork = new Set(working.map((t) => t.id));
+  const asideCount = working.length + asideCards.filter((c) => !atWork.has(c.id)).length;
   const listColumn = (
     <div data-testid="for-you-list" className={`flex min-h-0 flex-col ${narrow ? 'w-full pb-[calc(var(--mobile-band-own-h,0rem)+--spacing(1))]' : 'w-84 shrink-0 border-r border-app-border @roomy-for-you:w-104'} ${narrow && current ? 'invisible' : ''}`}>
       {narrow && !current && undoStrip}
       {unsentStrip}
-      <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 [overflow-anchor:none]">
-        {counted.length === 0 && <p className="px-3 py-4 text-body-lg text-app-text-secondary">{tr(loading ? 'common.loading' : 'board.forYou.empty')}</p>}
-        {FOR_YOU_GROUPS.filter((g) => g !== 'news').map(groupSection)}
-        {asideCount > 0 && (
-          <section data-testid="for-you-aside" className="mt-2 border-t border-app-border pt-2">
-            <TextButton tone="quiet" data-testid="for-you-aside-toggle" aria-expanded={open.has('aside')} onClick={() => toggle('aside')} className="flex w-full items-center gap-1 px-3 py-1 text-left text-compact! coarse:min-h-11">
-              {open.has('aside') ? <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
-              {tr('board.forYou.aside', { n: asideCount })}
-            </TextButton>
-            {open.has('aside') && ASIDE_REASONS.map((r) => sorted.aside[r].length > 0 && (
-              <div key={r} data-testid={`for-you-aside-${r}`}>
-                <h4 className="px-3 pb-0.5 pt-2 text-compact font-medium leading-4 text-app-text-secondary">{tr(`board.forYou.why.${r}`)} <span className="tabular-nums">{sorted.aside[r].length}</span></h4>
-                <ul>{sorted.aside[r].map((c) => row(c))}</ul>
-              </div>
-            ))}
-          </section>
+      {projectName && <h3 data-testid="for-you-project" className="shrink-0 truncate px-4.5 pt-2 text-compact font-medium leading-4 text-app-text-secondary">{tr('board.forYou.inProject', { project: projectName })}</h3>}
+      <div ref={scroller} data-testid="for-you-scroll" onScroll={(e) => { forYouPlace(boardId).top = e.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pt-1 [overflow-anchor:none]">
+        {counted.length === 0 && <p className="px-3 py-3 text-body-lg text-app-text-secondary">{tr(loading ? 'common.loading' : 'board.forYou.empty')}</p>}
+        <ul data-testid="for-you-requests">{requests.map(row)}</ul>
+        {(news.length > 0 || asideCount > 0) && (
+          // After the last request, read with the list: closed rows, each with what it holds.
+          <div data-testid="for-you-foot" className="mt-2 border-t border-app-border pt-1">
+            {news.length > 0 && (
+              <section data-testid="for-you-news">
+                {fold('news', tr(news.length === 1 ? 'board.forYou.news.one' : 'board.forYou.news.many', { n: news.length }))}
+                {open.has('news') && <ul>{news.map(row)}</ul>}
+              </section>
+            )}
+            {asideCount > 0 && (
+              <section data-testid="for-you-aside">
+                {fold('aside', tr('board.forYou.aside', { n: asideCount }))}
+                {open.has('aside') && (
+                  <>
+                    {working.length > 0 && (
+                      <div data-testid="for-you-working">
+                        {heading(tr('board.forYou.group.working'), working.length)}
+                        <ul>{working.map((t) => <WorkingRows key={t.id} task={t} live={liveById.get(t.id)} locale={locale} onOpen={onOpenCard} />)}</ul>
+                      </div>
+                    )}
+                    {ASIDE_REASONS.map((r) => {
+                      const cards = sorted.aside[r].filter((c) => !atWork.has(c.id));
+                      return cards.length > 0 && (
+                        <div key={r} data-testid={`for-you-aside-${r}`}>
+                          {heading(tr(`board.forYou.why.${r}`), cards.length)}
+                          <ul>{cards.map(row)}</ul>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </section>
+            )}
+          </div>
         )}
-        {/* Under everything: it asks nothing and is not counted. */}
-        {groups.news.length > 0 && <div className="mt-2 border-t border-app-border">{groupSection('news')}</div>}
       </div>
-        {working.length > 0 && (
-          <section data-testid="for-you-working" className="max-h-[40%] shrink-0 overflow-y-auto border-t border-app-border px-1.5 pb-1">
-            {heading(tr('board.forYou.group.working'), working.length)}
-            <ul>{folded('working', working, SHOWN_WORKING).map((t) => <WorkingRows key={t.id} task={t} live={liveById.get(t.id)} locale={locale} onOpen={onOpenCard} />)}</ul>
-            {more('working', working.length, folded('working', working, SHOWN_WORKING).length, SHOWN_WORKING, (n) => tr('board.forYou.moreWorking', { n }))}
-          </section>
-        )}
     </div>
   );
 
@@ -270,7 +274,7 @@ export function ForYouView({ sorted, working, liveById, loading, narrow: phone, 
             {undoStrip}
             <ForYouRequest
               key={current.id} keys={keys} task={current} project={projectLabel?.(current.projectId)} position={position} total={counted.length}
-              locale={locale} narrow={narrow} phone={phone} onBack={narrow && !phone ? () => setChosen(null) : undefined} onOpenCard={onOpenCard} onAnswered={onAnswered} onLater={onLater} group={FOR_YOU_GROUPS.find((g) => groups[g].includes(current)) ?? null} onRefetch={onRefetch}
+              locale={locale} narrow={narrow} phone={phone} onBack={narrow && !phone ? () => setChosen(null) : undefined} onOpenCard={onOpenCard} onAnswered={onAnswered} onLater={onLater} group={groupOf(current)} onRefetch={onRefetch}
             />
           </div>
         ) : !narrow && <div className="flex min-w-0 flex-1 flex-col">{undoStrip}</div>}

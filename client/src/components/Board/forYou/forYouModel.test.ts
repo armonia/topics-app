@@ -1,7 +1,7 @@
 /** @covers KANBAN-108, HUBBR-06 */
 import { describe, expect, test } from 'bun:test';
 import type { BoardTask } from '../../../lib/board';
-import { byTopic, newestFirst, nextCard, placeOf } from './forYouModel';
+import { newestFirst, nextCard, placeOf } from './forYouModel';
 
 const NOW = Date.parse('2026-12-31T12:00:00Z');
 const card = (over: Partial<BoardTask>): BoardTask => ({
@@ -83,10 +83,6 @@ describe('the order of reading', () => {
     expect(newestFirst([older, newer], stamps, since).map((c) => c.id)).toEqual(['new', 'old']);
     const touched = { ...older, updatedAt: '2026-12-31T11:00:00Z' };
     expect(newestFirst([touched, newer], stamps, since).map((c) => c.id)).toEqual(['new', 'old']);
-  });
-  test('the cards of one subject stand together, where the first of them was', () => {
-    const cards = [card({ id: 'a', humanAskTopic: 'pc' }), card({ id: 'b' }), card({ id: 'c', humanAskTopic: 'pc' })];
-    expect(byTopic(cards).map((c) => c.id)).toEqual(['a', 'c', 'b']);
   });
   test('after an answer comes the next one still asking, else the one before', () => {
     const cards = ['a', 'b', 'c'].map((id) => card({ id }));

@@ -48,17 +48,6 @@ export function sortForYou(byStatus: Readonly<Record<TaskStatus, readonly BoardT
   return out;
 }
 
-/** The cards of one subject stand together, where the first of them was: the list draws them as one row. */
-export function byTopic(cards: readonly BoardTask[]): BoardTask[] {
-  const out: BoardTask[] = [];
-  for (const card of cards) {
-    if (out.includes(card)) continue;
-    out.push(card);
-    if (card.humanAskTopic) out.push(...cards.filter((c) => c !== card && c.humanAskTopic === card.humanAskTopic));
-  }
-  return out;
-}
-
 /**
  * Newest first, by the date on the row. `stamps` keeps the date each card came in with: one touched while the list is
  * being read keeps its place, and one that arrives goes in at the top.
