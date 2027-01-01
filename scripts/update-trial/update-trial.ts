@@ -20,6 +20,7 @@
 import { Database } from "bun:sqlite";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createConnection } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { linuxWebview, openWindowsInspectorPort, windowsWebview, windowsWebviewState, type Webview } from "./webview";
@@ -419,6 +420,40 @@ interface Seeded {
   halfTurn: string;
 }
 
+// ── the chat daemon of the old version ──────────────────────────────────────
+
+const oldDaemon = (p: Proc) => BUN_PROGRAM.test(p.args) && p.args.includes("--ai-bridge-daemon");
+
+/**
+ * A session inside the chat daemon of the old version, as a Claude turn running
+ * through the update: the daemon may outlive it only while it runs. Windows
+ * gets none: its installer closes every program it replaces, daemon included.
+ */
+async function holdSession(): Promise<number | null> {
+  if (OS === "windows") return null;
+  const daemon = processes().find(oldDaemon);
+  const socket = daemon && /--socket\s+(\S+)/.exec(daemon.args)?.[1];
+  if (!socket) return null;
+  return new Promise((done, fail) => {
+    let said = "";
+    const client = createConnection(socket, () => {
+      client.write(`${JSON.stringify({ type: "spawn", id: "update-trial", cliPath: "/bin/sleep", args: ["3600"], cwd: "/", env: {}, rid: 1 })}\n`);
+    });
+    client.setTimeout(15_000, () => fail(new Failed("the chat daemon of the old version did not start a session")));
+    client.on("error", fail);
+    client.on("data", (chunk) => {
+      said += chunk;
+      const frame = said.split("\n").slice(0, -1).map((l) => JSON.parse(l)).find((f) => f.id === "update-trial" && (f.type === "spawned" || f.type === "error"));
+      if (!frame) return;
+      client.destroy();
+      if (frame.type === "spawned" && frame.pid) done(frame.pid as number);
+      else fail(new Failed(`the chat daemon of the old version refused the session: ${JSON.stringify(frame)}`));
+    });
+  });
+}
+
+const alive = (pid: number) => processes().some((p) => p.pid === pid);
+
 /** Chats, cards, a turn left half way and a saved key, in the database of the running old app. */
 async function seed(): Promise<Seeded> {
   const chats: { name: string; sessionKey: string }[] = [];
@@ -607,6 +642,8 @@ async function trial(kind: Kind) {
   note(`before: ${before.topics.length} chats, ${before.tasks.length} cards, ${before.messages.length} messages`);
   const old = owned();
   note(`processes of ${from}: ${old.map((p) => `${p.pid} ${p.args.slice(0, 80)}`).join(" | ")}`);
+  const session = await holdSession();
+  note(session === null ? "no session held in a daemon of the old version" : `a session runs in the daemon of ${from} (pid ${session})`);
   await press(app);
   if (OS === "macos") note("nothing to press: the app stages the update 30 s after start and relaunches after 10 minutes without input");
 
@@ -620,21 +657,30 @@ async function trial(kind: Kind) {
   ok(`running: ${await reportedVersion()}`);
 
   step("5: nothing of the old version is left running");
-  // The Bun chat daemon leaves 90 s after the server that started it, unless a
-  // new server takes it over: given that long before it counts as left behind.
-  // Between two Bun releases taking it over is by design, towards Rust it is not.
-  const oldDaemon = (p: Proc) => BUN_PROGRAM.test(p.args) && p.args.includes("--ai-bridge-daemon");
+  // The one thing allowed to stay is the chat daemon, and only while it runs a
+  // session. Between two Bun releases it stays by design, taken over.
+  const kept = (p: Proc) => (EXPECTED === "bun" || session !== null) && oldDaemon(p);
   const left = () => {
-    const alive = new Set(owned().map((p) => p.pid));
-    return old.filter((p) => alive.has(p.pid) && !(EXPECTED === "bun" && oldDaemon(p)));
+    const now = new Set(owned().map((p) => p.pid));
+    return old.filter((p) => now.has(p.pid) && !kept(p));
   };
   const asked = Date.now();
   await until("the processes of the old version end", 200, () => left().length === 0).catch(() => {});
   const stale = left();
   check(stale.length === 0, `no process of ${from} is alive (after ${Math.round((Date.now() - asked) / 1000)} s)${stale.length ? `: ${stale.map((p) => `${p.pid} ${p.args}`).join(" | ")}` : ""}`);
   if (EXPECTED === "rust") {
-    const bun = processes().filter((p) => BUN_PROGRAM.test(p.args));
-    check(bun.length === 0, `no Bun server or daemon runs${bun.length ? `: ${bun.map((p) => `${p.pid} ${p.args}`).join(" | ")}` : ""}`);
+    const bun = processes().filter((p) => BUN_PROGRAM.test(p.args) && !kept(p));
+    check(bun.length === 0, `no Bun server runs${bun.length ? `: ${bun.map((p) => `${p.pid} ${p.args}`).join(" | ")}` : ""}`);
+    if (session !== null) {
+      // Past the time an empty daemon is given: this one is not empty.
+      await sleep(90_000);
+      check(alive(session), "the session started before the update is still running");
+      check(processes().some(oldDaemon), "its daemon is still there while it runs");
+      process.kill(session, "SIGKILL");
+      const over = Date.now();
+      await until("the daemon of the old version leaves with its last session", 120, () => !processes().some(oldDaemon));
+      ok(`the old daemon left ${Math.round((Date.now() - over) / 1000)} s after its last session`);
+    }
   } else if (processes().some(oldDaemon)) note(`the chat daemon of ${from} is still up, taken over by the new server as designed`);
 
   step("3: same counts and texts");
@@ -663,6 +709,7 @@ async function trial(kind: Kind) {
   else await quit(app);
   const again = await launch(program, `${kind.name}-second-start`);
   await serving(EXPECTED);
+  if (EXPECTED === "rust") check(!processes().some((p) => BUN_PROGRAM.test(p.args)), "the second start finds nothing of the old server");
   check((await reportedVersion()).startsWith(TARGET), `the second start says ${TARGET}`);
   sameContent(before, content(DATABASE), "database after the second start");
   await readsBack(seeded);
