@@ -20,11 +20,11 @@ import { migratedDatabase } from "../../chat-schema";
 import { recordedCases } from "../../recorded";
 import { bunSide, startDriver, type Answer } from "./harness";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
-import * as worktreeSettings from "../../../shared/worktree-settings";
 import { bunShared } from "../../bun-shared";
 
 const board = bunShared(import.meta.path, "board");
 const memGate = bunShared(import.meta.path, "memory-gate-settings");
+const worktreeSettings = bunShared(import.meta.path, "worktree-settings");
 
 // Six builds share the machine: a slow hook is not a failure.
 setDefaultTimeout(60_000);
