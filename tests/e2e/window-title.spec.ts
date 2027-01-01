@@ -244,7 +244,7 @@ test.describe("the window's title", () => {
 
   /** Two cells side by side, and the window as wide as it takes for the one of the child to be `width`. */
   const beside = async (page: Page, mine: Locator, width: number) => {
-    const row = page.getByTestId("cell-title-row").filter({ has: mine });
+    const row = page.locator('[data-command-row="title"]').filter({ has: mine }).last();
     for (let i = 0; i < 4; i++) {
       const off = width - (await row.evaluate((el) => el.closest("[data-split-card]")?.getBoundingClientRect().width ?? el.parentElement!.getBoundingClientRect().width));
       if (Math.abs(off) < 1) break;
@@ -258,36 +258,40 @@ test.describe("the window's title", () => {
   for (const [length, motherName, childName] of [
     ["long", "Sviluppo del gioco: eroe e tigre", "Giocatore che cavalca la tigre fino al villaggio"],
     ["short", "Gioco", "Cavalcata"],
-  ] as const) for (const colorScheme of ["dark", "light"] as const) {
-    test(`LAYOUT-TITLE-02h: in a narrow cell the chat is the last to give way, ${length} names, ${colorScheme}`, async ({ page, request }) => {
+  ] as const) for (const [where, colorScheme] of [["outside", "dark"], ["outside", "light"], ["inside", "dark"], ["inside", "light"]] as const) {
+    test(`LAYOUT-TITLE-02h: in a narrow cell the chat is the last to give way, ${length} names ${where} a project, ${colorScheme}`, async ({ page, request }) => {
       test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
       await page.emulateMedia({ colorScheme });
-      const mother = await chat(request, motherName);
-      const child = await chat(request, childName);
+      const home = where === "inside" ? project : undefined;
+      const mother = await chat(request, motherName, home);
+      const child = await chat(request, childName, home);
       const moved = await request.post(`${E2E_BASE}/api/topics/${child}/move`, { data: { parent: mother }, headers: { "X-Topics-Action-Origin": "interface" } });
       expect(moved.ok(), await moved.text()).toBe(true);
-      await resetPaneStore(request, [child, alone.short]);
+      if (home) await inProject(request, [child, inside.short]);
+      else await resetPaneStore(request, [child, alone.short]);
       await page.goto(`/topic/${child}?windowChrome=mac`);
       await expect(titleLabel(page)).toHaveText(childName, { timeout: 20_000 });
       await page.locator(`[role="treeitem"][aria-label="${NAMES.short}"]`).first().click({ button: "right" });
       await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
       await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
-      await expect(titleTab(page)).toHaveCount(2, { timeout: 10_000 });
+      // Inside, the project keeps its own title above the two cells.
+      await expect(titleTab(page)).toHaveCount(home ? 3 : 2, { timeout: 10_000 });
       const mine = titleLabel(page).filter({ hasText: childName });
       for (const width of [720, 420, 320, 300, 270]) {
         const row = await beside(page, mine, width);
-        await shot(page, `figlia-${length}-${colorScheme}-${width}`);
+        await shot(page, `figlia-${length}-${where}-${colorScheme}-${width}`);
         const seen = await mine.evaluate((el) => {
-          const text = el.firstChild as Text;
+          const text = el.textContent!;
           const box = el.getBoundingClientRect();
           const clip = el.closest('[data-tab-list]')!.getBoundingClientRect();
-          const range = document.createRange();
-          let letters = 0;
-          for (let i = 0; i < text.length; i++) {
-            range.setStart(text, i); range.setEnd(text, i + 1);
-            if (range.getBoundingClientRect().right <= Math.min(box.right, clip.right) + 0.5) letters++;
-          }
-          return { letters, all: text.length, outside: box.right - clip.right, dots: getComputedStyle(el).textOverflow };
+          // Measured with its font: WebKit ends the boxes of cut letters at the dots, and they would all count.
+          const pen = document.createElement("canvas").getContext("2d")!;
+          const { fontStyle, fontWeight, fontSize, fontFamily, textOverflow: dots } = getComputedStyle(el);
+          pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+          const room = Math.min(box.right, clip.right) - box.left;
+          let letters = el.scrollWidth - el.clientWidth <= 1 && box.right <= clip.right + 0.5 ? text.length : 0;
+          if (!letters) while (letters < text.length && pen.measureText(`${text.slice(0, letters + 1)}…`).width <= room) letters++;
+          return { letters, all: text.length, outside: box.right - clip.right, dots };
         });
         const of = `${width}: ${JSON.stringify(seen)}`;
         expect(seen.letters, of).toBeGreaterThanOrEqual(Math.min(seen.all, 12));

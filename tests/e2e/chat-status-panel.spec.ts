@@ -82,18 +82,15 @@ for (const [length, parent] of [["long", "Sviluppo del gioco: eroe e tigre che a
           const row = el.closest("[data-testid=chat-work-row]")!.getBoundingClientRect();
           const words = el.firstElementChild!;
           const clip = words.getBoundingClientRect();
-          let text = "";
-          const walk = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
-          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-            const host = n.parentElement!;
-            if (host !== words && (getComputedStyle(host).display === "none" || host.getBoundingClientRect().width <= 1)) continue;
-            const range = document.createRange();
-            for (let i = 0; i < n.textContent!.length; i++) {
-              range.setStart(n, i); range.setEnd(n, i + 1);
-              if (range.getBoundingClientRect().right <= clip.right + 0.5) text += n.textContent![i];
-            }
-          }
-          const figures = el.closest("[data-testid=chat-work-row]")!.querySelector("[data-testid=chat-work-figures]")?.getBoundingClientRect();
+          const shown = [...words.childNodes].find((n) => !(n instanceof Element) || (getComputedStyle(n).display !== "none" && n.getBoundingClientRect().width > 1))!.textContent!;
+          // Measured with its font: WebKit ends the boxes of cut letters at the dots, and they would all count.
+          const pen = document.createElement("canvas").getContext("2d")!;
+          const { fontWeight, fontSize, fontFamily } = getComputedStyle(words);
+          pen.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+          let n = words.scrollWidth - words.clientWidth <= 1 ? shown.length : 0;
+          if (!n) while (n < shown.length && pen.measureText(`${shown.slice(0, n + 1)}…`).width <= words.clientWidth) n++;
+          const text = shown.slice(0, n);
+          const figures = el.closest("[data-testid=chat-work-row]")!.querySelector("[data-testid=chat-work-plan]")?.getBoundingClientRect();
           return { text, spare: words.scrollWidth - words.clientWidth, counts: !!figures && figures.top < row.bottom - 8 && figures.top < clip.bottom, heard: words.textContent };
         });
         const of = `${width}: ${JSON.stringify(seen)}`;
