@@ -216,6 +216,8 @@ const CARD_IT: Dict = {
    * The agent asked and is standing still: that text is not one more direction
    * to read next turn, it is the line the turn restarts from.
    */
+  'board.task.questionSuperseded': 'Questa domanda è stata superata da una più nuova',
+  'board.task.questionAnswered': 'Questa domanda ha già avuto risposta',
   'board.task.answerPlaceholder': "Rispondi alla domanda: l'agent riparte da qui.",
   'board.task.commentPlaceholder': 'Commenta: resta sulla card.',
   'board.task.workspaceLabel': 'Spazio di lavoro',

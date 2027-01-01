@@ -1077,12 +1077,21 @@ describe("pendingQuestion, la contabilita' non e' l'ultima parola", () => {
 describe('pressedADeadQuickReply', () => {
   const rows = [
     { id: 'c-1', content: '```question\nConfermi? (abc123)\n- Conferma\n- Annulla\n```' },
+    // As the send gate writes it: quiet, so the block above is still the pending one.
     { id: 'c-2', content: 'Invio NON partito: nessuno ha confermato.', quiet: true },
   ];
 
   test('the content of a quick reply of that very row is a press', () => {
     expect(pressedADeadQuickReply(rows, 'c-1', 'Conferma')).toBe(true);
     expect(pressedADeadQuickReply(rows, 'c-1', '  annulla ')).toBe(true);
+  });
+
+  test('a press on the question the thread still waits on is alive, unless it runs something', () => {
+    const colour = [{ id: 'q-1', content: '```question\nWhich colour?\n- Blue\n- Landa su main\n```' }];
+    expect(pressedADeadQuickReply(colour, 'q-1', 'Blue')).toBe(false);
+    expect(pressedADeadQuickReply(colour, 'q-1', 'Landa su main')).toBe(true);
+    expect(pressedADeadQuickReply(rows.slice(0, 1), 'c-1', 'Conferma')).toBe(true);
+    expect(pressedADeadQuickReply(rows.slice(0, 1), 'c-1', 'Annulla')).toBe(true);
   });
 
   test('a sentence under the same block is not', () => {
