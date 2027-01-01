@@ -23,7 +23,6 @@ import DIALOGS_EN from './i18n-dialogs-en'; import DELETE_CHAT_EN from './i18n-d
 import FIND_EN from './i18n-find-en';
 import SESSION_DEFAULTS_EN from './i18n-session-defaults-en';
 import ATTENTION_EN from './i18n-attention-en';
-import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import PROCESSES_EN from './i18n-processes-en';
 import IDENTITY_EN from './i18n-identity-en';
 import COLUMN_EN from './i18n-column-en';
@@ -50,7 +49,6 @@ const EN = {
   ...FIND_EN,
   ...SESSION_DEFAULTS_EN,
   ...ATTENTION_EN,
-  ...SYSTEM_HEALTH_EN,
   ...PROCESSES_EN,
   ...IDENTITY_EN,
   ...COLUMN_EN,
