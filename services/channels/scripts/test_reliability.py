@@ -69,6 +69,7 @@ def main():
     test_board_entry_follows_threshold_text()
     test_promises_waiting_due_and_expired()
     test_a_job_result_keeps_the_promise_and_answers_nobody(now)
+    test_the_results_of_promise_3522()
     test_a_stuck_turn_is_a_silent_one(now)
     print("ok")
 
@@ -293,6 +294,28 @@ def test_a_job_result_keeps_the_promise_and_answers_nobody(now):
     turns = [(1, "owner", "group", "rifai la tabella", "done", now - 2 * H, '{"owner": true}')]
     got = checks(build(SCHEMA, [(P, promises), (O, outbox), (T, turns)]), now)
     assert got["promessa_senza_seguito"] == [42, 43] and got["senza_risposta"] == [1], got
+
+
+def test_the_results_of_promise_3522():
+    """Promise 3522 (31/12 10:38, in a thread): its results left at 19:52, 20:58 and 7:47. A `⏸️` line is not one."""
+    at = lambda year, month, day, hour, minute: int(time.mktime((year, month, day, hour, minute, 0, 0, 0, -1))) * 1000
+    made, now = at(2026, 12, 31, 10, 38), at(2027, 1, 1, 9, 27)
+    P = "INSERT INTO promises (id, chat, thread, text, created) VALUES (?,?,?,?,?)"
+    O = "INSERT INTO outbox (id, chat, thread, text, origin, status, sent_at) VALUES (?,?,?,?,?,?,?)"
+    promise = [(3522, "c", "t", "ci lavoro, ti scrivo qui l'esito", made)]
+
+    def red(*sends):
+        rows = [(i, "c", "t", text, origin, "sent", sent) for i, (text, origin, sent) in enumerate(sends, 1)]
+        return reliability.promises_without_follow_up(sqlite3.connect(build(SCHEMA, [(P, promise), (O, rows)])), now)
+
+    assert red(("✅ scene: fatto", "bg:1:esito", at(2026, 12, 31, 19, 52)),
+               ("✅ scene: rifatte", "bg:2:esito:514f961e", at(2026, 12, 31, 20, 58)),
+               ("ecco i video", "bg:3:esito", at(2027, 1, 1, 7, 47))) == []
+    assert red(("⚠️ scene: l'agente si è fermato prima di finire. L'ultima cosa che ha detto: monto", "bg:1:esito", now)) == []
+    assert red(("⏸️ scene: non ho l'esito dell'agente, non so se il lavoro è stato fatto", "bg:1:esito", now),
+               ("⏸️ scene: fermo da 9 ore sullo stesso passo, non so se è finito", "bg:2:esito", now),
+               ("⏸️ scene: l'agente non risulta più al lavoro e non ha mandato l'esito.", "bg:3:esito", now),
+               ("⏳ scene: partito", "bg:4:start", now), ("⏳ scene: fermo", "bg:5:fermo", now)) == [3522]
 
 
 # @covers CHANNELS-MUTE-01

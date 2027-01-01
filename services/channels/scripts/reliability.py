@@ -589,7 +589,10 @@ ACK_WORDS = {"ok", "okay", "oki", "va", "bene", "benissimo", "grazie", "perfetto
 BOT_SENDS = "SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent' AND origin NOT LIKE 'bg:%'"
 # A promise is also kept by the result of its job (`bg:<n>:esito…`), which says how the promised work went: on 01/01 a
 # promise was red for 20 hours with three results already sent. It still does not answer a message the owner wrote.
-JOB_RESULTS = "SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent' AND origin LIKE 'bg:%:esito%'"
+# A failed result counts (`⚠️ …`: the person learns it did not work). A `⏸️` line does not, though it leaves under the
+# same origin: it says the job is stalled or its result is unknown (`stale_pause_line`, `no_outcome_line` in src/wake.rs).
+JOB_RESULTS = ("SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent'"
+               " AND origin LIKE 'bg:%:esito%' AND COALESCE(text, '') NOT LIKE '⏸%'")
 
 
 def safe(f):
