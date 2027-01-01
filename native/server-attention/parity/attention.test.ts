@@ -256,13 +256,13 @@ describe("the store, Rust against Bun", () => {
     await parity("card sync", {
       sources: { waits: { c1: "review", c2: "parked", c3: "review", c5: "waits", c6: "review", c7: "review", c8: "review" }, broken: ["c4"] },
       steps: [
-        { op: "cardMethod", method: "update", arg: { taskId: "c1" }, result: null },
-        { op: "cardMethod", method: "claim", arg: null, result: [{ id: "c2", status: "backlog" }, { intoTaskId: "c4" }] },
-        { op: "cardMethod", method: "archive", arg: { taskIds: ["c1"] }, result: { task: { id: "c3", status: "x" }, children: [{ id: "c5", status: "todo" }] } },
-        { op: "cardMethod", method: "update", arg: { taskId: "gone" }, result: null },
-        { op: "cardMethod", method: "addComment", arg: { taskId: "c6" }, result: { id: "m1", taskId: "c6" } },
-        { op: "cardMethod", method: "clearChecksCommit", arg: "c7", result: null },
-        { op: "cardMethod", method: "clearStaleChecksRuns", arg: null, result: ["c8", "c4"] },
+        { op: "syncCards", ids: ["c1"] },
+        { op: "syncCards", ids: ["c2", "c4"] },
+        { op: "syncCards", ids: ["c1", "c3", "c5"] },
+        { op: "syncCards", ids: ["gone"] },
+        { op: "syncCards", ids: ["c6"] },
+        { op: "syncCards", ids: ["c7"] },
+        { op: "syncCards", ids: ["c8", "c4"] },
         { op: "init" },
       ],
     }, (db) => {
