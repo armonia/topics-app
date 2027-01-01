@@ -132,6 +132,9 @@ test.describe("TOPIC-BROWSER-01 la finestra browser flottante si trascina senza 
     const windowEl = page.locator('[data-testid="topic-browser-window"]');
     await expect(windowEl).toBeVisible({ timeout: 10000 });
     await expect(windowEl).toHaveAttribute("data-mode", "min");
+    // Nobody opened it in this sitting: over the text it is the row of its pages, with nothing to drag (TOPIC-BROWSER-01).
+    await page.getByTestId("topic-browser-unfold").click();
+    await expect(windowEl).not.toHaveAttribute("data-folded");
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
     const text = (await page.getByText(`Messaggio 1: ${LINE}`).boundingBox())!;

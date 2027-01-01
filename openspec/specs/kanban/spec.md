@@ -2899,6 +2899,14 @@ principale è la norma.
 
 I plurali SHALL essere corretti: nessuna frase SHALL dire «uno … aperti».
 
+A wait for the machine SHALL keep the words it was first said with for five
+minutes while its motive stands: the figures in the sentence are of the moment,
+and the wait "by resources" moves between its motives seconds apart. The heat is a
+motive of its own and SHALL be said as it starts and dropped as it ends. A gap
+shorter than 90 s SHALL NOT take the reason off the card. Two reads of the board
+page with the same waits SHALL be the same bytes, so the second answers "not
+modified".
+
 #### Scenario: un pesante in volo
 - **GIVEN** un lavoro pesante in corso
 - **THEN** ogni card SHALL dirlo con la frase propria, senza coprire le proprie ragioni

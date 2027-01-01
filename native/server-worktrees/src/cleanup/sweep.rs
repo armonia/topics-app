@@ -338,14 +338,26 @@ impl Sweep<'_> {
 }
 
 pub fn sweep_worktrees(host: &dyn CleanupPorts, worktrees: &[GcWorktree], now_ms: i64) -> SweepSummary {
-    let mut sweep = Sweep { host, summary: SweepSummary { total: worktrees.len(), ..SweepSummary::default() } };
+    let mut summary = SweepSummary { total: worktrees.len(), ..SweepSummary::default() };
     for wt in worktrees {
-        if let Err(error) = sweep.one(wt, now_ms) {
-            sweep.summary.errors += 1;
-            host.log(&format!("[worktree-gc] error on {}: {error}", wt.id));
-        }
+        judge(host, wt, now_ms, &mut summary);
     }
-    let s = sweep.summary;
+    tell(host, &summary);
+    summary
+}
+
+/// One worktree, decided and acted on; what came of it is added to `summary`.
+pub(super) fn judge(host: &dyn CleanupPorts, wt: &GcWorktree, now_ms: i64, summary: &mut SweepSummary) {
+    let mut sweep = Sweep { host, summary: std::mem::take(summary) };
+    if let Err(error) = sweep.one(wt, now_ms) {
+        sweep.summary.errors += 1;
+        host.log(&format!("[worktree-gc] error on {}: {error}", wt.id));
+    }
+    *summary = sweep.summary;
+}
+
+/// The lines a sweep leaves in the log.
+pub(super) fn tell(host: &dyn CleanupPorts, s: &SweepSummary) {
     if s.reaped + s.archived + s.abandoned + s.freed + s.residue_committed + s.slimmed + s.errors > 0 {
         host.log(&format!(
             "[worktree-gc] sweep done: {} reaped, {} archived, {} checkout liberati, {} residui salvati, {} abbandonati, {} snelliti ({:.0} MB), {} kept, {} errors (of {})",
@@ -358,5 +370,4 @@ pub fn sweep_worktrees(host: &dyn CleanupPorts, worktrees: &[GcWorktree], now_ms
         let listed: Vec<String> = reasons.iter().map(|(r, n)| format!("{n}× {r}")).collect();
         host.log(&format!("[worktree-gc] {} tenuti (di {}) — {}", s.kept, s.total, listed.join("; "))); // allow-emdash: log line kept identical to Bun
     }
-    s
 }

@@ -144,13 +144,23 @@ impl Server {
     /// A command of this computer that takes no signature, with its token.
     #[allow(dead_code)]
     pub fn api_daemon(&self, path: &str, body: Value) -> Value {
+        self.daemon("POST", path, body)
+    }
+
+    /// `losslessRestart` as `/__daemon/healthz` says it now.
+    #[allow(dead_code)]
+    pub fn lossless(&self) -> bool {
+        self.daemon("GET", "/__daemon/healthz", Value::Null)["losslessRestart"].as_bool().expect("losslessRestart")
+    }
+
+    fn daemon(&self, method: &str, path: &str, body: Value) -> Value {
         // Just after a boot the state file is written a second time, with a new token.
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let state: Value = serde_json::from_str(&std::fs::read_to_string(self.root.join("topics/daemon-state.json")).unwrap()).unwrap();
             let owner = format!("Authorization: Bearer {}\r\n", state["token"].as_str().unwrap());
             let mut answer = Vec::new();
-            self.open_with("POST", path, &owner, &body).read_to_end(&mut answer).unwrap();
+            self.open_with(method, path, &owner, &body).read_to_end(&mut answer).unwrap();
             let text = String::from_utf8_lossy(&answer);
             let status = text.split(' ').nth(1).unwrap_or_default();
             if status != "401" || Instant::now() > deadline {

@@ -16,6 +16,7 @@
  */
 import { usePaneStore, type PaneStore } from '../store';
 import { selectSyncableSnapshot } from '../selectors';
+import { confirmMoves } from '../reducers/movedHere';
 import { rememberLocalAck } from './selfEcho';
 import { getTabId } from './syncCrossTab';
 import { PANE_STORE_OWED_KEY } from './storageKeys';
@@ -127,9 +128,10 @@ function isAbortError(err: unknown): boolean {
  * The ack tells us exactly what we need — the row is now at `server_seq` AND
  * its content is our snapshot — so this tab is, by definition, current at it.
  */
-function advanceServerBase(server_seq: number): void {
+function advanceServerBase(server_seq: number, sent: unknown): void {
   usePaneStore.setState((draft) => {
     if (server_seq > draft.lastServerSeq) draft.lastServerSeq = server_seq;
+    confirmMoves(draft, sent);
   });
 }
 
@@ -195,7 +197,7 @@ async function putWithRetry(
         const body = (await res.json()) as { server_seq?: number } | null;
         if (body && typeof body.server_seq === 'number') {
           rememberLocalAck(body.server_seq);
-          advanceServerBase(body.server_seq);
+          advanceServerBase(body.server_seq, snapshot);
         }
       } catch {
         /* response may be empty / non-JSON; non-fatal */
@@ -323,7 +325,7 @@ function flushNowKeepalive(): void {
           const body = (await res.json()) as { server_seq?: number } | null;
           if (body && typeof body.server_seq === 'number') {
             rememberLocalAck(body.server_seq);
-            advanceServerBase(body.server_seq);
+            advanceServerBase(body.server_seq, snap);
           }
         } catch { /* non-JSON response; non-fatal */ }
       }
