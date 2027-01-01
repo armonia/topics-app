@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { useT } from '../../hooks/useT';
 import { Check, Hash, MoreHorizontal, Pencil, Sigma } from 'lucide-react';
 import type { TaskStatus, TaskLabel, QueueReason, QueueTone } from '../../lib/board';
@@ -222,15 +223,15 @@ export function DispatchChip({ state, error, deliveredBy, hasWork = true }: { st
  * conta guardando una colonna ferma: devo aspettare o devo fare qualcosa?
  *
  * `queued` neutro come la coda che scorre (non è un problema, è una fila);
- * `waiting` indaco, come il chip «in attesa» del ciclo di vita — riparte da
+ * `waiting` neutro con la clessidra, come ogni attesa (`lib/rowState`) — riparte da
  * sola; `stalled` ambra con anello, il solo che chiede te. Prima erano tutti la
  * stessa parola grigia, «in coda», e i due estremi — «aspetta uno slot» e «non
  * partirà mai» — si leggevano identici.
  */
 const QUEUE_TONE_CLS: Record<QueueTone, string> = {
   queued: 'bg-black/5 dark:bg-white/10 text-app-text-secondary',
-  waiting: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300',
-  stalled: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-1 ring-amber-400/30',
+  waiting: FACT_SIGNALS.waiting.chip,
+  stalled: `${FACT_SIGNALS['needs-you'].chip} ring-1 ${FACT_SIGNALS['needs-you'].ring}`,
 };
 
 /**

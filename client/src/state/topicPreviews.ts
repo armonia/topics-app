@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { stripSilentMarker } from '../lib/silentMarker';
 import { apiFetch } from '../lib/shell/net';
 import { createKeyedListeners } from '../lib/keyedListeners';
 import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
@@ -94,7 +95,9 @@ export function cleanPreviewText(raw: string): string {
   // WS no — di qui passa il `content` intero, fino a 158.122 caratteri per il
   // messaggio più lungo in archivio. Vedi TOPIC_PREVIEW_SOURCE_MAX per la misura.
   // The answer to an open question reads as «question → choice», never with the id the agent gets.
-  let s = readableErrorText(readableAnswers(raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX)));
+  let s = stripSilentMarker(readableErrorText(readableAnswers(raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX))));
+  // A mention travels as a code (`<@123>`, `<#123>`, `<:name:123>`): nobody reads who it is from there.
+  s = s.replace(/<(?:@[!&]?|#|a?:\w+:)\d+>/g, ' ').replace(/<(https?:\/\/[^>\s]+)>/g, '$1');
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a metà.

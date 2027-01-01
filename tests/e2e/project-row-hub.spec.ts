@@ -171,19 +171,17 @@ test.describe("project row with the hub", () => {
     await expect.poll(() => tipOf(api.locator('[aria-label^="In coda"]'))).toBe("In coda: 2 lavori in attesa di partire");
     await expect(api.getByTestId("project-hub-priority-mark")).toHaveAttribute("data-priority", "bassa");
 
-    // acme-shop is held, but an agent still works there: the row says the agent, not the pause.
-    const shop = projectRow(page, "acme-shop").getByTestId("project-hub-mark");
-    await expect(shop).toHaveAttribute("data-working", "1");
-    await expect(shop).not.toHaveAttribute("data-hold", /.*/);
+    // acme-shop is held, but an agent still works there: the row says the agent, a pill like its others, not the pause.
+    const shop = projectRow(page, "acme-shop");
     await expect(shop.getByTestId("project-hub-working")).toHaveText("1");
+    await expect(shop.locator("[data-hold]")).toHaveCount(0);
     await expect(shop.locator('[aria-label^="Fermo"]')).toHaveCount(0);
 
     // acme-web is inside its budget: no dot and no pause, its three agents at work outside Topics.
-    const webMark = projectRow(page, "acme-web").getByTestId("project-hub-mark");
-    await expect(webMark).toHaveAttribute("data-working", "3");
-    await expect(webMark).not.toHaveAttribute("data-over", "true");
+    const webMark = projectRow(page, "acme-web");
+    await expect(webMark.locator("[data-over]")).toHaveCount(0);
     await expect(webMark.getByTestId("project-hub-working")).toHaveText("3");
-    await expect.poll(() => tipOf(webMark.getByTestId("project-hub-working"))).toBe("3 agenti al lavoro");
+    await expect.poll(() => tipOf(webMark.getByTestId("project-hub-working"))).toBe("Agenti al lavoro fuori da Topics: 3");
     // acme-docs nobody works on: nothing at rest.
     await expect(projectRow(page, "acme-docs").getByTestId("project-hub-mark")).toHaveCount(0);
     // notes-lab is not the hub's: nothing of the hub at all.
@@ -196,9 +194,9 @@ test.describe("project row with the hub", () => {
     await expect.poll(() => drawnWhole(web.locator('[data-row-name="project"]'))).toBe(true);
     await page.mouse.move(900, 600);
     await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-scuro.png") });
-    const [shopMark, shopWorking] = await Promise.all([shop.boundingBox(), shop.getByTestId("project-hub-working").boundingBox()]);
-    expect(shopWorking!.x + shopWorking!.width, "the agents' mark is drawn whole").toBeLessThanOrEqual(shopMark!.x + shopMark!.width + 0.5);
-    expect(shopWorking!.y, "the agents' mark is on the visible line").toBeLessThan(shopMark!.y + shopMark!.height);
+    const [shopRow, shopWorking] = await Promise.all([shop.boundingBox(), shop.getByTestId("project-hub-working").boundingBox()]);
+    expect(shopWorking!.width, "the agents' pill is drawn whole").toBeGreaterThan(20);
+    expect(shopWorking!.x + shopWorking!.width, "inside its row").toBeLessThanOrEqual(shopRow!.x + shopRow!.width);
   });
 
   test("the menu: the facts in words, the priority written and read back, the budget too", async ({ page }, testInfo) => {
@@ -348,12 +346,11 @@ test.describe("project row with the hub", () => {
     }
   });
 
-  test("a short row hides the agents' mark whole, never a sliver of it", async ({ page, request }, testInfo) => {
+  test("a short row hides the agents' pill whole, never a sliver of it", async ({ page, request }, testInfo) => {
     // A long name with the hub's agents: the fake hub knows acme-web (three
     // agents), renamed at the fake hub so the long row carries the same signals.
-    // The row is too short for the mark beside the name, and a lone mark would
-    // stay on the visible line, clipped to a stray dot. Without the `::before`
-    // rule of `.row-yield` (index.css) the sliver is back and this is red.
+    // The row is too short for the pill beside the name: it is the first count
+    // to leave, even alone (LAYOUT-47), and it leaves whole.
     const LONG = "gestionale-amministrazione-condomini";
     const dir = `${ROOT}/${LONG}`;
     mkdirSync(dir, { recursive: true });
@@ -367,20 +364,12 @@ test.describe("project row with the hub", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await goToApp(page);
       const row = projectRow(page, LONG);
-      const mark = row.getByTestId("project-hub-mark");
-      await expect(mark.getByTestId("project-hub-working")).toHaveText("3", { timeout: 20_000 });
+      const pill = row.getByTestId("project-hub-working");
+      await expect(pill).toHaveText("3", { timeout: 20_000 });
       // Force the pushed frame a slow runner gets from the timer: a new
       // budget changes the reading and leaves the row's geometry as it was.
       await setBudget(request, 50);
-      // What of the mark is painted: its box cut by the clip of the signals.
-      const painted = () => mark.evaluate((el) => {
-        const c = el.closest(".row-yield")!.getBoundingClientRect();
-        const w = el.querySelector('[data-testid="project-hub-working"]')!.getBoundingClientRect();
-        const width = Math.max(0, Math.min(c.right, w.right) - Math.max(c.left, w.left));
-        const height = Math.max(0, Math.min(c.bottom, w.bottom) - Math.max(c.top, w.top));
-        return { drawn: w.width > 0 && w.height > 0, area: Math.round(width * height * 100) / 100 };
-      });
-      await expect.poll(painted).toEqual({ drawn: true, area: 0 });
+      await expect.poll(() => pill.evaluate((el) => el.getBoundingClientRect().width)).toBe(0);
       await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-corta.png") });
     } finally {
       hub!.rename = null;

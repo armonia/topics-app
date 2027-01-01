@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Shared/GlobeInUse.tsx",
+    "widths": {
+      "375": "page-375.jpg",
+      "768": "page-768.jpg",
+      "1440": "page-1440.jpg",
+      "3440": "page-3440.jpg"
+    },
+    "reference": "page-before-1440.jpg"
+  }
+]
