@@ -2990,6 +2990,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 .tab-slot-signal {
   display: flex;
+  /* A question and the ring of the agents side by side: touching, the dots read as part of the chip. */
+  gap: 4px;
   align-items: center;
   justify-content: center;
   transition: opacity 100ms ease;
