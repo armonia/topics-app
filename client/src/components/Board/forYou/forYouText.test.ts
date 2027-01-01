@@ -83,6 +83,28 @@ describe('a card with two questions: what is read and what a button answers are 
     expect(askersWords(bare, 'open')).toEqual({ short: undefined, yes: undefined });
     expect(askersWords(bare, 'ask').short).toBe('Pubblico i colori?');
   });
+  // Seen on real cards: the thread keeps an earlier report that ends with the order to merge, and it covered the
+  // question that waits, one of them a deletion that cannot be undone.
+  const block = (text: string, ...options: string[]) => ({ content: ['```question', text, ...options.map((o) => `- ${o}`), '```'].join('\n') }) as CardComment;
+  test('a report that asks nothing never covers the declared question, whatever it offers', () => {
+    const report = block('Fatto sul ramo locale, non unito. 17 prove verdi. Vista da telefono non provata.', 'Uniscilo (consigliata)', 'Da correggere');
+    const own = { ...card, humanAsk: 'La striscia ti va? Se sì la unisco.' } as BoardTask;
+    expect(forYouSource(own, report)).toBe('ask');
+    expect(forYouAsk(own, tr, report)).toBe('La striscia ti va? Se sì la unisco.');
+  });
+  test('a question of the thread whose one answer is the merge order leaves the declared one', () => {
+    const order = block('Restano momenti in cui salgono. Confermi a occhio che così va?', 'Landa su main');
+    expect(forYouSource({ ...card, humanAsk: 'Nella clip le spalle sono abbastanza ferme?' } as BoardTask, order)).toBe('ask');
+    // With nothing else asked, that one is still the card's.
+    expect(forYouSource({ status: 'review', text: 'Card' } as BoardTask, order)).toBe('thread');
+  });
+  test('a question asked at work is not covered by the report that came before it', () => {
+    const report = block('Corretti entrambi gli avvisi. Pulizia dei rami in un\'altra card.', 'Landa su main');
+    const open = { id: 'q1', question: 'Posso cancellare i tre rami vecchi?', options: [{ label: 'Sì, cancellali' }] };
+    const asked = { status: 'in_progress', text: 'Card', openQuestions: [open] } as unknown as BoardTask;
+    expect(forYouSource(asked, report)).toBe('open');
+    expect(forYouAsk(asked, tr, report)).toBe(open.question);
+  });
   test('a choice shows what was attached to its question, not the card\'s cover', () => {
     expect(askedPictures({ ...card, previewImage: '/tmp/cover.png' } as BoardTask, thread)).toEqual(['/tmp/proof.png']);
     expect(askedPictures({ ...card, previewImage: '/tmp/cover.png' } as BoardTask, null)).toEqual([]);

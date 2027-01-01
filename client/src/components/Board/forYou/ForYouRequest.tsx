@@ -286,7 +286,7 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
                 : tr('questionsDeck.counter', { n: 1, total: steps })}
             </span>}
           </h2>
-          {context && context !== title && <p data-testid="for-you-context" className={`mt-2 ${whole ? '' : 'line-clamp-4'} shrink-0 break-words text-body-lg leading-6 text-app-text-body`}>{context}</p>}
+          {context && context !== title && <p data-testid="for-you-context" className={`mt-2 ${whole || !picture ? '' : 'line-clamp-4'} shrink-0 break-words text-body-lg leading-6 text-app-text-body`}>{context}</p>}
           {/* The asker's own words, one tap away: under a title already rewritten they would only say it twice. */}
           {(original || second || apart.length > 0) && (
             <div className="mt-2 flex shrink-0 flex-col items-start">

@@ -1,5 +1,5 @@
 /** What a card says in «Per te», read from the same places the card reads it. */
-import { parseQuestionBlock } from '../../../../../shared/board';
+import { isLandActionLabel, isPublishActionLabel, parseQuestionBlock } from '../../../../../shared/board';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../../shared/media-kind';
 import type { BoardTask, CardComment } from '../../../lib/board';
 import { askedWhileWorking, reviewPlaceOf, reviewPlaceText } from '../../../lib/reviewPlace';
@@ -24,13 +24,25 @@ export type AskSource = 'ask' | 'thread' | 'open';
 
 /**
  * ONE SOURCE FOR THE TITLE, THE ROW AND THE BUTTONS. A card can carry two questions: what is read and what a button
- * answers must be the same one. The declared question wins where it comes with its own sentence or answers; else a
- * question of the thread with answers, else one asked at work.
+ * answers must be the same one. The declared question wins where it comes with its own sentence or answers; else the
+ * thread's (`threadSpeaks`), else one asked at work.
  */
 export function forYouSource(task: BoardTask, comment: CardComment | null | undefined = cardCommentsFromRow(task)?.questionComment): AskSource {
   if (task.humanAsk?.trim() && (task.humanAskShort?.trim() || task.humanAskOptions?.length)) return 'ask';
-  if (threadQuestion(comment)?.options.length) return 'thread';
+  if (threadSpeaks(task, comment)) return 'thread';
   return task.openQuestions?.length ? 'open' : 'ask';
+}
+
+/**
+ * A question of the thread is the card's when it offers answers. Beside one the card declares or asked at work, only
+ * when it asks something itself and offers more than a merge order: an old report that ends with the order to merge
+ * would otherwise cover the question that waits.
+ */
+function threadSpeaks(task: BoardTask, comment: CardComment | null | undefined): boolean {
+  const block = threadQuestion(comment);
+  if (!block?.options.length) return false;
+  if (!task.humanAsk?.trim() && !task.openQuestions?.length) return true;
+  return block.question.includes('?') && !block.options.every((option) => isLandActionLabel(option) || isPublishActionLabel(option));
 }
 
 /**
