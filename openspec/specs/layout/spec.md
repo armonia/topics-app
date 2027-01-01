@@ -3613,7 +3613,7 @@ nell'`aria-label` di ogni tab.
 
 - **GIVEN** una barra larga con una sola tab, dal nome più lungo di 150 px
 - **WHEN** la barra si disegna
-- **THEN** il nome si legge intero dal primo fotogramma, fino al tetto di 320 px
+- **THEN** il nome si legge intero dal primo fotogramma, fino al tetto di 720 px
 
 ### Requirement: TAB-ANTEPRIMA-01 — Aprire una chat in un progetto riusa la tab provvisoria, e le chat degli agenti non aprono tab
 

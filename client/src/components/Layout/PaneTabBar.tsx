@@ -65,7 +65,7 @@ import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
 import { clearLiveWidths, leftoverPx, liveTabWidth, stripPlan, writeLiveWidths, type StripTab } from './tabDragWidths';
-import { holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
+import { WHOLE_NAME_MAX_PX, holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
 import { shareLeftover } from './projectTabFit';
 import { useProjectTabWants } from './useProjectTabWants';
@@ -582,7 +582,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       : tabWidthOf(pane.type);
     // A browser carries its commands over the label, a board up to three numbers.
     const floor = pane.type === 'browser' ? TAB_W_BROWSER : isBoardTab(pane.type) ? TAB_W_BOARD : undefined;
-    return { paneId: pane.id, naturalPx: nameWidth(pane.id, fallback, floor), active: pane.id === activePaneId };
+    const wholePx = nameWidth(pane.id, fallback, floor, WHOLE_NAME_MAX_PX);
+    return { paneId: pane.id, naturalPx: nameWidth(pane.id, fallback, floor), wholePx, active: pane.id === activePaneId };
   }), [panes, activePaneId, nameWidth]);
   // Most recently used first. Read only when the strip's layout changes, never
   // on a change of tab: who gives up most room cannot move under a click.
@@ -591,7 +592,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
     if (activePaneId) recencyRef.current = [activePaneId, ...recencyRef.current.filter((id) => id !== activePaneId)];
   }, [activePaneId]);
   const [weights, setWeights] = useState<ReadonlyMap<string, number>>(() => new Map());
-  const naturalKey = naturalTabs.map((tab) => tab.naturalPx).join();
+  const naturalKey = naturalTabs.map((tab) => tab.wholePx).join();
   const densityTabs = useMemo<StripTab[]>(
     () => naturalTabs.map((tab, index) => ({ ...tab, weight: byName ? weights.get(panes[index]!.id) : undefined })),
     [naturalTabs, weights, panes, byName],
@@ -635,9 +636,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
   // phone or while the strip is squeezed or frozen.
   const numberRoom = useMemo(
     () => (byName && !frozenDensity && densityPlan.mode === 'full'
-      ? shareLeftover(leftoverPx(densityMeasure, naturalTabs), orderedWants)
+      ? shareLeftover(leftoverPx(densityMeasure, densityPlan.widths), orderedWants)
       : new Map<string, number>()),
-    [byName, frozenDensity, densityPlan.mode, densityMeasure, naturalTabs, orderedWants],
+    [byName, frozenDensity, densityPlan, densityMeasure, orderedWants],
   );
   const plannedWidths = densityPlan.widths.map((width, index) => width + (numberRoom.get(panes[index]!.id) ?? 0));
   useActiveTabInView(scrollContainerRef, activePaneId ? `[data-pane-id="${CSS.escape(activePaneId)}"]` : null);
@@ -994,12 +995,9 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
       // the split budget (split-reorg-budget: 41 commits for 40 moves).
       setDensityMeasure((current) => {
         const tabs = naturalTabsRef.current;
-        const was = tabDensity(current.availablePx, current.gapPx, current.tabHeightPx, tabs, byName);
-        const now = tabDensity(next.availablePx, next.gapPx, next.tabHeightPx, tabs, byName);
-        // The numbers beside a project's name move with the leftover alone.
-        const numbers = (measure: typeof next) => JSON.stringify([...shareLeftover(leftoverPx(measure, tabs), wantsRef.current)]);
-        return was.mode === now.mode && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
-          && numbers(current) === numbers(next)
+        const was = stripPlan(current, tabs, wantsRef.current, byName);
+        const now = stripPlan(next, tabs, wantsRef.current, byName);
+        return was.drawn === now.drawn && was.widths.every((w, i) => Math.abs(w - (now.widths[i] ?? -1)) < 0.5)
           ? current
           : next;
       });

@@ -882,7 +882,7 @@ export default defineConfig({
         // The room the keyboard takes, at three widths: iOS is where it hid the field. It runs in `chromium` too.
         "**/on-screen-keyboard.spec.ts",
         // Pane tabs adapt to the width of their split cell, measured on the shipped engine.
-        "**/tab-bar-density.spec.ts",
+        "**/tab-bar-density.spec.ts", "**/adaptive-tab-width.spec.ts", "**/tab-focus-hierarchy.spec.ts",
         "**/sender-sees-question.spec.ts",
         // A question waits for its person across a reload and the death of its
         // asker, and the answer reaches the model: read in the engine that ships.

@@ -28,6 +28,14 @@ test('a number that fits beside a name takes its room and needs React', () => {
   expect(roomy.drawn).not.toBe(stripPlan(at(470), tabs, wants, true).drawn);
 });
 
+test('a long name grows before any number is written', () => {
+  const long: StripTab[] = [{ ...tabs[0]!, wholePx: 400 }, tabs[1]!];
+  expect(stripPlan(at(600), long, wants, true).widths).toEqual([396, 200]);
+  const short = stripPlan(at(600), long, wants, true).drawn;
+  expect(stripPlan(at(640), long, wants, true).widths).toEqual([400, 230]);
+  expect(stripPlan(at(640), long, wants, true).drawn).not.toBe(short);
+});
+
 test('the live width is written on the tab, and gone at the release', () => {
   const written = new Map<string, string>();
   const tab = {

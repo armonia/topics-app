@@ -251,7 +251,7 @@ async function expectMode(page: Page, paneId: string, mode: string): Promise<Str
 
 test("DENS-01: a wide group gives every tab its whole name", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
-  // Room for six whole names at the 320 px cap, the other cell included.
+  // Room for six whole names, the other cell included.
   await page.setViewportSize({ width: 2600, height: 900 });
   const ids = await seedDensityGrid(page, request);
   await setGroupWidth(page, ids[0]!, 2000);
@@ -260,14 +260,13 @@ test("DENS-01: a wide group gives every tab its whole name", async ({ page, requ
   expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
   expect(strip.tabs).toHaveLength(FULL_TAB_COUNT);
   for (const measured of strip.tabs) {
-    // LAYOUT-TABS-01: between 96 and 320, a browser never under 200.
+    // LAYOUT-TABS-01: between 96 and 720, a browser never under 200.
     expect(measured.width, measured.id).toBeGreaterThanOrEqual(measured.id === browserPaneId ? 200 : 96);
-    expect(measured.width, measured.id).toBeLessThanOrEqual(320);
+    expect(measured.width, measured.id).toBeLessThanOrEqual(720);
   }
-  // Only a name too long for the widest tab may be cut (the terminal's folder).
+  // With this room no name is cut.
   await expect.poll(() => densityBar(page, ids[0]!).getByTestId("pane-tab-label").evaluateAll((labels) =>
-    labels.filter((l) => l.scrollWidth > l.clientWidth + 1
-      && l.closest("[data-pane-id]")!.getBoundingClientRect().width < 319.5).map((l) => l.textContent),
+    labels.filter((l) => l.scrollWidth > l.clientWidth + 1).map((l) => l.textContent),
   )).toEqual([]);
 });
 
@@ -326,7 +325,7 @@ test("DENS-09: with room to spare a long name is whole, from the first frame", a
   await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "the name is not cut" }).toBeLessThanOrEqual(0);
   const width = (await measureStrip(page, ids[0]!)).tabs[0]!.width;
   expect(width, "wider than a tab at rest").toBeGreaterThan(150);
-  expect(width).toBeLessThanOrEqual(320);
+  expect(width).toBeLessThanOrEqual(720);
 });
 
 test("DENS-04: one tab fits at 160px without horizontal scrolling", async ({ page, request }) => {

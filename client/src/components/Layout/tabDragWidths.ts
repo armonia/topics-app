@@ -13,9 +13,9 @@ const LIVE_WIDTH = '--tab-live-width';
 export interface StripMeasure { availablePx: number; gapPx: number; tabHeightPx: number }
 export interface StripTab extends TabDensityTab { paneId: string }
 
-/** What the strip has left once every name is whole. */
-export function leftoverPx(measure: Pick<StripMeasure, 'availablePx' | 'gapPx'>, tabs: readonly TabDensityTab[]): number {
-  return measure.availablePx - tabs.reduce((sum, tab) => sum + tab.naturalPx, 0) - measure.gapPx * Math.max(0, tabs.length - 1);
+/** What the strip has left once every name has its width. */
+export function leftoverPx(measure: Pick<StripMeasure, 'availablePx' | 'gapPx'>, widths: readonly number[]): number {
+  return measure.availablePx - widths.reduce((sum, width) => sum + width, 0) - measure.gapPx * Math.max(0, widths.length - 1);
 }
 
 /** The width React gave the tab, unless a drag is writing another one. */
@@ -29,7 +29,7 @@ export function stripPlan(
   byName: boolean,
 ) {
   const { mode, widths } = tabDensity(measure.availablePx, measure.gapPx, measure.tabHeightPx, tabs, byName);
-  const room = byName && mode === 'full' ? shareLeftover(leftoverPx(measure, tabs), wants) : new Map<string, number>();
+  const room = byName && mode === 'full' ? shareLeftover(leftoverPx(measure, widths), wants) : new Map<string, number>();
   return {
     widths: widths.map((width, i) => width + (room.get(tabs[i]!.paneId) ?? 0)),
     /** What a tab DRAWS, beyond its width: only a change of this needs React. */

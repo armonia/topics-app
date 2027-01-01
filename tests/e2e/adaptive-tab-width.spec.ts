@@ -221,7 +221,7 @@ test("a project never opened in this page shows what the server already knows", 
 });
 
 test("a name too long for the widest tab takes no numbers", async ({ page }) => {
-  const long = canonicalTmpDir("e2e-tabs-un-progetto-dal-nome-molto-molto-lungo");
+  const long = canonicalTmpDir(`e2e-tabs-un-progetto-dal-nome-${"molto-".repeat(20)}lungo`);
   mkdirSync(long, { recursive: true });
   writeFileSync(`${long}/note.md`, "one\n");
   initGitRepo(long);
@@ -231,7 +231,7 @@ test("a name too long for the widest tab takes no numbers", async ({ page }) => 
     // The short one carries its number: the numbers have loaded.
     await expect(bar.locator(`[data-pane-id="${project}"]`).getByTestId("tab-project-number-git")).toBeVisible({ timeout: 15_000 });
     const tab = bar.locator(`[data-pane-id="project:${encodeURIComponent(long)}"]`);
-    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBe(320);
+    await expect.poll(async () => Math.round((await tab.boundingBox())!.width)).toBe(720);
     await expect(tab.getByTestId("tab-project-numbers")).toHaveCount(0);
   } finally {
     removeTmpDir(long);
@@ -257,5 +257,58 @@ test("screenshots at four widths, light and dark", async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await page.screenshot({ path: `${SHOTS}/tabs-${width}${colorScheme === "dark" ? "-dark" : ""}.jpg`, quality: 70 });
     }
+  }
+});
+
+test("a long name takes the room left over, gives it back to a tab opened beside it, and the others never move", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-TABS-01" });
+  const name = "Confronto fra i preventivi dei tre fornitori per il nuovo magazzino, con tempi di consegna e garanzie";
+  const long = (await createTopic(request, name)).id;
+  try {
+    const bar = await open(page, [chats[0]!, long, chats[1]!]);
+    const label = bar.locator(`[data-pane-id="${long}"]`).getByTestId("pane-tab-label");
+    await expect.poll(() => label.evaluate((el) => el.scrollWidth - el.clientWidth), { message: "read whole at 1440" }).toBeLessThanOrEqual(0);
+    const [ok, whole, prices] = await widths(bar);
+    expect(whole).toBeGreaterThan(400);
+
+    // Hovering moves nothing.
+    for (const id of [chats[0]!, long, chats[1]!]) await bar.locator(`[data-pane-id="${id}"]`).hover();
+    expect(await widths(bar)).toEqual([ok, whole, prices]);
+
+    /** Opens a tab from the column, and the widths of the first three on every frame until they rest. */
+    const opened = async (id: string) => {
+      await page.evaluate((ids) => {
+        const w = window as unknown as { __frames: number[][] };
+        w.__frames = [];
+        const tick = () => {
+          w.__frames.push(ids.map((i) => document.querySelector(`[role="tab"][data-pane-id="${i}"]`)?.getBoundingClientRect().width ?? 0));
+          if (w.__frames.length < 60) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      }, [chats[0]!, long, chats[1]!]);
+      await page.evaluate((topicId) => window.dispatchEvent(new CustomEvent("topics:open-topic", { detail: { topicId, mode: "permanent", reveal: true } })), id);
+      await expect(bar.locator(`[data-pane-id="${id}"]`)).toBeVisible();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __frames: number[][] }).__frames.length), { timeout: 20_000 }).toBe(60);
+      return page.evaluate(() => (window as unknown as { __frames: number[][] }).__frames);
+    };
+    // Room to spare: a tab opened beside them moves none of the three, on no frame.
+    for (const frame of await opened(chats[2]!)) expect(frame.map(Math.round)).toEqual([ok, whole, prices]);
+
+    // And when it runs out the long one alone gives way, a little at a time.
+    let last = whole!;
+    for (const id of chats.slice(3, 6)) {
+      const frames = await opened(id);
+      for (const [i, frame] of frames.entries()) {
+        expect([Math.round(frame[0]!), Math.round(frame[2]!)], "the short ones stay").toEqual([ok, prices]);
+        if (i > 0) expect(frame[1]!, "it only gives way").toBeLessThanOrEqual(frames[i - 1]![1]! + 0.5);
+      }
+      const now = frames.at(-1)![1]!;
+      expect(now).toBeLessThanOrEqual(last);
+      last = now;
+      if (await bar.getAttribute("data-density") !== "full") break;
+    }
+    expect(last).toBeLessThan(whole!);
+  } finally {
+    await deleteTopic(request, long).catch(() => {});
   }
 });

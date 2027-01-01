@@ -3,6 +3,8 @@ export type TabDensityMode = 'full' | 'compact' | 'square' | 'scroll';
 export interface TabDensityTab {
   naturalPx: number;
   active: boolean;
+  /** What its whole name would take, over `naturalPx`: given only from what the strip has left. */
+  wholePx?: number;
   /** Recency rank, 1 for the most recently used: it decides who keeps more of a long name. */
   weight?: number;
 }
@@ -42,10 +44,14 @@ export function tabDensity(
   const totalNatural = natural.reduce((sum, width) => sum + width, 0);
 
   if (totalNatural + gapsTotal <= available) {
+    const whole = tabs.map(({ wholePx }, index) => Math.max(natural[index]!, wholePx ?? 0));
     if (tabs.length === 1) {
-      return { mode: 'full', widths: [Math.min(available, Math.max(natural[0]!, height))] };
+      return { mode: 'full', widths: [Math.min(available, Math.max(whole[0]!, height))] };
     }
-    return { mode: 'full', widths: natural };
+    // Long names grow into the room left over, up to one common width: a tab opened beside them takes that room back
+    // first, and nobody else moves.
+    const room = available - gapsTotal;
+    return { mode: 'full', widths: sum(whole) <= room ? whole : commonCut(whole, natural, natural.map(() => 0), room) };
   }
 
   // One tab has nowhere else to give up space: let its active width continue
