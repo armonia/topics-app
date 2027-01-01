@@ -395,6 +395,8 @@ fn the_first_round_only_tells_and_the_next_day_it_acts() {
     assert_eq!(cleanup_mode(&dir, GcMode::Saved, &env, now + 24 * HOUR).mode, GcMode::Saved);
 }
 
+// Windows lists nobody: see `on_windows_a_finished_folder_goes_as_soon_as_nobody_works_in_it`.
+#[cfg(unix)]
 #[test]
 fn a_process_holding_a_file_of_the_folder_open_is_seen() {
     let b = Bench::new();

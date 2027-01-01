@@ -329,7 +329,9 @@ somebody holds (`worktree-gc-holders.ts`), and the plan SHALL say who:
   by real path, whoever started it;
 - a chat that is not archived, bound to the row or working inside the folder;
 - a list of processes (or of chats) that failed, timed out or is partial. Windows
-  cannot give that list, so there no pass removes a folder.
+  cannot give that list: there each folder about to go SHALL be asked instead, by
+  renaming it and back, which Windows refuses while a process works inside or holds
+  a file of it open. A refusal SHALL keep the folder.
 The processes SHALL be read once per pass, off the event loop, and read again only for a
 folder about to go: before anything is archived, parked or committed for it, and inside
 the manager's queue right before the removal. Without root the system hides where the
