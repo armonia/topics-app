@@ -78,6 +78,19 @@ ignored_own() {
       echo "$p"; break
     done
 }
+# What git status keeps quiet and `worktree remove --force` deletes: a directory git cannot open (named on stderr
+# only, exit 0), and a repository cloned in here and committed, of which the branch has only a pointer (entry 160000):
+# its commits, branches and .env are in no status. Same rule as has_initialized_submodules in native/server-worktrees.
+unseen() {
+  local said at
+  said=$(git -C "$1" status --porcelain --ignored=matching 2>&1 >/dev/null) && [ -z "$said" ] \
+    || { echo "git cannot read the whole folder: ${said%%$'\n'*}"; return; }
+  at=$(git -C "$1" rev-parse --absolute-git-dir)/modules
+  [ -e "$at" ] && [ -n "$(ls -A "$at" 2>&1)" ] && { echo "the commits of its submodules are only here"; return; }
+  git -C "$1" -c core.quotepath=off ls-files --stage | sed -n $'s/^160000 [0-9a-f]* [0-3]\t//p' | while IFS= read -r at; do
+    [ -e "$1/$at" ] && [ -n "$(ls -A "$1/$at" 2>&1)" ] && { echo "another repository inside: $at"; break; }
+  done
+}
 # Candidate repo folders: up to 3 levels under each root.
 wt_tops() {
   local IFS=:; local r; for r in $WT_ROOT_LIST; do printf '%s\n' "$r"/* "$r"/*/* "$r"/*/*/*; done
@@ -140,6 +153,7 @@ while IFS=$'\t' read -r main wt; do
     else why="non ancora in main"
     fi
   fi
+  [ -n "$why" ] || why=$(unseen "$wt")
   if [ -n "$why" ]; then tenuti=$((tenuti+1)); { [ $DRY = 1 ] || [ -n "$SOLO" ]; } && echo "tengo  $wt ($why)"; continue; fi
   k=$(du -sk "$wt" | cut -f1)
   resta=""; [ $vecchio = 1 ] && resta=", fuori da main, ramo $br resta"

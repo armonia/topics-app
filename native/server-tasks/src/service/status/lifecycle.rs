@@ -89,7 +89,7 @@ pub(crate) fn claim(svc: &TaskService, args: &Value) -> Result<Option<Task>> {
         truthy_text(&row, "base_branch").as_deref(),
         text(&row, "dispatch_weight").as_deref(),
     );
-    if !remote && heavy_in_flight(svc.db)? && !exempt && !child {
+    if !remote && heavy_in_flight(svc)? && !exempt && !child {
         return Ok(None);
     }
     let heavy = text(&row, "dispatch_weight").as_deref() == Some("heavy");

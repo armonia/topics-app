@@ -136,7 +136,8 @@ pub enum OwnIgnored {
 
 fn git(argv: &[&str]) -> Option<String> {
     let done = exec::run(argv, exec::Run::default(), GIT_TIMEOUT).ok()?;
-    (done.code == Some(0) && !done.timed_out).then_some(done.stdout)
+    // A directory git cannot open is named on stderr only, with exit 0: half an answer.
+    (done.code == Some(0) && !done.timed_out && done.stderr.trim().is_empty()).then_some(done.stdout)
 }
 
 /// The git options that ask about this folder, or `None` when nobody can. With the

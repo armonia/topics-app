@@ -131,11 +131,14 @@ pub fn has_initialized_submodules(path: &Path) -> bool {
     if modules.is_some_and(|m| std::fs::read_dir(m).is_ok_and(|mut entries| entries.next().is_some())) {
         return true;
     }
-    if !path.join(".gitmodules").exists() {
-        return false;
-    }
-    let status = git(path, &["submodule", "status"]);
-    !status.ok() || status.stdout.split('\n').any(|line| !line.is_empty() && !line.starts_with('-'))
+    // Asked to the index, not to `.gitmodules`: a clone committed in here has no line there,
+    // and `git status` shows nothing of what it holds, commits and ignored files included.
+    let index = git(path, &["ls-files", "--stage", "-z"]);
+    let holds_something = |at: &str| match std::fs::read_dir(path.join(at)) {
+        Ok(mut inside) => inside.next().is_some(),
+        Err(error) => error.kind() != ErrorKind::NotFound,
+    };
+    !index.ok() || index.stdout.split('\0').filter_map(|entry| entry.strip_prefix("160000 ")?.split_once('\t')).any(|(_, at)| holds_something(at))
 }
 
 fn said(out: &GitResult, otherwise: &str) -> String {
