@@ -173,20 +173,21 @@ mod tests {
         let order = Mutex::new(Vec::new());
         std::thread::scope(|scope| {
             let (inside, told) = std::sync::mpsc::channel();
-            let long = || {
+            let order = &order;
+            let long = move || {
                 in_turns(|| {
                     inside.send(()).expect("the other listens");
                     for _ in 0..100 {
                         std::thread::sleep(Duration::from_millis(5));
                         give_way();
                     }
-                    lock(&order).push("long");
+                    lock(order).push("long");
                 });
             };
             scope.spawn(long);
             told.recv().expect("the long round starts");
             let _turn = turn();
-            lock(&order).push("short");
+            lock(order).push("short");
         });
         assert_eq!(*lock(&order), ["short", "long"]);
     }

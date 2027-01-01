@@ -826,6 +826,8 @@ fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
 fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
     let b = Bench::new();
     let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
+    // Work that is not on main: no pass frees them.
+    rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
     let tasks: serde_json::Map<String, Value> = rows.iter().map(|r| (r["id"].as_str().expect("id").to_owned(), json!({ "taskId": r["id"], "status": "review" }))).collect();
     let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
     let runner = GcRunner::new(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db());
