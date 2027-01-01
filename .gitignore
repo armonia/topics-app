@@ -62,6 +62,9 @@ yarn-error.log*
 tests/e2e/data/
 /memory/
 .state/
+# Written by the server at the root of its state folder, which can be this tree:
+# not ignored, each write costs a git status round.
+/heat-history.json
 .backups/
 .browser-cookies/
 checkpoints/

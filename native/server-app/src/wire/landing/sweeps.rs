@@ -140,6 +140,10 @@ impl AuditBoard for Sweeps {
             frame,
         })
     }
+    fn landing_state_of(&self, task_id: &str) -> Option<LandingState> {
+        let written: Option<String> = self.read(|db| db.query_row("SELECT landing_state FROM tasks WHERE id = ?", [task_id], |r| r.get(0)))?;
+        serde_json::from_value(Value::String(written?)).ok()
+    }
     fn record_landing_state(&self, task_id: &str, state: LandingState, checked_at: &str) -> Result<(), String> {
         self.landing_state(task_id, state, checked_at, false)
     }

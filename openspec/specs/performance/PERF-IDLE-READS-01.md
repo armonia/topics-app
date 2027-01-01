@@ -29,6 +29,15 @@ together, most of the bursts above one core.
 - **WHEN** a request about a card is counted
 - **THEN** the card is found by its key, also from the start of its id
 
+#### Scenario: a card with nothing delivered
+- **GIVEN** a closed card with a delivery branch and no commit, never found outside main
+- **WHEN** the landing audit passes
+- **THEN** the card is not read
+
+#### Scenario: boards with no card
+- **WHEN** several boards with no card are asked within half a minute
+- **THEN** the disk is scanned for their old names once
+
 #### Scenario: a request of the server to itself
 - **WHEN** a tool of a chat calls the server on its own machine
 - **THEN** no certificate authority is read

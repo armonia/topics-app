@@ -155,7 +155,7 @@ impl AuditSources for Pass<'_> {
     }
 
     fn previous_state(&self, task_id: &str) -> Option<LandingState> {
-        self.wiring.board.get(task_id).and_then(|card| card.landing_state)
+        self.wiring.board.landing_state_of(task_id)
     }
 
     fn newly_unlanded(&self, task: &AuditTask) {
