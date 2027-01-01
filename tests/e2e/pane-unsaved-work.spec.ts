@@ -69,6 +69,9 @@ test.beforeEach(async ({ request }) => {
 const shell = (page: Page, p: Project) => page.locator(`[data-pane-shell="${p.paneId}"]`);
 
 async function show(page: Page, p: Project): Promise<void> {
+  // Already in front: a click on its tab would open the list of the other projects, over the files (LAYOUT-TITLE-02).
+  // A page drawn fast enough shows the first project before this is asked.
+  if (await page.locator(`[data-pane-shell="${p.paneId}"][data-pane-visible="1"]`).count()) return;
   const tab = page.getByTestId(`pane-tab-${p.paneId}`);
   if (await tab.count()) await tab.click();
   else await openProjectFromSidebar(page, new RegExp(p.name));
