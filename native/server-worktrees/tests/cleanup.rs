@@ -820,13 +820,12 @@ fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
     assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
 }
 
-/// The cap tries every folder again, one by one: the longest part of a round on a full disk.
+/// The cap tries again every folder, here with work of its own that keeps it: the longest part of a round.
 /// @covers PERF-ROUNDS-01
 #[test]
 fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
     let b = Bench::new();
     let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
-    // Work that is not on main: no pass frees them.
     rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
     let tasks: serde_json::Map<String, Value> = rows.iter().map(|r| (r["id"].as_str().expect("id").to_owned(), json!({ "taskId": r["id"], "status": "review" }))).collect();
     let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
@@ -841,8 +840,7 @@ fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
         let _turn = background::turn();
         first += tried(host.taken());
     });
-    assert!(first < 6, "the other waited for the whole round");
-    assert_eq!(first + tried(host.taken()), 6, "each folder once");
+    assert_eq!((first < 6, first + tried(host.taken())), (true, 6), "{first} before the other went; each folder once");
 }
 
 // ---- the idle sweep ----
