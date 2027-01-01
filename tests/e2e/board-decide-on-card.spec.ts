@@ -105,7 +105,8 @@ for (const size of SIZES) {
     } finally { await context.close(); }
   });
 
-  test(`decisions at ${size.width}: approve and take it back, send back with words, a picture made large`, async ({ browser, request }) => {
+  for (const whole of [false, true]) {
+  test(`decisions at ${size.width}: approve and take it back, send back with words, a picture made large${whole ? " @nightly @webkit-only" : ""}`, async ({ browser, request }) => {
     scene = await seedDecideScene(request, browser, ["theme", "prices", "disk", "export"]);
     const { context, page } = await open(browser, size);
     try {
@@ -172,9 +173,15 @@ for (const size of SIZES) {
       // waited for here: what it sends is `useCardDecision.approve.test.tsx`, what that does `landing/tests/approve.rs`.
       await expect.poll(() => Date.now() - reloadedAt, { timeout: 15_000 }).toBeGreaterThan(6_000);
       expect(await scene.status("export")).toBe("review");
+      // Left alone, the approval goes too.
+      if (whole) {
+        await answer(page, "export", "Approva").click();
+        await expect.poll(() => scene.status("export"), { timeout: 20_000 }).toBe("done");
+      }
       await pageNeverOpened(page);
     } finally { await context.close(); }
   });
+  }
 }
 
 test("the scene of the study keeps four whole cards on a computer and three on a phone", async ({ browser, request }) => {

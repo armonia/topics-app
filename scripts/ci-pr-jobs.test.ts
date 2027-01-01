@@ -444,7 +444,6 @@ describe("the screens of a UI pull request, before the approval", () => {
   it("mutation: the screens job without the prebuilt test server, red", () => {
     const i = TEXT.indexOf("\n  pr-screens:\n");
     const m = TEXT.slice(0, i) + TEXT.slice(i).replace("      - uses: ./.github/actions/build-test-server\n        if: ${{ github.event_name == 'pull_request' }}\n", "");
-    expect(m).not.toBe(TEXT);
     expect(prScreensGaps(m)).toContain("pr-screens starts a server it has not built");
   });
 

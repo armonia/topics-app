@@ -358,6 +358,25 @@ test.describe("automations", () => {
     }
   });
 
+  test("the list is asked while the page is on screen, and not behind another tab @nightly @webkit-only", async ({ page, request }) => {
+    await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
+    await fakeCron(page);
+    let reads = 0;
+    page.on("request", (r) => { if (r.method() === "GET" && new URL(r.url()).pathname === "/api/scheduled-jobs") reads++; });
+    await goToApp(page);
+    await openAutomations(page);
+    await expect.poll(() => reads, { timeout: 20_000 }).toBeGreaterThan(1);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } })));
+    await expect(page.getByTestId("agents-pane")).toBeHidden();
+    // Two beats of the reading, on the page's own clock: at most the read already on its way comes in.
+    const behind = reads;
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 9_000)));
+    expect(reads).toBeLessThanOrEqual(behind + 1);
+    const settled = reads;
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "agents" } })));
+    await expect.poll(() => reads, { timeout: 10_000 }).toBeGreaterThan(settled);
+  });
+
   test("behind another tab the list is told so, and is asked again at once on return", async ({ page, request }) => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     await fakeCron(page);

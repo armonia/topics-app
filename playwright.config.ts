@@ -17,7 +17,7 @@ import { quarantinedGlobs } from "./scripts/e2e-quarantine";
 const IS_PR = process.env.E2E_TIER === "pr";
 // Checked before the merge without a browser (unit and Rust tests): nightly only, `webkit` only (WKWebView
 // is the engine that ships). A single test of a file that stays in the gate is tagged `@nightly @webkit-only`.
-const WEBKIT_NIGHTLY_SPECS = ["pane-store-close-survives-crash", "ripresa-capped-live", "ripresa-resend-refused-live"].map((name) => `**/${name}.spec.ts`);
+const WEBKIT_NIGHTLY_SPECS = ["pane-store-close-survives-crash", "ripresa-capped-live", "ripresa-resend-refused-live", "board-cloud-card-whole-road"].map((name) => `**/${name}.spec.ts`);
 const NIGHTLY_ONLY_SPECS = [
   "performance",
   // Misura click → inchiostro sui tre gesti più frequenti e scrive il JSON che

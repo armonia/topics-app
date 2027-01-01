@@ -171,8 +171,9 @@ test.describe("Without the hub, no trace", () => {
     }
   });
 
-  test("desktop, hub up then down in one window: its rows go, and a silent hub is not asked, not even on «Retry»", async ({ page, request }, testInfo) => {
-    const hub = await startFakeHub();
+for (const whole of [false, true]) {
+  test(`desktop, hub up then down in one window: its rows go, and a silent hub is not asked, not even on «Retry»${whole ? " @nightly @webkit-only" : ""}`, async ({ page, request }, testInfo) => {
+    let hub = await startFakeHub();
     try {
       await expect.poll(async () => (await hubLive(request)).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
       // Every read the hub did not answer: the browser writes each one in the console by itself.
@@ -206,11 +207,21 @@ test.describe("Without the hub, no trace", () => {
       await page.screenshot({ path: testInfo.outputPath("bell-hub-down.png") });
       expect(asked).toEqual([]);
       expect(unanswered).toEqual([]);
-      // The hub coming back into the same window needs no browser: `useBellHub.recovery.test.tsx`.
+      // Without a browser: `useBellHub.recovery.test.tsx`.
+      if (!whole) return;
+
+      hub = await startFakeHub();
+      await openOther(page, "look");
+      await expect(failed).toBeVisible({ timeout: 40_000 });
+      await expect(disagree).toBeAttached();
+      await expect(retry).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath("bell-hub-back.png") });
+      expect(unanswered).toEqual([]);
     } finally {
       await hub.close().catch(() => {});
     }
   });
+}
 
   test("phone, 390 px, hub up: the chats and the bottom row, nothing above it", async ({ browser, request }, testInfo) => {
     const hub = await startFakeHub();
