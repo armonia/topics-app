@@ -67,7 +67,11 @@ const look = (page: Page) => page.evaluate(([root, asks, failed]) => {
       const cs = getComputedStyle(el);
       opacity *= Number(cs.opacity);
       fill(cs.backgroundColor);
-      if (el.hasAttribute("data-project-island")) fill(getComputedStyle(el, "::before").backgroundColor);
+      if (el.matches("[data-project-shell], [data-nested-shell]")) {
+        const ground = getComputedStyle(el, "::before");
+        if (ground.backgroundImage === "none") fill(ground.backgroundColor);
+        else for (const token of ["--chrome-solid", "--wash"]) { const i = document.createElement("i"); i.style.backgroundColor = `var(${token})`; el.append(i); fill(getComputedStyle(i).backgroundColor); i.remove(); }
+      }
     }
     return opacity;
   };

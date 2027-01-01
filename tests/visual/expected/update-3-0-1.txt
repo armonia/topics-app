@@ -1,0 +1,6 @@
+# The time of a row ends on the same line as its neighbours (TOPIC-FOLDER-04): two pixels to the left.
+visual-phone/home.png
+visual-phone/home-square.png
+visual-phone/settings-calendar.png
+# The machine's own line, behind the sheet, is masked: its name and its free space change at every run.
+visual-phone/settings-plan.png

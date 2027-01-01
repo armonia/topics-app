@@ -601,7 +601,9 @@
    * Sotto Tauri/mac lo stesso token diventa translucido (vedi §vibrancy in
    * fondo): la tinta è la stessa, cambia solo l'alpha che lascia passare il
    * materiale nativo. UNA tinta, due gradi di opacità — mai due tinte. */
-  --chrome-bg: hsl(220 5.6% 93%);
+  /* The opaque one: frost makes `--chrome-bg` see-through, and a card inside a card has to cover. */
+  --chrome-solid: hsl(220 5.6% 93%);
+  --chrome-bg: var(--chrome-solid);
   --bg-elevated: hsl(220 4.9% 98.1%);
   --bg-hover: hsl(220 4.9% 96.3%);
   /* Le superfici del CODICE stanno nella stessa famiglia fredda del resto del
@@ -808,7 +810,8 @@
    * #080a0e — sotto la pagina (#121419) e a un soffio dal nero della barra di
    * stato iOS, così su iPhone status bar e sidebar si leggono come una cosa
    * sola invece di fare due gradini. */
-  --chrome-bg: hsl(224 26% 4.5%);
+  --chrome-solid: hsl(224 26% 4.5%);
+  --chrome-bg: var(--chrome-solid);
   --bg-elevated: hsl(220 4.5% 14%);
   --bg-hover: hsl(220 4.2% 17%);
   --bg-code: hsl(220 4.2% 9%);
@@ -914,6 +917,10 @@
   --text-tertiary: hsl(220 2.8% 37.7%);
   --border: hsl(220 4.9% 84%);
   --border-subtle: hsl(220 4.9% 88%);
+  /* The greys of a card inside a card (`[data-nested-shell]`), and of one inside that. */
+  --card-2: var(--chrome-solid);
+  --selected-on-card: rgb(0 0 0 / 0.14);
+  --card-3: var(--border-subtle);
 }
 /* Il gemello scuro NON è ridondante: la regola qui sopra ha specificità (0,2,1)
    e batterebbe il blocco `.dark` (0,1,0), quindi senza questa riga il tema
@@ -924,6 +931,8 @@
   --text-tertiary: #969ca6;
   --border: hsl(220 3.8% 18%);
   --border-subtle: hsl(220 4.2% 15%);
+  --card-2: var(--border-subtle);
+  --card-3: var(--bg-solid);
 }
 
 /* SU UN TELEFONO C'È UNA SUPERFICIE SOLA, E QUINDI UN COLORE SOLO.
@@ -3275,22 +3284,44 @@ html.native-frost.dark .edge-lit::before {
     inset 0 0 0 1px rgb(255 255 255 / 0.035);
 }
 
-/* THE OPEN CARD IN ITS OWN COLOUR (30/12): a folder's, or a project's from its
- * icon. A wash and not a fill: selection, news and "needs you" are colours of the
- * ROWS and have to stay the loudest thing on it. A card with no colour keeps the grey.
- * Inside another card it takes more, or the mother's colour under it turns it to mud. */
-[data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) var(--island-share), transparent); }
-[data-island-tint] { --island-share: 13%; }
+/* EVERY FOLDER AND PROJECT IS A CARD OF ITS OWN, GREY UNLESS THE PERSON PICKED ITS COLOUR (1/1), shut and open alike.
+ * Inside another card it starts again: an opaque ground of its level under it, so nothing of its parent's colour comes
+ * through, and the same picked colour reads the same at each depth. On a colour the grey is always one; grey in grey steps.
+ * A colour is a wash and not a fill: selection, news and "needs you" are colours of the ROWS and have to stay the loudest. */
+[data-nested-shell]::before { background-color: var(--card-2); }
+[data-nested-shell]:not([data-island-tint]) [data-nested-shell]::before { background-color: var(--card-3); }
+[data-island-tint] { --wash: color-mix(in srgb, var(--island-tint) var(--island-share), transparent); --island-share: 13%; }
 .dark [data-island-tint] { --island-share: 18%; }
-[data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 22%; }
-.dark [data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 28%; }
-/* A warm folder is kin to the amber row that asks and the red one in error: it stays light at every level, or the row sinks in it. */
+/* A warm one is kin to the amber row that asks and the red one in error: it stays lighter, or the row sinks in it. */
 [data-island-tint="warm"] { --island-share: 11%; }
 .dark [data-island-tint="warm"] { --island-share: 13%; }
-/* On a card inside a card, grey ones included, the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
-html:not(.dark) [data-project-island] [data-project-island] { --text-secondary: hsl(220 2.8% 28%); }
-.dark [data-project-island] [data-project-island] { --text-secondary: #c4c9d1; }
-[data-project-island] [data-project-island] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
+[data-island-tint]::before { background-color: var(--wash); }
+[data-nested-shell][data-nested-shell][data-island-tint]::before { background: linear-gradient(var(--wash), var(--wash)), var(--chrome-solid); }
+/* The card is the header's ground: the grey and the edge of an open tab on top of it made two. */
+:is([data-project-shell], [data-nested-shell]) > .row-card.open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: transparent; }
+:is([data-project-shell], [data-nested-shell]) > .open-tab-row:not(:hover, :has(> .row-end[data-fill]))::before { opacity: 0; }
+/* The header of a card inside a card is flush with it, like the one of a card on the column. */
+.project-rows [data-nested-shell] { margin-block: calc(var(--row-gap) - var(--row-hair)) var(--row-hair); }
+.project-rows [data-nested-shell] > .row-card { --row-hair: 0px; margin: 0; }
+@media (min-width: 768px) {
+  .project-rows [data-nested-shell] > .row-card { padding-right: 8px; }
+  .project-rows .project-rows [data-nested-shell] > .row-card { padding-right: 4px; }
+  .project-rows .project-rows .project-rows .row-card { margin-right: 0; }
+}
+/* The row in front, on a card, in light: the step it has on a phone (SELECTED_SURFACE), where rest has a ground too. The
+ * desktop's one is made for a transparent rest, and came out the grey of a card beside it. */
+html:not(.dark) :is([data-project-shell], [data-nested-shell]) .row-card:is([aria-selected="true"], [data-front]):not(:has(> .row-end[data-fill])) { background-color: var(--selected-on-card); }
+/* On a phone too a card stands 4px inside the one around it, a chat beside it as well, and the padding gives them back: one line at the right. */
+@media (max-width: 767px) {
+  .row-card:where(:has(> .row-end)) { padding-right: 12px; }
+  .project-rows [data-nested-shell], .project-rows [data-folder-row] .row-card { margin-right: 4px; }
+  :is([data-nested-shell], [data-folder-row]) .row-card:where(:has(> .row-end)) { padding-right: 8px; }
+  [data-nested-shell] :is([data-nested-shell], [data-folder-row]) .row-card:where(:has(> .row-end)) { padding-right: 4px; }
+}
+/* On a card the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
+html:not(.dark) :is([data-project-shell], [data-nested-shell]) { --text-secondary: hsl(220 2.8% 28%); }
+.dark :is([data-project-shell], [data-nested-shell]) { --text-secondary: #c4c9d1; }
+:is([data-project-shell], [data-nested-shell]) { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
 
 /* Il margine del composer, come variabile: serve a `max(…)` nel confronto con
  * la safe-area (vedi ChatInput), e una variabile è l'unico modo di scriverlo

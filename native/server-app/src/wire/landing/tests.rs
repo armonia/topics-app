@@ -9,6 +9,8 @@ use topics_server_review::ports::ci::{LandingPath, Lands};
 use topics_server_review::ports::evidence::DeliveryFiles;
 
 use super::super::review::ReviewHost;
+use topics_server_fleet::api::commands::Commands;
+use topics_server_fleet::commands::StartCommand;
 use topics_server_landing::history::publish_delivery_branch::MergedTip;
 use topics_server_landing::ports::{BoardWrite, NewComment};
 use topics_server_landing::records::boot::Pass;
@@ -237,6 +239,67 @@ async fn a_card_lands_on_main_and_closes_and_its_branch_stays() {
     assert_eq!(std::fs::read_to_string(repo.join("card.txt")).unwrap(), "card\n");
     assert_eq!(card(&app), ("done".into(), Some("landed".into())));
     git(&repo, &["rev-parse", "--verify", "refs/heads/topics/card"]);
+}
+
+fn alive(pid: i64) -> bool {
+    // A zombie is over.
+    Program::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().is_ok_and(|o| !o.stdout.is_empty() && !o.stdout.starts_with(b"Z"))
+}
+
+/// The commands a card left running end with its land, found by the card's id: one of
+/// another card and one nobody registered run the very same program, and go on.
+///
+/// @covers RUNTIME-25
+#[tokio::test(flavor = "multi_thread")]
+async fn a_landed_card_takes_its_own_commands_with_it_and_no_one_elses() {
+    let folder = Folder::new("landed-commands");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    delivered_card(&app, &repo);
+    let project = value(&app, "SELECT project_id FROM tasks WHERE id = 't1'").unwrap();
+    sql(
+        &app,
+        format!(
+            "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('mine','m','m','topic:mine','x','x'), ('others','o','o','topic:others','x','x');
+             UPDATE tasks SET assigned_topic_id = 'mine' WHERE id = 't1';
+             INSERT INTO tasks (id, project_id, text, created_at, updated_at, status, assigned_topic_id) VALUES ('t2','{project}','x','x','x','in_progress','others');"
+        ),
+    );
+    let commands = app.services.get::<Commands>();
+    let run = |topic: &str| {
+        let input = StartCommand {
+            project_path: repo.to_string_lossy().into_owned(),
+            cwd: folder.0.to_string_lossy().into_owned(),
+            command: "sleep 300".into(),
+            session_key: format!("topic:{topic}"),
+            topic_id: Some(topic.into()),
+            ..StartCommand::default()
+        };
+        app.ctx.db.read_blocking(|db| Ok(commands.start_command_process(db, input).unwrap().unwrap().pid)).unwrap()
+    };
+    let (mine, others) = (run("mine"), run("others"));
+    let mut stranger = Program::new("sleep").arg("300").spawn().unwrap();
+    assert!(alive(mine) && alive(others));
+
+    let settled = blocking(&desk(&app), move |desk| {
+        desk.enqueue_land(&project, "t1", false, "me").unwrap();
+        desk.queue.when_settled("t1").unwrap()
+    })
+    .await;
+
+    assert_eq!((settled.outcome, card(&app).0), (Some(topics_server_landing::api::LandOutcome::Landed), "done".into()), "{:?}", settled.reason);
+    for _ in 0..200 {
+        if !alive(mine) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let left = (alive(mine), alive(others), alive(i64::from(stranger.id())));
+    commands.stop_card_command_processes("t2");
+    let _ = stranger.kill();
+    let _ = stranger.wait();
+    assert_eq!(left, (false, true, true), "(the card's, another card's, a stranger's)");
 }
 
 /// Bun sends a conflict back to the agent. Nothing can resume one here, so the
