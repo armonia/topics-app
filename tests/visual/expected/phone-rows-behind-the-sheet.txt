@@ -1,0 +1,2 @@
+# The sheet is the same: the column behind it has the taller rows of the phone (LAYOUT-46).
+visual-phone/settings-calendar.png
