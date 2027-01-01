@@ -6,7 +6,7 @@
  *
  * @covers SETPAGE-16
  */
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic } from "./helpers/api-fixtures";
@@ -41,12 +41,14 @@ test("SETPAGE-16: the choice holds at once, on calls, on the open socket and on 
   await context.addCookies([{ ...phone.cookie, url: E2E_TUNNEL_BASE }]);
   const there = await context.newPage();
   await there.goto(E2E_TUNNEL_BASE, { waitUntil: "domcontentloaded" });
-  const socket = () => there.evaluate(() => {
+  const listen = (where: Page) => where.evaluate(() => {
     const w = window as unknown as { heard: string[] };
     w.heard = [];
     new WebSocket(`${location.origin.replace(/^http/, "ws")}/ws`).addEventListener("message", (e) => w.heard.push(String(e.data)));
   });
-  const heard = async (what: string) => (await there.evaluate(() => (window as unknown as { heard: string[] }).heard)).some((f) => f.includes(what));
+  const hears = async (where: Page, what: string) => (await where.evaluate(() => (window as unknown as { heard: string[] }).heard)).some((f) => f.includes(what));
+  const socket = () => listen(there);
+  const heard = (what: string) => hears(there, what);
   const rename = async () => { expect((await request.patch(`${E2E_BASE}/api/topics/${mine.id}`, { data: { name: `Private ${Math.random()}` } })).ok()).toBe(true); };
 
   try {
@@ -79,9 +81,12 @@ test("SETPAGE-16: the choice holds at once, on calls, on the open socket and on 
     // The socket it had is closed, and a new one hears nothing of what is not shared.
     await socket();
     await expect.poll(() => heard('"welcome"')).toBe(true);
+    // The owner's own socket is the clock: once it has the change, the phone had its turn.
+    await listen(page);
+    await expect.poll(() => hears(page, '"welcome"')).toBe(true);
     await rename();
     await request.patch(`${E2E_BASE}/api/topics/${mine.id}`, { data: { name: "Private again" } });
-    await there.waitForTimeout(1_500);
+    await expect.poll(() => hears(page, "Private again")).toBe(true);
     expect(await heard(mine.id), "a chat nobody shared went down the wire").toBe(false);
 
     await row.getByTestId("device-access").click();
