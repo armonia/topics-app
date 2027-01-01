@@ -136,6 +136,8 @@ const CARD_IT: Dict = {
   'board.task.descChars': '{n} caratteri',
   'board.task.descMore': 'Mostra tutta',
   'board.task.descLess': 'Mostra meno',
+  'board.task.readAll': 'Leggi tutto',
+  'board.task.answersBelow': 'Risposte sotto: {n}',
   'board.task.barLabel': 'Finita quando',
   'board.task.barPlaceholder': 'Come si vede che è finita: un comando o una misura…',
   'board.task.editBarTitle': 'Clicca per modificare',
