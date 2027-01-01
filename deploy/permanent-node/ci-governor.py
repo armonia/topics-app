@@ -51,7 +51,7 @@ muore il processo colpevole, il Listener resta) e qui nessuna ammissione ordinar
 CI_SWAP_MAX_GB (isteresi CI_MEM_MARGIN_GB, vedi mem_gate). Annulla: rm i drop-in 95-memoria-job.conf + daemon-reload, e cp di .bak-20261213.
 Prove: `ci-governor --selftest` (logica pura) · `--resume` (riprende tutti) · `--status` (cosa vede, senza toccare niente) · `--dry-run`.
 """
-import calendar, fnmatch, json, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
+import calendar, fnmatch, json, math, os, re, signal, subprocess, sys, threading, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 MAX_JOBS = int(os.environ.get("CI_MAX_JOBS", "2"))
@@ -78,6 +78,11 @@ MEM_MARGIN_GB = float(os.environ.get("CI_MEM_MARGIN_GB", "2"))
 # some avg10 > PSI_MAX and resume only at or below PSI_MAX - PSI_MARGIN. Missing PSI file = gate off.
 PSI_MAX = float(os.environ.get("CI_PSI_MAX", "40"))
 PSI_MARGIN = float(os.environ.get("CI_PSI_MARGIN", "20"))
+# Low-priority load (01/01/2027): what `offload` sends here runs in this slice at CPUWeight 20 against the 500 of ci.slice, so it
+# yields the cores to CI, yet loadavg counts it like everything else. A bench with 16 workers kept load1 over the cap with 2 of 10
+# places taken: in 24 h, 463 minutes with places free and every other runner paused, 137 of them with no job at all, while CI
+# tasks waited for a core 5% of the time. The gates read the load of everything else. Undo: CI_LOW_SLICE= (empty) in a drop-in.
+LOW_SLICE = os.environ.get("CI_LOW_SLICE", "/sys/fs/cgroup/offload.slice")
 URGENT_HOLD_S = int(os.environ.get("CI_URGENT_HOLD_S", "120"))
 STATE = os.environ.get("CI_GOV_STATE", "/var/lib/ci-governor-served.json")
 TICK = float(os.environ.get("CI_TICK", "2"))
@@ -234,6 +239,49 @@ def psi_memory_some(path="/proc/pressure/memory"):
     except (OSError, KeyError, ValueError):
         pass
     return None
+
+
+def running_outside(low=LOW_SLICE, root="/sys/fs/cgroup", proc="/proc"):
+    """Tasks running or in disk wait outside the `low` slice, what loadavg counts; None when `low` is empty (loadavg is right as it is)."""
+    try:
+        with open(low + "/cgroup.events") as f:
+            if "populated 1" not in f.read():
+                return None
+    except OSError:                                 # no such slice here, or the gate is turned off (empty `low`)
+        return None
+    n = -1 if proc == "/proc" else 0                # this thread runs while it counts
+    for d, sub, files in os.walk(root):
+        sub[:] = [x for x in sub if os.path.join(d, x) != low]
+        if "cgroup.threads" not in files:
+            continue
+        try:
+            with open(os.path.join(d, "cgroup.threads")) as f:
+                tids = f.read().split()
+        except OSError:
+            continue
+        for t in tids:
+            try:
+                with open(f"{proc}/{t}/stat", "rb") as f:
+                    stat = f.read()
+            except OSError:                         # ended meanwhile
+                continue
+            n += stat[stat.rfind(b")") + 2:][:1] in (b"R", b"D")
+    return max(n, 0)
+
+
+def gate_load(load1, state, now, sample=running_outside, every=5.0):
+    """load1 as CI feels it: the kernel's 1-minute average (one sample every 5 s) without the tasks of LOW_SLICE, never above load1.
+    `state` (dict modified here) starts from load1: after a restart, or when offload starts, the gate is first as strict as before."""
+    if now - state.get("at", 0) >= every:
+        n = sample()
+        if n is None:
+            state.clear()
+        elif "avg" not in state:
+            state.update(avg=load1, at=now)
+        else:
+            keep = math.exp((state["at"] - now) / 60)
+            state.update(avg=state["avg"] * keep + n * (1 - keep), at=now)
+    return min(load1, state.get("avg", load1))
 
 
 def mem_gate(avail_gb, swap_gb, state, min_gb=MEM_MIN_GB, swap_max=SWAP_MAX_GB, margin=MEM_MARGIN_GB,
@@ -1343,6 +1391,33 @@ def selftest():
                     max_jobs=5, load_cap=16, urgent=set(U), extra=3)
     assert len(co) == 2, (st, co)
     # @covers GATE-27
+    # LOW-PRIORITY LOAD (01/01/2027 21:12Z): a bench in offload.slice, load1 34 over the cap of 24, 1 job of 10: the client runner
+    # with a job queued stayed paused. CI's own tasks are 5.
+    def settled(load, outside):
+        low = {}
+        for t in range(0, 600, 2):
+            g = gate_load(load, low, N + t, sample=lambda: outside)
+        return g
+    lowp = {"quadra-runner@1": {"worker": True, "stopped": False}, "zenocms-runner@1": {"worker": False, "stopped": True}}
+    wake = lambda load: decide(lowp, load, N, {}, served={}, wanted=["zenocms-runner@1"], covered=set(), granted=set(), held={},
+                               max_jobs=10, load_cap=24, cap_state={})[1]
+    assert wake(34) == [], "the plain load1 keeps it paused (proves the test sees the bug)"
+    assert wake(settled(34, 5)) == ["zenocms-runner@1"], "offload tasks are not load for CI"
+    assert wake(settled(44, 30)) == [], "CI alone over the cap still closes the gate, whatever offload does"
+    assert settled(34, None) == 34 and settled(10, 18) == 10, "no offload task: load1 as it is; never above load1"
+    assert gate_load(34, {}, N, sample=lambda: 5) == 34, "right after a start the gate is as strict as before"
+    with tempfile.TemporaryDirectory() as d:
+        for rel, tids in (("", "1 2"), ("ci.slice/a", "3 4 5"), ("offload.slice/j", "6 7")):
+            os.makedirs(f"{d}/cg/{rel}", exist_ok=True)
+            open(f"{d}/cg/{rel}/cgroup.threads", "w").write("\n".join(tids.split()))
+        for tid, c in zip("1234567", "SDRSRRR"):
+            os.makedirs(f"{d}/proc/{tid}")
+            open(f"{d}/proc/{tid}/stat", "w").write(f"{tid} (a) b) {c} 1 1")
+        seen = []
+        for populated in (1, 0):
+            open(d + "/cg/offload.slice/cgroup.events", "w").write(f"populated {populated}\nfrozen 0\n")
+            seen.append(running_outside(d + "/cg/offload.slice", d + "/cg", d + "/proc"))
+        assert seen == [3, None] and running_outside("", d + "/cg", d + "/proc") is None, seen
     # HYSTERESIS (12/12 03:34-03:46Z): 3 jobs running, two zenocms runners idle, load1 swinging around cap 16.
     # Each tick applies the decision; the runners must change state at most once, not every tick.
     def replay(loads, cap_state, wanted=None, urgent=None):
@@ -1698,7 +1773,7 @@ def main():
             print(f"coda di GitHub: nessun token in {GH_TOKEN_FILE}")
         return
     last_awake, idle_since, last_load, served, granted, held, cap_state = {}, {}, 0, {}, set(), {}, {}
-    mem_state = {}
+    mem_state, low_state = {}, {}
     paused_at, probes, hold_until = {}, {}, {}
     try:                                            # un riavvio non azzera l'attesa di chi e' fermo da ore
         served = {k: float(v) for k, v in json.load(open(STATE)).items()}
@@ -1732,7 +1807,9 @@ def main():
         for u in list(last_awake):
             if u not in rs or rs[u]["stopped"]:
                 last_awake.pop(u, None)
-        load1 = os.getloadavg()[0]
+        raw_load = os.getloadavg()[0]
+        load1 = gate_load(raw_load, low_state, now)
+        load_txt = f"load1 {load1:.1f}" + (f" senza offload, {raw_load:.1f} in tutto" if low_state else "")
         try:
             avail_gb, swap_gb = meminfo_gb()
         except (OSError, KeyError, ValueError):
@@ -1777,12 +1854,12 @@ def main():
             fresh = scan().get(u)                   # ultimo sguardo prima di congelare: il job puo' essere arrivato adesso
             busy = busy_check(u in yields)
             if fresh and (fresh["worker"] or pending_data(fresh["listener"]) or busy(fresh["listener"])):
-                log(f"non pauso {u}: sta prendendo un job (load1 {load1:.1f})")
+                log(f"non pauso {u}: sta prendendo un job ({load_txt})")
                 hold_until[u] = now + HOLD_S
                 continue
             why = (" per lasciare il posto a chi ha un job in coda" if wanted and u not in (covered or ())
                    else " fra due job, per un runner con precedenza migliore in coda" if u in yields else "")
-            log(f"pausa {u}{why} (job in corso {sum(r['worker'] for r in gov.values())}+{extra} a mano/{MAX_JOBS}, load1 {load1:.1f})")
+            log(f"pausa {u}{why} (job in corso {sum(r['worker'] for r in gov.values())}+{extra} a mano/{MAX_JOBS}, {load_txt})")
             if not dry and not freeze(gov[u]["listener"], busy=busy):
                 log(f"pausa di {u} annullata subito: nel momento del congelamento e' arrivato un dato (sta prendendo un job)")
                 hold_until[u] = now + HOLD_S
@@ -1810,7 +1887,7 @@ def main():
             else:
                 motivo = ""
                 probes[u] = 0                       # ripresa normale: una pausa futura ha di nuovo il suo giro di controllo
-            log(f"riprendo {u}{motivo} (job in corso {sum(r['worker'] for r in gov.values())}+{extra} a mano/{MAX_JOBS}, load1 {load1:.1f})")
+            log(f"riprendo {u}{motivo} (job in corso {sum(r['worker'] for r in gov.values())}+{extra} a mano/{MAX_JOBS}, {load_txt})")
             if not dry:
                 os.kill(gov[u]["listener"], signal.SIGCONT)
             last_awake[u] = now
@@ -1854,7 +1931,7 @@ def main():
                 with open(LOADLOG, "a") as f:
                     f.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} load1={la[0]} load5={la[1]} load15={la[2]} "
                             f"job={sum(r['worker'] for r in gov.values())} amano={extra} listener_fermi={sum(r['stopped'] for r in gov.values())} "
-                            f"browser={nb} memavail_gb={avail_gb:.1f} swap_gb={swap_gb:.1f}\n")
+                            f"browser={nb} memavail_gb={avail_gb:.1f} swap_gb={swap_gb:.1f} gate_load={load1:.2f}\n")
             except OSError:
                 pass
         time.sleep(TICK)
