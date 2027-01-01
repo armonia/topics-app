@@ -886,8 +886,8 @@ parent's row SHALL BE that accordion (owner, 25/11: «non una riga sotto la tab
 ma direttamente la tab stessa»): its chevron opens it, says the count and how
 many work in its label, and takes the working ink while one of them works and
 the wait ink while one waits on the person; no header row sits under the parent. It SHALL open on a click and stay
-as the person left it (remembered per parent on this device), and SHALL open by
-itself only while one of its children is the row in front.
+as the person left it (remembered per parent on this device), and SHALL NOT open by
+itself: shut over the row in front, the parent's row is lit in its place (LAYOUT-50).
 
 A sub-agent the person has not opened SHALL NOT light: its finished turn (done
 or error) makes no badge, no history row, no push, no lit sort. The attention

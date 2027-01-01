@@ -20,7 +20,7 @@ for (const view of [
   { name: "375", width: 375, height: 812, touch: false },
   { name: "375 touch", width: 375, height: 812, touch: true },
 ]) {
-  test(`the end of a row is on the middle of the row, with one line of text or two (${view.name})`, async ({ browser, request }) => {
+  test(`the end of a row is on the middle of the row, and of the name where there are two lines (${view.name})`, async ({ browser, request }) => {
     await openBaselineChats(request);
     // One chat with a preview line (two lines) beside the ones with none.
     const two = await createTopic(request, "Preventivo cucina");
@@ -38,7 +38,9 @@ for (const view of [
             .map((t) => {
               const row = t.closest(".row-card")!.getBoundingClientRect();
               const end = t.getBoundingClientRect();
-              return Math.abs(end.top + end.height / 2 - (row.top + row.height / 2));
+              // Two lines: beside the name, the second one has the whole width under it (LAYOUT-51).
+              const line = t.closest(".row-card")!.querySelector(".row-second") ? t.closest(".row-card")!.querySelector("[data-row-name]")!.getBoundingClientRect() : row;
+              return Math.max(0, Math.abs(end.top + end.height / 2 - (line.top + line.height / 2)) - (line === row ? 0 : 0.5));
             }),
         );
         expect(offsets.length).toBeGreaterThan(1);

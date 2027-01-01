@@ -247,6 +247,7 @@ const AUTOMATIONS_IT: Dict = {
   'auto.run.model': 'Modello',
   'auto.run.tokens': '{n} token',
   'auto.tech.title': 'Dettagli tecnici',
+  'auto.tech.label': 'Etichetta',
   'auto.tech.system': 'Sistema',
   'auto.tech.exit': 'Uscita',
   'auto.tech.code': 'codice {n}',

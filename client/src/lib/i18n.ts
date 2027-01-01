@@ -31,8 +31,6 @@ export type LocalePreference = Locale | 'auto';
 import type { Dict } from './i18n-types';
 
 import IT from './i18n-it';
-import LOCAL_WAITS_IT from './i18n-local-waits-it';
-import LOCAL_WAITS_EN from './i18n-local-waits-en';
 import { apiFetch } from './shell/net';
 
 /**
@@ -63,10 +61,6 @@ export function addCatalogue(locale: Locale, dict: Dict): void {
   if (DICTS[locale]) DICTS[locale] = { ...DICTS[locale], ...dict };
   catalogueListeners.forEach((cb) => cb());
 }
-
-// The sidebar and the tabs name a local wait before any chat view is loaded, so these strings are registered here.
-addCatalogue('it', LOCAL_WAITS_IT);
-addCatalogue('en', LOCAL_WAITS_EN);
 
 /**
  * The languages whose catalogue asked to be loaded and did not arrive.

@@ -32,14 +32,15 @@ import type { AttentionTier } from '../types';
  * fourth was ALREADY out of sync: `bg-sky-500`, a different blue from `#0a84ff`.
  * Nobody sees it one pixel at a time, only with two surfaces side by side.
  *
- * `#0a84ff` is macOS systemBlue, the tint the system uses for "this one is
- * waiting for you".
+ * The three hues are the ones of a coloured row (`--fill` in index.css): a tab
+ * and the row of the same chat were two different ambers.
  */
-export const TIER_DONE_BG = 'bg-[#0a84ff]';
-export const TIER_INPUT_BG = 'bg-amber-500';
+export const TIER_DONE_BG = 'bg-[#0864e0]';
+export const TIER_INPUT_BG = 'bg-[#ffa726]';
 /** The turn ended badly and nobody has looked (`finished(error)`): systemRed, the
- *  red macOS uses for the same news, at the same weight as the blue. */
-export const TIER_ERROR_BG = 'bg-[#ff3b30]';
+ *  red of a coloured row, at the same weight as the blue. */
+export const TIER_ERROR_BG = 'bg-[#cf2a21]';
+export const TIER_BG: Record<AttentionTier, string> = { 'needs-you': TIER_INPUT_BG, error: TIER_ERROR_BG, done: TIER_DONE_BG };
 
 /* `--fill-plate` is the ground of a chip on the fill, always away from the ink:
    lighter under the black, darker under the white. One plate for every tier took

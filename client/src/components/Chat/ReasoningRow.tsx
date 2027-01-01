@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useT } from '../../hooks/useT';
 import { scrollParent } from '../../hooks/useLoadOnReach';
 import { applyReasoningTranslations, requestReasoningTranslation, useReasoningTranslationsVersion, useShowReasoningOriginal } from '../../state/reasoningTranslations';
@@ -44,9 +43,9 @@ function useNearScreen(el: HTMLElement | null): boolean {
  * no header, icon, rule or height cap, so it does not read as a tool. It is
  * whole while the model thinks, after the turn and after a reload.
  *
- * The only sign of work in progress is a small glyph in a gutter that is
- * reserved live and settled alike, so the end of the thinking moves nothing
- * (chat-turn-end-still). The row is one line tall before the text arrives.
+ * No sign of work in progress here: the panel over the field says it, once
+ * (CHAT-WORK-02). The row is one line tall before the text arrives, so the text
+ * moves nothing (chat-turn-end-still).
  *
  * When the model reasons in another language than the chat, the server sends
  * the sentences translated and they replace the original ones, sentence by
@@ -84,7 +83,7 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
   if (!content && !partial) return null;
 
   return (
-    <div data-testid="reasoning-row" role="group" aria-label={tr('chat.reasoning.title')} className="relative min-h-5 py-1.5 pr-6">
+    <div data-testid="reasoning-row" role="group" aria-label={tr('chat.reasoning.title')} className="min-h-5 py-1.5">
       <div
         ref={setBodyEl}
         data-testid="reasoning-body"
@@ -93,7 +92,6 @@ export function ReasoningRow({ content, partial, messageId }: Props) {
       >
         {shown}
       </div>
-      {partial && <SparkLoader className="absolute bottom-1.5 right-0" activity="think" />}
     </div>
   );
 }

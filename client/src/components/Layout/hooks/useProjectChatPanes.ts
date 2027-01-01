@@ -101,8 +101,10 @@ export function useProjectChatPanes({
         // group first) — fall through to the targeted-placement block below.
         if (g && !(targetGroup && g.id !== targetGroup.id)) {
           setFocusedGroupId(g.id);
-          setGroups(prev =>
-            prev.map(gg => (gg.id === g.id ? { ...gg, activePaneId: paneId } : gg)),
+          // Already the one in front: nothing is activated twice (a link asks again until the start settles).
+          setGroups(prev => prev.some(gg => gg.id === g.id && gg.activePaneId === paneId)
+            ? prev
+            : prev.map(gg => (gg.id === g.id ? { ...gg, activePaneId: paneId } : gg)),
           );
           return;
         }

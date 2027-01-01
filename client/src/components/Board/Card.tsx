@@ -1,10 +1,11 @@
+import '../../lib/chatWorkWords';
 import '../../lib/i18n-board-words';
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
 import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, Clock, GitBranch, Link2, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Target, Timer, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, Clock, GitBranch, Link2, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Target, Timer, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useIsMergedHere } from './mergedBoards';
@@ -77,6 +78,7 @@ import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
 import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useSwapFreeze } from '../../state/swapFreeze';
+import { openUnattendedPage, usePagesInUse } from '../../state/unattendedPages';
 import { taskHasWork, uncommittedChipCount } from './chipKey';
 import { runInitiatorName } from './taskFilter';
 import { incompleteChip } from './createdByLabel';
@@ -88,7 +90,7 @@ import { channelChip } from './channelChip';
 import { CardChain } from './CardChain';
 import { useVersionOf } from './versionContext';
 import { ChannelChipView } from './ChannelChipView';
-import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
+import { STATUS_CHIP } from '../../lib/statusVisual';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { BoardCommandHint } from './BoardCommandHint';
 import { getProvidersSnapshotState, subscribeProvidersSnapshot } from '../../lib/providersSnapshotStore';
@@ -101,6 +103,12 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import '../../lib/i18n-card-words';
+import { cardWaits } from '../../lib/cardFact';
+import { GlobeInUse } from '../Shared/GlobeInUse';
+import { FACT_SIGNALS, NEUTRAL_CHIP, signOf } from '../../lib/rowState';
+
+const Stopped = signOf('needs-you')!;
+const Waits = signOf('waiting')!;
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -1113,6 +1121,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   // risolto dal server, così vale anche quando il bloccante non è fra i task
   // fetchati (sottotask, altro progetto, archiviato).
   const blockedChip = task.blockers?.length ? null : blockedByChip(task, tr);
+  const waits = cardWaits(task, tr, locale);
   // «Riaperta»: la card ERA in Done e non c'è più. Il fatto vive sulla card
   // (l'API lo dice), non solo nel thread — dalla colonna si vedeva solo il buco.
   const reopened = reopenedChip(task, tr, locale);
@@ -1165,7 +1174,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
+  const pageInUse = usePagesInUse({ taskIds: [task.id] })[0];
+  const hasMetaRow = !compact && !!(pageInUse || channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
     <div
@@ -1414,6 +1424,15 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           the same in every state. */}
       {hasMetaRow && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {pageInUse && (
+            <button
+              type="button"
+              data-testid="card-page-in-use"
+              title={tr('sidebar.backgroundPages.tip', { sites: pageInUse.site })}
+              onClick={(e) => { e.stopPropagation(); void openUnattendedPage(pageInUse); }}
+              className="tap-expand-y flex min-w-0 max-w-44 items-center gap-1 rounded bg-app-inset px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-secondary hover:bg-app-hover"
+            ><GlobeInUse size={12} /> <span className="min-w-0 truncate">{tr('chat.now.usesSite', { site: pageInUse.site })}</span></button>
+          )}
           {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la
               DECISIONE. Gli altri dicono in che rapporti sta la card (aspetta,
@@ -1425,28 +1444,28 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <span
               data-testid="card-system-delivered"
               title={systemDelivered.title}
-              className="flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><CircleSlash className="h-3 w-3 shrink-0" /> {systemDelivered.label}</span>
           )}
           {!titleOnly && blockedChip && (
             <span
               data-testid="card-blocked-by"
               title={blockedChip.title}
-              className="flex max-w-44 items-center gap-1 truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
-            ><Lock className="h-3 w-3 shrink-0" /> <span className="truncate">{blockedChip.label}</span></span>
+              className={`flex max-w-44 items-center gap-1 truncate rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
+            ><Waits className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{waits ?? blockedChip.label}</span></span>
           )}
           {reopened && (
             <span
               data-testid="card-reopened"
               title={reopened.title}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><RotateCcw className="h-3 w-3 shrink-0" /> {reopened.label}</span>
           )}
           {waitingOnThis && (
             <span
               data-testid="card-waiting-on-this"
               title={waitingOnThis.title}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><Link2 className="h-3 w-3 shrink-0" /> {waitingOnThis.label}</span>
           )}
           {task.parentTaskId && (
@@ -1504,7 +1523,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <span
               data-testid="card-uncommitted"
               title={tr('board.card.uncommittedTitle')}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><CircleSlash className="h-3 w-3 shrink-0" /> {uncommittedCount > 0
               ? tr('board.card.uncommittedFiles', { n: uncommittedCount })
               : tr('board.card.uncommitted')}</span>
@@ -1513,7 +1532,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <span
               data-testid="card-nothing-delivered"
               title={tr('board.card.nothingDeliveredTitle')}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><CircleSlash className="h-3 w-3 shrink-0" /> {tr('board.card.nothingDelivered')}</span>
           )}
           {lavoroInPlace && (
@@ -1607,7 +1626,7 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <span
               data-testid="card-checks-unknown"
               title={tr('board.card.checksUnknownTitle')}
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${STATUS_CHIP.wait}`}
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${NEUTRAL_CHIP}`}
             ><CircleHelp className="h-3 w-3 shrink-0" /> {tr('board.card.checksUnknown')}</span>
           )}
           {checksRed && (
@@ -1734,8 +1753,8 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
             <span
               data-testid="card-blocked-by"
               title={blockedChip.title}
-              className="flex max-w-44 items-center gap-1 truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
-            ><Lock className="h-3 w-3 shrink-0" /> <span className="truncate">{blockedChip.label}</span></span>
+              className={`flex max-w-44 items-center gap-1 truncate rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
+            ><Waits className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{waits ?? blockedChip.label}</span></span>
           )}
           {attesa && (
             <span
@@ -1956,12 +1975,12 @@ const CardBody = memo(function CardBody({ task, onOpen, showProject: showProject
           // «al lavoro», e mostrarlo come tale e' la bugia che questo chip
           // esiste per togliere.
           <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-mini font-medium ${STATUS_CHIP.wait}`}
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-mini font-medium ${FACT_SIGNALS['needs-you'].chip}`}
             // Per RISPONDERE serve la sessione, non la scheda: il testo diceva
             // «il tab del task», che è l'altra superficie e non ha un campo
             // dove rispondere a un turno vivo.
             title={tr('board.task.awaitingYouTitle')}
-          ><STATUS_ICON.wait className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
+          ><Stopped className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
         ) : heatHeld ? (
           <HeatCardLine card={task} />
         ) : (live && task.dispatchState === 'working') ? null : brakeHeld ? (

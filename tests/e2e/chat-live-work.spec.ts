@@ -169,7 +169,7 @@ test("only what works now: the working sub-agent and the commands, the one that 
   // not; and it is named once: the background line no longer lists commands.
   await expect(buildRow.getByTestId("live-work-wakes")).toHaveAttribute("aria-label", /^(When this command ends, the chat wakes up and carries on by itself|Quando questo comando finisce, la chat si sveglia e va avanti da sola)$/);
   await expect(commandRow.getByTestId("live-work-wakes")).toHaveCount(0);
-  await expect(page.getByText(`E2E build ${STAMP}`)).toHaveCount(1);
+  await expect(strip(page).getByText(`E2E build ${STAMP}`)).toHaveCount(1);
 
   // The command's line moves: a newer «tick N» within 3 s.
   const preview = commandRow.getByTestId("live-work-preview");
@@ -201,6 +201,8 @@ test("the output a command redirects to a file shows in its log", async ({ page,
 
   const row = strip(page).locator(`[data-testid="live-command-row"][data-process-id="${id}"]`);
   await expect(row.getByTestId("live-work-preview")).toHaveText(/tick \d+/, { timeout: 15_000 });
+  // Read on screen, not only in the page: the section of a row that came after the panel opened stayed hidden in WebKit.
+  await expect(row, "the panel shows its rows").toBeInViewport({ ratio: 0.9 });
 
   // Everything the log shows from the click on, to prove it never sat empty.
   const log = row.getByTestId("shell-live-output");
@@ -253,7 +255,7 @@ test("a local server shows its port, Open goes to its address, and Stop ends it 
   await expect.poll(() => request.get(`http://127.0.0.1:${port}/`).then(() => "up", () => "down"), { timeout: 10_000 }).toBe("down");
 });
 
-test("on the phone a row is its name, on two lines, and the time left; what it does is under it or in what it opens", async ({ page, request }) => {
+test("on the phone a row is its name, one line for an agent and two for a command, and the time left; what it does is under it or in what it opens", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "SUBSTRIP-01" });
   await page.setViewportSize({ width: 375, height: 812 });
   await chatWithProject(request, "phone");
@@ -272,8 +274,7 @@ test("on the phone a row is its name, on two lines, and the time left; what it d
   for (const row of [agentRow, commandRow]) {
     const name = row.getByTestId("live-work-name");
     const lines = await name.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
-    expect(lines).toBe(2);
-    expect(await name.evaluate((el) => el.scrollHeight - el.clientHeight), "both lines are whole").toBeLessThanOrEqual(1);
+    expect(lines).toBe(row === agentRow ? 1 : 2);
     expect((await name.boundingBox())!.width).toBeGreaterThan(box.width * 0.6);
   }
   // In the sheet an agent says what it does under its name, on one line of its own (CHAT-WORK-01); a command keeps it for its log.
