@@ -1,11 +1,11 @@
 /** What a card says in «Per te», read from the same places the card reads it. */
-import { isLandActionLabel, isPublishActionLabel, parseQuestionBlock } from '../../../../../shared/board';
+import { parseQuestionBlock } from '../../../../../shared/board';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../../shared/media-kind';
 import type { BoardTask, CardComment } from '../../../lib/board';
 import { askedWhileWorking, reviewPlaceOf, reviewPlaceText } from '../../../lib/reviewPlace';
 import { isVideoPath } from '../../../lib/mediaKind';
 import { stripMarkdown } from '../../../lib/stripMarkdown';
-import { readRoutedQuestion } from '../cardAsk';
+import { readRoutedQuestion, threadSpeaks } from '../cardAsk';
 import { cardCommentsFromRow } from '../cardComments';
 import { decisionLine, rowDelivery } from '../../../lib/rowDelivery';
 
@@ -31,18 +31,6 @@ export function forYouSource(task: BoardTask, comment: CardComment | null | unde
   if (task.humanAsk?.trim() && (task.humanAskShort?.trim() || task.humanAskOptions?.length)) return 'ask';
   if (threadSpeaks(task, comment)) return 'thread';
   return task.openQuestions?.length ? 'open' : 'ask';
-}
-
-/**
- * A question of the thread is the card's when it offers answers. Beside one the card declares or asked at work, only
- * when it asks something itself and offers more than a merge order: an old report that ends with the order to merge
- * would otherwise cover the question that waits.
- */
-function threadSpeaks(task: BoardTask, comment: CardComment | null | undefined): boolean {
-  const block = threadQuestion(comment);
-  if (!block?.options.length) return false;
-  if (!task.humanAsk?.trim() && !task.openQuestions?.length) return true;
-  return block.question.includes('?') && !block.options.every((option) => isLandActionLabel(option) || isPublishActionLabel(option));
 }
 
 /**

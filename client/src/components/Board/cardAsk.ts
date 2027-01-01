@@ -8,8 +8,9 @@
  */
 import { recommendedFirst } from '../../lib/recommendedAnswer';
 import { isPreviewablePath } from '../../../../shared/media-kind';
-import { CARRIED_QUESTION_OPENINGS, parseQuestionBlocks } from '../../../../shared/board';
+import { CARRIED_QUESTION_OPENINGS, isLandActionLabel, isPublishActionLabel, parseQuestionBlock, parseQuestionBlocks } from '../../../../shared/board';
 import type { OpenQuestion } from '../../../../shared/open-questions';
+import type { BoardTask } from '../../lib/board';
 import { readRecommendation } from '../Chat/questionAnswers';
 import { askClassLine, askClassOfText } from '../../../../shared/ask-class';
 import { isConsentClass } from '../../lib/answerKeys';
@@ -123,4 +124,16 @@ export function readAsk(comment: { content: string; media?: readonly string[] },
   // A picture nobody claimed is about the question: it stands beside the first one.
   if (steps[0]) steps[0].pictures = media.filter((m) => isPreviewablePath(m) && !taken.has(m));
   return steps;
+}
+
+/**
+ * Do the answers of a question of the thread belong to the card? Beside one the card declares or asked at work, only
+ * when it asks something itself and offers more than a merge order: an old report that ends with the order to merge
+ * would otherwise cover the question that waits. One rule for «For you» and the card of the columns.
+ */
+export function threadSpeaks(task: Pick<BoardTask, 'humanAsk' | 'openQuestions'>, comment: { content: string } | null | undefined): boolean {
+  const block = comment ? parseQuestionBlock(comment.content) : null;
+  if (!block?.options.length) return false;
+  if (!task.humanAsk?.trim() && !task.openQuestions?.length) return true;
+  return block.question.includes('?') && !block.options.every((option) => isLandActionLabel(option) || isPublishActionLabel(option));
 }

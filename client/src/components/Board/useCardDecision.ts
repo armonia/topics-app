@@ -22,7 +22,7 @@ import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media
 import { isAgentWorking } from '../../../../shared/board-base';
 import type { OpenQuestion } from '../../../../shared/open-questions';
 import type { CardAnswer } from './AnswerButtons';
-import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
+import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, threadSpeaks, type AskOption } from './cardAsk';
 import { choiceOfOption, reviewDecisions, usableQuestionOptions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
@@ -75,7 +75,9 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const declaredHere = source ? source === 'ask' : task.status === 'review' && reason?.vars.question?.trim() === task.humanAsk?.trim();
   const offered = !spent && declaredHere && task.humanAsk && task.humanAskOptions?.length ? task.humanAskOptions : undefined;
   const offeredUsable = useMemo(() => (offered ? usableQuestionOptions(task, offered, { t: tr }) : []), [offered, task, tr]);
-  const fromThread = !offered && !!comment && usable.length > 0 && !spent && (!source || source === 'thread');
+  // On the card, where nobody chose: a report of the thread never answers for the question that waits.
+  const covered = !source && !!(task.humanAsk?.trim() || task.openQuestions?.length) && !threadSpeaks(task, comment);
+  const fromThread = !offered && !!comment && usable.length > 0 && !spent && !covered && (!source || source === 'thread');
   const open = offered || fromThread || spent || (source && source !== 'open') ? NOTHING_ASKED : task.openQuestions ?? NOTHING_ASKED;
   // A card drawn this way outside Review is there because it asks.
   const openQuestion = !!reason?.vars.question || open.length > 0 || task.status !== 'review';
