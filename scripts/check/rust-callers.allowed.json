@@ -894,7 +894,6 @@
       "topics_server_shared::thinking_config_for native/server-shared/src/server/native_parity.rs",
       "topics_server_shared::warn_if_busy native/server-shared/src/server/sqlite_busy.rs",
       "topics_server_shared::warn_throttled_size native/server-shared/src/server/warn_throttled.rs",
-      "topics_server_subagents::Subagents::stop_cli_child native/server-subagents/src/routes.rs",
       "topics_server_system_around::AppleTranslator::with_request_timeout native/server-system-around/src/integrations/reasoning_translation.rs",
       "topics_server_system_around::BundleWatch::rev native/server-system-around/src/housekeeping/bundle.rs",
       "topics_server_system_around::FileTreeCache::set_watched native/server-system-around/src/housekeeping/file_tree.rs",

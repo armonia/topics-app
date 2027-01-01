@@ -275,6 +275,16 @@ impl NativeHost for Host {
         })
     }
 
+    /// A child of the tree that runs in a terminal. Asked while the module holds its turn
+    /// lock, which the end of a child takes too: the stop goes on by itself.
+    fn stop_cli_child(&self, id: &str) {
+        let Some(subagents) = self.app().and_then(|app| app.services.find::<Subagents>()) else {
+            return eprintln!("[subagent-native] not wired: server-subagents::Subagents, the terminal child {id} keeps working");
+        };
+        let id = id.to_string();
+        self.handle.spawn(async move { subagents.stop_cli_child(&id).await });
+    }
+
     /// A turn at work. The boot hold is none: the boot's own pass asks while it
     /// still holds the chat it gives up (Bun asks its open streams).
     fn is_busy(&self, session_key: &str) -> bool {
@@ -589,6 +599,37 @@ mod archive_tests {
         let natives = app.services.get::<NativeSubagents>();
         natives.send_to_native_child(&row, "more", None).await.expect("sent");
         assert_eq!(reported(2).await, (2, 2));
+    }
+
+    async fn rows(app: &Arc<App>, rows: String) {
+        app.ctx.db.write(move |db| db.execute_batch(&rows)).await.expect("rows");
+    }
+
+    fn one(app: &Arc<App>, query: &str) -> String {
+        app.ctx.db.read_blocking(|c| c.query_row(query, [], |r| r.get(0))).expect("read")
+    }
+
+    /// A Stop on a child reaches the children it launched in a terminal, and nobody else's.
+    ///
+    /// @covers SUBAGENT-19
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn stopping_a_child_stops_the_terminal_children_it_launched() {
+        let app = crate::wire::nodes::test_app("subagent-terminal-child");
+        let tree = "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('c','c','c','child','x','x');
+            INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES
+              ('a','parent','a','/tmp','running','topics','child','x'), ('its','child','t','/tmp','running','claude-code',NULL,'x'), ('other','parent','o','/tmp','running','claude-code',NULL,'x');";
+        rows(&app, tree.into()).await;
+        start(&app);
+        let row = app.ctx.db.read_blocking(|c| Ok(get_subagent_by_session_key(c, "child"))).expect("read").map(topics_server_subagents::native_row).expect("row");
+        app.services.get::<NativeSubagents>().stop_native_child(&row, false).await.expect("stopped");
+        let state = |id: &str| one(&app, &format!("SELECT state FROM subagents WHERE id = '{id}'"));
+        for _ in 0..200 {
+            if state("its") == "stopped" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert_eq!((state("a"), state("its"), state("other")), ("stopped".into(), "stopped".into(), "running".into()));
     }
 
     /// A child that is over leaves through the archive of the system
