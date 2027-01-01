@@ -19,7 +19,10 @@ import { recordedCases } from "../recorded";
 const DRIVER = process.env.TOPICS_AGENTS_SERVICES_DRIVER ?? join(import.meta.dir, "target/release/driver_services");
 if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-agents-around/Cargo.toml`);
 
-const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"] });
+// The Rust merges in the repositories of the test: identity and settings are the test's, not the machine's.
+const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"], env: {
+  ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_CONFIG_GLOBAL: "/dev/null",
+} });
 const waiting: Array<(line: string) => void> = [];
 // Split on "\n" only: `readline` also cuts at U+2028, which JSON leaves raw.
 let pending = "";
