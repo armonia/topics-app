@@ -1779,6 +1779,13 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash deploy/permanent-node/test-node-disk-guard-alive.sh
 
+      # The watchdog of the permanent node, in the same Python as the Mac that runs it. The failure it
+      # guards: the folders of the Rust server not read as node code, red here and run by nobody while
+      # the node sat down for two hours (01/01/2027). Fake node, no network, about a minute.
+      - name: Guardiano del nodo permanente (node-pool)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: python3 deploy/cloud-node/test_node_pool.py
+
       # The booking of the permanent node's runners. The failure it guards: one
       # runner booked by two runs, so a shard queues behind another run. About 20 s.
       - name: Prenotazione dei runner del nodo permanente (ci-permanent-reserve)
