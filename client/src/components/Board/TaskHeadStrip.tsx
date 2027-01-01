@@ -130,7 +130,9 @@ export function TaskHeadStrip({ phoneLead, deliveryOpen, detailsOpen, expandedDe
  * it (approve, send back, land, the choices), right above the composer, where
  * the person is already writing. Renders nothing when the card cannot be decided.
  */
-export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
+export function ReviewDecisionDock({ phone, busy, commentRef, decide, doLand, load, onChanged, saveField, sendBack, sending, setError, task, tr }: {
+  /** One line of «done when», opened by a tap, and the buttons on one row. */
+  phone: boolean;
   busy: boolean;
   commentRef: RefObject<HTMLTextAreaElement | null>;
   decide: (decision: 'approve' | 'reject', opts?: { force?: boolean; }) => Promise<void>;
@@ -145,16 +147,18 @@ export function ReviewDecisionDock({ busy, commentRef, decide, doLand, load, onC
   tr: Tr;
 }) {
   const [editingBar, setEditingBar] = useState(false);
+  const [barOpen, setBarOpen] = useState(false);
+  const barFolded = phone && !barOpen;
   if (!canDecideReview(task)) return null;
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
       {task.bar && (
         editingBar ? <BarLine testId="task-head-bar-edit" task={task} saveField={saveField} editing onEditing={setEditingBar} /> :
-        <p data-testid="task-head-bar" onClick={() => setEditingBar(true)} title={tr('board.task.editBarTitle')} className="line-clamp-6 w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover">
+        <p data-testid="task-head-bar" onClick={() => (barFolded ? setBarOpen(true) : setEditingBar(true))} title={tr('board.task.editBarTitle')} aria-expanded={phone ? barOpen : undefined} className={`${barFolded ? 'line-clamp-1' : 'line-clamp-6'} w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover`}>
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}
-      <div className="flex w-full flex-wrap items-center gap-1.5" data-testid="task-review-actions">
+      <div className="flex w-full flex-wrap items-center gap-1.5 max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>div]:shrink-0 max-md:[&>div]:flex-nowrap max-md:[&_button]:whitespace-nowrap max-md:[&:has([data-testid=task-land],[data-testid=task-choices]>:nth-child(2))_button]:px-2 max-md:[&:has([data-testid=task-land],[data-testid=task-choices]>:nth-child(2))_svg]:hidden" data-testid="task-review-actions">
         <ReviewDecisionRow
           task={task} busy={busy || sending}
           onAccept={() => decide('approve', { force: forcesChecksGate(task) })}
