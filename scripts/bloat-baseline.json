@@ -471,8 +471,6 @@
     "tests/e2e/split-dnd-matrix.spec.ts": 1643,
     "tests/e2e/topic-browser-window.spec.ts": 1836,
     "tests/unit/ws-outbound-schema.test.ts": 946,
-    "client/src/ui/fixtures/nocera-org/cards.ts": 1737,
-    "client/src/ui/fixtures/nocera-org/knowledge.ts": 1114,
     "native/server-claude-code/parity-provider.test.ts": 839,
     "native/server-db/parity.test.ts": 814,
     "native/server-relay/parity.test.ts": 1058,
