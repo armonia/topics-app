@@ -155,15 +155,21 @@ pub fn handed_cards<'a>(cards: &'a OpenCards, declarations: &HashMap<String, Dec
     out
 }
 
-/// The sub-agents whose parent's chat is open: their results, and what they ask at the end
-/// of a turn it opened, go there.
-pub fn read_followed(db: &Connection) -> rusqlite::Result<HashSet<String>> {
+/// The chat that runs a sub-agent.
+pub struct ParentChat {
+    pub id: String,
+    pub name: String,
+}
+
+/// The sub-agents whose parent's chat is open, by id: their results, and what they ask at the
+/// end of a turn it opened, go there.
+pub fn read_followed(db: &Connection) -> rusqlite::Result<HashMap<String, ParentChat>> {
     let mut query = db.prepare_cached(FOLLOWED_SQL)?;
-    let rows = query.query_map([], |r| r.get(0))?.collect();
+    let rows = query.query_map([], |r| Ok((r.get(0)?, ParentChat { id: r.get(1)?, name: r.get::<_, Option<String>>(2)?.unwrap_or_default() })))?.collect();
     rows
 }
 
-const FOLLOWED_SQL: &str = "SELECT s.id FROM subagents s JOIN topics p ON p.session_key = s.parent_session_key
+const FOLLOWED_SQL: &str = "SELECT s.id, p.id, p.name FROM subagents s JOIN topics p ON p.session_key = s.parent_session_key
        WHERE s.state IN ('running', 'retired') AND p.archived = 0 AND p.id <> s.id";
 
 /// Did the turn that just ended pin a question for the person? The ones left open by

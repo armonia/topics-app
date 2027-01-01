@@ -14,6 +14,8 @@ export const CLOSE_WAIT_KINDS = [
   "card",
   /** A person, declared by the agent: never settles by itself. */
   "person",
+  /** The chat that runs this one, its name as the label: a sub-agent declared a person and asked them nothing. */
+  "parent",
   /** A moment: settles when it passes. */
   "time",
   /** A question pinned above the chat, or one the last message asks. */

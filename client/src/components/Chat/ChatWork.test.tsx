@@ -154,6 +154,12 @@ describe('the row of a chat', () => {
     const later = new Date(today.getTime() + 3 * 86_400_000);
     expect(draw(waiting([wait({ kind: 'time', at: later.toISOString() })])).says()).toMatch(new RegExp(`Aspetta: ${later.getDate()} \\S+.*18:05`));
   });
+  test('a chat run by another one names it, and asks the person nothing', () => {
+    const row = draw(waiting([wait({ kind: 'parent', label: 'The game' })]));
+    expect(row.says()).toContain('Non aspetta te: la segue The game');
+    expect(row.byId('chat-work-row')?.props['data-standing']).toBe('onItsOwn');
+    expect(row.byId('chat-standing-answer')).toBeUndefined();
+  });
   test('no kind of wait prints a key or nothing', () => {
     for (const kind of CLOSE_WAIT_KINDS) {
       const said = draw(waiting([wait({ kind })])).says();

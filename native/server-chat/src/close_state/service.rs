@@ -10,9 +10,9 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
-use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic};
+use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
 use super::tail::{agent_spoke_last, follow_up_done, person_wrote_after, read_tail, ChatTail};
-use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
+use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
 use crate::external::util::parse_iso_ms;
 
 /// How long a burst of frames waits to become one pass.
@@ -150,6 +150,15 @@ pub struct CloseStates {
     wake_at: Option<i64>,
 }
 
+/// The declaration as it reads; the one on record keeps its words.
+fn waits_on_parent(d: &Declaration, parent: &ParentChat) -> Declaration {
+    let read = |w: &CloseWait| match w.kind {
+        WaitKind::Person => CloseWait::new(format!("parent:{}", parent.id), WaitKind::Parent, parent.name.clone()),
+        _ => w.clone(),
+    };
+    Declaration { waits: d.waits.iter().map(read).collect(), ..d.clone() }
+}
+
 /// The one other chat that already follows everything `waits` names.
 fn offer_of(topic_id: &str, waits: &[CloseWait], followers: &HashMap<String, Vec<&OpenTopic>>, cards: &OpenCards, tails: &HashMap<String, ChatTail>) -> Option<HandoffOffer> {
     if waits.is_empty() || waits.iter().any(|w| !matches!(w.kind, WaitKind::Pr | WaitKind::Card)) {
@@ -245,9 +254,10 @@ impl CloseStates {
             if let Some(asked) = (pass.asking)(&topic.id) {
                 facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false });
             }
-            // What a sub-agent asks the agent that wrote to it is that one's to answer.
-            let for_parent = tail.asks
-                && followed.contains(&topic.id)
+            let parent = followed.get(&topic.id);
+            let names_a_person = declaration.is_some_and(|d| d.waits.iter().any(|w| w.kind == WaitKind::Person));
+            let for_agent = parent.is_some()
+                && (tail.asks || names_a_person)
                 && match answers.for_agent {
                     Some(known) => known,
                     None => {
@@ -255,9 +265,13 @@ impl CloseStates {
                         *answers.for_agent.insert(agent_spoke_last(db, &topic.session_key)?)
                     }
                 };
+            // What a sub-agent asks the agent that wrote to it is that one's to answer, and so is
+            // the person it says it waits for: one it asks nothing is whoever runs it.
+            let asks_the_person = facts.iter().any(|f| f.wait.kind == WaitKind::Question);
+            let read = parent.zip(declaration).filter(|_| for_agent && names_a_person && !asks_the_person).map(|(parent, d)| waits_on_parent(d, parent));
             let verdict = close_verdict(CloseFacts {
                 working,
-                declaration,
+                declaration: read.as_ref().or(declaration),
                 declaration_stands: stands,
                 person_wrote_since: match declaration {
                     Some(d) => match &answers.person_wrote {
@@ -271,7 +285,7 @@ impl CloseStates {
                     },
                     None => false,
                 },
-                text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks && !for_parent, questions: tail.questions, waits },
+                text: TextFacts { verdict: tail.phrase.verdict, stands: tail.stands, asks: tail.asks && !for_agent, questions: tail.questions, waits },
                 unanswered: tail.unanswered,
                 cut_short: tail.cut_short,
                 pending: facts,

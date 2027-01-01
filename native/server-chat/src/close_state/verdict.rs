@@ -18,6 +18,8 @@ pub enum WaitKind {
     Person,
     /// Settles when it passes.
     Time,
+    /// The chat that runs this one: what a sub-agent declared as a person, with no question for them.
+    Parent,
     Question,
     Goal,
     Mail,
