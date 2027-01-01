@@ -21,7 +21,7 @@ use topics_server_mcp::ports::{CookieScan, McpConnection, Ports, RoutePorts, Vie
 use topics_server_mcp::server::{node_platform, Bridge, Progress};
 use topics_server_mcp::{catalog, extras};
 
-/// `withoutGatewayToken()` of `server/lib/child-env.ts`.
+/// `withoutGatewayToken()` of `scripts/lib/bridge/child-env.ts`.
 pub struct ChildEnv;
 
 impl McpChildEnv for ChildEnv {
@@ -77,7 +77,7 @@ impl McpConnection for Mounted {
 
     async fn call(&self, tool: &str, args: Value) -> Result<Value, String> {
         let args: Map<String, Value> = args.as_object().cloned().unwrap_or_default();
-        let answer = self.conn.call_tool(tool, &args).await.map_err(|e| e.to_string())?;
+        let answer = self.conn.call_tool(tool, &args, None).await.map_err(|e| e.to_string())?;
         let mut out = json!({ "content": answer.content });
         if let Some(images) = answer.images {
             out["images"] = serde_json::to_value(images).map_err(|e| e.to_string())?;

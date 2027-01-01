@@ -1,5 +1,5 @@
 /**
- * Each threshold that brings Bun back is made to fire: with a fake clock, and
+ * Each threshold that gives up on a server program is made to fire: with a fake clock, and
  * with a fake server process that hangs, grows or breaks. No real server.
  *
  * @covers RUSTSRV-10, RUSTSRV-06
@@ -8,8 +8,9 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { forgetSignals, limits, notPortedPath, notPortedRoutes, overload, readPs, sentinel, unaskedExit, type SentinelDeps, type Usage } from "./server-sentinel";
+import { markHealthy, rejectedKeys } from "./server-way-back";
 
 const L = limits({});
 const MINUTE = 60_000;
@@ -22,10 +23,10 @@ function world(over: Partial<SentinelDeps> & { until?: number } = {}): SentinelD
   const { until = 2 * 3_600_000, ...deps } = over;
   return {
     alive: () => clock < until,
-    selected: () => "rust",
     state: () => state,
     unhealthy: async () => null,
     usage: () => ({ rss: 100 * MB, cpuMs: 0 }),
+    warn: () => {},
     notPorted: () => [],
     integrity: async () => [],
     sleep: async (ms) => void (clock += ms),
@@ -77,9 +78,8 @@ describe("healthz", () => {
     expect(await sentinel(7, world({ unhealthy: probes(["no answer", null]), until: 10 * MINUTE }), L, true)).toBeNull();
   });
 
-  test("nothing to watch once the server ended or Bun was selected", async () => {
+  test("nothing to watch once the server ended", async () => {
     expect(await sentinel(7, world({ until: 0 }), L)).toBeNull();
-    expect(await sentinel(7, world({ selected: () => "bun", unhealthy: async () => "x" }), L)).toBeNull();
   });
 });
 
@@ -105,40 +105,37 @@ describe("routes not ported", () => {
   });
 });
 
+/** @covers RUSTSRV-10 */
 describe("memory and CPU", () => {
-  const usage = (at: (ms: number) => Usage, until?: number) => {
+  const DAY = 24 * 60 * MINUTE;
+  /** The sentinel over `until`, with the real numbers: what it said and when. */
+  const watched = async (at: (ms: number) => Usage, until = DAY) => {
+    const said: [number, string][] = [];
     let deps: ReturnType<typeof world>;
-    deps = world({ usage: () => at(deps.clock()), until });
-    return deps;
+    deps = world({ usage: () => at(deps.clock()), warn: (reason) => said.push([deps.clock() / MINUTE, reason]), until });
+    return { gaveUp: await sentinel(7, deps, L), said };
   };
 
-  test("memory above 1400 MB for 30 minutes brings Bun back, and not before", async () => {
-    const deps = usage(() => ({ rss: 1401 * MB, cpuMs: 0 }));
-    expect(await sentinel(7, deps, L)).toEqual({ reason: "memory above 1400 MB for 30 minutes (now 1401 MB)", drain: true });
-    expect(deps.clock()).toBe(30 * MINUTE);
-    expect(await sentinel(7, usage(() => ({ rss: 1401 * MB, cpuMs: 0 }), 29 * MINUTE), L)).toBeNull();
+  test("CPU above a whole core for a day is said once, after 30 minutes, and the server stays", async () => {
+    expect(await watched((ms) => ({ rss: 100 * MB, cpuMs: ms * 1.1 }))).toEqual({ gaveUp: null, said: [[30, "CPU at 110% of a core for 30 minutes"]] });
   });
 
-  test("a dip within the half hour starts it over", async () => {
-    const deps = usage((ms) => ({ rss: (ms === 20 * MINUTE ? 500 : 1500) * MB, cpuMs: 0 }));
-    expect((await sentinel(7, deps, L))?.reason).toStartWith("memory above");
-    expect(deps.clock()).toBe(50 * MINUTE + L.everyMs);
+  test("memory above 1400 MB for a day is said once, and not before 30 minutes", async () => {
+    const heavy = () => ({ rss: 1401 * MB, cpuMs: 0 });
+    expect(await watched(heavy)).toEqual({ gaveUp: null, said: [[30, "memory above 1400 MB for 30 minutes (now 1401 MB)"]] });
+    expect((await watched(heavy, 29 * MINUTE)).said).toEqual([]);
   });
 
-  test("CPU above a whole core over 30 minutes brings Bun back", async () => {
-    const found = await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 1.1 })), L);
-    expect(found).toEqual({ reason: "CPU at 110% of a core for 30 minutes", drain: true });
+  test("a second stretch is said again, and a dip within the half hour starts it over", async () => {
+    const { said } = await watched((ms) => ({ rss: (ms === 20 * MINUTE || ms === 2 * 60 * MINUTE ? 500 : 1500) * MB, cpuMs: 0 }), 4 * 60 * MINUTE);
+    expect(said.map(([minute]) => Math.round(minute))).toEqual([50, 150]);
   });
 
-  test("below it, or a short burst, does not", async () => {
-    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: ms * 0.9 })), L)).toBeNull();
-    // Five minutes of three whole cores in an hour of quiet.
-    expect(await sentinel(7, usage((ms) => ({ rss: 100 * MB, cpuMs: Math.min(ms, 5 * MINUTE) * 3 })), L)).toBeNull();
+  test("below the numbers, or a short burst, nothing is said", async () => {
+    expect((await watched((ms) => ({ rss: 850 * MB, cpuMs: ms * 0.9 }))).said).toEqual([]);
+    // Five minutes of three whole cores in a day of quiet.
+    expect((await watched((ms) => ({ rss: 100 * MB, cpuMs: Math.min(ms, 5 * MINUTE) * 3 }))).said).toEqual([]);
     expect(overload([{ at: 0, rss: 2000 * MB, cpuMs: 0 }], L)).toBeNull();
-  });
-
-  test("the ordinary use of the real server, 850 MB and 90% of a core, does not bring Bun back", async () => {
-    expect(await sentinel(7, usage((ms) => ({ rss: 850 * MB, cpuMs: ms * 0.9 })), L)).toBeNull();
   });
 
   test("the environment still sets both numbers", () => {
@@ -169,9 +166,21 @@ test("two unasked exits in an hour bring Bun back; asked ones and old ones do no
   rmSync(home, { recursive: true, force: true });
 });
 
+/** @covers RUSTSRV-13 */
+test("a restart that was asked for never brings Bun back", () => {
+  const home = mkdtempSync(join(tmpdir(), "asked-restart-"));
+  for (const at of [0, 1000, 2000]) expect(unaskedExit(home, 76, at, L)).toBeNull();
+  // Only one real failure so far: the asked restarts left no mark beside it.
+  expect(unaskedExit(home, 1, 3000, L)).toBeNull();
+  rmSync(home, { recursive: true, force: true });
+});
+
 // ---- the real process: `server-engine.ts` against a fake server ----
 
 const ENGINE = join(import.meta.dir, "server-engine.ts");
+/** The program the fake server stands for, and the previous one kept beside it. */
+const RUNNING = "a".repeat(40);
+const PREVIOUS = "b".repeat(40);
 
 /** Serves what the checks ask. Files in its folder change how it behaves. */
 const FAKE = `
@@ -205,21 +214,25 @@ async function until(what: () => boolean, ms = 30_000): Promise<void> {
   }
 }
 
-/** A fake Rust server, the switch on, and the check that `start-prod.sh` runs beside it. */
-function switchedOn(env: Record<string, string> = {}) {
+/** A fake server, a previous program to go back to, and the check `start-prod.sh` runs beside it. */
+function started(env: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sentinel-live-"));
   folders.push(dir);
   const home = join(dir, "home");
   const data = join(dir, "data");
   mkdirSync(home);
   mkdirSync(data);
-  writeFileSync(join(home, "server-engine"), "rust\n");
+  const previous = join(home, "server-rs", PREVIOUS, "topics-server-rs");
+  mkdirSync(dirname(previous), { recursive: true });
+  writeFileSync(previous, `#!/bin/sh\necho '{"key":"${PREVIOUS}"}'\n`, { mode: 0o755 });
+  markHealthy(home, PREVIOUS, dir);
+  writeFileSync(join(home, "server-engine-running"), `${RUNNING}\n`);
   new Database(join(data, "topics.db")).run("CREATE TABLE t (id INTEGER)");
   const script = join(dir, "topics-server-rs.js");
   writeFileSync(script, FAKE);
   const childEnv = {
     ...process.env, TOPICS_HOME: home, DATA_DIR: data, TOPICS_DATA_DIR: data, TOPICS_ENGINE_STABLE_S: "0.2", TOPICS_ENGINE_EVERY_S: "0.1",
-    TOPICS_SENTINEL_EVERY_S: "0.1", TOPICS_SENTINEL_STOP_S: "1", ...env,
+    TOPICS_SENTINEL_EVERY_S: "0.1", TOPICS_SENTINEL_STOP_S: "1", TOPICS_ALARM_BANNER: "0", ...env,
   };
   const spawn = (cmd: string[]) => {
     const child = Bun.spawn(cmd, { env: childEnv, stdout: "pipe", stderr: "inherit" });
@@ -230,25 +243,25 @@ function switchedOn(env: Record<string, string> = {}) {
   const verdict = () => {
     try { return JSON.parse(readFileSync(join(home, "server-engine-verdict.json"), "utf8")) as { ok: boolean; reason: string }; } catch { return null; }
   };
-  return { dir, home, data, server, spawn, verdict, selected: () => (existsSync(join(home, "server-engine")) ? "rust" : "bun") };
+  return { dir, home, data, server, spawn, verdict, given: () => rejectedKeys(home) };
 }
 
 async function watched(env: Record<string, string> = {}) {
-  const w = switchedOn(env);
+  const w = started(env);
   await until(() => existsSync(join(w.home, "daemon-state.json")));
-  const check = w.spawn([process.execPath, ENGINE, "check", "--pid", String(w.server.pid)]);
+  const check = w.spawn([process.execPath, ENGINE, "check", "--pid", String(w.server.pid), "--key", RUNNING]);
   // Healthy first: what comes next is the sentinel's to see, not the boot check's.
   await until(() => w.verdict()?.ok === true);
   return { ...w, check };
 }
 
 describe.skipIf(process.platform === "win32")("a running server", () => {
-  test("that hangs is killed and Bun is selected", async () => {
+  test("that hangs is killed and its program given up", async () => {
     // Three probes of the ten seconds of production ran past the test's limit on a loaded node.
-    const w = await watched({ TOPICS_ENGINE_CALL_S: "1" });
+    const w = await watched({ TOPICS_SENTINEL_CALL_S: "1" });
     writeFileSync(join(w.dir, "hang"), "");
     await w.check.exited;
-    expect(w.selected()).toBe("bun");
+    expect(w.given()).toEqual([RUNNING]);
     expect(w.verdict()?.reason).toStartWith("healthz failed 3 times in a row: no answer");
     await w.server.exited;
     expect(w.server.signalCode).toBe("SIGKILL");
@@ -268,8 +281,8 @@ describe.skipIf(process.platform === "win32")("a running server", () => {
     writeFileSync(join(w.data, "topics.db"), "this is not a database ".repeat(200));
     await w.check.exited;
     await w.server.exited;
-    expect(w.selected()).toBe("bun");
-    expect(w.verdict()?.reason).toStartWith("integrity_check: SQLITE_NOTADB (the database copy taken before Rust is");
+    expect(w.given()).toEqual([RUNNING]);
+    expect(w.verdict()?.reason).toStartWith("integrity_check: SQLITE_NOTADB");
     expect(existsSync(join(w.dir, "asked"))).toBe(false);
   }, 60_000);
 
@@ -278,57 +291,59 @@ describe.skipIf(process.platform === "win32")("a running server", () => {
     writeFileSync(notPortedPath(w.home), ["a", "b", "c"].map((r) => `${Date.now()} GET /api/${r}\n`).join(""));
     await w.check.exited;
     await w.server.exited;
-    expect(w.selected()).toBe("bun");
+    expect(w.given()).toEqual([RUNNING]);
     expect(w.verdict()?.reason).toStartWith("3 routes not ported");
     expect(readFileSync(join(w.dir, "asked"), "utf8")).toBe("/__daemon/restart-when-idle?zeroTurns=1\n");
   }, 60_000);
 
-  test("that takes too much memory is read from ps and sent back", async () => {
+  /** @covers RUSTSRV-06 */
+  test("that takes too much memory is read from ps, said, and left running", async () => {
     const w = await watched({ TOPICS_SENTINEL_MEMORY_MB: "1", TOPICS_SENTINEL_WINDOW_S: "1" });
-    await w.check.exited;
-    expect(w.selected()).toBe("bun");
-    expect(w.verdict()?.reason).toStartWith("memory above 1 MB");
+    const queued = () => { try { return readFileSync(join(w.home, "server-engine-unsaid"), "utf8"); } catch { return ""; } };
+    // This stand-in takes no notification: the news stays queued.
+    await until(() => queued().includes("memory above 1 MB"));
+    expect(w.given()).toEqual([]);
+    expect(w.verdict()?.ok).toBe(true);
+    expect(w.server.exitCode).toBeNull();
   }, 60_000);
 
-  test("ended twice without being asked is not started again", async () => {
-    const w = switchedOn();
-    for (const [code, expected] of [["0", "rust"], ["137", "rust"], ["101", "bun"]] as const) {
-      await w.spawn([process.execPath, ENGINE, "exited", "--code", code]).exited;
-      expect(w.selected()).toBe(expected);
+  test("a proven program that ends twice without being asked is given up", async () => {
+    const w = started();
+    markHealthy(w.home, RUNNING, w.dir);
+    for (const [code, expected] of [["0", []], ["76", []], ["137", []], ["101", [RUNNING]]] as const) {
+      await w.spawn([process.execPath, ENGINE, "exited", "--pid", code, "--key", RUNNING, "--code", code]).exited;
+      expect(w.given()).toEqual([...expected]);
     }
     expect(w.verdict()?.reason).toContain("2 times in an hour");
+  }, 60_000);
+
+  test("one that never passed a boot check is given up at its first unasked end", async () => {
+    const w = started();
+    await w.spawn([process.execPath, ENGINE, "exited", "--pid", "1", "--key", RUNNING, "--code", "101"]).exited;
+    expect(w.given()).toEqual([RUNNING]);
   }, 60_000);
 });
 
 describe.skipIf(process.platform === "win32")("the way back by hand", () => {
   for (const [flag, asked] of [[null, "/__daemon/restart-when-idle?zeroTurns=1"], ["--now", "/__daemon/shutdown"]] as const) {
-    test(`bun ${flag ?? "(no flag)"} asks ${asked}`, async () => {
-      const w = switchedOn({ TOPICS_ENGINE_BOOT_S: "20" });
+    test(`previous ${flag ?? "(no flag)"} asks ${asked}`, async () => {
+      const w = started();
+      writeFileSync(join(w.home, "server-engine-supervisor"), String(process.pid));
       await until(() => existsSync(join(w.home, "daemon-state.json")));
-      const back = w.spawn([process.execPath, ENGINE, "bun", ...(flag ? [flag] : [])]);
+      const back = w.spawn([process.execPath, ENGINE, "previous", ...(flag ? [flag] : [])]);
       await w.server.exited;
-      // What the supervisor does next: the Bun server.
-      const bun = join(w.dir, "bun-server.js");
-      writeFileSync(bun, FAKE);
-      w.spawn([process.execPath, bun, w.dir, w.home]);
+      // What the supervisor does next: the previous program, found healthy by its check.
+      const next = w.spawn([process.execPath, join(w.dir, "topics-server-rs.js"), w.dir, w.home]);
+      writeFileSync(join(w.home, "server-engine-verdict.json"), JSON.stringify({ pid: next.pid, ok: true, reason: "healthy" }));
       expect(await back.exited).toBe(0);
       expect(readFileSync(join(w.dir, "asked"), "utf8")).toBe(`${asked}\n`);
-      expect(w.selected()).toBe("bun");
+      expect(w.given()).toEqual([RUNNING]);
     }, 60_000);
   }
 });
 
-test("the supervisor tells how each Rust server ended, before it reads the switch again", () => {
+test("the supervisor tells how each server ended, before it chooses a program again", () => {
   const supervisor = readFileSync(join(import.meta.dir, "start-prod.sh"), "utf8");
-  const told = supervisor.indexOf('server-engine.ts" exited --code "$code"');
+  const told = supervisor.indexOf('server-engine.ts" exited --pid');
   expect(told).toBeGreaterThan(supervisor.indexOf('wait "$SERVER_PID"; code=$?'));
-});
-
-test("the supervisor starts no Rust server without a fresh copy of the database", () => {
-  const supervisor = readFileSync(join(import.meta.dir, "start-prod.sh"), "utf8");
-  const failed = supervisor.indexOf('server-engine.ts" backup; then');
-  expect(failed).toBeGreaterThan(0);
-  const branch = supervisor.slice(failed, supervisor.indexOf("fi\n", failed));
-  expect(branch).toContain('revert "database copy failed"');
-  expect(branch).toContain("continue");
 });

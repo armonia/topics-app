@@ -542,7 +542,7 @@ fn tray_primary_chosen_asks_before_it_hands_over() {
     let Some(Action::PrimarySwitch { machine, name, confirm }) = action_for(&id, &None) else { panic!("not a handover: {id}") };
     assert_eq!((machine.as_str(), name.as_str()), ("srv", "Server"));
     assert!(confirm.starts_with("Passa a Server?"), "{confirm}");
-    assert!(matches!(action_for(crate::tray_menu_primary::CLAIM_ID, &None), Some(Action::PrimaryClaim { .. })));
+    assert!(matches!(action_for(crate::tray_menu_primary::CLAIM_ID, &None), Some(Action::PrimaryClaim)));
     assert!(action_for("primary-switch:", &None).is_none(), "no machine, no handover");
 }
 

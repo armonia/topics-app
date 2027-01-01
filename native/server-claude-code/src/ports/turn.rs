@@ -84,8 +84,8 @@ pub trait StreamEvents {
 pub trait InputHost {
     /// `PARTIAL_ARGS_EMIT_MS`.
     fn partial_args_emit_ms(&self) -> i64;
-    /// `extractPrimaryToolArg(buf, { open: true })`.
-    fn extract_primary_tool_arg(&self, buf: &str) -> Option<(String, String)>;
+    /// `extractPartialToolArgs`: what a call still being written can show.
+    fn extract_partial_tool_args(&self, name: &str, buf: &str) -> Option<Map<String, Value>>;
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value>;
     fn is_spawned_child_session(&self, session_key: &str) -> bool;
 }

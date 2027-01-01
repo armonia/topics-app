@@ -1,7 +1,7 @@
 //! What the golden cannot reach: it has no page, and no case asks these.
 
 use topics_server_browser_api::snapshot::{diff, ref_after_resnapshot, serialize, Element, Snapshot};
-use topics_server_browser_api::{collect_browser_context_ids, resolve_agent_nav_url, safe_handle, stateless, FramingProbe, LocalFiles, Request};
+use topics_server_browser_api::{collect_browser_context_ids, resolve_agent_nav_url, safe_handle, servable_url, stateless, FramingProbe, LocalFiles, Request};
 
 fn element(reference: i64, role: &str, name: &str) -> Element {
     Element { reference, role: role.into(), name: name.into(), ..Default::default() }
@@ -32,6 +32,7 @@ fn a_handle_is_one_path_segment() {
     assert!(safe_handle("..").is_err());
 }
 
+/// @covers KEEPLIST-01
 #[test]
 fn the_keep_list_reads_both_shapes_even_in_broken_json() {
     let blobs = [r#"{"panes":["browser:b","browser:\/srv\/a"]}"#, r#"{"contextId": "a", broken"#];
@@ -55,6 +56,7 @@ impl LocalFiles for Media {
     }
 }
 
+/// @covers LOCALURL-01
 #[test]
 fn an_agent_sees_a_local_file_over_http_and_never_as_a_file() {
     let resolve = |url: &str, relative| resolve_agent_nav_url(url, "browser_open", relative, Some(&Media), false);
@@ -62,6 +64,14 @@ fn an_agent_sees_a_local_file_over_http_and_never_as_a_file() {
     assert_eq!(resolve("http://localhost:13333/api/media?path=%2Fmedia%2Fx", true).unwrap(), "/api/media?path=%2Fmedia%2Fx");
     assert!(resolve("file:///etc/passwd", false).unwrap_err().contains("outside the paths"));
     assert!(resolve("chrome://settings", false).unwrap_err().contains("not allowed"));
+}
+
+#[test]
+fn a_file_reference_sent_by_a_phone_loads_on_this_server() {
+    let served = |url: &str| servable_url(url, &Media).unwrap();
+    assert_eq!(served("/api/media?path=%2Fmedia%2Fx.html").as_deref(), Some("https://127.0.0.1:3333/api/media?path=%2Fmedia%2Fx.html"));
+    assert_eq!(served("/media/x.html").as_deref(), Some("https://127.0.0.1:3333/api/media?path=%2Fmedia%2Fx.html"));
+    assert_eq!(served("https://example.com/api/media?path=%2Fx"), None);
 }
 
 fn get(path: &str, query: &[(&str, &str)]) -> Request {

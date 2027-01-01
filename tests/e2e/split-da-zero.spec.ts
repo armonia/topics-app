@@ -22,6 +22,7 @@ import { projectRow } from "./helpers/project-row";
 import { restDragAt } from "./helpers/rest-drag";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 // The tabs at the side, the default a person gets: the suite runs with both
@@ -34,7 +35,7 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
-/** The row menu's Layout level, then one side. */
+/** The Layout level of the row's menu, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
@@ -284,7 +285,7 @@ test.describe("split, from zero", () => {
       await expect(row(page, two.name)).toBeVisible({ timeout: 20_000 });
 
       await openBeside(page, two.name, /^(Apri a destra|Open on the right)$/);
-      const map = project.locator("xpath=..").getByTestId("split-mini-map");
+      const map = project.locator('xpath=ancestor::*[contains(@class, "row-head")][1]').getByTestId("split-mini-map");
       await expect(map).toHaveCount(1, { timeout: 10_000 });
       await expect(map.locator(":scope > span > span")).toHaveCount(2);
     } finally {
@@ -382,7 +383,7 @@ test.describe("split, from zero", () => {
         const git = el.querySelector<HTMLElement>('[data-testid="project-sidebar-git-section"]');
         return { ground: s.backgroundColor, edge: s.borderRightWidth, radius: git ? getComputedStyle(git).borderTopLeftRadius : "" };
       });
-      expect(column).toEqual({ ground: "rgba(0, 0, 0, 0)", edge: "0px", radius: "12px" });
+      expect(column).toEqual({ ground: "rgba(0, 0, 0, 0)", edge: "0px", radius: "8px" });
       // A command on the open column opens or closes its section.
       const gitSection = page.getByTestId("project-sidebar-git-section");
       const gitOpen = await gitSection.evaluate((el) => el.clientHeight);
@@ -719,8 +720,9 @@ test.describe("split, from zero", () => {
         // The reference: an open tab has its ground, it is active. Since LAYOUT-43 a chat inside an open project's
         // card is drawn 4px in from the card, and those 4px come off its own padding (it was 8, with the row 6 + 16px
         // in), so its name stays on the project name's column. A chat at rest is one line of text (LAYOUT-47),
-        // 32 plus the card's hairline on each side.
-        tab: { h: 34, pl: "4px", pr: "4px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
+        // 32 plus the card's hairline on each side. At the right a chat with a sign or a time keeps 8: with the card's
+        // own 4px, its end stands on the line of every other row's.
+        tab: { h: 34, pl: "4px", pr: "8px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
         board: { h: 32, pl: "4px", pr: "4px", ground: NONE }, me: row(34, NONE), header: row(32, NONE),
         // A closed island is only its header, a row's 32 (LAYOUT-47): no ground of its own either.
         island: { h: 32, pl: "0px", pr: "0px", ground: NONE },
@@ -735,7 +737,7 @@ test.describe("split, from zero", () => {
         return { island: m.island?.ground !== NONE, header: m.header?.ground };
       }, { timeout: 5_000 }).toEqual({ island: true, header: NONE });
       await processes.click();
-      await page.getByTestId("identity-me-profile").click();
+      await pressUserCard(page.getByTestId("identity-me-profile"));
       await page.mouse.move(900, 500);
       await expect.poll(async () => (await measure()).me?.ground, { timeout: 5_000 }).not.toBe(NONE);
       // The menu is lazy: an Escape sent before it mounts is lost, and the

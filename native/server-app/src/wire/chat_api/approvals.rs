@@ -4,6 +4,7 @@
 mod cards;
 mod permission_ports;
 pub(crate) use permission_ports::ask_reviewer;
+pub(in crate::wire) use relay::owed_by_call;
 pub(super) mod relay;
 mod tool_response_ports;
 
@@ -31,6 +32,13 @@ use crate::wire::chat_around::person::Person;
 use crate::App;
 
 use permission_ports::Ports;
+
+/// What a poll leg of a question does once it holds the answer.
+#[cfg(test)]
+pub(crate) fn answered_in_chat(app: &Arc<App>, ask_id: &str) {
+    use topics_server_chat_api::ports::PermissionPorts;
+    Ports::new(app, app.ctx.clone()).clear_routed_ask(ask_id);
+}
 
 fn info(method: &Method, uri: &Uri, headers: &HeaderMap, body: &Bytes) -> RequestInfo {
     RequestInfo {

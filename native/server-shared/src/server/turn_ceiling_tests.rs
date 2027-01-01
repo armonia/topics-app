@@ -10,6 +10,7 @@ struct Rig {
     load: Mutex<Option<f64>>,
     heat: Mutex<HeatReading>,
     people: Mutex<Vec<String>>,
+    cut: Mutex<Vec<String>>,
     said: Mutex<Vec<(String, bool)>>,
     marks: Mutex<HashMap<String, i64>>,
     looks: AtomicUsize,
@@ -31,6 +32,9 @@ impl TurnCeilingHost for Rig {
     }
     fn person_waits(&self, session_key: &str) -> bool {
         self.people.lock().unwrap().iter().any(|p| p == session_key)
+    }
+    fn resumes_cut(&self, session_key: &str) -> bool {
+        self.cut.lock().unwrap().iter().any(|p| p == session_key)
     }
     fn on_queued(&self, session_key: &str, queued: bool) {
         self.said.lock().unwrap().push((session_key.to_string(), queued));
@@ -309,6 +313,39 @@ async fn who_has_a_person_waiting_goes_first_but_never_ahead_of_an_overdue_one()
     assert_eq!(went(&host), ["old"]);
 }
 
+/// @covers TURN-CEILING-07
+#[tokio::test]
+async fn the_overdue_ones_start_one_at_a_time_on_a_full_machine() {
+    let (ceiling, host) = busy_night();
+    host.heat.lock().unwrap().cpu_pct = Some(100.0);
+    for n in 0..6 {
+        drop(ceiling.admit(&format!("s{n}")));
+        host.now.fetch_add(1, Ordering::SeqCst);
+    }
+    host.now.fetch_add(20 * 60_000, Ordering::SeqCst);
+    ceiling.pump();
+    assert_eq!(went(&host), ["s0"], "not a group of them at once");
+    pass(&ceiling, &host, 18_000);
+    assert_eq!(went(&host), ["s0"]);
+    pass(&ceiling, &host, 2_000);
+    assert_eq!(went(&host), ["s0", "s1"]);
+}
+
+/// A mark left behind came back after a restart as a wait long overdue, and went
+/// ahead of everybody.
+///
+/// @covers TURN-CEILING-07
+#[tokio::test]
+async fn a_chat_that_leaves_the_line_because_it_works_leaves_no_mark() {
+    let (ceiling, host) = rig(Some(1));
+    host.active.lock().unwrap().push("other".into());
+    drop(ceiling.admit("written-in"));
+    assert!(host.marks.lock().unwrap().contains_key("written-in"));
+    host.active.lock().unwrap().push("written-in".into());
+    ceiling.pump();
+    assert!(host.marks.lock().unwrap().is_empty());
+}
+
 /// A host that takes a lock of its own, as the server's do, and is asked by
 /// two threads at once: read under the line's lock it would close the circle.
 ///
@@ -391,4 +428,46 @@ fn a_chat_is_read_once_however_many_turns_ask() {
     assert!(!ask("b", 20));
     assert_eq!(reads.load(Ordering::SeqCst), 2);
     assert!(!ask("a", 1_000), "a later look reads again");
+}
+
+/// @covers TURN-CEILING-10
+#[tokio::test]
+async fn on_a_full_machine_a_cut_chat_resumes_within_two_minutes_and_the_others_stay_in_line() {
+    let (ceiling, host) = rig(Some(2));
+    host.active.lock().unwrap().extend(["a".to_string(), "b".to_string()]);
+    host.cut.lock().unwrap().extend(["cut-1".to_string(), "cut-2".to_string()]);
+    let other = tokio::spawn(ceiling.admit("other"));
+    let first = tokio::spawn(ceiling.admit("cut-1"));
+    let second = tokio::spawn(ceiling.admit("cut-2"));
+    host.now.fetch_add(59_000, Ordering::SeqCst);
+    ceiling.pump();
+    assert!(!settled(&first).await);
+    host.now.fetch_add(1_000, Ordering::SeqCst);
+    ceiling.pump();
+    assert!(settled(&first).await);
+    // Many cuts at once still come back one at a time.
+    assert!(!settled(&second).await && !settled(&other).await);
+    host.now.fetch_add(60_000, Ordering::SeqCst);
+    ceiling.pump();
+    assert!(settled(&second).await);
+    assert!(!settled(&other).await);
+}
+
+/// @covers TURN-CEILING-10
+#[tokio::test]
+async fn memory_and_the_resume_ceiling_hold_a_cut_chat_too() {
+    let (ceiling, host) = rig(None);
+    host.cut.lock().unwrap().push("cut".to_string());
+    *host.active.lock().unwrap() = (0..28).map(|i| format!("open-{i}")).collect();
+    let task = tokio::spawn(ceiling.admit("cut"));
+    host.now.fetch_add(60_000, Ordering::SeqCst);
+    ceiling.pump();
+    assert!(!settled(&task).await);
+    host.active.lock().unwrap().truncate(27);
+    host.heat.lock().unwrap().at_limit = Some("the computer is out of memory".to_string());
+    ceiling.pump();
+    assert!(!settled(&task).await);
+    host.heat.lock().unwrap().at_limit = None;
+    ceiling.pump();
+    assert!(settled(&task).await);
 }

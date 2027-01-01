@@ -55,6 +55,7 @@ pub fn prepare_turn_messages(port: &impl IntakePort, req: &ChatRequest, turn: &m
         }
     };
     let stored_id = js::display_opt(stored.get("id"));
+    turn.lead_row = Some(stored_id.clone());
     if let Some(slot) = &turn.idempotency_slot {
         port.idempotency_remember(slot, &stored_id);
     }

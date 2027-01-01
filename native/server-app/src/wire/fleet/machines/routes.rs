@@ -18,6 +18,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::{js, Ctx, Reply, Role};
 use topics_server_fleet::api::machine::{Machine, StoreError};
 use topics_server_fleet::api::nodes::{Choice, NodeCallError, NodeFailureReason};
+use topics_server_fleet::api::primary::PRIMARY_HOLD_RELEASE_PATH;
 use topics_server_fleet::machine::inputs::{normalize_repository_key, offload_config_is_valid, parse_policy_shape, query_value, url_host};
 use topics_server_fleet::machine::metrics::read_local_metrics;
 use topics_server_fleet::machine::providers::{self, match_server, Whereabouts};
@@ -33,6 +34,7 @@ use super::ports::{self, is_cloud_base_url, not_wired};
 use super::services::{Machines, Pairing};
 use super::{agents, routes_delegated, routes_primary};
 use crate::wire::chat_around::person::Person;
+use crate::wire::tasks::Board;
 
 pub type St = Extension<Arc<Machines>>;
 
@@ -138,14 +140,37 @@ pub fn router(machines: Arc<Machines>) -> Router<Ctx> {
     router.route_layer(axum::middleware::from_fn_with_state(machines.clone(), fence)).route_layer(Extension(machines))
 }
 
+/// A new network name makes a new row, while the role keeps the id it had: the
+/// row of that id is shown with today's name and life, the new one with the old
+/// name. Otherwise this computer reads as another one that stopped answering.
+fn show_as_itself(rows: &mut [Machine], local: &str, today: &str) {
+    let at = |id: &str| rows.iter().position(|row| text(&row.id) == id);
+    let (Some(own), Some(new)) = (at(local), at(today)) else { return };
+    if own == new {
+        return;
+    }
+    let live = rows[new].clone();
+    let old = rows[own].clone();
+    for (row, from) in [(own, live), (new, old)] {
+        let row = &mut rows[row];
+        (row.name, row.hostname) = (from.name, from.hostname);
+        (row.status, row.last_heartbeat_at, row.last_seen_at) = (from.status, from.last_heartbeat_at, from.last_seen_at);
+    }
+    rows[new].status = json!("offline");
+}
+
 async fn list(Extension(m): St, method: Method) -> Response {
     if method != Method::GET {
         return not_found();
     }
-    let rows = match m.store.list().await {
-        Ok(rows) => rows,
-        Err(error) => return internal(error),
+    let (mut rows, today) = match (m.store.list().await, m.store.get_local().await) {
+        (Ok(rows), Ok(today)) => (rows, today),
+        (Err(error), _) | (_, Err(error)) => return internal(error),
     };
+    let local = m.role.local_machine_id();
+    if let Some(today) = today {
+        show_as_itself(&mut rows, &local, text(&today.id));
+    }
     let app = m.app.upgrade();
     let machines: Vec<Value> = rows
         .into_iter()
@@ -165,11 +190,7 @@ async fn list(Extension(m): St, method: Method) -> Response {
     let since = state.since.as_deref().and_then(topics_server_fleet::machine::calendar::parse_instant).filter(|ms| *ms != 0);
     let mut primary = serde_json::to_value(&state).unwrap_or(Value::Null);
     primary["sinceMs"] = json!(since);
-    let local = match m.store.get_local().await {
-        Ok(local) => local,
-        Err(error) => return internal(error),
-    };
-    ok(json!({ "machines": machines, "primary": primary, "localMachineId": local.map(|l| l.id).unwrap_or_else(|| json!("")) }))
+    ok(json!({ "machines": machines, "primary": primary, "localMachineId": local }))
 }
 
 async fn pair(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -> Response {
@@ -617,9 +638,11 @@ async fn agents_by_machine(m: &Arc<Machines>, local_id: Option<String>, machines
     let machines: Vec<(String, bool)> = machines.iter().map(|row| (text(&row.id).to_string(), !text(&row.base_url).is_empty())).collect();
     let (open_chats, asked) = agents::live_chats(m.app.upgrade().as_deref());
     let memory = m.clone();
+    let board = m.app.upgrade().and_then(|app| app.services.find::<Board>());
     let read = m.db.read(move |db| {
         let parked_chats = memory.overview.parked.chats(db, &asked);
-        let input = agents::Input { machines, local_id, open_chats, parked_chats, now: js::now_ms(), owner_names: None };
+        let review_waits = board.map(|b| b.review_waits(db)).unwrap_or_default();
+        let input = agents::Input { machines, local_id, open_chats, parked_chats, now: js::now_ms(), owner_names: None, review_waits };
         agents::read_machine_agents(db, &input)
     });
     read.await.unwrap_or_else(|error| {
@@ -744,18 +767,26 @@ async fn primary_hold(Extension(m): St, ctx: Ctx, method: Method, body: Bytes) -
     if method != Method::GET {
         return by_id(&m, &ctx, method, "primary-hold", &body).await;
     }
-    ok(json!(m.hold.status()))
+    let mut said = json!(m.hold.status());
+    if let Some(primary) = super::stopped::by(&m) {
+        said["stoppedBy"] = primary;
+    }
+    ok(said)
 }
 
 /// Ended only from this computer, as the approval of a pairing is: never the
 /// tunnel, never a guest.
-async fn primary_hold_release(Extension(m): St, ctx: Ctx, method: Method) -> Response {
+async fn primary_hold_release(Extension(m): St, ctx: Ctx, method: Method, headers: HeaderMap, body: Bytes) -> Response {
     if method != Method::POST {
         return not_found();
     }
     let local = ctx.caller.is_loopback() && !ctx.caller.via_tunnel;
     if !local || ctx.caller.role == Some(Role::Guest) {
         return coded(403, "local_session_required", "the wait for the nodes is ended only from this computer");
+    }
+    let Some(app) = m.app.upgrade() else { return internal("the server is stopping") };
+    if let Some(refusal) = crate::wire::person_signed(app, PRIMARY_HOLD_RELEASE_PATH, headers, body.to_vec()).await {
+        return answer(403, refusal);
     }
     if !m.hold.release_by_hand() {
         return coded(409, "not_waiting", "this server is not waiting for its nodes");

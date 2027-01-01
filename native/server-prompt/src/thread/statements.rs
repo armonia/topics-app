@@ -39,10 +39,12 @@ pub const GET_ALL_CHAT_FORKS: &str = r#"SELECT f.session_key, f.parent_name, f.f
 pub const GET_HALF_CHAT_FORKS: &str = r#"SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE f.session_key IN (SELECT session_key FROM topics WHERE archived = ?)"#;
 pub const GET_CHAT_FORK: &str = r#"SELECT f.session_key, f.parent_name, f.fork_point_message_id, p.id AS parent_id FROM chat_forks f LEFT JOIN topics p ON p.id = f.parent_topic_id WHERE f.session_key = ?"#;
 pub const INSERT_TOPIC: &str = r#"
-      INSERT INTO topics (id, name, slug, parent_id, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, provider, model, topics_routing, effort, fast_mode, muted, worktree_id, initial_message, standalone, listed, mcp_policy, browser_state, archived, created_at, updated_at)
-      VALUES ($id, $name, $slug, $parent_id, $session_key, $color, $icon, $system_prompt, $project_path, $sort_order, $autonomy_level, $provider, $model, $topics_routing, $effort, $fast_mode, $muted, $worktree_id, $initial_message, $standalone, $listed, $mcp_policy, $browser_state, $archived, $created_at, $updated_at)
+      INSERT INTO topics (id, name, name_source, name_rounds, slug, parent_id, session_key, color, icon, system_prompt, project_path, sort_order, autonomy_level, permission_policy, provider, model, topics_routing, effort, fast_mode, muted, worktree_id, initial_message, standalone, listed, mcp_policy, browser_state, archived, created_at, updated_at)
+      VALUES ($id, $name, $name_source, $name_rounds, $slug, $parent_id, $session_key, $color, $icon, $system_prompt, $project_path, $sort_order, $autonomy_level, $permission_policy, $provider, $model, $topics_routing, $effort, $fast_mode, $muted, $worktree_id, $initial_message, $standalone, $listed, $mcp_policy, $browser_state, $archived, $created_at, $updated_at)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
+        name_source = excluded.name_source,
+        name_rounds = excluded.name_rounds,
         slug = excluded.slug,
         parent_id = excluded.parent_id,
         session_key = excluded.session_key,
@@ -52,6 +54,7 @@ pub const INSERT_TOPIC: &str = r#"
         project_path = excluded.project_path,
         sort_order = excluded.sort_order,
         autonomy_level = excluded.autonomy_level,
+        permission_policy = excluded.permission_policy,
         provider = excluded.provider,
         model = excluded.model,
         topics_routing = excluded.topics_routing,
@@ -96,6 +99,7 @@ pub const GET_MESSAGE_SKELETON_WITH_ROLE: &str = r#"SELECT id, parent_id, branch
 pub const GET_CONTEXT_ENVELOPE_IDS: &str = r#"SELECT id FROM messages WHERE session_key = ?1 AND role = 'user'
          AND EXISTS (SELECT 1 FROM json_each(?2) p WHERE substr(content, 1, length(p.value)) = p.value)"#;
 pub const GET_PARTIAL_CONTENTS: &str = r#"SELECT id, content FROM messages WHERE session_key = ? AND partial = 1"#;
+pub const GET_LAST_ANSWER: &str = r#"SELECT * FROM messages WHERE session_key = ? AND role = 'assistant' ORDER BY sort_order DESC LIMIT 1"#;
 pub const GET_LAST_MESSAGE: &str = r#"SELECT * FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1"#;
 pub const GET_TURN_ROW: &str = r#"SELECT * FROM messages WHERE session_key = $sk AND role = 'assistant'
          AND (partial = 1 OR (end_reason IS NOT NULL AND (end_reason <> 'done' OR latency_ms IS NOT NULL)))

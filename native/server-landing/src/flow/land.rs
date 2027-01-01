@@ -1,9 +1,10 @@
 //! `landTask` of `tasks-land.ts`: the land of one card, from the guards in front
 //! of the merge to what its outcome writes on the board.
 
+use std::path::Path;
 use std::sync::Arc;
 
-use topics_server_core::js;
+use topics_server_core::{js, work_branch};
 
 use super::conflict::Seen;
 use super::nothing::Empty;
@@ -105,7 +106,28 @@ impl Flow {
         if self.repairs_main_ci(task_id) {
             return None;
         }
-        self.ports.host.main_red_stop(project_id).ok().flatten()
+        self.main_red_of(project_id).ok().flatten()
+    }
+
+    /// Reads the CI of main and remembers the answer for the cards in review.
+    fn main_red_of(&self, project_id: &str) -> Result<Option<String>, String> {
+        let stop = self.ports.host.main_red_stop(project_id)?;
+        let mut red = lock(&self.red_mains);
+        if stop.is_some() {
+            red.insert(project_id.to_owned());
+        } else {
+            red.remove(project_id);
+        }
+        Ok(stop)
+    }
+
+    /// Reads again only the mains known red: they turn green with nobody asking for a land.
+    pub(super) fn refresh_red_mains(&self) {
+        let red: Vec<String> = lock(&self.red_mains).iter().cloned().collect();
+        for project_id in red {
+            // An unreadable CI leaves it red.
+            let _ = self.main_red_of(&project_id);
+        }
     }
 
     /// `Err` is what Bun throws: the queue ticket carries it.
@@ -472,6 +494,7 @@ impl Flow {
                 // Only when the land looked for it: `prior_branch` is never cleared.
                 prior_branch: current.as_ref().filter(|c| text(c, "deliveryBranch").is_none_or(|b| b.trim().is_empty())).and_then(|c| owned(c, "priorBranch")),
                 reason: Some(skipped.reason.clone()),
+                work: self.ports.host.integration_repo(task).map(|repo| work_branch::of(Path::new(&repo))),
             },
         );
         let Some(to) = fall.status else {

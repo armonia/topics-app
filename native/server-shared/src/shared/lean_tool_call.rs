@@ -19,6 +19,9 @@ pub const WIRE_STRING_PREVIEW_CHARS: usize = 512;
 /// it shows three lines without a click (CHAT-AGENTMSG-03), and the answer of a
 /// foreground `spawn_agent` opens with up to 300 characters of heading.
 pub const ANSWER_PREVIEW_CHARS: usize = 1024;
+/// `shared/command-preview.ts`: how much of a command leaves the server. The
+/// client reads it into words, and what counts in a chain is often far in.
+pub const COMMAND_PREVIEW_CHARS: usize = 2_048;
 const PREVIEW_MAX_DEPTH: usize = 6;
 
 fn values(v: &Value) -> Box<dyn Iterator<Item = &Value> + '_> {
@@ -194,6 +197,13 @@ pub fn holds_session_answer(tc: &Value) -> bool {
     }
 }
 
+/// The command among a tool's arguments, cut to what travels and with its lines
+/// (a heredoc is told by them).
+pub fn command_preview(input: &Value) -> Option<String> {
+    let command = input["command"].as_str()?.trim();
+    (!command.is_empty()).then(|| utf16_head(command, COMMAND_PREVIEW_CHARS).to_string())
+}
+
 /// `tc` without its `movedOutput` mark: the mark is storage, never wire.
 fn without_moved_mark(tc: Cow<'_, Value>) -> Cow<'_, Value> {
     match tc.as_object() {
@@ -206,7 +216,8 @@ fn without_moved_mark(tc: Cow<'_, Value>) -> Cow<'_, Value> {
 pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
     let Some(det) = get(tc, "detail").filter(|d| is_object(d)) else { return without_moved_mark(Cow::Borrowed(tc)) };
     let moved = get(tc, "movedOutput").and_then(|m| get(m, "detail")).filter(|m| truthy(Some(m)));
-    let plan = get(det, "type").and_then(Value::as_str) == Some("plan");
+    let kind = get(det, "type").and_then(Value::as_str);
+    let (plan, shell) = (kind == Some("plan"), kind == Some("shell"));
     let mut bytes = 0.0_f64;
     let mut new_det = Map::new();
     let answers = holds_session_answer(tc);
@@ -230,6 +241,12 @@ pub fn strip_detail_text(tc: &Value) -> Cow<'_, Value> {
         }
         if plan && k == "text" {
             new_det.insert(k, v.clone());
+            continue;
+        }
+        // The closed row reads the command of a shell into words: it alone keeps more of its head.
+        if let Some(command) = v.as_str().filter(|_| shell && k == "command") {
+            bytes += utf16_len(command).saturating_sub(COMMAND_PREVIEW_CHARS) as f64;
+            new_det.insert(k, utf16_head(command, COMMAND_PREVIEW_CHARS).into());
             continue;
         }
         let mut removed = 0;
@@ -367,6 +384,20 @@ pub fn lean_messages_for_history(msgs: &[Value]) -> Cow<'_, [Value]> {
 mod row_tests {
     use super::*;
     use serde_json::json;
+
+    /// CHAT-DOING-01: what counts in a long command is often past its first 512 characters.
+    #[test]
+    fn a_shell_command_keeps_more_of_its_head_than_the_rest() {
+        let long = "x".repeat(COMMAND_PREVIEW_CHARS + 500);
+        let call = json!({ "id": "a", "name": "Bash", "args": {}, "detail": { "type": "shell", "command": long, "cwd": long } });
+        let lean = strip_detail_text(&call);
+        assert_eq!(lean["detail"]["command"].as_str().unwrap().len(), COMMAND_PREVIEW_CHARS);
+        assert_eq!(lean["detail"]["cwd"].as_str().unwrap().len(), WIRE_STRING_PREVIEW_CHARS);
+        assert_eq!(lean["detailBytes"].as_f64(), Some((500 + long.len() - WIRE_STRING_PREVIEW_CHARS) as f64));
+        assert_eq!(command_preview(&json!({ "command": format!("  one\ntwo {long}") })).unwrap().len(), COMMAND_PREVIEW_CHARS);
+        assert_eq!(command_preview(&json!({ "command": " one\ntwo " })).as_deref(), Some("one\ntwo"));
+        assert!(command_preview(&json!({ "command": "  " })).is_none() && command_preview(&Value::Null).is_none());
+    }
 
     /// The owned road writes what the two borrowing passes write, key order included.
     #[test]

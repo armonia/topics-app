@@ -19,7 +19,7 @@ use topics_server_capacity::overflow::card_rules::{OverflowCard, RepoPlace};
 use topics_server_capacity::overflow::Overflow;
 use topics_server_capacity::ports as capacity;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
-use topics_server_core::{dirs, js, Ctx};
+use topics_server_core::{dirs, js, pane_marks, Ctx};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 use topics_server_fleet::machine::capabilities as machine;
 use topics_server_fleet::nodes::stay_local::run_stay_local_sweep;
@@ -338,6 +338,7 @@ impl PaneStore for Panes<'_> {
     fn rewrite(&self, value: String, renames: &[KeyRename]) -> Result<(Vec<KeyRename>, Vec<String>), String> {
         immediate(self.db, || {
             let seq = max_seq(self.db)? + 1;
+            let value = pane_marks::dated_text(PANE_STORE_KEY, &value, seq).unwrap_or(value);
             self.db.execute(
                 "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = ?",
                 params![value, seq, PANE_STORE_KEY],
@@ -378,6 +379,30 @@ mod tests {
         let db = database.connection();
         assert_eq!(assert_ui_state_migration(db), Ok(()));
         repair_ui_state(db, "/home/nobody");
+    }
+
+    /// The boot really runs the cleanup, on the real schema, and the row it rewrites
+    /// is newer than all: a window with the old layout does not win over it.
+    ///
+    /// @covers TOPIC-PURGE-01
+    #[test]
+    fn the_boot_takes_project_chats_out_of_the_shared_layout_only() {
+        let (chat, alone) = ("11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "44444444-dddd-4ddd-8ddd-dddddddddddd");
+        let database = opened("layout-orphans");
+        let db = database.connection();
+        for (id, project) in [(chat, Some("/work")), (alone, None)] {
+            db.execute("INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES (?1, ?1, ?1, 'topic:' || ?1, ?2, 'x', 'x')", params![id, project]).unwrap();
+        }
+        let layout = |ids: &[&str]| serde_json::json!({ "openChatTopicIds": ids }).to_string();
+        for (key, ids, seq) in [("legacy-open-chats", vec![alone, chat], 5), ("topics-project-panes-abc", vec![chat], 9)] {
+            db.execute("INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES (?, ?, 2, ?, 'x')", params![key, layout(&ids), seq]).unwrap();
+        }
+
+        repair_ui_state(db, "/home/nobody");
+
+        let row = |key: &str| db.query_row("SELECT value, server_seq FROM ui_state WHERE key = ?", [key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).unwrap();
+        assert_eq!(row("legacy-open-chats"), (layout(&[alone]), 10));
+        assert_eq!(row("topics-project-panes-abc"), (layout(&[chat]), 9));
     }
 
     #[test]

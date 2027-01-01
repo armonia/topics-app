@@ -188,6 +188,40 @@ fn a_failed_project_read_is_not_kept_as_no_project() {
     assert_eq!(host.resolve_project(&board).expect("read again at once").path, path);
 }
 
+/// @covers IDLE-06
+/// 30/12: every beat looked on the disk for the folder of every board ever used, to
+/// bring back cards parked for a missing folder, with none parked. A third of the pass.
+#[test]
+fn a_sweep_asks_only_about_the_boards_it_has_a_card_on() {
+    let folder = folder();
+    let server = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let _entered = server.enter();
+    let app = app(&folder);
+    for (id, board, status) in [("c1", "one", "todo"), ("c2", "two", "backlog"), ("c3", "three", "done")] {
+        sql(&app, &format!("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('{id}', '{board}', 'Card', '{status}', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')"));
+    }
+    let host = DispatcherHost { app: app.clone() };
+    let asked = std::cell::RefCell::new(Vec::new());
+    let ask = |board: &str| {
+        asked.borrow_mut().push(board.to_string());
+        true
+    };
+    for _ in 0..5 {
+        assert!(host.sweep_unresolved_project_parked(&ask).unwrap().is_empty());
+        assert!(host.sweep_waited_out(&ask, &|_| false).unwrap().is_empty());
+        assert!(host.sweep_machine_waited_out(&ask).unwrap().is_empty());
+        assert!(host.sweep_parked_children(Some("dispatcher"), &ask).unwrap().is_empty());
+    }
+    assert!(asked.borrow().is_empty(), "asked about {:?} with no card to move", asked.borrow());
+
+    // A card parked for its folder is seen at the next beat, and only its board is asked about.
+    let reason = topics_server_tasks::pure::board_base::UNRESOLVED_PROJECT_PARK_REASON;
+    sql(&app, &format!("UPDATE tasks SET dispatch_state = 'blocked', dispatch_error = '{reason}' WHERE id = 'c2'"));
+    let moved = host.sweep_unresolved_project_parked(&ask).unwrap();
+    assert_eq!((moved.len(), card(&host, "c2")["status"].as_str()), (1, Some("todo")));
+    assert_eq!(*asked.borrow(), ["two"]);
+}
+
 /// The agent attached a picture and the turn ended: the delivery written by the
 /// system shows it on the card, as one the agent wrote itself would.
 #[test]
@@ -285,6 +319,41 @@ fn a_delivered_worktree_is_slimmed() {
     assert!(tree.join(".gitignore").exists());
 }
 
+/// An archived project is not among the candidates, so its folder comes back at every
+/// resolve: it is recognised without waiting for the writer.
+///
+/// @covers RUSTSRV-10
+#[test]
+fn a_known_folder_is_recognised_without_the_writer() {
+    let folder = folder();
+    let server: &'static _ = Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap()));
+    let _entered = server.enter();
+    let app = app(&folder);
+    sql(&app, "INSERT INTO projects (id, name, slug, path, archived, created_at, updated_at) VALUES ('p', 'old', 'old', '/work/old', 1, 'x', 'x')");
+    let host = DispatcherHost { app: app.clone() };
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (holding, started) = std::sync::mpsc::channel::<()>();
+    let db = app.ctx.db.clone();
+    server.spawn(async move {
+        db.write(move |_| {
+            holding.send(()).ok();
+            held.recv().ok();
+            Ok(())
+        })
+        .await
+    });
+    started.recv().unwrap();
+    let (say, said) = std::sync::mpsc::channel();
+    let runtime = server.handle().clone();
+    std::thread::spawn(move || {
+        let _entered = runtime.enter();
+        say.send(super::projects::register(&host, "/work/old")).ok();
+    });
+    let answered = said.recv_timeout(std::time::Duration::from_secs(5));
+    drop(release);
+    assert_eq!(answered.expect("answered while the writer is taken"), Some("p".to_string()));
+}
+
 /// A child admitted a moment ago is priced before the memory reading sees it.
 #[test]
 fn the_children_just_born_are_counted() {
@@ -359,7 +428,9 @@ fn a_card_running_on_another_computer_stops_neither_the_dispatcher_nor_that_card
 }
 
 mod auto_model;
+mod delegated_authority;
 
+/// @covers THREAD-04
 /// The open-question slot is a list of openings: it must cross the host to the
 /// task service, and empty the old wording too.
 /// @covers THREAD-08

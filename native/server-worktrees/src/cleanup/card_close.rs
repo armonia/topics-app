@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use topics_server_core::chat_evidence::{chat_attachments_dir, chat_evidence_dir, sessions_writing_into};
@@ -27,20 +27,31 @@ use crate::ports::{NoteKind, RunnerPorts, StoredRow, WorktreePorts};
 
 /// What tells a chat from a card in the line: a card's id never carries it.
 const CHAT: &str = "chat:";
+/// Why a folder stays when the question about the card's turn got no answer.
+const UNANSWERED: &str = "il dispatcher non ha risposto, non si sa se un turno dell'agente è in corso";
 
 /// The waits before each attempt; their sum stays under a minute. A land still
 /// queued or running uses the checkout: the closer looks again after `land_wait`.
+/// A dispatcher that does not answer is asked again after `unanswered_wait`.
 #[derive(Debug, Clone)]
 pub struct CloseWaits {
     pub attempts: Vec<Duration>,
     pub land_wait: Duration,
     pub max_land_waits: u32,
+    pub unanswered_wait: Duration,
+    pub max_unanswered_waits: u32,
 }
 
 impl Default for CloseWaits {
     fn default() -> Self {
         let attempts = [1_000, 10_000, 35_000].map(Duration::from_millis).to_vec();
-        CloseWaits { attempts, land_wait: Duration::from_secs(10), max_land_waits: 180 }
+        CloseWaits {
+            attempts,
+            land_wait: Duration::from_secs(10),
+            max_land_waits: 180,
+            unanswered_wait: Duration::from_secs(60),
+            max_unanswered_waits: 60,
+        }
     }
 }
 
@@ -48,6 +59,7 @@ struct Due {
     at: Instant,
     attempt: usize,
     land_waits: u32,
+    unanswered_waits: u32,
 }
 
 #[derive(Default)]
@@ -60,6 +72,8 @@ pub struct CardCloser {
     host: Arc<dyn RunnerPorts>,
     db: Db,
     data_dir: PathBuf,
+    /// A second root that may still hold evidence folders.
+    former_dir: OnceLock<PathBuf>,
     gate: CleanupGate,
     trash: Option<TrashDoor>,
     waits: CloseWaits,
@@ -107,7 +121,19 @@ impl CardCloser {
             clock: js::now_ms,
             report_dir: host.report_dir(),
         });
-        Arc::new(CardCloser { host, db, data_dir, gate, trash, waits, line: Mutex::default(), more: Condvar::new() })
+        Arc::new(CardCloser { host, db, data_dir, former_dir: OnceLock::new(), gate, trash, waits, line: Mutex::default(), more: Condvar::new() })
+    }
+
+    /// Cleans the evidence folders found under `root` too, each keeping its attachments beside it.
+    pub fn also_clean(&self, root: PathBuf) {
+        if root != self.data_dir {
+            let _ = self.former_dir.set(root);
+        }
+    }
+
+    /// The current root first: stored paths are rewritten by their tail, and its files are the ones that open.
+    fn roots(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.data_dir.as_path()).chain(self.former_dir.get().map(PathBuf::as_path))
     }
 
     fn line(&self) -> MutexGuard<'_, Line> {
@@ -123,7 +149,7 @@ impl CardCloser {
     /// The chat was archived: its evidence folder goes. Returns at once and never
     /// fails the archive.
     pub fn close_chat(self: &Arc<Self>, topic_id: &str) {
-        if !topic_id.is_empty() && chat_evidence_dir(&self.data_dir, topic_id).exists() {
+        if !topic_id.is_empty() && self.roots().any(|root| chat_evidence_dir(root, topic_id).exists()) {
             self.queue(&format!("{CHAT}{topic_id}"));
         }
     }
@@ -131,7 +157,7 @@ impl CardCloser {
     fn queue(self: &Arc<Self>, task_id: &str) {
         let Some(first) = self.waits.attempts.first() else { return };
         let mut line = self.line();
-        line.due.entry(task_id.to_owned()).or_insert(Due { at: Instant::now() + *first, attempt: 0, land_waits: 0 });
+        line.due.entry(task_id.to_owned()).or_insert(Due { at: Instant::now() + *first, attempt: 0, land_waits: 0, unanswered_waits: 0 });
         if line.working {
             return self.more.notify_all();
         }
@@ -150,11 +176,13 @@ impl CardCloser {
             let Some(names) = of_any.parent().and_then(|root| std::fs::read_dir(root).ok()) else { return Vec::new() };
             names.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
         };
-        for id in ids(card_evidence_dir(&self.data_dir, "any")) {
-            self.close(&id);
-        }
-        for id in ids(chat_evidence_dir(&self.data_dir, "any")) {
-            self.close_chat(&id);
+        for root in self.roots() {
+            for id in ids(card_evidence_dir(root, "any")) {
+                self.close(&id);
+            }
+            for id in ids(chat_evidence_dir(root, "any")) {
+                self.close_chat(&id);
+            }
         }
     }
 
@@ -171,13 +199,13 @@ impl CardCloser {
                     let left = at.saturating_duration_since(Instant::now());
                     if left.is_zero() {
                         // It keeps its place while it is judged: a second notice adds nothing.
-                        let due = line.due.get(&task).map(|due| (due.attempt, due.land_waits)).unwrap_or_default();
+                        let due = line.due.get(&task).map(|due| (due.attempt, due.land_waits, due.unanswered_waits)).unwrap_or_default();
                         break (task, due);
                     }
                     line = self.more.wait_timeout(line, left).unwrap_or_else(|poisoned| poisoned.into_inner()).0;
                 }
             };
-            let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.turn(&task, due.0, due.1))).unwrap_or_else(|_| {
+            let next = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.turn(&task, due.0, due.1, due.2))).unwrap_or_else(|_| {
                 eprintln!("[card-close] {task}: the cleanup failed, its folders stay");
                 None
             });
@@ -190,7 +218,7 @@ impl CardCloser {
     }
 
     /// One attempt on a card; when to try again, or `None` when it is over.
-    fn turn(&self, task_id: &str, attempt: usize, land_waits: u32) -> Option<Due> {
+    fn turn(&self, task_id: &str, attempt: usize, land_waits: u32, unanswered_waits: u32) -> Option<Due> {
         if let Some(topic_id) = task_id.strip_prefix(CHAT) {
             return self.chat_turn(topic_id, attempt);
         }
@@ -199,15 +227,19 @@ impl CardCloser {
             return None;
         }
         if land_waits < self.waits.max_land_waits && self.host.land_pending(task_id) {
-            return Some(Due { at: Instant::now() + self.waits.land_wait, attempt, land_waits: land_waits + 1 });
+            return Some(Due { at: Instant::now() + self.waits.land_wait, attempt, land_waits: land_waits + 1, unanswered_waits });
         }
         let kept = self.clean(task_id);
         // Reopened while the folders were judged: nothing to say on a card that is at work again.
         if kept.is_empty() || !self.is_closed(task_id) {
             return None;
         }
+        // No answer says nothing about the card: it does not spend an attempt.
+        if unanswered_waits < self.waits.max_unanswered_waits && kept.iter().any(|k| k.contains(UNANSWERED)) {
+            return Some(Due { at: Instant::now() + self.waits.unanswered_wait, attempt, land_waits: 0, unanswered_waits: unanswered_waits + 1 });
+        }
         if let Some(wait) = self.waits.attempts.get(attempt + 1) {
-            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0 });
+            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0, unanswered_waits });
         }
         let lines: Vec<String> = kept.iter().map(|k| format!("- {k}")).collect();
         if let Err(error) = self.host.comment(task_id, &format!("Pulizia alla chiusura:\n{}", lines.join("\n")), NoteKind::Once) {
@@ -231,8 +263,10 @@ impl CardCloser {
         if !self.is_closed(task_id) {
             return Some("la card è stata riaperta".into());
         }
-        if self.host.is_in_flight(task_id) {
-            return Some("un turno dell'agente è ancora in corso".into());
+        match self.host.in_flight_answer(task_id) {
+            None => return Some(UNANSWERED.into()),
+            Some(true) => return Some("un turno dell'agente è ancora in corso".into()),
+            Some(false) => {}
         }
         // The dispatcher knows only its own turns: a person may be talking to the
         // card's agent after the close, and between two commands no process shows it.
@@ -322,7 +356,8 @@ impl CardCloser {
 
     /// The evidence folder passes the same questions as a checkout, then leaves
     /// through the gate.
-    fn remove_evidence(&self, task_id: &str, dir: &Path) -> Option<String> {
+    fn remove_evidence(&self, task_id: &str, root: &Path) -> Option<String> {
+        let dir = &card_evidence_dir(root, task_id);
         let path = dir.to_string_lossy();
         let why = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
         if why.is_some() {
@@ -333,7 +368,7 @@ impl CardCloser {
             let trash = self.trash.as_ref()?;
             // Asked again: measuring the folder took its time.
             let used = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path));
-            used.or_else(|| remove_card_evidence(&self.db, task_id, dir, &card_attachments_dir(&self.data_dir, task_id), trash))
+            used.or_else(|| remove_card_evidence(&self.db, task_id, dir, &card_attachments_dir(root, task_id), trash))
         })
     }
 
@@ -365,7 +400,7 @@ impl CardCloser {
             return None;
         }
         if let Some(wait) = self.waits.attempts.get(attempt + 1) {
-            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0 });
+            return Some(Due { at: Instant::now() + *wait, attempt: attempt + 1, land_waits: 0, unanswered_waits: 0 });
         }
         self.host.warn(&format!("[chat-archive] evidence of {topic_id} stays: {why}"));
         None
@@ -373,7 +408,13 @@ impl CardCloser {
 
     /// The same questions a card's evidence folder passes; `None` when it is gone.
     fn clean_chat(&self, topic_id: &str) -> Option<String> {
-        let dir = chat_evidence_dir(&self.data_dir, topic_id);
+        // Every root is tried: one folder that stays must not hold the other.
+        let kept: Vec<String> = self.roots().filter_map(|root| self.clean_chat_under(root, topic_id)).collect();
+        kept.into_iter().next()
+    }
+
+    fn clean_chat_under(&self, root: &Path, topic_id: &str) -> Option<String> {
+        let dir = chat_evidence_dir(root, topic_id);
         if !dir.exists() {
             return None;
         }
@@ -388,7 +429,7 @@ impl CardCloser {
             if let Some(why) = in_use() {
                 return Some(why);
             }
-            let attachments = chat_attachments_dir(&self.data_dir, topic_id);
+            let attachments = chat_attachments_dir(root, topic_id);
             if let Some(why) = keep_shown_evidence(&self.db, topic_id, &dir, &attachments, &|| self.chat_taken_back(topic_id)) {
                 return Some(why);
             }
@@ -422,10 +463,15 @@ impl CardCloser {
             }
         }
         // The evidence outlives a checkout that stayed: whoever picks the work up may need it.
-        let dir = card_evidence_dir(&self.data_dir, task_id);
-        if kept.is_empty() && dir.exists() {
-            if let Some(why) = self.remove_evidence(task_id, &dir) {
-                kept.push(format!("la cartella di prova `{}` resta: {why}", dir.display()));
+        if kept.is_empty() {
+            for root in self.roots() {
+                let dir = card_evidence_dir(root, task_id);
+                if !dir.exists() {
+                    continue;
+                }
+                if let Some(why) = self.remove_evidence(task_id, root) {
+                    kept.push(format!("la cartella di prova `{}` resta: {why}", dir.display()));
+                }
             }
         }
         self.gate.report(&[], &[]);

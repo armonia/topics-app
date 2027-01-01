@@ -1,5 +1,5 @@
 /**
- * The log of the ORBIT edition: what the world already holds (every column a
+ * The log of the VERDEA edition: what the world already holds (every column a
  * card entered and who moved it there, every approval step done on a
  * contract, every version written, the connection events of the programs)
  * from 30 days before the demo's today, then every action of this visit

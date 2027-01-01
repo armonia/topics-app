@@ -1,4 +1,4 @@
-//! `server/lib/detached-lineage.ts`: what a chat left running stays on its
+//! `scripts/lib/bridge/detached-lineage.ts`: what a chat left running stays on its
 //! account. A process started with `nohup`, `&` or `setsid` is reparented to
 //! init when its shell ends, and no walk of the tree finds the chat again. Two
 //! things still name it: it was seen under the chat's process in an earlier

@@ -294,7 +294,7 @@ pub struct StreamingToolInput {
     pub name: String,
     pub buf: String,
     pub last_emit_at: Option<i64>,
-    pub emitted_primary: Option<String>,
+    pub emitted: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// A tool call waiting for the person's answer.

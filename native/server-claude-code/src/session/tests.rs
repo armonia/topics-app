@@ -99,6 +99,7 @@ impl Frames for Recorded {
     }
 }
 
+/// @covers CCS-05
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_writes_its_row_and_sends_one_coalesced_frame() {
     let path = std::env::temp_dir().join(format!("claude-session-{}.db", std::process::id()));

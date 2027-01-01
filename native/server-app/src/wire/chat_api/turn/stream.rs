@@ -2,6 +2,7 @@
 
 
 use serde_json::{json, Value};
+use topics_server_hub::local::LocalHub;
 use topics_server_chat::api::{KeptPartials, TurnBodyFlushers};
 use topics_server_chat::resume::{plan_approval, resume_sweep_clock};
 use topics_server_chat::turn::interrupted_turn_block;
@@ -33,6 +34,7 @@ use crate::wire::chat::TurnEnds;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
 
+mod context;
 mod helpers;
 mod provider;
 mod rows;
@@ -40,6 +42,7 @@ mod turn_end;
 
 pub(crate) use helpers::Columns;
 pub(super) use helpers::{abort_reason, patch_tool, patch_tool_calls};
+use context::context_update;
 use helpers::*;
 
 impl StreamPorts for Ports {
@@ -72,9 +75,7 @@ impl StreamPorts for Ports {
     }
 
     fn stop_ping(&self) {
-        if let Some(ping) = lock(&self.live).ping.take() {
-            ping.abort();
-        }
+        self.stop_comments();
     }
 
     fn close_client(&self) {
@@ -236,10 +237,6 @@ impl StreamPorts for Ports {
         }
     }
 
-    fn late_answer_open(&self) -> bool {
-        false
-    }
-
     fn open_compaction(&self, session_key: &str) -> bool {
         self.db("open compaction", |db| {
             db.query_row("SELECT 1 FROM compaction_markers WHERE session_key = ? AND post_tokens IS NULL LIMIT 1", [session_key], |_| Ok(())).optional()
@@ -324,10 +321,12 @@ impl StreamPorts for Ports {
         topics_server_chat_api::ports::IntakePort::open_questions(self, session_key).is_ok_and(|q| !q.is_empty())
     }
 
-    fn chat_is_open(&self, _topic_id: Option<&str>) -> bool {
-        // The hub does not say which chats its windows have open.
-        skipped("server-hub::LocalHub::chat_is_open (a wake's question is not shown to who watches)");
-        false
+    fn chat_is_open(&self, topic_id: Option<&str>) -> bool {
+        let Some(hub) = self.app.services.find::<LocalHub>() else {
+            skipped("server-hub::LocalHub (a wake's question is not shown to who watches)");
+            return false;
+        };
+        topic_id.is_some_and(|id| hub.chat_is_open(id))
     }
 
     fn start_turn_attention(&self, topic: Option<&Value>, board_agent: bool) {
@@ -596,6 +595,10 @@ impl StreamPorts for Ports {
         merged(snapshot, &current, MergePhase::Final)
     }
 
+    fn open_replay(&self, session_key: &str, row_id: &str, snapshot: &Value, blocks: &[Value]) {
+        Ports::open_replay(self, session_key, row_id, snapshot, blocks);
+    }
+
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value {
         Value::Array(reattach_merge::replayed_view(snapshot.map(snapshot_of).as_ref(), blocks))
     }
@@ -704,11 +707,8 @@ impl StreamPorts for Ports {
     }
 
     fn build_context_update(&self, tokens: f64, model: Option<&str>, fallback: Option<&str>, window: Option<f64>) -> Value {
-        let window = window.or_else(|| {
-            let model = model.or(fallback)?;
-            self.provider()?.model_context_windows().get(model).copied()
-        });
-        json!({ "usage": { "used": tokens, "size": window.unwrap_or(200_000.0) }, "model": model.or(fallback), "estimated": window.is_none() })
+        let declared = self.provider().map(|p| p.model_context_windows()).unwrap_or_default();
+        context_update(declared, tokens, model, fallback, window)
     }
 
     fn background_of_turn(&self, session_key: &str, own_wake: Option<&str>) -> Value {

@@ -448,6 +448,18 @@ impl Dispatch for Handle {
         }
     }
 
+    fn deliver_answers(&self, task_id: &str) -> impl std::future::Future<Output = ()> + Send {
+        let task = task_id.to_string();
+        let done = self.run(move |e| async move {
+            if !e.quiet() {
+                e.deliver_answers(&task).await;
+            }
+        });
+        async move {
+            done.await;
+        }
+    }
+
     fn reconcile(&self, boot: bool) -> impl std::future::Future<Output = ()> + Send {
         let done = self.run(move |e| async move {
             if !e.quiet() {
@@ -567,9 +579,9 @@ impl Dispatch for Handle {
         self.call(move |e| e.undrain(&reason));
     }
 
-    fn revoke_delegated_capability(&self, capability_id: &str) -> impl std::future::Future<Output = usize> + Send {
+    fn revoke_delegated_capability(&self, capability_id: &str) -> impl std::future::Future<Output = Result<usize, String>> + Send {
         let id = capability_id.to_string();
         let answer = self.run(move |e| async move { e.revoke_delegated_capability(&id).await });
-        async move { answer.await.unwrap_or(0) }
+        async move { answer.await.unwrap_or_else(|| Err("delegated runs not stopped, the dispatcher did not answer".into())) }
     }
 }

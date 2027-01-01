@@ -47,6 +47,14 @@ Il servizio che tiene Jarvis su WhatsApp, Discord (Jarvis e Visione) e Telegram,
 - Menzioni del proprietario su Discord, in sola lettura per le app locali (`src/mentions.rs`): ogni messaggio che lo tagga (lista delle menzioni o `<@id>`/`<@!id>` scritto; un ruolo no) entra in `owner_mentions` di `channels.sqlite`, e un suo messaggio dopo nello stesso canale o thread la segna risposta. 14 giorni, al più 5000 righe. `GET http://127.0.0.1:3362/api/mentions?since=<ms o ISO>&unanswered=1` → `{at, items: [...]}` dal più vecchio; solo loopback, nessun token (un `Host` che non è loopback prende 403). Porta in `JARVIS_MENTIONS_PORT` (`0` = spento); gira solo dove il gateway Discord è aperto.
 - Stato: `~/Library/Application Support/jarvis-channels` (`channels.sqlite`, `whatsapp.db`, `config.json`, `engine.json`, `jobs.json`). I token stanno nel Portachiavi: la configurazione ne porta solo il nome (`keychain:servizio/uso`).
 
+## Un lavoro che resta guasto diventa una card
+
+Al secondo giorno di fila di avviso per lo stesso lavoro il servizio chiama lo strumento che apre le card, una sola per lavoro (chiave `cron-guasto:<id>`, `--aggiorna` nei giorni dopo). Spento di default; si accende in `config.json`:
+
+```json
+"failureCard": { "board": "<id della board>", "tool": "~/percorso/board-card" }
+```
+
 ## Sviluppare
 
 ```sh
@@ -163,6 +171,8 @@ lo stesso degli avvisi a 15/45/90 minuti, mantiene ⏳ anche dopo NO_REPLY: finc
 è vivo e finché il suo risveglio non si chiude. Anche la registrazione dopo il turno e i giri di
 risveglio ancora in corso impediscono il passaggio a 🟢 o ✅. Prima di togliere ⏳ si controlla
 anche Topics (`/api/scripts` e `live-work`) per i lavori della chat già registrati.
+
+Con una risposta ancora in viaggio nel thread (un turno al lavoro, un messaggio in coda) `chiudi` segna solo la richiesta: il servizio chiude dopo la consegna, perché Discord riapre un thread archiviato quando ci si scrive. Un messaggio automatico in un thread già chiuso viene consegnato e il thread riarchiviato; `pausa` e `riprendi` ritirano una chiusura in attesa.
 
 `jc thread chiudi <id thread>` mette il prefisso ✅ (chiuso da noi) e archivia con una sola PATCH Discord
 (`name` con ✅ e `archived: true`): la chiusura resta registrata anche quando un nuovo turno porta ⏳. Quando il lavoro e il

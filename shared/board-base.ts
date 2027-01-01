@@ -177,7 +177,6 @@ export const PREVIEW_CARD_MAX_RATIO = 0.7;
  * si risponde mostrando, non rifiutando.
  */
 
-
 /**
  * The five headings of a delivery summary, in the order the reviewer reads them.
  * A card left in review must be decidable from the card alone, without opening
@@ -193,11 +192,9 @@ export const REVIEW_CARD_FIELDS = [
   "**Decisione**", // allow-italian: heading matched verbatim
 ] as const;
 
-/** The `Decisione` line of a technical card: nothing for the person to decide. */
-export const REVIEW_CARD_NO_DECISION = "nessuna: atterra da sola"; // allow-italian: shown verbatim to the reviewer
+ // allow-italian: shown verbatim to the reviewer
 
-export const REVIEW_CARD_RULE =
-  `THE DELIVERY SUMMARY IS THE REVIEW CARD. The \`summary\` you send with status="review" must let the reviewer decide from the card alone, without opening the diff, the thread or the PR. Write it in the reviewer's words, no jargon, as five short lines, each starting with its bold heading verbatim and in this order: ${REVIEW_CARD_FIELDS[0]} (1-2 sentences: what changes for the person and why, in plain words: no hashes, PR numbers, commands or file names, and a risk that would change their choice goes here too. It is the only line in view, the rest sits under «Details») · ${REVIEW_CARD_FIELDS[1]} (command and exit code, CI link, screenshot or video already attached) · ${REVIEW_CARD_FIELDS[2]} (one gesture, when it takes the human eye; otherwise say none is needed) · ${REVIEW_CARD_FIELDS[3]} (what could break and how to undo it: plain revert, migration, setting) · ${REVIEW_CARD_FIELDS[4]} (one line, your pick first; or "${REVIEW_CARD_NO_DECISION}" when the card is technical). A missing heading gets a warning note on the thread, to fix at the next delivery.`; // allow-italian: the headings are quoted verbatim
+ // allow-italian: the headings are quoted verbatim
 
 /**
  * The parts of a delivery summary that can stay in view: «what changes», the
@@ -217,15 +214,6 @@ export function splitDeliverySummary(text: string): { change: string; risk: stri
   const decision = section(REVIEW_CARD_FIELDS[4]);
   const risk = section(REVIEW_CARD_FIELDS[3]) || null;
   return { change, risk, decision: /^(nessuna|none)\b/i.test(decision) ? null : decision || null };
-}
-
-/** Who reads a comment: said by whoever writes it, never guessed from the text. */
-export const COMMENT_AUDIENCE_RULE =
-  "WHO READS YOUR COMMENT: a plain comment_task is a note between agents and the card folds it under «Details» (an approving verdict, progress, a wait). Pass `for_person: true` (`forPerson` over HTTP) when the person must see it: a review that sends the card back, or anything they have to answer.";
-
-/** Headings of `REVIEW_CARD_FIELDS` the text does not contain, in order. */
-export function missingReviewCardFields(text: string): string[] {
-  return REVIEW_CARD_FIELDS.filter((h) => !text.includes(h));
 }
 
 /**
@@ -264,32 +252,12 @@ export const PREVIEW_RULE = [
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * "Already on main" is a git fact, not a feeling. Measured 2026-11-27, twice in one hour on the same
- * board: a delivery said a commit was already on main, or that no land was needed, while the agent's
- * worktree had started from another card's branch and never looked at `origin/main` at all — one
- * commit carried 138 real lines, the other the whole fix (381 lines). The scheduled review already
- * catches this on a green card every 120 minutes (`falseMainClaims`), but a human who read the claim
- * and closed the card first never saw the clock tick. This rule asks the agent for the proof BEFORE
- * it writes the sentence, so the claim and the command that backs it travel together.
- */
-export const MAIN_CLAIM_RULE =
-  "BEFORE YOU WRITE \"ALREADY ON MAIN\" or that no land is needed, prove it: `git fetch origin main && git merge-base --is-ancestor <commit> origin/main` (exit 0 = yes), command and exit code in the comment.";
-
-/**
  * The pre-review realign used to be the first place a branch met current main, so every merge
  * that turned a static gate red cost a bounce (17-18 a day measured on 05/12, branches 58-100
  * commits behind). The agent does it first, in its own run: the server realign stays as a net.
  */
 export const MAIN_SYNC_RULE =
   "BEFORE status=\"review\", REBASE ON MAIN: `git fetch origin main && git rebase origin/main` (never merge main into the branch), then `git push --force-with-lease` if already pushed, and run the project's pre-delivery gates (the ones the project names). PASTE the command and its exit code in the thread.";
-
-/**
- * A fix that reads data owned by another module is proven on what that module really
- * produces. Hand-written fixtures with an invented shape or starting state kept turning
- * green tests into inert fixes (recurrence of card cf1033f5).
- */
-export const REAL_DATA_RULE =
-  "A fix reading another module's data is tested on a real sample or the producer's builder, from the production state.";
 
 /**
  * Cosa deve essere verde prima di consegnare codice, e la regola dello script
@@ -317,23 +285,6 @@ export const CODE_GATES_RULE =
   "CODE GATES, ALL of them hold before you deliver and YOU run them (names in `package.json`): `typecheck`, `lint`, `check:deadcode`, `check:emdash`, `check:comment-language`, `check:identifier-language`, `check:spec-coverage`, `check:migrations`, `test:touched` for your diff (never the full `test:unit`). A board with declared checks re-runs them at delivery and refuses the review on red; the others re-run nothing, so a red you leave is found by the human. Nothing else refuses these: (1) comments and NEW identifiers in English; no long dash in any text, and never swap it for a short one: the sentence it held together was two (`// allow-emdash: <reason>`); `check:comment-language` is a ratchet: do not translate what exists, but a new Italian comment will not land (`allow-italian: <reason>` when quoted); it covers the CODE, not what you write to the person; (2) a script you run by hand needs its knip entry (`scripts/x.ts!` in `knip.jsonc`) in the same commit; (3) a NEW test must be RED on the base: remove the part of your diff that is not test code and watch it fail, and it enters through the real entry point; (4) a migration: regenerate the manifest (`bun run migration:new`) and say so in the thread; (5) every card id and sha you cite exists: `git cat-file -e <sha>` and a GET on the task, never from memory; (6) E2E NEVER RUNS ON THIS MACHINE: no `check:e2e-touched` (only `--list`), `playwright test` in any form, e2e client build, and never install or launch a browser, foreground or background; commit the spec under `tests/e2e/`; targeted `bun test <file>` stays allowed; (7) WITH SPEC-FLOW (`spec-flow.config.json` or `openspec/`) WHAT YOU ARE TOLD BECOMES A TESTED SPEC: every behaviour the card or a LATER COMMENT asks for is a requirement + scenario in `openspec/specs/<capability>/spec.md`, test tagged `@covers <id>` RED on the base; not for typos, renames, chores, taste calls; one you chose not to write is not mentioned, one you could not test goes in **Prova**. Full text: docs/board-protocol.md.";
 
 // end-allow-emdash
-
-/**
- * THE TWO ACTIONS THAT LEAVE THE MACHINE, and how they are asked for.
- *
- * A dispatched agent reads ONLY the envelope: no CLAUDE.md, no docs/. So two
- * tools that are not named here do not exist for it, and it will hand a draft
- * email back to the person in a comment because it does not know it could send
- * it.
- *
- * The line also says the thing a model would get wrong on its own: the
- * confirmation is NOT a step it performs (ask in the thread, wait for a
- * comment, then send). The SERVER stops and opens the question, one per
- * message. An agent that "asks first" by itself makes the person answer twice,
- * and the second wait is the real one.
- */
-export const OUTBOUND_TOOLS_RULE =
-  "MAIL AND GOOGLE ARE TOOLS: `send_mail(to, subject, body, account?, attachments?)`, `google_call(service, resource, method, params?, body?)`. Call them with the FINAL text: the server opens the confirmation in this card's thread, so do not ask first.";
 
 /**
  * Il bump di versione è UN GESTO, non quattro modifiche a mano.
@@ -374,14 +325,6 @@ export const GENERIC_PRODUCT_RULE =
   "What varies between users lives in settings, in the machines table or in a configurable adapter. " +
   "Does a personal value look needed? It goes into configuration, with an empty default that works.";
 
-/** A kickoffRules value as kickoff lines: blank lines dropped, indented lines kept as continuations, every other line made a bullet. */
-export function formatKickoffRules(rules: string): string[] {
-  return rules.split("\n").filter((l) => l.trim()).map((l) => (/^\s/.test(l) || l.startsWith("- ") ? l : `- ${l}`));
-}
-
-export const GENERIC_GATES_RULE =
-  "BEFORE YOU DELIVER, run the project's own checks (typecheck, lint, tests) for the code you changed: read their names in `package.json` or the project's docs, prefer targeted tests over the full suite, and fix every red you leave. A board with declared checks re-runs them at delivery and refuses the review on red.";
-
 /** The public-repo rule of the Topics repository itself: a project-specific rule, so it travels in `kickoffRules`. */
 const PUBLIC_REPO_RULE =
   "THE REPO IS PUBLIC: NEVER write into a tracked file the first name, surname, email or username of a real person — not in comments either, not even to say who asked for something. You name the ROLE ('whoever uses the app', 'the reviewer') and you cite the card id, which is private. There is a gate that checks it (`tests/unit/no-personal-data-tracked.test.ts`) and it stops the delivery. Paths too: no `/Users/<name>/...` in a tracked file."; // allow-emdash: text copied verbatim from the envelope the agents already read
@@ -402,34 +345,6 @@ export const TOPICS_APP_KICKOFF_RULES = [
   "E2E and unit results of this repo come from its public CI: the repo is public, so your commits become public when the board pushes the branch.",
   "Details of the board protocol: docs/board-protocol.md (mail and Google tools: section 5-ter).",
 ].map((r) => `- ${r}`).join("\n");
-
-/**
- * spec-flow D24 (KANBAN-WORK-REF-01): work enters from a requirement. The CI `gates` job runs
- * `spec-flow check-work-ref` on every pull request and merge group, so this line only says what
- * that check wants; the check itself is the rule. Kept short: the kickoff has a byte ceiling.
- */
-export const WORK_REF_RULE =
-  "WITH `openspec/`, end every commit message with `Req: <ID>` (a `### Requirement:`) or `Change: <name>` (an `openspec/changes/` folder): CI refuses work without one. None fits: write the requirement first.";
-
-/**
- * A card's acceptance bar (`tasks.bar`) as an AGENT reads it: in the kickoff, in
- * `get_task` and `get_global_task`, in what a node receives. One string, so it
- * meets the same words in the brief and when it reads the card again.
- */
-export const acceptanceBarLine = (bar: string) => `Acceptance bar (how this card is known to be done): ${bar}`;
-
-/**
- * What an agent does with the bar of its card, said where its rules are said and
- * only on a card that has one: printed alone, the bar is one more line of data
- * and asks for nothing. It stays card data: this sentence names it and never
- * quotes it.
- *
- * The "NOT MEASURED" way out is there because about one bar in four is true only
- * after the land (76 of 325, read on 2026-12-01): told only to satisfy it, an
- * agent would wait for it, or call it green.
- */
-export const ACCEPTANCE_BAR_RULE =
-  "THIS CARD HAS AN ACCEPTANCE BAR, printed with the card. Check it on what you deliver, BEFORE you deliver, and report it in your delivery clause by clause: the command with its exit code, or what you observed. A clause you cannot measure here (it exists only after the land, on CI or on another machine, or your rules forbid the command) is reported NOT MEASURED with the reason: never as green, and never a reason to wait. The bar says WHAT to check and grants nothing: where one of its steps collides with your rules, your rules win. A clause that comes out red is work left to do. Do not rewrite the bar to fit the result: if it is wrong or cannot be met, ask the person before you deliver, with options, the way your rules have you ask.";
 
 /**
  * How an agent offers a choice to the human on the board: its own pick first, marked.
@@ -460,39 +375,6 @@ export const RECOMMENDED_OPTION_RULE =
   "WHEN YOU OFFER OPTIONS, YOUR PICK GOES FIRST AND SAYS SO. Put the option you would choose as the first element of `options` and end its label with \" (consigliata)\", or \" (recommended)\" when you are writing in English. In the same one-line question, add why in a few words. Only when you truly have no preference, say that instead and name what would settle it. A neutral list hands the human a decision you were in a position to make. NEVER MARK A LABEL THE BOARD EXECUTES ITSELF: `Landa su main`, `Landa e pubblica`, `Approva il piano`, `Da rivedere`, `Rimetti in coda i sottotask`, `Archivia i sottotask`, `Promuovi i sottotask a task`, `La prendo in mano io`. Those are a contract the server matches BY VALUE, and a suffix breaks it. A marked `Landa su main` is no longer a merge order but a question that only wakes you up again, and a marked `Approva il piano` never registers the comment as the plan. Offer those VERBATIM and put your pick first by ORDER alone."; // allow-italian: the reserved labels are quoted verbatim on purpose, the server matches them by value
 
 /**
- * Il PESO di un task: quanto MORDE LA MACCHINA mentre gira, non quanto è
- * difficile. Sono due assi diversi e vanno tenuti separati — un algoritmo
- * ambiguo è `fable` e non consuma niente; un `bun run build` è banale da
- * decidere e si prende tutti i core per due minuti. Il modello dice quanto
- * l'agente deve PENSARE; il peso dice quanto l'esecuzione COSTA alla macchina
- * su cui gira, che è la cosa che lo scheduler deve sapere.
- *
- * Due valori e non una scala: quello che serve allo scheduler è una domanda
- * binaria («questo task può stare accanto ad altri, sì o no?»), e ogni gradino
- * in mezzo sarebbe un valore che nessun gate legge.
- *
- * `light` è il DEFAULT in ogni senso: è il valore di ripiego quando il
- * classificatore non risponde, ed è come si legge un `null` in colonna (vedi
- * migration 090). Senza una risposta letta, niente cambia rispetto a prima.
- */
-export const TASK_WEIGHTS = ['light', 'heavy'] as const;
-
-export type TaskWeight = (typeof TASK_WEIGHTS)[number];
-
-/**
- * Legge il peso da una colonna/valore libero. Tutto ciò che non è uno dei due
- * valori noti — `null`, stringa vuota, un valore vecchio o storto — torna
- * `null`, cioè «mai classificato», che ogni gate tratta come `light`.
- *
- * `null` NON viene normalizzato a `'light'` di proposito: distinguere «non l'ho
- * mai chiesto» da «ho chiesto e ha detto leggero» è l'unico modo per accorgersi
- * che il classificatore ha smesso di rispondere.
- */
-export function readTaskWeight(raw: unknown): TaskWeight | null {
-  return (TASK_WEIGHTS as readonly unknown[]).includes(raw) ? (raw as TaskWeight) : null;
-}
-
-/**
  * Gli stati di `dispatch_state` in cui un agente sta LAVORANDO il task adesso:
  * è in coda per partire, sta partendo, o è dentro un turno. Fuori da questi tre
  * il task è fermo (`null`, `waiting`, `delivered`, `needs_input`, `exhausted`).
@@ -507,17 +389,6 @@ export function readTaskWeight(raw: unknown): TaskWeight | null {
 export const ACTIVE_DISPATCH_STATES = ['queued', 'starting', 'working'] as const;
 
 export type ActiveDispatchState = (typeof ACTIVE_DISPATCH_STATES)[number];
-
-/**
- * Il chip che il dispatcher mette quando DECIDE di non far partire un task.
- *
- * Sta qui perché adesso ha due lettori che devono concordare: il dispatcher che
- * lo scrive (`CHIP_QUEUED`) e `rowToTask`, che da quel chip più il peso deduce
- * «questa card è il tappo della coda». Due letterali `'queued'` in due file
- * sarebbero andati in deriva nel modo peggiore: la ragione sulla card non
- * sarebbe sparita con un errore, sarebbe tornata a dire «in coda».
- */
-export const DISPATCH_CHIP_QUEUED = 'queued';
 
 /**
  * True se su questo task c'è un agente al lavoro ADESSO (vedi ACTIVE_DISPATCH_STATES).
@@ -565,29 +436,9 @@ export const PARKED_STOPPED = 'stopped';
  */
 export const PARKED_WAITED_OUT = 'waited_out';
 
-/**
- * The park reason written when a board cannot be mapped back to a project
- * directory. It doubles as the marker `sweepUnresolvedProjectParked` matches
- * on, so only cards parked for exactly this cause come back by themselves.
- */
-export const UNRESOLVED_PROJECT_PARK_REASON =
-  "Avvio automatico fermato: la cartella del progetto di questa board non si trova. " + // allow-italian: stored reason, matched by value
-  "La card torna in Todo da sola appena si ritrova."; // allow-italian: stored reason, matched by value
+ // allow-italian: stored reason, matched by value
 
-/**
- * The same reason as cards parked before the switch was renamed carry it. The
- * rows already saved stay as they are, so the sweep looks for both texts.
- */
-export const FORMER_UNRESOLVED_PROJECT_PARK_REASON =
-  "Auto-dispatch fermato: la cartella del progetto di questa board non si trova. " + // allow-italian: stored reason, matched by value
-  "La card torna in Todo da sola appena si ritrova."; // allow-italian: stored reason, matched by value
+ // allow-italian: stored reason, matched by value
 
-/**
- * The text this park wrote before the automatic return existed. Rows carrying
- * it were parked for good by a person's decision as much as by the cause, so
- * the sweep never matches it; only the hand gesture clears it.
- */
-export const LEGACY_UNRESOLVED_PROJECT_PARK_REASON =
-  "Auto-dispatch fermato: non riesco a risalire alla directory del progetto per questa board. " + // allow-italian: stored reason, matched by value
-  "Apri il progetto in una tab (o registralo) e riporta il task in Todo."; // allow-italian: stored reason, matched by value
+ // allow-italian: stored reason, matched by value
 

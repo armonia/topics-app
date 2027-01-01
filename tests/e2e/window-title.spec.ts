@@ -63,9 +63,10 @@ test.describe("the window's title", () => {
     const root = canonicalTmpDir("e2e-window-title");
     project = join(root, "sito-armonia");
     other = join(root, "magazzino");
-    mkdirSync(join(project, "pagine"), { recursive: true });
+    mkdirSync(join(project, "pagine", "listini"), { recursive: true });
     mkdirSync(other, { recursive: true });
     for (const f of ["contatti.html", "prezzi.html"]) writeFileSync(join(project, "pagine", f), `<h1>${f}</h1>\n`);
+    writeFileSync(join(project, "pagine", "listini", "primavera.html"), "<h1>Listino di primavera</h1>\n");
     for (const [k, name] of Object.entries(NAMES)) {
       alone[k] = await chat(request, name);
       inside[k] = await chat(request, name, project);
@@ -194,7 +195,7 @@ test.describe("the window's title", () => {
     await shot(page, "colonna-chiusa-1440");
   });
 
-  test("LAYOUT-TITLE-02b: a file says its folder, and the folder shows its neighbours", async ({ page, request }) => {
+  test("LAYOUT-TITLE-02b: a file says every folder of its path, and each folder shows its neighbours", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
     await inProject(request, [inside.short]);
     await openTitle(page, NAMES.short);
@@ -207,6 +208,13 @@ test.describe("the window's title", () => {
     await choice(page, "contatti.html").click();
     await expect(titleLabel(page)).toHaveText("contatti.html", { timeout: 10_000 });
     await shot(page, "file-1440");
+    // Deeper, the path is said whole: every folder is a piece, with a menu of its own.
+    await page.evaluate(({ path, owner }) => window.dispatchEvent(new CustomEvent("open-file", { detail: { path, topicId: owner } })),
+      { path: join(project, "pagine", "listini", "primavera.html"), owner: `project:${encodeURIComponent(project)}` });
+    await expect(titleLabel(page)).toHaveText("primavera.html", { timeout: 10_000 });
+    await expect(trail.getByTestId("breadcrumb-segment")).toHaveText(["pagine", "listini"]);
+    await trail.getByTestId("breadcrumb-segment").filter({ hasText: "listini" }).click();
+    await expect(choice(page, "contatti.html"), "beside the folder, what is in the folder above").toBeVisible();
   });
 
   test("LAYOUT-TITLE-02c: a chat under another one names it, and the name leads back", async ({ page, request }) => {
@@ -233,6 +241,75 @@ test.describe("the window's title", () => {
     await expect(titleLabel(page)).toHaveText("Sito nuovo del cantiere", { timeout: 10_000 });
     await expect(trail).toHaveCount(0);
   });
+
+  /** Two cells side by side, and the window as wide as it takes for the one of the child to be `width`. */
+  const beside = async (page: Page, mine: Locator, width: number) => {
+    const row = page.locator('[data-command-row="title"]').filter({ has: mine }).last();
+    for (let i = 0; i < 4; i++) {
+      const off = width - (await row.evaluate((el) => el.closest("[data-split-card]")?.getBoundingClientRect().width ?? el.parentElement!.getBoundingClientRect().width));
+      if (Math.abs(off) < 1) break;
+      const now = page.viewportSize()!;
+      await page.setViewportSize({ width: Math.round(now.width + off * 2), height: 900 });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    }
+    return row;
+  };
+
+  for (const [length, motherName, childName] of [
+    ["long", "Sviluppo del gioco: eroe e tigre", "Giocatore che cavalca la tigre fino al villaggio"],
+    ["short", "Gioco", "Cavalcata"],
+  ] as const) for (const [where, colorScheme] of [["outside", "dark"], ["outside", "light"], ["inside", "dark"], ["inside", "light"]] as const) {
+    test(`LAYOUT-TITLE-02h: in a narrow cell the chat is the last to give way, ${length} names ${where} a project, ${colorScheme}`, async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-02" });
+      await page.emulateMedia({ colorScheme });
+      const home = where === "inside" ? project : undefined;
+      const mother = await chat(request, motherName, home);
+      const child = await chat(request, childName, home);
+      const moved = await request.post(`${E2E_BASE}/api/topics/${child}/move`, { data: { parent: mother }, headers: { "X-Topics-Action-Origin": "interface" } });
+      expect(moved.ok(), await moved.text()).toBe(true);
+      if (home) await inProject(request, [child, inside.short]);
+      else await resetPaneStore(request, [child, alone.short]);
+      await page.goto(`/topic/${child}?windowChrome=mac`);
+      await expect(titleLabel(page)).toHaveText(childName, { timeout: 20_000 });
+      await page.locator(`[role="treeitem"][aria-label="${NAMES.short}"]`).first().click({ button: "right" });
+      await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
+      await page.getByRole("menuitem", { name: /^(Apri a destra|Open on the right)$/ }).click();
+      // Inside, the project keeps its own title above the two cells.
+      await expect(titleTab(page)).toHaveCount(home ? 3 : 2, { timeout: 10_000 });
+      const mine = titleLabel(page).filter({ hasText: childName });
+      for (const width of [720, 420, 320, 300, 270]) {
+        const row = await beside(page, mine, width);
+        await shot(page, `figlia-${length}-${where}-${colorScheme}-${width}`);
+        const seen = await mine.evaluate((el) => {
+          const text = el.textContent!;
+          const box = el.getBoundingClientRect();
+          const clip = el.closest('[data-tab-list]')!.getBoundingClientRect();
+          // Measured with its font: WebKit ends the boxes of cut letters at the dots, and they would all count.
+          const pen = document.createElement("canvas").getContext("2d")!;
+          const { fontStyle, fontWeight, fontSize, fontFamily, textOverflow: dots } = getComputedStyle(el);
+          pen.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+          const room = Math.min(box.right, clip.right) - box.left;
+          let letters = el.scrollWidth - el.clientWidth <= 1 && box.right <= clip.right + 0.5 ? text.length : 0;
+          if (!letters) while (letters < text.length && pen.measureText(`${text.slice(0, letters + 1)}…`).width <= room) letters++;
+          return { letters, all: text.length, outside: box.right - clip.right, dots };
+        });
+        const of = `${width}: ${JSON.stringify(seen)}`;
+        expect(seen.letters, of).toBeGreaterThanOrEqual(Math.min(seen.all, 12));
+        expect(seen.outside, `never cut short of its dots, ${of}`).toBeLessThanOrEqual(0.5);
+        expect(seen.dots).toBe("ellipsis");
+        const above = row.getByTestId("breadcrumb-segment").filter({ visible: true });
+        await expect(above, "one way to the chat above, its name whole under the pointer").toHaveCount(1);
+        await expect(above).toHaveAttribute("title", motherName);
+        const [a, t] = await Promise.all([above.boundingBox(), mine.boundingBox()]);
+        expect(a!.x + a!.width, `nothing on top of the name, ${width}`).toBeLessThanOrEqual(t!.x + 0.5);
+        // The name is cut only once the mother is down to a few letters, or to the arrow.
+        if (seen.letters < seen.all) expect(a!.width, of).toBeLessThanOrEqual(41);
+        await expect(row.getByTestId("title-back").filter({ visible: true })).toHaveCount(width <= 320 ? 1 : 0);
+      }
+      await page.getByTestId("title-back").filter({ visible: true }).getByRole("button").click();
+      await expect(titleLabel(page).filter({ hasText: motherName })).toHaveCount(1, { timeout: 10_000 });
+    });
+  }
 
   test("LAYOUT-TITLE-03: a double click renames in place; Esc puts the name back, Enter saves", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
@@ -308,9 +385,10 @@ test.describe("the window's title", () => {
       expect(Math.round((await title.boundingBox())!.x - (toggle.x + toggle.width)), "the arrow's own box is the step: 2 px more and the name begins").toBe(2);
       await shot(page, "telefono-60-375");
       await openTabSheet(page, page.getByTestId("mobile-pane-title"));
-      const whole = page.getByTestId("tab-sheet-title").locator("span").first();
-      await expect(whole).toHaveText("Foto del cantiere di Bari per il sito nuovo, prima e dopo ora");
-      expect(await cut(whole), "held, the title is read whole").toBeLessThanOrEqual(1);
+      // Sixty letters are all there, on two lines: the sheet does not say them again.
+      // A name that is cut it says whole (`breadcrumb-file-name-visible.spec.ts`).
+      expect(await title.evaluate((el) => el.scrollHeight - el.clientHeight), "the title is read whole").toBeLessThanOrEqual(1);
+      await expect(page.getByTestId("tab-sheet-title")).toHaveCount(0);
       await (await revealInTabSheet(page, "tab-sheet-rename")).click();
       const field = page.getByTestId("rename-field");
       await expect(field).toBeFocused();
@@ -409,8 +487,7 @@ test.describe("the window's title", () => {
     await resetPaneStore(request, [alone.medium]);
     await openTitle(page, NAMES.medium);
     await titleTab(page).click({ button: "right" });
-    await page.getByTestId("tab-sheet-level-tab").click();
-    await page.getByTestId("tab-sheet-rename").click();
+    await page.getByTestId("tab-sheet-strip-gestures").getByTestId("tab-sheet-rename").click();
     await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
     await expect(titleTab(page).getByTestId("rename-field")).toBeFocused();
     await page.keyboard.press("Escape");

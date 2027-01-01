@@ -40,14 +40,14 @@ describe('CHROME_BAR_SURFACES', () => {
   });
 
   /**
-   * WHO passes under the glass is an assertion: the transcript and the app's own
-   * pages. A family claiming it here without the CSS to back it would be the
+   * WHO passes under the glass is an assertion: every family but the web page,
+   * which the desktop shell paints over the bar, and the frame of a project. A family claiming it here without the CSS to back it would be the
    * table describing an app that does not exist, and one that drops out of it
    * puts the opaque strip back over its pane (CHROME-UNDER-01).
    */
-  it('has the chat and the pages as the surfaces whose content rises behind the glass', () => {
+  it('leaves out only a web page and the frame of a project', () => {
     const under = CHROME_BAR_SURFACES.filter((s) => s.scrollsUnderChrome).map((s) => s.id);
-    expect(under).toEqual(['chat', 'pages']);
+    expect(under).toEqual(['chat', 'terminal', 'boards', 'pages', 'tools']);
   });
 
   /**

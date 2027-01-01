@@ -14,7 +14,8 @@ use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle as Dispatcher;
 use topics_server_fleet::machine::store::MachineStore;
 use topics_server_fleet::ports::machine::CpuGate;
-use topics_server_fleet::primary::role::PrimaryRole;
+use topics_server_fleet::primary::order::PRIMARY_PROOF_HEADER;
+use topics_server_fleet::primary::role::{PrimaryRole, PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER};
 use topics_server_nodes::ports::{BoardReply, CardError, Headers, Host, NewCard, NotWired, SettingError};
 use topics_server_nodes::Env;
 use topics_server_providers::registry::snapshot::SnapshotManager;
@@ -122,6 +123,19 @@ impl topics_server_fleet::primary::role::RequestHeaders for Named {
     }
 }
 
+impl NodeHost {
+    /// One request through the board's own routes, with the jobs it leaves for after its answer.
+    fn board_route(&self, request: Request) -> Result<Option<BoardReply>, NotWired> {
+        let api = self.service::<TasksApi>("tasks_api::TasksApi")?;
+        let Some(outcome) = api.handle(&request) else { return Ok(None) };
+        if !outcome.after.is_empty() {
+            std::thread::spawn(move || outcome.after.into_iter().for_each(|job| job()));
+        }
+        let body = serde_json::from_slice(&outcome.reply.body).unwrap_or(Value::Null);
+        Ok(Some(BoardReply { status: outcome.reply.status, body }))
+    }
+}
+
 impl Host for NodeHost {
     fn is_verified_person(&self, call: &topics_server_nodes::Call) -> Result<bool, NotWired> {
         let app = self.app.upgrade().ok_or(NotWired("people::person"))?;
@@ -160,7 +174,7 @@ impl Host for NodeHost {
 
     fn guard_nodes_call(&self, headers: Headers, device: Option<&str>) -> Result<Option<(u16, Vec<(&'static str, &'static str)>, String)>, NotWired> {
         let role = self.service::<PrimaryRole>("fleet::PrimaryRole::guard_nodes_call")?;
-        let named = ["x-topics-primary-epoch", "x-topics-primary-machine"]
+        let named = [PRIMARY_EPOCH_HEADER, PRIMARY_MACHINE_HEADER, PRIMARY_PROOF_HEADER]
             .into_iter()
             .filter_map(|name| Some((name.to_string(), headers(name)?)))
             .collect();
@@ -192,21 +206,26 @@ impl Host for NodeHost {
     }
 
     fn delete_card(&self, project_id: &str, task_id: &str) -> Result<Option<BoardReply>, NotWired> {
-        let api = self.service::<TasksApi>("tasks_api::TasksApi")?;
-        let request = Request {
+        self.board_route(Request {
             method: "DELETE".into(),
             path: format!("/api/boards/{project_id}/tasks/{task_id}"),
             query: vec![("keepRemote".into(), "1".into())],
             headers: vec![("x-topics-stop-cause".into(), "superseded".into())],
             body: Vec::new(),
             identity: Some(Identity { role: "owner".into(), device_id: None }),
-        };
-        let Some(outcome) = api.handle(&request) else { return Ok(None) };
-        if !outcome.after.is_empty() {
-            std::thread::spawn(move || outcome.after.into_iter().for_each(|job| job()));
-        }
-        let body = serde_json::from_slice(&outcome.reply.body).unwrap_or(Value::Null);
-        Ok(Some(BoardReply { status: outcome.reply.status, body }))
+        })
+    }
+
+    fn answer_card(&self, project_id: &str, task_id: &str, answers: &Value) -> Result<Option<BoardReply>, NotWired> {
+        self.board_route(Request {
+            method: "POST".into(),
+            path: format!("/api/boards/{project_id}/tasks/{task_id}/answers"),
+            query: Vec::new(),
+            // The person answered on the board that sent the card here.
+            headers: vec![("x-topics-action-origin".into(), "interface".into())],
+            body: json!({ "answers": answers }).to_string().into_bytes(),
+            identity: Some(Identity { role: "owner".into(), device_id: None }),
+        })
     }
 
     fn on_enter_todo(&self, project_id: &str, task_id: &str) -> Result<(), NotWired> {

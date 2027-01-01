@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "2.5.189"
+version = "3.0.0"
 description = "Topics — low-footprint desktop shell (Tauri)"
 authors = ["Armonia <hi@armonia.io>"]
 license = "MIT"
@@ -55,7 +55,7 @@ tauri-plugin-log = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-process = "2"
 # Sidecar management: on a machine with no external launchd server, the shell
-# spawns the bundled `topics-server` sidecar (a `bun build --compile` binary,
+# spawns the bundled `topics-server-rust` sidecar (built from `server-rs/`,
 # registered in tauri.conf bundle.externalBin) and owns its lifecycle — spawn on
 # boot, kill on app exit. The plugin resolves the platform-triple-suffixed binary
 # next to the app executable and gives a killable CommandChild.
@@ -81,6 +81,8 @@ sysinfo = "0.33"
 # The person's signing key (person_key.rs): Ed25519 signatures on the writes the
 # app sends to its server. `rand_core` is what lets dalek generate a key.
 ed25519-dalek = { version = "2", features = ["rand_core"] }
+# The body hash of the requests the tray signs itself (`tray_primary_flow.rs`).
+sha2 = "0.10"
 rand = "0.8"
 base64 = "0.22"
 # Loopback TLS-origination proxy: the WKWebView talks plain HTTP/WS to a local
@@ -162,6 +164,13 @@ features = ["sync-secret-service", "crypto-rust", "vendored"]
 # the Electron shell's `setWindowButtonVisibility`. Tauri has no JS API for this,
 # so we reach the NSWindow's standardWindowButton(_:) directly.
 [target.'cfg(target_os = "macos")'.dependencies]
+# The localStorage WAL guard (`webview_wal.rs`). The system's SQLite, the one
+# WebKit writes that file with; `libc` for `clonefile`. Not past 0.40: from there on
+# `busy_timeout` calls `sqlite3_set_clientdata`, born in SQLite 3.44, and macOS 15 ships
+# 3.43: the release did not link (01/01/2027), and built on a newer Mac the app would not
+# have opened on an older one. Held by tests/unit/desktop-system-sqlite.test.ts.
+rusqlite = "0.40"
+libc = "0.2"
 # Native banner delivery via the modern UserNotifications framework. The plugin
 # path (tauri-plugin-notification → notify-rust → mac-notification-sys) posts
 # through the DEPRECATED NSUserNotificationCenter, which macOS 26's usernoted

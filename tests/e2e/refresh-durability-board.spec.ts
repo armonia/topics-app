@@ -531,13 +531,13 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     await expect(file).toBeVisible({ timeout: 15000 });
     await file.click();
 
-    const briciole = page.locator('[data-testid="breadcrumb-nav"]:visible');
-    await expect(briciole).toContainText("lungo.ts", { timeout: 20000 });
+    // The name of the file is on its tab; the bar beside it has the folders alone.
+    const openFile = page.getByRole("tab", { name: /lungo\.ts/ }).first();
+    await expect(openFile).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(".cm-line:visible").first()).toContainText("export const riga", { timeout: 20000 });
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(
-      page.locator('[data-testid="breadcrumb-nav"]:visible'),
-      "il file su cui si stava lavorando non e' tornato aperto dopo il ricaricamento",
-    ).toContainText("lungo.ts", { timeout: 25000 });
+    await expect(openFile, "il file su cui si stava lavorando non e' tornato aperto dopo il ricaricamento").toHaveAttribute("data-active", "true", { timeout: 25000 });
+    await expect(page.locator(".cm-line:visible").first()).toContainText("export const riga", { timeout: 20000 });
   });
 });

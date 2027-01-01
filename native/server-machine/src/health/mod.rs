@@ -23,7 +23,7 @@ pub use consistency::{Consistency, Project};
 pub use problems::{collect, types, Agent, Chat, Contradiction, Input, Job, Tool};
 
 /// The base soul of the checkout this binary was built from, for a bundle without one.
-const SHIPPED_BASE_SOUL: &str = include_str!("../../../../server/agents/base/SOUL.md");
+const SHIPPED_BASE_SOUL: &str = include_str!("../../../../runtime/agents/base/SOUL.md");
 /// The agent the channel engine gives a scheduled job that names none.
 const ENGINE_JOB_AGENT: &str = "main";
 
@@ -38,7 +38,7 @@ pub struct Rows {
     consistency: Consistency,
 }
 
-/// The agent jobs among `(id, name, action_json)`.
+/// The jobs among `(id, name, action_json)` that name the agent to run them.
 fn agent_job(id: String, name: String, action: &str) -> Result<Option<Job>, String> {
     let Ok(action) = serde_json::from_str::<Value>(action) else { return Ok(None) };
     if action.is_null() {
@@ -48,8 +48,9 @@ fn agent_job(id: String, name: String, action: &str) -> Result<Option<Job>, Stri
         return Ok(None);
     }
     let agent = action.get("agentId").filter(|v| !v.is_null()).or_else(|| action.get("agent"));
+    // One that names no agent is not missing any: it opens a chat of its own and runs.
     let agent_id = agent.and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_string);
-    Ok(Some(Job { id, name, agent_id }))
+    Ok(agent_id.map(|agent| Job { id, name, agent_id: Some(agent) }))
 }
 
 pub fn read_db(db: &Connection) -> Result<Rows, String> {
@@ -137,7 +138,7 @@ pub fn read(env: &Env, root: &Path, rows: Rows, fleet: &Value) -> Result<Value, 
         _ => path.to_string(),
     };
     let records = read_agents(&home, expand)?;
-    let base = std::fs::read(root.join("server").join("agents").join("base").join("SOUL.md"))
+    let base = std::fs::read(root.join("runtime").join("agents").join("base").join("SOUL.md"))
         .map_or_else(|_| SHIPPED_BASE_SOUL.to_string(), |b| String::from_utf8_lossy(&b).into_owned());
     let mut agents = Vec::new();
     for record in &records {
@@ -199,7 +200,7 @@ mod tests {
     fn only_agent_jobs_and_a_null_action_throws() {
         let job = |action: &str| agent_job("j".into(), "n".into(), action).map(|j| j.map(|j| j.agent_id));
         assert_eq!(job(r#"{"kind":"agent","agentId":null,"agent":"a"}"#), Ok(Some(Some("a".into()))));
-        assert_eq!(job(r#"{"kind":"agent","agent":""}"#), Ok(Some(None)));
+        assert_eq!(job(r#"{"kind":"agent","agent":""}"#), Ok(None));
         assert_eq!(job(r#"{"kind":"command"}"#), Ok(None));
         assert_eq!(job("not json"), Ok(None));
         assert!(job("null").is_err());

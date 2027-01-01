@@ -8,8 +8,8 @@ the command (`shell-silent-status`, `data-phase`):
 - `line`: in the machine-wide line of heavy commands, and for how long;
 - `frozen`: stopped by Topics under load, for how long, and that it resumes by
   itself. SHALL be said under the output too: a tail that stands still looks stuck;
-- `silent` (native engine) or `waiting` (the others): running, and for how long
-  (CHAT-TOOL-13).
+- `silent` (native engine) or `waiting` (the others): running, with nothing to show
+  yet; for how long is on the row (CHAT-TOOL-13).
 
 The process that runs a native command SHALL say `line` and `frozen` on the last
 line of the running tail (`shared/held-command.ts`), within a second of a wait in

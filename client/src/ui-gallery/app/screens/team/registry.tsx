@@ -186,7 +186,7 @@ export function registryScreen(_p: Record<string, string>, ctx: ScreenCtx): Reac
 export const REGISTRY_SCREEN: ScreenDef = {
   id: 'n15',
   path: '/impostazioni/registro',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'settings',
   needs: 'view:settings',
   samples: [P.settings('registro')],

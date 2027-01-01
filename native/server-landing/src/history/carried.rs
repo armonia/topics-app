@@ -20,7 +20,7 @@ pub enum OutsideMain {
 }
 
 /// Rewritten by the board itself inside a realign merge.
-const REGENERATED_IN_MERGE: &str = "server/db/migrations-embedded.ts";
+const REGENERATED_IN_MERGE: &str = "scripts/lib/db/migrations-embedded.ts";
 
 fn base_name(main_ref: &str) -> &str {
     main_ref.rsplit('/').next().unwrap_or(main_ref)
@@ -98,6 +98,20 @@ fn behind_main_merge(run: Call<'_>, repo: &str, sha: &str, main_ref: &str) -> Op
     (differs.code == 0 && own().all(|f| f == REGENERATED_IN_MERGE)).then(|| first.to_string())
 }
 
+/// [`commit_outside_main`] against the published main, read from origin first: a
+/// train may have brought the rest of the branch since the last fetch. A commit
+/// outside a main that could not be refreshed proves nothing. `trunk` is what to
+/// fetch, `None` where main is not published; `main_ref` is read after the fetch.
+pub fn commit_outside_published_main(run: Call<'_>, repo: &str, branch: &str, delivered: Option<&str>, trunk: Option<&str>, main_ref: &dyn Fn() -> String) -> OutsideMain {
+    let fetched = trunk.is_none_or(|trunk| run(&["git", "fetch", "--quiet", "--no-tags", "origin", trunk], repo).code == 0);
+    let main_ref = main_ref();
+    match commit_outside_main(run, repo, branch, delivered, &main_ref, None) {
+        // A local main is not fetched from anywhere: what it lacks, it lacks.
+        OutsideMain::Commit(_) if !fetched && main_ref.starts_with("refs/remotes/") => OutsideMain::Unknown,
+        said => said,
+    }
+}
+
 /// Every tip of the branch, here and on origin, and the delivered commit are each
 /// inside main, or inside the head of a pull request merged into it.
 pub fn commit_outside_main(
@@ -162,4 +176,55 @@ pub fn commit_outside_main(
         }
     }
     OutsideMain::Nothing
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::{Command, Runner};
+    use crate::testing::LocalRunner;
+
+    fn call(argv: &[&str], cwd: &str) -> Output {
+        LocalRunner.run(&Command { argv, cwd: Some(cwd), ..Command::default() })
+    }
+
+    fn git(cwd: &str, args: &[&str]) -> String {
+        let identity = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=none"];
+        let out = call(&[&identity[..], args].concat(), cwd);
+        assert_eq!(out.code, 0, "git {args:?}: {}", out.stderr);
+        out.stdout.trim().to_owned()
+    }
+
+    fn commit(cwd: &str, file: &str) -> String {
+        std::fs::write(std::path::Path::new(cwd).join(file), file).unwrap();
+        git(cwd, &["add", file]);
+        git(cwd, &["commit", "-qm", file]);
+        git(cwd, &["rev-parse", "HEAD"])
+    }
+
+    /// @covers LAND-05
+    #[test]
+    fn the_rest_that_a_train_brought_is_found_after_fetching_main() {
+        let root = super::super::TempDir::new("outside-published-").unwrap();
+        let at = |name: &str| root.path().join(name).to_string_lossy().into_owned();
+        let (top, origin, board, train) = (root.path().to_string_lossy().into_owned(), at("origin.git"), at("board"), at("train"));
+        git(&top, &["init", "-q", "--bare", "-b", "main", &origin]);
+        git(&top, &["clone", "-q", &origin, &board]);
+        git(&board, &["switch", "-qc", "main"]);
+        commit(&board, "base");
+        git(&board, &["push", "-q", "origin", "main"]);
+        git(&board, &["switch", "-qc", "topics/card"]);
+        let delivered = commit(&board, "one");
+        let rest = commit(&board, "two");
+        git(&board, &["push", "-q", "origin", "topics/card"]);
+        let main_ref = || "refs/remotes/origin/main".to_owned();
+        let asked = || commit_outside_published_main(&call, &board, "topics/card", Some(&delivered), Some("main"), &main_ref);
+        assert_eq!(asked(), OutsideMain::Commit(delivered.clone()));
+
+        // The train merges the whole branch from another checkout: this one has not fetched.
+        git(&top, &["clone", "-q", &origin, &train]);
+        git(&train, &["merge", "--no-ff", "-qm", "train", &rest]);
+        git(&train, &["push", "-q", "origin", "main"]);
+        assert_eq!(asked(), OutsideMain::Nothing);
+    }
 }

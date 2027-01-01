@@ -26,6 +26,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { boardCommand } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -215,7 +216,7 @@ test.describe("Selettore progetto della board", () => {
     await expect(board.getByText(`Alpha task ${STAMP}`)).toBeVisible({ timeout: 15000 });
     await expect(board.getByText(`Beta task ${STAMP}`)).toBeVisible();
 
-    await page.getByTitle(/^Filtr(a|o) (per )?progetto/).click();
+    await (await boardCommand(page, "filter-project-chip")).click();
     const menu = page.locator('[role="listbox"]').filter({ hasText: /Progetto/ });
     await expect(menu).toBeVisible();
     // Il segno che è LO STESSO corpo del composer: la ricerca c'è.

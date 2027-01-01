@@ -1,6 +1,6 @@
 //! A scripted server for the request flows: a small board in memory and every
-//! other door answering from a script, each call written down. The Bun side of
-//! `parity/flow.test.ts` implements the same world.
+//! other door answering from a script, each call written down. `parity/flow.test.ts`
+//! holds it to what Bun did in the same world.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -276,7 +276,14 @@ impl FlowCards for World {
     }
     fn record_checks(&self, record: &ChecksRecord<'_>) -> Result<Value, String> {
         let runs = record.runs.as_ref().map(|rows| rows.iter().map(|r| json!([r["name"], r["ok"], r["tail"]])).collect::<Vec<_>>());
-        self.do_call(json!(["recordChecks", record.task_id, record.state, record.commit, runs, record.progress, record.ci]))?;
+        // The clock is each side's own: only that there is a time counts.
+        let mut progress = json!(record.progress);
+        for step in progress.get_mut("steps").and_then(Value::as_array_mut).into_iter().flatten() {
+            if step.get("since").is_some() {
+                step["since"] = json!(true);
+            }
+        }
+        self.do_call(json!(["recordChecks", record.task_id, record.state, record.commit, runs, progress, record.ci]))?;
         self.set("checksState", json!(record.state));
         self.set("checksCommit", json!(record.commit));
         if let Some(rows) = &record.runs {
@@ -689,6 +696,7 @@ impl FlowScheduled for World {
                 "closeWithProof" => json!(doors.close_with_proof("proof")),
                 "sense" => doors.sense(&[], None)?,
                 "onMain" => json!(format!("{:?}", doors.on_main()?)),
+                "outsideMain" => json!(format!("{:?}", doors.outside_main())),
                 "land" => json!(doors.land()?),
                 "clear" => {
                     doors.clear("ok");
@@ -784,6 +792,9 @@ impl ThreadRules for World {
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         description.is_some_and(|d| d.contains("BOUNCE-CAP"))
     }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        description.is_some_and(|d| d.contains("WAITS-OWNER"))
+    }
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
         checks_state == Some("pass") && labels.iter().any(|l| l == "invisibile") // allow-italian: the label of the board
     }
@@ -866,7 +877,7 @@ impl FlowChecks for World {
     fn is_mac_only_diff(&self, _cwd: &str) -> bool {
         self.yes("macOnly")
     }
-    fn run(&self, batch: &LocalRun<'_>, _lane: &dyn Lane, progress: &mut dyn FnMut(usize)) -> Result<Vec<CheckRun>, Interrupt> {
+    fn run(&self, batch: &LocalRun<'_>, _lane: &dyn Lane, news: &mut dyn FnMut(usize, CheckNews)) -> Result<Vec<CheckRun>, Interrupt> {
         self.log_call(json!(["run", batch.checks.iter().map(|c| c.cmd.as_str()).collect::<Vec<_>>(), batch.commit]));
         if self.yes("runSwaps") {
             return Err(Interrupt::Swap);
@@ -877,8 +888,11 @@ impl FlowChecks for World {
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                progress(i);
-                row_for(c, &red)
+                news(i, CheckNews::Doing("running"));
+                news(i, CheckNews::Doing("queued"));
+                let row = row_for(c, &red);
+                news(i, CheckNews::Over(row.clone()));
+                row
             })
             .collect())
     }

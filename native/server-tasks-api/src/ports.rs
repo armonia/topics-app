@@ -119,7 +119,15 @@ ports! {
     fn svc_review_decision(input);
     fn svc_set_delivery_branch(task_id, branch);
     fn svc_record_landing_state(input);
+    /// `tasks.keep_remote_branch` (LAND-36): `{taskId, keep}`.
+    fn svc_keep_remote_branch(input);
     fn svc_begin_deploy(input);
+    /// `readGivenAnswers(raw) !== null` (`services/card-answers.ts`).
+    fn answers_are_given(raw);
+    /// `questionsAnswered(db, taskId, given)` (`services/card-questions.ts`): the questions, or `null` when one is no longer open.
+    fn svc_questions_answered(task_id, given);
+    /// `recordAnswers(db, given, commentId)`: the id its comment takes, or `null` when somebody answered first.
+    fn svc_record_answers(task_id, given);
     fn svc_propose_deploy(input);
     fn svc_finish_deploy(input);
     fn svc_assert_archivable(input);
@@ -160,6 +168,8 @@ ports! {
     fn dispatcher_on_enter_review(task_id);
     /// `dispatcher.resume(id, message, opts)`: STARTS it and returns, never waits for the turn.
     fn dispatcher_resume(task_id, message, opts);
+    /// `dispatcher.deliverAnswers(id)`: STARTS it and returns.
+    fn dispatcher_deliver_answers(task_id);
     /// `dispatcher.deferWait(id, reason, minutes, by, deadline, untilTaskId)`.
     fn dispatcher_defer_wait(task_id, reason, minutes, by, deadline, until_task_id);
     /// `cancelRemoteRun`: STARTS the cancel of the run on another machine and returns.
@@ -207,8 +217,12 @@ ports! {
     fn task_stray_branches(task_id, timeout_ms);
     fn task_work_ref(task_id, timeout_ms);
     fn task_publish_branch(task_id, timeout_ms);
+    /// `svc.unpublishedDelivery`: the refusal, `null` or `"timeout"`.
+    fn task_unpublished_delivery(task_id, project_id, summary, timeout_ms);
     fn task_worktree_dirt_probe(task_id, timeout_ms);
     fn task_has_branch_attempt(task_id);
+    /// `true` only when read: a branch worktree, clean, with no commit of its own. Or `"timeout"`.
+    fn task_left_nothing(task_id, timeout_ms);
     fn task_released_delivery_safe(task_id, project_id, timeout_ms);
     fn task_branch_status(task_id);
     /// `taskMergedPrNote`: why the branch is `unmerged` although its pull request was merged, or `null`.
@@ -297,6 +311,11 @@ ports! {
     fn review_ready_reading(comments);
     fn archived_sentence(comments);
     fn pressed_a_dead_quick_reply(comments, answer_to, text);
+    /// `superseded`, `answered` or `null`; `yes` is a sight-ok the board would act on.
+    fn stale_answer(comments, answer_to, text, yes);
+    fn offers_pending(comments, text);
+    fn button_of(comments, id, text);
+    fn resumes_nobody(comments, text);
     fn ci_evidence_names_a_job(cmd);
     fn is_fallback_engine(value);
     fn is_reminder_sync_source(source);
@@ -396,6 +415,8 @@ ports! {
     fn mail_waits_get(wait_id);
     fn mail_waits_cancel(wait_id);
     fn pr_waits_create(input);
+    fn pr_waits_get(wait_id);
+    fn pr_waits_cancel(wait_id);
     /// `{wait, happened}` of `LocalWaits.create`.
     fn local_waits_create(input);
     fn local_waits_get(wait_id);

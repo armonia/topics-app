@@ -2,6 +2,63 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 3.0.0 — 2027-01-01
+
+### Novità
+- Topics 3.0: il server è tutto in Rust, la colonna dice chi aspetta chi, una scheda espansa ha una barra sola, e su Windows gli agenti chiedono prima di lanciare un comando. Su Windows l'aggiornamento chiude le sessioni Claude aperte (#6852)
+
+### Correzioni
+- **browser** · a page the app holds off screen opens the file asked for from the phone (#6724)
+- dopo un riavvio la risposta in corso si vede intera, e in fondo alla colonna non si legge più la riga che passa dietro il tuo nome (#6859)
+- una domanda che aspetta non resta più coperta, «Riporta» rimette la chat al suo posto, e la finestra non si gonfia più col passare delle ore
+
+### Sotto il cofano
+- The Terminal-Bench round runs the Rust server on a chat, a card and a channel (#6722)
+- A Terminal-Bench round on the cloud node counts only its own spend (#6772)
+- A browser page that comes back is woken and resized, and a chip on a coloured row can be read (#6792)
+- The Bun server leaves the repository, and the last deliveries before 3.0 (#6817)
+- Everything 3.0 still needs: a lighter server, the new column, Windows agents that ask, and the line of the release (#6843)
+
+## 2.5.194 — 2026-12-31
+
+### Sotto il cofano
+- Eighteen reviewed pieces of work: the phone's messages in order, a cut chat that resumes, the last pieces before Bun leaves (#6758)
+- claude/card-885d82c0-ad42-lrr0k4 (card 885d82c0) (#6773)
+- The Rust server, the releases and the tools no longer read the Bun server's folder (#6781)
+
+## 2.5.193 — 2026-12-31
+
+### Sotto il cofano
+- The seventh design group, a window that rests, and tabs that stay where you left them (#6705)
+- Attach the files a chat puts in its evidence folder (#6733)
+- Eight reviewed pieces of work, and a server that reads the board once (#6728)
+
+## 2.5.192 — 2026-12-31
+
+### Sotto il cofano
+- Seven reviewed pieces of work after the phone, one round of checks (#6692)
+
+## 2.5.191 — 2026-12-30
+
+### Correzioni
+- **browser** · a file opened from the phone shows in the Mac's pane instead of "device not paired" (#6673)
+
+### Prestazioni
+- **ci** · the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)
+- **e2e** · stop filming the first attempt of every test (#6680)
+
+### Sotto il cofano
+- One train: the redesign, the sixth group and nine more reviewed pieces (#6638)
+- The phone redesign and nine reviewed pieces of work, one round of checks (#6669)
+
+## 2.5.190 — 2026-12-30
+
+### Correzioni
+- **board** · archiving a card with two quotes no longer fails (#6626)
+
+### Sotto il cofano
+- Fourth group: fourteen reviewed pieces of work, one round of checks (#6618)
+
 ## 2.5.189 — 2026-12-30
 
 ### Novità
@@ -5312,7 +5369,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - topics/regal-jay (#706)
 - **cloud-nodes** · stato 0.7/0.8 in attesa dell'ok al token
 - topics/shimmering-bugle (card 6b29e466) (#717)
-- Asia Enviro mockup with fake data (card 6fe51453)
+- Sample environmental company mockup with fake data (card 6fe51453)
 - topics/ancient-sprig (card e7371dbc) (#701)
 - topics/briny-badge (card 04c2b10f) (#748)
 - Hub, switchboard e tray dentro Topics: change con 13 tracce (#643)

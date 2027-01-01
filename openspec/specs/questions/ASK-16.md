@@ -8,7 +8,8 @@ rispondere. Nella scelta multipla Spazio SHALL segnare e Cmd+Invio SHALL inviare
 Nel mazzo una risposta SHALL portare alla domanda dopo e l'invio finale SHALL
 restare uno solo. Valgono le protezioni di DIALOG-02 contro il tasto tenuto
 premuto, la composizione e i primi 400 ms, tranne per Invio in un campo dove la
-persona ha già scritto.
+persona ha già scritto; lì i 400 ms valgono solo per l'Invio semplice di un
+consenso.
 
 Il campo della chat SHALL vincere finché contiene testo o allegati. Da vuoto,
 con una domanda aperta, Freccia giù SHALL entrare nella domanda e Invio SHALL
@@ -21,7 +22,17 @@ un piano, il rilascio di una card, l'accensione di un lavoro programmato e i
 permessi degli strumenti SHALL chiedere Cmd+Invio, qualunque sia la classe della
 domanda; così anche la conferma di un invio, in chat e sulla card.
 L'evidenziazione lì NON SHALL valere come scelta, e Spazio sull'opzione
-evidenziata NON SHALL rispondere: il consenso resta un gesto (PERM-03).
+evidenziata NON SHALL rispondere: il consenso resta un gesto (PERM-03). Un Invio
+semplice sull'opzione evidenziata, che non risponde, SHALL dire con una riga breve
+quale tasto conferma, senza spostare niente.
+
+Il divieto vale per le opzioni pronte: difende da un sì dato di riflesso. Una
+risposta scritta a mano nel campo libero SHALL partire con lo stesso tasto in ogni
+classe di domanda: Invio nel campo di una riga; nel campo di più righe Invio SHALL
+andare a capo e Cmd+Invio SHALL inviare. Un campo vuoto NON SHALL inviare.
+Il campo di una riga SHALL avere al suo interno, appena c'è del testo, un pulsante
+Invia con un nome accessibile e un'area di tocco di almeno 44 px sul telefono, che
+NON SHALL cambiare l'altezza del campo.
 
 SHALL rispondere una superficie sola, quella in cima: con un dialogo aperto, o
 col fuoco in un terminale, un editor o un browser, nessuna domanda SHALL prendere
@@ -57,6 +68,19 @@ cambiare larghezza quando il segno del tasto si sposta.
 - **THEN** non viene dato nessun consenso
 - **WHEN** premo Cmd+Invio sull'opzione evidenziata
 - **THEN** la risposta parte
+
+#### Scenario: una risposta scritta a mano sotto un consenso
+- **GIVEN** una domanda di classe irreversibile
+- **WHEN** premo Invio nel campo libero vuoto
+- **THEN** non parte niente
+- **WHEN** scrivo una frase nel campo e premo Invio, o il pulsante Invia
+- **THEN** la frase arriva all'agente e la domanda si chiude
+
+#### Scenario: Invio sull'opzione di un consenso
+- **GIVEN** una domanda di classe irreversibile con un'opzione evidenziata
+- **WHEN** premo Invio
+- **THEN** non parte niente e compare «⌘Invio per confermare» (Ctrl fuori dal Mac)
+- **AND** nessun elemento della domanda si sposta
 
 #### Scenario: una scelta che unisce una card
 - **GIVEN** una domanda di classe visiva con un'opzione che approva una card

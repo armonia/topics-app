@@ -27,7 +27,9 @@ impl Drop for Dir {
 
 fn database() -> (Dir, PathBuf) {
     static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!("subagent-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    // Windows gives a process number again at once, and keeps a folder whose database is still open.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("subagent-{}-{now}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("t.db");
     Connection::open(&path).unwrap().execute_batch(&format!("PRAGMA journal_mode = WAL; {SCHEMA}")).unwrap();
@@ -149,6 +151,7 @@ async fn caps_come_from_env_then_settings_then_defaults() {
     assert_eq!(r.spend.caps().unwrap().child, 7.0);
 }
 
+/// @covers SUBAGENT-04, SUBAGENT-19, SUBAGENT-22, SUBAGENT-37
 #[tokio::test(start_paused = true)]
 async fn a_spawned_child_files_its_turn_and_tells_the_parent() {
     let (_d, r) = setup(Timings::default());
@@ -179,6 +182,7 @@ async fn the_spend_watch_stops_a_child_past_its_ceiling() {
     assert!(n[0].get("stoppedByParent").is_none());
 }
 
+/// @covers SUBAGENT-39
 /// A turn the chat opened by itself (a finished command wakes it) is held to the
 /// ceiling while it runs (SUBAGENT-39); a person's own message is theirs to spend.
 #[tokio::test(start_paused = true)]
@@ -219,6 +223,24 @@ async fn a_turn_opened_while_the_task_is_in_line_reports_nothing() {
     assert_eq!(notices(&r).len(), 1);
 }
 
+/// A retired child resumed while every seat is taken: the caller is answered at once, so
+/// it has no reason to send the same task again.
+///
+/// @covers SUBAGENT-18
+#[tokio::test(start_paused = true)]
+async fn a_send_that_waits_its_place_is_answered_at_once() {
+    let (_d, r) = setup(Timings::default());
+    let key = spawn(&r, "queued-kid", "/w");
+    settle(10).await;
+    r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+    settle(500).await;
+    lock(&r.fake.world).route = Route { mode: "line".into(), ..Route::default() };
+    let row = r.fake.store.get("queued-kid").unwrap();
+    let sent = tokio::time::timeout(Duration::from_secs(1), r.subagents.send_to_native_child(&row, "more", None)).await;
+    assert!(sent.expect("the send is answered while the task is in line").is_ok());
+    assert_eq!(lock(&r.fake.world).chat_calls, 2);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_spent_chat_starts_no_other_child() {
     let (_d, r) = setup(Timings::default());
@@ -250,10 +272,50 @@ async fn a_send_while_working_is_refused_and_a_refusal_leaves_the_child_as_it_wa
     lock(&r.fake.world).route = Route { mode: "turn".into(), ..Route::default() };
     let row = r.fake.store.get("send-kid-1").unwrap();
     let steering = json!({ "sessionKey": "topic:parent-chat", "sourceMessageId": "turn" });
-    assert_eq!(r.subagents.send_to_native_child(&row, "again", Some(&steering)).await, Ok(Sent { resumed: true }));
+    assert_eq!(r.subagents.send_to_native_child(&row, "again", Some(&steering)).await, Ok(Sent { resumed: true, queued: false }));
     // Every prompt of a child says which session wrote it (CHAT-AGENTMSG-02).
     let senders = lock(&r.fake.world).senders.clone();
     assert_eq!((&senders[0], senders.last()), (&Some(json!({ "sessionKey": "topic:parent-chat" })), Some(&Some(steering))));
+}
+
+/// A message that waits its place is answered at once (SUBAGENT-43): the caller
+/// does not read the wait as a failure and send it again.
+/// @covers SUBAGENT-43
+#[tokio::test(start_paused = true)]
+async fn a_send_over_the_machine_ceiling_is_answered_at_once_and_goes_out_once() {
+    for refused in [false, true] {
+        let (_d, r) = setup(Timings::default());
+        let key = spawn(&r, "queued-kid", "/w");
+        settle(10).await;
+        r.fake.finish(&key, TurnEnd::EndTurn, None, None);
+        settle(500).await;
+        let (place, line) = tokio::sync::oneshot::channel();
+        lock(&r.fake.world).line = Some(line);
+        let row = r.fake.store.get("queued-kid").unwrap();
+        // No place yet: the answer does not wait for one.
+        let sent = tokio::time::timeout(std::time::Duration::from_secs(45), r.subagents.send_to_native_child(&row, "more", None)).await;
+        assert_eq!(sent.expect("answered while still in line"), Ok(Sent { resumed: true, queued: true }));
+        assert_eq!(r.subagents.send_to_native_child(&row, "more", None).await.unwrap_err().0, 409);
+        assert_eq!(notices(&r).len(), 1);
+        if refused {
+            let no = topics_server_native_agent::ports::RouteResponse { status: 410, error: Some("gone".into()), stream: None };
+            assert!(place.send(Ok(Some(no))).is_ok());
+        } else {
+            let turn = lock(&r.fake.world).streams[&key].0.clone();
+            r.subagents.on_turn_start(&key, &turn, false, Some(&turn)).unwrap();
+            r.fake.engine_turn(&key, &turn, "more", 0.0);
+            let opened = topics_server_native_agent::ports::RouteResponse { status: 200, error: None, stream: None };
+            assert!(place.send(Ok(Some(opened))).is_ok());
+            let end = TurnEndInfo { end: TurnEnd::EndTurn, cause: None, detail: None, turn_id: Some(turn) };
+            r.subagents.on_turn_end(&key, &end);
+        }
+        settle(1_000).await;
+        let n = notices(&r);
+        assert_eq!(n.len(), 2, "the parent hears how the queued message ended");
+        assert_eq!(n[1]["outcome"]["status"], if refused { "failed" } else { "completed" });
+        // The spawn and the one message.
+        assert_eq!(lock(&r.fake.world).chat_calls, 2);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -367,6 +429,7 @@ async fn an_ended_childs_open_tab_keeps_its_chat() {
     assert_eq!(r.subagents.archive_ended_child_chats(None), 1);
 }
 
+/// @covers SUBAGENT-13
 #[tokio::test(start_paused = true)]
 async fn a_foreground_call_takes_the_result_and_a_walked_away_one_takes_nothing() {
     let (_d, r) = setup(Timings::default());
@@ -545,4 +608,45 @@ async fn the_sentence_of_a_currency_ceiling_never_speaks_of_money() {
     lock(&r.fake.world).points_per_usd = None;
     r.fake.store.exec("UPDATE messages SET usage_prompt_tokens = 0", &[]);
     assert_eq!(said(), format!("{head}{tail}"));
+}
+
+/// @covers WORKTREE-20
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_coming_back_holds_no_other_sub_agent() {
+    for by_tool in [false, true] {
+        let (_dir, r) = setup(Timings::default());
+        add_child(&r, "slow", "topic:slow", "topic:parent-chat", "stopped");
+        add_child(&r, "other", "topic:other", "topic:parent-chat", "running");
+        let (release, waits) = std::sync::mpsc::channel::<()>();
+        {
+            let topic = json!({ "id": "slow", "sessionKey": "topic:slow", "archived": true });
+            let mut world = lock(&r.fake.world);
+            world.topics.insert("topic:slow".into(), topic.as_object().unwrap().clone());
+            world.restore_waits = Some(waits);
+        }
+        let row = r.fake.store.by_session_key("topic:slow").unwrap();
+        let (subagents, handle) = (r.subagents.clone(), tokio::runtime::Handle::current());
+        // Both roads that reopen a child: a person's message, and `send_to_agent`.
+        let slow = tokio::task::spawn_blocking(move || {
+            if by_tool {
+                handle.block_on(subagents.send_to_native_child(&row, "go on", None)).map(|_| ()).map_err(|e| e.1)
+            } else {
+                subagents.on_turn_start("topic:slow", "u1", true, None).map_err(|e| e.message)
+            }
+        });
+        for _ in 0..500 {
+            if lock(&r.fake.world).restoring {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(lock(&r.fake.world).restoring, "the folder is being brought back (by_tool: {by_tool})");
+        let (done, other) = std::sync::mpsc::channel();
+        let subagents = r.subagents.clone();
+        tokio::task::spawn_blocking(move || done.send(subagents.on_turn_start("topic:other", "u2", false, None).is_ok()));
+        let free = other.recv_timeout(Duration::from_secs(5));
+        release.send(()).unwrap();
+        slow.await.unwrap().unwrap();
+        assert_eq!(free, Ok(true), "another child waited for the folder (by_tool: {by_tool})");
+    }
 }

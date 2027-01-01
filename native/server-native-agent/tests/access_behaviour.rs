@@ -158,6 +158,7 @@ fn result(body: &Value, value: Value) -> String {
     json!({ "jsonrpc": "2.0", "id": body["id"], "result": value }).to_string()
 }
 
+/// @covers MCPSRV-06, MCPSRV-07
 #[tokio::test]
 async fn calls_that_find_the_session_dead_share_one_handshake_and_sse_survives_split_crlf() {
     let handshakes = Arc::new(AtomicUsize::new(0));
@@ -179,7 +180,7 @@ async fn calls_that_find_the_session_dead_share_one_handshake_and_sse_survives_s
     .await;
     let conn = connect_mcp_server("h", &json!({ "url": url }), None, &fakes::ChildEnv).await.unwrap();
     let args = serde_json::Map::new();
-    let calls = (0..5).map(|_| conn.call_tool("t", &args));
+    let calls = (0..5).map(|_| conn.call_tool("t", &args, None));
     for answer in futures_util::future::join_all(calls).await {
         assert_eq!(answer.unwrap().content, "ok");
     }

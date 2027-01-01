@@ -305,6 +305,7 @@ async fn intent(state: Arc<VoiceCalls>, request: Request) -> Response {
 mod pure {
     use super::*;
 
+    /// @covers VOICE-03
     #[test]
     fn the_keyword_fallback_reads_the_opening_as_bun_does() {
         let intent = |t: &str| by_keyword(t)["intent"].as_str().unwrap().to_string();

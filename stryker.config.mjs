@@ -32,4 +32,7 @@ export default {
   timeoutMS: 10_000,
   concurrency: 8,
   tempDirName: ".stryker-tmp",
+  // A link to a folder: Stryker copies it into its sandbox as a file and stops. The real
+  // migrations are in runtime/db/migrations, which it does copy.
+  ignorePatterns: ["server/db/migrations"],
 };

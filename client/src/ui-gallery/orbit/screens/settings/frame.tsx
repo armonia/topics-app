@@ -1,6 +1,6 @@
 /**
- * The frame of the ORBIT settings pages and of the person's preferences: the
- * header with the crumbs (`ORBIT / Impostazioni / Agenti`, allow-italian: quotes the Italian interface; `Preferenze /
+ * The frame of the VERDEA settings pages and of the person's preferences: the
+ * header with the crumbs (`VERDEA / Impostazioni / Agenti`, allow-italian: quotes the Italian interface; `Preferenze /
  * Aspetto`), the strip of sections under it (the same `SubNav` as every area
  * with sub-sections) and the page below. Each section is one address
  * (`/impostazioni/<section>` or `/preferenze/<section>`, see `sections.ts`). (allow-italian: quotes an address segment)

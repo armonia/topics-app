@@ -13,10 +13,12 @@ use topics_server_native_agent::tools::shape;
 use topics_server_prompt::StreamRegistry;
 use topics_server_tasks_api::{Answer, PortError};
 
+use crate::wire::capacity::peaks::app_data_dir;
 use crate::wire::tasks_api::{not_wired, Env};
+use crate::wire::worktrees::trash_door;
 use crate::App;
 use topics_server_prompt::service::PromptService;
-use topics_server_worktrees::lifecycle::{DeleteWorktree, WorktreeManager};
+use topics_server_worktrees::lifecycle::WorktreeManager;
 
 struct Topics;
 
@@ -88,10 +90,10 @@ pub(super) fn message_by_id(env: &Env, id: &str) -> Answer {
     Ok(found.map_err(PortError::new)?.map_or(Value::Null, Value::Object))
 }
 
-/// Git, setup and ports of the checkout go with the row: the manager's work.
+/// Git, setup and ports of a losing attempt's checkout go with the row: the manager's work.
 pub(super) fn worktree_delete(env: &Env, id: &str) -> Answer {
-    let manager = env.app.services.find::<WorktreeManager>().ok_or_else(|| not_wired("server-worktrees::WorktreeManager::delete"))?;
-    manager.delete(id, DeleteWorktree::default()).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
+    let manager = env.app.services.find::<WorktreeManager>().ok_or_else(|| not_wired("server-worktrees::WorktreeManager::delete_to_trash"))?;
+    manager.delete_to_trash(id, trash_door()).map(|done| json!(done)).map_err(|e| PortError::new(e.to_string()))
 }
 
 fn machines(env: &Env, what: &str) -> Result<(std::sync::Arc<MachineStore>, tokio::runtime::Handle), PortError> {
@@ -161,7 +163,7 @@ fn roots(env: &Env) -> Roots {
 fn app_roots(app: &App) -> Roots {
     let state = dirs::state_dir(&app.root);
     let context = state.join("context-files");
-    Roots::new(&state, context, dirs::app_data_dir(), dirs::topics_home(), dirs::home(), None)
+    Roots::new(&state, context, app_data_dir(app), dirs::topics_home(), dirs::home(), None)
 }
 
 /// The allowlist of attachments, for a route outside the tasks router.

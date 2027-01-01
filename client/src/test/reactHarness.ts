@@ -106,6 +106,8 @@ export interface RenderPass {
    * here, what is read is what the component returned.
    */
   hosts: HostNode[];
+  /** The function components drawn, with what their parent passed them: for one whose body needs a real DOM. */
+  components: { name: string; props: Record<string, unknown> }[];
 }
 
 export interface HostNode {
@@ -242,7 +244,12 @@ export function mount(element: React.ReactNode, { node: makeNode, strict = false
     useInsertionEffect: useEffectImpl,
     useSyncExternalStore<T>(subscribe: (cb: () => void) => () => void, getSnapshot: () => T): T {
       const value = getSnapshot();
-      useEffectImpl(() => subscribe(() => scheduleRender()), [subscribe]);
+      const latest = dispatcher.useRef({ value, getSnapshot });
+      latest.current = { value, getSnapshot };
+      // As React does: told of a change, it draws again only if the snapshot is another one.
+      useEffectImpl(() => subscribe(() => {
+        if (!Object.is(latest.current.getSnapshot(), latest.current.value)) scheduleRender();
+      }), [subscribe]);
       return value;
     },
     useDebugValue(): void { /* no-op, come in produzione fuori dai devtools */ },
@@ -292,6 +299,7 @@ export function mount(element: React.ReactNode, { node: makeNode, strict = false
 
     if (typeof type === 'function') {
       const name = (type as { displayName?: string; name?: string }).displayName ?? (type as { name?: string }).name ?? 'anonymous';
+      pass.components.push({ name, props: props as Record<string, unknown> });
       const key = `${path}:${name}`;
       let child = fiber.children.get(key);
       if (!child) { child = newFiber(); fiber.children.set(key, child); }
@@ -299,7 +307,11 @@ export function mount(element: React.ReactNode, { node: makeNode, strict = false
       cursor = { fiber: child, index: 0 };
       let out: React.ReactNode;
       try {
-        out = (type as (p: unknown) => React.ReactNode)(props);
+        // A class (an error boundary) draws from a fresh instance: its state does not outlive the pass.
+        const drawn = type as { prototype?: { render?: unknown } };
+        out = drawn.prototype?.render
+          ? new (type as unknown as new (p: unknown) => { render(): React.ReactNode })(props).render()
+          : (type as (p: unknown) => React.ReactNode)(props);
       } finally {
         cursor = prevCursor;
       }
@@ -341,7 +353,7 @@ export function mount(element: React.ReactNode, { node: makeNode, strict = false
   };
 
   const renderOnce = (): void => {
-    const pass: RenderPass = { providerValues: [], text: '', hosts: [] };
+    const pass: RenderPass = { providerValues: [], text: '', hosts: [], components: [] };
     rendering = true;
     const slot = dispatcherSlot();
     const prev = slot.H;

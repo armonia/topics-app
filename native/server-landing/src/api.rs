@@ -74,16 +74,11 @@ pub fn classify_landing(status: CommitStatus) -> LandingState {
     }
 }
 
-/// Two shas of the same commit, one possibly abbreviated (7 characters at least).
-pub fn same_commit(a: Option<&str>, b: Option<&str>) -> bool {
-    let x = a.unwrap_or("").trim().to_lowercase();
-    let y = b.unwrap_or("").trim().to_lowercase();
-    x.len() >= 7 && y.len() >= 7 && (x.starts_with(&y) || y.starts_with(&x))
-}
+pub use topics_server_core::land_stops::same_commit;
 
 /// Does a landing touch server code. `None` (unknown files) reads as yes.
 pub fn touches_server(files: Option<&[String]>) -> bool {
-    files.is_none_or(|files| files.iter().any(|f| f.starts_with("server/") || f == "server.ts" || f.starts_with("shared/")))
+    files.is_none_or(|files| files.iter().any(|f| f.starts_with("server/") || f.starts_with("runtime/") || f == "server.ts" || f.starts_with("shared/")))
 }
 
 /// The request flows: the land of a card and the checks round of a delivery.

@@ -2,6 +2,8 @@
 //! MCP server that serves them, the gateway for child MCP servers, the listening
 //! ports of the machine and the import of CLI transcripts.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod api;
 pub mod bridge_argv;
 pub mod catalog;

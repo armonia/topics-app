@@ -1,4 +1,3 @@
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Fragment, useMemo, memo } from 'react';
@@ -23,7 +22,7 @@ import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
 import { emptyThreadKey } from './emptyThread';
 import { SessionLiveRow } from './SessionLiveRow';
-import { commentChip, commentChipTestId } from './chipKey';
+import { commentChip, commentChipTestId, type CommentChip } from './chipKey';
 import { isChronicleRow, liveToolRow } from './columnFilter';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { followChoiceMayChange } from '../../lib/taskConversationFollow';
@@ -194,7 +193,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
               `dragCarriesFiles`. */}
           <div
             ref={composerAreaRef}
-            className={`${workspaceOpen && !twoCol ? 'hidden' : ''} absolute bottom-0 left-0 right-0 chat-measure`}
+            className={`${workspaceOpen && !twoCol ? 'hidden' : ''} foot-ground absolute bottom-0 left-0 right-0 chat-measure`}
             style={{ padding: isMobile ? 8 : 12, paddingBottom: 'max(var(--composer-gap), var(--sab))' }}
             onDragOver={(e) => { if (!dragCarriesFiles(e.dataTransfer)) return; e.preventDefault(); e.stopPropagation(); setFileDragOver(true); }}
             onDragLeave={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; setFileDragOver(false); }}
@@ -351,7 +350,7 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
   answerOption: (opt: string) => Promise<void>;
   busy: boolean;
   children: BoardTask[];
-  commentReceipt: { id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved'; } | null;
+  commentReceipt: { id: string; delivery: CommentChip } | null;
   composerHeight: number;
   deliveryWord: TaskComment | null;
   detailsOpen: boolean;
@@ -463,8 +462,8 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
               <p
                 data-testid={commentChipTestId(chip)}
                 role={receipt ? 'status' : undefined}
-                className="pr-1 text-right text-mini text-app-text-faint"
-              >{tr(chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
+                className={`pr-1 text-right ${chip.startsWith('over-') ? 'text-compact text-app-text' : 'text-mini text-app-text-faint'}`}
+              >{tr(chip === 'over-superseded' ? 'board.task.questionSuperseded' : chip === 'over-answered' ? 'board.task.questionAnswered' : chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
                 : chip === 'delivered' || chip === 'answered' ? 'board.task.delivered' : 'board.task.queuedForTurn')}</p>
             )}
           </div>
@@ -535,11 +534,7 @@ export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, ch
           lastClientHeightRef.current = el.clientHeight;
         }}
         className={`min-h-0 flex-1 overflow-y-auto py-3 ${leadSummary && task.status === 'review' ? '[container-type:size]' : ''}`}
-        style={{
-          paddingBottom: composerHeight + 24,
-          maskImage: `linear-gradient(to bottom, #000 0, #000 calc(100% - ${composerHeight + 24}px), transparent calc(100% - ${composerHeight}px))`,
-          WebkitMaskImage: `linear-gradient(to bottom, #000 0, #000 calc(100% - ${composerHeight + 24}px), transparent calc(100% - ${composerHeight}px))`,
-        }}
+        style={{ paddingBottom: composerHeight + 24 }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
         {mandate}

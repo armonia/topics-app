@@ -5,7 +5,7 @@
  * @covers BROWSER-01
  */
 import { describe, it, expect, afterEach } from 'bun:test';
-import { resolveBrowserNavigateUrl, normalizeUrl, displayUrl, toNavigableUrl, httpsFirstUrl, prettyUrl } from './browserNavUrl';
+import { resolveBrowserNavigateUrl, normalizeUrl, displayUrl, toNavigableUrl, httpsFirstUrl, prettyUrl, toLoaderUrl, toDeviceUrl } from './browserNavUrl';
 
 // Stub the parts of `window` the resolver reads. Each case sets its own.
 function setWindow(opts: {
@@ -41,9 +41,24 @@ describe('resolveBrowserNavigateUrl', () => {
     expect(resolveBrowserNavigateUrl('http://localhost:8080/')).toBe('http://localhost:8080/');
   });
 
-  it('rewrites localhost for a remote web client (Tailscale/LAN)', () => {
-    setWindow({ hostname: '100.64.0.5', protocol: 'https:' });
-    expect(resolveBrowserNavigateUrl('http://localhost:3000/x')).toBe('https://100.64.0.5:3000/x');
+  it('the Mac gets http://localhost:3000 back for a page the phone opened', () => {
+    setWindow({ hostname: 'macbook', origin: 'https://macbook:3333' });
+    const stored = resolveBrowserNavigateUrl('http://localhost:3000');
+    expect(toLoaderUrl(stored)).toBe('http://localhost:3000');
+    expect(stored).toBe('http://localhost:3000');
+    // Only the phone's own frame goes through the host the phone can reach.
+    expect(toDeviceUrl(stored)).toBe('https://macbook:3000/');
+  });
+
+  it('the phone reads a loopback file of ours through its own origin', () => {
+    setWindow({ hostname: 'macbook', origin: 'https://macbook:3333' });
+    expect(toDeviceUrl('http://127.0.0.1:13333/api/media?path=%2Ftmp%2Fa.html'))
+      .toBe('https://macbook:3333/api/media?path=%2Ftmp%2Fa.html');
+  });
+
+  it("a local client's own frame keeps the address as it is", () => {
+    setWindow({ hostname: '127.0.0.1', protocol: 'https:' });
+    expect(toDeviceUrl('http://localhost:3000/')).toBe('http://localhost:3000/');
   });
 
   it('leaves non-local URLs untouched in every mode', () => {
@@ -57,6 +72,23 @@ describe('resolveBrowserNavigateUrl', () => {
     setWindow({ hostname: '100.64.0.5' });
     expect(resolveBrowserNavigateUrl('about:blank')).toBe('about:blank');
     expect(resolveBrowserNavigateUrl('not a url')).toBe('not a url');
+  });
+});
+
+describe('toLoaderUrl', () => {
+  const FILE = '/api/media?path=%2FUsers%2Fme%2Fa.html';
+
+  it('sends a file of ours without the origin of this device', () => {
+    // The Mac's pane has no session for the phone's host: "device not paired".
+    setWindow({ hostname: 'macbook', origin: 'https://macbook:3333' });
+    expect(toLoaderUrl(resolveBrowserNavigateUrl(FILE))).toBe(FILE);
+  });
+
+  it('leaves every other address as it is', () => {
+    setWindow({ hostname: 'macbook', origin: 'https://macbook:3333' });
+    for (const url of ['https://example.com/api/media?path=x', 'https://macbook:3333/other', 'https://macbook:33334/api/media?path=x', 'about:blank']) {
+      expect(toLoaderUrl(url)).toBe(url);
+    }
   });
 });
 

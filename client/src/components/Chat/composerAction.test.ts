@@ -5,7 +5,7 @@
  * lives in the Chat component specs.
  */
 import { describe, expect, test } from "bun:test";
-import { decideComposerAction } from "./composerAction";
+import { decideComposerAction, offersVoice } from "./composerAction";
 
 describe("decideComposerAction", () => {
   describe("idle (busy=false)", () => {
@@ -63,13 +63,19 @@ describe("decideComposerAction", () => {
     });
   });
 
-  describe("work a closed turn left running in the background", () => {
-    test("an empty composer offers Stop for it instead of a dead button", () => {
-      expect(decideComposerAction({ busy: false, hasContent: false, backgroundWork: true })).toEqual({ kind: "stop" });
+  describe("voice or text, never both", () => {
+    test("an empty idle field offers the microphone, in the place of a dead Send", () => {
+      expect(offersVoice({ busy: false, hasContent: false })).toBe(true);
     });
 
-    test("typed text still sends: the CLI answers it while the work runs", () => {
-      expect(decideComposerAction({ busy: false, hasContent: true, backgroundWork: true })).toEqual({ kind: "send" });
+    test("anything to send takes the place: text, a file, a picture, an answer", () => {
+      expect(offersVoice({ busy: false, hasContent: true })).toBe(false);
+      expect(offersVoice({ busy: true, hasContent: true })).toBe(false);
+      expect(offersVoice({ busy: true, hasContent: true, awaitingAnswer: true })).toBe(false);
+    });
+
+    test("an open turn shows Stop alone", () => {
+      expect(offersVoice({ busy: true, hasContent: false })).toBe(false);
     });
   });
 

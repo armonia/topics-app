@@ -65,6 +65,13 @@ pub(crate) fn live(app: &App) -> Result<Live, String> {
     Ok(Live { cards, chats, parked, lands })
 }
 
+/// Every session with a turn of this machine open, those of the cards included.
+pub(crate) fn open_turn_sessions(app: &App) -> Result<Vec<String>, String> {
+    let (_, mut sessions) = cards(app).ok_or("not wired: server-dispatcher::TaskDispatcher")?;
+    sessions.extend(open_sessions(app).ok_or("not wired: server-chat::TurnLedger")?);
+    Ok(sessions)
+}
+
 /// The open turns a reload would meet; zero only when everything answered.
 /// `inside_land`: asked from within a land, which is not to be waited for.
 pub(super) fn open_turns(app: &App, inside_land: bool) -> Result<u64, String> {

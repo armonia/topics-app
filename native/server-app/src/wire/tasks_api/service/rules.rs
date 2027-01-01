@@ -149,7 +149,14 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
             json!({ "question": question, "isAsk": comment_asks_human(last.map_or("", |c| c.content.as_str())) })
         }
         "archived_sentence" => json!(archived_sentence(first)),
+        "resumes_nobody" => json!(questions::resumes_nobody(&rows(first), &text(args, 1))),
         "pressed_a_dead_quick_reply" => json!(questions::pressed_a_dead_quick_reply(&rows(first), &text(args, 1), &text(args, 2))),
+        "stale_answer" => {
+            let runs = board_parking::is_board_action_label(Some(&text(args, 2))) || args.get(3) == Some(&json!(true));
+            json!(questions::stale_answer(&rows(first), &text(args, 1), runs))
+        }
+        "offers_pending" => json!(questions::offers_pending(&rows(first), &text(args, 1))),
+        "button_of" => json!(questions::button_of(&rows(first), &text(args, 1), &text(args, 2))),
         "ci_evidence_names_a_job" => json!(board_contract::ci_evidence_names_a_job(said.unwrap_or(""))),
         // `FALLBACK_ENGINES` of `shared/fallback-engines.ts`.
         "is_fallback_engine" => json!(said.is_some_and(|e| ["claude", "codex", "jcode"].contains(&e))),

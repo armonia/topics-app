@@ -18,6 +18,7 @@
  *
  * @covers KANBAN-07
  */
+import { openCardMenu } from "./helpers/card-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page, type APIRequestContext } from "@playwright/test";
@@ -165,32 +166,24 @@ test.describe("Review portata dal sistema: scelte diverse da una consegna", () =
         await expect(reaper).toBeVisible({ timeout: 20000 });
 
         // ── 1. La consegna vera: «Landa su main», primo e verde ──────────────
-        await didascalia(page, "Consegna dell'agent: «Landa su main», verde");
-        await expect(choice(taskIds.consegnata, "land")).toBeVisible();
-        await expect(choice(taskIds.consegnata, "land")).toHaveText(/Landa su main/);
-        await expect(choice(taskIds.consegnata, "land")).toHaveClass(/emerald/);
+        await didascalia(page, "Consegna dell'agent: «Approva», verde");
+        await expect(choice(taskIds.consegnata, "accept")).toHaveText("Approva");
+        await expect(choice(taskIds.consegnata, "accept")).toHaveClass(/emerald/);
+        await expect((await openCardMenu(consegnata)).getByTestId("task-choice-land")).toHaveText(/Landa su main/);
+        await page.keyboard.press("Escape");
         await expect(consegnata.getByTestId("card-system-delivered")).toHaveCount(0);
         await beat(page, 1600);
 
         // ── 2. La card del reaper: il chip lo dice, e il verde è un'altra ────
-        await didascalia(page, "Stessa colonna, portata dal sistema: chip «turni finiti»");
-        const chip = reaper.getByTestId("card-system-delivered");
-        await expect(chip).toBeVisible();
-        // «turni finiti», non piu' «non consegnato». La parola e' cambiata il
-        // 18/08 perche' questo chip si monta SOLO quando il lavoro c'e': il caso
-        // davvero vuoto ha il suo (`reviewEvidence().kind === 'empty'`) e
-        // sopprime questo. Sulla card `0a17739e` la riga diceva insieme «non
-        // consegnato», «9 file +759 −21» e «checks verdi» — e i 9 file erano
-        // veri. Cio' che il chip deve continuare a dire e' «nessun agente ha
-        // dichiarato di aver finito», ed e' quello che questo caso sorveglia.
-        await expect(chip).toHaveText(/turni finiti/);
-        // Il verde è «Rimandalo avanti», non «Landa su main».
-        await expect(choice(taskIds.reaper, "send-back")).toHaveText(/Rimandalo avanti/);
-        await expect(choice(taskIds.reaper, "send-back")).toHaveClass(/emerald/);
+        await didascalia(page, "Stessa colonna, portata dal sistema: il verde è un altro");
+        // Il verde è quello che rimanda, non l'approvazione; «turni finiti» si legge nella scheda (KANBAN-REVIEW-CARD-01).
+        await expect(reaper.getByTestId("review-correct")).toHaveClass(/emerald/);
+        const exits = await openCardMenu(reaper);
+        await expect(exits.getByTestId("task-choice-send-back")).toHaveText(/Rimandalo avanti/);
         // Landare resta possibile, ma non è più né il primo né il verde, e non
         // si chiama più come una consegna.
-        await expect(choice(taskIds.reaper, "land")).toHaveText(/Landa comunque/);
-        await expect(choice(taskIds.reaper, "land")).not.toHaveClass(/emerald/);
+        await expect(exits.getByTestId("task-choice-land")).toHaveText(/Landa comunque/);
+        await page.keyboard.press("Escape");
         await expect(choice(taskIds.reaper, "accept")).toHaveText(/Approva comunque/);
         await expect(choice(taskIds.reaper, "accept")).not.toHaveClass(/emerald/);
         await beat(page, 1800);

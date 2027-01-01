@@ -98,6 +98,8 @@ pub struct Admission {
     pub webkit: bool,
     /// The extension was negotiated.
     pub deflate: bool,
+    /// The desktop app of this computer, not a browser window.
+    pub desktop_shell: bool,
 }
 
 /// `inflatesFragmentsBadly` of `server/lib/ws-compression.ts`.
@@ -527,9 +529,36 @@ impl LocalHub {
         closed
     }
 
+    /// Is the desktop app of this computer connected (OSLINK-02)?
+    pub fn has_desktop_shell(&self) -> bool {
+        lock(&self.inner.sockets).by_seq.values().any(|s| !s.closing && s.desktop_shell)
+    }
+
+    /// To the desktop app of this computer only; how many of its windows took it.
+    pub fn send_to_desktop_shells(&self, message: &Value) -> usize {
+        let mut sockets = lock(&self.inner.sockets);
+        let seqs: Vec<u64> = sockets.by_seq.iter().filter(|(_, s)| !s.closing && s.desktop_shell).map(|(seq, _)| *seq).collect();
+        let payload = topics_server_core::js::stringify(message);
+        let frame_type = frame_type(message).to_string();
+        let deliveries = (0..seqs.len()).map(|client| Delivery { client, payload: payload.clone(), frame_type: frame_type.clone() }).collect();
+        sockets.deliver(&seqs, deliveries);
+        seqs.len()
+    }
+
     /// Has this device an app socket open?
     pub fn connected(&self, device_id: &str) -> bool {
         lock(&self.inner.sockets).by_seq.values().any(|s| !s.closing && s.visitor.device_id.as_deref() == Some(device_id))
+    }
+
+    /// Is a person looking at this chat (`server/lib/watched-chat.ts`): a window
+    /// that has it open, declares it present or has the focus on it.
+    pub fn chat_is_open(&self, topic_id: &str) -> bool {
+        !topic_id.is_empty()
+            && lock(&self.inner.sockets).by_seq.values().filter(|s| !s.closing).any(|s| {
+                s.open_topics.as_ref().is_some_and(|open| open.contains(topic_id))
+                    || s.focused.as_deref() == Some(topic_id)
+                    || s.window.as_ref().is_some_and(|w| w.topic_ids.iter().any(|t| t == topic_id))
+            })
     }
 
     pub fn client_count(&self) -> usize {
@@ -556,6 +585,7 @@ impl LocalHub {
                 remote: admission.remote,
                 webkit: admission.webkit,
                 deflate: admission.deflate,
+                desktop_shell: admission.desktop_shell,
                 closing: false,
                 focused: None,
                 open_topics: None,

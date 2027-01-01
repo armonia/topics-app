@@ -1,8 +1,8 @@
 ### Requirement: LAYOUT-TITLE-02 — Il titolo dice dove sei, e ogni livello si clicca
 
 Prima del nome il titolo SHALL portare i livelli sopra: il progetto, poi la chat
-da cui un sotto-agente dipende (tutte, se sono più d'una) o la cartella di un
-file. Senza livelli sopra resta il solo nome. Dentro un progetto a un solo
+da cui un sotto-agente dipende (tutte, se sono più d'una) o le cartelle di un
+file, tutte, così il percorso è detto intero una volta sola. Senza livelli sopra resta il solo nome. Dentro un progetto a un solo
 gruppo il titolo SHALL essere la tab della pane davanti, di qualunque tipo, e la
 tab del progetto SHALL diventare il livello prima, con il suo menu del tasto
 destro e il suo trascinamento.
@@ -24,6 +24,14 @@ cominciare dopo i semafori e il bottone che la riapre.
 - **GIVEN** una chat di un progetto davanti
 - **WHEN** clicco il chevron prima del suo nome
 - **THEN** vedo le chat del progetto con quella davanti segnata, e sceglierne una la porta davanti
+
+In una cella stretta il nome della chat SHALL essere l'ultimo a cedere. I livelli prima si stringono per primi,
+coi puntini, fino a poche lettere; sotto i 320 punti della riga ne resta «‹», che porta alla chat sopra e ne dice il nome
+intero al passaggio. Solo dopo si stringe il nome della chat, coi puntini e mai tagliato netto.
+
+#### Scenario: un sotto-agente in una cella di 300 punti
+- **GIVEN** la chat di un sotto-agente, con un nome lungo come quello della madre
+- **THEN** si leggono almeno dodici lettere del suo nome, e «‹» prima di lui apre la madre
 
 #### Scenario: un sotto-agente
 - **GIVEN** la chat di un sotto-agente davanti

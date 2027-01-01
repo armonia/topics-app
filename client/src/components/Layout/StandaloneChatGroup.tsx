@@ -1,6 +1,8 @@
 import { UNNAMED_CHAT } from '../../../../shared/chat-name';
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
 import { NavArrow, NavArrows } from '../Shared/NavArrows';
+import { InboxCount, useInboxBadge } from '../Sidebar/Inbox';
+import { useChatInFront } from '../../state/chatInFront';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
@@ -21,7 +23,7 @@ import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, load
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
 import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
-import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS } from '../../lib/selectionStyles';
+import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_PHONE, CHROME_BAR_PHONE_STYLE, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS } from '../../lib/selectionStyles';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
 import { isUtilityPanelId, parseUtilityPanelType } from './UtilityPanel';
 import { utilityPanelName, utilityPanelSubject } from '../../state/pane/adapters/utilityPanelId';
@@ -1128,7 +1130,7 @@ export function StandaloneChatGroup({
         // gestore accetta: vedi `handleStandaloneDragOver`.
         data-drop-active={panelDragOver ? 'into' : undefined}
         className="relative flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden transition-shadow"
-        style={titleRow ? CHROME_BAR_SIDE_STYLE : CHROME_BAR_H_VAR}
+        style={titleRow ? CHROME_BAR_SIDE_STYLE : mobile ? CHROME_BAR_PHONE_STYLE : CHROME_BAR_H_VAR}
         onMouseDownCapture={cardHandlers.onMouseDownCapture}
         onDragOver={cardHandlers.onDragOver}
         onDragLeave={cardHandlers.onDragLeave}
@@ -1151,7 +1153,7 @@ export function StandaloneChatGroup({
             (index.css) eases the padding on the same 200ms as the slide, which
             is what keeps the strip clear of the lights on every frame. */}
         <div
-          className={`${titleRow ? CHROME_BAR_SIDE : CHROME_BAR} pr-0 select-none app-drag-region ${onToggleSidebar ? 'content-chrome-inset' : ''}`}
+          className={`${titleRow ? CHROME_BAR_SIDE : mobile ? CHROME_BAR_PHONE : CHROME_BAR} pr-0 select-none app-drag-region ${onToggleSidebar ? 'content-chrome-inset' : ''}`}
           style={cellLit ? { ...lightsInset, ...FOCUSED_CELL_EDGE } : lightsInset}
           data-cell-lit={inSplit ? String(cellLit) : undefined}
           {...DRAG_REGION}
@@ -1161,7 +1163,7 @@ export function StandaloneChatGroup({
             // the left the strip kept clear of the command: the row empties, it
             // does not move. Inside a project the name is the pane's, and the
             // project stands before it (LAYOUT-TITLE-02).
-            <div className={`flex-1 flex items-center min-w-0 overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
+            <div data-testid="phone-title-row" data-phone-title-row="" className={`flex-1 flex items-center min-w-0 self-stretch overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
               <span className="-ml-1.5 mr-0.5 flex flex-shrink-0">
                 <NavArrow way="back" />
               </span>
@@ -1185,6 +1187,7 @@ export function StandaloneChatGroup({
               {/* The phone's find and bell: on a desktop ⌘F and the view's own
                   bell are already there. */}
               <MobileFindButton paneId={activePaneId} />
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden app-no-drag" data-testid="title-page-commands" />
               {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
               {agentsInFront && <AgentsPhoneBell />}
             </div>
@@ -1195,6 +1198,7 @@ export function StandaloneChatGroup({
             // badges hang inside it and are not cut (25/11).
             <div
               data-testid="cell-title-row"
+              data-command-row="title"
               className={`@container/title flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
             >
               {surfaceInFront && renderTabBar(true)}
@@ -1202,16 +1206,19 @@ export function StandaloneChatGroup({
               {/* No "+" here, split or not: with the tabs at the side the only
                   one is at the top of the column (PLUS-01). */}
               <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
+                {/* The commands of the page in front (`TitleCommands`, `PaneCommands`), a project's inner one included. */}
+                <div ref={setPageCommandsSlot} className={`${projectInTitle ? 'mr-1.5 ' : ''}flex items-center gap-2 empty:hidden`} data-testid="title-page-commands" />
                 {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
-                {/* The commands of the page in front (`TitleCommands`). */}
-                {!projectInTitle && <div ref={setPageCommandsSlot} className="flex items-center gap-2 empty:hidden" data-testid="title-page-commands" />}
                 {inSplit && activePaneId && (
                   <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
                 )}
               </div>
             </div>
           ) : (
-            <div className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>{renderTabBar(false)}</div>
+            <div data-command-row="strip" className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>
+              {renderTabBar(false)}
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden" data-testid="title-page-commands" />
+            </div>
           )}
           {/* The window's way back, at its top right (mock-up 3-6). */}
           {(!inSplit || onToggleSidebar) && <ReattachButton paneId={activePaneId} />}
@@ -1225,11 +1232,13 @@ export function StandaloneChatGroup({
             // own inset (ROW_INSET, the number behind CHROME_ROW_ACTION_INSET_LEFT)
             // plus the same variable, with the same transition.
             <div
-              className="column-toggle content-chrome-inset absolute top-1/2 -translate-y-1/2 flex items-center app-no-drag z-10"
+              className="column-toggle content-chrome-inset absolute top-1/2 max-md:top-[calc(50%+var(--sat)/2)] -translate-y-1/2 flex items-center app-no-drag z-10"
               style={{ left: `calc(${ROW_INSET}px + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))` }}
               {...NO_DRAG_REGION}
             >
-              <SidebarToggleButton onClick={onToggleSidebar} size={titleRow ? 'tab' : 'action'} testId="sidebar-reopen" surface={STRIP_TOGGLE_SURFACE} />
+              {mobile
+                ? <PhoneColumnToggle paneId={activePaneId} onClick={onToggleSidebar} />
+                : <SidebarToggleButton onClick={onToggleSidebar} size={titleRow ? 'tab' : 'action'} testId="sidebar-reopen" surface={STRIP_TOGGLE_SURFACE} />}
               {/* The arrows left with the column, and a torn-off window starts
                   without it (NAV-TRAIL-02). The phone has back in its title. */}
               <div className="max-md:hidden" style={{ marginLeft: ROW_INSET }}><NavArrows size={titleRow ? 'tab' : 'action'} /></div>
@@ -1278,7 +1287,7 @@ export function StandaloneChatGroup({
                       paneKey={stableKeyOf(pane)}
                       findPaneId={pane.id}
                       isVisible={isPaneActive}
-                      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${paneCellBg(pane.type)} ${paneCellTopInset(pane.type, titleRow)}`}
+                      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${paneCellBg(pane.type)} ${paneCellTopInset(pane.type, titleRow || mobile)}`}
                     >
                       {renderPaneBody(pane, isPaneActive)}
                     </PaneKeepAlive>
@@ -1302,6 +1311,29 @@ export function StandaloneChatGroup({
         </Suspense>
       )}
     </>
+  );
+}
+
+/**
+ * The phone's way back to the list. In a chat the bottom row is off
+ * (MOBILE-CHROME-17) and with it the numbers of who waits: this button carries
+ * the bell's own, in its name too. Everywhere else the row says it, and a
+ * second copy up here would be the same fact twice.
+ */
+function PhoneColumnToggle({ paneId, onClick }: { paneId: string | null | undefined; onClick: () => void }) {
+  const tr = useT();
+  const inChat = useChatInFront(paneId);
+  const { badge, label } = useInboxBadge();
+  const told = inChat && badge.count > 0;
+  return (
+    <SidebarToggleButton
+      onClick={onClick}
+      size="action"
+      testId="sidebar-reopen"
+      surface={STRIP_TOGGLE_SURFACE}
+      accessibleName={told ? `${tr('names.toggleColumn')}, ${label}` : undefined}
+      badge={told && <InboxCount isMobile testId="sidebar-reopen-count" />}
+    />
   );
 }
 

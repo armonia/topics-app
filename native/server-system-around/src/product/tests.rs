@@ -15,10 +15,10 @@ use super::projects::{locale_compare, project_path_tokens_in};
 use super::text::*;
 
 const PLAN_SCHEMA: &str = concat!(
-    include_str!("../../../../server/db/migrations/20261107200000-plan-hierarchy.sql"),
-    include_str!("../../../../server/db/migrations/20261224151301-plan-big-cards.sql"),
-    include_str!("../../../../server/db/migrations/20261227010000-plan-version-state.sql"),
-    include_str!("../../../../server/db/migrations/20261229090000-plan-version-comments.sql")
+    include_str!("../../../../runtime/db/migrations/20261107200000-plan-hierarchy.sql"),
+    include_str!("../../../../runtime/db/migrations/20261224151301-plan-big-cards.sql"),
+    include_str!("../../../../runtime/db/migrations/20261227010000-plan-version-state.sql"),
+    include_str!("../../../../runtime/db/migrations/20261229090000-plan-version-comments.sql")
 );
 
 #[test]
@@ -41,7 +41,7 @@ fn a_raw_pane_takes_the_canonical_id_once_and_leaves_a_tombstone() {
     let (first, pairs) = canonical_pane_snapshot(&value, canon, 9);
     assert_eq!(pairs.len(), 1);
     assert_eq!(first["panes"][project_pane_id("/r")]["projectPath"], "/r");
-    assert_eq!(first["tombstones"][project_pane_id("/l")], json!({ "at": 9, "seq": 0 }));
+    assert_eq!(first["tombstones"][project_pane_id("/l")], 9);
     let (second, pairs) = canonical_pane_snapshot(&first, canon, 10);
     assert!(pairs.is_empty());
     assert_eq!(first, second);
@@ -216,6 +216,26 @@ fn a_pass_writes_one_row_per_big_card_and_says_only_what_is_new() {
     db.execute_batch("DROP TABLE task_comments").unwrap();
     assert_eq!(forecaster.pass(&db, &Plain, noon)[0]["failed"], true);
     assert_eq!(read_stored(&db, "p", " ship ").unwrap().unwrap()["total"], 1);
+}
+
+/// The writer is one for the whole server: the seconds of reading are not spent on it.
+#[test]
+fn the_figures_are_computed_without_a_write() {
+    let db = big_card_board();
+    save_big_card(&db, &Plain, "p", &json!({ "title": "Ship", "branches": [{ "area": "A", "cards": ["d1", "d2", "d3", "w", "q"] }] })).unwrap();
+    let noon = super::js::date_parse("2026-06-20T12:00:00Z").unwrap();
+    let rows = |db: &Connection| db.query_row("SELECT COUNT(*) FROM plan_forecasts", [], |r| r.get::<_, i64>(0)).unwrap();
+    db.execute_batch("PRAGMA query_only = ON").unwrap();
+    let one = Forecaster::compute_one(&db, &Plain, noon, "p", "Ship").unwrap().unwrap();
+    let pass = Forecaster::compute_pass(&db, &Plain, noon);
+    assert!(pass.is_ok());
+    assert_eq!((rows(&db), &one.forecast["failed"]), (0, &json!(false)));
+    db.execute_batch("PRAGMA query_only = OFF").unwrap();
+    assert!(one.store(&db).unwrap(), "the first figures are news");
+    db.execute_batch("UPDATE plan_forecasts SET first_eta90 = '2026-07-01'").unwrap();
+    assert!(Forecaster::default().store(&db, pass).len() <= 1);
+    let first: String = db.query_row("SELECT first_eta90 FROM plan_forecasts", [], |r| r.get(0)).unwrap();
+    assert_eq!((rows(&db), first.as_str()), (1, "2026-07-01"), "a pass computed before the first date was kept does not replace it");
 }
 
 #[test]

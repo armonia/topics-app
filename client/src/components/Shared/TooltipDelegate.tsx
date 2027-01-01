@@ -26,9 +26,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Z_NOTICE } from '../../lib/popoverStyles';
 import { createPortal } from 'react-dom';
+import { SAY_HINT } from '../../lib/sayHint';
 import { useExitGhost } from '../../lib/exitGhost';
 import { toFixed } from '../../lib/fixedFrame';
-import { addsNothing, borrowedHint, canScroll, cutLineAt, linesWith, NAMED_ROW, ROW } from '../../lib/hoverText';
+import { addsNothing, borrowedHint, canScroll, cutLineAt, disabledTitleUnder, linesWith, NAMED_ROW, ROW } from '../../lib/hoverText';
 import { lastPointerWasTouch, watchPointerType } from '../../lib/lastPointer';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
 import { startTextScrolls } from '../../lib/textScroll';
@@ -53,19 +54,6 @@ function outOfReach(el: Element): boolean {
   return tag === 'IFRAME' || tag === 'OPTION' || tag === 'OPTGROUP';
 }
 
-/**
- * A disabled form control dispatches no mouse events: the `mouseover` arrives
- * with its CONTAINER as target, and walking up from there misses the button the
- * pointer is on. Those are the hints that matter most, they say why the button
- * is off. The hit test runs only when no title was found on the way up.
- */
-function disabledTitleUnder(e: MouseEvent): Element | null {
-  const hit = document.elementFromPoint(e.clientX, e.clientY);
-  if (!hit || hit === e.target) return null;
-  const el = hit.closest('[title]');
-  return el && !outOfReach(el) && el.matches(':disabled') ? el : null;
-}
-
 /** An element whose own menu is open: a hint would sit on the menu. */
 const menuIsOpen = (el: Element) => el.matches('[aria-haspopup][aria-expanded="true"]');
 
@@ -83,7 +71,7 @@ interface Rest {
   muted: boolean;
 }
 
-interface Shown { text: string; anchor: Element; x: number; y: number }
+interface Shown { text: string; anchor: Element; x: number; y: number; /** The answer to a key, not a rest: read aloud. */ said?: boolean }
 
 /** Takes `title` off for as long as the pointer is there. Returns how to give it back. */
 function holdTitle(el: Element, onMenu: () => void): () => void {
@@ -128,6 +116,8 @@ export function TooltipDelegate() {
     let visible = false;
     let warmUntil = 0;
     let keyboard = false;
+    /** Where the last press was, until the pointer rests elsewhere. */
+    let pressed: { x: number; y: number } | null = null;
 
     /** The lines on their way to the end, or there. */
     let sliding: HTMLElement[] = [];
@@ -279,6 +269,13 @@ export function TooltipDelegate() {
         if (moved) { Object.assign(same, next); arm(same); }
         return;
       }
+      // What a press opened, come under a pointer that has not moved: nobody went to it, so it says nothing until one does.
+      if (pressed && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < REST_PX) {
+        settleOn({ ...next, muted: true });
+        take();
+        return;
+      }
+      pressed = null;
       settleOn(next);
       take();
       // With a button held down the pointer is dragging something.
@@ -298,10 +295,24 @@ export function TooltipDelegate() {
     };
 
     const onKey = (e: KeyboardEvent) => {
+      // Held down: the first press has done it, and what it said stays.
+      if (e.repeat) return;
       keyboard = NAVIGATION_KEYS.has(e.key);
       dismiss();
     };
-    const onPress = () => { keyboard = false; dismiss(); };
+    const onPress = (e: PointerEvent) => { keyboard = false; pressed = { x: e.clientX, y: e.clientY }; dismiss(); };
+
+    /** Said at once, by whoever got a key it does not take (`lib/sayHint.ts`); the next key or press sends it away. */
+    const onSay = (e: CustomEvent<{ anchor: Element; text: string }>) => {
+      const { anchor, text } = e.detail;
+      const box = anchor.getBoundingClientRect();
+      const at = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      settleOn({ titled: null, region: anchor, target: anchor, ...at, focused: true, muted: false });
+      visible = true;
+      stood = box;
+      setPos(null);
+      setShown({ text, anchor, ...at, said: true });
+    };
 
     // The keyboard path leaves `title` alone: no native tooltip comes with the
     // focus, and this is the moment the screen reader reads it.
@@ -343,6 +354,7 @@ export function TooltipDelegate() {
       [document, 'pointerdown', onPress],
       [document, 'contextmenu', dismiss],
       [document, 'dragstart', dismiss],
+      [document, SAY_HINT, onSay],
       [document, 'focusin', onFocusIn],
       [document, 'focusout', onFocusOut],
       [window, 'keydown', onKey],
@@ -389,7 +401,7 @@ export function TooltipDelegate() {
       }}
     >
       {/* The clamp has a box of its own: on the padded one a ninth line shows in the padding. */}
-      <div className="line-clamp-8 whitespace-pre-line [overflow-wrap:anywhere]">{shown.text}</div>
+      <div role={shown.said ? 'status' : undefined} className="line-clamp-8 whitespace-pre-line [overflow-wrap:anywhere]">{shown.text}</div>
     </div>,
     document.body,
   );

@@ -1,148 +1,184 @@
 /**
- * The automatic merge in Rust against the one in Bun, two ways:
+ * The automatic merge in Rust against what Bun did (`auto_merge.cases.json`):
  *
- * - every existing test of `task-automerge.ts` and `auto-land.ts` runs once per engine, must pass on both, and what the two
- *   engines answered, logged and asked of git must be equal, field by field;
- * - the pure functions are asked thousands of inputs, both engines in one process.
+ *  - calls taped while the tests Bun had for `task-automerge.ts` and
+ *    `auto-land.ts` ran with Rust in place, after both engines had passed them and
+ *    given equal results, logs and git commands. One conversation of each kind
+ *    (operation, ports asked, outcome) is kept: what Rust asks of its ports must
+ *    be the same, in the same order, and so must its answer;
+ *  - the pure functions on thousands of inputs, as digests of a hundred answers;
+ *  - the merge itself and the defaults (git and the scripts of a repository).
  *
  *   cargo build --release --manifest-path native/server-landing/Cargo.toml --bin driver_auto_merge
  *   bun test ./native/server-landing/parity/auto_merge.test.ts
  *
- * `TOPICS_PARITY_ENGINE=bun` compares Bun with itself and needs no driver: it
- * proves that a recording is stable, so that a difference is a real one.
- *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { bundleBreakageReason } from "../../../server/lib/client-bundle";
-import { makeSerialQueue } from "../../../server/lib/serial-queue";
-import type { AutoLandBoard, AutoLandCard, AutoLandComment } from "../../../server/services/auto-land";
-import { defaultRunGit, GENERATED_BASELINES, runRepoScript, type DeclaredDelivery, type GitRunResult, type LandSkipCode, type TaskMergeTarget } from "../../../server/services/task-automerge";
-import { runStaticGates } from "../../../server/services/task-automerge-gates";
-import { gitEnv } from "../../../tests/setup/bun-test-preload";
-import { callAsync, DRIVER, stopDriver } from "./auto_merge-driver";
-import { TOOLS } from "./auto_merge-ports";
-import { readRecording } from "./auto_merge-recording";
-import * as shim from "./auto_merge-shim";
+import { dirname, join } from "node:path";
+import type { AutoLandBoard, AutoLandCard, AutoLandComment } from "../../../shared/land-stops";
+import type { PersonPath } from "../../../shared/workflow";
+import { recordedCases } from "../../recorded";
+import { callAsync, callSync, DRIVER, instances, stopDriver, type Callback, type Ports } from "./auto_merge-driver";
+import { digest } from "./digest";
+import { isCiEvidenceCheck, isPersonSpeech, isThreadSpeech } from "../../../shared/board";
+import { commentAuthorLabel } from "../../../shared/comment-author";
+import { whoCloses } from "../../../shared/task-labels";
+import { agentAskInThread, askNeedsPerson } from "../../../shared/workflow";
 
+type Json = any;
 const ROOT = join(import.meta.dir, "../../..");
-const OTHER: shim.Engine = process.env.TOPICS_PARITY_ENGINE === "bun" ? "bun" : "rust";
 const FILE_LIMIT = 15 * 60_000;
-/** Test files run at once: most of their time is git, and some of them watch a clock. */
-const LANES = 4;
 
-/** The existing tests that call the ported functions. */
-// `task-automerge-gates.test.ts` is not here: Rust names the failed script and runs a red
-// twice, which Bun does not. Its cases live in `src/auto_merge/tests/pure.rs`.
-const SUITES = [
-  "server/services/task-automerge.test.ts",
-  "server/services/task-automerge-attribution.test.ts",
-  "server/services/task-automerge-build-artifact.test.ts",
-  "server/services/task-automerge-carry.test.ts",
-  "server/services/task-automerge-delivery.test.ts",
-  "server/services/task-automerge-foreign-probe-isolation.test.ts",
-  "server/services/task-automerge-last-look.test.ts",
-  "server/services/task-automerge-origin-base.test.ts",
-  "server/services/task-automerge-partial-land.test.ts",
-  "server/services/task-automerge-prepush.test.ts",
-  "server/services/task-automerge-ramo-potato.test.ts",
-  "server/services/task-automerge-realign.test.ts",
-  "server/services/task-automerge-realign-gates.test.ts",
-  "server/services/task-automerge-realign-manifest.test.ts",
-  "server/services/task-automerge-realign-manifest-foreign.test.ts",
-  "server/services/task-automerge-sibling.test.ts",
-  "server/services/auto-land.test.ts",
-  "server/services/land-pr-conflict.test.ts",
-  "server/services/merge-queue-card.test.ts",
-  "server/services/merge-group-verdict.test.ts",
-  "server/services/realign-collisions.spec-id.test.ts",
-  "server/services/visual-proof.test.ts",
-  "server/services/landing-files.test.ts",
-  "server/services/node-check-worktree.test.ts",
-  "server/services/node-delivery-meter.test.ts",
-  "server/services/scheduled-review.test.ts",
-  "server/services/worktree-gc-free-checkout.test.ts",
-  "server/services/worktree-gc-residue.test.ts",
-  "server/services/worktree-gc-review-land.test.ts",
-  "server/services/worktree-gc-unregistered.test.ts",
-  "server/routes/tasks-checks-delivery-spec-ids.test.ts",
-  "server/routes/tasks-ci-phase.scheduled-review.test.ts",
-  "server/routes/tasks.land-merged-pr.test.ts",
-  "server/routes/tasks.review-bounce-cap.test.ts",
-  "tests/unit/git-isolation.test.ts",
-];
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "auto-merge-parity-")));
+const cases = recordedCases(import.meta.path, { scratch, repo: ROOT, bun: process.execPath });
+// Who commits, on any machine: the driver is handed this environment when it starts.
+Object.assign(process.env, { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com" });
 
-let scratch = "";
 beforeAll(() => {
-  if (OTHER === "rust" && !existsSync(DRIVER)) {
-    throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-landing/Cargo.toml --bin driver_auto_merge (or set TOPICS_AUTO_MERGE_DRIVER)`);
-  }
-  scratch = mkdtempSync(join(tmpdir(), "auto-merge-parity-"));
+  if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --release --manifest-path native/server-landing/Cargo.toml --bin driver_auto_merge (or set TOPICS_AUTO_MERGE_DRIVER)`);
 });
 afterAll(() => {
   stopDriver();
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Imports a ported function and never gets to call it: its tests still run on both engines, and both record nothing. */
-const NEVER_CALLS = new Set([
-  // Every case removes the folder of its worktree, and `sweepWorktrees` asks `realDirt` only about folders that exist.
-  "server/services/worktree-gc-review-land.test.ts",
+/** What Bun's small functions answered to each question a port was asked: one table for the whole file. */
+const answers: Record<string, unknown> = cases.take("port answers");
+const keyOf = (name: string, args: unknown[]) => `${name} ${JSON.stringify(args).replaceAll(scratch, "<scratch>")}`;
+/** A port answered by the table. */
+const known = (name: string) => (args: unknown[]): Json => {
+  const key = keyOf(name, args);
+  if (!(key in answers)) throw new Error(`no recorded answer for ${key}`);
+  return answers[key];
+};
+
+let instance = 0;
+const rule = (op: string, args: unknown[], ports: Ports = {}): Json => callSync(0, op, args, ports);
+
+interface Ask { port: string; args: unknown; value?: unknown; threw?: string; callbacks: Array<{ name: string; args: unknown[]; value?: unknown; threw?: string }> }
+interface Taped { dirs?: string[]; files?: Record<string, string>; from: string; op: string; args: unknown[]; asks: number[]; made?: unknown[]; result?: unknown; threw?: string }
+/** The calls that are synchronous in Bun: they answer over the named pipes. */
+const SYNCHRONOUS = new Set([
+  "land_fallout", "choose_merge_target", "declared_delivery_for", "normalize_patch", "same_commit", "touches_server", "scheduled_review_cmd", "auto_land_verdict",
+  "person_spoke_since_review", "person_place", "may_land_alone_by_place", "classify_delivery", "merge.resolve_repo_path", "merge.land_repo_path",
+  "lander.forget_except", "lander.forget", "lander.stale_base_round", "lander.is_waiting",
 ]);
+const json = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null));
 
-/**
- * `date`: the clock of every commit of both runs. Two repositories of one file
- * that make the same commit in the same second share its sha: with the real
- * clock, which shas are equal depended on how fast an engine was.
- */
-async function runSuite(file: string, engine: shim.Engine, log: string, date: string): Promise<{ code: number; output: string }> {
-  writeFileSync(log, "");
-  const child = Bun.spawn(["bun", "test", "--preload", "./native/server-landing/parity/auto_merge-preload.ts", `./${file}`], {
-    cwd: ROOT, stdout: "pipe", stderr: "pipe", env: { ...process.env, TOPICS_PARITY_ENGINE: engine, TOPICS_PARITY_LOG: log, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
-  });
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-  return { code, output: `${out}\n${err}`.trim().split("\n").slice(-60).join("\n") };
-}
+/** The third argument of these ports is the driver's own: its clock, or the number it gave a closure. */
+const steady = (port: string, args: unknown[]) => (port === "stall.round" || port === "deps.land" ? [args[0], args[1], 0] : args);
 
-describe("the existing tests, once per engine", () => {
-  const lanes = makeSerialQueue();
-  for (const [i, file] of SUITES.entries()) {
-    test.concurrent(file, () => lanes.enqueue(String(i % LANES), async () => {
-      const name = file.replaceAll("/", "-");
-      const [first, second] = [join(scratch, `${name}.1`), join(scratch, `${name}.2`)];
-      const date = new Date().toISOString();
-      const bun = await runSuite(file, "bun", first, date);
-      expect(bun.code, `Bun: ${bun.output}`).toBe(0);
-      const other = await runSuite(file, OTHER, second, date);
-      expect(other.code, `${OTHER}: ${other.output}`).toBe(0);
-      const [expected, got] = [readRecording(first), readRecording(second)];
-      // A file that never reaches the ported code would prove nothing.
-      if (NEVER_CALLS.has(file)) expect(expected.entries.length).toBe(0);
-      else expect(expected.entries.length).toBeGreaterThan(0);
-      expect(got.entries.length, "calls recorded").toBe(expected.entries.length);
-      // One by one, for a difference that can be read.
-      for (const [i, entry] of expected.entries.entries()) expect(got.entries[i], `call ${i + 1}`).toEqual(entry);
-      expect(got.late).toEqual(expected.late);
-    }), 4 * FILE_LIMIT);
+describe("the calls of Bun's own tests", () => {
+  const taped: { asks: Ask[]; calls: Taped[] } = { asks: cases.take("asks"), calls: cases.take("calls") };
+  for (const [from, calls] of Map.groupBy(taped.calls, (c) => c.from)) {
+    test(from, async () => {
+      for (const [i, call] of calls.entries()) {
+        const expected = call.asks.map((at) => taped.asks[at]!);
+        const got: Array<{ port: string; args: unknown }> = [];
+        let next = 0;
+        // The ports answer as they did then; what Rust asked is compared afterwards.
+        const ports = new Proxy({} as Ports, {
+          get: (_, port: string) => (args: unknown[], callback: Callback) => {
+            // Not on the tape, as in Bun: its verdict reads it off the card, and these cards name no owner.
+            if (port === "rules.waits_on_owner") return false;
+            got.push({ port, args: json(steady(port, args)) });
+            const ask = expected[next++];
+            const reply = () => { if (ask?.threw !== undefined) throw new Error(ask.threw); return ask?.value; };
+            if (!ask?.callbacks.length) return reply();
+            return (async () => {
+              for (const back of ask.callbacks) {
+                const value = await callback(back.name, ...back.args).then(json, (e: Error) => ({ threw: e.message }));
+                expect(value).toEqual(back.threw === undefined ? back.value ?? null : { threw: back.threw });
+              }
+              return reply();
+            })();
+          },
+        });
+        // Rust looks at these itself: the folders its ports name, and the specs it renumbers.
+        rmSync(join(scratch, "tt"), { recursive: true, force: true });
+        for (const dir of call.dirs ?? []) mkdirSync(dir, { recursive: true });
+        for (const [file, text] of Object.entries(call.files ?? {})) {
+          mkdirSync(dirname(file), { recursive: true });
+          writeFileSync(file, text);
+        }
+        const number = ++instance;
+        if (call.op.startsWith("merge.")) callSync(number, "merge.new", []);
+        if (call.op.startsWith("lander.")) {
+          instances.set(number, ports);
+          callSync(number, "lander.new", call.made!);
+        }
+        const where = `${from} #${i} ${call.op}`;
+        let outcome: { result: unknown } | { threw: string };
+        try {
+          const answer = SYNCHRONOUS.has(call.op) ? callSync(number, call.op, call.args, ports) : await callAsync(number, call.op, call.args, ports);
+          outcome = { result: json(answer) };
+        } catch (e) { outcome = { threw: (e as Error).message }; }
+        // A lander goes on by itself after its answer: what it asks then is not part of the call.
+        expect({ where, asked: got.slice(0, expected.length) }).toEqual({ where, asked: expected.map(({ port, args }) => ({ port, args: steady(port, args as unknown[]) })) });
+        expect({ where, ...outcome }).toEqual({ where, ...(call.threw === undefined ? { result: call.result } : { threw: call.threw }) });
+        instances.delete(number);
+      }
+    }, FILE_LIMIT);
   }
 });
 
 const attempt = <T>(work: () => T): unknown => {
   try { return work() ?? null; } catch (e) { return { threw: e instanceof Error ? e.message : String(e) }; }
 };
+const hundreds = (all: unknown[]): string[] => Array.from({ length: Math.ceil(all.length / 100) }, (_, i) => digest(all.slice(i * 100, i * 100 + 100)));
 
-/** Asks both engines the same inputs and shows the first differences only. */
-function agree<I>(inputs: readonly I[], answer: (input: I) => unknown): void {
-  const by = (engine: shim.Engine) => {
-    shim.useEngine(engine);
-    return inputs.map((input) => attempt(() => answer(input)));
-  };
-  const [bun, other] = [by("bun"), by(OTHER)];
-  const differ = inputs.flatMap((input, i) => (Bun.deepEquals(bun[i], other[i]) ? [] : [{ input, bun: bun[i], other: other[i] }]));
-  expect(differ.slice(0, 10), `${differ.length} of ${inputs.length} differ`).toEqual([]);
+const branchNames = (): Ports => ({
+  "commits.is_plain_branch": known("is_plain_branch"),
+  "commits.carried_branch": known("carried_branch"),
+});
+const RULES: Ports = {
+  "rules.ask_needs_person": ([text, askClass]) => askNeedsPerson(text as string, askClass as string | null),
+  "rules.agent_asks": ([thread]) => Boolean(agentAskInThread(thread as AutoLandComment[])),
+  "rules.held_by_bounce_cap": known("held_by_bounce_cap"),
+  "rules.waits_on_owner": () => false,
+  "rules.closes_alone": ([labels, checksState]) => whoCloses(labels as string[], checksState as never) === "conductor",
+  "rules.is_ci_evidence": ([cmd]) => isCiEvidenceCheck({ cmd: cmd as string }),
+  "rules.is_thread_speech": ([comment]) => isThreadSpeech(comment as never),
+  "rules.is_person_speech": ([comment]) => isPersonSpeech(comment as never),
+  "rules.author_kind": ([author]) => commentAuthorLabel(author as string | null).kind,
+};
+
+/** The pure functions of the crate, under the names Bun gives them. */
+const RUST = {
+  landFallout: (code: string | undefined, context: object = {}) => rule("land_fallout", [code, context]),
+  chooseMergeTarget: (live: unknown, declared: unknown, defaultBranch: string | ((repo: string) => string) = "main") =>
+    rule("choose_merge_target", [live, declared, typeof defaultBranch === "string" ? defaultBranch : null], {
+      "card.default_branch_of": ([repo]) => (typeof defaultBranch === "string" ? defaultBranch : defaultBranch(repo as string)),
+    }),
+  declaredDeliveryFor: (deps: { getTask: (id: string) => Json; resolveRepoPath: (project: string) => string | null }) => (taskId: string) => {
+    const task = deps.getTask(taskId);
+    if (!task) return null;
+    let repo: string | null = null;
+    try { repo = deps.resolveRepoPath(task.projectId); } catch { /* said in the log by Bun; the card declares no checkout */ }
+    const read = { projectId: task.projectId, deliveryBranch: task.deliveryBranch, priorBranch: task.priorBranch, pastDeliveryBranches: task.pastDeliveryBranches ?? [] };
+    return rule("declared_delivery_for", [read, repo], branchNames());
+  },
+  normalizePatch: (diff: string) => rule("normalize_patch", [diff]),
+  sameCommit: (a?: string | null, b?: string | null) => rule("same_commit", [a, b]),
+  touchesServer: (files: string[] | null) => rule("touches_server", [files]),
+  scheduledReviewCmd: (commit: string) => rule("scheduled_review_cmd", [commit]),
+  autoLandVerdict: (card: AutoLandCard, board: AutoLandBoard, thread: AutoLandComment[], delegated = false) => rule("auto_land_verdict", [card, board, thread, delegated], RULES),
+  personSpokeSinceReview: (reviewAt: string | null, thread: AutoLandComment[]) => rule("person_spoke_since_review", [reviewAt, thread], RULES),
+  personPlace: (path: string, extra: readonly PersonPath[] = []) => rule("person_place", [path, extra]),
+  mayLandAloneByPlace: (path: string, extra: readonly PersonPath[] = []) => rule("may_land_alone_by_place", [path, extra]),
+  classifyDelivery: (files: string[], judged: ReadonlySet<string> = new Set(), extra: readonly PersonPath[] = []) => rule("classify_delivery", [files, [...judged], extra]),
+};
+
+/** Rust's answers to these inputs against the digests of Bun's, a hundred at a time. */
+function agree<I>(inputs: readonly I[], answer: (input: I, on: typeof RUST) => unknown): void {
+  const rust = inputs.map((input) => attempt(() => answer(input, RUST)));
+  const want = cases.take<string[]>(`agree on ${inputs.length}`);
+  const got = hundreds(rust);
+  const at = got.findIndex((hash, i) => hash !== want[i]);
+  expect({ answers: got.length, from: at < 0 ? null : inputs.slice(at * 100, at * 100 + 3) }).toEqual({ answers: want.length, from: null });
 }
 
 const pairs = <A, B>(as: readonly A[], bs: readonly B[]): Array<[A, B]> => as.flatMap((a) => bs.map((b): [A, B] => [a, b]));
@@ -181,50 +217,50 @@ const BOARD_PATHS = GLOBS.map((pattern, i) => ({ pattern, why: `rule ${i}` }));
 
 describe("the pure functions, on many inputs", () => {
   test("every sentence and every destination of a land that landed nothing", () => {
-    const source = readFileSync(join(ROOT, "server/services/task-automerge.ts"), "utf8");
-    const union = source.slice(source.indexOf("export type LandSkipCode ="), source.indexOf("export interface LandFallout"));
-    const codes = [...union.matchAll(/^ {2}\| "([a-z-]+)"/gm)].map((m) => m[1]);
+    // The land skip codes of Bun, as its source declared them.
+    const codes = cases.take<string[]>("land skip codes");
     expect(codes.length).toBeGreaterThan(25);
     const some = (values: Array<string | null | undefined>, key: string) => values.map((v) => (v === undefined ? {} : { [key]: v }));
     const contexts = pairs(some([undefined, null, "", "abc1234"], "deliveryCommit"), pairs(some([undefined, null, "", "  ", " topics/x \n"], "priorBranch"), some([undefined, "", " job rosso\nlog  ", "\ufeffx\u00a0"], "reason")))
       .map(([a, [b, c]]) => ({ ...a, ...b, ...c }));
-    agree(pairs([...codes, "something-new", undefined], contexts), ([code, context]) => shim.landFallout(code as LandSkipCode, context));
-    agree(codes, (code) => shim.landFallout(code as LandSkipCode));
+    agree(pairs([...codes, "something-new", undefined], contexts), ([code, context], on) => on.landFallout(code as LandSkipCode, context));
+    agree(codes, (code, on) => on.landFallout(code as LandSkipCode));
   });
 
   test("a person's place: the paths of this repository and the tricky ones", () => {
-    const listed = Bun.spawnSync(["git", "-c", "core.quotepath=false", "ls-files"], { cwd: ROOT, env: gitEnv() }).stdout.toString().split("\n").filter(Boolean);
+    // The paths the repository tracked when the cases were recorded.
+    const listed = cases.take<string[]>("tracked paths");
     expect(listed.length).toBeGreaterThan(1000);
-    agree([...TRICKY_PATHS, ...listed], (path) => shim.personPlace(path));
-    agree(TRICKY_PATHS, (path) => shim.mayLandAloneByPlace(path));
+    agree([...TRICKY_PATHS, ...listed], (path, on) => on.personPlace(path));
+    agree(TRICKY_PATHS, (path, on) => on.mayLandAloneByPlace(path));
   }, FILE_LIMIT);
 
   test("a board's own paths: the syntax of Bun.Glob, one pattern at a time", () => {
-    agree(pairs(GLOBS, TRICKY_PATHS), ([pattern, path]) => shim.personPlace(path, [{ pattern, why: "this board" }]));
+    agree(pairs(GLOBS, TRICKY_PATHS), ([pattern, path], on) => on.personPlace(path, [{ pattern, why: "this board" }]));
   }, FILE_LIMIT);
 
   test("the first rule of a board that matches is the one named", () => {
-    agree(TRICKY_PATHS, (path) => shim.personPlace(path, BOARD_PATHS.toReversed()));
+    agree(TRICKY_PATHS, (path, on) => on.personPlace(path, BOARD_PATHS.toReversed()));
   });
 
   test("a whole delivery: which files make it a person's", () => {
     const windows = TRICKY_PATHS.map((_, i) => TRICKY_PATHS.slice(i, i + 4));
-    agree(pairs([[], ...windows], [[], ["docs/a.md", "a"], ["x.test.ts"]]), ([files, judged]) => shim.classifyDelivery(files, new Set(judged), BOARD_PATHS.slice(27, 30)));
-    agree([null, [], ...windows], (files) => shim.touchesServer(files));
+    agree(pairs([[], ...windows], [[], ["docs/a.md", "a"], ["x.test.ts"]]), ([files, judged], on) => on.classifyDelivery(files, new Set(judged), BOARD_PATHS.slice(27, 30)));
+    agree([null, [], ...windows], (files, on) => on.touchesServer(files));
   });
 
   test("the diff of a commit without what a replay changes", () => {
-    const baseline = Object.keys(GENERATED_BASELINES)[0]!;
+    const baseline = "scripts/bloat-baseline.json";
     const heads = ["diff --git a/x b/x", `diff --git a/${baseline} b/${baseline}`, "diff --git a/a b/c b/a b/c", "diff --git x y", "diff --git a/x b/x\r", "diff --git a/è b/è", `diff --git a/${baseline} b/other`, `diff --cc ${baseline}`];
     const bodies = ["", "index 1..2 100644", "index", " index 1..2", "@@ -1,2 +1,3 @@ fn x()", "@@", " @@ -1 +1 @@", "+a\n-b\n c", "+a\r\n-b\r", "+@@ -1 +1 @@", "\\ No newline at end of file", "+\ufeff", "\u00a0", "\ufeff", "+a\u2028b"];
     const one = pairs(heads, bodies).map(([head, body]) => `${head}\n${body}\n`);
-    agree(["", "\n", " \n\t", ...bodies, ...one, ...pairs(one, one.slice(0, 40)).map(([a, b]) => a + b)], (diff) => shim.normalizePatch(diff));
+    agree(["", "\n", " \n\t", ...bodies, ...one, ...pairs(one, one.slice(0, 40)).map(([a, b]) => a + b)], (diff, on) => on.normalizePatch(diff));
   });
 
   test("two shas of one commit, and the row of the scheduled review", () => {
     const shas = [null, undefined, "", " ", "abc12", "abc123", "abc1234", "ABC1234", " abc1234\n", "abc1234def5678", "ABC1234DEF5678", "abc1235", "\u00a0abc1234", "a".repeat(40), "a".repeat(7), "a".repeat(41)];
-    agree(pairs(shas, shas), ([a, b]) => shim.sameCommit(a, b));
-    agree(shas.filter((s) => typeof s === "string"), (sha) => shim.scheduledReviewCmd(sha));
+    agree(pairs(shas, shas), ([a, b], on) => on.sameCommit(a, b));
+    agree(shas.filter((s) => typeof s === "string"), (sha, on) => on.scheduledReviewCmd(sha));
   });
 
   test("where a card's work lands", () => {
@@ -232,18 +268,18 @@ describe("the pure functions, on many inputs", () => {
     const texts = [null, "", "  ", "topics/x", " topics/y \n", "\u00a0"];
     const declared: Array<DeclaredDelivery | null | undefined> = [null, undefined, ...pairs(texts, texts).map(([repoPath, branch]) => ({ repoPath, branch, ownRefs: ["topics/z"] }))];
     const defaults = ["main", "trunk", (repo: string) => `of ${repo}`, () => { throw new Error("no default branch"); }];
-    agree(pairs(live, pairs(declared, defaults)), ([l, [d, by]]) => shim.chooseMergeTarget(l, d, by));
+    agree(pairs(live, pairs(declared, defaults)), ([l, [d, by]], on) => on.chooseMergeTarget(l, d, by));
   });
 
   test("what a card declares of its own delivery", () => {
     const names = [null, "topics/a", " topics/b ", "", "-x", "a..b", "a.lock"];
     const tasks = pairs(names, pairs(names, [null, [], ["topics/a", " topics/c", "-bad", "", "topics/c"]]));
-    agree(tasks, ([deliveryBranch, [priorBranch, pastDeliveryBranches]]) => shim.declaredDeliveryFor({
+    agree(tasks, ([deliveryBranch, [priorBranch, pastDeliveryBranches]], on) => on.declaredDeliveryFor({
       getTask: () => ({ projectId: "p", deliveryBranch, priorBranch, pastDeliveryBranches }), resolveRepoPath: () => "/repo",
     })("t"));
     const throwing = () => { throw new Error("gone"); };
-    agree([throwing, () => null], (resolveRepoPath) => shim.declaredDeliveryFor({ getTask: () => ({ projectId: "p" }), resolveRepoPath })("t"));
-    agree([null, undefined], (task) => shim.declaredDeliveryFor({ getTask: () => task, resolveRepoPath: () => "/repo" })("t"));
+    agree([throwing, () => null], (resolveRepoPath, on) => on.declaredDeliveryFor({ getTask: () => ({ projectId: "p" }), resolveRepoPath })("t"));
+    agree([null, undefined], (task, on) => on.declaredDeliveryFor({ getTask: () => task, resolveRepoPath: () => "/repo" })("t"));
   });
 });
 
@@ -281,88 +317,89 @@ const THREADS: AutoLandComment[][] = [
 describe("the verdict of the land that needs no person", () => {
   test("every pair of changes to a card that would land, on every board", () => {
     const cards = CARD_CHANGES.flatMap((a, i) => CARD_CHANGES.slice(i).map((b) => ({ ...CARD, ...a, ...b })));
-    agree(pairs(cards, BOARDS), ([card, board]) => shim.autoLandVerdict(card, board, []));
-    agree(pairs(CARD_CHANGES.map((c) => ({ ...CARD, ...c })), BOARDS), ([card, board]) => shim.autoLandVerdict(card, board, [], true));
+    agree(pairs(cards, BOARDS), ([card, board], on) => on.autoLandVerdict(card, board, []));
+    agree(pairs(CARD_CHANGES.map((c) => ({ ...CARD, ...c })), BOARDS), ([card, board], on) => on.autoLandVerdict(card, board, [], true));
   }, FILE_LIMIT);
 
   test("every thread", () => {
     const at = [null, "", "2026-11-09T10:00:00.000Z"];
-    agree(pairs(at, THREADS), ([reviewAt, thread]) => shim.personSpokeSinceReview(reviewAt, thread));
-    agree(pairs(at, pairs(THREADS, BOARDS)), ([reviewAt, [thread, board]]) => shim.autoLandVerdict({ ...CARD, reviewAt }, board, thread));
+    agree(pairs(at, THREADS), ([reviewAt, thread], on) => on.personSpokeSinceReview(reviewAt, thread));
+    agree(pairs(at, pairs(THREADS, BOARDS)), ([reviewAt, [thread, board]], on) => on.autoLandVerdict({ ...CARD, reviewAt }, board, thread));
   }, FILE_LIMIT);
 });
 
-/** The same work on both engines, one after the other. */
-async function sameOutcome(work: () => Promise<unknown>): Promise<void> {
-  shim.useEngine("bun");
-  const bun = await work();
-  shim.useEngine(OTHER);
-  expect(await work()).toEqual(bun);
-}
-
 describe("the merge itself, on inputs no existing test has", () => {
-  const target: TaskMergeTarget = { repoPath: "/repo", branch: "topics/x", defaultBranch: "main" };
-
   test("the message of the merge: one line, 200 UTF-16 units", async () => {
     const titles = [
       "plain", "", "  a \t b\r\n\nc  ", "a\u00a0b\u2003c\ufeffd\u2028e", "a\u0085b\u200bc\u180ed", "x".repeat(300), "è".repeat(300), "x ".repeat(150),
       ...[177, 178, 179, 180, 181].map((n) => `${"x".repeat(n)}😀 tail`), "e\u0301".repeat(120), "a\u0000b", "`$(x)` \"q\" 'q' \\",
     ];
-    await sameOutcome(async () => {
-      const messages: unknown[] = [];
-      for (const title of titles) {
-        const merge = shim.createTaskAutoMerge({
-          resolveTaskMerge: () => target,
-          runGit: async (_cwd, args): Promise<GitRunResult> => {
-            if (args[0] === "merge" && args[1] === "--no-ff") messages.push(args.map((a) => a.toWellFormed()));
-            const answers: Record<string, string> = { "symbolic-ref": "main\n", "rev-list": "2\n" };
-            return { code: args.includes("--quiet") && args.includes("diff") ? 1 : 0, stdout: answers[args[0]!] ?? "", stderr: "" };
-          },
-          landViaPullRequest: async () => ({ status: "no-pr" }),
-          mergedPullRequestsFor: async () => ({ ok: true, value: [] }),
-          cardPullRequest: async () => ({ ok: true, value: null }),
-        });
-        messages.push(await merge.tryMerge("task-id", title));
-      }
-      expect(messages.length).toBe(2 * titles.length);
-      return messages;
-    });
+    // What git and the card answered Bun on this road, the same for every title.
+    const answered = cases.take<Array<[string, Json]>>("merge message ports");
+    const messages: Json[] = [];
+    for (const title of titles) {
+      const left = [...answered];
+      const ports: Ports = Object.fromEntries(["log", ...answered.map(([name]) => name)].map((name) => [name, (given: unknown[]) => {
+        const args = given[1];
+        if (name === "git.git_with" && Array.isArray(args) && args[1] === "--no-ff") messages.push(args.map((a: string) => a.toWellFormed()));
+        if (name === "log") return null;
+        return left.splice(left.findIndex(([asked]) => asked === name), 1)[0]![1];
+      }]));
+      const number = ++instance;
+      callSync(number, "merge.new", []);
+      messages.push(json(await callAsync(number, "merge.try_merge", ["task-id", title, null], ports)));
+    }
+    expect(messages).toEqual(cases.take("merge messages"));
   });
 
   test("two builds of one checkout never overlap", async () => {
-    await sameOutcome(async () => {
-      const events: string[] = [];
-      const started = Promise.withResolvers<void>();
-      const merge = shim.createTaskAutoMerge({
-        resolveTaskMerge: () => null, verifyBundle: () => null,
-        runBuild: async (cwd) => {
-          events.push(`start ${cwd}`);
-          started.resolve();
-          await Bun.sleep(20);
-          events.push(`end ${cwd}`);
-          return { code: 0, stdout: "", stderr: "" };
-        },
-      });
-      const first = merge.buildClient("/repo");
-      await started.promise;
-      await Promise.all([first, merge.buildClient("/repo")]);
-      return events;
-    });
+    const events: string[] = [];
+    const started = Promise.withResolvers<void>();
+    const ports: Ports = {
+      "scripts.build_client": async ([cwd]) => {
+        events.push(`start ${cwd}`);
+        started.resolve();
+        await Bun.sleep(20);
+        events.push(`end ${cwd}`);
+        return { code: 0, stdout: "", stderr: "" };
+      },
+      "scripts.verify_bundle": () => null,
+      log: () => null,
+    };
+    const number = ++instance;
+    callSync(number, "merge.new", []);
+    const first = callAsync(number, "merge.build_client", ["/repo"], ports);
+    await started.promise;
+    await Promise.all([first, callAsync(number, "merge.build_client", ["/repo"], ports)]);
+    expect(events).toEqual(["start /repo", "end /repo", "start /repo", "end /repo"]);
   });
 
-  test("the checkout of a card, without git", async () => {
-    const declared: Array<DeclaredDelivery | null> = [null, { repoPath: "/d", branch: null }, { repoPath: " /d ", branch: "topics/d" }, { repoPath: "  ", branch: "topics/d" }, { repoPath: null, branch: "topics/d" }];
-    agree(pairs([null, target], declared), ([live, own]) => {
-      const merge = shim.createTaskAutoMerge({ resolveTaskMerge: () => live, declaredDelivery: () => own });
-      return [merge.resolveRepoPath("t"), merge.landRepoPath("t")];
-    });
+  test("the checkout of a card, without git", () => {
+    const live = { repoPath: "/repo", branch: "topics/x", defaultBranch: "main" };
+    const declared = [null, { repoPath: "/d", branch: null }, { repoPath: " /d ", branch: "topics/d" }, { repoPath: "  ", branch: "topics/d" }, { repoPath: null, branch: "topics/d" }];
+    for (const [own, target] of declared.flatMap((d) => [null, live].map((l) => [d, l] as const))) {
+      const number = ++instance;
+      callSync(number, "merge.new", []);
+      const ports: Ports = { "card.resolve_task_merge": () => target, "card.declared_delivery": () => own, "card.default_branch_of": () => "main", log: () => null };
+      const got = [callSync(number, "merge.resolve_repo_path", ["t"], ports), callSync(number, "merge.land_repo_path", ["t"], ports)];
+      expect({ own, target, got }).toEqual({ own, target, got: cases.take("checkout of a card") });
+    }
   });
 });
 
-/** What Rust runs when nothing is injected, against the same defaults of Bun, on real programs. */
-describe.skipIf(OTHER === "bun")("the defaults: git and the scripts of a repository", () => {
-  const rust = (op: string, ...args: unknown[]) => callAsync(undefined, 0, `project.${op}`, args, TOOLS);
-
+/** What Rust runs when nothing is injected, against what the same defaults of Bun did with real programs. */
+describe("the defaults: git and the scripts of a repository", () => {
+  const TOOLS: Ports = {
+    "tools.missing_package_manager": known("missing_package_manager"),
+    "tools.run_script_argv": (args) => (known("run_script_argv")(args) as string[]).map((a) => a.replaceAll("{{bun}}", process.execPath)),
+    "tools.install_dependencies": known("install"),
+    "tools.bundle_breakage": known("bundle_breakage"),
+    // Nothing this environment lacks: the identity of the commits is set above.
+    "identity.env_for": () => [],
+  };
+  const rust = (op: string, ...args: unknown[]) => callAsync(0, `project.${op}`, args, TOOLS);
+  /** What the same default of Bun answered. */
+  const bun = <T = Json>(key: string): T => cases.take<T>(key);
   function project(name: string, scripts: Record<string, string>): string {
     const dir = join(scratch, name);
     mkdirSync(join(dir, "node_modules"), { recursive: true });
@@ -374,18 +411,19 @@ describe.skipIf(OTHER === "bun")("the defaults: git and the scripts of a reposit
   test("the build, the generated files and any script", async () => {
     const dir = project("scripts", { "build:client": "echo built; echo why >&2; exit 3", args: "echo" });
     mkdirSync(join(dir, "scripts"));
-    for (const file of [...Object.values(GENERATED_BASELINES), "scripts/gen-migrations-manifest.ts"]) {
+    const baselines = cases.take<Record<string, string>>("generated baselines");
+    for (const file of [...Object.values(baselines), "scripts/gen-migrations-manifest.ts"]) {
       writeFileSync(join(dir, file), `console.log(${JSON.stringify(file)}, ...process.argv.slice(2));`);
     }
-    expect(await rust("build_client", dir)).toEqual(await runRepoScript(dir, ["build:client"]));
-    expect(await rust("run_script", dir, ["args", "a b", ","])).toEqual(await runRepoScript(dir, ["args", "a b", ","]));
-    expect(await rust("run_script", dir, ["missing"])).toEqual(await runRepoScript(dir, ["missing"]));
-    expect(await rust("regenerate_manifest", dir)).toEqual(await runRepoScript(dir, ["scripts/gen-migrations-manifest.ts"]));
-    for (const [file, script] of Object.entries(GENERATED_BASELINES)) {
-      expect(await rust("regenerate_baseline", dir, file)).toEqual(await runRepoScript(dir, [script, "--update-baseline"]));
+    expect(await rust("build_client", dir)).toEqual(bun("build"));
+    expect(await rust("run_script", dir, ["args", "a b", ","])).toEqual(bun("args"));
+    expect(await rust("run_script", dir, ["missing"])).toEqual(bun("missing"));
+    expect(await rust("regenerate_manifest", dir)).toEqual(bun("manifest"));
+    for (const [file, script] of Object.entries(baselines)) {
+      expect(await rust("regenerate_baseline", dir, file)).toEqual(bun("baseline"));
     }
     expect(await rust("regenerate_baseline", dir, "x.json")).toEqual({ code: 1, stdout: "", stderr: "x.json: not a generated baseline" });
-    expect(await rust("verify_bundle", dir)).toEqual(bundleBreakageReason(dir));
+    expect(await rust("verify_bundle", dir)).toEqual(bun("bundle"));
   }, FILE_LIMIT);
 
   test("the static gates", async () => {
@@ -393,17 +431,17 @@ describe.skipIf(OTHER === "bun")("the defaults: git and the scripts of a reposit
     const cases: Array<Record<string, string>> = [{}, all, { ...all, "gates:fast": "echo red; exit 1" }, { "gates:fast": "echo Unknown Command; exit 2" }, { "gates:fast": "exit 124" }, { "lint:design-system": "echo" }];
     for (const [i, scripts] of cases.entries()) {
       const dir = project(`gates-${i}`, scripts);
-      expect(await rust("static_gates", dir)).toEqual(await runStaticGates(dir, runRepoScript));
+      expect(await rust("static_gates", dir)).toEqual(bun("gates"));
     }
     expect(await rust("static_gates", join(scratch, "nowhere"))).toBeNull();
   }, FILE_LIMIT);
 
   test("git, with an identity to commit and a list on its stdin", async () => {
-    const make = async (engine: "bun" | "rust") => {
-      const dir = join(scratch, `git-${engine}`);
+    const made = async () => {
+      const dir = join(scratch, "git-rust");
       mkdirSync(dir);
       const git = async (args: string[], extra?: { env?: Record<string, string>; stdin?: string }) =>
-        (engine === "bun" ? defaultRunGit(dir, args, extra) : rust("git", dir, args, extra)) as Promise<GitRunResult>;
+        rust("git", dir, args, extra) as Promise<Json>;
       const dates = { env: { GIT_AUTHOR_DATE: "2026-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z" } };
       const out = [await git(["init", "-q", "-b", "main"])];
       out.push(await git(["commit", "-q", "--allow-empty", "-m", "one"], dates), await git(["branch", "other"]));
@@ -411,8 +449,8 @@ describe.skipIf(OTHER === "bun")("the defaults: git and the scripts of a reposit
       out.push(await git(["rev-list", "main", "--stdin"], { stdin: "^refs/heads/other\n" }), await git(["rev-parse", "nope"]), await git(["not-a-command"]));
       return out;
     };
-    expect(await make("rust")).toEqual(await make("bun"));
+    expect(await made()).toEqual(bun("git"));
     const nowhere = join(scratch, "nowhere");
-    expect(await rust("git", nowhere, ["status"], null)).toEqual(await defaultRunGit(nowhere, ["status"]));
+    expect(await rust("git", nowhere, ["status"], null)).toEqual(bun("git nowhere"));
   }, FILE_LIMIT);
 });

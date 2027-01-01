@@ -8,11 +8,16 @@
  * `play` is replaced in the mirror's own window, before rrweb rebuilds the page
  * in it: a listener would hear of the sound once it had started.
  */
-import { isPageMuted, reportPageSound, subscribePageAudio } from '../state/pageAudio';
+import { isPageMuted, noteMirrorShows, notePagePlace, reportPageSound, subscribePageAudio } from '../state/pageAudio';
 
 export interface MirrorAudio {
   /** Take hold of the mirror's window and of the frames rebuilt inside it. */
   cover(win: Window | null | undefined): void;
+  /** The address of the document about to be rebuilt, told before it can play:
+   *  an agent that went to another site is muted again. */
+  at(url: string): void;
+  /** That document is in place. */
+  shown(): void;
   stop(): void;
 }
 
@@ -25,6 +30,7 @@ export function holdMirrorAudio(contextId: string): MirrorAudio {
   const playing = new Set<HTMLMediaElement>();
   const listening = new AbortController();
   let tried = false;
+  let address = '';
 
   const report = () => {
     for (const el of [...playing]) if (!el.isConnected || el.paused) playing.delete(el);
@@ -75,11 +81,17 @@ export function holdMirrorAudio(contextId: string): MirrorAudio {
     } catch { /* a frame this document may not read is not rebuilt either */ }
   };
 
-  const unsubscribe = subscribePageAudio(() => { for (const el of [...held]) settle(el); });
+  // The playing ones too: muted again, they are not among those held.
+  const unsubscribe = subscribePageAudio(() => { for (const el of new Set([...held, ...playing])) settle(el); });
   report();
 
   return {
     cover,
+    at: (url) => {
+      address = url;
+      notePagePlace(contextId, url);
+    },
+    shown: () => { if (address) noteMirrorShows(contextId, address); },
     stop: () => {
       listening.abort();
       unsubscribe();

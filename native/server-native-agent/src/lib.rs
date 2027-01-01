@@ -5,6 +5,8 @@
 //! [`api`] is what other crates use. [`ports`] is what this crate needs from
 //! files other cards translate; the host implements those traits.
 
+#[path = "../../turn-host/src/outbound_client.rs"]
+mod outbound_client;
 pub mod access;
 pub mod api;
 pub mod engine;
@@ -12,6 +14,7 @@ pub mod guard;
 pub mod mcp;
 pub mod mcp_host;
 pub mod ports;
+pub mod running_note;
 pub mod session;
 pub mod shell;
 pub mod subagent;
@@ -108,6 +111,8 @@ mod live_checkout;
 #[path = "../../turn-host/src/platform.rs"]
 #[allow(dead_code)]
 mod platform;
+#[path = "../../turn-host/src/windows_shells.rs"]
+mod windows_shells;
 #[path = "../../turn-host/src/thinking.rs"]
 #[allow(dead_code)]
 mod thinking;

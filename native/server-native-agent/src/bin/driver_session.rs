@@ -215,7 +215,7 @@ impl EngineHost for Outside {
     fn detect_user_input_request(&self, _: &str, _: &Value) -> Option<Value> {
         None
     }
-    fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+    fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
         None
     }
     fn provider_held(&self) -> bool {
@@ -266,8 +266,23 @@ fn usage_json(u: RoundUsage) -> Value {
     serde_json::to_value(u).unwrap_or_default()
 }
 
+/// The database of `init`, for what the server host reads from it itself.
+static DB: OnceLock<topics_server_core::Db> = OnceLock::new();
+
 #[async_trait::async_trait]
 impl SessionHost for Outside {
+    /// As the server host answers it (`host/session.rs`).
+    fn policy_autonomy(&self, key: &str) -> Option<String> {
+        use topics_server_chat::checks::permission_policy;
+        let read = DB.get()?.read_blocking(|c| {
+            Ok(permission_policy::has_policy_columns(c).then(|| permission_policy::session_row(c, key)).flatten().map(|(_, policy, project)| {
+                let effective = permission_policy::effective_policy_for_topic(c, policy.as_deref(), project.as_deref());
+                permission_policy::legacy_autonomy_for_policy(effective).to_string()
+            }))
+        });
+        read.ok().flatten()
+    }
+
     fn newest_sonnet(&self) -> String {
         text(&call("newestTested", json!(["sonnet"]))).unwrap_or_default()
     }
@@ -390,6 +405,7 @@ fn world(a: &Value) -> World {
     let guards = GuardPorts { facts: outside.clone(), protected: outside.clone(), live: None };
     let env = Arc::new(process_env);
     let host: Arc<dyn SessionHost> = outside.clone();
+    let _ = DB.set(topics_server_core::Db::new(a["db"].as_str().map(PathBuf::from), Vec::new()));
     let detached = Detached::new(Arc::new(broker), turn_host, host.clone(), outside.clone(), outside.clone(), env);
     let tools = tool_deps(ports, guards, detached.clone());
     let deps = ProviderDeps {

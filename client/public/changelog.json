@@ -1,5 +1,200 @@
 [
   {
+    "version": "3.0.0",
+    "date": "2027-01-01",
+    "sections": {
+      "new": [
+        {
+          "it": "Topics 3.0: il server è tutto in Rust, la colonna dice chi aspetta chi, una scheda espansa ha una barra sola, e su Windows gli agenti chiedono prima di lanciare un comando. Su Windows l'aggiornamento chiude le sessioni Claude aperte (#6852)",
+          "en": "Topics 3.0: the server is all Rust, the sidebar says who waits for whom, an expanded tab has one bar, and on Windows agents ask before they run a command. On Windows the update closes the open Claude sessions",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "a page the app holds off screen opens the file asked for from the phone (#6724)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        },
+        {
+          "it": "dopo un riavvio la risposta in corso si vede intera, e in fondo alla colonna non si legge più la riga che passa dietro il tuo nome (#6859)",
+          "en": "after a restart the answer being written is shown whole, and the row passing behind your name at the foot of the sidebar is no longer read through it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una domanda che aspetta non resta più coperta, «Riporta» rimette la chat al suo posto, e la finestra non si gonfia più col passare delle ore",
+          "en": "a question that waits is no longer covered, «Bring back» puts the chat where it was, and the window no longer grows as the hours pass",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The Terminal-Bench round runs the Rust server on a chat, a card and a channel (#6722)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A Terminal-Bench round on the cloud node counts only its own spend (#6772)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A browser page that comes back is woken and resized, and a chip on a coloured row can be read (#6792)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The Bun server leaves the repository, and the last deliveries before 3.0 (#6817)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Everything 3.0 still needs: a lighter server, the new column, Windows agents that ask, and the line of the release (#6843)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.194",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Eighteen reviewed pieces of work: the phone's messages in order, a cut chat that resumes, the last pieces before Bun leaves (#6758)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-885d82c0-ad42-lrr0k4 (card 885d82c0) (#6773)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "The Rust server, the releases and the tools no longer read the Bun server's folder (#6781)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.193",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The seventh design group, a window that rests, and tabs that stay where you left them (#6705)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Attach the files a chat puts in its evidence folder (#6733)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Eight reviewed pieces of work, and a server that reads the board once (#6728)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.192",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Seven reviewed pieces of work after the phone, one round of checks (#6692)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.191",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a file opened from the phone shows in the Mac's pane instead of \"device not paired\" (#6673)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        },
+        {
+          "it": "stop filming the first attempt of every test (#6680)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "One train: the redesign, the sixth group and nine more reviewed pieces (#6638)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The phone redesign and nine reviewed pieces of work, one round of checks (#6669)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.190",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "archiving a card with two quotes no longer fails (#6626)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fourth group: fourteen reviewed pieces of work, one round of checks (#6618)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.189",
     "date": "2026-12-30",
     "sections": {
@@ -24248,7 +24443,7 @@
           "breaking": false
         },
         {
-          "it": "Asia Enviro mockup with fake data (card 6fe51453)",
+          "it": "Sample environmental company mockup with fake data (card 6fe51453)",
           "en": "",
           "scope": null,
           "breaking": false

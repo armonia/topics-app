@@ -122,6 +122,10 @@ impl ReviewDoors for Script {
         let said: Option<Value> = self.door("onMain")?;
         Ok(said.as_ref().and_then(OnMain::from_word))
     }
+    fn outside_main(&mut self, _: &ScheduledReviewCard) -> Result<BranchRest, String> {
+        let said: Value = self.door("outsideMain")?;
+        Ok(BranchRest::from_word(&said))
+    }
     fn bounced_before(&mut self, _: &ScheduledReviewCard) -> Option<String> {
         self.trace.push(json!(["bouncedBefore"]));
         self.script["bouncedBefore"].as_str().map(String::from)
@@ -307,7 +311,7 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
             let report: Option<InspectionReport> = serde_json::from_value(args["report"].clone()).ok();
             let chunks = args["chunks"].as_u64().unwrap_or(0) as u32;
             json!([
-                report.and_then(|r| scheduled_review_message(commit, &r)),
+                report.and_then(|r| scheduled_review_message(commit, "main", &r)),
                 redelivery_message(commit, text(&args["earlier"])),
                 split_message(commit, chunks),
                 no_proof_message(),

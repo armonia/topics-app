@@ -14,6 +14,12 @@ use serde_json::Value;
 use std::sync::OnceLock;
 use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::Instant;
+
+/// What a call says of itself while it runs; each text replaces the one before it.
+pub type Say<'a> = &'a mut (dyn FnMut(String) + Send);
+/// `NOTE_EVERY_MS`.
+const SAY_EVERY: Duration = Duration::from_millis(250);
 
 const MAX_OUTPUT_CHARS: f64 = 30_000.0;
 const TIMEOUT_MS: u64 = 30_000;
@@ -68,7 +74,8 @@ fn head_units(s: &str, n: usize) -> String {
 }
 
 /// The `web_fetch` tool.
-pub async fn fetch(input: &Value, abort: watch::Receiver<Option<String>>) -> Out {
+/// `say` is told how much of the page has arrived (`receivedLine`, CHAT-TOOL-20).
+pub async fn fetch(input: &Value, abort: watch::Receiver<Option<String>>, say: Say<'_>) -> Out {
     let raw = match &input["url"] {
         Value::Null => String::new(),
         Value::String(s) => s.clone(),
@@ -81,15 +88,15 @@ pub async fn fetch(input: &Value, abort: watch::Receiver<Option<String>>) -> Out
     if url.scheme() != "http" && url.scheme() != "https" {
         return err(format!("only http and https: {}: is not fetched (to read a local file use read_file)", url.scheme()));
     }
-    fetch_as_text(url, cap_of(&input["max_chars"]), abort).await
+    fetch_as_text(url, cap_of(&input["max_chars"]), abort, say).await
 }
 
-async fn fetch_as_text(url: reqwest::Url, cap: usize, mut abort: watch::Receiver<Option<String>>) -> Out {
+async fn fetch_as_text(url: reqwest::Url, cap: usize, mut abort: watch::Receiver<Option<String>>, say: Say<'_>) -> Out {
     if abort.borrow().is_some() {
         return err(CANCELLED.into());
     }
     let shown = url.to_string();
-    let work = exchange(url, cap);
+    let work = exchange(url, cap, say);
     tokio::select! {
         out = tokio::time::timeout(Duration::from_millis(TIMEOUT_MS), work) => match out {
             Ok(out) => out,
@@ -104,9 +111,9 @@ async fn fetch_as_text(url: reqwest::Url, cap: usize, mut abort: watch::Receiver
     }
 }
 
-async fn exchange(url: reqwest::Url, cap: usize) -> Out {
+async fn exchange(url: reqwest::Url, cap: usize, say: Say<'_>) -> Out {
     let shown = url.to_string();
-    let client = match reqwest::Client::builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
+    let client = match crate::outbound_client::client_builder().redirect(reqwest::redirect::Policy::limited(20)).build() {
         Ok(c) => c,
         Err(e) => return err(format!("could not fetch {shown}: {e}")),
     };
@@ -125,7 +132,7 @@ async fn exchange(url: reqwest::Url, cap: usize) -> Out {
     let final_url = res.url().to_string();
     let kind = res.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
     let size = res.headers().get("content-length").and_then(|v| v.to_str().ok()).map(str::to_string);
-    let body = match read_capped(res, cap * 4).await {
+    let body = match read_capped(res, cap * 4, say).await {
         Ok(b) => b,
         Err(e) => return err(format!("could not fetch {shown}: {}", without_url(&e))),
     };
@@ -175,14 +182,32 @@ fn without_url(e: &reqwest::Error) -> String {
 }
 
 /// Reads up to `max_bytes` and stops pulling: the rest is never downloaded.
-async fn read_capped(res: reqwest::Response, max_bytes: usize) -> Result<String, reqwest::Error> {
+async fn read_capped(res: reqwest::Response, max_bytes: usize, say: Say<'_>) -> Result<String, reqwest::Error> {
     use futures_util::StreamExt;
     let mut stream = res.bytes_stream();
     let mut bytes: Vec<u8> = Vec::new();
+    // The first piece is said at once, then the newest count every `SAY_EVERY`.
+    let (mut said_at, mut due): (Option<Instant>, Option<Instant>) = (None, None);
     while bytes.len() < max_bytes {
-        match stream.next().await {
-            Some(chunk) => bytes.extend_from_slice(&chunk?),
-            None => break,
+        let wait = async {
+            match due {
+                Some(at) => tokio::time::sleep_until(at).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            () = wait => {
+                say(format!("[topics: received {}]", bytes.len()));
+                (said_at, due) = (Some(Instant::now()), None);
+            }
+            chunk = stream.next() => match chunk {
+                Some(chunk) => {
+                    bytes.extend_from_slice(&chunk?);
+                    due.get_or_insert_with(|| said_at.map_or_else(Instant::now, |at| at + SAY_EVERY));
+                }
+                None => break,
+            },
         }
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
@@ -377,6 +402,7 @@ pub fn html_to_markdown(html: &str, base_url: Option<&str>) -> Page {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-NTOOL-02
     #[test]
     fn a_page_keeps_headings_lists_links_and_code() {
         let html = r##"<html><head><title>T &amp; co</title><style>x{}</style></head><body>

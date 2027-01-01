@@ -5,11 +5,13 @@ import type { RemoteField } from '../../../shared/browser-keyboard-field';
 import { serverWsBase, serverHttpBase } from '@/lib/shell/net';
 import { createDomEventJoiner } from '../lib/domEventJoiner';
 import { browserClientId } from '../lib/browserClientId';
+import { toDeviceUrl, toLoaderUrl } from '../lib/browserNavUrl';
 import { BOOT_READ_TTL_MS, coalescedFetch } from '../lib/coalesceFetch';
 import { attachViewerChannel, pushViewerCount } from '../lib/viewerCountBus';
 import { mapCoordinates } from './browserCoords';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 import { appendStreamConsole, tallyConsole } from '../components/Browser/streamConsole';
+import { noteAgentActing, noteAgentReportLost } from '../state/pageAudio';
 import { applyContextInfo, applyNavMessage, startNavigation, type RemoteNavFields } from './remoteNavState';
 import { apiFetch } from '../lib/shell/net';
 import { boxUnderKeyboard } from '../lib/browserFit';
@@ -880,6 +882,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: 
             }
             break;
           case 'agent_active':
+            // Where the page goes meanwhile is the agent's doing (state/pageAudio).
+            noteAgentActing(contextId, msg.active);
             // Phase 30 BROWSER-CHAT-04 — agent lock state surfaced to RemoteBrowserPanel
             // for the "🤖 agent is controlling…" overlay. Retain the action label
             // across the idle linger: overwrite only on the active=true edge.
@@ -1021,6 +1025,7 @@ export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: 
       // a turn nobody was driving. Same reading as the native pane's executor
       // socket (see nativeExecutorSocket `onDead`).
       setState(s => (s.agentActive ? { ...s, agentActive: false, agentAction: null } : s));
+      noteAgentReportLost(contextId);
       // The WebRTC signaling rode this WS — drop the PC so a reconnect renegotiates.
       teardownWebrtc();
       // (a) Floor: after a 2s grace, degrade to HTTP polling so the pane stays
@@ -1202,6 +1207,8 @@ export function useRemoteBrowser(contextId: string, isVisible = true, urlHint?: 
     return () => {
       tracePaneAttach('pane socket released', { contextId, shell: 'web' });
       mountedRef.current = false;
+      // Nobody listens here any more, as in `onclose`.
+      noteAgentReportLost(contextId);
       window.removeEventListener('online', onWake);
       window.removeEventListener('focus', onWake);
       if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
@@ -1293,7 +1300,7 @@ function rememberFramable(url: string, framable: boolean): void {
     setState(s => (s.framable ? { ...s, framable: false } : s));
     if (!url || !/^https?:\/\//i.test(url)) return;
     let cancelled = false;
-    apiFetch('/api/browsers/framable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) })
+    apiFetch('/api/browsers/framable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: toDeviceUrl(url) }) })
       .then(r => (r.ok ? r.json() : { framable: false }))
       .then((d: { framable?: boolean }) => {
         if (!cancelled && mountedRef.current) {
@@ -1348,7 +1355,7 @@ function rememberFramable(url: string, framable: boolean): void {
     armLoadingWatchdog();
     markActive();
     if (connectionStateRef.current === 'connected' && wsRef.current?.readyState === WebSocket.OPEN) {
-      const msg: BrowserWsMessage = { type: 'nav', url, phase: 'request' };
+      const msg: BrowserWsMessage = { type: 'nav', url: toLoaderUrl(url), phase: 'request' };
       try {
         wsRef.current.send(JSON.stringify(msg));
         return;
@@ -1357,7 +1364,7 @@ function rememberFramable(url: string, framable: boolean): void {
       }
     }
     // REST fallback. interact does getOrCreate — intentional for navigate.
-    interact({ action: 'navigate', url }).then(() => {
+    interact({ action: 'navigate', url: toLoaderUrl(url) }).then(() => {
       if (connectionStateRef.current === 'fallback-http') {
         fetchScreenshot();
         fetchInfo();

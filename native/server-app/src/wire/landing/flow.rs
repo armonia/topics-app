@@ -2,8 +2,8 @@
 //!
 //! The land a person asks for, the automatic one with its sweep of the review
 //! cards, and the delivery rounds (`checks.rs` has the gate and the runner). The
-//! scheduled review is in `scheduled.rs`. A card whose turn may be live is never
-//! merged, and its worktree is not reaped.
+//! scheduled review is in `scheduled.rs`. An open turn is waited for by the automatic
+//! land and cut by a person's one; a worktree whose turn may be live is not reaped.
 
 use crate::wire::tasks_api::ServerReissue;
 use topics_server_tasks_api::{Sweep, TasksApi};
@@ -17,10 +17,8 @@ use axum::http::Request;
 use tower::ServiceExt;
 
 use serde_json::{json, Value};
-use topics_server_core::js;
-use topics_server_core::{Caller, Role};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::step_owners;
+use topics_server_core::{js, step_owners, Caller, Role};
 use topics_server_dispatcher::api::{Dispatch, Resume};
 use topics_server_dispatcher::engine::Handle;
 use topics_server_landing::api::{Flow, FlowOptions, FlowPorts, LandingState};
@@ -30,33 +28,32 @@ use topics_server_landing::github::same_red_redelivery::CommitFiles;
 use topics_server_landing::history::landing_files::referenced_by_the_judge;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::flow::*;
-use topics_server_landing::ports::{QueueMode, ThreadComment, ThreadRules, WorkOnMain};
+use topics_server_landing::ports::{QueueMode, WorkOnMain};
 use topics_server_landing::records::queue::LandingQueue;
 use topics_server_review::api::checks as checks_api;
 use topics_server_review::api::ci as ci_api;
 use topics_server_review::ports::checks as cp;
 use topics_server_review::ports::ci;
-use topics_server_review::checks::api::is_held_by_bounce_cap;
 use topics_server_review::api::evidence as evidence_api;
 use topics_server_shared::server::quiet_mode::is_quiet_mode;
 use topics_server_system_around::integrations::release_deploy::MainRelease;
 
 use super::release::request_release;
-use topics_server_shared::shared::workflow;
-use topics_server_tasks::ports::QueryPorts;
-use topics_server_tasks::pure::{board_base, board_contract, board_questions, comment_author, task_labels::who_closes};
+use topics_server_tasks::pure::{board_base, board_contract};
 use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, TaskService, UpdateArgs};
 use topics_server_worktrees::api as trees;
 
 use super::super::review::{git_ports, hostname, on_board, Previews, ReviewHost, ReviewSweep, RunnerSpawn};
-use super::super::shared::SharedPorts;
 use super::super::tasks::Board;
 use super::{live, records, LandingDesk};
 use crate::App;
+use topics_server_tasks::side::runs::attempts::{self, FinishAttemptPatch};
 
 mod conflicts;
+mod cut;
 mod phase;
 mod scheduled;
+mod thread_rules;
 
 const NOT_CI_PHASE: &str = "server-review::CiPhase";
 const NOT_DISPATCHER: &str = "server-dispatcher::TaskDispatcher (none in the registry)";
@@ -364,9 +361,10 @@ impl FlowAttempts for Host {
                 .collect()
         })
     }
-    /// A card with a running attempt never enters the flow, so nothing closes one.
-    fn finish(&self, _id: &str, _state: &str, _commit: Option<&str>, _error: &str) -> Result<(), String> {
-        Err(not_wired(NOT_DISPATCHER))
+    fn finish(&self, id: &str, state: &str, commit: Option<&str>, error: &str) -> Result<(), String> {
+        let (id, commit, error) = (id.to_string(), commit.map(str::to_string), Some(error.into()));
+        let patch = FinishAttemptPatch { state: state.into(), commit, error, ..Default::default() };
+        self.change(move |svc| attempts::finish(svc.db, svc.ports, &id, &patch).map(drop))
     }
 }
 
@@ -434,11 +432,11 @@ impl FlowHost for Host {
     fn capture_delivery(&self, task_id: &str) -> Result<(), String> {
         self.entered(|| self.desk()?.capture_delivery(task_id))
     }
-    fn kill_agent_tree(&self, _session_key: &str) {
-        said(NOT_DISPATCHER);
+    fn kill_agent_tree(&self, session_key: &str) {
+        cut::kill_agent_tree(self, session_key)
     }
-    fn abort_turn(&self, _session_key: &str, _cause: &str) {
-        said(NOT_DISPATCHER);
+    fn abort_turn(&self, session_key: &str, cause: &str) {
+        cut::abort_turn(self, session_key, cause)
     }
     fn mark_land_pending(&self, task_id: &str) -> Result<(), String> {
         let (id, at) = (task_id.to_string(), js::iso_time(js::now_ms()));
@@ -490,7 +488,7 @@ impl FlowHost for Host {
         Some(Ok(sha.filter(|sha| !sha.is_empty() && trees::commit_is_ancestor(at, commit, sha) == Some(true))))
     }
     fn branch_outside_main(&self, repo: &str, branch: &str, commit: &str) -> Option<OutsideMain> {
-        Some(self.desk().map_or(OutsideMain::Unknown, |desk| desk.outside_main(repo, branch, Some(commit))))
+        Some(self.desk().map_or(OutsideMain::Unknown, |desk| desk.outside_published_main(repo, branch, Some(commit))))
     }
     fn work_still_on_main(&self, repo: &str, commit: &str) -> Option<WorkOnMain> {
         Some(crate::wire::landing::work_word(trees::work_on_published_main(Path::new(repo), commit)))
@@ -505,11 +503,12 @@ impl FlowHost for Host {
     /// The only reader closes a card on an empty branch: "cannot tell" keeps it open.
     fn own_commit_files(&self, cwd: &str) -> Result<Option<usize>, String> {
         let db = self.app()?.ctx.db.clone();
-        let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, "main").map_err(|e| e.to_string())?;
+        let found = topics_server_tasks_api::own_commit_files(&git_ports(db), cwd, &topics_server_core::work_branch::of(std::path::Path::new(cwd))).map_err(|e| e.to_string())?;
         Ok(found.and_then(|files| files.as_array().map(Vec::len)))
     }
-    fn release_after_land(&self, _repo: &str, _commit: &str) {
-        said("server-system-around release to production after a land");
+    /// Nothing here: the hourly release job of the machine takes what was landed.
+    fn release_after_land(&self, _repo: &str, commit: &str) {
+        println!("[landing] {commit} is left to the hourly release to production");
     }
     fn release_main(&self, repo: &str, commit: Option<&str>) -> Result<Release, String> {
         let env = topics_server_shared::api::process_env();
@@ -624,7 +623,7 @@ impl FlowHost for Host {
 impl FlowReview for Host {
     /// Without a sweep nothing can be measured again, so no card waits for it.
     fn unmeasured_in_review(&self, card: &Value) -> bool {
-        self.find::<ReviewSweep>().is_some() && sweep_task(card).is_some_and(|t| checks_api::unmeasured_in_review(&t))
+        self.find::<ReviewSweep>().is_some_and(|sweep| sweep_task(card).is_some_and(|t| sweep.owes_measure(&t)))
     }
     fn remeasure_in_review(&self, card: &Value) {
         let (Some(sweep), Some(task)) = (self.find::<ReviewSweep>(), sweep_task(card)) else { return };
@@ -716,36 +715,6 @@ impl FlowReview for Host {
     }
 }
 
-/// What the automatic land and its sweep read off a card and its thread.
-impl ThreadRules for Host {
-    fn ask_needs_person(&self, text: &str, class: Option<&str>) -> bool {
-        workflow::ask_needs_person(&SharedPorts, text, class)
-    }
-    /// Unreadable counts as a question.
-    fn agent_asks(&self, thread: &[ThreadComment]) -> bool {
-        let comments: Vec<Value> = thread.iter().map(|c| json!({ "author": c.author, "kind": c.kind, "content": c.content })).collect();
-        self.board().map_or(true, |board| board.agent_ask_in_thread(&Value::Array(comments)).is_some())
-    }
-    fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
-        is_held_by_bounce_cap(description)
-    }
-    fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
-        who_closes(labels, checks_state) == "conductor"
-    }
-    fn is_ci_evidence(&self, cmd: &str) -> bool {
-        board_contract::is_ci_evidence_check(cmd)
-    }
-    fn is_thread_speech(&self, comment: &ThreadComment) -> bool {
-        !matches!(comment.kind.as_deref(), Some("service" | "status" | "review-note"))
-    }
-    fn is_person_speech(&self, comment: &ThreadComment) -> bool {
-        board_questions::is_person_speech(comment.kind.as_deref(), comment.author.as_deref(), comment.quiet)
-    }
-    fn author_kind(&self, author: Option<&str>) -> String {
-        comment_author::comment_author_label(author).kind.to_string()
-    }
-}
-
 /// The remembered delivery, back through the server's own front door.
 impl FlowRouter for Host {
     fn patch(&self, task_id: &str, pathname: &str, body: &Value, headers: &[(&str, String)]) -> Result<Option<u16>, String> {
@@ -795,5 +764,6 @@ fn sweep_task(card: &Value) -> Option<cp::SweepTask> {
         checks_commit: text("checksCommit"),
         created_at: text("createdAt").unwrap_or_default(),
         land_intent: text("landIntent"),
+        claude_task_id: text("claudeTaskId"),
     })
 }

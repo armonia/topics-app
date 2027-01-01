@@ -48,8 +48,8 @@ fn is_parked(card: Option<&Value>) -> bool {
     card.is_some_and(|c| string(c, "status") == "backlog" || string(c, "dispatchState") == "stopped")
 }
 
-struct Mirrored {
-    media: Vec<String>,
+pub(super) struct Mirrored {
+    pub(super) media: Vec<String>,
     missing: Vec<String>,
     retry: Vec<String>,
 }
@@ -101,7 +101,7 @@ impl RemoteNodeLane {
         }
     }
 
-    async fn mirrored_media(&self, task_id: &str, node: &NodeSlot, comment: &Value) -> Mirrored {
+    pub(super) async fn mirrored_media(&self, task_id: &str, node: &NodeSlot, comment: &Value) -> Mirrored {
         let mut out = Mirrored { media: Vec::new(), missing: Vec::new(), retry: Vec::new() };
         let paths = strings(comment, "media");
         if paths.is_empty() || !self.host.has_client() || !self.ports.has_fetch_media() || !self.host.has_media_save() {
@@ -221,11 +221,13 @@ impl RemoteNodeLane {
 
     /// A person wrote after the brief was cut: the run is cancelled and the card
     /// requeued, so the new brief carries the comment (`node-late-comment.ts`).
-    async fn requeue_for_late_comment(&self, task_id: &str, node: &NodeSlot) -> bool {
+    ///
+    /// `answers_wait`: or answers this node cannot take into the live run.
+    async fn requeue_for_late_comment(&self, task_id: &str, node: &NodeSlot, answers_wait: bool) -> bool {
         let got = self.host.get_task(task_id).unwrap_or(Value::Null);
-        let Some(briefed_at) = node.briefed_at.as_deref().filter(|b| !b.is_empty()) else { return false };
+        let late = || node.briefed_at.as_deref().filter(|b| !b.is_empty()).is_some_and(|at| self.ports.has_late_person_comment(array(&got, "comments"), at));
         // A delegated run would be relaunched with the same brief.
-        if node.delegation.is_some() || !self.ports.has_late_person_comment(array(&got, "comments"), briefed_at) {
+        if node.delegation.is_some() || !(answers_wait || late()) {
             return false;
         }
         // Stop is a standing decision.
@@ -416,7 +418,8 @@ impl RemoteNodeLane {
                 }
             }
         }
-        if status != "review" && self.requeue_for_late_comment(task_id, node).await {
+        let starts_over = status != "review" && self.hand_over_answers(task_id, node).await == Some("no_road");
+        if status != "review" && self.requeue_for_late_comment(task_id, node, starts_over).await {
             return;
         }
         node.fails = 0;
@@ -440,6 +443,7 @@ impl RemoteNodeLane {
         self.keep_node(task_id, node);
         self.keep_remote_clock(task_id, &report);
         self.mirror_node_report(task_id, node, &report).await;
+        self.mirror_node_questions(task_id, node, &report).await;
         let running = task.as_ref().filter(|t| string(t, "status") == "in_progress");
         let chip = string(&report, "dispatchState");
         // The agent on the node declared a wait: apply it here as a local turn would.

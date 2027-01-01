@@ -19,9 +19,10 @@ pub struct Question {
     pub options: Vec<String>,
 }
 
-/// The ```` ```question ```` block of a text.
+/// The ```` ```question ```` block of a text. `no-resume` after `question` marks
+/// a question somebody else reads the answer of ([`resumes_nobody`]).
 pub fn parse_question_block(text: &str) -> Option<Question> {
-    static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[{S}]+((?s:.)*?)```"));
+    static BLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question(?:[ \t]+no-resume)?[{S}]+((?s:.)*?)```"));
     static OPTION: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[-*][{S}]+([^\n\r\u{2028}\u{2029}]*)$"));
     static INLINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"[{S}]+-[{S}]+"));
     let text = text.replace("\r\n", "\n");
@@ -59,6 +60,47 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
         question: question.into(),
         options: options.into_iter().filter(|o| !publishes(o)).map(Into::into).collect(),
     })
+}
+
+/// Whether writing `content` on the thread must leave the card's agent where it
+/// is: it asks a `no-resume` question (a script's own, read on its next round),
+/// or it is one of the buttons of the one the thread waits on.
+pub fn resumes_nobody(comments: &[ThreadRow], content: &str) -> bool {
+    let asks_its_own = |text: &str| {
+        static MARK: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[ \t]+no-resume[{S}]"));
+        MARK.is_match(text)
+    };
+    if asks_its_own(content) {
+        return parse_question_block(content).is_some();
+    }
+    let said = trim(content).to_lowercase();
+    pending_question_comment(comments)
+        .map(|i| &comments[i].content)
+        .filter(|asked| asks_its_own(asked))
+        .and_then(|asked| parse_question_block(asked))
+        // A button sends the option whole, or its label without the trailing "(recommended)".
+        .is_some_and(|q| q.options.iter().map(|o| o.to_lowercase()).any(|o| o == said || o.rsplit_once(" (").is_some_and(|(label, why)| why.ends_with(')') && label == said)))
+}
+
+/// `questionBlock`: the one layout [`parse_question_block`] reads.
+pub fn question_block<S: AsRef<str>>(question: &str, options: &[S]) -> String {
+    let flat = question.replace("\r\n", " ").replace('\n', " ");
+    let mut lines = vec!["```question".to_string(), trim(&flat).to_string()];
+    lines.extend(options.iter().map(|o| format!("- {}", o.as_ref())));
+    lines.push("```".into());
+    lines.join("\n")
+}
+
+/// `readAnswersText`: the answers to several questions out of one comment, in
+/// the order of the questions; `None` when the text is anything else.
+pub fn read_answers_text(text: &str, count: usize) -> Option<Vec<String>> {
+    let parts: Vec<&str> = text.split("\n\u{2192} ").skip(1).collect();
+    if parts.len() != count {
+        return None;
+    }
+    // Every answer but the last is followed by a blank line and the next question.
+    let each = parts.iter().enumerate().map(|(i, p)| if i + 1 < count { &p[..p.rfind("\n\n").unwrap_or(0)] } else { p });
+    Some(each.map(|p| trim(p).to_string()).collect())
 }
 
 /// Whether a question is for a person: its buttons are not all the board's own.
@@ -111,6 +153,33 @@ pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
         delivery.get_or_insert(comment);
     }
     None
+}
+
+/// Why a reply to `answer_to` must run nothing: the thread (`comments`, before
+/// that reply) waits on another question, or on none. `None` while it is the
+/// pending one, or when the reply runs nothing by itself.
+pub fn stale_answer(comments: &[ThreadRow], answer_to: &str, runs: bool) -> Option<&'static str> {
+    let waiting = pending_question_comment(comments).map(|i| comments[i].id.as_deref());
+    if !runs || waiting == Some(Some(answer_to)) {
+        return None;
+    }
+    Some(if waiting.is_some() { "superseded" } else { "answered" })
+}
+
+/// Whether `content` is a button of the block `id`.
+pub fn button_of(comments: &[ThreadRow], id: &str, content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    comments
+        .iter()
+        .find(|c| c.id.as_deref() == Some(id))
+        .and_then(|row| parse_question_block(&row.content))
+        .is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+}
+
+/// Whether `content` is a button of the question the thread waits on.
+pub fn offers_pending(comments: &[ThreadRow], content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    pending_question(comments).is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
 }
 
 /// Whether `content` is a button of the question `answer_to` asked.

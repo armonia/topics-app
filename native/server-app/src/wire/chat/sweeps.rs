@@ -13,6 +13,7 @@ use tokio::runtime::Handle;
 use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
 use topics_server_chat::external::finished_session_archive::{has_open_todos, session_is_live, sweep_finished_sessions, LiveProbes};
 use topics_server_chat::ports::{Checkouts, GitOut};
+use topics_server_chat::api::ResumeRefusal;
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepGate, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
 use topics_server_core::js::now_ms;
@@ -223,16 +224,16 @@ fn sha1_hex(data: &[u8]) -> String {
 
 pub(super) fn start(app: Arc<App>, handle: Handle) {
     let finished = app.clone();
-    std::thread::spawn(move || loop {
+    std::thread::Builder::new().name("finished-chats".into()).spawn(move || loop {
         std::thread::sleep(FINISHED_EVERY);
         if let Err(error) = finished_pass(&finished, &handle) {
             eprintln!("[finished-session] sweep failed: {error}");
         }
-    });
+    }).expect("a thread starts");
     // A quiet copy shares the folders with the real server: it removes none.
-    if Role.refusal().is_some() {
-        Role.quiet_skip("native-chat checkout sweep");
-        Role.quiet_skip("pinning missed waits (open questions)");
+    if Role(&app).refusal() == Some(ResumeRefusal::Quiet) {
+        Role(&app).quiet_skip("native-chat checkout sweep");
+        Role(&app).quiet_skip("pinning missed waits (open questions)");
         return;
     }
     let restarted = app.clone();
@@ -241,7 +242,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
             eprintln!("[open-questions] the missed waits were not pinned: {error}");
         }
     });
-    std::thread::spawn(move || {
+    std::thread::Builder::new().name("chat-checkouts".into()).spawn(move || {
         let sweeper = NativeChatSweeper::new(NATIVE_CHAT_SWEEP_EVERY_MS);
         let gate = Arc::new(NativeChatGate(cleanup_gate(&app.ctx.db, wt::CleanupRoad::NativeChat)));
         std::thread::sleep(CHECKOUTS_FIRST_AFTER);
@@ -261,7 +262,7 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
             }
             std::thread::sleep(CHECKOUTS_TICK);
         }
-    });
+    }).expect("a thread starts");
 }
 
 /// A restart cuts turn ends: the reports already saved are read again (OPENQ-14).

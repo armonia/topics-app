@@ -7,7 +7,8 @@
  * One reason per card, the most specific first: a question to answer says more
  * than «to approve».
  *
- * - question: an open question block in the thread, not answered yet;
+ * - question: an open question block in the thread, not answered yet, or one
+ *   the agent asked while it goes on working (`openQuestion`), in any column;
  * - human_ask: what the delivery asked the person. A question with a CLASS
  *   (`shared/ask-class.ts`) always waits for a person; one without waits too,
  *   unless the board has a scheduled reviewer, which answers what is technical;
@@ -44,6 +45,8 @@ export interface WaitTask {
    * reads the comments themselves and leaves this unset).
    */
   awaitingAnswer?: boolean;
+  /** The first question the card's agent asked without stopping (`ask_open_question`). */
+  openQuestion?: string | null;
   /** When the card entered review (ISO). */
   reviewAt?: string | null;
   /** The scheduled reviewer's last pass on the card (ISO). */
@@ -117,8 +120,11 @@ export function waitOnPerson(
   const parsed = q ? parseQuestionBlock(q.content) : null;
   if (parsed) return { reason: "question", detail: parsed.question };
   if (t.awaitingAnswer) return { reason: "question" };
+  if (t.openQuestion) return { reason: "question", detail: t.openQuestion };
   const ask = t.human_ask?.trim();
-  if (ask && (parseAskClass(t.human_ask_class) || !(reviewerOn && t.status === "review"))) {
+  const askClass = parseAskClass(t.human_ask_class);
+  // A `technical` doubt is the system's to settle: it is never quoted to a person.
+  if (ask && askClass !== "technical" && (askClass || !(reviewerOn && t.status === "review"))) {
     return { reason: "human_ask", detail: ask };
   }
   const waits = waitsLine(t.description, opts.ownerNames);

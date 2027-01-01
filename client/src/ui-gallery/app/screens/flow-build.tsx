@@ -20,46 +20,46 @@ const sliceOf = (ctx: ScreenCtx): FlowsSlice => (ctx.state.slices.flows as Flows
 
 const flowName = (flow: string, ctx: ScreenCtx) => findFlow(sliceOf(ctx), flow)?.name ?? ctx.copy.flows.root;
 
-/** Every flow of the Nocera organization with a page: the examples first. */
-const SAMPLE_FLOWS = FLOWS.filter((f) => f.org === 'nocera').map((f) => P.flow(f.id));
+/** Every flow of the Consorzio with a page: the examples first. */
+const SAMPLE_FLOWS = FLOWS.filter((f) => f.org === 'pontesempio').map((f) => P.flow(f.id));
 
 const flowTab = (p: Record<string, string>, ctx: ScreenCtx) => ({ key: `flow:${p.flow}`, label: flowName(p.flow, ctx), kind: 'flows' as const });
 
 const screens: ScreenDef[] = [
   {
-    id: 'n01', path: '/flussi', org: 'nocera', nav: 'flows', needs: 'view:flows', samples: [P.flows()],
+    id: 'n01', path: '/flussi', org: 'pontesempio', nav: 'flows', needs: 'view:flows', samples: [P.flows()],
     title: (_p, ctx) => ctx.copy.flows.root,
     render: (_p, ctx) => <FlowListPage ctx={ctx} />,
   },
   {
-    id: 'n02', path: '/flussi/nuovo', org: 'nocera', nav: 'flows', needs: 'edit:structure', samples: [P.flowNew()],
+    id: 'n02', path: '/flussi/nuovo', org: 'pontesempio', nav: 'flows', needs: 'edit:structure', samples: [P.flowNew()],
     tabKey: () => 'flows',
     tab: (_p, ctx) => ({ label: ctx.copy.flows.root, kind: 'flows' }),
     title: (_p, ctx) => ctx.copy.flowBuild.start.title,
     render: (_p, ctx) => <NewFlowPage ctx={ctx} />,
   },
   {
-    id: 'n03', path: '/chat/nuovo-flusso-fatture', org: 'nocera', nav: 'chat:nuovo-flusso-fatture', needs: 'view:flows', samples: [P.chat('nuovo-flusso-fatture')],
+    id: 'n03', path: '/chat/nuovo-flusso-fatture', org: 'pontesempio', nav: 'chat:nuovo-flusso-fatture', needs: 'view:flows', samples: [P.chat('nuovo-flusso-fatture')],
     tabKey: () => 'chat:nuovo-flusso-fatture',
     tab: (_p, ctx) => ({ label: ctx.copy.flowBuild.chat.title, kind: 'chat' }),
     title: (_p, ctx) => ctx.copy.flowBuild.chat.title,
     render: (_p, ctx) => <InvoiceChatPage ctx={ctx} />,
   },
   {
-    id: 'o02', path: '/chat/intervista-catasto', org: 'nocera', nav: 'chat:intervista-catasto', needs: 'view:flows', samples: [P.chat('intervista-catasto')],
+    id: 'o02', path: '/chat/intervista-catasto', org: 'pontesempio', nav: 'chat:intervista-catasto', needs: 'view:flows', samples: [P.chat('intervista-catasto')],
     tabKey: () => 'chat:intervista-catasto',
     tab: (_p, ctx) => ({ label: ctx.copy.flowBuild.interview.tabTitle, kind: 'chat' }),
     title: (_p, ctx) => ctx.copy.flowBuild.interview.tabTitle,
     render: (_p, ctx) => <InterviewPage ctx={ctx} />,
   },
   {
-    id: 'w01', path: '/flussi/:flow', org: 'nocera', nav: 'flows', needs: 'view:flows', samples: SAMPLE_FLOWS,
+    id: 'w01', path: '/flussi/:flow', org: 'pontesempio', nav: 'flows', needs: 'view:flows', samples: SAMPLE_FLOWS,
     tab: flowTab,
     title: (p, ctx) => flowName(p.flow, ctx),
     render: (p, ctx) => <FlowPage key={p.flow} ctx={ctx} flowId={p.flow} view="steps" />,
   },
   {
-    id: 'w03', path: '/flussi/:flow/uffici', org: 'nocera', nav: 'flows', needs: 'view:flows', samples: [P.flowOffices('pec'), P.flowOffices('fatture')],
+    id: 'w03', path: '/flussi/:flow/uffici', org: 'pontesempio', nav: 'flows', needs: 'view:flows', samples: [P.flowOffices('pec'), P.flowOffices('fatture')],
     tab: flowTab,
     title: (p, ctx) => ctx.copy.flowBuild.offices.title(flowName(p.flow, ctx)),
     render: (p, ctx) => <FlowPage key={p.flow} ctx={ctx} flowId={p.flow} view="byOffice" />,
@@ -70,7 +70,7 @@ function search(ctx: ScreenCtx): SearchEntry[] {
   const t = ctx.copy.flowBuild.search;
   const slice = sliceOf(ctx);
   const out: SearchEntry[] = [];
-  for (const f of flowsOf(slice, 'nocera')) {
+  for (const f of flowsOf(slice, 'pontesempio')) {
     const steps = editedSteps(f, slice.edits[f.id]);
     out.push({
       id: `flow:${f.id}`, group: t.flows, title: f.name, detail: `${f.trigger} · ${OFFICE_LABEL[f.office]}`,

@@ -18,6 +18,7 @@ import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedTopicIntoSidebar } from "./helpers/api-fixtures";
+import { behindTheBar } from "./helpers/behind-bar";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { expectEvenRhythm, projectStep } from "./helpers/motion-contract";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
@@ -213,15 +214,20 @@ test("none, one and twelve, at the four widths in both themes", async ({ page })
   }
 });
 
-/** What the column gives a row: its shape, and where its sign and its time end. */
+/** What the column gives a row: its shape, where its time ends, and how far its sign is from its name. */
 const shapeAndEnd = (l: Locator) => l.evaluate((el) => {
   const r = el.getBoundingClientRect();
   const css = getComputedStyle(el);
   const clip = el.querySelector(":scope > .row-end")!.getBoundingClientRect();
   const box = (s: string) => { const b = el.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect(); return b && b.width > 0 && b.top < clip.bottom - 1 && b.bottom > clip.top + 1 ? b : null; };
-  const [count, time] = [box(".state-sign"), box(".row-end-time")];
+  const time = box(".row-end-time");
+  const sign = el.querySelector(".state-sign")?.getBoundingClientRect();
+  const name = el.querySelector("[data-row-name]")!;
+  const words = document.createRange();
+  words.selectNodeContents(name);
+  const nameEnd = Math.min(words.getBoundingClientRect().right, name.getBoundingClientRect().right);
   const edge = r.right - parseFloat(css.paddingRight) - parseFloat(css.borderRightWidth);
-  return { height: r.height, radius: css.borderRadius, right: r.right, endOff: Math.round(edge - ((time ?? count)?.right ?? 0)), ordered: !count || !time || count.right <= time.left };
+  return { height: r.height, radius: css.borderRadius, right: r.right, endOff: time ? Math.round(edge - time.right) : 0, step: sign ? sign.left - nameEnd : null };
 });
 
 for (const view of [
@@ -249,8 +255,8 @@ for (const view of [
       for (const id of [counted, chat]) {
         const seen = await shapeAndEnd(row(page, id));
         expect({ height: seen.height, radius: seen.radius, right: seen.right }, id).toEqual({ height: view.touch ? 44 : 34, radius: ofChat.radius, right: ofChat.right });
-        expect(Math.abs(seen.endOff), `${id}: the last of the row ends at the right edge`).toBeLessThanOrEqual(1);
-        expect(seen.ordered, "the sign, then the time").toBe(true);
+        expect(Math.abs(seen.endOff), `${id}: the time ends at the right edge`).toBeLessThanOrEqual(1);
+        if (id === counted) expect(Math.abs(seen.step! - 6), "the sign, one step after the name").toBeLessThanOrEqual(0.6);
       }
       await expectEvenRhythm(shell(page, "bosco").locator(".row-card"), projectStep(view.touch), `the rows of a project with channels (${view.name})`);
       for (const colorScheme of ["light", "dark"] as const) {
@@ -307,7 +313,18 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   chmodSync(dirname(DB), 0o555);
   await expect(row(page, "800").getByTestId("row-end")).toHaveText("Non collegato", { timeout: 20_000 });
   await expect(row(page, "800")).toHaveText(/#lancio/);
+  // Its project counts it as an error and says it with the same red, open and shut (LAYOUT-47).
+  const parent = page.locator(".row-card").filter({ has: page.getByTestId("project-toggle-acquario") });
+  const sign = parent.locator('.state-sign:not([data-state="working"])');
+  await expect(sign).toHaveAttribute("data-state", "error");
+  await expect(sign).toHaveAttribute("title", /error/);
   await page.screenshot({ path: `${SHOTS}/channel-rows-down-1440.png` });
+  const said = await sign.textContent();
+  await expand(page, "acquario", false);
+  await expect(parent.locator("> .row-end")).toHaveAttribute("data-fill", "error");
+  await expect(sign).toHaveText(said!);
+  await page.screenshot({ path: `${SHOTS}/channel-rows-down-shut-1440.png` });
+  await expand(page, "acquario");
 
   // The server never answers this time: what is on screen comes from the device.
   await page.route((url) => url.pathname === "/api/agent-channels/column", () => {});
@@ -319,4 +336,48 @@ test("the service gone: the rows stay and say so; a reload draws them from the d
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.reload();
   await expect(row(page, "800").getByTestId("row-end")).not.toHaveText("Non collegato", { timeout: 20_000 });
+});
+
+test("CHROME-UNDER-04i: a channel has no second row under its tab, and what people wrote passes behind the bar", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  sql(...Array.from({ length: 60 }, (_, i) => received("811", "#canale-02", "Leo", `Riga ${i}`, 30 * MIN - i * 1000, "done", "whatsapp")));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await goToApp(page);
+  await expand(page, "bosco");
+  await row(page, "811").click();
+  const pane = page.getByTestId("channel-pane");
+  await expect(pane.getByTestId("channel-line").nth(40)).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator(".pane-chrome-bar").getByTestId("channel-place")).toContainText("bosco");
+  const rest = await behindTheBar(page, 0);
+  expect(rest.behind, "nothing hidden at rest").toEqual([]);
+  expect(rest.first, "the first line rests below the bar").toBeGreaterThanOrEqual(-1);
+  expect(rest.first, "and right after it").toBeLessThanOrEqual(64);
+  let passed: string[] = [];
+  for (const by of [60, 90, 120, 160, 220]) if (!passed.length) passed = (await behindTheBar(page, by)).behind;
+  expect(passed, "the conversation passes behind the bar").not.toEqual([]);
+});
+
+for (const width of [834, 390]) test(`CHROME-UNDER-04h: at ${width} the project is still named beside the channel's mark, cut when it is long`, async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "CHROME-UNDER-04" });
+  await page.setViewportSize({ width, height: 844 });
+  await openColumn(page);
+  await goToApp(page);
+  await expand(page, "bosco");
+  await row(page, "811").click();
+  const place = page.locator(".pane-chrome-bar").getByTestId("channel-place");
+  const name = place.getByText("bosco", { exact: true });
+  await expect(name).toBeVisible({ timeout: 20_000 });
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "a short name is whole").toBe(true);
+  const cut = await name.evaluate((el) => {
+    el.textContent = "un-progetto-con-un-nome-che-non-finisce-piu";
+    const own = el.getBoundingClientRect();
+    return { width: own.width, right: own.right, cut: el.scrollWidth > el.clientWidth };
+  });
+  expect(cut.cut).toBe(true);
+  expect(cut.width, "enough letters to know it").toBeGreaterThan(60);
+  expect(cut.right).toBeLessThanOrEqual(width);
+  if (width === 390) {
+    const title = page.getByTestId("mobile-pane-title-text");
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "the channel keeps its name").toBe(true);
+  }
 });

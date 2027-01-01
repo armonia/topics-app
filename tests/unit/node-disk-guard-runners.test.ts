@@ -2,7 +2,7 @@
  * Node disk guard, runner basins: stale `_diag` logs and identical files across runner homes.
  * The behaviour itself is proven by `deploy/permanent-node/test-node-disk-guard-runners.sh`
  * (GNU tools, Linux only); this file keeps it wired to the spec and runs it where it can.
- * @covers SYSTEM-DISK-05
+ * @covers SYSTEM-DISK-05, SYSTEM-DISK-14
  */
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";

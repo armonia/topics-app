@@ -21,8 +21,10 @@ import { QUOTA_SURFACES } from "../../shared/usage-shapes";
 hermetic(test);
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
-const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-nocera", "armonia-site"];
+const NAMES = ["Oscilloscopio3D", "topics-app", "katana-web", "darkroom", "pawmart-remake", "corso-ai-scuola", "armonia-site"];
 const SHORT = "aia";
+/** Longer than its row at 256: the name is cut, and the first sign still stands clear of it. */
+const LONG = "corso-ai-scuola-terza-edizione-serale";
 const ROOT = `${canonicalTmpRoot()}/e2e-name-wins-${Date.now().toString(36)}`;
 const pathOf = (name: string) => `${ROOT}/${name}`;
 const chats: Record<string, string> = {};
@@ -32,7 +34,7 @@ test.beforeAll(async ({ request }) => {
   await resetPaneStore(request, []);
   // The first one is the project in front, and the app reads the chat in front: one of the seven there would lose its
   // number, and with it the weight of its name, in the middle of a measure.
-  for (const name of [SHORT, ...NAMES]) {
+  for (const name of [SHORT, LONG, ...NAMES]) {
     mkdirSync(pathOf(name), { recursive: true });
     chats[name] = (await createTopic(request, `Chat ${name}`, { projectPath: pathOf(name) })).id;
     await seedProjectPane(request, pathOf(name));
@@ -91,28 +93,41 @@ for (const view of [
           await expect(page.getByTestId(`project-board-${name}`)).toBeVisible({ timeout: 1_000 });
         }
         const cuts = await Promise.all(NAMES.map(async (name) => [name, await row(name).locator('[data-row-name="project"]').evaluate((el) => el.scrollWidth - el.clientWidth)] as const));
-        // Linux draws with a wider font than any device the app runs on. On a Mac and on Windows no letter is cut.
-        expect(cuts.filter(([, cut]) => cut > (linux ? 14 : 0)), "names with letters cut, in px").toEqual([]);
+        // Linux draws with a wider font than any device the app runs on, and the air before the first sign (8px) is the
+        // name's to give. On a Mac and on Windows no letter is cut.
+        expect(cuts.filter(([, cut]) => cut > (linux ? 22 : 0)), "names with letters cut, in px").toEqual([]);
       }).toPass({ timeout: 40_000 });
       for (const name of [SHORT, ...NAMES]) await expect(row(name), "the share of the limit is in the menu alone").not.toContainText("%");
       await page.screenshot({ path: test.info().outputPath(`names-${view.width}.png`) });
-      // Every row ends the same way: the sign, then the time at the right edge, both on the row. A time that left for the
-      // name lies under the line: the sign takes the edge.
-      const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-end)').evaluateAll((rows) => rows.map((row) => {
-        const line = row.querySelector(":scope > .row-end")!.getBoundingClientRect();
-        const [sign, time] = [".state-sign", ".row-end-time"].map((s) => row.querySelector(`:scope > .row-end ${s}`)?.getBoundingClientRect()).map((r) => (r && r.width > 0 && r.top < line.bottom - 2 ? r : undefined));
+      // The words and the first sign after them never touch: seen at -8px on the live release of 29/12.
+      const air = await page.evaluate((names) => names.map((name) => {
+        const row = document.querySelector(`[data-testid="project-toggle-${name}"]`)!.closest(".row-card")!;
+        const label = row.querySelector('[data-row-name="project"]')!;
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        const end = Math.min(words.getBoundingClientRect().right, label.getBoundingClientRect().right);
+        return { name, air: Math.round((row.querySelector('[data-testid^="project-board-"]')!.getBoundingClientRect().left - end) * 10) / 10 };
+      }), [LONG, ...NAMES]);
+      console.log(`row-air ${view.width} ${JSON.stringify(air)}`);
+      expect(air.filter((a) => a.air < 6), "names with no air before the first sign").toEqual([]);
+      // Every row with pills reads the same way: the name, its sign right after it (LAYOUT-47), the pills, and the last of
+      // them on the right edge.
+      const ends = await page.locator('[aria-label="Topics sidebar"] .row-card:has(> .row-counts)').evaluateAll((rows) => rows.map((row) => {
+        const rect = (s: string) => row.querySelector(s)?.getBoundingClientRect();
+        const [name, sign, last] = [rect("[data-row-name]")!, rect(".state-sign"), rect(":scope > .row-counts > .row-count:last-child")!];
         const edge = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight) - parseFloat(getComputedStyle(row).borderRightWidth);
-        return { name: row.querySelector("[data-row-name]")?.textContent, sign: !!sign, order: !sign || !time || sign.right <= time.left, off: Math.round(edge - ((time ?? sign)?.right ?? edge)) };
+        return { name: row.querySelector("[data-row-name]")?.textContent, sign: !!sign, order: !sign || (name.right <= sign.left && sign.right <= last.left), off: Math.round(edge - last.right) };
       }));
       expect(ends.filter((e) => e.sign).length, "rows with a sign").toBeGreaterThanOrEqual(NAMES.length);
       expect(ends.filter((e) => !e.order || Math.abs(e.off) > 1), "rows whose end is out of order or off the edge").toEqual([]);
 
-      // The state comes and goes (the chat is read, or finishes): the name turns 500 or 600, and nothing after it moves.
+      // The state comes and goes (the chat is read, or finishes): the name turns 500 or 600, begins where it was, and the
+      // pills do not move.
       const spots = () => page.evaluate((names) => names.map((name) => {
         const el = document.querySelector(`[data-testid="project-toggle-${name}"]`)!.closest(".row-card")!;
         const label = el.querySelector('[data-row-name="project"]')!;
         const [title, chip] = [label, el.querySelector('[data-testid^="project-board-"]')!].map((e) => e.getBoundingClientRect());
-        return { name, lit: !!el.querySelector(".state-sign"), weight: getComputedStyle(label).fontWeight, at: [title!.x, title!.width, chip!.x].map((v) => Math.round(v * 10) / 10) };
+        return { name, lit: !!el.querySelector(".state-sign"), weight: getComputedStyle(label).fontWeight, at: [title!.x, chip!.x].map((v) => Math.round(v * 10) / 10) };
       }), NAMES);
       const staged = async (lit: boolean) => {
         let seen: Awaited<ReturnType<typeof spots>> = [];
@@ -136,9 +151,9 @@ for (const view of [
           await expect(row("Oscilloscopio3D").locator("> .row-actions")).toHaveCSS("opacity", "1", { timeout: 1_000 });
         }).toPass({ timeout: 15_000 });
         expect(await places()).toEqual(before);
-        const rail = (await row("Oscilloscopio3D").locator("> .row-actions").boundingBox())!;
-        const box = (await chip.boundingBox())!;
-        expect(box.x + box.width, "the commands do not cover the capsule").toBeLessThanOrEqual(rail.x);
+        // The closing circle stands before the pills, never over one: who goes to press a pill must not close the row.
+        const circle = (await row("Oscilloscopio3D").locator("> .row-actions button").last().boundingBox())!;
+        expect(circle.x + circle.width, "the command does not cover the capsule").toBeLessThanOrEqual((await chip.boundingBox())!.x + 0.5);
         await name.click({ button: "right" });
         await openProjectUsage(page);
         await expect(page.getByTestId("project-row-facts")).toContainText("52% del limite");

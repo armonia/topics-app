@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
+use topics_server_core::pane_marks;
 
 use super::js;
 use super::ports::PaneKeys;
@@ -99,14 +100,9 @@ pub fn canonical_pane_snapshot(value: &Value, canon: impl Fn(&str) -> String, no
         }
     }
 
-    let mut tombstones = out.get("tombstones").and_then(Value::as_object).cloned().unwrap_or_default();
     for p in &pairs {
-        let raw_id = project_pane_id(&p.raw);
-        if !js::has_key(&tombstones, &raw_id) {
-            tombstones.insert(raw_id, json!({ "at": now_ms, "seq": 0 }));
-        }
+        pane_marks::mark_closed(&mut out, &project_pane_id(&p.raw), now_ms);
     }
-    out.insert("tombstones".into(), Value::Object(tombstones));
     (Value::Object(out), pairs)
 }
 

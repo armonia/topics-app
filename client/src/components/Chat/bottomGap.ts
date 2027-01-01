@@ -85,3 +85,14 @@ export function arrivesAtBottom(move: { from: number; to: number; distance: numb
 export function endOfLoadingPinRoute(at: { carriedTurn: boolean; distance: number }): { frames: 2; viaVirtuoso?: true } {
   return at.carriedTurn && isParkedAtBottom(at.distance) ? { frames: 2 } : { viaVirtuoso: true, frames: 2 };
 }
+
+/**
+ * Where to put a view that rests PAST the end of its list, or null when it does not.
+ *
+ * Measured twice in the desktop app (WebKit) right after an answer: 968 px past the end, the bottom 1162 px of a
+ * 1364 px view empty, and 102 px past it. Every other recovery only asks whether room is left below.
+ */
+export function pastEndTarget(at: { scrollTop: number; scrollHeight: number; clientHeight: number }): number | null {
+  const end = Math.max(0, at.scrollHeight - at.clientHeight);
+  return at.scrollTop - end > VISIBLE_GAP_PX ? end : null;
+}

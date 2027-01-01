@@ -1,0 +1,22 @@
+{
+  "GUEST_SAFE_FRAMES": [
+    "message",
+    "message:new",
+    "stream:action",
+    "stream:alive",
+    "stream:catchup",
+    "stream:content_chunk",
+    "stream:end",
+    "stream:start",
+    "task:created",
+    "task:deleted",
+    "task:parked",
+    "task:review-ready",
+    "task:updated"
+  ],
+  "GUEST_HANDSHAKE_FRAMES": [
+    "connected",
+    "ui:bundle-rev",
+    "welcome"
+  ]
+}

@@ -11,7 +11,7 @@
 // Il contratto della board sta in `shared/board.ts`, dichiarato UNA volta e
 // letto dai due lati del filo: `export … from` ri-esporta ma non porta i nomi
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
-export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
+export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, parseQuestionBlocks, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
 import type { MachinePayment } from '../../../shared/usage-amount';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
 import type { CardWorkFields } from '../../../shared/work-measure';
@@ -68,8 +68,9 @@ export type {
 // Le etichette: stessa cartella condivisa, stesso vocabolario chiuso. Il client
 // non ne tiene una copia — un'etichetta in più qui e non lì è un filtro che non
 // filtra niente, sullo stesso modello di `BoardSettings`.
-export { CLOSER_LABELS, KIND_LABELS, whoCloses } from '../../../shared/task-labels';
+export { CLOSER_LABELS, KIND_LABELS } from '../../../shared/task-labels';
 export type { TaskLabel, TaskLabelRow } from '../../../shared/task-labels';
+import type { CheckStep } from '../../../shared/check-steps';
 import type { ChannelKind, ChannelPlace } from '../../../shared/channel-origin';
 import type { TaskLabel, TaskLabelRow } from '../../../shared/task-labels';
 import type {
@@ -99,6 +100,8 @@ import { uiGet, uiPutDebounced } from './boardDraftsIO';
 import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
+import type { CardAsks } from '../../../shared/open-questions';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -576,7 +579,7 @@ export interface CardWait {
   holding?: CardWait & { id: string; text: string };
 }
 
-export interface BoardTask extends CardWorkFields {
+export interface BoardTask extends CardWorkFields, CardAsks {
   /** Every card this one comes after. */
   blockers?: ChainCard[];
   /** The cards that come after this one. */
@@ -672,7 +675,7 @@ export interface BoardTask extends CardWorkFields {
    *  sulla card, servito via /api/media. */
   /** A che punto e' la corsa dei controlli, mentre `checksState` e' `running`.
    *  Assente da un server piu' vecchio: la card torna a dire «check in corso». */
-  checksProgress?: { done: number; total: number } | null;
+  checksProgress?: { done: number; total: number; steps?: CheckStep[] } | null;
   /** The pull request and the run a `github-ci:` row is waiting on, while it
    *  waits. Absent from an older server: the card stays without links. */
   checksCi?: { prUrl: string; runUrl?: string } | null;
@@ -799,6 +802,11 @@ export interface BoardTask extends CardWorkFields {
    * it waits for no one. Read it, never recompute it from `descriptionPreview`.
    */
   waitOnPerson?: { reason: 'question' | 'human_ask' | 'waits' | 'review' | 'parked'; detail?: string };
+  /**
+   * Where a card IN REVIEW stands, decided by the server: a person's turn (`reason`) or going on by itself (`at`),
+   * as i18n keys. Read it through `lib/reviewPlace.ts`; absent in any other column.
+   */
+  reviewPlace?: CardReviewPlace;
   /**
    * PERCHÉ questa card è ferma in `todo`, in una frase GIÀ SCRITTA dal server.
    * `null` fuori da `todo`, o con un agente già in volo.
@@ -1467,10 +1475,14 @@ export const boardApi = {
    *  for a message nobody read. */
   comment: (projectId: string, taskId: string, content: string, opts?: { mentions?: string[]; media?: string[]; quiet?: boolean; answerTo?: string }) =>
     req<import('../../../shared/task-comment-ack').TaskCommentAcknowledgement>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/comments`, { method: 'POST', body: JSON.stringify({ content, mentions: opts?.mentions, media: opts?.media, quiet: opts?.quiet, answerTo: opts?.answerTo }) }),
+  /** The answers to what a card asks while its agent works, all in one call. `change`: it replaces the answer already given.
+   *  409 `question_closed` when one is gone. */
+  answer: (projectId: string, taskId: string, answers: readonly { id: string; answer: string; change?: boolean }[]) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/answers`, { method: 'POST', body: JSON.stringify({ answers }) }),
   /** `force` scavalca il gate sui checks rossi: è una scelta esplicita dell'umano,
    *  mai il default (il server risponde 409 `checks_failed` senza). */
-  review: (projectId: string, taskId: string, decision: 'approve' | 'reject', comment?: string, opts?: { force?: boolean }) =>
-    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/review`, { method: 'POST', body: JSON.stringify({ decision, comment, force: opts?.force }) }),
+  review: (projectId: string, taskId: string, decision: 'approve' | 'reject', comment?: string, opts?: { force?: boolean; answerTo?: string; said?: string }) =>
+    req<BoardTask>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/review`, { method: 'POST', body: JSON.stringify({ decision, comment, force: opts?.force, answerTo: opts?.answerTo, said: opts?.said }) }),
   /** Land the task's branch on main (accept if still in review, then merge locally
    *  + rebuild). Explicit, decoupled from approve — never pushes online.
    *  Risponde `202`: il land è ACCODATO, non ancora avvenuto — `landing` dice in
@@ -1478,8 +1490,8 @@ export const boardApi = {
    *  `force` overrides the same red-checks gate `review` has: landing contains
    *  the acceptance and merges onto main on top of it, so it could not stay the
    *  one gesture with no gate. */
-  land: (projectId: string, taskId: string, opts?: { force?: boolean }) =>
-    req<BoardTask & { landing: LandingTicket }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/land`, { method: 'POST', body: JSON.stringify({ force: opts?.force }) }),
+  land: (projectId: string, taskId: string, opts?: { force?: boolean; answerTo?: string; said?: string }) =>
+    req<BoardTask & { landing: LandingTicket }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/land`, { method: 'POST', body: JSON.stringify({ force: opts?.force, answerTo: opts?.answerTo, said: opts?.said }) }),
   /** L'esito del land richiesto per questo task (404 se non ne è mai stato chiesto uno). */
   landStatus: (projectId: string, taskId: string) =>
     req<{ landing: LandingTicket; pending: number }>(`/boards/${enc(projectId)}/tasks/${enc(taskId)}/land`),

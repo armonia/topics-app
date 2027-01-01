@@ -21,6 +21,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { calls, openAsked, openWindow, tabOf } from "./helpers/two-windows";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { hermetic } from "./fixtures/hermetic";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 test.use({ serviceWorkers: "block", locale: "it-IT", viewport: { width: 1440, height: 900 } });
@@ -95,7 +96,7 @@ async function expectOneNewTab(page: Page, door: Door, strip: Locator) {
 }
 
 async function openStudio(page: Page) {
-  await page.locator(`[data-testid^="pane-tab-"][data-pane-id="project:${encodeURIComponent(studio)}"]`).first().click();
+  await bringTabForward(page.locator(`[data-testid^="pane-tab-"][data-pane-id="project:${encodeURIComponent(studio)}"]`).first());
   await expect(studioWindow(page).locator(`[data-pane-id="chat:${studioChat}"]`)).toBeVisible({ timeout: 15_000 });
 }
 
@@ -186,7 +187,11 @@ test("the board on the row of a project that is in the main window", async ({ co
   expect(made.ok(), await made.text()).toBe(true);
   const task = (await made.json()) as { id: string };
   try {
-    const { main, torn } = await askProjectFromTorn(context, (page) => page.getByTestId("project-board-studio").click());
+    const { main, torn } = await askProjectFromTorn(context, async (page) => {
+      // The board from the menu of the project.
+      await page.getByTestId("project-toggle-studio").click({ button: "right" });
+      await page.getByTestId("project-open-board").click();
+    });
     expect((await calls(torn, "window_show_pane"))[0]).toMatchObject({ data: { type: "kanban" } });
     await expect(studioWindow(main).locator('[data-pane-id^="kanban"][data-active="true"], [data-pane-id*="kanban"][data-active="true"]').first()).toBeVisible({ timeout: 15_000 });
   } finally {

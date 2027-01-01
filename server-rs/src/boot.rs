@@ -86,21 +86,41 @@ fn has_owner_marker(dir: &Path) -> bool {
     serde_json::from_slice::<serde_json::Value>(&raw).is_ok_and(|v| v["worktreeId"].is_string() && v["projectId"].is_string())
 }
 
-/// Turns `true` when the process is asked to stop: by signal, or by
-/// `POST /__daemon/shutdown`.
-pub type Stop = Arc<watch::Sender<bool>>;
+/// How the server was asked to end.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum End {
+    /// A signal or `POST /__daemon/shutdown`: nobody is to start it again.
+    Stop,
+    /// The server is to be started again.
+    Restart,
+}
+
+/// Turns `Some` when the process is asked to end.
+pub type Stop = Arc<watch::Sender<Option<End>>>;
+
+/// Asks the server to end; false if that changes nothing. A stop takes the place
+/// of a restart still on its way out, never the other way round.
+pub fn ask_end(stop: &Stop, end: End) -> bool {
+    stop.send_if_modified(|asked| {
+        let takes = asked.is_none() || (*asked == Some(End::Restart) && end == End::Stop);
+        if takes {
+            *asked = Some(end);
+        }
+        takes
+    })
+}
 
 /// Listens for the signals from now on. Before `started` is set nothing is owned
 /// yet (no child, no client), so a signal ends the process at once, as in Bun.
 fn watch_signals(started: Arc<AtomicBool>) -> Result<Stop, Error> {
-    let stop: Stop = Arc::new(watch::Sender::new(false));
+    let stop: Stop = Arc::new(watch::Sender::new(None));
     let ask = stop.clone();
     let heard = move |name: &str| {
         if !started.load(Ordering::SeqCst) {
             println!("[Shutdown] {name} received during init — exiting cleanly (nothing owned yet)");
             std::process::exit(0);
         }
-        if ask.send_replace(true) {
+        if !ask_end(&ask, End::Stop) {
             println!("[Shutdown] {name} received while already shutting down — ignored");
         } else {
             println!("[Shutdown] Received {name}");
@@ -127,8 +147,12 @@ fn watch_signals(started: Arc<AtomicBool>) -> Result<Stop, Error> {
 }
 
 /// What the server ends with when another one holds the data: the desktop app
-/// reads it as no failure of this program (`server_fallback.rs`, `LOCK_HELD`).
+/// reads it as no failure of this program (`server_supervisor.rs`, `LOCK_HELD`).
 const LOCK_HELD: i32 = 75;
+
+/// What it ends with when a restart was asked of it: the desktop app starts it
+/// again (`server_supervisor.rs`, `RESTART_ASKED`). Code 0 is a stop.
+const RESTART_ASKED: i32 = 76;
 
 /// The single-instance lock. A second server exits before it touches anything.
 fn take_lock(home: &str) -> Result<(), Error> {
@@ -143,7 +167,7 @@ fn take_lock(home: &str) -> Result<(), Error> {
     }
 }
 
-/// What a switch reads about the files of an instance (`server/lib/instance-files.ts`).
+/// What a switch reads about the files of an instance (`scripts/lib/instance-files.ts`).
 struct Instance;
 
 impl InstanceFiles for Instance {
@@ -258,6 +282,8 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     let mut watchdog = ServiceWatchdog::from_env();
     let started = Arc::new(AtomicBool::new(false));
     let stop = watch_signals(started.clone())?;
+    // Before the first connection: a primary switch fences the ones opened from here on.
+    topics_server_core::write_fence::arm();
     solo::refuse_newer_checkout(&config.root)?;
     let home = dirs::topics_home().to_string_lossy().into_owned();
     take_lock(&home)?;
@@ -277,6 +303,15 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
     let info = solo::gate_info(&database);
     let ctx = slices::sole_context(&config, database, upstream.port, &upstream.secret, fenced);
     let solo_app = topics_server_app::App::build(ctx, config.root.clone(), listeners.port);
+    let ask = stop.clone();
+    solo_app.services.put(Arc::new(topics_server_app::wire::restart::Restarter(Box::new(move || {
+        let ask = ask.clone();
+        // A moment from now, so that the answer in flight leaves first.
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            ask_end(&ask, End::Restart);
+        });
+    }))));
     let app = Arc::new(App {
         slices: None,
         proxy: proxy::Proxy::new(upstream.port, upstream.secret.clone()),
@@ -318,11 +353,19 @@ pub async fn run(mut config: Config) -> Result<(), Error> {
         }
     });
 
+    // Claude sessions opened outside Topics, only with the port set. Aborted with
+    // the doors, which also removes its state file.
+    let mut doors = doors;
+    doors.extend(crate::external_proxy::boot(dirs::topics_home()));
+
     watchdog.arm();
-    let _ = stop.subscribe().wait_for(|asked| *asked).await;
+    let mut asked = stop.subscribe();
+    let _ = asked.wait_for(Option::is_some).await;
     watchdog.disarm();
     shutdown(&solo_app, doors, &home).await;
-    std::process::exit(0);
+    // Read after the shutdown: a stop asked meanwhile wins over a restart.
+    let code = if *asked.borrow() == Some(End::Restart) { RESTART_ASKED } else { 0 };
+    std::process::exit(code);
 }
 
 async fn shutdown(app: &topics_server_app::App, doors: Vec<tokio::task::JoinHandle<()>>, home: &str) {
@@ -416,6 +459,18 @@ mod tests {
         }));
         inside.recv_timeout(LONG).unwrap();
         go_on
+    }
+
+    /// @covers RUSTSRV-13
+    #[test]
+    fn a_stop_is_never_turned_into_a_restart() {
+        let stop: Stop = Arc::new(watch::Sender::new(None));
+        let asked = stop.subscribe();
+        assert!(ask_end(&stop, End::Restart));
+        assert!(!ask_end(&stop, End::Restart));
+        assert!(ask_end(&stop, End::Stop), "a stop takes the place of a restart");
+        assert!(!ask_end(&stop, End::Restart));
+        assert_eq!(*asked.borrow(), Some(End::Stop));
     }
 
     /// @covers RUSTSRV-10

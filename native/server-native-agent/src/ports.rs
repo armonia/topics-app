@@ -186,8 +186,8 @@ pub trait EngineHost: Send + Sync {
     fn is_credit_exhausted(&self, status: u16, body: &str) -> bool;
     /// `detectUserInputRequest` of `providers/ask-user-detector.ts`.
     fn detect_user_input_request(&self, name: &str, input: &serde_json::Value) -> Option<serde_json::Value>;
-    /// `extractPrimaryToolArg(buf, { open: true })` of `providers/partial-tool-input.ts`: key and value.
-    fn extract_primary_tool_arg(&self, buffer: &str) -> Option<(String, String)>;
+    /// `extractPartialToolArgs` of `providers/partial-tool-input.ts`: what a call still being written can show.
+    fn extract_partial_tool_args(&self, name: &str, buffer: &str) -> Option<serde_json::Map<String, serde_json::Value>>;
     /// `PARTIAL_ARGS_EMIT_MS` of `providers/partial-tool-input.ts`.
     fn partial_args_emit_ms(&self) -> u64 {
         50
@@ -233,6 +233,12 @@ pub trait HookRunner: Send + Sync {
 pub trait ThreadStore: Send + Sync {
     fn load_active_thread(&self, session_key: &str) -> Result<Vec<serde_json::Value>, String>;
 
+    /// Whether the rows of the messages a turn carries are left out already: then
+    /// only the newest row is the message being sent.
+    fn leaves_out_waiting(&self) -> bool {
+        false
+    }
+
     /// What the person wrote in this chat, by the sender recorded on each row.
     /// `None`: the store cannot say (no rows), and a compaction reads it off the
     /// messages it removes. Read at every turn: a store loads it lean.
@@ -271,7 +277,7 @@ pub trait ClaudeModels: Send + Sync {
     fn newest_tested(&self, family: &str) -> Option<String>;
 }
 
-/// `writeFileAtomic` (`server/lib/atomic-write.ts`): temp beside the target,
+/// `writeFileAtomic` (`scripts/lib/state/atomic-write.ts`): temp beside the target,
 /// `mode` set before the rename, temp removed on failure.
 pub trait AtomicFiles: Send + Sync {
     fn write(&self, path: &std::path::Path, data: &[u8], mode: u32) -> std::io::Result<()>;
@@ -291,7 +297,7 @@ pub trait SecurityCli: Send + Sync {
     fn run_sync(&self, args: &[String]) -> SecurityOutput;
     /// `run_sync` with `input` on stdin: how a secret stays out of argv.
     fn run_sync_with_input(&self, args: &[String], input: &str) -> SecurityOutput;
-    /// 5 s deadline without blocking the runtime (`server/lib/bounded-spawn.ts`).
+    /// 5 s deadline without blocking the runtime (`scripts/lib/git/bounded-spawn.ts`).
     async fn run(&self, args: &[String]) -> SecurityOutput;
 }
 
@@ -309,7 +315,7 @@ pub struct ResolvedMcpFleet {
     pub source: Option<String>,
 }
 
-/// `withoutGatewayToken()` (`server/lib/child-env.ts`): the environment a
+/// `withoutGatewayToken()` (`scripts/lib/bridge/child-env.ts`): the environment a
 /// stdio MCP server starts from.
 pub trait McpChildEnv: Send + Sync {
     fn vars(&self) -> Vec<(std::ffi::OsString, std::ffi::OsString)>;
@@ -603,6 +609,12 @@ pub trait NativeHost: Send + Sync {
     }
     fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
         None
+    }
+    /// Brings back the checkout of an archived chat, if it was taken away. It
+    /// can take minutes (the project's line of worktrees), so it is called
+    /// BEFORE the sub-agents' turn is taken; [`Self::reopen`] then finds it there.
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        Ok(())
     }
     fn background_work(&self, _session_key: &str) -> bool {
         false

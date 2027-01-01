@@ -356,13 +356,18 @@ folder SHALL stay when any of these holds, or when a read fails: a changed or un
 tool leftovers included; ANY ignored file but `node_modules`, judged by presence and never by
 a name that looks regenerable, unless every file at that ignored path has the exact whole path of a
 known script output or is byte-identical to the main checkout's (a precious name, a link, an
-unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule; a commit of its HEAD or of
+unreadable folder or a passed ceiling keeps it); a symbolic link of the main checkout that points into it; a submodule, or a repository cloned
+inside and committed, of which the branch has only a pointer; a commit of its HEAD or of
 its branch that no remote holds NOW (asked to the remote, not to `refs/remotes`; held means
 reachable from a branch of it or from a `refs/pull/<n>/head` it exposes), a commit on
-a local branch included; a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
+a local branch included (but where the project never publishes, `publish_mode = none`, what its
+local `main` holds counts as saved: its remote stands still); a process that works inside, or has a file of it open from anywhere, a running agent or one that can still be resumed,
 an open chat; a card that is not closed; somebody else's lock; no registration in git. In
 `saved` the branch SHALL always stay, a kept folder SHALL NOT be slimmed, folders without
 `.git` SHALL NOT be quarantined or purged, and git's registrations SHALL NOT be pruned.
+
+A directory git cannot open SHALL count as a read that failed, in every mode: `git status` skips
+it, names it on stderr only and still exits 0.
 
 The files SHALL be read again last of all, after the processes and right before the folder
 goes. No automatic removal SHALL pass `--force` to git, nor delete by hand a folder git
@@ -440,9 +445,40 @@ server down with it.
 - **THEN** the folder SHALL go, its branch SHALL stay, and the command in the report SHALL put it back on the same commit
 - **AND** with one commit on its local branch only, the folder SHALL stay whole, no ref SHALL be written, and the report SHALL read `commit non pubblicati: 1`
 
+#### Scenario: a project that never publishes
+- **GIVEN** `publish_mode = none` and a clean folder whose commits are in the local `main` and on no remote
+- **THEN** the folder MAY go; with a commit outside `main` it SHALL stay, and on a publishing project the local `main` SHALL count for nothing
+
+The worktrees together SHALL hold at most `TOPICS_WORKTREES_MAX_GB` (default 40, 0 = no cap) of their OWN bytes, what removing
+them gives back: an APFS clone's shared blocks SHALL NOT count. Over it, the whole round SHALL remove through the same sweep the
+folders of no card or of a `done` one, the oldest first, until under; the others SHALL stay, and a round that ends over the cap
+SHALL say so in the log. The pass at a birth SHALL NOT weigh.
+
+The weights SHALL survive a restart (`disk-weights.json` in the folder of the cleanup; missing or unreadable = none known).
+A round SHALL weigh at most 20 folders, the never weighed first, then the oldest weights over 6 h; it SHALL remove nothing
+until every counted folder has a weight, and SHALL weigh a folder again right before removing it.
+
+#### Scenario: over the disk cap
+- **GIVEN** more own bytes than the cap, three finished folders, one with an open card, one with somebody inside, one with unsaved work
+- **THEN** the oldest finished SHALL go until under the cap, and the other three SHALL stay
+
 #### Scenario: a file nobody else has, in a folder that looks regenerable
 - **GIVEN** a clean, published folder and `out/video.mp4`, `build/notes.docx` or `run.log`, all ignored
 - **THEN** the folder SHALL stay and the report SHALL name the first of them
+
+#### Scenario: a repository cloned inside and committed
+- **GIVEN** a clean, published folder with a repository cloned in it and committed, and no `.gitmodules`
+- **THEN** the folder SHALL stay, in every mode and on every road: no status shows that clone's commits
+- **AND** with the clone's folder empty it MAY go
+
+#### Scenario: a directory git cannot open
+- **GIVEN** a folder that is clean for `git status`, which warns that it could not open a directory of it
+- **THEN** the folder SHALL stay and the report SHALL carry what git said
+
+#### Scenario: a losing attempt with a file git ignores
+- **GIVEN** a losing attempt whose folder holds `out/final.mp4`, ignored
+- **WHEN** the folder is removed
+- **THEN** it SHALL be in the Trash with that file in it, and one the Trash refuses SHALL stay with its row and branch
 
 #### Scenario: a file written while the last question is being answered
 - **GIVEN** a folder judged saved, and a file written in it during the last read of the processes
@@ -1188,6 +1224,14 @@ lets go whoever archived it, since reopening it restores the checkout. An open c
 or still-resumable sub-agent and every check above still keep the folder and its lock. After removal, rows without a bound chat
 are deleted. A bound chat keeps its row and the Git reference needed for reopening.
 `TOPICS_WORKTREE_IDLE_SWEEP=off` stops it too.
+
+When an archived sub-agent is reopened and its checkout was removed, the system SHALL bring the checkout back
+before it takes the turn that sub-agents share. A restore waits for whoever is building a worktree of the same
+project, which can take minutes, and no other sub-agent's turn, result or card SHALL wait with it.
+
+#### Scenario: A message to an archived child while the restore is slow
+- **WHEN** a person or the parent writes to an archived sub-agent and its checkout takes long to come back
+- **THEN** the turns of the other sub-agents SHALL go on meanwhile
 
 #### Scenario: A clean, published worktree of a stopped sub-agent is removed
 - **WHEN** a sub-agent working in a clean worktree already on origin or main is stopped and the round runs

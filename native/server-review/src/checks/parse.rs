@@ -25,8 +25,8 @@ fn check(name: &str, cmd: &str) -> ReviewCheck {
 pub fn static_rails_check() -> ReviewCheck {
     let rails = [
         "tmp-canonical", "api-door", "route-shadowing", "any", "ref-callbacks", "any-budget", "eslint-disable", "emdash", "backup-residue",
-        "migrations", "identifier-language", "comment-language", "gates-orfani", "untraced-tests", "module-mock-restore", "spec-coverage", "sleeps",
-        "test-skips", "ui-language", "text-drafts", "ui-fixtures", "ui-isolation", "bloat", "security --only=data,home,secrets", "eol", "nul", "typography",
+        "conflict-markers", "migrations", "identifier-language", "comment-language", "gates-orfani", "untraced-tests", "module-mock-restore", "spec-coverage", "sleeps",
+        "test-skips", "ui-language", "words", "text-drafts", "ui-fixtures", "ui-isolation", "bloat", "security --only=data,home,secrets", "eol", "nul", "typography",
     ];
     check("static-rails", &rails.map(|r| format!("bun run check:{r}")).join(" && "))
 }
@@ -191,17 +191,39 @@ pub fn parse_checks_json(raw: Option<&str>) -> Option<Vec<Value>> {
     (!runs.is_empty()).then_some(runs)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ChecksProgress {
     pub done: f64,
     pub total: f64,
+    /// What each declared check is doing (`shared/check-steps.ts`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<Value>,
+}
+
+const STEP_STATES: [&str; 8] = ["waiting", "queued", "running", "frozen", "pass", "fail", "unknown", "skipped"];
+
+/// `readCheckSteps`: what does not read as a step is left out.
+fn read_steps(raw: &Value) -> Vec<Value> {
+    let step = |item: &Value| {
+        let (name, state) = (item["name"].as_str()?, item["state"].as_str().filter(|s| STEP_STATES.contains(s))?);
+        let mut out = serde_json::Map::new();
+        out.insert("name".into(), name.into());
+        out.insert("state".into(), state.into());
+        for key in ["since", "ms"] {
+            if let Some(number) = item.get(key).filter(|v| v.is_number()) {
+                out.insert(key.into(), number.clone());
+            }
+        }
+        Some(Value::Object(out))
+    };
+    raw.as_array().into_iter().flatten().filter_map(step).collect()
 }
 
 /// How far the round is. Numbers that do not hold together are nothing.
 pub fn parse_checks_progress(raw: Option<&str>) -> Option<ChecksProgress> {
     let parsed = column(raw)?;
     let (done, total) = (parsed["progress"]["done"].as_f64()?, parsed["progress"]["total"].as_f64()?);
-    (total > 0.0 && done >= 0.0 && done <= total).then_some(ChecksProgress { done, total })
+    (total > 0.0 && done >= 0.0 && done <= total).then(|| ChecksProgress { done, total, steps: read_steps(&parsed["progress"]["steps"]) })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

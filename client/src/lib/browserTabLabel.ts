@@ -13,8 +13,8 @@
  * conclusion was wrong. Telling them apart is a question you ask ONCE, on
  * purpose, and there are now two surfaces that answer it without touching the
  * label: the hover card (name on the first line, the whole address on the
- * second) and the SHEET that opens under the tab, address at the top
- * (`TabSheet`). Stealing the label to answer it made the tab you are
+ * second) and the FIELD the tab becomes when its address is edited
+ * (`TabAddressField`). Stealing the label to answer it made the tab you are
  * working in the one tab in the bar that does not say what page it is, and it
  * made the label CHANGE under you every time focus moved.
  *
@@ -36,6 +36,11 @@ export type BrowserTitleSource = 'auto' | 'agent' | 'user' | undefined;
 
 /** What a pane with no title and no address is called. */
 export const NEW_TAB_LABEL = 'New tab';
+
+/** A row's or a tile's name as the person reads it: the constant above is a mark, not a word. */
+export function shownTabName(name: string, tr: (key: 'newTab.title') => string): string {
+  return name === NEW_TAB_LABEL ? tr('newTab.title') : name;
+}
 
 export interface BrowserTabLabelInput {
   /** The persisted pane title (the live page title, or a decided name). */

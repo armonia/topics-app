@@ -135,7 +135,7 @@ pub fn missed_occurrence(db: &Db, job: &str, s: &Schedule, now: DateTime<Utc>, b
         db.lock().unwrap().query_row("SELECT count(*) FROM cron_runs WHERE job = ?1 AND start >= ?2", (job, t.timestamp_millis() - 60_000), |r| r.get(0)).unwrap_or(1)
     };
     // Un'ora caduta prima del nostro primo avvio vero (non in ombra) l'ha già servita OpenClaw: recuperarla la
-    // rifarebbe (03/11, il controllo timbrature EI20 delle 22:30 del 02/11 rilanciato alle 16:11 del 03/11).
+    // rifarebbe (03/11, il controllo timbrature cliente delle 22:30 del 02/11 rilanciato alle 16:11 del 03/11).
     let live_since: Option<i64> = db
         .lock()
         .unwrap()
@@ -413,26 +413,30 @@ pub fn morning_alerts(db: &Db, outbox: &crate::outbox::Outbox, main: Option<Deli
     }
 }
 
-/// The board of the «jarvis» project, where the card of a job that keeps failing is born.
-const FAILURE_CARD_BOARD: &str = "jarvis-eyg4lo";
+/// `failureCard` in config.json: the board where the card of a job that keeps failing is born, and the tool that opens it
+/// once per key. Nothing set (the default) opens no card: both belong to one install, not to the code.
+#[derive(serde::Deserialize, Default)]
+pub struct FailureCard {
+    #[serde(default)]
+    pub board: String,
+    #[serde(default)]
+    pub tool: String,
+}
 
-/// The house tool that opens a card once per key. A test that names no stand-in never reaches the real one.
-fn board_card_tool() -> Option<std::path::PathBuf> {
-    if let Some(p) = crate::envvar::var_os("JARVIS_BOARD_CARD") {
-        return Some(p.into());
+static FAILURE_CARD: std::sync::OnceLock<(String, std::path::PathBuf)> = std::sync::OnceLock::new();
+
+/// Set once at start by every process that runs jobs; a half-filled section counts as none.
+pub fn set_failure_card(card: FailureCard, home: &std::path::Path) {
+    if !card.board.is_empty() && !card.tool.is_empty() {
+        let _ = FAILURE_CARD.set((card.board, expand_home_with(&card.tool, &home.to_string_lossy()).into()));
     }
-    if crate::prod_guard::under_test() {
-        return None;
-    }
-    let p = std::path::PathBuf::from(std::env::var_os("HOME")?).join(".claude/jarvis/scripts/board-card");
-    p.is_file().then_some(p)
 }
 
 /// The message alone reaches a person and no agent: from the second day in a row the failure also becomes a board card.
 /// «avviso mail importanti» timed out about 1500 times from 20 to 28/12, told every day, and nobody took it.
 /// One call a day per job (the `card_guasto` row books it); one card per job is the key's business.
 fn failure_card(db: &Db, id: &str, name: &str, why: &str, now: DateTime<Utc>) {
-    let Some(tool) = board_card_tool() else { return };
+    let Some((board, tool)) = FAILURE_CARD.get() else { return };
     let day = |t: DateTime<Utc>| crate::fuso::Zone::Device.wall(t).date();
     let today = day(now);
     let booking = format!("{id} {today}");
@@ -467,7 +471,7 @@ fn failure_card(db: &Db, id: &str, name: &str, why: &str, now: DateTime<Utc>) {
         "Il lavoro programmato «{name}» (id {id}) è in avviso di guasto da almeno due giorni di fila.\nUltimo errore: {why}.\nGiri falliti di fila: {errors}.\nDa fare: trovare la causa (`jarvis-channels cron-runs {id} 5`), correggerla e vedere un giro riuscito."
     );
     let child = std::process::Command::new(tool)
-        .args(["--key", &format!("cron-guasto:{id}"), "--board", FAILURE_CARD_BOARD, "--cron", "jarvis-channels", "--aggiorna"])
+        .args(["--key", &format!("cron-guasto:{id}"), "--board", board, "--cron", "jarvis-channels", "--aggiorna"])
         .args(["--title", &format!("Il lavoro programmato «{name}» continua a fallire"), "--desc", &desc])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())

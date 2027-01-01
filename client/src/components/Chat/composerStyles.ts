@@ -14,3 +14,18 @@ export const COMPOSER_CARD =
  *  ends in an ellipsis: wrapped, it made the empty field two lines tall. */
 export const COMPOSER_TEXTAREA =
   'flex-1 min-w-[4rem] px-1.5 py-1.5 coarse:py-3 leading-5 bg-transparent text-app-text placeholder-app-placeholder resize-none overflow-y-auto @max-[16rem]:placeholder:whitespace-nowrap @max-[16rem]:placeholder:overflow-hidden @max-[16rem]:placeholder:text-ellipsis';
+
+/** The chat's empty field is one line at every width: what stands beside it changes (the model, a warning), the words never wrap. */
+export const ONE_LINE_PLACEHOLDER = 'placeholder:whitespace-nowrap placeholder:overflow-hidden placeholder:text-ellipsis';
+
+/**
+ * THE WORDS HAVE A ROW OF THEIR OWN (CHAT-FIELD-02/03): they take the whole width,
+ * and «+», model, context and the send place stand under them. On the phone an
+ * empty card with no caret folds to one row; there it is stacked with the caret in
+ * it, or something in it. CSS only, so the textarea is never mounted again and
+ * keeps its caret and its composition; and stacked in the first frame of a reload
+ * that brings a draft (`data-filled`). One row again over the keyboard of a phone
+ * on its side (`data-keyboard-tight`, index.css): the words come first there.
+ */
+export const COMPOSER_ROW_STACKS = 'composer-row group/row md:flex-wrap data-writing:flex-wrap data-filled:flex-wrap';
+export const COMPOSER_FIELD_STACKS = 'composer-words md:order-first md:basis-full group-data-writing/row:order-first group-data-writing/row:basis-full group-data-filled/row:order-first group-data-filled/row:basis-full';

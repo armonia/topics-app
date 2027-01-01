@@ -7,6 +7,7 @@ use topics_server_core::rusqlite::{self, Connection};
 
 use super::background::{self, TaskChange};
 use super::boot::DbBootReader;
+use super::card_sync;
 use super::compose::{self, Card, Hold, Inputs, ProcessEnd};
 use super::external;
 use super::fake::{Fake, FakeMonitors, FakeSources};
@@ -14,7 +15,7 @@ use super::needs_you;
 use super::store::{AttentionStore, Focus, TurnEnd};
 use super::tracker::{self, TranscriptEnds};
 use super::waiting::{self, CardLookup, WaitingStore};
-use super::{card_sync, wire};
+use super::wire;
 
 /// The clock a script starts from.
 const START: i64 = 1_767_225_600_000;
@@ -88,7 +89,7 @@ fn pure(op: &str, input: &Value) -> Result<Value, String> {
         }
         "needsYou" => {
             let names = map(&input["names"]);
-            Value::Array(needs_you::collect_needs_you(list(&input["cards"]), list(&input["entries"]), list(&input["snapshots"]), &|subject| {
+            Value::Array(needs_you::collect_needs_you(list(&input["cards"]), list(&input["entries"]), list(&input["snapshots"]), list(&input["questions"]), &|subject| {
                 names.get(subject).and_then(Value::as_str).map(str::to_string)
             }))
         }
@@ -257,6 +258,15 @@ impl Script {
                 wire::chat_background_changed(store, &self.sources, s(step, "sessionKey"), &map(&step["tasks"]));
                 Value::Null
             }
+            "syncCards" => {
+                if let Some(db) = side_db(&self.fake)? {
+                    for id in list(&step["ids"]).iter().filter_map(Value::as_str) {
+                        // A card that cannot be read stops that card only, as in the live sync.
+                        let _ = card_sync::sync_card(store, &db, &self.sources, id);
+                    }
+                }
+                Value::Null
+            }
             "pane" => {
                 wire::pane_tombstoned(store, s(step, "paneId"));
                 Value::Null
@@ -305,12 +315,6 @@ impl Script {
             "drained" => json!(self.ends.drained(subject, now)),
             "tick" => {
                 store.run_timers(i64::MAX);
-                Value::Null
-            }
-            "cardMethod" => {
-                if let Some(db) = side_db(&self.fake)? {
-                    card_sync::after_card_method(store, &db, &self.sources, s(step, "method"), &step["arg"], &step["result"]);
-                }
                 Value::Null
             }
             "externalRead" => match side_db(&self.fake)? {

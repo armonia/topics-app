@@ -25,6 +25,8 @@ pub const BOOT_GRACE_MS: i64 = 10 * 60_000;
 /// One release per window across rounds, while the released command still runs.
 pub const RELEASE_SPACING_MS: i64 = 120_000;
 pub const LOAD_CEILING_PER_CORE: f64 = 2.0;
+/// Above this no command starts, whatever was already waited: no budget opens it.
+const LOAD_HARD_CEILING_PER_CORE: f64 = 3.0;
 
 type Reading<T> = Arc<dyn Fn() -> Option<T> + Send + Sync>;
 
@@ -171,6 +173,10 @@ pub fn release_decision(i: &DecisionInput) -> ReleaseDecision {
         return go;
     }
     let boot_grace = held_by == Some(WaitReason::Swap) && i.since_boot_ms.is_some_and(|ms| (0..BOOT_GRACE_MS).contains(&ms));
+    let overloaded = i.load_per_core.is_some_and(|l| l > LOAD_HARD_CEILING_PER_CORE);
+    if overloaded && (held_by.is_none() || spent_ms >= budget_ms) {
+        return ReleaseDecision { release: false, wait: Some(WaitReason::Load), held_by: Some(WaitReason::Load), budget_ms: i.max_wait_ms, spent_ms: i.spent.load, ..go };
+    }
     if spent_ms >= budget_ms && !boot_grace {
         return ReleaseDecision { anyway: held_by.is_some(), held_by, ..go };
     }

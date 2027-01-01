@@ -171,6 +171,26 @@ every version SHALL carry the same signing requirement and run from the same pat
 - **WHEN** the release is switched on
 - **THEN** the release in service SHALL stay and the log SHALL name that job
 
+### Requirement: RUSTSRV-17 - The shipped server keeps its debug symbols apart
+
+A push build of the Rust server for Apple Silicon and for Linux SHALL keep the
+function names and line tables of the program in an artifact of its own, apart
+from the program, fetched only when a profile is read and never by the app. The
+program SHALL carry none of them and SHALL not grow by more than 1%. The step
+that sets them aside SHALL fail, in sight, when the identifier of the symbol file
+is not the one of the program, and when the symbols name the home folder of anyone
+but the CI runner. Symbols that fail SHALL NOT be uploaded, and SHALL never stop
+the job nor the upload of a good program.
+
+#### Scenario: a build and its symbols
+- **WHEN** the symbols are set aside
+- **THEN** their identifier SHALL be the one of the program and they SHALL name its functions
+
+#### Scenario: symbols of another build
+- **WHEN** the identifiers differ
+- **THEN** the step SHALL exit non-zero
+- **AND** the program SHALL be uploaded, without symbols
+
 ### Requirement: RUSTSRV-12 - A change to the Bun server comes with its twin in Rust
 
 While Bun is the fallback server, a pull request and a merge group that change

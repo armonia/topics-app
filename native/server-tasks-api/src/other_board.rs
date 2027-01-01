@@ -59,6 +59,7 @@ mod tests {
         (reply.status, String::from_utf8(reply.body).unwrap())
     }
 
+    /// @covers KANBAN-OTHER-BOARD-CARD-01
     #[test]
     fn a_card_of_another_board_names_its_project_and_status_and_nothing_else() {
         let card = json!({ "task": { "id": "abc-1", "projectId": "alpha-1a2b3c", "status": "done", "archived": true, "text": "secret" } });

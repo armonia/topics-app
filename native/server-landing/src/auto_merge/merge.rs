@@ -205,11 +205,13 @@ impl Landing<'_> {
         let Some(mixed) = &self.mixed else { return Ok(None) };
         let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
         let missing = if isolated { probe.not_on_main_isolated(cwd, mixed)? } else { probe.not_on_main(cwd, mixed)? };
-        let refused = probe.refusal(cwd, mixed, missing)?;
-        if refused.is_some() && self.lands_by_pull_request()? {
+        // As Bun: the green pull request is asked before a refusal is worded.
+        if !missing.as_ref().is_some_and(Vec::is_empty) && self.lands_by_pull_request()? {
             return Ok(None);
         }
-        Ok(refused)
+        let Some(mixed) = &self.mixed else { return Ok(None) };
+        let probe = Probe { ports: self.ports, repo: &self.repo, task_id: self.task_id, main: &self.main_ref, branch: &self.branch };
+        probe.refusal(cwd, mixed, missing)
     }
 
     /// The automatic land's last word, a moment before the merge.
@@ -346,7 +348,7 @@ impl Landing<'_> {
             branch: self.branch.clone(),
             repo_path: self.repo.clone(),
             touched_client: touched(&|f| f.starts_with("client/")),
-            touched_server: touched(&|f| f.starts_with("server/") || f == "server.ts"),
+            touched_server: touched(&|f| f.starts_with("server/") || f.starts_with("runtime/") || f == "server.ts"),
             touched_native: touched(&|f| f.starts_with("desktop-tauri/")),
             landed_not_live: !live,
             checkout_branch: checkout_branch.to_owned(),

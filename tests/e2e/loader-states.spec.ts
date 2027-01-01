@@ -226,7 +226,7 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
     const board = page.getByTestId("kanban-board").first();
     await expect(board).toBeVisible({ timeout: 15_000 });
     const deferredCard = board.locator("[data-task-card]", { hasText: `E2E-Rinviata-${STAMP}` });
-    await expect(deferredCard.locator('[data-testid="dispatch-chip"][data-state="waiting"]')).toHaveAttribute("data-loader-state", "pending", { timeout: 15_000 });
+    await expect(deferredCard.locator('[data-testid="dispatch-chip"][data-state="waiting"] .lucide-hourglass')).toBeVisible({ timeout: 15_000 });
     await expect(board.locator("[data-task-card]", { hasText: `E2E-Controlli-${STAMP}` }).getByTestId("card-checks-running")).toHaveAttribute("data-loader-state", "pending");
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
@@ -387,12 +387,15 @@ test("loader states in a project window: the process log at work beside a chat t
     await row.click();
     await expect(page.getByTestId("process-log-output").last()).toContainText("compilo il client", { timeout: 10_000 });
     // The log's liveness mark is the working loader, next to its Stop.
-    const log = page.getByTestId("process-log-output").last().locator("..");
-    await expect(log.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    const head = win.getByTestId("cell-page-commands");
+    await expect(head.getByRole("button", { name: "Ferma" })).toBeVisible();
+    await expect(head.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
     await expect(page.locator('[data-loader-state="pending"]:visible').first()).toBeVisible({ timeout: 15_000 });
 
     for (const [width, height] of WIDTHS) {
       await page.setViewportSize({ width, height });
+      // On a phone the bar has room for the name alone: the log's state is in the sheet of its commands.
+      if (width < 768) await page.getByTestId("process-log-commands-open").click();
       await expect(page.locator("[data-loader-state]:visible").first()).toBeVisible({ timeout: 15_000 });
       await shoot(page, width, height, `loader-states-process-${width}.jpg`);
     }

@@ -114,6 +114,7 @@ test.describe("Open question pinned in chat", () => {
     const question = page.getByTestId("open-question").first();
     await expect(question).toBeInViewport({ timeout: 10_000 });
     const options = question.getByTestId("open-question-option");
+    await expect(options, "the recommended one first, asked second").toHaveText([/^Postgres/, "SQLite"]);
     expect((await question.boundingBox())!.height).toBeLessThan(844 / 2);
     await expect(options.first()).toBeVisible();
     await expect(options.first()).toBeInViewport();
@@ -288,6 +289,9 @@ test.describe("Open question pinned in chat", () => {
     await expect(row).toHaveCount(1, { timeout: 10_000 });
     await expect(row.getByTestId("bell-open-question-chat")).toContainText(topicName);
     await page.screenshot({ path: "test-results/open-question-hub.png" });
+    // One line until the person answers: the choices open under it.
+    await expect(row.getByTestId("open-question-option")).toHaveCount(0);
+    await row.getByTestId("bell-answer").click();
     await row.getByTestId("open-question-option").filter({ hasText: "EU" }).click();
     await expect(row).toHaveCount(0, { timeout: 10_000 });
     await expect(page.getByTestId("open-question")).toHaveCount(0);

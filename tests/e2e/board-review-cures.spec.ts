@@ -121,11 +121,12 @@ test.describe("at 1440", () => {
     for (const width of [1440, 1200, 1024, 834]) {
       await page.setViewportSize({ width, height: 900 });
       await expect.poll(async () => {
-        // On a tablet's bar with no room for it the project filter is in the sheet (KANBAN-TABLET-BAR-01).
-        if ((await page.getByTestId("filter-project-chip").count()) === 0) return 0;
-        const chip = (await page.getByTestId("filter-project-chip").boundingBox())!;
-        return (await page.getByTestId("board-view-selector").boundingBox())!.x - (chip.x + chip.width);
-      }, { message: `the project filter clears the views at ${width}` }).toBeGreaterThanOrEqual(0);
+        // Every control clears the next one, whichever of them this width keeps on the bar.
+        return page.getByTestId("board-toolbar").evaluate((el) => {
+          const on = Array.from(el.children).map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+          return Math.min(innerWidth - on.at(-1)!.right, ...on.slice(1).map((r, i) => r.left - on[i]!.right));
+        });
+      }, { message: `no control over the next one or past the edge at ${width}` }).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -134,7 +135,8 @@ test.describe("at 1440", () => {
     // «agenda» sorts before the scene's own projects and is short: it is the one that finds room at 1440.
     const more = await addSceneProjects(request, ["agenda", "blog", "corsi", "negozio", "turni"]);
     try {
-      await openSceneBoard(page, "all");
+      // Tabs at the side: five more projects are five tabs, and a strip of them leaves the board one button.
+      await openSceneBoard(page, "all", { "app-settings": JSON.stringify({ tabsPosition: "side" }) });
       const chips = page.locator('[data-testid^="project-filter-chip-"]');
       await expect(chips, "the scene's three and these five").toHaveCount(8);
       const measure = () => page.getByTestId("board-toolbar").evaluate((bar) => {
@@ -246,9 +248,12 @@ test.describe("at 1440", () => {
   for (const theme of ["light", "dark"] as const) {
     test(`the card's reply field reads in the ${theme} theme`, async ({ page }) => {
       test.info().annotations.push({ type: "spec", description: "KANBAN-REPLY-CONTRAST-01" });
-      await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+      // The app follows the system: a bare word in its storage is not a theme, and measured the light one twice.
+      await page.emulateMedia({ colorScheme: theme });
       await openSceneBoard(page, "forYou");
-      const field = card(page, "form").locator("input").last();
+      await expect(page.locator("html")).toHaveClass(theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/);
+      await card(page, "form").getByTestId("review-correct").click();
+      const field = card(page, "form").getByTestId("review-reply-field");
       await expect(field).toBeVisible();
       expect(await contrast(field, "::placeholder")).toBeGreaterThanOrEqual(4.5);
     });
@@ -258,10 +263,13 @@ test.describe("at 1440", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("the bar is the search and one button; the sheet holds the rest, and more cards fit", async ({ page }) => {
+  test("one button on the bar and the search in its row; the sheet holds the rest, and more cards fit", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
     await openSceneBoard(page, "all");
     await expect(card(page, "gallery")).toBeVisible();
+    const search = (await page.getByTestId("board-phone-search").getByTestId("filter-token-field").boundingBox())!;
+    expect(search.width, "the search is a row").toBeGreaterThanOrEqual(390 * 0.75);
+    expect(search.height).toBeGreaterThanOrEqual(44);
     const bar = page.getByTestId("board-toolbar");
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "the bar does not scroll sideways").toBeLessThanOrEqual(1);
     expect((await card(page, "gallery").boundingBox())!.y, "the first card starts higher (it was 199)").toBeLessThan(160);

@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use topics_server_core::rusqlite::Connection;
 
+pub(crate) use crate::machine_reasons::with_machine;
+pub use crate::machine_reasons::{machine_hot_reason, machine_turns_full_reason};
 use crate::ports::Ports;
-use crate::{WaitBranch, WaitSeat};
+use crate::{Sweep, WaitBranch, WaitSeat};
 
 /// `TaskServiceError`: `code` is what the routes map to an HTTP status.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,6 +162,9 @@ pub struct Task {
     /// `{ firstMs, reviseAtMs, revisedMs }`, what the card left with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimate: Option<Value>,
+    /// The work done each time its agent stopped and was sent on again, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub work_cuts: Vec<i64>,
     pub agent_tokens: i64,
     pub agent_cache_read_tokens: i64,
     pub agent_cost_cents: f64,
@@ -244,8 +249,17 @@ pub struct Task {
     pub subtask_work: Option<Value>,
     pub waiting_on_count: i64,
     pub awaiting_answer: bool,
+    /// Whose turn a card in review is (`CardReviewPlace`), decided once by the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_place: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_on_person: Option<Value>,
+    /// What its agent asks while it goes on working: answered on the card.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub open_questions: Vec<Value>,
+    /// Answers given on the card that its agent has not received yet.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub owed_answers: Vec<Value>,
     pub queue_reason: Option<Value>,
     pub delivery_branch: Option<String>,
     pub delivery_commit: Option<String>,
@@ -458,6 +472,8 @@ pub struct UpdateArgs {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AddCommentArgs {
+    /// The id it takes, when its caller already wrote it elsewhere.
+    pub id: Option<String>,
     pub task_id: String,
     pub author: String,
     pub content: String,
@@ -726,6 +742,10 @@ impl TaskService<'_> {
     pub fn ask_parked_children(&self, task_id:&str, by:Option<&str>, even_if_live:bool) -> Result<Option<Task>> {
         crate::service::status::ask_parked_children(self, task_id, by, even_if_live)
     }
+    /// The boards a timed sweep has a card on, read before asking anything about them.
+    pub fn sweep_boards(&self, sweep:Sweep) -> Result<Vec<String>> {
+        crate::service::status::sweep_boards(self, sweep)
+    }
     pub fn sweep_parked_children(&self, by:Option<&str>, eligible:&dyn Fn(&str) -> bool) -> Result<Vec<Task>> {
         crate::service::status::sweep_parked_children(self, by, eligible)
     }
@@ -834,6 +854,9 @@ impl TaskService<'_> {
     pub fn set_spend_caps(&self, patch: &Value) -> Result<Value> {
         crate::service::status::set_spend_caps(self, patch)
     }
+    pub fn agent_tokens_24h(&self) -> Result<f64> {
+        crate::service::status::agent_tokens_24h(self)
+    }
     pub fn agent_spend(&self) -> Result<Value> {
         crate::service::status::agent_spend(self)
     }
@@ -849,6 +872,10 @@ impl TaskService<'_> {
     pub fn record_landing_state(&self, task_id: &str, state: &str, checked_at: &str, witnessed: bool) -> Result<()> {
         crate::service::land::record_landing_state(self, task_id, state, checked_at, witnessed)
     }
+    /// Whether the cleanups of this card leave its branches on origin (LAND-36).
+    pub fn keep_remote_branch(&self, task_id: &str, keep: bool) -> Result<()> {
+        crate::service::land::keep_remote_branch(self, task_id, keep)
+    }
     /// The card as it is when the command is blank; `None` when there is none.
     pub fn propose_deploy(&self, task_id: &str, command: &str) -> Result<Option<Task>> {
         crate::service::land::propose_deploy(self, task_id, command)
@@ -859,48 +886,5 @@ impl TaskService<'_> {
     }
     pub fn finish_deploy(&self, task_id: &str, ok: bool, detail: &str) -> Result<Task> {
         crate::service::land::finish_deploy(self, task_id, ok, detail)
-    }
-}
-
-/// `MACHINE_TURNS_FULL` of `dispatch-block-signal.ts`: the queue reason of a card
-/// held by the machine ceiling on turns.
-pub fn machine_turns_full_reason() -> String {
-    format!("Il {} è pieno: troppi turni al lavoro insieme. Riparte appena si libera un posto, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
-}
-
-/// `MACHINE_HOT`: the same wait while the computer is hot.
-pub fn machine_hot_reason() -> String {
-    format!("Il {} è molto carico: la card aspetta che scenda e riparte da sola, o passa a un'altra macchina.", machine_noun()) // allow-italian: task queue reason
-}
-
-fn machine_noun() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Mac"
-    } else {
-        "computer"
-    }
-}
-
-/// The card says which machine is full, or that the heat holds it (`namedBlock`).
-pub(crate) fn with_machine(mut block: Value) -> Value {
-    if block["reason"].as_str() == Some(machine_hot_reason().as_str()) {
-        block["heat"] = true.into();
-    }
-    if block["reason"].as_str() == Some(machine_turns_full_reason().as_str()) {
-        block["machine"] = machine_noun().into();
-    }
-    block
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// @covers TURN-CEILING-05
-    #[test]
-    fn a_card_held_by_the_heat_says_so_and_a_full_machine_is_named() {
-        let named = |reason: String| with_machine(serde_json::json!({ "kind": "pressure", "reason": reason }));
-        assert_eq!((&named(machine_hot_reason())["heat"], &named(machine_hot_reason())["machine"]), (&Value::Bool(true), &Value::Null));
-        assert_eq!((&named(machine_turns_full_reason())["machine"], &named(machine_turns_full_reason())["heat"]), (&machine_noun().into(), &Value::Null));
     }
 }

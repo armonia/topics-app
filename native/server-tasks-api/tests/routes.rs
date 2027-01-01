@@ -196,6 +196,7 @@ fn own_commits_and_own_changes_leave_out_what_main_brought_in() {
     assert_eq!(own_commit_files(&ports, cwd, "main").unwrap(), None);
 }
 
+/// @covers KANBAN-BOARD-TARGET-01
 #[test]
 fn a_move_names_a_real_board_or_changes_nothing() {
     let moved: Calls = Calls::default();
@@ -297,4 +298,54 @@ fn a_page_of_the_open_cards_alone_never_carries_a_closed_one() {
         let body: Value = serde_json::from_slice(&answer.reply.body).unwrap();
         assert_eq!(body, json!({ "tasks": [], "doneTotal": 1, "next": null, "headEnd": 0 }), "from={from}");
     }
+}
+
+/// Each page used to read the whole board again: six reads for one refresh of a window.
+#[test]
+fn the_pages_of_one_walk_of_the_feed_read_the_board_once() {
+    let (reads, extra) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(false)));
+    let (counted, grown) = (reads.clone(), extra.clone());
+    let call = move |name: &str, args: Vec<Value>| -> Answer {
+        Ok(match name {
+            "constants" => json!({ "TASK_STATUSES": ["backlog", "todo"] }),
+            "host_has" => json!(true),
+            "resolve_board_path" => args[0].clone(),
+            "svc_list" => {
+                *counted.lock().unwrap() += 1;
+                let first = usize::from(!*grown.lock().unwrap());
+                (first..=250).rev().map(|n| json!({ "id": format!("c{n:03}") })).collect::<Vec<_>>().into()
+            }
+            "to_feed_task" => args[0].clone(),
+            _ => Value::Null,
+        })
+    };
+    let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
+    let page = |from: u64, status: Option<&str>| -> Value {
+        let mut query = vec![("from".to_string(), from.to_string())];
+        query.extend(status.map(|s| ("status".to_string(), s.to_string())));
+        let answer = api.handle(&Request { method: "GET".into(), path: "/api/all-boards/tasks".into(), query, ..Request::default() }).unwrap();
+        serde_json::from_slice(&answer.reply.body).unwrap()
+    };
+    let walk = || {
+        let (mut ids, mut from) = (Vec::new(), Some(0));
+        while let Some(at) = from {
+            let body = page(at, None);
+            ids.extend(body["tasks"].as_array().unwrap().iter().map(|t| t["id"].as_str().unwrap().to_string()));
+            from = body["next"].as_u64();
+        }
+        ids
+    };
+    let ids = walk();
+    assert_eq!((ids.len(), ids[0].as_str(), ids[249].as_str()), (250, "c001", "c250"));
+    assert_eq!(*reads.lock().unwrap(), 1);
+
+    // A new walk reads again, and so does a page of another question or with no walk behind it.
+    *extra.lock().unwrap() = true;
+    assert_eq!(walk()[0], "c000");
+    assert_eq!(*reads.lock().unwrap(), 2);
+    page(0, None);
+    page(100, Some("todo"));
+    assert_eq!(*reads.lock().unwrap(), 4);
+    page(200, None);
+    assert_eq!(*reads.lock().unwrap(), 5);
 }

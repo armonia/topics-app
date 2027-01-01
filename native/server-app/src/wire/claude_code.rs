@@ -105,7 +105,7 @@ use topics_server_providers::host::codex::Server;
 use topics_server_providers::host::{HostContext, Plugs};
 use topics_server_providers::openai::ask_user::detect_user_input_request;
 use topics_server_providers::openai::handoff::handoff_from_store;
-use topics_server_providers::openai::partial_tool_input::{extract_primary_tool_arg, PARTIAL_ARGS_EMIT_MS};
+use topics_server_providers::openai::partial_tool_input::{extract_partial_tool_args, PARTIAL_ARGS_EMIT_MS};
 use topics_server_providers::openai::ports::ApproveTaskIds;
 use topics_server_providers::registry::small::{fast_mode_command, read_fast_mode, FastModeStatus};
 use topics_server_providers::registry::snapshot::SnapshotManager;
@@ -413,7 +413,7 @@ struct BrokerSocket(String);
 /// the server was started in). An installed server has only the first.
 fn daemon_places(root: &Path) -> (Option<PathBuf>, PathBuf) {
     let name = if cfg!(windows) { "topics-ai-bridge.exe" } else { "topics-ai-bridge" };
-    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("server").join("ai-bridge.mjs"))
+    (std::env::current_exe().ok().map(|exe| exe.with_file_name(name)), root.join("runtime").join("bridges").join("ai-bridge.mjs"))
 }
 
 /// Never the server binary itself: it does not take the daemon flag, and would
@@ -440,7 +440,18 @@ pub fn install(app: &Arc<App>) {
     match daemon_launch(&app.root) {
         Some(launch) => {
             let host = ServerBridge { state_dir: dirs::state_dir(&app.root), socket: Default::default() };
-            app.services.put(Arc::new(AiBridgeClient::new(ClientConfig::for_server(&host, launch))));
+            // A daemon that is our binary is what an earlier version's daemon gives
+            // way to; `node ai-bridge.mjs` in a checkout is no later than it.
+            let ours = launch.args.is_empty();
+            let broker = AiBridgeClient::new(ClientConfig::for_server(&host, launch));
+            if ours {
+                let broker = broker.clone();
+                match Handle::try_current() {
+                    Ok(runtime) => drop(runtime.spawn(async move { broker.retire_inherited_daemons(Default::default()).await })),
+                    Err(_) => eprintln!("[claude-code] no tokio runtime: the daemon of an earlier version is not retired"),
+                }
+            }
+            app.services.put(Arc::new(broker));
             if let Some(socket) = host.socket.into_inner() {
                 app.services.put(Arc::new(BrokerSocket(socket)));
             }
@@ -888,6 +899,10 @@ impl PromptHost for Prompt<'_> {
 }
 
 impl EngineHost for Around {
+    fn turn_steer(&self) -> Option<topics_server_chat::api::TurnSteer> {
+        self.app.upgrade()?.services.find::<topics_server_chat::api::TurnSteer>().map(|steer| (*steer).clone())
+    }
+
     fn is_global_coordinator(&self, session_key: &str) -> bool {
         self.read("global coordinator", |c| Ok(is_global_orchestrator_session(c, session_key)))
     }
@@ -1064,8 +1079,8 @@ impl InputHost for Around {
     fn partial_args_emit_ms(&self) -> i64 {
         PARTIAL_ARGS_EMIT_MS as i64
     }
-    fn extract_primary_tool_arg(&self, buf: &str) -> Option<(String, String)> {
-        extract_primary_tool_arg(buf, true).map(|(k, v)| (k.to_owned(), v))
+    fn extract_partial_tool_args(&self, name: &str, buf: &str) -> Option<serde_json::Map<String, Value>> {
+        extract_partial_tool_args(name, buf)
     }
     fn detect_user_input_request(&self, name: &str, input: &Value) -> Option<Value> {
         detect_user_input_request(name, input, &ApproveIds).and_then(|s| serde_json::to_value(s).ok())
@@ -1211,7 +1226,7 @@ impl ClaudeHooks for Hooks {
 
 fn claude_code(app: &Arc<App>, config: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
     let runtime = Handle::try_current().map_err(|_| "claude-code needs a tokio runtime")?;
-    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no server/ai-bridge.mjs under its root)")?;
+    let broker = app.services.find::<AiBridgeClient>().ok_or("not wired: the ai-bridge daemon (no topics-ai-bridge next to the server, no runtime/bridges/ai-bridge.mjs under its root)")?;
     let plugs = app.services.find::<Plugs>().ok_or("not wired: server-providers Plugs")?;
     let state_dir = dirs::state_dir(&app.root);
     let host = HostContext {

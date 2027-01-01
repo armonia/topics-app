@@ -8,7 +8,7 @@
  *
  * @covers LAYOUT-43
  */
-import { copyFileSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -50,7 +50,7 @@ test("clicking a card under its chat puts the tab on that chat", async ({ page, 
     await expect(tab(other.name)).toHaveAttribute("data-active", "true");
     await beat(1500);
 
-    await page.getByRole("treeitem", { name: chat.name, exact: true }).getByTestId("topic-cards-chip").click();
+    await page.getByRole("treeitem", { name: chat.name, exact: true }).getByTestId("subagents-accordion").click();
     await beat(1200);
     await page.getByTestId("topic-card-row").click();
 
@@ -64,6 +64,7 @@ test("clicking a card under its chat puts the tab on that chat", async ({ page, 
     removeTmpDir(PROJECT_PATH);
     const video = page.video();
     await page.close();
-    if (video) copyFileSync(await video.path(), test.info().outputPath("card-follows-chat.webm"));
+    // The file is there once the recording is over, not when the page closes; a machine that records none has no file.
+    await video?.saveAs(test.info().outputPath("card-follows-chat.webm")).catch(() => {});
   }
 });

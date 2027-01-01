@@ -7,6 +7,11 @@
 import type { Dict } from './i18n-types';
 
 const APP_BOARD_IT = {
+  'task.priority.urgent': 'Urgente',
+  'task.priority.high': 'Alta',
+  'task.priority.medium': 'Media',
+  'task.priority.low': 'Bassa',
+  'task.priority.minimal': 'Minima',
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-it.ts`).
   'accounts.open': 'Account e quote',
@@ -17,6 +22,7 @@ const APP_BOARD_IT = {
   'usage.open': 'Consumi',
   'usage.openHint': 'Token, quota della settimana, resa dei piani e consumo per progetto',
   'usage.todayTail': 'oggi {tokens} tok · {share} sett.',
+  'usage.todayTokens': 'oggi {tokens} tok',
   'accounts.hot.named': '{provider} {pct}%',
   'accounts.hot.others': 'Altri piani in uso: {list}',
   'accounts.hot.title': 'Quota più calda: {who}, {window} {pct}%',
@@ -36,6 +42,7 @@ const APP_BOARD_IT = {
   'topic.waitLine.job': 'Lavoro in background in corso',
   'topic.waitLine.card': 'Aspetta una card',
   'topic.waitLine.mail': 'Aspetta una mail',
+  'topic.waitLine.local': 'Aspetta un file o un processo',
   'topic.waitLine.scheduled': 'Aspetta una sveglia programmata',
   'topic.waitLine.agentsOne': '1 sottoagente al lavoro',
   'topic.waitLine.agentsMany': '{n} sottoagenti al lavoro',
@@ -51,6 +58,7 @@ const APP_BOARD_IT = {
   'topic.waitingOnProcess': 'Il turno è finito: aspetta un processo in background. Si rimette a scrivere quando finisce. La chat è libera, puoi scrivere',
   'topic.waitingOnCard': 'Il turno è finito: aspetta una card della board. Si rimette a scrivere quando la card si muove. La chat è libera, puoi scrivere',
   'topic.waitingOnMail': 'Il turno è finito: aspetta una risposta per mail. Si rimette a scrivere quando arriva. La chat è libera, puoi scrivere',
+  'topic.waitingOnLocal': 'Il turno è finito: aspetta un file o un processo su questo computer. Si rimette a scrivere quando succede. La chat è libera, puoi scrivere',
   'topic.waitingOnScheduled': 'Il turno è finito: aspetta una sveglia che si è programmata. Si rimette a scrivere a quell\'ora. La chat è libera, puoi scrivere',
   'topic.waitingOnTool': 'Aspetta un lavoro che non è tuo (un sottoagente, un processo, un job). Non ti chiede niente',
   'board.counts.working': 'Agenti al lavoro: {n}',
@@ -201,6 +209,8 @@ const APP_BOARD_IT = {
   'board.systemDelivery.chip.fanout': 'scegli il tentativo',
   'board.systemDelivery.chip.parkedChildren': 'sottotask parcheggiati',
   'board.systemDelivery.chip.unknown': 'portata dal sistema',
+  'board.chain.waits.place': 'Aspetta un posto libero',
+  'board.chain.waits.checks': 'Aspetta l\u2019esito dei controlli',
   'board.chain.waits.cards': 'aspetta {n} card',
   'board.chain.waits.step': 'aspetta il turno della card madre',
   'board.chain.waits.work': 'è in lavorazione o in coda',

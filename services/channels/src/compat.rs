@@ -411,7 +411,8 @@ fn guard_recurring(old: &Value, new: &Value, force: bool, name: &str) -> Result<
 }
 
 fn sub_out(home: &Path, args: &[&str]) -> (i32, String) {
-    Command::new(exe()).env("JARVIS_CHANNELS_HOME", home).args(args).output()
+    // stderr goes to the caller: without it a refused `cron list` looked like a list with no jobs
+    Command::new(exe()).env("JARVIS_CHANNELS_HOME", home).args(args).stderr(Stdio::inherit()).output()
         .map(|o| (o.status.code().unwrap_or(1), String::from_utf8_lossy(&o.stdout).into()))
         .unwrap_or((1, String::new()))
 }

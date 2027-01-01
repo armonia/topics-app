@@ -88,10 +88,13 @@ export interface BrowserChromeBridgeInput {
   consoleEntries?: BrowserConsoleEntry[];
   downloadsMenu?: DownloadsMenuProps;
   commands: BrowserPaneCommands;
+  /** A pane that has been nowhere shows the new-tab page, which has a field:
+   *  asking for the address goes there, or there would be two (TABSHEET-01). */
+  focusBlankPage?: () => void;
 }
 
 export interface BrowserChromeBridge {
-  /** Open the tab's sheet with the address selected. The pane's own ⌘L. */
+  /** Edit the address on the tab, selected. The pane's own ⌘L. */
   focusAddress: () => void;
 }
 
@@ -122,10 +125,13 @@ export function useBrowserChromeBridge(
   // every way of asking for the address bar is a request for the keyboard too.
   // Off the desktop shell it is a no-op.
   const [addressEditRequest, setAddressEditRequest] = useState(0);
+  const { focusBlankPage } = input;
+  const blank = !isRealUrl(input.url) && !isRealUrl(input.knownUrl);
   const focusAddress = useCallback(() => {
     releaseNativeFocus();
-    setAddressEditRequest((n) => n + 1);
-  }, []);
+    if (blank && focusBlankPage) focusBlankPage();
+    else setAddressEditRequest((n) => n + 1);
+  }, [blank, focusBlankPage]);
 
   const url = input.url;
 

@@ -272,7 +272,7 @@ async fn stream_round(
                             Step::ThinkingStart => emit(json!({"e":"think_start"})),
                             Step::ThinkingEnd => emit(json!({"e":"think_end"})),
                             Step::ToolStart { id, name } => emit(json!({"e":"tool_start","id":id,"name":name,"args":{}})),
-                            Step::ToolActivity(id) => being_written.fragment(&id, round.input_so_far(&ev["index"]), std::time::Instant::now()).into_iter().for_each(&mut *emit),
+                            Step::ToolActivity(id) => being_written.fragment(&id, round.name_at(&ev["index"]), round.input_so_far(&ev["index"]), std::time::Instant::now()).into_iter().for_each(&mut *emit),
                             Step::ToolArgs { id, input } => emit(json!({"e":"tool_args","id":id,"args":input})),
                             Step::Error { error_type, message } => {
                                 return Err(RoundErr::Failed(Failure::Stream { error_type, emitted: round.emitted, message }));
@@ -405,6 +405,7 @@ fn with_message(f: Failure, message: String) -> Failure {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-CACHE-01, NATIVE-EFFORT-01, NATIVE-SHAPE-01, RT-05
     #[test]
     fn body_matches_the_bun_builder_for_a_5_family_model() {
         let spec = json!({"model":"claude-sonnet-5-5[1m]","effort":"high","system":"S","history":[{"role":"user","content":"hi"}]});

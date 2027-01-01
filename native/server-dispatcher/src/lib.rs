@@ -49,6 +49,7 @@ pub mod hold;
 pub mod kickoff;
 pub mod launch;
 pub mod overflow;
+pub mod owed_answers;
 pub mod queue;
 pub mod reconcile;
 pub mod resume;
@@ -60,6 +61,8 @@ pub mod usage;
 
 #[cfg(test)]
 mod concurrency_test;
+#[cfg(test)]
+mod delegated_authority_test;
 #[cfg(test)]
 mod resume_test;
 #[cfg(test)]

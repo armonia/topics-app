@@ -1,4 +1,4 @@
-# Written by scripts/rust-port/bun-routes.ts: do not edit.
+# The routes of the removed Bun server, as last read off its routers.
 ANY exact /api/auth/agent-start-capabilities
 ANY exact /api/billing/webhook
 ANY exact /api/dispatch/brakes
@@ -21,7 +21,9 @@ ANY pattern /api/machines/delegated-requests/:id
 ANY pattern /api/nodes/delegated-requests/:id
 ANY pattern /api/nodes/delegated-requests/:id/approve
 ANY pattern /api/nodes/runs/:id
+ANY pattern /api/nodes/runs/:id/answers
 ANY pattern /api/nodes/runs/:id/bundle
+ANY pattern /api/nodes/runs/:id/media
 ANY pattern /api/orchestrator-sessions/:sessionKey/tasks
 ANY pattern /api/orchestrator-sessions/:sessionKey/tasks/:taskId
 ANY pattern /api/projects/:id
@@ -57,6 +59,7 @@ DELETE pattern /api/messages/:id
 DELETE pattern /api/nodes/delegated-requests/:id/owner-revoke
 DELETE pattern /api/plan/sources/:id
 DELETE pattern /api/sessions/:sessionKey/mail-waits/:waitId
+DELETE pattern /api/sessions/:sessionKey/pr-waits/:waitId
 DELETE pattern /api/terminal/:id
 DELETE pattern /api/tool-grants/:pattern
 DELETE pattern /api/topics/:id/close-handoff/:handoffId
@@ -272,7 +275,6 @@ GET pattern /api/messages/:messageId/tool/:toolCallId/detail
 GET pattern /api/nodes/delegated-requests/:id/claim
 GET pattern /api/nodes/delegated-runs/:id/bundle
 GET pattern /api/nodes/delegated-runs/:id/media
-GET pattern /api/nodes/runs/:id/media
 GET pattern /api/people/:id/followers
 GET pattern /api/people/:id/following
 GET pattern /api/projects/:id/quota/pause
@@ -500,6 +502,7 @@ POST exact /api/worktrees/gc
 POST exact /api/worktrees/relocate
 POST pattern /api/boards/:projectId/intake/suggest
 POST pattern /api/boards/:projectId/publish
+POST pattern /api/boards/:projectId/tasks/:taskId/answers
 POST pattern /api/boards/:projectId/tasks/:taskId/attempts/:attemptId/select
 POST pattern /api/boards/:projectId/tasks/:taskId/comments
 POST pattern /api/boards/:projectId/tasks/:taskId/deploy

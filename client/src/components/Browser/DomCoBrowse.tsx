@@ -555,7 +555,7 @@ export default function DomCoBrowse({ contextId, registerDomSink, registerFocusS
     const handle = (raw: unknown) => {
       const event = raw as RrwebEvent;
       if (!event || typeof event.type !== 'number') return;
-      if (typeof event.data?.href === 'string') setSourceUrl(event.data.href);
+      if (typeof event.data?.href === 'string') { setSourceUrl(event.data.href); sound.at(event.data.href); }
       stampArrival(event);
       prefixRoutedResources(event, serverHttpBase());
       deferral?.onEvent(event);
@@ -593,6 +593,7 @@ export default function DomCoBrowse({ contextId, registerDomSink, registerFocusS
           attachNavGuard();
           watchImages();
           coverSound();
+          sound.shown();
         });
         started = true;
         setPainted(true);

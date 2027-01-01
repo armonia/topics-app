@@ -30,13 +30,15 @@
  * (a restored tab whose pane is still cold): the tab keeps its favicon slot,
  * and the dots stay away until there is something behind them.
  */
+import { GlobeInUse } from '../Shared/GlobeInUse';
 import { useCallback } from 'react';
-import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Bot, Gauge, CirclePause, Hand, Volume2 } from 'lucide-react';
+import { RotateCw, MoreVertical, MonitorSmartphone, Puzzle, WifiOff, WifiLow, Gauge, CirclePause, Hand, Volume2 } from 'lucide-react';
 import { browserCornerMark, browserTabKind, type BrowserTabKind } from './browserTabKind';
 import { BrowserFavicon } from './BrowserFavicon';
 import {
   useBrowserPaneChrome, type BrowserPaneChrome,
 } from '../../state/browserPaneChrome';
+import { openTabSheet } from '../../state/tabSheet';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { machineMemoryMb } from '../../lib/shell/heavyPanes';
@@ -187,8 +189,7 @@ function KindMark({ chrome, kind }: { chrome: BrowserPaneChrome; kind: BrowserTa
   // the moment you most want to watch the page was the moment it was taken away.
 
   const Glyph =
-    kind === 'agent' ? Bot
-    : kind === 'disconnected' ? WifiOff
+    kind === 'disconnected' ? WifiOff
     : kind === 'degraded' ? WifiLow
     : kind === 'heavy-paused' ? CirclePause
     : kind === 'heavy' ? Gauge
@@ -233,6 +234,7 @@ function KindMark({ chrome, kind }: { chrome: BrowserPaneChrome; kind: BrowserTa
   // still frame under reduced motion.
   const glyph = kind === 'connecting'
     ? <Spinner size={8} tone="current" />
+    : kind === 'agent' ? <GlobeInUse size={8} />
     : <Glyph size={8} />;
 
   return (
@@ -317,7 +319,7 @@ function ConsoleCue({ errors }: { errors: number }) {
 }
 
 /**
- * The three dots: the third door to the tab sheet.
+ * The three dots: the commands of the tab, as a right click opens them.
  *
  * VISIBILITY is the tab's business, not this button's: the dots ride in the
  * tab's hover extras (`.tab-extras`), which cover the tail of the label instead
@@ -338,17 +340,14 @@ export function BrowserTabMenuButton({ paneId }: { paneId: string }) {
   const editAddress = chrome?.commands.editAddress;
   const openDownloads = chrome?.commands.openDownloads;
 
-  // THE DOTS ARE NOT A MENU ANY MORE, they are the third way into the ONE
-  // surface. A menu here would be a second place to look for the same commands,
-  // which is exactly what `TOPIC-BROWSER-02` forbids: the sheet holds them in
-  // plain sight, and this button asks for it the same way a click on the tab
-  // and Cmd+L do - all three bump `addressEditRequest`, which the sheet (drawn
-  // from the tab's label, a few pixels to the left) answers.
+  // THE DOTS OPEN THE COMMANDS, the same surface as a right click on the tab: a
+  // menu of their own would be a second place to look for the same things
+  // (`TOPIC-BROWSER-02`). The address is a click on the tab.
   const openSheet = useCallback((e: React.MouseEvent) => {
     swallow(e);
     if (downloads > 0 && openDownloads) openDownloads();
-    else editAddress?.();
-  }, [downloads, openDownloads, editAddress]);
+    else openTabSheet(paneId, 'commands');
+  }, [downloads, openDownloads, paneId]);
 
   if (!chrome || !editAddress) return null;
 

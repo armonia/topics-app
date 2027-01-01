@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -299,9 +299,14 @@ impl Broker for MemoryBroker {
 #[derive(Default)]
 pub struct Host {
     strays: Mutex<Vec<String>>,
+    turn_ends: AtomicUsize,
 }
 
 impl Host {
+    pub fn turn_ends(&self) -> usize {
+        self.turn_ends.load(Ordering::SeqCst)
+    }
+
     pub fn stray_answers(&self) -> Vec<String> {
         self.strays.lock().unwrap().clone()
     }
@@ -385,7 +390,9 @@ impl SessionHost for Host {
     fn steer_taken(&self, _: &str, _: &Value) {}
     fn steer_left_by_host(&self, _: &str, _: &Value, _: bool) {}
     fn record_turn_usage(&self, _: &str, _: RoundUsage, _: &str) {}
-    fn record_turn_end(&self, _: &str, _: Value) {}
+    fn record_turn_end(&self, _: &str, _: Value) {
+        self.turn_ends.fetch_add(1, Ordering::SeqCst);
+    }
     fn api_call_cost_usd(&self, _: &str, _: RoundUsage) -> Option<f64> {
         Some(1.0)
     }
@@ -536,7 +543,7 @@ impl EngineHost for Nothing {
     fn detect_user_input_request(&self, _: &str, _: &Value) -> Option<Value> {
         None
     }
-    fn extract_primary_tool_arg(&self, _: &str) -> Option<(String, String)> {
+    fn extract_partial_tool_args(&self, _: &str, _: &str) -> Option<serde_json::Map<String, Value>> {
         None
     }
     fn provider_held(&self) -> bool {
@@ -636,7 +643,13 @@ impl World {
 
     /// A provider that finds these rows when it rebuilds a conversation.
     pub fn provider_over(&self, rows: Vec<Value>) -> NativeProvider {
-        self.build(KeepAlive::default(), Some(Arc::new(Rows(rows))))
+        self.build(KeepAlive::default(), Some(Arc::new(Rows(rows, Arc::default()))))
+    }
+
+    /// The same, and how many times they were read.
+    pub fn provider_counting_reads(&self, rows: Vec<Value>) -> (NativeProvider, Arc<AtomicUsize>) {
+        let reads = Arc::new(AtomicUsize::new(0));
+        (self.build(KeepAlive::default(), Some(Arc::new(Rows(rows, reads.clone())))), reads)
     }
 
     pub fn provider_with_keep_alive(&self, every_ms: i64, for_ms: i64) -> NativeProvider {
@@ -746,10 +759,11 @@ pub fn wired_engine(w: &World, api: &FakeApi) -> Engine {
 }
 
 /// A stored thread held in memory.
-struct Rows(Vec<Value>);
+struct Rows(Vec<Value>, Arc<AtomicUsize>);
 
 impl ThreadStore for Rows {
     fn load_active_thread(&self, _session_key: &str) -> Result<Vec<Value>, String> {
+        self.1.fetch_add(1, Ordering::SeqCst);
         Ok(self.0.clone())
     }
 }

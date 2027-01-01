@@ -261,6 +261,22 @@ impl Fake {
 }
 
 impl TaskStore for Fake {
+    fn owed_answers(&self, task_id: &str) -> Option<Value> {
+        Some(self.answer("owed", task_id)).filter(|owed| !owed.is_null())
+    }
+    fn answers_handed_over(&self, task_id: &str, answers: &[Value]) -> PortResult<Option<Value>> {
+        self.note("answersHandedOver", json!([task_id, answers]));
+        let mut state = self.state();
+        let owed = &mut state.script["owed"][task_id];
+        let left: Vec<Value> = owed["answers"].as_array().into_iter().flatten().filter(|a| !answers.iter().any(|b| b["id"] == a["id"])).cloned().collect();
+        if left.is_empty() {
+            *owed = Value::Null;
+        } else {
+            owed["text"] = left.iter().filter_map(|a| a["answer"].as_str()).collect::<Vec<_>>().join("\n").into();
+            owed["answers"] = left.into();
+        }
+        Ok(None)
+    }
     fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>> {
         let state = self.state();
         Ok(state.cards.get(task_id).filter(|c| project_id.is_none_or(|p| arg(c, "projectId") == p)).map(|card| {
@@ -268,6 +284,9 @@ impl TaskStore for Fake {
         }))
     }
     fn list(&self, input: Value) -> PortResult<Vec<Value>> {
+        if let Some(fail) = self.take("list").filter(|f| !f.is_null()) {
+            return Err(thrown(&fail));
+        }
         let wanted = |card: &Value, key: &str| match input.get(key).and_then(Value::as_str) {
             Some(value) => arg(card, key) == value,
             None => true,
@@ -524,6 +543,12 @@ impl TaskStore for Fake {
             return unless_thrown(spend);
         }
         Ok(json!({ "cents24h": 0, "centsTotal": 0, "unpricedCostTokens24h": 0, "unpricedCostTokensTotal": 0 }))
+    }
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        Ok(self.script("tokens24h").as_f64().unwrap_or(0.0))
+    }
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        self.script("pointsPerUsd").as_f64()
     }
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {
         Ok(self.rule("agentSpendClearsAt", json!([cap_cents])).and_then(|v| v.as_i64()))
@@ -828,6 +853,9 @@ impl HostPorts for Fake {
             self.note("slimWorktree", json!(task_id));
             later(Ok(()))
         })
+    }
+    fn get_task_reads(&self, session_key: &str) -> Vec<String> {
+        self.answer("taskReads", session_key).as_array().into_iter().flatten().filter_map(|t| t.as_str().map(str::to_string)).collect()
     }
     fn get_last_agent_text(&self, session_key: &str) -> Option<(String, String)> {
         let words = self.answer("lastAgentText", session_key);

@@ -21,16 +21,16 @@ interface DemoCard {
 }
 
 const CARDS: DemoCard[] = [
-  { id: 'FIR-0931', title: 'Formulario 0931', flow: 'waste', state: 'check', person: 'Marta Greco', due: '2026-11-09', place: 'Salerno' },
-  { id: 'FIR-0932', title: 'Formulario 0932', flow: 'waste', state: 'working', person: 'Luca Ferri', due: '2026-11-12', place: 'Battipaglia' },
-  { id: 'FIR-0933', title: 'Formulario 0933', flow: 'waste', state: 'open', person: 'Marta Greco', due: '2026-11-20', place: 'Salerno' },
-  { id: 'FP-2210', title: 'Fattura Eco Sud', flow: 'invoices', state: 'check', person: 'Anna Conti', due: '2026-11-07', place: 'Eboli' },
-  { id: 'FP-2211', title: 'Fattura Metalli Rossi', flow: 'invoices', state: 'working', person: 'Anna Conti', due: '2026-11-14', place: 'Salerno' },
-  { id: 'FP-2212', title: 'Fattura Autoparco', flow: 'invoices', state: 'done', person: 'Luca Ferri', due: '2026-10-30', place: 'Battipaglia' },
-  { id: 'GA-0412', title: 'Gara raccolta Castellabate', flow: 'tenders', state: 'working', person: 'Paola Neri', due: '2026-11-15', place: 'Castellabate' },
-  { id: 'GA-0413', title: 'Gara spazzamento Eboli', flow: 'tenders', state: 'open', person: 'Paola Neri', due: '2026-12-02', place: 'Eboli' },
-  { id: 'GA-0414', title: 'Gara ingombranti Salerno', flow: 'tenders', state: 'check', person: 'Marta Greco', due: '2026-11-10', place: 'Salerno' },
-  { id: 'FIR-0934', title: 'Formulario 0934', flow: 'waste', state: 'done', person: 'Luca Ferri', due: '2026-11-02', place: 'Eboli' },
+  { id: 'FIR-0931', title: 'Formulario 0931', flow: 'waste', state: 'check', person: 'Marta Greco', due: '2026-11-09', place: 'Borgoprova' },
+  { id: 'FIR-0932', title: 'Formulario 0932', flow: 'waste', state: 'working', person: 'Luca Ferri', due: '2026-11-12', place: 'Pievefinta' },
+  { id: 'FIR-0933', title: 'Formulario 0933', flow: 'waste', state: 'open', person: 'Marta Greco', due: '2026-11-20', place: 'Borgoprova' },
+  { id: 'FP-2210', title: 'Fattura Eco Sud', flow: 'invoices', state: 'check', person: 'Anna Conti', due: '2026-11-07', place: 'Colleverde' },
+  { id: 'FP-2211', title: 'Fattura Metalli Rossi', flow: 'invoices', state: 'working', person: 'Anna Conti', due: '2026-11-14', place: 'Borgoprova' },
+  { id: 'FP-2212', title: 'Fattura Autoparco', flow: 'invoices', state: 'done', person: 'Luca Ferri', due: '2026-10-30', place: 'Pievefinta' },
+  { id: 'GA-0412', title: 'Gara raccolta Castelmodello', flow: 'tenders', state: 'working', person: 'Paola Neri', due: '2026-11-15', place: 'Castelmodello' },
+  { id: 'GA-0413', title: 'Gara spazzamento Colleverde', flow: 'tenders', state: 'open', person: 'Paola Neri', due: '2026-12-02', place: 'Colleverde' },
+  { id: 'GA-0414', title: 'Gara ingombranti Borgoprova', flow: 'tenders', state: 'check', person: 'Marta Greco', due: '2026-11-10', place: 'Borgoprova' },
+  { id: 'FIR-0934', title: 'Formulario 0934', flow: 'waste', state: 'done', person: 'Luca Ferri', due: '2026-11-02', place: 'Colleverde' },
 ];
 
 /** The demo's own `ui`: the same shape as the container's, kept in the page. */

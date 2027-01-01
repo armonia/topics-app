@@ -1,4 +1,4 @@
-//! What the processes of Topics take from the machine (`server/lib/fleet-usage.ts`).
+//! What the processes of Topics take from the machine (`scripts/lib/usage/fleet-usage.ts`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -543,22 +543,27 @@ impl Fleet {
         })
     }
 
-    fn fresh(&self) -> Option<Value> {
+    fn fresh(&self, max_age_ms: f64) -> Option<Value> {
         let state = lock(&self.state);
-        state.cached.clone().filter(|_| (self.now)() - state.cached_at < FLEET_TTL_MS)
+        state.cached.clone().filter(|_| (self.now)() - state.cached_at < max_age_ms)
     }
 
     /// `getFleetUsage`. Blocking: call it from a blocking thread.
     pub fn usage(&self) -> Value {
+        self.usage_within(FLEET_TTL_MS)
+    }
+
+    /// `usage`, with a reading no older than `max_age_ms`.
+    pub fn usage_within(&self, max_age_ms: f64) -> Value {
         if cfg!(windows) {
             return self.unsupported();
         }
-        if let Some(cached) = self.fresh() {
+        if let Some(cached) = self.fresh(max_age_ms) {
             return cached;
         }
         let projects = self.known_projects();
         let _one = lock(&self.reading);
-        if let Some(cached) = self.fresh() {
+        if let Some(cached) = self.fresh(max_age_ms) {
             return cached;
         }
         self.read(projects).unwrap_or_else(|_| lock(&self.state).cached.clone().unwrap_or_else(|| self.unsupported()))

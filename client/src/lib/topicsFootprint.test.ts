@@ -23,6 +23,7 @@ function letture(over: Partial<TopicsUsageInput> = {}): TopicsUsageInput {
     serverCpu: 8,
     scriptsMB: 0,
     scriptsProcessCount: 0,
+    scriptsCpu: 0,
     ...over,
   };
 }
@@ -61,11 +62,24 @@ describe('computeTopicsFootprint · memoria', () => {
     expect(fp.memPartial).toBe(false);
   });
 
-  test('scripts e escluso dal totale', () => {
-    const fp = computeTopicsFootprint(letture({ scriptsMB: 477, scriptsProcessCount: 8 }));
-    expect(fp.scriptsMB).toBe(477);
-    expect(fp.scriptsProcessCount).toBe(8);
-    expect(fp.totalMB).toBe(500);
+  // @covers RUSTSRV-10
+  test('an agent command told apart does not move the total', () => {
+    // The same machine: the command inside the server's number, then on its own axis.
+    const inside = computeTopicsFootprint(letture({ serverMB: 677, serverProcessCount: 13, serverCpu: 38 }));
+    _resetTopicsFootprintSmoothing();
+    const apart = computeTopicsFootprint(letture({ scriptsMB: 477, scriptsProcessCount: 8, scriptsCpu: 30 }));
+    expect(apart.totalMB).toBe(inside.totalMB);
+    expect(apart.totalCpu).toBe(inside.totalCpu);
+    expect(apart.totalProcessCount).toBe(inside.totalProcessCount);
+    expect([apart.serverMB, apart.scriptsMB]).toEqual([200, 477]);
+  });
+
+  test('the total stays the same while a command comes and goes', () => {
+    const read = (server: number, scripts: number) => computeTopicsFootprint(letture({ serverMB: server, scriptsMB: scripts })).totalMB;
+    const inside = [read(200, 0), read(700, 0), read(200, 0)];
+    _resetTopicsFootprintSmoothing();
+    const apart = [read(200, 0), read(200, 500), read(200, 0)];
+    expect(apart).toEqual(inside);
   });
 });
 

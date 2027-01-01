@@ -14,7 +14,7 @@ const OWNER_SENTENCE: &str = "Attiva il banner di benvenuto sulla pagina home";
 /// The server's own schema, from its migrations.
 fn database() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/db/migrations");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "sql")).collect();
     files.sort();
     for file in files {
@@ -43,6 +43,7 @@ fn with_project() -> Connection {
     db
 }
 
+/// @covers KANBAN-OWNER-ARCHIVE-01
 #[test]
 fn an_archive_that_does_not_quote_the_owner_is_refused() {
     let db = with_project();
@@ -104,6 +105,23 @@ fn a_card_that_names_the_owner_is_protected_without_a_quote() {
     assert!(!owner_words_of(&db, "named").unwrap().is_empty());
     assert_eq!(check_archive_owner_quote(&db, "named", false, "").unwrap_err().code, "archive_needs_owner_quote");
     assert!(check_archive_owner_quote(&db, "named", false, "archivio perché «il banner di benvenuto» è già sul sito").is_ok());
+}
+
+/// A guillemet takes two bytes: the text after a first quote starts past both, or the archive of the card panics.
+#[test]
+fn a_second_quote_after_the_first_is_read_without_panicking() {
+    let db = with_project();
+    owner_of_board(&db);
+    card(&db, "two-quotes", "agent", "a card an agent wrote");
+    db.execute(
+        "UPDATE tasks SET description = 'Attilio, 17/12: «il banner di benvenuto resta» e Attilio, 18/12: «la pagina home si apre subito»' WHERE id = 'two-quotes'",
+        [],
+    )
+    .unwrap();
+    let words = owner_words_of(&db, "two-quotes").unwrap();
+    for quote in ["il banner di benvenuto resta", "la pagina home si apre subito"] {
+        assert!(words.iter().any(|w| w == quote), "{quote} is not among {words:?}");
+    }
 }
 
 #[test]

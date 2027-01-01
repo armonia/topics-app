@@ -92,6 +92,8 @@ pub type RouteAnswer = Result<(), (u16, String)>;
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Sent {
     pub resumed: bool,
+    /// The message waits its place on the machine: it goes out by itself.
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -337,6 +339,16 @@ impl NativeSubagents {
         self.host().reopen(topic).unwrap_or_else(|| self.save_archived(topic, false, self.now()))
     }
 
+    /// The slow half of a reopen, to be called with no turn held: a restore
+    /// waits for whoever is building a worktree of the project, and every other
+    /// sub-agent and card would wait with it.
+    fn restore_before_reopen(&self, session_key: &str) -> Result<(), HostError> {
+        match self.topic(session_key)?.filter(|t| flag(t, "archived")) {
+            Some(topic) => self.host().restore_folder(&topic),
+            None => Ok(()),
+        }
+    }
+
     fn topic(&self, session_key: &str) -> Result<Option<Topic>, HostError> {
         self.host().topic_by_session_key(session_key)
     }
@@ -489,7 +501,8 @@ impl NativeSubagents {
         let Some(session_key) = row.session_key.as_deref().filter(|k| !k.is_empty()) else {
             return Err((410, format!("sub-agent \"{}\" has no chat", row.name)));
         };
-        let (answer, resumed) = {
+        self.restore_before_reopen(session_key).map_err(|e| (500, e.message))?;
+        let (answer, resumed, queued) = {
             let _turn = self.inner.runtime.turn();
             let working = {
                 let state = self.state();
@@ -517,10 +530,12 @@ impl NativeSubagents {
                     self.log(&format!("report {}: {error}", row.id));
                 }
             }
-            (self.drive(&row.id, input, false, false, sender), resumed)
+            let answer = self.drive(&row.id, input, false, false, sender);
+            let queued = self.state().task_in_line.contains(&row.id);
+            (answer, resumed, queued)
         };
         match answer.await {
-            Ok(Ok(())) => Ok(Sent { resumed }),
+            Ok(Ok(())) => Ok(Sent { resumed, queued }),
             Ok(Err(refused)) => Err(refused),
             Err(_) => Err((502, "the turn was not sent".into())),
         }
@@ -710,9 +725,8 @@ impl NativeSubagents {
             state.driving.insert(id.to_string());
             state.driven_keys.insert(id.to_string(), key.clone());
             state.stop_turns.remove(id);
-            if restarted {
-                state.task_in_line.insert(id.to_string());
-            }
+            // Written again by the host when this send has to wait its place.
+            state.task_in_line.remove(id);
         }
         self.store().set_state(id, "running");
         // Until the chat opens the turn: a restart sends it again.
@@ -727,7 +741,21 @@ impl NativeSubagents {
             Ok(_) => Ok(self.host().send_turn(&session_key, text, &driven.key, sender)),
             Err(error) => Err(error),
         };
-        let run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
+        let queued = {
+            let mut state = self.state();
+            let queued = state.task_in_line.contains(id);
+            if restarted {
+                state.task_in_line.insert(id.to_string());
+            }
+            queued
+        };
+        let mut run = DrivenRun { driven, row_state: row.state, session_key, refusal_is_result, answered: Some(answered) };
+        // Whoever sent the message is answered as soon as the task has to wait: a later
+        // refusal is the turn's result.
+        if queued && request.is_ok() {
+            run.answer(Ok(()));
+            run.refusal_is_result = true;
+        }
         match request {
             Ok(request) => {
                 let me = self.clone();
@@ -735,7 +763,6 @@ impl NativeSubagents {
             }
             // Refused here: said to the caller now, not a task later.
             Err(error) => {
-                let mut run = run;
                 self.store().set_queued_prompt(id, None);
                 if !refusal_is_result {
                     self.refused(&mut run, 0, error);
@@ -1185,6 +1212,10 @@ impl NativeSubagents {
     /// A turn opened on a chat (`key` is the send's own, `by_person` a message a
     /// person typed). On a stopped child only a person reopens it.
     pub fn on_turn_start(&self, session_key: &str, turn_id: &str, by_person: bool, key: Option<&str>) -> Result<(), HostError> {
+        // Only a person reopens a stopped child. A folder that does not come back
+        // is reported where the reopen would be, with the turn already written down.
+        let by_hand = by_person && self.store().by_session_key(session_key).is_some_and(|r| r.runtime == "topics" && r.state == "stopped");
+        let restored = if by_hand { self.restore_before_reopen(session_key) } else { Ok(()) };
         let _turn = self.inner.runtime.turn();
         let Some(row) = self.store().by_session_key(session_key).filter(|r| r.runtime == "topics") else { return Ok(()) };
         let driven = {
@@ -1225,6 +1256,7 @@ impl NativeSubagents {
             state.stop_turns.remove(&row.id);
             drop(state);
             if let Some(topic) = self.topic(session_key)?.filter(|t| flag(t, "archived")) {
+                restored?;
                 self.reopen(&topic)?;
             }
         } else if row.state != "retired" {

@@ -115,6 +115,8 @@ export interface JobRow {
   account?: string | null;
   /** The tool a session of the proxy runs now. */
   activity?: ProxyActivity | null;
+  /** A session of the proxy in a folder of Topics: a chat's or a card's own work, which has its row by name. */
+  inTopics?: boolean;
   /** Since when a session of the proxy has asked nothing: past two minutes it waits for input. */
   idleSince?: number | null;
   /** The summariser's lines of a session of the proxy, never its prompts. */
@@ -401,8 +403,12 @@ function workflowRuns(raw: unknown, details: Map<string, WorkflowDetail[]>): Wor
   return out;
 }
 
+/** Where Topics puts the folders its own chats, cards and agents work in, on this computer or on a node. */
+const TOPICS_FOLDER = /[\\/]\.topics[\\/](?:worktrees|agents)[\\/]/;
+
 interface ProxySession {
   id: string;
+  inTopics: boolean;
   /** The project the session works in: its repository, else a project folder its commands name. */
   project: string | null;
   /** The chat channel a Jarvis turn came from (WhatsApp, Discord), when the session is one. */
@@ -484,6 +490,7 @@ function proxySessions(raw: unknown): { active: ProxySession[]; recent: ProxySes
       if (!id || skip.has(id)) continue;
       const row: ProxySession = {
         id,
+        inTopics: TOPICS_FOLDER.test(str(s.cwd) ?? ''),
         ...proxySignals(segments.get(id) ?? [s]),
         model: modelLabel(s.model),
         startedAt: num(s.startedAt),
@@ -515,7 +522,7 @@ function sameLabel(a: JobRow, b: JobRow): boolean {
     && (a.channel ?? null) === (b.channel ?? null) && (a.project ?? null) === (b.project ?? null) && (a.model ?? null) === (b.model ?? null)
     && (a.account ?? null) === (b.account ?? null) && (a.runner ?? null) === (b.runner ?? null)
     && (a.place ?? null) === (b.place ?? null)
-    && !!a.onCommand === !!b.onCommand && (a.pausedWhy ?? null) === (b.pausedWhy ?? null);
+    && !!a.onCommand === !!b.onCommand && !!a.inTopics === !!b.inTopics && (a.pausedWhy ?? null) === (b.pausedWhy ?? null);
 }
 
 const add = (x: number | null | undefined, y: number | null | undefined): number | null =>
@@ -616,6 +623,7 @@ const proxyRow = (s: ProxySession, tone: JobTone, at: number | null, icons: Map<
   tokens: s.tokens,
   durationMs: s.durationMs,
   account: s.account,
+  inTopics: s.inTopics,
   hubIcon: hubIconPath(icons, s.project),
   costUsd: s.costUsd,
   timeline: s.timeline,

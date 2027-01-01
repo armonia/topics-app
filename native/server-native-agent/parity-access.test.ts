@@ -1,34 +1,39 @@
 /**
- * The Rust credentials, API address, model catalog, usage windows and MCP
- * against the TypeScript modules: the same ops, the same fixtures, the same fake
- * servers on 127.0.0.1, answers and files compared. Temporary HOMEs only.
+ * The Rust credentials, API address, model catalog, usage windows and MCP held
+ * to what the Bun modules answered on the same ops, fixtures and fake servers on
+ * 127.0.0.1 (`parity-access.cases.json`: answers, requests and files). Temporary
+ * HOMEs only.
  *
  *   cargo build --manifest-path native/server-native-agent/Cargo.toml
  *   bun test ./native/server-native-agent/parity-access.test.ts
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { recordedCases } from "../recorded";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-access-")));
 const RUST = join(import.meta.dir, "target", "debug", "driver_access");
 const HOUR = 3_600_000;
 
+// What Bun answered. A test adds a root here when its answers name a server of this run.
+const roots: Record<string, string> = { root, here: import.meta.dir, bunPath: process.execPath };
+const cases = recordedCases(import.meta.path, roots);
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+
 type Env = Record<string, string>;
-type Side = "bun" | "rust";
-const SIDES: Side[] = ["bun", "rust"];
 
 class Driver {
   private proc: ReturnType<typeof Bun.spawn>;
   private reader: ReadableStreamDefaultReader<Uint8Array>;
   private buffer = "";
   stderr: Promise<string>;
-  constructor(readonly side: Side, env: Env) {
-    const cmd = side === "rust" ? [RUST] : [process.execPath, join(import.meta.dir, "driver-access.ts")];
-    this.proc = Bun.spawn(cmd, { env, cwd: import.meta.dir, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  constructor(env: Env) {
+    this.proc = Bun.spawn([RUST], { env, cwd: import.meta.dir, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
     this.reader = (this.proc.stdout as ReadableStream<Uint8Array>).getReader();
     this.stderr = new Response(this.proc.stderr as ReadableStream).text();
   }
@@ -44,7 +49,7 @@ class Driver {
         return JSON.parse(line).out;
       }
       const { done, value } = await this.reader.read();
-      if (done) throw new Error(`${this.side} driver died: ${await this.stderr}`);
+      if (done) throw new Error(`the driver died: ${await this.stderr}`);
       this.buffer += new TextDecoder().decode(value);
     }
   }
@@ -71,19 +76,21 @@ function baseEnv(home: string, extra: Env = {}): Env {
   };
 }
 
-/** One world per side, built the same way, so what each writes can be compared. */
-async function pair<T>(env: (home: string, side: Side) => Env, scenario: (d: Driver, home: string, side: Side) => Promise<T>): Promise<T> {
-  const results: T[] = [];
-  for (const side of SIDES) {
-    const home = newHome();
-    const driver = new Driver(side, baseEnv(home, env(home, side)));
-    try {
-      const out = await scenario(driver, home, side);
-      results.push(JSON.parse(JSON.stringify(out ?? null).replaceAll(home, "~HOME")));
-    } finally { await driver.close(); }
-  }
-  expect(results[1]!).toEqual(results[0]!);
-  return results[0]!;
+/** One world built as Bun's was, so what Rust answers and writes can be compared. */
+async function pair<T>(env: (home: string) => Env, scenario: (d: Driver, home: string) => Promise<T>): Promise<T> {
+  const home = newHome();
+  const driver = new Driver(baseEnv(home, env(home)));
+  let rust: T;
+  try {
+    const out = await scenario(driver, home);
+    // Folders and ports of this run are not behaviour.
+    const text = JSON.stringify(out ?? null).replaceAll(home, "~HOME").replace(/127\.0\.0\.1(:|%3A)\d+/g, "127.0.0.1$1H");
+    // Nor are the instants that follow the clock of the run.
+    rust = JSON.parse(text, (_, v) => (typeof v === "number" && v > 1.7e12 ? "T" : v));
+  } finally { await driver.close(); }
+  const bun = cases.take<T>(current);
+  expect(rust).toEqual(bun);
+  return bun;
 }
 
 const noEnv = () => ({});
@@ -313,16 +320,16 @@ describe("credentials", () => {
 
   test("a renewal: the request, the saved file, no lock left", async () => {
     const requests: unknown[] = [];
-    await pair((_, side) => ({ OAUTH_TOKEN_URL_OVERRIDE: (tokens[side] = tokenServer()).url }), async (d, home, side) => {
+    await pair(() => ({ OAUTH_TOKEN_URL_OVERRIDE: (tokens = tokenServer()).url }), async (d, home) => {
       put(credsPath(home), claudeDoc("old", "r0", 1, { scopes: ["x"], subscriptionType: "max" }));
       const out = [await d.call("getToken"), await d.call("getToken"), fileState(credsPath(home)), leftovers(home)];
-      requests.push(tokens[side]!.seen);
+      requests.push(tokens!.seen);
       expect(out[0]).toEqual({ token: "access-1" });
       return out;
     });
-    expect(requests[1]).toEqual(requests[0]);
+    expect(requests[0]).toEqual(cases.take(`${current}: requests`));
   });
-  const tokens: Partial<Record<Side, ReturnType<typeof tokenServer>>> = {};
+  let tokens: ReturnType<typeof tokenServer> | undefined;
 
   for (const [name, opts] of [
     ["refused", { status: 400, body: '{"error":"invalid_grant"}' }],
@@ -346,21 +353,19 @@ describe("credentials", () => {
       return d.call("getToken");
     });
     expect(server.seen).toHaveLength(0);
-    for (const side of SIDES) {
-      const s = tokenServer({ delayMs: 100 });
-      const home = newHome();
-      put(credsPath(home), claudeDoc("old", "r0", 1));
-      put(`${credsPath(home)}.lock`, { pid: 1, at: Date.now() - 31_000 });
-      const d = new Driver(side, baseEnv(home, { OAUTH_TOKEN_URL_OVERRIDE: s.url }));
-      const out = await d.call("getTokens", { n: 10 });
-      await d.close();
-      expect(out).toEqual(Array(10).fill({ token: "access-1" }));
-      expect(s.seen).toHaveLength(1);
-      expect(leftovers(home)).toEqual([".credentials.json"]);
-    }
+    const s = tokenServer({ delayMs: 100 });
+    const home = newHome();
+    put(credsPath(home), claudeDoc("old", "r0", 1));
+    put(`${credsPath(home)}.lock`, { pid: 1, at: Date.now() - 31_000 });
+    const d = new Driver(baseEnv(home, { OAUTH_TOKEN_URL_OVERRIDE: s.url }));
+    const out = await d.call("getTokens", { n: 10 });
+    await d.close();
+    expect(out).toEqual(Array(10).fill({ token: "access-1" }));
+    expect(s.seen).toHaveLength(1);
+    expect(leftovers(home)).toEqual([".credentials.json"]);
   });
 
-  test("Bun and Rust contending on one file make ONE renewal", async () => {
+  test("eight processes contending on one file make ONE renewal", async () => {
     for (let round = 0; round < 3; round++) {
       const home = newHome();
       let lockSeen = "";
@@ -374,9 +379,7 @@ describe("credentials", () => {
       });
       put(credsPath(home), claudeDoc("old", "r0", 1));
       const env = baseEnv(home, { OAUTH_TOKEN_URL_OVERRIDE: server.url });
-      // Alternate who starts first, so each side gets to hold the lock.
-      const sides: Side[] = Array.from({ length: 8 }, (_, i) => SIDES[(i + round) % 2]!);
-      const drivers = sides.map((s) => new Driver(s, env));
+      const drivers = Array.from({ length: 8 }, () => new Driver(env));
       const out = await Promise.all(drivers.map((d) => d.call("getToken")));
       await Promise.all(drivers.map((d) => d.close()));
       expect(out).toEqual(Array(8).fill({ token: "access-1" }));
@@ -387,25 +390,26 @@ describe("credentials", () => {
     }
   }, 30_000);
 
-  for (const holder of SIDES) {
-    test(`a lock held by ${holder} makes the other side wait and reuse its pair`, async () => {
-      const waiter: Side = holder === "bun" ? "rust" : "bun";
-      const home = newHome();
-      const started = Promise.withResolvers<void>();
-      const server = tokenServer({ delayMs: 2_000, onRequest: () => started.resolve() });
-      put(credsPath(home), claudeDoc("old", "r0", 1));
-      const env = baseEnv(home, { OAUTH_TOKEN_URL_OVERRIDE: server.url });
-      const first = new Driver(holder, env);
-      const holding = first.call("getToken");
-      await started.promise;
-      expect(existsSync(`${credsPath(home)}.lock`)).toBe(true);
-      const second = new Driver(waiter, env);
-      expect(await second.call("getToken")).toEqual({ token: "access-1" });
-      expect(await holding).toEqual({ token: "access-1" });
-      expect(server.seen).toHaveLength(1);
-      await Promise.all([first.close(), second.close()]);
-    }, 20_000);
-  }
+  test("a lock as Bun wrote it makes Rust wait and reuse the pair its holder saves", async () => {
+    const home = newHome();
+    const lock = `${credsPath(home)}.lock`;
+    // The lock Bun held during a renewal, as it wrote it.
+    const held = cases.take<{ text: string; mode: number }>(current);
+    const server = tokenServer();
+    put(credsPath(home), claudeDoc("old", "r0", 1));
+    // A live holder: this process.
+    writeFileSync(lock, held.text.replace('"pid":N', `"pid":${process.pid}`).replace('"at":N', `"at":${Date.now()}`), { mode: held.mode });
+    const waiter = new Driver(baseEnv(home, { OAUTH_TOKEN_URL_OVERRIDE: server.url }));
+    let answered = false;
+    const waiting = waiter.call("getToken").finally(() => { answered = true; });
+    await Bun.sleep(1_000);
+    expect(answered).toBe(false);
+    put(credsPath(home), claudeDoc("access-1", "r1", Date.now() + HOUR));
+    rmSync(lock);
+    expect(await waiting).toEqual({ token: "access-1" });
+    expect(server.seen).toHaveLength(0);
+    await waiter.close();
+  }, 20_000);
 
   test("recovery after a 401", async () => {
     for (const [access, status] of [["other", 0], ["stale", 0], ["stale", 400], [null, 0]] as const) {
@@ -585,7 +589,8 @@ function mcpServer(mode: McpMode = {}) {
     const answer = (body: object) => {
       const headers = { "mcp-session-id": `s${session}` };
       if (!mode.sse) return Response.json({ jsonrpc: "2.0", id: msg.id, ...body }, { headers });
-      const data = `: ping\r\n\r\ndata: {"jsonrpc":"2.0","method":"progress"}\r\n\r\ndata: not json\r\n\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...body })}\r\n\r\n`;
+      const said = msg.params?._meta ? `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/progress", params: { ...msg.params._meta, progress: 1, message: " page one " } })}\r\n\r\n` : "";
+      const data = `: ping\r\n\r\n${said}data: {"jsonrpc":"2.0","method":"progress"}\r\n\r\ndata: not json\r\n\r\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, ...body })}\r\n\r\n`;
       return new Response(data, { headers: { ...headers, "content-type": "text/event-stream" } });
     };
     switch (msg.method) {
@@ -607,33 +612,9 @@ function mcpServer(mode: McpMode = {}) {
   return { url: `${url}/mcp`, log, reset: () => { session = 0; forgotten = false; tools = ["echo", "mount", "boom"]; log.length = 0; } };
 }
 
-function stdioServer(): string {
-  const path = join(root, "stdio-server.mjs");
-  put(path, `
-let buf = "";
-process.stdin.setEncoding("utf-8");
-const mode = process.argv[2];
-process.stdout.write("noise on stdout\\n");
-process.stdin.on("data", (c) => {
-  buf += c; let nl;
-  while ((nl = buf.indexOf("\\n")) !== -1) {
-    const m = JSON.parse(buf.slice(0, nl)); buf = buf.slice(nl + 1);
-    if (m.id === undefined) continue;
-    const send = (body) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, ...body }) + "\\n");
-    if (mode === "refuse") send({ error: { code: -1, message: "no thanks" } });
-    else if (m.method === "initialize") send({ result: { capabilities: { tools: {} }, serverInfo: { name: "pipe" } } });
-    else if (m.method === "tools/list") send(mode === "nolist" ? { error: { message: "cannot" } } : { result: { tools: [{ name: "env" }, { name: "die" }] } });
-    else if (m.params.name === "die") process.exit(3);
-    else send({ result: { content: [{ type: "text", text: [process.env.FROM_DEF, process.env.GATEWAY_TOKEN ?? "no-token", process.env.USER].join(" ") }] } });
-  }
-});
-`);
-  return path;
-}
-
 describe("MCP", () => {
   test("stdio: handshake, environment, a dying server, refusals", async () => {
-    const script = stdioServer();
+    const script = join(import.meta.dir, "fake-stdio-mcp.mjs");
     const def = (mode: string) => ({ type: "stdio", command: process.execPath, args: [script, mode], env: { FROM_DEF: "yes" } });
     await pair(() => ({ GATEWAY_TOKEN: "leak" }), async (d) => {
       const out: unknown[] = [await d.call("connect", { name: "ok", def: def("ok") }), await d.call("call", { name: "ok", tool: "env" }),
@@ -663,15 +644,15 @@ describe("MCP", () => {
         logs.push([...server.log].sort());
         return out;
       });
-      expect(logs[1]).toEqual(logs[0]!);
+      expect(logs[0]!).toEqual(cases.take(`${current}: requests`));
     });
   }
 
   test("fleet: states, specs, execute, re-list, exclusions", async () => {
-    const good = mcpServer({ listChanged: true });
+    const good = mcpServer({ listChanged: true, sse: true });
     const locked = mcpServer({ auth: () => "Bearer never" });
-    const script = stdioServer();
-    const [, status, specs, first] = await pair((home) => ({ TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }), async (d, home, side) => {
+    const script = join(import.meta.dir, "fake-stdio-mcp.mjs");
+    const [, status, specs, first, , , , , , , piped] = await pair((home) => ({ TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }), async (d, home) => {
       good.reset();
       put(join(home, "config.json"), { mcpServers: {
         "Good one": { type: "http", url: good.url },
@@ -682,10 +663,9 @@ describe("MCP", () => {
         heavy: { command: "npx", args: ["-y", "x"] },
         topics: { command: "node" },
       } });
-      // Rust receives what `resolveInheritedMcp` answers: that file is another card's.
-      const probe = side === "bun" ? d : new Driver("bun", baseEnv(home, { TOPICS_MCP_CONFIG_FILE: join(home, "config.json") }));
-      const resolved = await probe.call("resolve");
-      if (probe !== d) await probe.close();
+      // Rust receives what Bun's `resolveInheritedMcp` answered on this file.
+      Object.assign(roots, { good: good.url, locked: locked.url });
+      const resolved = JSON.parse(JSON.stringify(cases.take(`${current}: resolved`)).replaceAll("~HOME", home));
       const out: unknown[] = [await d.call("status")];
       await d.call("remount", { resolved });
       const status = await d.call("status");
@@ -693,7 +673,7 @@ describe("MCP", () => {
       for (const s of status.servers) if (s.name === "Zeta_1") s.reason = Boolean(s.reason);
       out.push(status, await d.call("specs"));
       for (const [tool, input] of [["mcp__Good_one__echo", { text: "x" }], ["mcp__Good_one__echo", { fail: true }], ["mcp__Good_one__boom", {}],
-        ["mcp__Good_one__mounted", {}], ["mcp__Good_one__mount", {}], ["mcp__Good_one__mounted", { text: "now" }], ["mcp__nope__x", {}]] as const) {
+        ["mcp__Good_one__mounted", {}], ["mcp__Good_one__mount", {}], ["mcp__Good_one__mounted", { text: "now" }], ["mcp__nope__x", {}], ["mcp__pipe__env", {}]] as const) {
         out.push(await d.call("execute", { tool, input }));
       }
       out.push((await d.call("specs")).map((s: any) => s.name));
@@ -704,7 +684,7 @@ describe("MCP", () => {
     expect(status.servers.map((s: any) => [s.name, s.state])).toEqual([["chrome-devtools", "excluded"], ["Good one", "ready"],
       ["heavy", "excluded"], ["locked", "needs-auth"], ["pipe", "ready"], ["Zeta_1", "failed"]]);
     expect(specs.map((s: any) => s.name)).toContain("mcp__Good_one__echo");
-    expect(first).toEqual({ content: "echo: x", isError: false });
+    expect([first, piped]).toEqual([{ content: "echo: x", isError: false, said: ["page one"] }, { content: "read", isError: false, said: ["Reading (1/3)", "50%", "7"] }]);
   });
 });
 

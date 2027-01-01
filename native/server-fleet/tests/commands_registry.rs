@@ -45,6 +45,7 @@ fn wait_until(what: impl Fn() -> bool) {
     }
 }
 
+/// @covers PROCESS-15
 #[test]
 fn a_burst_of_saves_is_one_deferred_write_and_it_lands_by_itself() {
     let f = fixture("save");
@@ -96,6 +97,7 @@ fn rows_the_engine_has_not_taken_survive_the_trim_and_are_told_once() {
     assert!(f.commands.forgotten_end("j0").is_some());
 }
 
+/// @covers PROCESS-13
 #[test]
 fn a_relaunch_without_wake_goes_to_the_parent_only_for_the_same_command() {
     let f = fixture("parent");
@@ -155,6 +157,7 @@ mod processes {
         f.commands.start_command_process(db, input).unwrap().unwrap()
     }
 
+    /// @covers CARDPROCESS-01
     #[test]
     fn closing_a_card_stops_its_groups_and_leaves_the_others() {
         let f = fixture("cards");
@@ -193,4 +196,25 @@ mod processes {
         wait_until(|| f.commands.running_rows().is_empty());
         assert!(!process_group_alive(started.pid));
     }
+}
+
+
+/// @covers CMDRUN-08
+#[test]
+fn a_dropped_run_is_recalled_with_its_outcome_and_its_log() {
+    let f = fixture("recall");
+    let mut build = row("build", Some(meta("s", "t")));
+    build.project_path = "/mine".into();
+    build.exit_code = Some(3);
+    f.commands.insert_running(build);
+    f.commands.add_to_recent("build");
+    for i in 0..11 {
+        let id = format!("other{i}");
+        f.commands.insert_running(row(&id, None));
+        f.commands.add_to_recent(&id);
+    }
+    assert!(f.commands.row("build").is_none());
+    let recalled = f.commands.recalled_row("build").expect("remembered");
+    assert_eq!((recalled.project_path.as_str(), recalled.exit_code), ("/mine", Some(3)));
+    assert_eq!(recalled.output, ["[log no longer on disk: only the outcome is known]"]);
 }

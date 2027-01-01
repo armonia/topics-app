@@ -4,14 +4,16 @@
 # nessuno toglieva (cura alla fonte in ~/bin/offload-hetzner del Mac: la copia privata si toglie a fine giro).
 # Qui la rete per tutti i bacini del nodo, misurati uno per uno:
 #   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
-#               cestino offload oltre 2 giorni, _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
+#               cestino offload oltre 2 giorni, Cestino di Topics (file uguali uniti, voci oltre 14 giorni),
+#               _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
 #               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno, /tmp privati dei runner fermi da 6 ore
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload senza processi ne' scritture da 6 ore (dalla piu' vecchia), anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
 #               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
+#   under 12 GB free: the shared cargo folders are emptied without waiting for idle minutes (cargo_emergency)
 # Mai, in nessuno dei due casi, una copia offload col file di vita del giro fresco (w/.vivi).
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
-# Mai toccati: dati del nodo Topics (~topics/.topics fuori dai node_modules dei worktree e dalla cache cargo condivisa,
+# Mai toccati: dati del nodo Topics (~topics fuori dal Cestino, dai node_modules dei worktree e dalla cache cargo condivisa,
 # primary-precopy), /root, sistema.
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
@@ -178,17 +180,107 @@ under_cap() {  # folder GB: true also when the size cannot be read
   out=$(du -xsm "$1" 2>/dev/null) || return 0
   [ "${out%%[!0-9]*}" -lt $(( $2 * 1024 )) ]
 }
+# The fourth level is a Topics checkout inside a copy: w/<copy>/repo/native/<program>/target.
 cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
-  local t c
-  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$CARGO_SHARED"/*; do
+  local t c why
+  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$OFF"/w/*/*/*/*/target "$CARGO_SHARED"/*; do
     [ -f "$t/CACHEDIR.TAG" ] || continue
-    case "$t" in "$OFF"/w/*) c=${t#"$OFF"/w/}; c="$OFF/w/${c%%/*}" ;; *) c=$t ;; esac
-    busy "$c" && continue
-    idle_min "$t" 30 3 || continue
+    why=""
+    case "$t" in
+      "$OFF"/w/*) c=${t#"$OFF"/w/}; c="$OFF/w/${c%%/*}"; alive "$c" && why="the run of its copy is alive" ;;
+      *) c=$t ;;
+    esac
+    if [ -z "$why" ] && busy "$c"; then why="a process works inside"; fi
+    if [ -z "$why" ] && ! idle_min "$t" 30 3; then why="written in the last 30 minutes"; fi
+    if [ -n "$why" ]; then
+      [ "$1" -gt 0 ] && ! under_cap "$t" "$1" && log "keeping cargo-target $t over the ${1}G cap: $why"
+      continue
+    fi
     if ! idle_min "$t" "$2" 3; then
       [ "$1" -gt 0 ] && under_cap "$t" "$1" && continue
     fi
     drop cargo-target "$t"
+  done
+}
+
+# Emergency for the shared cargo folders (30/12: one grew to 15.8 GB in under two hours and left 4.3 GB free; cards
+# compile back to back, so it never had 30 idle minutes). Under EMERGENCY_GB free (12) a folder is emptied when no
+# cargo or rustc runs for its owner and nothing holds a file in it. Cargo's own locks are taken first and held until
+# the end, so a build that starts meanwhile waits. The lock files and CACHEDIR.TAG stay: without its lock file the
+# next cargo would make a new one and go ahead, and cargo writes the tag only when it creates the folder.
+EMERGENCY_GB=${NODE_DISK_CARGO_FREE_GB:-12}
+disk_low() {  # false when the free space cannot be read
+  local gb=${NODE_DISK_FREE_GB:-}
+  [ -n "$gb" ] || gb=$(df -B1M --output=avail "$CARGO_SHARED" 2>/dev/null | awk 'NR==2{print int($1/1024)}')
+  [[ $gb =~ ^[0-9]+$ ]] && [ "$gb" -lt "$EMERGENCY_GB" ]
+}
+cargo_running() {  # folder: true when its owner has a build alive, and when that cannot be read
+  local uid all
+  uid=$(stat -c %u "$1" 2>/dev/null) || return 0
+  all=$(ps -e -o euid=,comm= 2>/dev/null) || return 0
+  [ -n "$all" ] || return 0
+  printf '%s\n' "$all" |
+    awk -v u="$uid" '$1==u && $2 ~ /^(cargo|cargo-.*|rustc|rustdoc|clippy-driver|build-script-.*)$/{f=1} END{exit !f}'
+  [ $? -ne 1 ]  # 1: none. 0: running. 2: awk failed
+}
+# True when a live process has its cwd, executable, an open or a mapped file under the folder, and when a live process
+# cannot be read. The guard runs as root; without root (the tests) other users' processes are unreadable by design.
+# Lock files are left out: the guard holds them itself, and a cargo holding one is caught by cargo_running.
+open_under() {  # resolved folder
+  local p argv out
+  for p in /proc/[0-9]*; do
+    argv=()
+    if ! { mapfile -d '' argv < "$p/cmdline"; } 2>/dev/null; then [ -d "$p" ] && return 0; continue; fi
+    [ ${#argv[@]} -gt 0 ] || continue  # a zombie or a kernel thread holds nothing
+    out=$(find "$p/cwd" "$p/exe" "$p/fd" -ignore_readdir_race -maxdepth 1 -type l -printf '%l\n' 2>/dev/null &&
+      cat "$p/maps" 2>/dev/null) || { [ "$EUID" -eq 0 ] && [ -d "$p" ] && return 0; }
+    out=$(printf '%s\n' "$out" | grep -v '/\.cargo-lock$')
+    case $'\n'"$out"$'\n' in *"$1/"*|*$'\n'"$1"$'\n'*) return 0 ;; esac
+  done
+  return 1
+}
+in_use() {  # folder, resolved folder: says why it must stay, nothing when it is free
+  if cargo_running "$1"; then echo "cargo or rustc is running"; elif open_under "$2"; then echo "a file inside is open"; fi
+}
+empty_shared() {  # folder
+  local t=$1 real locks lock fd fds=() why="" before after mb
+  # nothing but locks and tag: already emptied
+  [ -n "$(find "$t" -xdev -type f ! -name .cargo-lock ! -path "$t/CACHEDIR.TAG" -print -quit 2>/dev/null)" ] || return 0
+  real=$(readlink -f "$t") || why="path not readable"
+  locks=$(find "$t" -maxdepth 3 -type f -name .cargo-lock 2>/dev/null) || why="cargo locks not readable"
+  while [ -z "$why" ] && IFS= read -r lock; do
+    [ -n "$lock" ] || continue
+    # read only: never create or truncate a lock, a root-owned one would stop the owner's next build
+    if ! { exec {fd}<"$lock"; } 2>/dev/null; then why="cargo lock not readable"; break; fi
+    fds+=("$fd")
+    flock -n "$fd" 2>/dev/null || why="cargo lock not taken"
+  done <<<"$locks"
+  [ -n "$why" ] || why=$(in_use "$t" "$real")
+  if [ -z "$why" ]; then
+    before=$(du -xsm "$t" 2>/dev/null | cut -f1)
+    [[ $before =~ ^[0-9]+$ ]] || why="size not readable"
+  fi
+  # Asked again: `du` on 15 GB takes long enough for a build to start, and the delete would take its files away.
+  [ -n "$why" ] || why=$(in_use "$t" "$real")
+  if [ -n "$why" ]; then
+    log "keeping cargo-shared $t: $why"
+  else
+    after=0
+    if [ -z "$DRY" ]; then
+      # folders that still hold a lock file refuse the delete, which is what we want
+      find "$t" -xdev -mindepth 1 -depth ! -name .cargo-lock ! -path "$t/CACHEDIR.TAG" -delete 2>/dev/null
+      after=$(du -xsm "$t" 2>/dev/null | cut -f1); [[ $after =~ ^[0-9]+$ ]] || after=$before
+    fi
+    mb=$((before - after)); BASIN[cargo-shared]=$(( ${BASIN[cargo-shared]:-0} + mb )); FREED=$((FREED + mb))
+    log "$([ -n "$DRY" ] && echo toglierei || echo tolgo) cargo-shared $(awk -v m="$mb" 'BEGIN{printf "%.1f", m/1024}')G $t"
+  fi
+  for fd in "${fds[@]}"; do exec {fd}<&-; done
+}
+cargo_emergency() {
+  local t
+  disk_low || return 0
+  for t in "$CARGO_SHARED"/*; do
+    [ -f "$t/CACHEDIR.TAG" ] && [ ! -L "$t" ] && empty_shared "$t"
   done
 }
 
@@ -392,6 +484,39 @@ ci_docker_cache() {
   done
 }
 
+# Bins of offload. A name that starts with a dot counts too: `cestino*/*` does not match it, and 3.9 GB of browser
+# caches stayed there five days (01/01/2027). The age is the ctime: moving a folder sets it, its mtime stays old.
+empty_bins() {  # minutes
+  local d
+  while IFS= read -r -d '' d; do drop cestino "$d"
+  done < <(find "$OFF"/cestino*/ -mindepth 1 -maxdepth 1 -cmin +"$1" -print0 2>/dev/null)
+}
+
+# Topics moves the checkouts of closed cards to its user's trash, and on Linux nothing empties it: 14.9 GB in five days
+# (01/01/2027), 43 copies of one repository. Once a day identical files become hard links, which loses nothing (2.2 GB
+# left); an entry goes TRASH_DAYS after the date written when it was thrown away. Without a date it stays.
+TRASH_STAMP=${STATE%/*}/trash.stamp
+topics_trash() {
+  local trash=$TOPICS_HOME/.local/share/Trash info at entry before after now=${NODE_DISK_NOW:-$(date +%s)}
+  for info in "$trash"/info/*.trashinfo; do
+    at=$(sed -n 's/^DeletionDate=//p' "$info" 2>/dev/null | head -1)
+    [ -n "$at" ] && at=$(date -d "$at" +%s 2>/dev/null) || continue
+    [ $((now - at)) -ge $(( ${TRASH_DAYS:-14} * 86400 )) ] || continue
+    entry=$trash/files/$(basename "$info" .trashinfo)
+    drop topics-trash "$entry"
+    [ -n "$DRY" ] || [ -e "$entry" ] || rm -f "$info"
+  done
+  [ -n "$DRY" ] || [ -z "$(find "$TRASH_STAMP" -mmin -1380 2>/dev/null)" ] || return 0
+  [ -d "$trash/files" ] && command -v hardlink >/dev/null 2>&1 || return 0
+  [ -n "$DRY" ] && { log "unirei i file uguali del Cestino di Topics"; return 0; }
+  before=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  hardlink -o -t "$trash/files" >/dev/null 2>&1
+  after=$(df -BM --output=avail / | awk 'NR==2{print $1+0}')
+  [ "$after" -gt "$before" ] && { BASIN[topics-trash]=$(( ${BASIN[topics-trash]:-0} + after - before )); FREED=$((FREED + after - before)); }
+  log "Cestino di Topics: file uguali uniti, liberati $(( after - before )) MB"
+  touch "$TRASH_STAMP"
+}
+
 # _temp and checkouts of the runners with no job
 runner_temp() {
   local r t
@@ -413,10 +538,11 @@ runner_work() {
 
 BEFORE=$(free_pct)
 # --- sempre ---
+cargo_emergency  # first: the only rule that cannot wait for the slow ones
 docker_basin
 offload_copies 7
 preview_copies 7
-for d in "$OFF"/cestino*/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mtime +1)" ] && drop cestino "$d"; done
+empty_bins 2880
 runner_temp
 playwright_old
 caches "${CACHE_CAP_GB:-4}"
@@ -427,6 +553,7 @@ stray_builds
 ci_docker_cache
 runner_diag
 runner_dedup
+topics_trash
 
 # --- sotto soglia: fino all'obiettivo, dal meno costoso ---
 PRESSURE=0
@@ -434,7 +561,7 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   PRESSURE=1; log "sotto il ${THRESHOLD}% libero ($(free_pct)%): pulizia fino al ${TARGET}%"
   ok_now || offload_pressure
   ok_now || preview_copies 1
-  ok_now || for d in "$OFF"/cestino*/*; do [ -e "$d" ] && [ -n "$(find "$d" -maxdepth 0 -mmin +120)" ] && drop cestino "$d"; done
+  ok_now || empty_bins 120
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
   ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
   ok_now || caches 0

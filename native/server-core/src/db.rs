@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::panic::Location;
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -15,14 +15,24 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use crate::off_loop::off_the_loop_of;
 use crate::writer_watch::{held_here, inside_a_write, AskedWrite, WriterHold};
 
-/// `PRAGMA busy_timeout` of `server/db.ts`.
+/// `PRAGMA busy_timeout` of `scripts/lib/db/db.ts`.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
 const READERS: usize = 4;
-/// Page cache of one reader, in KiB. A ceiling, filled by what the reader reads.
-const READER_CACHE_KIB: i64 = 16_000;
-/// The same for the pool that serves the chats: what Bun holds on its one connection.
-/// Under it a long chat does not fit, and every pass over its rows reads the file again.
-const CHAT_READER_CACHE_KIB: i64 = 64_000;
+/// Page cache of one reader, in KiB. It holds what the file map cannot: the pages
+/// still in the write-ahead log. Each reader of each pool has its own, and filled
+/// they are memory of the server that nothing gives back.
+const READER_CACHE_KIB: i64 = 4_000;
+/// The same for the pool that serves the chats, whose rows are the largest.
+const CHAT_READER_CACHE_KIB: i64 = 8_000;
+/// How many prepared statements a connection keeps. One read of the board is about forty
+/// different ones: with the sixteen of the library each pushed out the one asked next.
+const KEPT_STATEMENTS: usize = 64;
+/// How much of the database file a reader maps instead of copying into its cache.
+/// The mapped pages are the system's file cache: one copy for every reader, and
+/// the system takes them back when memory runs short. The whole file has to fit:
+/// what lies past the map is read with one system call per page, and the newest rows
+/// are the ones at the end.
+const MAPPED_BYTES: i64 = 16 << 30;
 
 #[derive(Debug)]
 pub enum DbError {
@@ -63,6 +73,35 @@ const SCHEMA_READS: [&str; 5] = ["table_info", "table_xinfo", "index_list", "ind
 /// Handed to [`Db::new`] in place of the tables, when no other process writes them.
 pub const SOLE_WRITER: &str = "*";
 
+/// Who is told which rows a write touched, as `(table, rowid)`.
+type Told = Box<dyn Fn(Vec<(&'static str, i64)>) + Send + Sync>;
+
+/// The rows of some tables, followed through every write of a [`Db`].
+#[derive(Default)]
+struct Watch {
+    of: OnceLock<(&'static [&'static str], Told)>,
+    touched: Mutex<Vec<(&'static str, i64)>>,
+}
+
+impl Watch {
+    /// SQLite calls it for each row, before the commit: it only takes note.
+    fn note(&self, table: &str, row: i64) {
+        let Some(table) = self.of.get().and_then(|(tables, _)| tables.iter().find(|t| **t == table)) else { return };
+        let mut touched = lock(&self.touched);
+        if touched.last() != Some(&(*table, row)) {
+            touched.push((*table, row));
+        }
+    }
+
+    /// After the commit, with the writer given back. A row whose write was rolled back is told too.
+    fn tell(&self) {
+        let touched = std::mem::take(&mut *lock(&self.touched));
+        if let Some((_, told)) = self.of.get().filter(|_| !touched.is_empty()) {
+            told(touched);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Db {
     inner: Arc<Inner>,
@@ -77,6 +116,7 @@ struct Inner {
     returned: Condvar,
     writer: Mutex<Option<Connection>>,
     refused: Arc<Mutex<Option<String>>>,
+    watch: Arc<Watch>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -112,13 +152,13 @@ impl Db {
         Self::with_reader_cache(path, owned, READER_CACHE_KIB)
     }
 
-    /// The pool that serves the chats, the only one with the large cache: the server keeps
-    /// four pools of four readers open, and all of them large would add up to 1 GB.
+    /// The pool that serves the chats, the only one with the larger cache.
     pub fn for_chats(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>) -> Self {
         Self::with_reader_cache(path, owned, CHAT_READER_CACHE_KIB)
     }
 
     fn with_reader_cache(path: Option<PathBuf>, owned: impl IntoIterator<Item = String>, reader_cache_kib: i64) -> Self {
+        crate::write_fence::arm();
         Self {
             inner: Arc::new(Inner {
                 path,
@@ -128,8 +168,16 @@ impl Db {
                 returned: Condvar::new(),
                 writer: Mutex::new(None),
                 refused: Arc::default(),
+                watch: Arc::default(),
             }),
         }
+    }
+
+    /// Follows the rows of `tables` through every write of this `Db`: the one place all of them
+    /// pass. `told` runs on the thread that wrote, after the commit: it must not wait for anybody.
+    /// One watcher per `Db`: the first stays, and `false` says it was not this one.
+    pub fn watch_rows(&self, tables: &'static [&'static str], told: impl Fn(Vec<(&'static str, i64)>) + Send + Sync + 'static) -> bool {
+        self.inner.watch.of.set((tables, Box::new(told))).is_ok()
     }
 
     /// The database file, for what is kept beside it.
@@ -176,6 +224,8 @@ impl Db {
         if borrowed.db.is_none() {
             let db = topics_gate::open_read_only(path)?;
             db.pragma_update(None, "cache_size", -inner.reader_cache_kib)?;
+            db.pragma_update(None, "mmap_size", MAPPED_BYTES)?;
+            db.set_prepared_statement_cache_capacity(KEPT_STATEMENTS);
             borrowed.db = Some(db);
         }
         let Some(connection) = &borrowed.db else { return Err(DbError::Unavailable) };
@@ -229,9 +279,9 @@ impl Db {
         let path = inner.path.as_ref().ok_or(DbError::Unavailable)?;
         self.not_inside_its_own_write(at)?;
         let mut writer = lock(&inner.writer);
-        let _hold = WriterHold::note(Arc::as_ptr(&self.inner) as usize, at);
+        let hold = WriterHold::note(Arc::as_ptr(&self.inner) as usize, at);
         if writer.is_none() {
-            *writer = Some(open_writer(path, inner.owned.clone(), inner.refused.clone())?);
+            *writer = Some(open_writer(path, inner.owned.clone(), inner.refused.clone(), inner.watch.clone())?);
         }
         let Some(connection) = writer.as_ref() else { return Err(DbError::Unavailable) };
         *lock(&inner.refused) = None;
@@ -240,7 +290,11 @@ impl Db {
         if !connection.is_autocommit() {
             let _ = connection.execute_batch("ROLLBACK");
         }
-        match (answer, lock(&inner.refused).take()) {
+        let refused = lock(&inner.refused).take();
+        drop(hold);
+        drop(writer);
+        inner.watch.tell();
+        match (answer, refused) {
             (_, Some(table)) => Err(DbError::NotOwned(table)),
             (answer, None) => Ok(answer?),
         }
@@ -272,15 +326,17 @@ pub fn write_transaction<T, E: From<rusqlite::Error>>(db: &Connection, work: imp
     }
 }
 
-fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<Option<String>>>) -> rusqlite::Result<Connection> {
+fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<Option<String>>>, watch: Arc<Watch>) -> rusqlite::Result<Connection> {
     // Never creates the file: the schema and its migrations are Bun's.
     let mut db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
     db.busy_timeout(BUSY_TIMEOUT)?;
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "synchronous", "NORMAL")?;
+    db.set_prepared_statement_cache_capacity(KEPT_STATEMENTS);
     // The lock is taken when a transaction begins. Deferred, one that reads first and writes
     // after another connection committed is refused at once, whatever the busy timeout says.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
+    db.update_hook(Some(move |_, _: &str, table: &str, row| watch.note(table, row)))?;
     db.authorizer(Some(move |context: AuthContext<'_>| {
         // What a trigger or a view of the schema does is the schema's, not the slice's.
         if context.accessor.is_some() {
@@ -329,6 +385,15 @@ mod tests {
         path
     }
 
+    /// @covers PERF-DB-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_reader_maps_a_database_of_several_gigabytes() {
+        let db = Db::new(Some(fixture("mapped")), ["mine".to_string()]);
+        let mapped: i64 = db.read(|c| c.query_row("PRAGMA mmap_size", [], |r| r.get(0))).await.unwrap();
+        // SQLite's own limit cuts any request at 2 GB unless the build raises it.
+        assert!(mapped >= 8 << 30, "mapped {mapped}");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_write_reaches_owned_tables_only() {
         let db = Db::new(Some(fixture("owned")), ["mine".to_string()]);
@@ -338,6 +403,21 @@ mod tests {
         assert!(matches!(db.write(|c| c.execute_batch("DROP TABLE mine")).await, Err(DbError::NotOwned(_))));
         let rows: i64 = db.read(|c| c.query_row("SELECT (SELECT COUNT(*) FROM mine) * 10 + (SELECT COUNT(*) FROM theirs)", [], |r| r.get(0))).await.unwrap();
         assert_eq!(rows, 10);
+    }
+
+    #[test]
+    fn whoever_watches_a_table_is_told_its_rows_after_the_commit() {
+        let db = Db::new(Some(fixture("watched")), ["mine".to_string(), "theirs".to_string()]);
+        let (tell, told) = std::sync::mpsc::channel();
+        let reader = db.clone();
+        assert!(db.watch_rows(&["mine"], move |rows| {
+            let seen: i64 = reader.read_blocking(|c| c.query_row("SELECT COUNT(*) FROM mine", [], |r| r.get(0))).unwrap();
+            tell.send((rows, seen)).unwrap();
+        }));
+        db.write_blocking(|c| c.execute("INSERT INTO theirs VALUES (1)", [])).unwrap();
+        db.write_blocking(|c| c.execute("INSERT INTO mine VALUES (1)", [])).unwrap();
+        assert_eq!(told.try_recv().unwrap(), (vec![("mine", 1)], 1));
+        assert!(told.try_recv().is_err());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -384,6 +464,54 @@ mod tests {
         }
         let pool = lock(&db.inner.readers);
         assert!(pool.0.len() <= READERS && pool.1 == pool.0.len(), "{} idle of {}", pool.0.len(), pool.1);
+    }
+
+    /// @covers RUSTSRV-14
+    #[test]
+    fn what_a_reader_reads_is_not_copied_into_the_server() {
+        let path = fixture("mapped");
+        // 40 MB of rows, all of them moved from the log into the file.
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) INSERT INTO mine SELECT randomblob(4000) FROM n;
+                 PRAGMA wal_checkpoint(TRUNCATE);",
+            )
+            .unwrap();
+        let db = Db::for_chats(Some(path), []);
+        let (bytes, cached) = db
+            .read_blocking(|c| {
+                let bytes: i64 = c.query_row("SELECT sum(length(hex(v))) FROM mine", [], |r| r.get(0))?;
+                let (mut now, mut high) = (0, 0);
+                // SAFETY: the handle lives as long as `c`, and the call only reads its counters.
+                unsafe { rusqlite::ffi::sqlite3_db_status(c.handle(), rusqlite::ffi::SQLITE_DBSTATUS_CACHE_USED, &mut now, &mut high, 0) };
+                Ok((bytes, now))
+            })
+            .unwrap();
+        assert_eq!(bytes, 80_000_000);
+        assert!(cached < 4_000_000, "{cached} bytes of the file stayed in the cache of one reader");
+    }
+
+    /// One read of the board asks about forty different queries, then the same again.
+    #[test]
+    fn a_connection_keeps_the_statements_of_a_whole_board() {
+        let db = Db::new(Some(fixture("statements")), ["mine".to_string()]);
+        let kept = |c: &Connection| -> rusqlite::Result<usize> {
+            for n in 0..40 {
+                c.prepare_cached(&format!("SELECT v + {n} FROM mine"))?.query([])?.next()?;
+            }
+            let (mut kept, mut statement) = (0, std::ptr::null_mut());
+            loop {
+                // SAFETY: the handle lives as long as `c`, and nothing prepares or drops a statement meanwhile.
+                statement = unsafe { rusqlite::ffi::sqlite3_next_stmt(c.handle(), statement) };
+                if statement.is_null() {
+                    return Ok(kept);
+                }
+                kept += 1;
+            }
+        };
+        assert!(db.read_blocking(kept).unwrap() >= 40, "a reader");
+        assert!(db.write_blocking(kept).unwrap() >= 40, "the writer");
     }
 
     /// Every reader held by a query that waits to write, and the write that runs asks for

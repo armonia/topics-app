@@ -58,6 +58,27 @@ impl OnMain {
     }
 }
 
+/// What of a delivery's whole branch main does not have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BranchRest {
+    Nothing,
+    Commit(String),
+    /// Git or GitHub did not answer.
+    Unknown,
+}
+
+impl BranchRest {
+    /// The door's answer as a script writes it: `null`, a sha, or `"unknown"`.
+    pub fn from_word(said: &Value) -> Self {
+        match said.as_str() {
+            Some("unknown") => Self::Unknown,
+            Some(sha) => Self::Commit(sha.to_string()),
+            None if said.is_null() => Self::Nothing,
+            None => Self::Unknown,
+        }
+    }
+}
+
 /// What keeps a reviewer from starting: the CI of the delivery's pull request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PrCi {
@@ -77,8 +98,13 @@ pub trait ReviewDoors {
     fn person_paths(&mut self, project_id: &str) -> Vec<Value>;
     /// `unit_ran_in_ci`: the pull request CI ran the unit suite green on this very commit.
     fn inspect(&mut self, card: &ScheduledReviewCard, files: &[String], unit_ran_in_ci: bool) -> Result<InspectionReport, String>;
+    /// The branch the card's repository integrates on.
+    fn work_branch(&mut self, _card: &ScheduledReviewCard) -> String {
+        "main".to_owned()
+    }
     fn false_main_claims(&mut self, card: &ScheduledReviewCard) -> Result<Option<Vec<String>>, String>;
     fn on_main(&mut self, card: &ScheduledReviewCard) -> Result<Option<OnMain>, String>;
+    fn outside_main(&mut self, card: &ScheduledReviewCard) -> Result<BranchRest, String>;
     fn bounced_before(&mut self, card: &ScheduledReviewCard) -> Option<String>;
     fn sense(&mut self, card: &ScheduledReviewCard, files: &[String], options: Option<&SenseOptions>) -> Result<SenseVerdict, String>;
     fn covers(&mut self, _project_id: &str) -> Vec<String> {

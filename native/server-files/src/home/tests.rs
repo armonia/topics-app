@@ -47,6 +47,7 @@ fn code<T: std::fmt::Debug>(result: Result<T>) -> &'static str {
     result.expect_err("refused").code
 }
 
+/// @covers HOME-FILE-01
 #[test]
 fn outside_the_home_nothing_is_listed_read_written_or_moved() {
     let f = Fixture::new("outside");
@@ -66,6 +67,7 @@ fn outside_the_home_nothing_is_listed_read_written_or_moved() {
     assert_eq!(fs::read_to_string(&file).unwrap(), "theirs");
 }
 
+/// @covers HOME-FILE-03
 #[cfg(unix)]
 #[test]
 fn a_link_that_leads_out_is_listed_and_nothing_behind_it_is_reachable() {
@@ -191,7 +193,9 @@ fn a_save_cut_in_half_is_finished_only_when_it_is_certainly_ours() {
 fn an_instant_reads_the_same_from_every_clock_of_a_file() {
     for (secs, nanos) in [(1_798_388_713_u64, 281_377_395_u32), (1_798_384_000, 1), (1_798_384_001, 999_999_999)] {
         let at = std::time::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
-        assert_eq!(super::disk::ms(Ok(at)), secs as f64 * 1000.0 + f64::from(nanos) / 1e6, "{secs}.{nanos}");
+        // What the system kept of it: Windows counts in steps of 100 ns.
+        let kept = at.duration_since(std::time::UNIX_EPOCH).unwrap();
+        assert_eq!(super::disk::ms(Ok(at)), kept.as_secs() as f64 * 1000.0 + f64::from(kept.subsec_nanos()) / 1e6, "{secs}.{nanos}");
     }
 }
 

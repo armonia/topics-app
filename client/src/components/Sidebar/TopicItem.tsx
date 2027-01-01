@@ -15,10 +15,11 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import { useSessionActivity, useTopicLoading } from '@/state/signals';
 import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
-import { fillsRow, mostUrgent, rowState } from '@/lib/rowState';
+import { fillsRow, mostUrgent, rowState, saysMore, signOf, type RowState } from '@/lib/rowState';
+import { useAskOfOwner, useStandsWaiting } from '@/state/chatStandsWaiting';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
-import { useChildRow } from '@/state/childWork';
+import { useAgentsAtWork, useChildRow } from '@/state/childWork';
 import { useSubjectWork } from '@/state/subjectWork';
 import { SwapIce } from '@/components/Shared/SwapIce';
 import { SwapFreezeLabel } from '@/components/Shared/SwapFreezeLabel';
@@ -39,9 +40,11 @@ import { openChatWithQuestions, NO_QUESTIONS, beyondQuestions, useQuestionsByCha
 import type { TopicCardsChipState } from './TopicCardsNest';
 import { RowCounts } from './RowCounts';
 import { RowSecondLine } from './RowSecondLine';
+import { secondLineStyle } from './secondLineStyle';
+import { RowLine } from './RowLine';
 import { useAsked, useChatCounts } from './useChatCounts';
 import { useWaitingWords } from '../Shared/useWaitingWords';
-import { RowEnd } from './RowEnd';
+import { RowEnd, RowSign, RowTitle } from './RowEnd';
 import { StateGlyph } from './StateGlyph';
 import type { TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
@@ -68,6 +71,8 @@ interface TopicItemProps {
   isExpanded: boolean;
   isOpen: boolean;
   isFocused: boolean;
+  /** Shut, with the row in front under it. */
+  holdsFront?: boolean;
   isPreview?: boolean;
   isArchived?: boolean;
   isProject?: boolean;
@@ -131,6 +136,12 @@ interface TopicItemProps {
   cards?: TopicCardsChipState;
   /** The pages of the chat's browser window, counted like its other children. */
   pages?: TopicPagesChipState;
+  /** How many work here, itself and the chats nested under it; absent on a chat with none. */
+  atWork?: number;
+  /** How many rows here have something for the person, itself included, once a nested one has: their most urgent state, and in words. */
+  insideCount?: number;
+  insideState?: RowState;
+  insideWords?: string;
   /** Move by drag (card 43ff321b): a chat dropped on the middle half of this
    *  row goes under this chat. One object for the whole sidebar (the row is
    *  `memo`); the top and bottom quarters stay the list's reorder. */
@@ -151,6 +162,7 @@ export const TopicItem = memo(function TopicItem({
   isExpanded,
   isOpen,
   isFocused,
+  holdsFront,
   isPreview,
   isArchived,
   isProject: _isProject,
@@ -170,6 +182,10 @@ export const TopicItem = memo(function TopicItem({
   worktree,
   cards,
   pages,
+  atWork,
+  insideCount = 0,
+  insideState = 'still',
+  insideWords = '',
   nestDrop,
 }: TopicItemProps) {
   useProjectNames();
@@ -210,23 +226,31 @@ export const TopicItem = memo(function TopicItem({
   /** The number of news beside them; none on the chat in front. */
   const shownCount = isFocused ? 0 : beyondQuestions(notificationCount, questions);
   const channelMark = CHANNEL_MARKS[topic.icon];
+  const waitsOn = useStandsWaiting(topic.id);
+  const askOfOwner = useAskOfOwner(topic.id);
+  const agents = useAgentsAtWork(topic.id);
+  // Neither a command Topics holds stopped nor a turn parked on the person is working.
+  const working = (loaderState !== null && loaderState !== 'waiting' && (isStreaming || !waitsOn) || childWorks) && !swapFreeze;
   const state = mostUrgent([
     rowState({
       tier: attention.lit ? attention.tier as AttentionTier : null,
-      // A command Topics holds stopped is not working: the second line says what it waits for.
-      working: (loaderState !== null || childWorks) && !swapFreeze,
-      asks: here.length > 0,
+      working,
+      waiting: waitsOn,
+      // A turn parked on the person asks them, wherever its question is written (a card's is on the card).
+      asks: here.length > 0 || askOfOwner !== null || loaderState === 'waiting',
       news: shownCount,
     }),
     // A child that asks, folded away under this row, asks from here.
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
   /** Only a row with something to say has a second line; a command held stopped says why. */
-  const second = fillsRow(state) || !!swapFreeze;
+  const second = saysMore(state) || !!swapFreeze;
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
+  /** It asks, and its agent or what it waits for goes on. */
+  const going = (working || waitsOn) && !(attention.lit && attention.tier === 'needs-you') && !asked.stopped;
   const waits = useWaitingWords(topic.id);
-  const counts = useChatCounts({ topicId: topic.id, here, state, subagents, cards, pages, servers, onAsk: openChatWithQuestions });
+  const counts = useChatCounts({ topicId: topic.id, subagents, cards, pages, servers });
 
   // NO `useSortable` HERE, and its absence is the point.
   //
@@ -250,6 +274,8 @@ export const TopicItem = memo(function TopicItem({
   // `draggable` + `handleDragStart`, finger via `useLongPress`/`useTouchDrag`.
   const sortableStyle = { marginLeft };
   const saveName = useInlineRename(topic.id);
+  /** The arrow's column is free: the sign of the state stands there. */
+  const lead = !subagents && !hasChildren && !channelMark && !saveName && signOf(state, going) !== null;
 
   // Tieni premuto = tasto destro. Su touch il menu contestuale non aveva altra
   // porta, e quella che c'era — il «...» con dentro Fissa e Archivia — era un
@@ -395,6 +421,7 @@ export const TopicItem = memo(function TopicItem({
       data-nest-target={nestHover || undefined}
       role="treeitem"
       aria-selected={isFocused}
+      data-front={holdsFront || undefined}
       aria-expanded={hasChildren ? isExpanded : undefined}
       aria-label={shownName}
       tabIndex={isFocused ? 0 : -1}
@@ -404,7 +431,8 @@ export const TopicItem = memo(function TopicItem({
       data-tab-state={tab}
       {...{ [ROW_EXIT_ATTR]: topicRowExitKey(topic.id) }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
+        // On the row itself: a button of its own (its arrow, a pill, its circle) answers its own press.
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
           e.preventDefault();
           onClick(e as unknown as React.MouseEvent);
         }
@@ -443,7 +471,7 @@ export const TopicItem = memo(function TopicItem({
         // accende al passaggio del mouse. Il `relative` che gli serve lo porta
         // già `sidebarRowCard`.
         `group ${ROW_CARD} ${ROW_WIDTH_SCOPE} flex items-center ${ROW_GAP} ${ROW_ONE} ${ROW_PX} cursor-pointer ${TAB_LABEL_TYPE} select-none`,
-        sidebarRowCard({ focused: isFocused, open: isOpen, tab }),
+        sidebarRowCard({ focused: isFocused || !!holdsFront, open: isOpen, tab }),
         // Preview panels show italic name
         isPreview && 'italic',
         archived && ARCHIVED_ROW,
@@ -490,9 +518,9 @@ export const TopicItem = memo(function TopicItem({
         >
           <FoldArrow open={isExpanded} />
         </button>
-      ) : depth > 0 && !channelMark ? (
+      ) : (depth > 0 || lead) && !channelMark ? (
         // Under a parent the arrow's column IS the step in: the names of a level start at one x, arrow or not.
-        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} /></span>
+        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} going={going} on={waits?.on} /></span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
@@ -545,7 +573,7 @@ export const TopicItem = memo(function TopicItem({
           {createElement(channelMark, { size: 14, 'aria-label': topic.icon, style: { color: topic.color } })}
         </span>
       )}
-      <div className="flex-1 min-w-0 flex flex-col justify-center row-words">
+      <div className="flex-1 min-w-0 flex flex-col justify-center row-words" style={secondLineStyle(Number(!!subagents || hasChildren || (depth > 0 && !channelMark) || lead) + Number(!!channelMark))}>
         {saveName ? (
           // Taller than the line it replaces, by as much as its margins take back.
           <RenameField
@@ -555,27 +583,42 @@ export const TopicItem = memo(function TopicItem({
             ariaLabel={tr('ctx.renameTopic')}
             className="-my-0.75 -ml-1 h-5 w-full"
           />
-        ) : <span data-row-name="chat" title={shownName} className={cn(
-          "truncate-tight",
-          // Its weight goes with the row's colour.
-          fillsRow(state) && 'font-semibold',
-        )}>
-          {shownName}
-        </span>}
+        ) : (
+          <RowTitle>
+            {/* Its weight goes with the row's colour. */}
+            <span data-row-name="chat" title={worktree && fillsRow(state) ? `${shownName} · ${tr('sidebar.inWorktree', { nome: worktree.name || tr('sidebar.worktree') })}` : shownName} className={cn('truncate-tight', fillsRow(state) && 'font-semibold')}>{shownName}</span>
+            <RowSign
+              state={state}
+              waits={waits}
+              going={going}
+              led={lead}
+              // A mother counts rows, as a project does; a chat alone what it has to say.
+              count={insideCount || (state === 'needs-you' ? asked.n : shownCount)}
+              inside={{ n: insideCount, state: insideState, words: insideWords }}
+              label={fillsRow(state) && insideCount > 0 ? insideWords : undefined}
+              // Who asks and goes on says so beside: its turn, its agents, or what it waits for.
+              atWork={atWork || (state === 'working' ? 0 : Math.max(Number(working), agents))}
+              standsBy={waitsOn && agents === 0}
+              open={subagents?.open}
+              onPress={(state === 'needs-you' || insideState === 'needs-you') && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
+            />
+          </RowTitle>
+        )}
         {/* FROZEN: the second line says it in words, in place of the preview.
             The rail has no room for a sentence and a lone snowflake there
             meant nothing to anybody; the subline is the row's own place for
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : second && <RowSecondLine topicId={topic.id} state={state} asking={here} />}
+          : second ? <RowSecondLine topicId={topic.id} sessionKey={topic.sessionKey} state={state} asking={here} ask={askOfOwner} />
+            : state === 'working' && !saveName && <RowLine work={work} leads={Number(!!subagents || hasChildren || (depth > 0 && !channelMark)) + Number(!!channelMark)} />}
       </div>
 
       {/* Where it works: in words only where the row has room, always in its tooltip. */}
-      {worktree && <WorktreeChip worktree={worktree} yields />}
-      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} />
+      {/* Beside a question, a failure or news the name needs the room: its tooltip and the menu say it. */}
+      {worktree && !fillsRow(state) && <WorktreeChip worktree={worktree} yields />}
       <RowSplitMap paneId={topic.id} />
-      {/* The quiet marks of the row, then its end. They fade together under the commands and never move. */}
+      {/* The quiet marks of the row, then its counts and its end: nothing stands between the last pill and the line at the right. */}
       <div className={`${ROW_TRAIL} flex items-center ${ROW_GAP} flex-shrink-0 empty:hidden`}>
         {trailDot}
         {pinned && (
@@ -597,13 +640,11 @@ export const TopicItem = memo(function TopicItem({
           </span>
         )}
       </div>
+      <RowCounts segments={counts} name={shownName} lead={(!!subagents || hasChildren || depth > 0 || lead ? 16 : 0) + (topic.icon in CHANNEL_MARKS ? 16 : 0)} quiet={subagents?.open} yields={insideCount > 0 && !!atWork} terse={fillsRow(state)} />
       <RowEnd
         state={state}
         since={state === 'working' ? turnSince ?? attention.since : attention.since}
         last={topic.updatedAt}
-        waits={waits}
-        count={state === 'needs-you' ? asked.n : shownCount}
-        onPress={state === 'needs-you' && asked.first && asked.first !== topic.id ? () => openChatWithQuestions(asked.first!) : undefined}
         time={work && (state === 'working' || state === 'still') ? <WorkedMinutes work={work} /> : undefined}
       />
 

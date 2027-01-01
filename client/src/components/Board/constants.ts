@@ -1,9 +1,10 @@
 import type { LucideIcon } from 'lucide-react';
+import { FACT_SIGNALS, NEUTRAL_CHIP } from '../../lib/rowState';
 import { PackageCheck, Square, TimerOff } from 'lucide-react';
 import { MAX_FANOUT, PARKED_STOPPED, PARKED_WAITED_OUT } from '../../lib/board';
 import type { TaskLabel, TaskStatus } from '../../lib/board';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
-import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
+import { STATUS_CHIP } from '../../lib/statusVisual';
 
 /** Compact prose for the shared ChatMarkdown renderer inside small board
  *  surfaces (session slices, comments, task description): small text, tight
@@ -52,9 +53,14 @@ export const PRIORITY_DOT: Record<number, string> = {
 };
 // 4-first: the dispatch queue serves higher priorities first.
 export const PRIORITY_ORDER = [4, 3, 2, 1, 0] as const;
-export const PRIORITY_LABEL: Record<number, string> = {
-  4: 'Urgente', 3: 'Alta', 2: 'Media', 1: 'Bassa', 0: 'Minima',
+const PRIORITY_LABEL_KEY: Record<number, string> = {
+  4: 'task.priority.urgent', 3: 'task.priority.high', 2: 'task.priority.medium', 1: 'task.priority.low', 0: 'task.priority.minimal',
 };
+/** The priority's name in the reader's language; undefined for a number out of range. */
+export function priorityLabel(tr: (key: string) => string, priority: number): string | undefined {
+  const key = PRIORITY_LABEL_KEY[priority];
+  return key ? tr(key) : undefined;
+}
 
 /**
  * The colour of a kanban column, on its glyph.
@@ -113,26 +119,26 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // fatti opposti non possono condividere un'etichetta, qualunque cosa dica il
   // tooltip. Un tooltip, poi, su un telefono non esiste.
   //
-  // Its glyph is the PENDING loader (`loaderState.ts`), the slow indigo orbit:
-  // the card waits on something that is not you, and time passes by itself.
-  waiting: { textKey: 'board.dispatch.waiting', cls: STATUS_CHIP.pending, titleKey: 'board.dispatch.waiting.title', pending: true },
-  starting: { textKey: 'board.dispatch.starting', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
+  // Its sign is the hourglass of the one table (`lib/rowState`): the card waits
+  // on something that is not you, and time passes by itself.
+  waiting: { textKey: 'board.dispatch.waiting', cls: FACT_SIGNALS.waiting.chip, titleKey: 'board.dispatch.waiting.title', Icon: FACT_SIGNALS.waiting.sign! },
+  starting: { textKey: 'board.dispatch.starting', cls: STATUS_CHIP.working },
   working: { textKey: 'board.dispatch.working', cls: STATUS_CHIP.working },
   // Both live in Review, but they ask different things of the human:
   // needs_input = the agent ASKED (answer required); delivered = clean
   // hand-off, the agent believes it's done (approve/reject).
   // Amber with the "your turn" mark, the same as every other "awaiting you"
   // in the app (`lib/statusVisual.ts`): rose is the Review COLUMN, not a state.
-  needs_input: { textKey: 'board.dispatch.needsInput', cls: STATUS_CHIP.wait, Icon: STATUS_ICON.wait },
+  needs_input: { textKey: 'board.dispatch.needsInput', cls: FACT_SIGNALS['needs-you'].chip, Icon: FACT_SIGNALS['needs-you'].sign! },
   delivered: { textKey: 'board.dispatch.delivered', cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300', titleKey: 'board.dispatch.delivered.title', Icon: PackageCheck },
   // Same state as `delivered`, opposite meaning: the reaper pushed the card into
   // review after every attempt was spent, so nobody handed anything over. Green
   // "consegnato" on that card is a promise the thread does not keep — the human
-  // opens it expecting work to judge and finds a run that died. Amber, and the
+  // opens it expecting work to judge and finds a run that died. Neutral, and the
   // word says who moved it.
   delivered_by_system: {
     textKey: 'board.dispatch.deliveredBySystem',
-    cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+    cls: NEUTRAL_CHIP,
     titleKey: 'board.dispatch.deliveredBySystem.title',
     Icon: PackageCheck,
   },
@@ -151,7 +157,7 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // config issue the human must fix first (no worktree / project unresolvable).
   // The specific reason rides in task.dispatchError → shown as the chip tooltip.
   failed: { textKey: 'board.dispatch.failed', cls: `${STATUS_CHIP.danger} ring-1 ring-red-400/40` },
-  blocked: { textKey: 'board.dispatch.blocked', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
+  blocked: { textKey: 'board.dispatch.blocked', cls: FACT_SIGNALS['needs-you'].chip },
   // 'stopped' = l'ha fermato una PERSONA (menu della card o bottone del
   // drawer). Neutro per costruzione: non è un fallimento e non c'è niente da
   // sistemare — il turno è stato tagliato e il task aspetta che tu lo rimetta
@@ -282,12 +288,17 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
   focus?.startsWith(DIFF_FOCUS_PREFIX) ? focus.slice(DIFF_FOCUS_PREFIX.length) : null;
 
 /**
- * A chip of the task composer, when its container is under 448px (a phone, a narrow pane): the glyph on top and one short
- * word under it, so four choices fit in one row and each says what it is. They were bare glyphs there, two of them the same.
+ * A chip of the task composer, whenever the composer is not at its full width (a phone, a tablet, a narrow pane): the glyph
+ * on top and one short word under it, so four choices fit in one row and each says what it is. The whole phrases need the
+ * full width (42rem): on a tablet they cut the first choice, halved the third and pushed the fourth out of sight.
  * On the container and not the viewport: a pane can be far narrower than any `sm:` breakpoint.
  */
-export const CHIP_STACK = '@max-md:min-w-0 @max-md:max-w-16 @max-md:flex-1 @max-md:shrink @max-md:flex-col @max-md:justify-center @max-md:gap-0.5 @max-md:px-0.5';
-export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-md:hidden';
+export const CHIP_STACK = '@max-[41rem]:min-w-0 @max-[41rem]:max-w-24 @max-[41rem]:flex-1 @max-[41rem]:shrink @max-[41rem]:flex-col @max-[41rem]:justify-center @max-[41rem]:gap-0.5 @max-[41rem]:px-0.5';
+export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-[41rem]:hidden';
+/** The two ways a chip says itself: the phrase beside the glyph, or the short word under it. */
+export const CHIP_PHRASE = 'truncate @max-[41rem]:hidden';
+export const CHIP_WORD = 'hidden w-full truncate text-center text-mini leading-none @max-[41rem]:block';
+export const CHIP_DOT = 'h-1.5 w-1.5 shrink-0 rounded-full @max-[41rem]:my-0.75';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.

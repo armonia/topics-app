@@ -204,6 +204,19 @@
   margin-block: -0.15em;
 }
 
+/* The title bar's height as room above a box that starts below it: the columns
+ * that do not pass under (the project's rail, a split's groups). */
+@utility mt-chrome-bar {
+  margin-top: var(--chrome-bar-h, 0px);
+}
+
+/* The page folded its fixed column on top: what scrolls below has no bar over
+ * it, so it gives no room back. `--chat-gutter` is registered and starts at 0:
+ * whoever reads it needs no fallback. */
+@utility chat-gutter-none {
+  --chat-gutter: 0px;
+}
+
 /* THE CONSUMPTION TREE (`ConsumptionTree.tsx`): name, state, time, CPU, memory, quota. Narrower, a column leaves:
  * the bars first (under 40rem of the LIST, not of the window), then time and quota, and on a phone the state goes
  * under the name and the memory leaves too. */
@@ -238,19 +251,6 @@
 /* Measured, and nobody to give it to: hatched, never a plain bar. */
 @utility consumption-unknown {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 3px, transparent 3px 6px);
-}
-
-/* The title bar's height as room above a box that starts below it: the columns
- * that do not pass under (the project's rail, a split's groups). */
-@utility mt-chrome-bar {
-  margin-top: var(--chrome-bar-h, 0px);
-}
-
-/* The page folded its fixed column on top: what scrolls below has no bar over
- * it, so it gives no room back. `--chat-gutter` is registered and starts at 0:
- * whoever reads it needs no fallback. */
-@utility chat-gutter-none {
-  --chat-gutter: 0px;
 }
 
 /* THE WORK METER (`WorkMeter.tsx`). The road past the estimate, in the ink of the line. */
@@ -454,6 +454,8 @@
   /* The width of the user card from which it draws the frame-rate curve
      (UserBarFigures): the 256 column has 228 inside, the 248 one 220. */
   --container-userbar-curve: 224px;
+  /* A bar with room for the names of the board's views beside their icons. */
+  --container-wide-bar: 112rem;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,
@@ -740,6 +742,13 @@
 :root[data-keyboard-tight] .yields-to-keyboard {
   display: none;
 }
+:root[data-keyboard-tight] .composer-row {
+  flex-wrap: nowrap;
+}
+:root[data-keyboard-tight] .composer-words {
+  order: 0;
+  flex-basis: 0%;
+}
 
 /* PWA viewport - apply safe areas properly */
 @supports (padding: env(safe-area-inset-top)) {
@@ -782,6 +791,7 @@
  * Pure neutral darks read "warm/muddy" on most displays; a faint cool cast gives
  * the premium near-black look (Linear/Vercel/Raycast) and kills the brownish feel. */
 .dark {
+  --primary-ink-chrome: var(--primary-dark);
   /* Il gemello della dichiarazione su `:root`: barre di scorrimento, controlli
    * nativi, tela dietro la pagina e caret passano al tema scuro. Vedi il perché,
    * coi numeri, accanto a `color-scheme: light` sopra. */
@@ -1331,13 +1341,12 @@ html {
   .scroll-rail-inner { top: 3px; bottom: 6px; }
   .sidebar-scroll .sidebar-scroll { scroll-padding-block: 6px; }
 
-  /* THE HEADER AND THE FOOT FLOAT OVER THE ROWS (23/12). At rest they have no ground: a blurred one, shaped as a
-   * tab (24/12: same corners, inset and gap), comes in only while a row is under them (`data-at-top` / `data-at-bottom`, `ScrollThumb`). The blur sits on a layer of its own,
-   * not on the bar, which would become the backdrop root of the menus inside it. */
+  /* THE HEADER AND THE FOOT FLOAT OVER THE ROWS (23/12). At rest they have no ground: one shaped as a
+   * tab (24/12: same corners, inset and gap), comes in only while a row is under them (`data-at-top` / `data-at-bottom`, `ScrollThumb`). */
   .sidebar-float { position: absolute; inset-inline: 0; z-index: 10; }
   /* The header takes pointer events down to the edge of its shape and no lower: the rows seen under it stay
-   * clickable. The pseudo box answers as the header itself, so the window still drags by it. No `clip-path` here,
-   * it would cut the rows out of the ground's backdrop. The foot needs none: its box starts where its shape does. */
+   * clickable. The pseudo box answers as the header itself, so the window still drags by it. No `clip-path` here:
+   * the ground fades in on its own. The foot needs none: its box starts where its shape does. */
   .sidebar-float-top { pointer-events: none; }
   .sidebar-float-top > :not(.sidebar-float-ground) { pointer-events: auto; }
   .sidebar-float-top::after {
@@ -1353,24 +1362,17 @@ html {
     position: absolute;
     inset-inline: var(--sidebar-float-inset);
     z-index: -1;
-    /* 2px: WebKit scales the radius with the display, and 4px turned the rows into a smear on Retina. */
-    @apply backdrop-blur-[2px] backdrop-saturate-150;
+    /* The chrome's colour, whole, translucent window or not (`/ 1`: unsaid, it is the window's own 55%): nothing of a row is read through it. */
+    background-image: linear-gradient(rgb(from var(--chrome-bg) r g b / 1), rgb(from var(--chrome-bg) r g b / 1));
     opacity: 0;
     transition: opacity var(--motion-fast);
   }
-  /* The tab's fill again, above the veil, so the shape keeps a tab's tone (`::before` also draws its edge). */
+  /* The tab's fill again, above it, so the shape keeps a tab's tone (`::before` also draws its edge). */
   .sidebar-float > .sidebar-float-ground::before { background-color: inherit; }
-  /* The veil is heavy behind the buttons and thin in a 12px band on the side the rows come from: the rows are
-   * seen going under, and icons stay above 3:1 and text above 4.5:1 with the column's own text behind them. */
-  .sidebar-float-top > .sidebar-float-ground {
-    inset-block: var(--sidebar-head-inset);
-    background-image: linear-gradient(to bottom, var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
-  }
+  .sidebar-float-top > .sidebar-float-ground { inset-block: var(--sidebar-head-inset); }
   .sidebar-float-bottom > .sidebar-float-ground {
     top: 0;
     bottom: var(--sidebar-float-inset);
-    /* Solid in the band under the home indicator: nothing is written there, so a row passing behind read as a stain. */
-    background-image: linear-gradient(to top, rgb(from var(--chrome-bg) r g b) calc(var(--sab, 0px) * 0.6), var(--sidebar-veil) var(--sab, 0px), var(--sidebar-veil) calc(100% - 12px), var(--sidebar-veil-edge));
   }
   /* No slivers of rows past the shapes, over the header or under the foot. Menus are portaled, so not cut. */
   .sidebar-float-list { clip-path: inset(var(--sidebar-head-inset) 0 var(--sidebar-float-inset)); }
@@ -1380,16 +1382,6 @@ html {
   [data-sidebar]:not([data-at-bottom]) > .sidebar-float-bottom > .sidebar-float-ground { opacity: 1; }
 }
 .sidebar-float-ground { display: none; }
-/* The veil is the chrome's colour at its own opacity, translucent window or not. Declared on the column:
- * `.dark` redefines the token further down the tree than `:root`. */
-[data-sidebar] {
-  --sidebar-veil: rgb(from var(--chrome-bg) r g b / 0.96);
-  --sidebar-veil-edge: rgb(from var(--chrome-bg) r g b / 0.3);
-}
-.dark [data-sidebar] {
-  --sidebar-veil: rgb(from var(--chrome-bg) r g b / 0.8);
-  --sidebar-veil-edge: rgb(from var(--chrome-bg) r g b / 0.25);
-}
 @media (prefers-reduced-motion: reduce) {
   .scroll-rail, .sidebar-float-ground { transition: none !important; }
 }
@@ -1658,6 +1650,11 @@ html, body {
   z-index: 0;
   pointer-events: none;
 }
+/* NO FROST, NO LAYER. Both elements stay mounted for the melt (see SwapIce), and positioned with a `z-index` each is a
+   layer as wide as its row or tab: two per chat, walked by the engine at every composite and lifted onto the GPU where
+   they overlap a glass tab. The attribute is on the host for as long as there is something to paint, and unlike the
+   class it outlives a new `className` from React. */
+:not([data-swap-ice]) > :is(.swap-ice, .swap-ice-glints) { display: none; }
 .swap-ice-glint {
   position: absolute;
   width: 2px;
@@ -1873,6 +1870,16 @@ html, body {
 code, pre, kbd, samp, .font-mono, .xterm {
   font-variant-ligatures: none;
   font-feature-settings: "calt" 0;
+}
+
+/* A log in its own tab is the page, not a block of code in it: the page's ground
+ * and ink, like the terminal beside it, or its commands on the bar would stand
+ * over the dark box of a code block in the light theme. */
+.under-chrome > pre.under-chrome-scroll:not(.tool-card-code) {
+  background: transparent;
+  color: inherit;
+  margin: 0;
+  border-radius: 0;
 }
 
 pre:not(.tool-card-code) {
@@ -2555,7 +2562,7 @@ input[type="range"]::-webkit-slider-thumb {
   }
   .row-trail { transition: opacity 100ms ease; }
   .row-card:hover > .row-actions,
-  .row-card:focus-within > .row-actions,
+  .row-card:is(:focus-visible, :has(:focus-visible)) > .row-actions,
   .row-actions[data-pending='true'],
   /* A MENU OPENED FROM THE RAIL KEEPS THE RAIL LIT. Its panel lives in a portal
    * outside the row, so moving the pointer onto an item leaves the hover scope:
@@ -2570,21 +2577,22 @@ input[type="range"]::-webkit-slider-thumb {
    * has none at rest (its archive appears with Shift, 10/12), and fading its
    * time under nothing would just hide it. */
   .row-card:hover:has(> .row-actions) > .row-trail,
-  .row-card:focus-within:has(> .row-actions) > .row-trail,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) > .row-trail,
   .row-card:has(> .row-actions[data-pending='true']) > .row-trail {
     opacity: 0;
     pointer-events: none;
   }
   /* The badge gives way to the closing circle the way a row's quiet signals do. */
   .row-card:hover:has(> .row-actions) .nav-tile-badge,
-  .row-card:focus-within:has(> .row-actions) .nav-tile-badge,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-badge,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
     opacity: 0;
   }
 }
 
-/* On a phone the two doors stand right under the status bar and right over the first row: their 44px are target, not air. */
-@media (width < 768px) { .sidebar-column > .nav-row { margin-block: -6px -5px; } }
+/* On a phone the two doors stand one step under the status bar, as from the sides, and right over the first row: their 44px
+ * are target, not air. */
+@media (width < 768px) { .sidebar-column > .nav-row { margin-block: 0 -5px; } }
 /* A NAV TILE IS ONE LINE: glyph, name, then its figures, in the order of every row. Three of them do not fit their names
  * on a line: they go back to the glyph, figures beside it, over the name. A narrow column draws only the figure that asks for you; the other is in the tooltip. */
 .nav-tile-glyph { display: contents; }
@@ -2595,17 +2603,19 @@ input[type="range"]::-webkit-slider-thumb {
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
 .nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
-/* Under a finger the circle is always drawn: it has a place of its own after the figure that asks for you. */
+/* Under a finger it is not in sight, as on the rows: an empty ring said nothing. It is in the menu of a long press. Only
+ * its countdown is drawn, which is the way back, in a place of its own after the figure that asks for you. */
 @media (hover: none) {
+  .nav-tile > .row-actions:not([data-pending]) { display: none; }
   .nav-tile > .row-actions { --row-action-box: 44px; }
   .nav-tile > .row-actions button { justify-content: flex-end; padding-right: 6px; }
-  .nav-tile:has(> .row-actions) { padding-right: 30px; }
-  .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-side { display: none; }
+  .nav-tile:has(> .row-actions[data-pending]) { padding-right: 30px; }
+  .nav-tile:has(> .row-actions[data-pending]):has(.nav-tile-badge) .nav-tile-side { display: none; }
 }
 /* With a mouse the circle takes the figures' place. */
 @media (hover: hover) {
   .row-card:hover:has(> .row-actions) .nav-tile-side,
-  .row-card:focus-within:has(> .row-actions) .nav-tile-side,
+  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
     opacity: 0;
   }
@@ -2631,12 +2641,6 @@ input[type="range"]::-webkit-slider-thumb {
 /* «Show more» is a row of the first level: its words on the names' column. */
 .project-rows .archived-more-row { width: auto; margin-inline: calc(var(--row-base) + 16px) var(--row-base-end); padding-inline: var(--row-px, 8px); }
 
-/* FOLDED, the chat in front is a row of the column: as wide as the header, one gap under it, its name on the same
- * column. The shell's own margin is the gap after it. */
-.project-front { --row-base: -16px; --row-base-end: 0px; }
-.project-front .row-card { margin-right: 0; }
-.project-front .row-card { margin-block: var(--row-gap) 0; }
-
 /* A fold is a grid, and a grid's own column grows to its widest row: a long name pushed every row past the card. */
 [data-sidebar] [data-disclosure] { grid-template-columns: minmax(0, 1fr); }
 
@@ -2650,6 +2654,11 @@ input[type="range"]::-webkit-slider-thumb {
   .dark .project-rows .open-tab-row:not(:hover, :has(> .row-end[data-fill])) { background-color: rgb(255 255 255 / 0.03); }
   /* The command still ends where the header's does, 8px from the card's edge. */
   .project-rows .row-card > .row-actions { right: -2px; }
+  /* ONE LINE AT THE RIGHT, at any depth: each box stands 4px inside the one around it, and the padding gives those
+   * 4px back, so a sign or a time ends 18px from the column's edge on every row. */
+  .row-card:where(:has(> .row-end)) { padding-right: 12px; }
+  .project-rows .row-card:where(:has(> .row-end)) { padding-right: 8px; }
+  .project-rows .project-rows .row-card, .project-rows [data-sidebar-folder-head] { padding-right: 4px; }
 }
 
 /* A finger on a wide screen: the row's step is 44 there too. */
@@ -2673,13 +2682,20 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 .row-head > .row-counts > button.row-count:first-child::after { left: 4px; }
 .row-one { height: calc(var(--row-one) + 2 * var(--row-hair, 0px)); }
 /* Two lines of words share the one height: the air between them is what is left of it. */
-.row-words { gap: 2px; }
+.row-words { gap: 2px; position: relative; }
+/* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
+ * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
+.row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
+/* With no estimate: the road alone, on the pixel the line of the others lies on. */
+.row-line-bare { display: block; height: 1px; margin-top: 1.5px; color: var(--text-secondary); opacity: 0.6; background-position-x: -3px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {
   .row-card { --row-letter: 8.2px; }
   .row-card [data-row-name], [data-pinned-tile] [data-testid="pinned-tile-name"] { font-size: 15.5px; line-height: 20px; }
   .row-second, .row-second > * { font-size: 13px; }
+  /* The smaller line leaves more air under it: the pair goes up by half of that. */
+  .row-words:has(> .row-second) { padding-bottom: 1px; }
 }
 
 /* THE COLOUR OF A STATE, OVER THE WHOLE ROW: amber asks, blue is new, red broke. The end of the row declares it
@@ -2688,6 +2704,8 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
  * (`rowFill.test.ts`). `--fill-chip` darkens under white and under black alike: a lighter plate took white below it. */
 .row-card:has(> .row-end[data-fill]), [data-tile-fill] {
   --text-secondary: var(--fill-soft); --text-tertiary: var(--fill-soft); --text-muted: var(--fill-soft); --text-hover: var(--text);
+  /* The ground of a chip follows too: the theme's own stayed dark under the dark ink of amber, and a chip read as a black bar. */
+  --bg-hover: var(--fill-chip);
   background-color: var(--fill); color: var(--text);
 }
 .row-card:has(> .row-end[data-fill="needs-you"]), [data-tile-fill="needs-you"] {
@@ -2708,16 +2726,38 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 /* A brand mark keeps its colours on a plain row; on a coloured one it is ink like the rest. */
 .row-card:has(> .row-end[data-fill]) [data-row-glyph-slot] svg { color: var(--text); }
 
-.row-counts { display: inline-flex; flex: 0 0 auto; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
+.row-counts { display: inline-flex; flex: 0 0 auto; order: 2; pointer-events: none; align-items: center; margin-left: -2px; font-size: 11.5px; line-height: 1; font-weight: 600; }
 .row-count {
   display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 3px; height: 20px; padding-inline: 7px; border-radius: 10px;
   background: var(--fill-chip, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); font-variant-numeric: tabular-nums;
 }
+/* An open row says it again more quietly: its rows, right below, say it themselves. */
+.row-counts[data-quiet] > .row-count { background: var(--fill-chip, color-mix(in srgb, var(--text) 5%, transparent)); color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* A board's pill says two states of its cards: who waits for the person, who works. The second leaves the pill before the
+ * name loses a letter (`--need`, as a pill does). On a coloured row both take its ink: the hair between keeps them apart. */
+.row-figures { display: inline-flex; align-items: center; }
+.row-figure-more { display: inline-flex; align-items: center; overflow-x: clip; max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 4rem); }
+/* A PAGE AN AGENT DRIVES: the meridian goes round. One layer of its own, moved by the compositor; held out of sight; with
+ * reduced motion nothing moves and the globe is filled in. */
+.globe-in-use { position: relative; display: inline-block; flex: none; }
+.globe-in-use > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.globe-turn { animation: globe-turn 3.2s ease-in-out infinite alternate; }
+.globe-in-use[data-still] > .globe-turn { animation-play-state: paused; }
+@keyframes globe-turn { from { transform: scaleX(1); } to { transform: scaleX(-1); } }
+@media (prefers-reduced-motion: reduce) { .globe-turn { animation: none; } .globe-in-use circle { fill: currentColor; fill-opacity: 0.35; } }
+.row-figure-first { display: inline-flex; overflow-x: clip; margin-left: -3px; padding-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 3px); max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 3rem); }
+.row-figure-more::before { content: ""; flex: none; width: 1px; height: 9px; margin-inline: 4px; background: var(--text); opacity: 0.25; }
+.row-card:has(> .row-end[data-fill]) .row-figures [data-count] { color: inherit; }
+/* What is between and beside the pills is the row's own. */
+.row-count { pointer-events: auto; }
 button.row-count { cursor: pointer; }
 button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--text) 15%, transparent)); }
-/* A pill is narrower than a target: under a finger the last one answers over the time beside it, which answers nothing.
- * Never over the name, on the other side. */
-@media (pointer: coarse) { button.row-count:last-child::after { right: -18px; } }
+/* A pill is narrower than a target: under a finger the last one answers over the row's own edge, never over the name. */
+@media (pointer: coarse) {
+  button.row-count:last-child::after { right: -18px; }
+  /* On the left the empty stretch before the pills (never under 8px) lends it what the row's edge does not give. */
+  .row-head > .row-counts > button.row-count:first-child::after { left: -4px; }
+}
 .row-count:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .row-card:has(> .row-end[data-fill]) .row-count:focus-visible { outline-color: var(--text); }
 /* A pill that finds no room for the name's first letters beside it leaves whole: the difference in pixels, multiplied
@@ -2725,50 +2765,141 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 .row-count[data-fold] {
   overflow: hidden;
   max-width: clamp(0px, calc((100cqi - var(--need)) * 1000), 6rem);
-  margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px);
   padding-inline: clamp(0px, calc((100cqi - var(--need)) * 1000), 7px);
 }
+.row-count[data-fold="before"] { margin-right: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px); }
+.row-count[data-fold="after"] { margin-left: clamp(0px, calc((100cqi - var(--need)) * 1000), 4px); }
 
-/* Two commands (a turn to stop) take the room of two. */
-/* THE NAME WINS: the time gives way before one of its letters does, and WHOLE. The end shrinks long before the name, and a
- * time that no longer fits beside its sign wraps onto a line the fixed height hides. `--sign` is the sign's own width
- * (`RowEnd`), which never leaves. */
+/* THE STATE FOLLOWS THE NAME: its sign stands `--sign-step` after the last letter, on every kind of row, and after the
+ * dots of a name that is cut. The name shrinks, the sign never does. */
+.row-card { --sign-step: 6px; --sign-room: 0px; --glyph-room: 0px; --lane: 0px;
+  /* A hair more than the lane: it took the slack that letters wider than the average lived on. */
+  --lane-room: min(var(--lane) * 1.4, var(--lane) + 5px); }
+.row-card:has(.state-sign) { --sign-room: calc(22px + var(--sign-wide, 0px)); }
+.row-card:has([data-state="working"][data-count]) { --sign-room: calc(32px + var(--sign-wide, 0px)); }
+/* A full pill and, after it, the dots of who works; then with their number. */
+.row-card:has(.sign-after) { --sign-room: calc(42px + var(--sign-wide, 0px)); }
+.row-card:has(.sign-after [data-count]) { --sign-room: calc(53px + var(--sign-wide, 0px)); }
+.row-card:has(.state-sign[data-wide]) { --sign-wide: 7px; }
+.row-card:has(.state-sign[data-sign]) { --sign-wide: 13px; }
+.row-card:has(.state-sign[data-sign][data-wide]) { --sign-wide: 20px; }
+.row-card:has(.state-sign[data-wide] + .sign-after [data-wide]) { --sign-wide: 14px; }
+.row-head:has([data-row-glyph-slot] > *) { --glyph-room: 22px; }
+.row-title { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
+.row-title > [data-row-name] { flex: 0 1 auto; min-width: 0; }
+.row-title > .state-sign { margin-left: var(--sign-step); }
+/* Beside the name's button on a project and a folder: the row's own gap is 8. */
+:is(.row-head, .row-room) > .state-sign { margin-left: calc(var(--sign-step) - 8px); }
 .row-card:not(.row-head, .nav-tile) > :is([data-row-name], :has([data-row-name])) { flex: 1 1 auto; }
 .row-second { width: 0; min-width: 100%; }
-.row-end { display: flex; flex: 0 100000000 auto; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; column-gap: 6px; height: 20px; min-width: var(--sign, 0px); font-size: 11.5px; line-height: 20px; white-space: nowrap; color: var(--text-tertiary); }
-/* A zero-wide first item as tall as the line: a time with no sign has a line to leave too, and a small sign stays on the axis. */
-.row-end::before { content: ""; width: 0; height: 20px; margin-right: -6px; }
-/* As wide as the command that comes over it, where there are pills it would reach. */
-.row-counts ~ .row-end { min-width: max(22px, var(--sign, 0px)); }
-.row-card:has(> .row-actions[data-stop]) > .row-end { min-width: max(52px, var(--sign, 0px)); }
-/* A project has two commands at its end: they come over the sign and the time, never over a pill beside them. */
-.row-head:has(> .row-actions) > .row-end { min-width: max(52px, var(--sign, 0px)); }
+/* As wide as the row (`--second`), and nothing for the width of the words: it is the name that decides whether the time stays. */
+.row-words[style*="--second"] > .row-second { width: var(--second); min-width: 0; margin-right: calc(-1 * var(--second)); }
+/* TWO LINES (LAYOUT-51): what stands beside the name stands on the name's line, and the second one has the whole width of
+ * the row under it. The pills take the height of the state's sign there. */
+.row-card:has(.row-words > .row-second) {
+  --line-up: -7px;
+  > :is(.row-counts, .row-end, .row-trail, [data-worktree-chip]) { position: relative; top: var(--line-up); }
+  > .row-actions { translate: 0 var(--line-up); }
+  .row-count { height: 16px; font-size: 10.5px; }
+  .row-count:not([data-fold]) { padding-inline: 5px; }
+}
+@media (width < 768px) { .row-card:has(.row-words > .row-second) { --line-up: -8.5px; .row-count { height: 18px; font-size: 12px; } } }
+
+/* THE END OF A ROW: one time, flush right, on one line at any depth. THE NAME WINS: the end shrinks long before it, and a
+ * time that no longer fits wraps WHOLE onto a line the fixed height hides. */
+.row-end { display: flex; flex: 0 100000000 auto; order: 3; flex-wrap: wrap; align-content: flex-start; overflow: hidden; align-items: center; justify-content: flex-end; height: 20px; min-width: 0; font-size: 11.5px; line-height: 20px; margin-left: -8px; white-space: nowrap; color: var(--text-tertiary); }
+/* The row's gap travels with the time: gone, it leaves none after what ends the row in its place. */
+.row-end > * { padding-left: 8px; }
+/* A zero-wide first item as tall as the line: the time has a line to leave. */
+.row-end::before { content: ""; width: 0; height: 20px; }
+.row-end:not(:has(> .row-end-word, > .row-end-time:not(:empty))) { display: none; }
+.row-end-word { font-weight: 600; }
+.row-end:has(> .row-end-word) { flex-shrink: 0; }
+
+/* ONE EDGE AT THE RIGHT: a row with counts ends with its last pill, one without ends with its time. */
+:is(.row-counts, [data-worktree-chip]) ~ .row-end { display: none; }
+.row-card > [data-worktree-chip] { order: 2; }
+
+/* A COMMAND IS NEVER OVER A PILL, AND MOVES NOTHING. On a row with pills the circle stands right before them: in the place of
+ * the mark of work, which opens nothing and goes out; over the end of the name, which fades; or, after a coloured number,
+ * that can be pressed too, in a lane kept for it at rest (`--lane`). A turn to stop needs the mark's place and the lane. With
+ * no pills it takes the place of the time. The «+» of an open project is before the circle, by the same rule. */
+.row-add { display: none; }
+@media (hover: hover) {
+  .row-add {
+    display: flex; position: relative; right: calc(14px - var(--lane)); z-index: 20; order: 1; flex: none; width: 0; justify-content: flex-end; margin-left: -8px;
+    opacity: 0; pointer-events: none; transition: opacity 100ms ease;
+  }
+  .row-add > * { flex: none; }
+  .row-card:has(> .row-counts):has(> .row-actions) {
+    &:has(> .row-actions[data-stop]), &:has(.state-sign:not([data-state="working"])):not(:has(.sign-after)) { --lane: 14px; }
+    &:has(> .row-add):has(.state-sign:not([data-state="working"])):not(:has(.sign-after)) { --lane: 34px; }
+    /* The «+» takes the place of who works, and a hair more: it stood 0.4px from the number before it, and WebKit gave it
+     * the number's last pixel. */
+    &:has(> .row-add):has(.sign-after) { --lane: 17px; }
+    &:has(> .row-add):has(.sign-after [data-count]) { --lane: 9px; }
+    > .row-add button { width: 20px; }
+  }
+  .row-card:has(> .row-counts) > .row-actions {
+    --row-action-box: 20px; position: relative; inset: auto; transform: none; order: 1; flex: none; width: 0; justify-content: flex-end; margin: 0 var(--lane) 0 -8px;
+  }
+  .row-card:has(> .row-counts) > .row-actions button { width: 20px; left: calc(6px + var(--lane)); position: relative; }
+  .row-card > [data-worktree-chip] { transition: opacity 100ms ease; }
+  .row-card:is(:hover, :focus-visible, :has(:focus-visible), :has(> .row-actions[data-pending="true"])) {
+    &:has(> .row-counts):has(> .row-actions):not(:has(.state-sign)) > :is(.row-words, .row-room) { --cut: linear-gradient(to left, transparent 14px, #000 24px); mask-image: var(--cut); }
+    /* No pills and the coloured number at the very end (`--number`, measured when the row is pointed at: AppSidebar): the circle is
+     * before it, and of the two lines only the number is left there. Never with CSS anchors: WebKit crashed on them.
+     * `--cut`: the build writes a mask four times, a variable once. */
+    &[data-number-last] {
+      > .row-actions { right: var(--number); }
+      > :is(.row-words, .row-room) { --cut: linear-gradient(to left, transparent var(--fade), #000 calc(var(--fade) + 8px)), linear-gradient(#000 0 0) top right / calc(var(--number) - 5px) 20px no-repeat; mask: var(--cut); }
+    }
+    &:has(> .row-add):not(:has(.state-sign)) > .row-room { --cut: linear-gradient(to left, transparent calc(40px - var(--lane)), #000 calc(48px - var(--lane))); mask-image: var(--cut); }
+    &:has(> .row-actions) > .row-room > .row-trail, &:has(> .row-actions) > [data-worktree-chip]:not(:has(~ .row-counts)),
+    &:has(> .row-counts):has(> .row-actions) .state-sign[data-state="working"] { opacity: 0; }
+    > .row-add { opacity: 1; pointer-events: auto; }
+  }
+}
+/* Under a finger the row in front keeps its circle in sight: at the very end, after its pills or its time. */
+@media (hover: none) { .row-card:not(.nav-tile) > .row-actions { order: 4; } }
 /* Under a finger its arrow answers on 44, two pixels over each edge of the header. */
 @media (pointer: coarse) { .row-head { overflow: visible; } }
-/* Beside the pills the moving mark is enough: its time leaves the room to the name. */
-.row-counts ~ .row-end:has(> .state-sign[data-state="working"]) > .row-end-time { display: none; }
-.row-end-word { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-.row-end:has(> .row-end-word) { flex-shrink: 0; }
 
 /* THE STATE'S OWN PILL is full. On a row of its colour it is that ink turned inside out (`--pill`); on a plain one (an
  * open project) it carries the colour. */
-.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding-inline: 6px; border-radius: 10px; font-size: 11.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.state-sign { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding-inline: 4.5px; border-radius: 8px; font-size: 10.5px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
 .state-sign[data-state="needs-you"] { background: var(--pill, #ffa726); color: var(--pill-ink, #1b1200); }
 .state-sign[data-state="unread"] { background: var(--pill, #0864e0); color: var(--pill-ink, #fff); }
 .state-sign[data-state="error"] { background: var(--pill, #cf2a21); color: var(--pill-ink, #fff); }
-.state-sign[data-state="working"] { min-width: 14px; width: 14px; height: 14px; padding: 0; margin-inline: 3px; }
-.state-sign[data-state="working"] > * { color: var(--text); }
+/* The number of rows at work stands beside the moving mark, with no plate: it is not a count to press. */
+.state-sign[data-state="working"] { min-width: 14px; height: 14px; gap: 3px; padding: 0; font-size: 11.5px; font-weight: 600; color: var(--text); }
+.state-sign[data-shape] { padding: 0; }
+.state-sign[data-state="waiting"] { min-width: 14px; color: var(--text-secondary); }
+.state-sign[data-sign] { gap: 2px; }
+.state-sign[data-state="working"] > * { color: inherit; }
+.state-sign[data-quiet] { font-weight: 500; color: color-mix(in srgb, var(--text) 80%, transparent); }
+/* After a louder sign the mark of work, with how many: it never leaves (LAYOUT-47), the pills count its room. */
+.sign-after { display: flex; flex: 0 0 auto; align-items: center; height: 16px; }
+.sign-after > .state-sign { margin-left: var(--sign-step); }
+.row-head > .sign-after, .row-room > .sign-after { margin-left: -8px; }
 @media (width < 768px) {
-  .row-count, .state-sign:not([data-state="working"]) { height: 23px; border-radius: 12px; font-size: 12.5px; }
-  .state-sign:not([data-state="working"]) { min-width: 23px; }
-  .state-sign[data-state="working"] { margin-inline: 4.5px; }
+  .row-count { height: 23px; border-radius: 12px; font-size: 12.5px; }
+  .state-sign:not([data-state="working"], [data-state="waiting"]) { min-width: 18px; height: 18px; border-radius: 9px; font-size: 12px; }
   .row-end, .row-end::before { height: 23px; }
   .row-end { line-height: 23px; font-size: 13px; }
 }
 .row-card { isolation: isolate; }
 
-/* THE PHONE'S BAR: what scrolls under it fades into the page, on every page, instead of showing between the buttons. */
-.phone-bar::before { content: ""; position: absolute; inset: -12px 0 0; z-index: -1; pointer-events: none; background: linear-gradient(to bottom, transparent, var(--bg) 18px); }
+/* THE PHONE'S BAR: a ground behind the buttons, as tall as their row and ending on a clean edge, so what scrolls goes
+ * behind them and no slice of a row is read between two of them. Over the plain page it is the page's colour: not there. */
+.phone-bar::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background-color: var(--bg);
+}
+/* Back from a chat it arrives with the drawer, on the drawer's clock (MOBILE-CHROME-17). */
+.phone-bar-with-drawer { animation: phone-bar-in var(--motion-fast) var(--ease-spring); }
+@keyframes phone-bar-in { from { transform: translateX(-100%); } }
+@media (prefers-reduced-motion: reduce) { .phone-bar-with-drawer { animation: none; } }
 
 /* ── THE SYSTEM NOTICE (`SystemNoticeBar`): one line as tall as a tab, one shape for every notice. The tone is in the
  * icon and in a breath of ground, never in the words. ── */
@@ -2791,6 +2922,10 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
   .system-notice[data-more] .notice-title { display: block; overflow: hidden; text-overflow: ellipsis; }
   .system-notice[data-more] .notice-title::first-letter { text-transform: uppercase; }
 }
+/* The same notice as a sign: its words stay for a screen reader. */
+.notice-sign { position: relative; display: flex; width: 28px; min-height: 0 !important; height: 24px; flex: none; align-items: center; justify-content: center; border-radius: 6px; }
+.notice-sign [data-notice] > :not(.notice-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.notice-sign [data-notice] { flex: none; }
 .notice-icon { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--primary); }
 .notice-icon > span { color: inherit; }
 .notice-icon[data-tone="wait"] { color: var(--color-amber-700); }
@@ -2817,13 +2952,6 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 .row-yield::before { content: ""; width: 0; height: 16px; }
 .row-yield > * { height: 16px; margin-left: 8px; line-height: 16px; }
-
-/* THE NAME KEEPS THE WIDTH OF ITS LIT SELF. A lit row draws its name in 600 instead of 500, and what follows the name
- * (arrow, board chip) stepped sideways each time a number came or was read. The same name in 600, unseen and with no
- * height, holds that width in both states: 1 or 2px with the system's font, more with a wider one. */
-.row-name-steady::after {
-  content: attr(data-lit-name); display: block; height: 0; max-width: 100%; overflow: hidden; visibility: hidden; font-weight: 600;
-}
 
 /* ── ONE TAB, THREE ZONES: the slot is where state lives (TABSLOT-01/02) ─────
  *
@@ -2862,6 +2990,8 @@ button.row-count:hover { background: var(--fill-chip, color-mix(in srgb, var(--t
 }
 .tab-slot-signal {
   display: flex;
+  /* A question and the ring of the agents side by side: touching, the dots read as part of the chip. */
+  gap: 4px;
   align-items: center;
   justify-content: center;
   transition: opacity 100ms ease;
@@ -3144,6 +3274,23 @@ html.native-frost.dark .edge-lit::before {
     inset 0 -1px 0 0 rgb(0 0 0 / 0.18),
     inset 0 0 0 1px rgb(255 255 255 / 0.035);
 }
+
+/* THE OPEN CARD IN ITS OWN COLOUR (30/12): a folder's, or a project's from its
+ * icon. A wash and not a fill: selection, news and "needs you" are colours of the
+ * ROWS and have to stay the loudest thing on it. A card with no colour keeps the grey.
+ * Inside another card it takes more, or the mother's colour under it turns it to mud. */
+[data-island-tint]::before { background-color: color-mix(in srgb, var(--island-tint) var(--island-share), transparent); }
+[data-island-tint] { --island-share: 13%; }
+.dark [data-island-tint] { --island-share: 18%; }
+[data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 22%; }
+.dark [data-island-tint] [data-island-tint]:not([data-island-tint="warm"]) { --island-share: 28%; }
+/* A warm folder is kin to the amber row that asks and the red one in error: it stays light at every level, or the row sinks in it. */
+[data-island-tint="warm"] { --island-share: 11%; }
+.dark [data-island-tint="warm"] { --island-share: 13%; }
+/* On a card inside a card, grey ones included, the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
+html:not(.dark) [data-project-island] [data-project-island] { --text-secondary: hsl(220 2.8% 28%); }
+.dark [data-project-island] [data-project-island] { --text-secondary: #c4c9d1; }
+[data-project-island] [data-project-island] { --text-muted: var(--text-secondary); --text-tertiary: var(--text-secondary); }
 
 /* Il margine del composer, come variabile: serve a `max(…)` nel confronto con
  * la safe-area (vedi ChatInput), e una variabile è l'unico modo di scriverlo
@@ -3823,6 +3970,18 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
   box-shadow: 0 2px 8px rgba(0,0,0,0.3);
 }
 
+/* One line of names, cut with an ellipsis; under the pointer of its panel it slides to its end. */
+.slides-to-end { overflow: hidden; container-type: inline-size; flex: 1 1 auto; }
+.slides-to-end > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .group\/work:hover .slides-to-end > span {
+    width: max-content;
+    overflow: visible;
+    transform: translateX(min(0px, 100cqw - 100%));
+    transition: transform 3s linear 0.4s;
+  }
+}
+
 /* Turn activity indicator — the playful "thinking" line + live timer that
    replaces the old three bouncing dots and the generic "Streaming..." row.
    The glyph is the square loader; the phrase breathes (same `live-breathe` as
@@ -4020,6 +4179,19 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
 .anims-paused *::before,
 .anims-paused *::after {
   animation-play-state: paused !important;
+}
+/* Nobody can see one pixel of the window, but WebKit counts it as visible
+ * because an agent holds a background page (IDLE-08): paint nothing. Layout,
+ * rects, scroll positions and the DOM stay, so nothing has to be rebuilt on the
+ * way back. `visibility` and not `display` or `content-visibility`, which move
+ * what the native panes and the virtual lists measure. The focused element is
+ * left visible: hiding it would blur it. */
+.window-unseen body,
+.window-unseen body *:not(:focus) {
+  visibility: hidden !important;
+}
+.window-unseen body *:focus {
+  visibility: visible !important;
 }
 /* The same for a looping animation whose element is off screen: scrolled out of
  * a list, a board column out to the side. `lib/pauseOffScreen.ts` sets the
@@ -4365,6 +4537,13 @@ html.native-frost:not(.dark) .chrome-glass {
  * blocco `html.native-frost`, e tenerne due significava che web e desktop
  * mostravano due barre diverse per una decisione che è una sola. */
 :root { --chrome-overlay-bg: transparent; }
+/* THE BARS' GROUND, one for all of them: the page's own colour, whole. The rows go behind it and nothing of them is read
+ * through. At 94% with a blur of 2px a dark block still showed as pale lines beside the title, on any screen (30/12). */
+:root { --bar-ground: var(--bg); --bar-pane: var(--bg-surface); }
+/* Over the translucent window `--bg` lets the desktop through, and the lines with it: there it is the same colour whole.
+ * The panes have no ground of their own there: one in the surface's white was a slab. */
+html.native-frost.dark { --bar-ground: hsl(224 26% 4.5%); --bar-pane: var(--bar-ground); }
+html.native-frost:not(.dark) { --bar-ground: hsl(220 16% 93%); --bar-pane: var(--bar-ground); }
 
 /* NOTA (19/08): questo blocco e' stato rimesso dopo che una card l'aveva
  * ribaltato. La card chiedeva PIU' trasparenza — «la topbar dovrebbe essere
@@ -4401,8 +4580,8 @@ html.native-frost:not(.dark) .chrome-glass {
   background-color: var(--chrome-overlay-bg);
 }
 
-/* ON THE PHONE THE ROW HAS NO SLAB: the transcript under it is masked away
-   (`.edge-fade`, end of file), so the title reads on the ground. */
+/* On the phone the row is as tall as the title's row plus the status bar, and has
+   no slab either: the same veil comes in under it (CHROME-UNDER-02, below). */
 
 /* THE THREE TAB FILLS, DERIVED FROM THE DESIGN SYSTEM'S OWN SURFACE.
  *
@@ -4413,9 +4592,9 @@ html.native-frost:not(.dark) .chrome-glass {
  * 30/08 for the opposite: no shadow on the text, just the design system's
  * colour and the blur.
  *
- * Alpha and not opaque, because the blur has to have something to do: these
- * are one material with `.pane-chrome-bar .row-card`'s `backdrop-filter`, and
- * an opaque fill would make that filter a no-op.
+ * OPAQUE, and with no `backdrop-filter`. The fills were 93-99% and the filter blurred the few
+ * percent left, which nobody can see; but the engine gives every filtered element a layer of its
+ * own, whatever its fill. One per open tab: with 60 tabs, 60 of the window's 100 layers.
  *
  * Derived with `color-mix` instead of three hand-written colours: the day the
  * popover surface is retuned the tabs follow, which is the whole point of
@@ -4433,11 +4612,10 @@ html.native-frost:not(.dark) .chrome-glass {
  * SAME ink at 93 / 97 / 82 / 99 percent alpha, and that ink is the surface the
  * bar floats over, so every alpha composites back to almost exactly the ground.
  * Turning the alpha up cannot fix it: at 100 percent the tab is still the
- * colour of the thing behind it, and the blur that makes the card glass goes
- * inert (see the note below on why these stop short of opaque).
+ * colour of the thing behind it.
  *
- * So the alpha keeps the one job it is good at - masking the transcript that
- * scrolls under the bar - and the STATE is carried by a neutral luminance step
+ * So the fill masks the transcript that scrolls under the bar, and the STATE
+ * is carried by a neutral luminance step
  * on top of the ink: a shade down in light, a shade up in dark. Neutral because
  * `lib/selectionStyles.ts` bans the blue wash by name, and because a step in
  * lightness is the same grammar the sidebar rows already use.
@@ -4462,10 +4640,10 @@ html.native-frost:not(.dark) .chrome-glass {
   --tab-step-hover: 5%;
   --tab-step-soft: 7%;
   --tab-step-sel: 12%;
-  --tab-bg-rest: color-mix(in srgb, var(--tab-ink) 93%, transparent);
-  --tab-bg-rest-hover: color-mix(in srgb, color-mix(in srgb, var(--tab-lift) var(--tab-step-hover), var(--tab-ink)) 96%, transparent);
-  --tab-bg-soft: color-mix(in srgb, color-mix(in srgb, var(--tab-lift) var(--tab-step-soft), var(--tab-ink)) 97%, transparent);
-  --tab-bg-sel: color-mix(in srgb, color-mix(in srgb, var(--tab-lift) var(--tab-step-sel), var(--tab-ink)) 99%, transparent);
+  --tab-bg-rest: var(--tab-ink);
+  --tab-bg-rest-hover: color-mix(in srgb, var(--tab-lift) var(--tab-step-hover), var(--tab-ink));
+  --tab-bg-soft: color-mix(in srgb, var(--tab-lift) var(--tab-step-soft), var(--tab-ink));
+  --tab-bg-sel: color-mix(in srgb, var(--tab-lift) var(--tab-step-sel), var(--tab-ink));
   /* THE TINT, and WHICH token it really is.
    *
    * `--popover-bg` is declared ONLY inside `@media (max-width: 767px)`, so on a
@@ -4475,11 +4653,8 @@ html.native-frost:not(.dark) .chrome-glass {
    * desktop the pane surface, and both are the design system's own answer for
    * the ground under something that floats.
    *
-   * The alphas were 64-96 and the tabs still read see-through, twice: at 80% a
-   * fifth of the transcript comes through, and over moving text a fifth is
-   * plenty to read. They are high on purpose and stop short of 100 - the fill
-   * and the card's `backdrop-filter` are ONE material, and an opaque fill makes
-   * that filter inert. */
+   * It must be an opaque colour: nothing blurs the transcript behind a tab, so an alpha here
+   * would let its letters through. */
   --tab-ink: var(--popover-bg, var(--bg-surface));
 }
 
@@ -4491,37 +4666,6 @@ html.native-frost:not(.dark) .chrome-glass {
   --tab-step-hover: 3.5%;
   --tab-step-soft: 5%;
   --tab-step-sel: 9%;
-}
-
-/* THE GLASS IS THE TAB, NOT THE BAR.
- *
- * The bar carries no tint and no filter (see above), so what floats over the
- * transcript are the tab CARDS - and a card is glass only if it blurs what is
- * behind it. Their surfaces were already translucent (`bg-black/[0.06]`,
- * `dark:bg-white/[0.14]`): a 6% wash over moving text is not a background, it
- * is a stain. The filter is what turns it into one.
- *
- * THIS ONLY WORKS BECAUSE THE BAR STOPPED FILTERING. An element with a
- * `backdrop-filter` is a BACKDROP ROOT for everything inside it, so while the
- * bar filtered, this exact rule measured identical to sixteen decimals - the
- * card could only see what the bar painted, and the bar painted nothing.
- * Nested backdrop filters are not additive. Putting the blur back on the bar
- * silently kills this one.
- *
- * `@apply backdrop-blur-*` and not a hand-written pair: Lightning CSS collapses
- * the raw declaration onto `-webkit-` alone, which Blink ignores, and the blur
- * disappears without a word (same trap as `.glass-surface`). */
-.pane-chrome-bar .row-card,
-/* And the project's collapsed trigger, which is a card in this same row and has
- * to be the same material: without the filter it would be the one tinted card
- * in the strip that does not blur what passes under it.
- *
- * `.tab-glass` and not the two testids it can be: whichever element carries the
- * FILL carries this class, and only that one. Putting it on both would give the
- * transparent inner button a `backdrop-filter` of its own INSIDE the shell's -
- * a nested backdrop root, which is the trap documented on the tab tile above. */
-.pane-chrome-bar .tab-glass {
-  @apply backdrop-blur-lg backdrop-saturate-150;
 }
 
 /* NO HALO ON THE LABEL, and the reason it is gone is the reason it existed.
@@ -4561,7 +4705,7 @@ html.native-frost:not(.dark) .chrome-glass {
  * non si arriva mai allo stato misto (margine senza varco = prima riga
  * coperta). Lo blocca `chrome-bar-overlay.spec.ts`. */
 /* Registered as a length so its computed value is resolved pixels: since the
- * phone's gutter is a `calc()` (bar + fade, MOBILE-CHROME-15), an unregistered
+ * phone's gutter is a `calc()` (the row plus the status bar, MOBILE-CHROME-15), an unregistered
  * property would hand `usePaneRoom` the calc text, which parses to 0 and lets a
  * question panel grow under the pane's bar. */
 @property --chat-gutter {
@@ -4587,82 +4731,143 @@ html.native-frost:not(.dark) .chrome-glass {
  *    sticks in there stops at the same line (`scroll-padding`, and `top:
  *    var(--chat-gutter)` on a sticky head), and the bar's own thumb starts
  *    below the tabs.
- * From 768px up: on a phone the content fades out under the title instead
- * (MOBILE-CHROME-15) and already starts below it. */
-@media (min-width: 768px) {
-  .under-chrome { --chat-gutter: 0px; }
-  .under-chrome:first-child {
-    margin-top: calc(-1 * var(--chrome-bar-h, 0px));
-    --chat-gutter: var(--chrome-bar-h, 0px);
-  }
-  .browser-cell:has([data-new-tab-page]) {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    margin: calc(-1 * var(--chrome-bar-h, 0px)) 0 0;
-    border-radius: 0 !important;
-    --chat-gutter: var(--chrome-bar-h, 0px);
-  }
-  .under-chrome-scroll {
-    scroll-padding-top: var(--chat-gutter, 0px);
-    /* The standard properties cannot inset a scroll bar, and while either is
-     * set both engines ignore the pseudo-elements that can. */
-    scrollbar-width: auto !important;
-    scrollbar-color: auto !important;
-  }
-  .under-chrome-scroll::before {
-    content: '';
-    display: block;
-    flex: none;
-    height: var(--chat-gutter, 0px);
-  }
-  .under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
-  .tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
+ * On a phone too (MOBILE-CHROME-15): there the bar is the title's row and the
+ * status bar over it, so what goes behind reaches the top of the screen. */
+.under-chrome { --chat-gutter: 0px; }
+.under-chrome:first-child {
+  margin-top: calc(-1 * var(--chrome-bar-h, 0px));
+  --chat-gutter: var(--chrome-bar-h, 0px);
 }
+.browser-cell:has([data-new-tab-page]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: calc(-1 * var(--chrome-bar-h, 0px)) 0 0;
+  border-radius: 0 !important;
+  --chat-gutter: var(--chrome-bar-h, 0px);
+}
+.under-chrome-scroll {
+  scroll-padding-top: var(--chat-gutter, 0px);
+}
+/* The standard properties cannot inset a scroll bar, and while either is set
+ * both engines ignore the pseudo-elements that can. A phone's bar is the system's. */
+@media (min-width: 768px) {
+  .under-chrome-scroll { scrollbar-width: auto !important; scrollbar-color: auto !important; }
+}
+.under-chrome-scroll::before {
+  content: '';
+  display: block;
+  flex: none;
+  height: var(--chat-gutter, 0px);
+}
+/* Notices and the find field between the bar and the text: they start below
+ * the bar, and while one is there it has spent the room of what follows. */
+.under-chrome-strips { padding-top: var(--chat-gutter, 0px); }
+.under-chrome-strips:empty { display: none; }
+.under-chrome-strips:not(:empty) ~ * { --chat-gutter: 0px; }
+/* The same viewers inside a chat are boxes of a message: the bar's room is the chat's, not theirs. */
+.chat-under-chrome .under-chrome-scroll { --chat-gutter: 0px; }
+/* A STILL HEAD OVER ROWS THAT PASS (the names of a table's columns, the head
+ * of a board's column): it stands below the bar, what scrolls goes behind it
+ * and on behind the bar. The scroller starts at the top of the pane and gives
+ * back the bar and the head together. */
+.under-chrome-headed { --head-h: 2rem; --headed-gutter: calc(var(--chat-gutter, 0px) + var(--head-h)); }
+.under-chrome-headed > .under-chrome-head {
+  position: relative;
+  z-index: 2;
+  height: var(--head-h);
+  margin-top: var(--chat-gutter, 0px);
+  background-color: var(--bar-pane);
+}
+.under-chrome-headed > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
+/* The board. Its row of columns and its lists start at the top of the pane
+ * and give the bar back as padding; a column's cards go behind its own head
+ * (the same one the row above describes), through the row's padding, and on
+ * behind the bar. A panel beside them stays still, below the bar. */
+.under-chrome-pad { padding-top: calc(var(--chat-gutter, 0px) + 0.75rem); }
+.under-chrome-pad::before { display: none !important; }
+/* A list with a head that sticks: the room is a block, not padding. The
+ * padding of a scroller moves the point where a head sticks, and the bar
+ * would be counted twice. 0.5rem of it is the list's own gap. */
+.under-chrome-scroll.under-chrome-pad { padding-top: 0; }
+.under-chrome-scroll.under-chrome-pad::before { display: block !important; height: calc(var(--chat-gutter, 0px) + 0.25rem); }
+.under-chrome-column { --head-h: 2.25rem; --headed-gutter: calc(var(--chat-gutter, 0px) + 0.75rem + 1px + var(--head-h)); }
+.under-chrome-column > .under-chrome-column-head {
+  position: relative;
+  z-index: 2;
+  border-radius: 7px 7px 0 0;
+  background-color: color-mix(in srgb, var(--bg-surface) 95%, #000);
+}
+/* Between the bar and the head the board's own air would show a slice of a card: while cards go by it is the page's
+ * ground, so they are behind the head, then behind the bar, and never read in between. */
+[data-content-under] .under-chrome-column > .under-chrome-column-head::before {
+  content: '';
+  position: absolute;
+  inset: calc(-0.75rem - 1px) -1px 100%;
+  background-color: var(--bg-surface);
+  pointer-events: none;
+}
+.dark .under-chrome-column > .under-chrome-column-head { background-color: color-mix(in srgb, var(--bg-surface) 95%, #fff); }
+.under-chrome-column > .under-chrome-scroll { margin-top: calc(-1 * var(--headed-gutter)); --chat-gutter: var(--headed-gutter); }
+.under-chrome-aside { margin-top: var(--chat-gutter, 0px); }
+.under-chrome-aside > *, .under-chrome-clear { --chat-gutter: 0px; }
+/* A terminal's history: from the top of the pane to the first row of the grid. */
+.terminal-history {
+  top: calc(-1 * var(--chrome-bar-h, 0px));
+  height: calc(var(--chrome-bar-h, 0px) + var(--terminal-pad));
+  inset-inline: var(--terminal-pad);
+}
+/* An editor gives the room inside its own text: CodeMirror reads this padding
+ * for its line numbers and its clicks, and stops a jump at the same line
+ * (`codeMirrorUnderBar`). Its scroller is a row, so no block goes in it. */
+.cm-scroller.under-chrome-scroll::before { display: none; }
+.cm-scroller.under-chrome-scroll > .cm-content { padding-top: calc(var(--chat-gutter, 0px) + 8px) !important; }
+/* At rest the ground of the line numbers starts with line one: behind the
+ * bar it would cut the title in two. It moves with the text, so scrolled it
+ * goes behind like the rest. */
+.cm-scroller.under-chrome-scroll > .cm-gutters { clip-path: inset(var(--chat-gutter, 0px) 0 0); }
+/* The two sides of a diff fill what is left under the bar and its list of
+ * blocks, or a short one would always scroll. */
+.cm-mergeView.under-chrome-scroll { display: flex; flex-direction: column; }
+.cm-mergeView.under-chrome-scroll::before { flex: none; }
+.cm-mergeView.under-chrome-scroll > .cm-mergeViewEditors { flex: 1 0 auto; }
+/* The line between two columns that both go under the bar starts below it: at rest it would cut the title. */
+.rule-below-bar { border-image: linear-gradient(transparent var(--chat-gutter, 0px), var(--border) 0) 1; }
+/* Whatever a row lifts over its neighbours stays below the still head. */
+.under-chrome-headed > .under-chrome-scroll, .under-chrome-column > .under-chrome-scroll { isolation: isolate; }
+.under-chrome-scroll::-webkit-scrollbar-track { margin-top: var(--chat-gutter, 0px); }
+.tauri-mac .under-chrome-scroll::-webkit-scrollbar-thumb { background-color: rgb(148 163 184 / 0.32); }
 
-/* THE TITLE ROW GETS ITS GLASS WHEN SOMETHING IS BEHIND IT (CHROME-UNDER-02).
- * With the tabs at the side the title has no fill at rest, and text scrolling
- * under bare letters cannot be read. `lib/contentUnderBar.ts` marks the card
- * while the pane in front is scrolled: then one veil lies over the whole strip
- * and goes away at the top. One veil and not a card per piece: a card cuts the
- * words where it ends, and half a word at its edge reads as a mistake.
+/* THE BAR GETS ITS GROUND WHEN SOMETHING IS BEHIND IT (CHROME-UNDER-02).
+ * A title has no fill at rest, a strip has one per tab: either way, text scrolling beside or under the names cannot be
+ * read. `lib/contentUnderBar.ts` marks the card while the pane in front is scrolled: then one ground lies over the
+ * whole row and goes away at the top. One ground and not a card per piece: a card cuts the words where it ends, and
+ * half a word at its edge reads as a mistake (the strip of tabs did, until 1/1).
  *
- * It is drawn by the card, not by the bar: a filter on the bar would be the
- * backdrop root of the cards inside it and switch theirs off (CHROME-01), and
- * the bar clips what goes past its foot. The strip of tabs has its own cards
- * and no veil. */
-[data-split-card]:has(> .pane-chrome-bar .tab-as-title)::after {
+ * It is drawn by the card, not by the bar, which stays with no ground of its own
+ * (CHROME-01). */
+[data-split-card]:has(> .pane-chrome-bar)::after {
   content: '';
   position: absolute;
   inset: 0 0 auto;
-  height: calc(var(--chrome-bar-h) + 16px);
+  /* It ends with the bar, on a clean edge (30/12): what goes by is behind the
+   * ground or below it, never half dissolved in between. */
+  height: var(--chrome-bar-h);
   /* Over the pane, under the bar (20). */
   z-index: 19;
   pointer-events: none;
   opacity: 0;
-  background-color: color-mix(in srgb, var(--bg-surface) 78%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  backdrop-filter: blur(14px) saturate(150%);
-  /* Whole as far as the title goes, then out past the foot of the bar. */
-  -webkit-mask-image: linear-gradient(to top, transparent, #000 20px);
-  mask-image: linear-gradient(to top, transparent, #000 20px);
-  transition: opacity 120ms ease;
+  /* With no fade: it is the page's own colour, so it comes unseen, and a half-clear one is what the lines were read through. */
+  background-color: var(--bar-pane);
 }
-[data-content-under]:has(> .pane-chrome-bar .tab-as-title)::after { opacity: 1; }
-[data-content-under='app']:has(> .pane-chrome-bar .tab-as-title)::after { background-color: color-mix(in srgb, var(--bg-app) 78%, transparent); }
-/* Against the chat's line it ends with the bar: faded, it would leave half letters in between. */
-[data-line-under]:has(> .pane-chrome-bar .tab-as-title)::after {
-  height: var(--chrome-bar-h);
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-/* The veil is the glass: the title's own would draw its box over it. */
-.pane-chrome-bar .tab-as-title:not(:hover) {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+[data-content-under]:has(> .pane-chrome-bar)::after { opacity: 1; }
+[data-content-under='app']:has(> .pane-chrome-bar)::after { background-color: var(--bar-ground); }
+/* The Mac's window lets the desktop through the page, so any ground here is a band across it. There the page ends at the
+ * bar instead: nothing is painted, and what goes by is not drawn behind the title. */
+html.native-frost [data-content-under]:has(> .pane-chrome-bar)::after { content: none; }
+html.native-frost [data-content-under]:has(> .pane-chrome-bar) > .pane-chrome-bar ~ * { clip-path: inset(var(--chrome-bar-h) 0 0); }
 
 /* THE FLOAT HAS TO REACH THE PIXELS, and a negative margin alone does not take
  * it there. `.chat-under-chrome:first-child` rises by the height of the bar,
@@ -4785,7 +4990,7 @@ html.native-frost:not(.dark) .chrome-glass {
     animation-duration: 1s !important;
     animation-timeline: --popover-more;
   }
-  .popover-more .overflow-y-auto:not(textarea, .edge-fade) {
+  .popover-more .overflow-y-auto:not(textarea, .door-sheet-scroll) {
     animation: popover-more-mask linear both;
     animation-duration: 1s !important;
     animation-timeline: scroll(self block);
@@ -4805,14 +5010,19 @@ html.native-frost:not(.dark) .chrome-glass {
  * is the class hook (board composer); the chat composer — ChatInput.tsx paints
  * `bg-surface` inline and is under concurrent WIP — is matched by selector,
  * same approach as ChatPanel in the frosted-tier block below. Web keeps the
- * opaque fallback. */
+ * opaque fallback.
+ *
+ * The board's field floats over the CARDS, not over the frost: as glass, their
+ * words were read through its own. There its ground is almost full. */
 .input-glass { background-color: var(--bg-surface); }
-html.native-frost.dark .input-glass,
+html.native-frost .input-glass {
+  background-color: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  @apply backdrop-blur-xl backdrop-saturate-150;
+}
 html.native-frost.dark [role="region"][aria-label$=" panel"] form.bg-surface {
   background-color: hsl(0 0% 100% / 0.035);
   @apply backdrop-blur-xl backdrop-saturate-150;
 }
-html.native-frost:not(.dark) .input-glass,
 html.native-frost:not(.dark) [role="region"][aria-label$=" panel"] form.bg-surface {
   background-color: hsl(0 0% 100% / 0.35);
   @apply backdrop-blur-xl backdrop-saturate-150;
@@ -5343,12 +5553,12 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * `--bg-solid` is the flat colour `html.native-frost` cannot rewrite, so the
  * band is ONE declared band in both modes.
  *
- * THE TOP BAND IS THE EXCEPTION, and `--content-chrome-inset` is the reason. It
- * is the room the content already reserves for the macOS traffic lights, and it
- * is non-zero exactly when the lights sit over the content (Mac, sidebar
- * collapsed, not mobile - App.tsx computes it). While zoomed the cell reserves
- * nothing of its own (design D6: it is not flush to the window, the lights are
- * over the FRAME), so the room has to exist here or the lights land on the card.
+ * THE TOP BAND IS THE EXCEPTION: with the sidebar collapsed on a Mac the lights
+ * are over the frame (design D6), so it is as tall as the title row they are
+ * centred on (46, `CHROME_ROW_SIDE_PX`). `--content-chrome-inset` says only
+ * WHETHER they are there: it is their width, and used as a height it left 70px
+ * of nothing. A project's surface has no frame (LAYOUT-52): it is already under
+ * a title row, and expanded it reaches the edges it had.
  *
  * THE WIDTH ARITHMETIC HOLDS BECAUSE THE CARD IS A FLEX ITEM. In floating mode
  * the surface is pulled out by one gap (`margin: calc(-1 * var(--float-gap))`)
@@ -5358,9 +5568,10 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * children + the cell wrapper): whoever removes `display:flex` from the cell
  * wrapper moves the right and bottom edges by 4px without turning a single test
  * red. */
-[data-split-surface][data-pane-zoom] {
+[data-pane-zoom='framed'] {
+  --pane-zoom-top: max(var(--pane-zoom-inset), min(var(--content-chrome-inset, 0px), 46px));
   padding: var(--pane-zoom-inset);
-  padding-top: max(var(--pane-zoom-inset), var(--content-chrome-inset, 0px));
+  padding-top: var(--pane-zoom-top);
   background-color: var(--bg-solid);
 }
 
@@ -5396,7 +5607,7 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
   pointer-events: none;
   transition: opacity 120ms var(--ease-standard);
 }
-[data-split-surface][data-pane-zoom] .pane-zoom-scrim {
+[data-pane-zoom='framed'] .pane-zoom-scrim {
   opacity: 1;
   pointer-events: auto;
 }
@@ -5422,7 +5633,7 @@ html.windows-acrylic .floating-splits [data-split-card] [data-split-card] {
  * square page inside a round corner. `.floating-splits [data-split-card]` is
  * (0,2,0) and a `.pane-zoom-card` class would be (0,1,0) - it would LOSE in
  * floating mode, silently. Written as (0,3,0) it wins in both modes. */
-[data-split-surface][data-pane-zoom] [data-split-card] {
+[data-split-surface][data-pane-zoom='framed'] [data-split-card] {
   border-radius: 0;
 }
 
@@ -5831,94 +6042,75 @@ details[open] > :not(summary) {
 }
 
 /* Global toasts on a phone: above the bottom bar (its height is published as
- * `--mobile-chrome-h`), or above the home indicator's band when the bar is not
- * mounted, edge to edge within the side insets. On the desktop corner rule the
+ * `--mobile-chrome-h`), above the field of the chat in front (`--mobile-notice-lift`),
+ * or above the home indicator's band when there is neither, edge to edge within the side insets. On the desktop corner rule the
  * toast sat under the bar (z 60) with its corners on the screen's curve. */
 @media (max-width: 767px) {
   .toast-outlet-fixed {
-    bottom: calc(max(var(--mobile-chrome-h, 0px), var(--sab)) + 8px);
+    bottom: calc(max(var(--mobile-chrome-h, 0px), var(--sab), var(--mobile-notice-lift, 0px)) + 8px);
     left: calc(var(--sal) + 12px);
     right: calc(var(--sar) + 12px);
     max-width: none;
   }
 }
 
-/* THE EDGE FADE (phone): what scrolls dissolves into the top and bottom chrome
- * instead of being cut flat or showing half-legible under it.
- *
- * Reference: the Claude iOS app (Code and chat views) floats its header and
- * composer as pills with no slab behind them, and the transcript fades under
- * both through an eased gradient a few lines tall; claude.ai on mobile does
- * the same with a gradient over the composer. Here it is a MASK on the
- * scrollers (`.edge-fade`, and the three that scroll under chrome), not a scrim painted over it: one layer, no colour to keep in sync
- * with the theme, and the content's own alpha goes to zero under the title, so
- * the title is legible whatever passes below.
- *
- * Four positions, all from the scroller's top edge:
- *   0 .. --edge-t0        hidden (under the header / safe area)
- *   --edge-t0 .. t1       eased in
- *   b1 .. b0              eased out
- *   b0 .. 100%            hidden (under the bottom buttons)
- * The curve is smoothstep sampled at quarters (0.16 / 0.5 / 0.84): a linear
- * ramp reads as a hard band where it starts, an eased one does not.
- *
- * Static relative to the scroller box, so scrolling moves the content under
- * an unchanged mask: the compositor reuses it, measured in the PR (fps). */
+/* UNDER THE STATUS BAR (phone, MOBILE-CHROME-15): the home list has no header, so
+ * its rows go up behind the clock. A ground as tall as the safe area covers them
+ * there, and only once the list has moved (`data-at-top`, `ScrollThumb`). */
 @media (max-width: 767px) {
-  .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column {
-    --edge-fade: calc(var(--spacing) * 10);
-    --edge-t1: calc(var(--edge-t0) + var(--edge-fade));
-    --edge-b1: calc(var(--edge-b0) - var(--edge-fade));
-    --edge-tq1: calc(var(--edge-t0) + var(--edge-fade) * 0.25);
-    --edge-tq2: calc(var(--edge-t0) + var(--edge-fade) * 0.5);
-    --edge-tq3: calc(var(--edge-t0) + var(--edge-fade) * 0.75);
-    --edge-bq1: calc(var(--edge-b0) - var(--edge-fade) * 0.25);
-    --edge-bq2: calc(var(--edge-b0) - var(--edge-fade) * 0.5);
-    --edge-bq3: calc(var(--edge-b0) - var(--edge-fade) * 0.75);
-    --edge-mask: linear-gradient(to bottom,
-      transparent var(--edge-t0),
-      rgb(0 0 0 / 0.16) var(--edge-tq1), rgb(0 0 0 / 0.5) var(--edge-tq2), rgb(0 0 0 / 0.84) var(--edge-tq3),
-      #000 var(--edge-t1),
-      #000 var(--edge-b1),
-      rgb(0 0 0 / 0.84) var(--edge-bq3), rgb(0 0 0 / 0.5) var(--edge-bq2), rgb(0 0 0 / 0.16) var(--edge-bq1),
-      transparent var(--edge-b0));
-    -webkit-mask-image: var(--edge-mask);
-    mask-image: var(--edge-mask);
+  .sidebar-drawer::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--sat, 0px);
+    pointer-events: none;
+    opacity: 0;
+    background-color: var(--chrome-bg);
+    transition: opacity 120ms ease;
   }
-  /* The defaults: a plain scroller fades into its own edges. */
-  .edge-fade, .scroll-under-chrome, .chat-under-chrome, .sidebar-column { --edge-t0: 0px; --edge-b0: 100%; }
-  /* A door sheet's list at rest sits below its header: no top fade until it scrolls (lib/doorSheet atTopAttrs). */
-  :is(.edge-fade, .scroll-under-chrome)[data-at-top] { --edge-t0: calc(var(--edge-fade) * -1); }
+  .sidebar-drawer:not([data-at-top])::after { opacity: 1; }
 
-  /* The chat transcript rises under the pane's header (`.chat-under-chrome`):
-   * hidden under the header row, so the title has nothing behind it, and the
-   * gutter grows by the fade so the first message rests fully opaque. At the
-   * bottom it fades into the composer. */
-  .chat-under-chrome:first-child {
-    --edge-t0: var(--chrome-bar-h, 0px);
-    --chat-gutter: calc(var(--chrome-bar-h, 0px) + var(--edge-fade));
+  /* The board's search row stands still under the title: the cards go behind it
+   * and on behind the bar, and it wears the bar's ground while they do. */
+  .board-phone-head {
+    position: absolute;
+    top: var(--chrome-bar-h, 0px);
+    inset-inline: 0;
+    z-index: 2;
   }
-
-  /* Lists that scroll under the bottom buttons (`--mobile-band-own-h`): they
-   * are gone by the middle of the buttons, so the gaps between the slabs show
-   * the ground, not half a row. */
-  .scroll-under-chrome,
-  .sidebar-column {
-    --edge-b0: calc(100% - var(--mobile-band-own-h, 0px) * 0.5);
-  }
-  /* The home list has no header any more: it starts under the status bar and
-   * is hidden there, as the system draws the clock over the page colour. */
-  .sidebar-column {
-    --edge-t0: calc(var(--sat, 0px) * 0.5);
-    --edge-fade: calc(var(--sat, 0px) * 0.5 + var(--spacing) * 2);
-  }
-
-  /* No slab under the pane's header any more: the fade above is what keeps
-   * the title legible, and the pills float on the ground like Claude's. */
-  .pane-chrome-bar {
-    background-color: transparent;
+  .board-phone-head ~ * { --chat-gutter: calc(var(--chrome-bar-h, 0px) + var(--board-head-h, 0px)); }
+  /* A card's sheet covers the search too: it starts at the bar. */
+  .board-phone-head ~ .under-chrome-aside,
+  .board-phone-head ~ * .under-chrome-aside { margin-top: var(--chrome-bar-h, 0px); }
+  [data-content-under] .board-phone-head {
+    background-color: var(--bar-pane);
   }
 }
+
+/* A DOOR SHEET'S LIST RUNS TO THE SHEET'S EDGE: the band over the home indicator
+ * is a last box of what scrolls, not an empty strip under a cut row. */
+.door-sheet-scroll:last-child { margin-bottom: calc(-1 * var(--door-foot, 0px)); }
+.door-sheet-scroll:last-child::after {
+  content: '';
+  display: block;
+  height: var(--door-foot, 0px);
+}
+
+/* WHAT STANDS OVER A FIELD at the foot of a conversation (a plan to approve, an
+ * answer, a warning, the bare words of a card's composer) while the rows pass
+ * behind it: this is its ground. The page's own colour, so at rest it is not
+ * there; it ends on a clean edge. */
+/* In a chat it is there only with something in it besides the line of its status (`:has`), which has no ground:
+ * the transcript ends above it (`CHAT_STATUS_CUT_PROPERTY`). It runs on under the field: no slice of text
+ * between the two. */
+.over-field { --under-field: calc(var(--composer-gap) + 1rem); margin-bottom: calc(-1 * var(--under-field)); padding-bottom: var(--under-field); }
+.foot-ground,
+.over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"])) { background-color: var(--bg-surface); }
+/* Over the translucent window the ground is the bars': the pane's own lets the lines through. */
+html.native-frost :is(.foot-ground, .over-field:has(> :not([data-testid="chat-work-row"], [data-testid="chat-work-place"]))) {
+  background-color: var(--bar-ground);
+}
+[data-testid="others-typing-indicator"] { width: fit-content; border-radius: 8px; background-color: var(--bg-surface); }
 
 /* The memory of a card's usage is said by its own line until the tree under it has the memory's column: the 28rem of
  * `consumption-grid`, plus the border of its frame (`Board/TaskUsage`). */

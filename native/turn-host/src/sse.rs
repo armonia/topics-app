@@ -103,6 +103,11 @@ impl Round {
         index.as_u64().and_then(|i| self.partial_json.get(&(i as usize))).map_or("", String::as_str)
     }
 
+    /// The tool whose input that is.
+    pub fn name_at(&self, index: &Value) -> &str {
+        index.as_u64().and_then(|i| self.blocks.get(i as usize)?.as_ref()?["name"].as_str()).unwrap_or("")
+    }
+
     /// `forApi`: the blocks without the scaffolding built while streaming.
     pub fn for_api(&self) -> Vec<Value> {
         self.blocks()
@@ -321,6 +326,7 @@ mod tests {
         assert!(r.for_api()[0].get("inputTruncated").is_none());
     }
 
+    /// @covers THINK-01, THINK-03
     #[test]
     fn thinking_comes_back_whole_with_its_signature_and_no_scaffolding() {
         let mut r = Round::default();

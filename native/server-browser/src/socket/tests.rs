@@ -159,6 +159,7 @@ async fn the_count_is_of_the_others_and_is_sent_only_when_it_moves() {
     assert_eq!(first.take(), Vec::<Value>::new());
 }
 
+/// @covers VIEWCNT-01
 #[tokio::test(start_paused = true)]
 async fn an_executor_is_no_viewer_and_no_screencast_starts_for_it() {
     let (hub, fake) = setup();
@@ -186,6 +187,7 @@ async fn a_pane_that_registers_after_the_screencast_started_takes_the_context_aw
     assert_eq!(fake.calls(), ["start c", "stop c 1", "destroy c"]);
 }
 
+/// @covers NATDEL-03
 #[tokio::test(start_paused = true)]
 async fn a_live_executor_is_not_replaced_and_answers_only_on_its_own_socket() {
     let (hub, _) = setup();
@@ -207,6 +209,7 @@ async fn a_live_executor_is_not_replaced_and_answers_only_on_its_own_socket() {
     assert_eq!(asked.await.expect("no panic"), json!({ "ok": 1 }));
 }
 
+/// @covers NATDEL-01
 #[tokio::test(start_paused = true)]
 async fn a_silent_op_times_out_and_a_broken_socket_is_waited_for_then_lost() {
     let (hub, _) = setup();
@@ -279,6 +282,27 @@ async fn viewers_mirror_the_host_and_their_input_goes_to_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_file_asked_for_by_a_phone_is_opened_by_the_host_on_its_own_origin() {
+    let (hub, fake) = setup();
+    let mut pane = executor(&hub);
+    say(&hub, &pane, json!({ "type": "native_dom_host" }));
+    say(&hub, &pane, json!({ "type": "host_page", "url": "http://127.0.0.1:13333/api/media?path=%2Fmedia%2Fa.html" }));
+    let mut phone = viewer(&hub, "phone");
+    pass(400).await;
+    pane.take();
+    phone.take();
+    // The file the Mac already shows: told where it is, never reloaded.
+    say(&hub, &phone, json!({ "type": "nav", "phase": "request", "url": "/api/media?path=%2Fmedia%2Fa.html" }));
+    assert!(pane.take().iter().all(|f| f["type"] != "host_nav"));
+    assert_eq!(types(&phone.take()), ["nav"]);
+    // Another file: the reference reaches the Mac without an origin.
+    say(&hub, &phone, json!({ "type": "nav", "phase": "request", "url": "/api/media?path=%2Fmedia%2Fb.html" }));
+    let sent = pane.take().into_iter().find(|f| f["type"] == "host_nav").expect("the host navigates");
+    assert_eq!(sent["url"], "/api/media?path=%2Fmedia%2Fb.html");
+    assert_eq!(fake.count("navigate"), 0);
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_large_event_travels_in_pieces_and_sharing_can_be_stopped() {
     let (hub, _) = setup();
     let pane = executor(&hub);
@@ -294,6 +318,7 @@ async fn a_large_event_travels_in_pieces_and_sharing_can_be_stopped() {
     say(&hub, &phone, json!({ "type": "input", "action": "click", "payload": {} }));
 }
 
+/// @covers NATIVE-HOST-06
 #[tokio::test(start_paused = true)]
 async fn a_viewer_that_remembers_a_host_waits_for_it_instead_of_starting_chromium() {
     let (hub, fake) = setup();
@@ -390,6 +415,7 @@ fn the_login_the_shared_session_has_wins_over_the_native_one() {
     assert_eq!(merged["origins"][0]["indexedDB"], json!([1]));
 }
 
+/// @covers AUTH-03
 #[tokio::test(start_paused = true)]
 async fn a_revoked_device_loses_its_socket_and_the_others_keep_theirs() {
     use topics_server_core::rusqlite::Connection;

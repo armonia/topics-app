@@ -28,8 +28,10 @@ use super::salvage::{only_in_folder, salvage_refused};
 use super::slim::*;
 use super::sweep::{sweep_worktrees, SweepSummary};
 use crate::branches::{branch_status_from_repo, BranchStatus, MergedBranchReader};
-use crate::lifecycle::{plan_over_cap, CapRow};
 use crate::ports::*;
+
+mod disk_cap;
+mod giving_way;
 
 pub const GC_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// The dispatch settles before the first pass judges who is alive.
@@ -176,18 +178,6 @@ impl GcRunner {
     /// One pass; `None` when it failed. A pass already running is shared.
     pub fn run_worktree_gc(&self) -> Option<GcRunSummary> {
         self.pass.run(|| self.sweep_once().map_err(|error| self.host.warn(&format!("[worktree-gc] sweep failed: {error}"))).ok()).flatten()
-    }
-
-    /// Frees what is over the cap, of one project or of all. Answers how many went.
-    pub fn enforce_cap(&self, project_id: Option<&str>) -> usize {
-        if self.host.settings().list_only {
-            return 0;
-        }
-        let pass = || self.cap_pass(project_id).unwrap_or_else(|error| {
-            self.host.warn(&format!("[worktree-gc] cap pass failed: {error}"));
-            0
-        });
-        self.cap.run(pass).unwrap_or(0)
     }
 
     /// What a pass would do, folder by folder; nothing is written.
@@ -518,14 +508,17 @@ impl GcRunner {
         if let Some(root) = &root {
             *lock(&self.locked_by_others) = root.locked_by_others.clone();
         }
-        let population = self.population(true)?;
-        let sweep = self.sweep(&population, &settings);
+        let sweep = self.sweep_rows()?;
+        // Each of the passes below reads what it needs when it starts.
+        self.others_went()?;
+        let settings = self.host.settings();
         let foreign_removed = match settings.gc_foreign {
-            GcForeign::Merged => Some(remove_merged_foreign(&self.rows()?, &mut ForeignPass { runner: self, preview: None }, js::now_ms())),
-            GcForeign::Off => None,
+            GcForeign::Merged if !settings.list_only => Some(remove_merged_foreign(&self.rows()?, &mut ForeignPass { runner: self, preview: None }, js::now_ms())),
+            _ => None,
         };
         let capped = Some(self.enforce_cap(None));
         self.gate.report(&sweep.kept_reasons, &[]);
+        self.others_went()?;
         // Read again: a `list` written while the round ran holds here too.
         let mode = self.gate.mode();
         let branches = self.leftover_branches(mode)?;
@@ -537,61 +530,6 @@ impl GcRunner {
     /// The pass over the branches with no worktree.
     fn leftover_branches(&self, mode: GcMode) -> Result<Vec<LeftoverBranch>, String> {
         self.leftover.run(&*self.host, &self.db, mode, self.clock)
-    }
-
-    fn cap_pass(&self, project_id: Option<&str>) -> Result<usize, String> {
-        let settings = self.host.settings();
-        let max = settings.max_per_project;
-        let rows = self.rows()?;
-        let counts = |row: &StoredRow| row.status.as_deref() != Some("error");
-        let in_root: Vec<bool> = rows
-            .iter()
-            .map(|r| project_id.is_none_or(|p| p == r.project_id) && self.is_ours(&r.abs_path) && exists(&r.abs_path))
-            .collect();
-        let mut counted: HashMap<&str, usize> = HashMap::new();
-        for (row, _) in rows.iter().zip(&in_root).filter(|(row, inside)| **inside && counts(row)) {
-            *counted.entry(&row.project_id).or_default() += 1;
-        }
-        if counted.values().all(|n| *n <= max) {
-            return Ok(0);
-        }
-        self.refresh_holders();
-        let reads = self.burst_reads(true);
-        let mut cap_rows = Vec::new();
-        for (row, inside) in rows.iter().zip(&in_root) {
-            let mut exempt = false;
-            if *inside && counted.get(row.project_id.as_str()).is_some_and(|n| *n > max) {
-                let working = self.ports.task_of(&row.id)?.is_some_and(|t| t.status == TaskStatus::InProgress || self.host.is_in_flight(&t.task_id));
-                exempt = working || self.seen(&reads, &row.abs_path, Self::row_at(&reads, &row.abs_path)).is_some();
-            }
-            cap_rows.push(CapRow {
-                id: row.id.clone(),
-                project_id: row.project_id.clone(),
-                created_at_ms: row.created_at_ms.unwrap_or(0),
-                status: row.status.clone().unwrap_or_else(|| "ready".into()),
-                in_root: *inside,
-                exempt,
-            });
-        }
-        let mut freed = 0;
-        for plan in plan_over_cap(&cap_rows, max) {
-            let candidates: Vec<&StoredRow> = plan.reap.iter().filter_map(|id| rows.iter().rev().find(|r| r.id == *id)).collect();
-            for row in &candidates {
-                if !settings.saved_only && !self.something_runs_inside(&row.id, &row.abs_path) {
-                    self.slim(&row.abs_path);
-                }
-            }
-            let mut gone = 0;
-            for row in candidates {
-                if gone >= plan.excess {
-                    break;
-                }
-                let s = self.sweep(&[row.as_gc()], &settings);
-                gone += s.reaped + s.freed + s.abandoned + s.unbound;
-            }
-            freed += gone;
-        }
-        Ok(freed)
     }
 
     fn preview(&self, weigh: bool) -> Result<GcPlan, String> {
@@ -653,7 +591,7 @@ impl GcRunner {
 }
 
 fn branch_state(repo: &Path, branch: &str) -> BranchState {
-    state_of(branch_status_from_repo(repo, Some(branch), "main"))
+    state_of(branch_status_from_repo(repo, Some(branch), &topics_server_core::work_branch::of(repo)))
 }
 
 fn state_of(status: BranchStatus) -> BranchState {

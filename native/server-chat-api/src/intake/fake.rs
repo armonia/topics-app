@@ -32,6 +32,11 @@ impl FakePort {
         self.lock().push(json!([name, args]));
     }
 
+    /// `diskFull`: nothing that has to be written is.
+    fn disk(&self) -> Result<(), String> {
+        if self.flag("diskFull") { Err("no space left".to_string()) } else { Ok(()) }
+    }
+
     fn flag(&self, name: &str) -> bool {
         self.world[name] == Value::Bool(true)
     }
@@ -139,7 +144,13 @@ impl IntakePort for FakePort {
     fn held_user_row_exists(&self, row_id: &str, key: &str) -> bool { self.flag("heldRowExists") }
     fn row_stored_under_key(&self, key: &str, message_key: &str) -> Option<String> { self.world["storedKeys"][message_key].as_str().map(str::to_string) }
     fn key_taken_by(&self, error: &str, key: &str, message_key: Option<&str>) -> Option<String> { self.text("takenBy") }
-    fn user_row_marks(&self, input: Value) -> Option<Value> { None }
+    fn user_row_marks(&self, input: Value) -> Option<Value> {
+        // Asked for only: the parity driver compares the effects with Bun's.
+        if self.flag("recordMarks") {
+            self.record("marks", input);
+        }
+        None
+    }
     fn repeated_row_marks(&self, key: &str, content: &Value) -> Value { Value::Null }
     fn note_resend_copy(&self, key: &str, resend_of: &str, row_id: &str) { self.record("resendCopy", json!(resend_of)) }
     fn open_questions(&self, key: &str) -> Result<Vec<Value>, String> { Ok(self.world["openQuestions"].as_array().cloned().unwrap_or_default()) }
@@ -163,17 +174,19 @@ impl IntakePort for FakePort {
     fn new_uuid(&self) -> String { "uuid".into() }
     fn chat_turn_origin(&self, input: Value) -> Value { self.some("origin").unwrap_or_else(|| json!({ "kind": "person" })) }
     fn turn_gate_allowed(&self, origin: &Value, project_id: &str) -> bool { !self.flag("projectPaused") }
-    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) {
-        self.record("hold", json!({ "projectId": project_id, "key": hold_key, "payload": payload }))
+    fn hold_until_resumed(&self, project_id: &str, hold_key: &str, session_key: &str, payload: String, sender: &Value) -> Result<(), String> {
+        self.record("hold", json!({ "projectId": project_id, "key": hold_key, "payload": payload }));
+        self.disk()
     }
     fn quiet_skip(&self) -> bool { self.flag("quiet") }
     fn machine_has_room(&self, key: &str) -> bool { !self.flag("machineFull") }
-    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> bool {
+    fn hold_at_ceiling(&self, session_key: &str, key: &str, payload: String, sender: &Value) -> Result<bool, String> {
         let full = self.flag("machineFull");
         if full {
             self.record("park", json!({ "sessionKey": session_key, "key": key, "payload": payload }));
+            self.disk()?;
         }
-        full
+        Ok(full)
     }
     fn saving_intercept(&self, key: &str, text: &str, body: &Value, author: Option<&Value>) -> Option<Value> { self.some("saving") }
     fn has_answer_relay(&self) -> bool { self.flag("relay") }
@@ -183,8 +196,10 @@ impl IntakePort for FakePort {
     fn relay_heard(&self, carry: &Value) { self.record("heard", carry.clone()) }
     fn register_recall(&self, key: &str, place: Value) { self.record("recall", place) }
 
+    fn takes_steer(&self, key: &str) -> bool { self.world["steerTargets"][key] == Value::Bool(true) }
     fn steer_state(&self, key: &str, id: &str) -> Option<Value> { self.world["steerStates"].get(format!("{key} {id}")).cloned() }
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String> { self.record("steerMeta", meta); self.text("steerId") }
+    fn waiting_taken(&self, key: &str, id: &str, row_id: &str) { self.record("waitingTaken", json!([id, row_id])) }
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str) { self.record("steerRow", json!(row_id)) }
     fn note_steer_failed(&self, key: &str, id: &str) { self.record("steerFailed", json!(id)) }
     fn steered_mark(&self, meta: &Value) -> Value { json!({ "kind": "steered" }) }

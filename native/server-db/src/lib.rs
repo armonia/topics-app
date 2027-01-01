@@ -1,4 +1,4 @@
-//! The database of the Topics server: `server/db.ts`, `server/db/**` and the
+//! The database of the Topics server: `scripts/lib/db/db.ts`, `server/db/**` and the
 //! migrations they run, in Rust, with the same file as the result.
 //!
 //! No global state. What the TypeScript modules import from outside (the clock,
@@ -30,7 +30,7 @@ pub use error::{Error, Result};
 pub use js::iso_from_millis;
 pub use migrate::{embedded_migrations, run_migrations, unknown_migrations, MigrationSource};
 pub use split_sql::split_sql;
-pub use steps::decode_col;
+pub use steps::{decode_col, own_words};
 
 /// The SQLite this crate is linked with, for callers that open their own handle.
 pub use rusqlite;

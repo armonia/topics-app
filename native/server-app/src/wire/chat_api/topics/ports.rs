@@ -27,6 +27,7 @@ use topics_server_chat_around::project_ref::{self, ProjectRefCandidate};
 use topics_server_chat_around::utils::{self, store, topics as topic_rows};
 use topics_server_chat_around::waiting_ask;
 use topics_server_core::js::iso_time;
+use topics_server_core::pane_marks;
 use topics_server_attention::api::{topic_subject, AttentionStore};
 use topics_server_browser::{BrowserEngine, ChromiumEngine};
 use topics_server_chat::api::PermissionBridge;
@@ -311,12 +312,14 @@ impl TopicsPorts for Ports<'_> {
         let topic = topic.clone();
         let tools = tools.map(<[String]>::to_vec);
         self.0.write(move |db| {
-            // The limit goes in first: a topic is never visible without it.
+            // One transaction: a topic is never visible without its limit, whose row refers to it.
+            let transaction = db.unchecked_transaction()?;
+            topic_rows::write_single_topic(&transaction, &topic)?;
             if let Some(tools) = &tools {
                 let text = |k: &str| topic[k].as_str().unwrap_or_default();
-                chat_tools::insert_chat_tools(db, text("sessionKey"), tools, text("createdAt"))?;
+                chat_tools::insert_chat_tools(&transaction, text("sessionKey"), tools, text("createdAt"))?;
             }
-            topic_rows::save_single_topic(db, &topic)
+            transaction.commit()
         });
     }
     fn create_adopted_topic(&self, topic: &Value, session: &AdoptedSession, messages: &[Value]) -> Result<(), String> {
@@ -399,6 +402,7 @@ impl TopicsPorts for Ports<'_> {
                 let mut out = Vec::new();
                 for (key, seen, next) in changed {
                     let seq = max + out.len() as i64 + 1;
+                    let next = pane_marks::dated_text(&key, &next, seq).unwrap_or(next);
                     // A record that moved since it was read is left to its writer.
                     let done = transaction.execute(
                         "UPDATE ui_state SET value = ?, payload_version = 2, server_seq = ?, updated_at = datetime('now') WHERE key = ? AND value = ?",
@@ -673,8 +677,7 @@ impl TopicsPorts for Ports<'_> {
         if self.0.ctx.caller.device.is_none() || self.0.agent_auth_ok(|h| req.header(h).map(str::to_string)) {
             return false;
         }
-        let canonical = self.canonical_project_path(path);
-        !self.projects().iter().any(|p| !p.path.is_empty() && is_within(&canonical, &p.path))
+        !crate::wire::files::device_may_name(&self.0.app, path)
     }
     fn client_project_path_error(&self) -> &str {
         "path must be inside a known project"

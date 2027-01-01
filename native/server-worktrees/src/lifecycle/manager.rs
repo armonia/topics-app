@@ -19,7 +19,7 @@ use super::ready::{copy_worktree_includes, read_worktree_project_config, run_wor
 use super::{generate_worktree_name, is_valid_worktree_name, NewWorktree, WorktreeError, WorktreePatch, WorktreeStore};
 use crate::api::{git, run_git, GitResult, Worktree, LONG};
 use crate::branches::{guard_branch_delete, worktree_has_uncommitted, BranchCustody};
-use crate::cleanup::{is_worktree_junk, salvage_row, Mode};
+use crate::cleanup::{is_worktree_junk, salvage_row, to_trash, Mode, TrashDoor};
 use crate::ports::LifecyclePorts;
 
 type Result<T> = std::result::Result<T, WorktreeError>;
@@ -554,6 +554,23 @@ impl WorktreeManager {
         self.delete_unless_held(id, options, &|| None, None)
     }
 
+    /// `delete` at the end of a piece of work (a landed card, a losing attempt, a
+    /// dispatcher clean-up): what git ignores in the folder is on no branch, so it goes
+    /// to the Trash. One the Trash refuses stays, row and branch included, and the error
+    /// says why. Where the system has no Trash git removes it, without `--force`.
+    pub fn delete_to_trash(&self, id: &str, trash: Option<TrashDoor>) -> Result<bool> {
+        let row = self.store.get(id)?;
+        let project = row.as_ref().and_then(|row| self.ports.project(&row.project_id));
+        let (Some(trash), Some(row), Some(project)) = (trash, row, project) else { return self.delete(id, DeleteWorktree::default()) };
+        let refused = std::cell::RefCell::new(None);
+        let take = || {
+            refused.replace(to_trash(&trash, Path::new(&project.path), &row.abs_path));
+            refused.borrow().clone()
+        };
+        let gone = self.delete_unless_held(id, DeleteWorktree::default(), &|| None, Some(&take))?;
+        refused.into_inner().map_or(Ok(gone), |why| Err(WorktreeError::Other(why)))
+    }
+
     /// Asked before the processes inside are stopped and right before the folder
     /// goes. `repo`: this removal takes the folder.
     fn still_held(&self, row: &Worktree, repo: Option<&Path>, discard: bool, held_now: &dyn Fn() -> Option<String>) -> Result<bool> {
@@ -656,6 +673,11 @@ impl WorktreeManager {
             ));
         }
         let archive = read_worktree_project_config(repo).archive;
+        // Asked here too: a folder held only after its script ran would see it run again next time.
+        if let Some(why) = archive.as_ref().and_then(|_| held_now()) {
+            self.log(&format!("{path} stays: {why}"));
+            return Ok(false);
+        }
         let ran = run_worktree_command(folder, archive.as_ref(), self.port_for_path(path)?).map_err(WorktreeError::Other)?;
         if matches!(ran.status, SetupStatus::Failed | SetupStatus::TimedOut) {
             self.log(&format!("archive script {{ worktree: {}, status: {:?}, output: {} }}", row.id, ran.status, ran.output.join(" | ")));

@@ -5,11 +5,12 @@
  * @covers GATE-36
  */
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = fileURLToPath(new URL("..", import.meta.url));
 const script = join(root, "scripts/ci-state-file.sh");
 const workflow = (name: string) => readFileSync(join(root, ".github/workflows", name), "utf8");
 const tmp = mkdtempSync(join(tmpdir(), "ci-state-"));
@@ -94,4 +95,63 @@ test("every reader of the shard durations takes them from ci-state first", () =>
   for (const [name, count] of [["ci.yml", 1], ["e2e-nightly.yml", 2]] as const) {
     expect(workflow(name).split("ci-state-file.sh get e2e-durations.json").length - 1).toBeGreaterThanOrEqual(count);
   }
+  // The queue writes its own times and the plan of the next group reads them (GATE-46).
+  expect(workflow("ci.yml")).toContain("ci-state-file.sh put e2e-durations-queue.json");
+  expect(workflow("ci.yml").split("ci-state-file.sh get e2e-durations-queue.json").length - 1).toBe(2);
+});
+
+/** `ci-state` with two commits: a depth 1 fetch of a lone root commit would cut nothing. */
+const seedState = () => {
+  put("d.json", "1");
+  put("d.json", "2");
+};
+const isShallow = (dir: string) => git(dir, "rev-parse", "--is-shallow-repository");
+/** A second clone, the way a person or a CI job gets one. */
+const another = (...depth: string[]) => {
+  const dir = join(tmp, `other-${n}-${depth.length}-${++others}`);
+  sh(tmp, ["git", "clone", "-q", ...depth, pathToFileURL(remote).href, dir]);
+  return dir;
+};
+let others = 0;
+
+type Run = (dir: string, env: Record<string, string>) => { code: number; out: string };
+const commitScript = (name: string, state: string): Run => (dir, env) => {
+  // The merge itself is another test's subject: a stand-in writes the state file.
+  mkdirSync(join(dir, "scripts"), { recursive: true });
+  mkdirSync(join(dir, "events"), { recursive: true });
+  writeFileSync(join(dir, "events/one.json"), "{}");
+  writeFileSync(join(dir, `scripts/${name}.ts`), `await Bun.write(process.argv[process.argv.indexOf("--state") + 1], "${state}");`);
+  return sh(dir, ["bash", join(root, `scripts/${name}-commit.sh`), "events", "sha", "url"], {
+    QUARANTINE_GIT_NAME: "t",
+    QUARANTINE_GIT_EMAIL: "t@example.com",
+    ...env,
+  });
+};
+const runners: [string, Run][] = [
+  ["ci-state-file.sh get", (dir, env) => sh(dir, ["bash", script, "get", "d.json", join(dir, "d.json")], env)],
+  [
+    "ci-state-file.sh put",
+    (dir, env) => {
+      writeFileSync(join(dir, "src.json"), "3");
+      return sh(dir, ["bash", script, "put", "d.json", join(dir, "src.json"), "data"], env);
+    },
+  ],
+  ["ci-quarantine-commit.sh", commitScript("ci-quarantine", "q")],
+  ["e2e-shadow-commit.sh", commitScript("e2e-shadow", "s")],
+];
+
+test.each(runners)("%s leaves a full clone full outside CI", (_name, run) => {
+  seedState();
+  const full = another();
+  const r = run(full, { CI: "" });
+  expect(r.code, r.out).toBe(0);
+  expect(isShallow(full)).toBe("false");
+});
+
+test.each(runners)("%s still works in CI on a short clone", (_name, run) => {
+  seedState();
+  const short = another("--depth=1");
+  expect(isShallow(short)).toBe("true");
+  const r = run(short, { CI: "true" });
+  expect(r.code, r.out).toBe(0);
 });

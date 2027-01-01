@@ -4,12 +4,12 @@
 use std::path::PathBuf;
 
 pub trait BridgeHost: Send + Sync {
-    /// `augmentPath()` of `server/utils/path-env.ts`: the daemon's `PATH`.
+    /// `augmentPath()` of `scripts/lib/path-env.ts`: the daemon's `PATH`.
     fn augment_path(&self) -> String;
-    /// `resolveStateDir(process.cwd())` of `server/lib/data-dir.ts`.
+    /// `resolveStateDir(process.cwd())` of `scripts/lib/state/data-dir.ts`.
     fn state_dir(&self) -> PathBuf;
     /// `envDataDir()` of the same file.
     fn env_data_dir(&self) -> Option<String>;
-    /// `registerFleetSocket("ai-bridge", path)` of `server/lib/fleet-usage.ts`.
+    /// `registerFleetSocket("ai-bridge", path)` of `scripts/lib/usage/fleet-usage.ts`.
     fn register_fleet_socket(&self, socket_path: &str);
 }

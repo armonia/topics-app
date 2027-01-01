@@ -67,6 +67,8 @@ pub struct BoardLinks {
 pub struct OffMain {
     pub repo: String,
     pub branches: Vec<String>,
+    /// No branch of it is on origin and none has a pull request.
+    pub unpublished: bool,
 }
 
 /// Everything the checks need from the repository, injected so they stay pure.
@@ -85,7 +87,7 @@ pub trait RepoProbe {
     fn sha_off_main(&self, _sha: &str) -> Option<OffMain> {
         None
     }
-    /// File names under `server/db/migrations`.
+    /// File names under `runtime/db/migrations`.
     fn migrations(&self) -> Vec<String>;
     /// Does any tracked file match this citation, by suffix?
     fn file_matches(&self, citation: &str) -> bool;
@@ -402,8 +404,13 @@ pub fn check_report(
                     format!("sul ramo {}", off.branches.join(", ")) // allow-italian: copied from the Bun finding
                 };
                 let repo = off.repo;
-                let detail = format!("il commit {sha} sta solo {place} di {repo}: chiudere la card non lo porta su main"); // allow-italian: copied from the Bun finding
-                findings.push(finding("sha-off-main", detail));
+                if off.unpublished {
+                    let detail = format!("il commit {sha} sta solo {place} di {repo}, che non e' su origin e non ha una PR: pubblica il ramo e apri la PR"); // allow-italian: copied from the Bun finding
+                    findings.push(finding("sha-unpublished", detail));
+                } else {
+                    let detail = format!("il commit {sha} sta solo {place} di {repo}: chiudere la card non lo porta su main"); // allow-italian: copied from the Bun finding
+                    findings.push(finding("sha-off-main", detail));
+                }
             }
             continue;
         }
@@ -511,6 +518,25 @@ pub fn check_report(
     findings
 }
 
+/// The one finding that sends a delivery back: work cited on a branch nobody
+/// else can read. Everything else stays a note for the reviewer.
+pub fn unpublished_refusal(reports: &[String], probe: &dyn RepoProbe, known_ids: Option<&HashSet<String>>) -> Option<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for report in reports {
+        for found in check_report(report, probe, known_ids, None) {
+            if found.code == "sha-unpublished" && !lines.contains(&found.detail) {
+                lines.push(found.detail);
+            }
+        }
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    lines.truncate(3);
+    let found = lines.join("; ");
+    Some(format!("{found}. Then set status='review' again; if you cannot publish it, ask the person with options."))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,10 +598,21 @@ mod tests {
 
     #[test]
     fn a_commit_off_main_in_another_repo_is_said() {
-        let off = Fake { off: Some(OffMain { repo: "~/o".into(), branches: vec!["topics/r3".into()] }), ..Fake::default() };
-        let found = check_report("commit ab12cd34ef56", &off, None, None);
+        let off = |unpublished| Fake { off: Some(OffMain { repo: "~/o".into(), branches: vec!["topics/r3".into()], unpublished }), ..Fake::default() };
+        let found = check_report("commit ab12cd34ef56", &off(false), None, None);
         assert_eq!(found[0].code, "sha-off-main");
         assert!(found[0].detail.contains("sul ramo topics/r3 di ~/o")); // allow-italian: the Bun finding
+    }
+
+    /// @covers KANBAN-PUBLISHED-BRANCH-01
+    #[test]
+    fn only_a_branch_never_published_sends_the_delivery_back() {
+        let off = |unpublished| Fake { off: Some(OffMain { repo: "~/o".into(), branches: vec!["topics/r3".into()], unpublished }), ..Fake::default() };
+        let reports = vec!["commit ab12cd34ef56".to_string()];
+        assert!(unpublished_refusal(&reports, &off(true), None).is_some_and(|r| r.contains("topics/r3")));
+        assert_eq!(unpublished_refusal(&reports, &off(false), None), None);
+        // A silent origin leaves no off-main answer at all.
+        assert_eq!(unpublished_refusal(&reports, &Fake::default(), None), None);
     }
 
     #[test]

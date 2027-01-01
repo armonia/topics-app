@@ -1,9 +1,9 @@
 import { Suspense, lazy, useLayoutEffect, useRef } from 'react';
-import { BackgroundPagesChip } from './BackgroundPagesChip';
 import { IdentityBlock } from './IdentityBlock';
 import type { SidebarCommands } from './ProfileMenu';
-import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY, ROW_INSET } from '@/lib/selectionStyles';
+import { BAND_OWN_PROPERTY, MOBILE_BAR_STEP, NOTICE_LIFT_PROPERTY } from '@/lib/selectionStyles';
 import { SystemNoticeBar } from '../System/SystemNoticeBar';
+import { noticeActions, noticeSitsInChat, useNotices } from '@/state/notices';
 import { useUnsent } from '@/state/unsentMessages';
 
 // Rare state (messages that expired unsent): kept out of the eager bundle, the
@@ -42,22 +42,16 @@ export function SidebarStatusBar({ commands }: {
    *  here rather than hanging off a dropdown at the top. */
   commands: SidebarCommands;
 }) {
+  // ONLY THE HOME INDICATOR IS LEFT ON THIS WRAPPER. The bottom breathing room
+  // belongs to the band and is written there (`IdentityBlock`): a wrapper's
+  // padding stacks on the child's, and the foot ended up 10px deep against 6px
+  // at the sides (31/08).
   return (
-    <>
-      <BackgroundPagesChip row="py-1" padLeft={ROW_INSET} padRight={ROW_INSET} floating={false} />
-
-      {/* ONLY THE HOME INDICATOR IS LEFT ON THIS WRAPPER. The bottom breathing
-          room itself belongs to the band and is written on the band
-          (`IdentityBlock`, `paddingBottom: ROW_INSET`), because a wrapper's
-          padding STACKS on the child's: this div used to add ROW_INSET under a
-          block that already had `pb-1`, and the foot ended up 10px deep against
-          6px at the sides — measured 2026-08-31. */}
-      <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
-        {/* «Sistema» is not a row here any more (18/12): it is an entry of
-            the user menu; its problems are listed in the bell. */}
-        <IdentityBlock commands={commands} />
-      </div>
-    </>
+    <div style={{ paddingBottom: 'var(--sab, 0px)' }}>
+      {/* «Sistema» is not a row here any more (18/12): it is an entry of
+          the user menu; its problems are listed in the bell. */}
+      <IdentityBlock commands={commands} />
+    </div>
   );
 }
 
@@ -85,6 +79,8 @@ export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
     return () => { observer.disconnect(); root.style.removeProperty('--mobile-transport-h'); };
   }, [keyboardVisible]);
   const hasUnsent = useUnsent().messages.length > 0;
+  useLayoutEffect(() => { noticeActions.setColumnOpen(drawerOpen); }, [drawerOpen]);
+  const inChat = useNotices(noticeSitsInChat);
   // Like the mobile navigation, leave the visual viewport to the editor when
   // the software keyboard is open. The height reservation is released too.
   return (
@@ -101,19 +97,19 @@ export function MobileTransportBand({ keyboardVisible, drawerOpen }: {
       className="pointer-events-none fixed left-0 right-0 empty:hidden [&>*]:pointer-events-auto"
       style={{
         zIndex: 59,
-        // Over a chat, on top of its composer block (whose height counts the buttons' row when the chat owns it).
+        // Over a chat, on top of its composer block (whose height counts the notices' own room when the chat owns it).
+        // Never lower than the home indicator: in a chat no row of buttons keeps it off (MOBILE-CHROME-17).
         bottom: drawerOpen
           ? 'var(--mobile-chrome-h, 0px)'
-          : `calc(var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
+          : `max(var(--sab), var(--mobile-chrome-h, 0px) + max(0px, var(${NOTICE_LIFT_PROPERTY}, 0px) - var(${BAND_OWN_PROPERTY}, 0px)))`,
       }}
     >
       {/* The bottom bar's step from the glass edge (`PASSO` in MobileChromeBar). */}
-      {!keyboardVisible && (
+      {!keyboardVisible && !inChat && (
         <div className="empty:hidden" style={{ paddingTop: MOBILE_BAR_STEP, paddingLeft: `max(var(--sal), ${MOBILE_BAR_STEP}px)`, paddingRight: `max(var(--sar), ${MOBILE_BAR_STEP}px)` }}>
           <SystemNoticeBar floating />
         </div>
       )}
-      {!keyboardVisible && <BackgroundPagesChip row="pt-1.5" padLeft={`max(var(--sal), ${MOBILE_BAR_STEP}px)`} padRight={`max(var(--sar), ${MOBILE_BAR_STEP}px)`} floating />}
       {/* Unsent messages of chats not on screen. Here and not over the grid:
           the phone's home screen is the drawer, which covers the grid, and
           this band is the one place that stays visible above the bottom bar

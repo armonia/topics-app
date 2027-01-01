@@ -179,12 +179,25 @@ async function recordWire(page: Page, opts: { holdLikeWebKit?: boolean; until?: 
       if (!/\/api\/chat(\?|$)/.test(url) || !res.body) return res;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
+      // Whole lines only: a read ends wherever the network cut it, and half a
+      // frame is neither recognized as the question nor held as its result.
+      let rest = "";
+      const readLines = async (): Promise<string | null> => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          const read = rest + (done ? decoder.decode() : decoder.decode(value, { stream: true }));
+          const end = done ? read.length : read.lastIndexOf("\n") + 1;
+          rest = read.slice(end);
+          if (end > 0) return read.slice(0, end);
+          if (done) return null;
+        }
+      };
       const body = new ReadableStream<Uint8Array>({
         async pull(controller) {
-          const { done, value } = await reader.read();
-          if (done) { controller.close(); return; }
-          let text = decoder.decode(value, { stream: true });
-          let bytes = value;
+          const whole = await readLines();
+          if (whole === null) { controller.close(); return; }
+          let text = whole;
+          let bytes = new TextEncoder().encode(text);
           if (holdLikeWebKit) {
             if (!asked && text.includes('"tool_calls"')) await askedOverWs;
             const kept = text.split("\n").filter((line) => !(line.startsWith("data: ") && isSseQuestion(line))).join("\n");
@@ -303,7 +316,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(first.getByTestId("tool-elapsed")).toBeVisible();
     // Three seconds into the first shell's sleep, nothing has changed for the second.
-    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34]\.\d s$/, { timeout: 5_000 });
+    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34] s$/, { timeout: 5_000 });
     await expect(first).toHaveAttribute("data-status", "running");
     await expect(second).toHaveAttribute("data-status", "pending");
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);

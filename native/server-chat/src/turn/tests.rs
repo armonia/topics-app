@@ -120,6 +120,7 @@ fn timeline_text(blocks: &[Value]) -> String {
     blocks.iter().filter_map(|b| (b["kind"] == "text").then(|| b["text"].as_str().unwrap())).collect()
 }
 
+/// @covers CHAT-PERSIST-01
 #[test]
 fn every_chunk_reaches_the_row_through_a_busy_database_and_a_close() {
     let mut table = Table::new();
@@ -288,6 +289,32 @@ fn an_interrupted_turn_holds_what_was_queued_and_says_so_with_its_close() {
     assert!(closed.stopped && !closed.open);
     assert_eq!(steer.state("s", &item.id), Some(SteerState::Done { outcome: SteerOutcome::Held, message_id: None }));
     assert!(outbox.0.lock().unwrap().is_empty());
+}
+
+/// The end of a turn on another thread cannot fall between the queue saying a
+/// message left and the channel listing it: it would be handed back and sent too.
+#[test]
+fn an_end_of_turn_waits_for_the_channel_to_list_what_it_was_given() {
+    let steer = TurnSteer::default();
+    let outbox = Arc::new(Outbox::default());
+    steer.set_sink(Some(outbox.clone()));
+    let target = steer.open("s");
+    let (listing, listed) = std::sync::mpsc::channel();
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let log = order.clone();
+    steer.forward_to(&target, Arc::new(move |_| {
+        listing.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        log.lock().unwrap().push("listed");
+        Box::new(|| {})
+    }));
+    std::thread::scope(|scope| {
+        scope.spawn(|| steer.offer("s", "next", Value::Null));
+        listed.recv().unwrap();
+        steer.close(&target, false, false);
+        order.lock().unwrap().push("closed");
+    });
+    assert_eq!(*order.lock().unwrap(), ["listed", "closed"]);
 }
 
 #[test]

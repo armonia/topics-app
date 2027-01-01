@@ -645,6 +645,27 @@ mod tests {
         app
     }
 
+    /// With no guarded browser there is no shot at all: refused, and no image left behind.
+    ///
+    /// @covers BROWSER-SSRF-02
+    #[test]
+    fn without_a_guarded_browser_the_bridge_takes_no_shot() {
+        let out = std::env::temp_dir().join(format!("bridge-shot-{}.png", std::process::id()));
+        let _ = std::fs::remove_file(&out);
+        for url in ["https://public.invalid/", "https://127.0.0.1/"] {
+            assert!(NoShooter.shoot(url, &out).is_err(), "{url}");
+            assert!(!out.exists(), "{url}: an image was written");
+        }
+    }
+
+    #[ignore = "defect: the server has no browser for the bridge screenshot, so the guard of the egress proxy (`accept`) has no caller (NoShooter)"]
+    #[test]
+    fn the_bridge_has_a_browser_behind_the_guard() {
+        let out = std::env::temp_dir().join(format!("bridge-guard-{}.png", std::process::id()));
+        let why = NoShooter.shoot("https://127.0.0.1/", &out).expect_err("a private address");
+        assert!(!why.contains("not wired"), "{why}");
+    }
+
     #[tokio::test]
     async fn both_kinds_are_built_under_their_names_and_the_lane_is_there() {
         let app = app();

@@ -5,7 +5,7 @@ import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
 import { NewTabButton } from '../components/Shared/NewTabButton';
 import { openNewTab } from '../lib/openNewTab';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
-import { MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
+import { MOBILE_BAR_HEIGHT, MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
 import type { useWebSocket } from '../hooks/useWebSocket';
@@ -37,10 +37,26 @@ interface AppSidebarProps {
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
   handleQuickCreateTopic: () => unknown;
   boardInFront: boolean;
+  /** Phone: the screen behind the drawer is a chat, which has no row of buttons (MOBILE-CHROME-17). */
+  chatInFront: boolean;
   handleMobileBoardToggle: () => void;
   waitingCount: number;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
   children: ReactNode;
+}
+
+/** Where the coloured number of the row under the pointer or the focus stands at the very end, its circle goes before it (index.css). */
+function placeCircle({ target }: { target: EventTarget }) {
+  const row = (target as Element).closest<HTMLElement>('.row-card');
+  if (!row) return;
+  const { right } = row.getBoundingClientRect();
+  const sign = row.querySelector(':scope:not(.nav-tile, :has(> .row-counts)) .state-sign:not([data-state="working"])')?.getBoundingClientRect();
+  const rail = row.querySelector(':scope > .row-actions[data-stop]') ? 60 : 32;
+  const last = !!sign && right - sign.right < rail;
+  row.toggleAttribute('data-number-last', last);
+  if (!last) return;
+  row.style.setProperty('--number', `${right - sign.left}px`);
+  row.style.setProperty('--fade', `${right - sign.left + rail - 8}px`);
 }
 
 /**
@@ -52,7 +68,7 @@ export function AppSidebar({
   topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
   setSearchScope, setShowSearch, setShowChangelogFromMenu,
   handleQuickCreateTopic,
-  boardInFront, handleMobileBoardToggle, waitingCount, children,
+  boardInFront, chatInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
   const keyboardUp = useOnScreenKeyboard();
   // The foot floats over the end of the list, and its height changes with what
@@ -85,6 +101,8 @@ export function AppSidebar({
         // (`ScrollThumb` takes them off): constants, so React never puts them back.
         data-at-top=""
         data-at-bottom=""
+        onPointerOver={placeCircle}
+        onFocus={placeCircle}
         // `group/sidebar`: some sidebar affordances light up only when you hover
         // over it (the "+" of the groups at the bottom). The hover group lives
         // HERE and not on the single bar because the hidden target would
@@ -182,7 +200,9 @@ export function AppSidebar({
           // on the edge.
           paddingBottom: 0,
           [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: isMobile
-            ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))'
+            // While the drawer is away its room stays the one it had: a chat takes
+            // the row off the screen, and a list left at its end would come back moved.
+            ? `calc(${sidebarCollapsed ? MOBILE_BAR_HEIGHT : 'var(--mobile-chrome-h, 0px)'} + var(--mobile-transport-h, 0px))`
             : 'var(--sidebar-foot-h, 0px)',
           // The ground of the header and of the foot is drawn as a tab: the rows' side inset, and a tab's
           // height inside the header's row (`.sidebar-float` in index.css).
@@ -290,6 +310,7 @@ export function AppSidebar({
         // be two different predicates, and between 768 and 1023 on touch the
         // row lit up over a desktop layout with its switch stuck one-way.
         mobile={isMobile}
+        hidden={chatInFront && sidebarCollapsed}
         // THE Profile PANE, no longer the Settings modal.
         //
         // It led to Settings → Profile, i.e. into a panel that opens

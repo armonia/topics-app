@@ -33,7 +33,7 @@ fn world(name: &str) -> World {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(
         "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, path TEXT NOT NULL, color TEXT, icon TEXT,
-            archived INTEGER NOT NULL DEFAULT 0, org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, parent_id TEXT,
+            archived INTEGER NOT NULL DEFAULT 0, org_id TEXT, owner_person_id TEXT, incognito INTEGER NOT NULL DEFAULT 0, listed INTEGER NOT NULL DEFAULT 0, parent_id TEXT,
             merge_mode TEXT, publish_mode TEXT, permission_policy TEXT, permission_rules TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
             session_default_provider TEXT, session_default_model TEXT, session_default_effort TEXT, session_default_fast INTEGER,
             session_default_subagent_model TEXT);
@@ -79,6 +79,8 @@ impl World {
     fn project(&self, name: &str, path: &str) -> String {
         let made = self.ask("POST", "/api/projects", json!({ "name": name, "path": path }));
         assert_eq!(made.reply.status, 201, "{:?}", made.reply.body);
+        // Made on purpose: its row is in the sidebar before anyone opens it (PROJECT-LISTED-01).
+        assert_eq!(made.reply.body["listed"], true);
         made.reply.body["id"].as_str().unwrap().to_owned()
     }
 }
@@ -227,6 +229,7 @@ fn patch_validates_and_changes_families() {
     assert!(w.ask("PATCH", &one, json!({})).reply.body["parentId"].is_null());
 }
 
+/// @covers PROJECT-15
 #[test]
 fn archive_drops_the_pin_with_a_new_sequence() {
     let w = world("pin");
@@ -256,6 +259,7 @@ fn session_defaults_ask_for_the_providers_only_when_one_is_named() {
     assert_eq!(done.reply.body["project"]["provider"], "codex");
 }
 
+/// @covers PROJECT-05
 #[test]
 fn icon_is_served_only_for_known_folders_and_stays_inside() {
     let w = world("icon");
@@ -344,16 +348,25 @@ fn a_patch_takes_a_list_of_channels_and_refuses_the_single_one() {
     let w = world("channels");
     let id = w.project("Repo", &w.folder("repo"));
     let one = format!("/api/projects/{id}");
+    let by_person = |body: Value| {
+        let bytes = body.to_string().into_bytes();
+        let request = Request { method: "PATCH", path: &one, query: "", body: &bytes, device_id: None };
+        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None, &|| true).expect("a projects route")
+    };
     let old = w.ask("PATCH", &one, json!({ "channelChat": null }));
     assert_eq!(old.reply.status, 409);
     for bad in [json!(null), json!("a"), json!(["ok", "no space"]), json!([1])] {
-        assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": bad })).reply.status, 400);
+        assert_eq!(by_person(json!({ "channelChats": bad })).reply.status, 400);
     }
-    let set = w.ask("PATCH", &one, json!({ "channelChats": ["-100", "a@b.c", "-100"] }));
+    let set = by_person(json!({ "channelChats": ["-100", "a@b.c", "-100"] }));
     assert_eq!(set.reply.body["channelChats"], json!(["-100", "a@b.c"]), "{:?}", set.reply.body);
+    // An agent's credential never chooses them, not even to take them away.
+    for chats in [json!(["-7"]), json!([])] {
+        assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": chats })).reply.status, 403);
+    }
     let renamed = w.ask("PATCH", &one, json!({ "name": "Other" }));
     assert_eq!(renamed.reply.body["channelChats"], json!(["-100", "a@b.c"]));
-    assert_eq!(w.ask("PATCH", &one, json!({ "channelChats": [] })).reply.body["channelChats"], json!([]));
+    assert_eq!(by_person(json!({ "channelChats": [] })).reply.body["channelChats"], json!([]));
 }
 
 #[test]
@@ -365,7 +378,7 @@ fn what_loosens_a_chat_needs_the_person() {
     let by_person = |method: &str, at: &str, body: Value| {
         let bytes = body.to_string().into_bytes();
         let request = Request { method, path: at, query: "", body: &bytes, device_id: None };
-        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None).expect("a projects route")
+        crate::write_gated(&w.env, &w.db, &request, &|_| false, &|_| None, &|| true).expect("a projects route")
     };
     let body = json!({ "permissionPolicy": "ask", "permissionRules": "  never deploy  " });
     let refused = w.ask("PATCH", &one, body.clone());
@@ -383,4 +396,38 @@ fn what_loosens_a_chat_needs_the_person() {
     assert_eq!(by_person("POST", &format!("{one}/archive"), Value::Null).reply.status, 200);
     // Restoring tightens, so it is free.
     assert_eq!(w.ask("POST", &format!("{one}/restore"), Value::Null).reply.status, 200);
+}
+
+/// @covers PERF-ICON-01
+#[test]
+fn icons_asked_one_after_the_other_resolve_the_project_folders_once() {
+    use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let mut world = world("icon-burst");
+    let first = world.folder("first");
+    world.project("first", &first);
+    let reads = Arc::new(AtomicUsize::new(0));
+    let seen = reads.clone();
+    world
+        .db
+        .authorizer(Some(move |ctx: AuthContext<'_>| {
+            if matches!(ctx.action, AuthAction::Read { table_name: "projects", column_name: "path" }) {
+                seen.fetch_add(1, Ordering::Relaxed);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+    let ask = |world: &World, dir: &str| world.ask("GET", &format!("/api/projects/icon?path={dir}"), Value::Null).reply.status;
+    assert_eq!(ask(&world, &first), 204);
+    let after_one = reads.load(Ordering::Relaxed);
+    assert_eq!(ask(&world, &first), 204);
+    assert_eq!(reads.load(Ordering::Relaxed), after_one, "the second icon went through every project again");
+
+    // Unknown a moment ago: looked for again before it is refused.
+    let second = world.folder("second");
+    world.db.authorizer(None::<fn(AuthContext<'_>) -> Authorization>).unwrap();
+    world.project("second", &second);
+    assert_eq!(ask(&world, &second), 204);
 }

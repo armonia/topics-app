@@ -452,9 +452,22 @@ async fn a_cron_alerting_two_days_in_a_row_gets_one_board_card() {
     // the real tool keys the card: this one only keeps what it was asked, one line per call
     std::fs::write(&tool, format!("#!/bin/sh\nprintf '%s ' \"$@\" | tr '\\n' ' ' >> '{0}'\necho >> '{0}'\n", log.display())).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    unsafe { std::env::set_var("JARVIS_BOARD_CARD", &tool) };
-
     let s = setup();
+    // nothing configured (the default): two days in a row book no card
+    let mut unset = broken_job();
+    unset.id = "nobody-configured-a-board".into();
+    let before = |day| scheduler_at(&s, chrono::Utc.with_ymd_and_hms(2026, 12, day, 14, 0, 0).unwrap());
+    let day_one = before(19);
+    for _ in 0..3 {
+        day_one.fire(&unset).await;
+    }
+    before(20).fire(&unset).await;
+    let booked: i64 = s.db.lock().unwrap().query_row("SELECT count(*) FROM log WHERE what LIKE 'card_guasto%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(booked, 0, "no board, no card");
+    let told = failure_alerts(&s);
+
+    let card = jarvis_channels::cron::FailureCard { board: "board-di-prova".into(), tool: "~/board-card".into() };
+    jarvis_channels::cron::set_failure_card(card, &dir);
     let mut broken = broken_job();
     broken.id = "mail-alert".into();
     let at = |day, hour| scheduler_at(&s, chrono::Utc.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap());
@@ -464,7 +477,7 @@ async fn a_cron_alerting_two_days_in_a_row_gets_one_board_card() {
     for _ in 0..5 {
         first.fire(&broken).await;
     }
-    assert_eq!(failure_alerts(&s), 1);
+    assert_eq!(failure_alerts(&s), told + 1);
     assert!(card_calls(&log, "mail-alert", 0).await.is_empty(), "no card on the first day");
 
     // day two, an hour earlier than yesterday: inside the 24 h of the message, still the second day
@@ -473,7 +486,7 @@ async fn a_cron_alerting_two_days_in_a_row_gets_one_board_card() {
     second.fire(&broken).await;
     let calls = card_calls(&log, "mail-alert", 1).await;
     assert_eq!(calls.len(), 1, "one card on the second day");
-    for part in ["--board jarvis-eyg4lo", "--aggiorna", "«prova» continua a fallire", "Ultimo errore: è uscito con errore", "Giri falliti di fila: 6."] {
+    for part in ["--board board-di-prova", "--aggiorna", "«prova» continua a fallire", "Ultimo errore: è uscito con errore", "Giri falliti di fila: 6."] {
         assert!(calls[0].contains(part), "missing {part}: {}", calls[0]);
     }
 

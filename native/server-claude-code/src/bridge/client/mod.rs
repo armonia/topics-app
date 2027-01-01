@@ -1,10 +1,11 @@
-//! The one client of the daemon (`server/lib/ai-bridge-client.ts`): requests
+//! The one client of the daemon (`scripts/lib/bridge/ai-bridge-client.ts`): requests
 //! paired with replies by `rid`, per-session handlers, and the rules that keep
 //! an old child's frames away from its successor.
 
 mod broker;
 mod config;
 mod connection;
+mod retire;
 #[cfg(all(test, unix))]
 mod tests;
 
@@ -18,6 +19,7 @@ use tokio::sync::oneshot;
 
 pub use config::{socket_path, ClientConfig};
 pub use connection::Watchdog;
+pub use retire::{Retirement, RetireTiming};
 
 use super::errors::BridgeError;
 use crate::api::{AttachResult, SessionHandlers, SessionInfo, SpawnOpts};
@@ -87,6 +89,11 @@ struct State {
     last_byte_at: i64,
     disposed: bool,
     daemon_pid: Option<i64>,
+    /// The pid of a daemon that does not say it is ours: the one of an earlier
+    /// version, adopted with its sessions (see `retire`).
+    inherited: Option<i64>,
+    /// Since when the inherited daemon has had no live session.
+    empty_since: Option<Instant>,
     reconnect_owed: bool,
 }
 
@@ -238,6 +245,8 @@ impl AiBridgeClient {
             state.last_pong_at = self.now();
             if let Some(pid) = msg.get("pid").and_then(Value::as_i64) {
                 state.daemon_pid = Some(pid);
+                let ours = msg.get("program").and_then(Value::as_str) == Some(super::DAEMON_PROGRAM);
+                state.inherited = (!ours).then_some(pid);
             }
             drop(state);
             self.recycle_outside_gui(msg);
@@ -293,6 +302,8 @@ impl AiBridgeClient {
         let hard = armed_at.saturating_add(ms(config.max_ack).max(timeout));
         let mut silent_since = armed_at;
         let mut due_at = armed_at.saturating_add(ms(config.stall_tick));
+        // How long this side was stuck during the wait, told in the failure.
+        let mut stuck = 0;
         let gone = || Err(BridgeError::ConnectionLost("ai-bridge: connessione al daemon caduta".into()));
         loop {
             tokio::select! {
@@ -303,6 +314,7 @@ impl AiBridgeClient {
             let now = self.now();
             // A late wake-up means we were stuck: not the daemon's silence.
             if now - due_at > ms(config.stall_forgiveness) {
+                stuck += now - due_at;
                 silent_since = now;
             }
             due_at = now.saturating_add(ms(config.stall_tick));
@@ -316,11 +328,16 @@ impl AiBridgeClient {
                 state.waiters.iter().position(|w| w.rid == rid).map(|at| {
                     state.waiters.remove(at);
                     let muted = mute >= timeout;
-                    let why = if muted {
+                    let mut why = if muted {
                         format!("muto da {}s", (mute + 500) / 1000)
                     } else {
                         format!("tetto {}s", (hard - armed_at + 500) / 1000)
                     };
+                    // The chat row outlives the server log: without this a
+                    // stuck server reads exactly like a slow daemon.
+                    if stuck > 0 {
+                        why.push_str(&format!(", server stuck {}s", (stuck + 500) / 1000));
+                    }
                     let late = (!muted && state.rid_echo).then(|| {
                         let (tx, rx) = oneshot::channel();
                         state.late_replies.insert(rid, tx);

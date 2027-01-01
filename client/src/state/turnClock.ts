@@ -22,7 +22,6 @@
  * chiama tiene i cronometri (`MessageParts.tsx`).
  */
 import { durationText } from '../../../shared/duration';
-import { formatDurationMs } from '../components/Chat/toolGrouping';
 
 export interface TurnClockInput {
   /** Distanza dall'inizio del turno: il totale grezzo, attese comprese. */
@@ -81,7 +80,7 @@ export function turnClock({ elapsedMs, waitedMs, waitingMs }: TurnClockInput): T
       primaryMs: workedMs,
       workedMs,
       totalWaitedMs,
-      title: `Ferma da ${formatDurationMs(open)} in attesa di te. Lavorato ${formatDurationMs(workedMs)}, turno aperto da ${formatDurationMs(total)}`,
+      title: `Ferma da ${formatTurnElapsed(open)} in attesa di te. Lavorato ${formatTurnElapsed(workedMs)}, turno aperto da ${formatTurnElapsed(total)}`,
     };
   }
   if (totalWaitedMs > 0) {
@@ -91,7 +90,7 @@ export function turnClock({ elapsedMs, waitedMs, waitingMs }: TurnClockInput): T
       totalWaitedMs,
       // Il totale non sparisce: sparisce dal numero grande, resta a portata di
       // puntatore. Chi cerca «quando l'ho mandato» lo trova ancora.
-      title: `Lavorato ${formatDurationMs(workedMs)} · turno aperto da ${formatDurationMs(total)}, di cui ${formatDurationMs(totalWaitedMs)} in attesa di te`,
+      title: `Lavorato ${formatTurnElapsed(workedMs)} · turno aperto da ${formatTurnElapsed(total)}, di cui ${formatTurnElapsed(totalWaitedMs)} in attesa di te`,
     };
   }
   // Nessuna attesa: il turno è quello che è sempre stato, e non serve spiegare

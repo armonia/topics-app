@@ -24,6 +24,19 @@ pub trait Clock: Sync {
 // ---------------------------------------------------------------------------
 // Reading cards (service/query.rs).
 // ---------------------------------------------------------------------------
+/// What a signal about a card in review is asked with: its delivery and its bar.
+#[derive(Clone, Debug, Default)]
+pub struct ReviewedCard {
+    pub id: String,
+    pub project_id: String,
+    pub delivery_branch: Option<String>,
+    pub delivery_commit: Option<String>,
+    pub checks_state: Option<String>,
+    pub checks_commit: Option<String>,
+    pub human_ask: Option<String>,
+    pub claude_task_id: Option<String>,
+}
+
 pub trait QueryPorts: Clock {
     // Settings and other core modules.
     /// `resolveOwnerNames()` (app settings).
@@ -74,6 +87,29 @@ pub trait QueryPorts: Clock {
     fn queue_cards(&self, db: &Connection, ids: &[String]) -> Vec<Value>;
     /// `requiresFromColumn(requires)`.
     fn requires_from_column(&self, raw: Option<&str>) -> Option<Vec<String>>;
+
+    // What only the running process knows about a card in review (`ReviewSignals`).
+    // An answer nobody can give is «no»: the card then asks a person.
+    /// Is a turn open in this chat session?
+    fn session_live(&self, _session_key: &str) -> bool {
+        false
+    }
+    /// Is a measure of the delivery waiting for a slot, or running before its row says so?
+    fn checks_queued(&self, _card: &ReviewedCard) -> bool {
+        false
+    }
+    /// Was this delivered commit offered to the automatic land, with no land of it open any more?
+    fn land_fell(&self, _card: &ReviewedCard) -> bool {
+        false
+    }
+    /// Was main red the last time this process read its CI?
+    fn main_red(&self, _project_id: &str) -> bool {
+        false
+    }
+    /// `delegatedSightOfCard(got) !== null` (review slice): `got` is `{ task, comments }`.
+    fn delegated_sight(&self, _got: &Value) -> bool {
+        false
+    }
 
     // Answered by this crate: the defaults are the wiring, the fake overrides them.
     /// `readElsewhere(db, rows)` (`side/runs`): cards worked outside this machine,
@@ -227,6 +263,10 @@ pub trait CardPorts: Clock {
     fn machine_seats(&self, machine: &serde_json::Value, running: i64) -> i64;
     /// `MODEL_SKIP_MS` of the overflow.
     fn model_skip_ms(&self) -> i64;
+    /// The measured share of an account's week per dollar, when there is a quota history.
+    fn points_per_usd(&self) -> Option<f64> {
+        None
+    }
     /// The internal `DELETE` on the tasks router, marked with the stop cause `superseded`.
     fn delegated_delete(&self, path: &str) -> serde_json::Value;
     /// The launches of a card, oldest first: `{ error, summary }`.

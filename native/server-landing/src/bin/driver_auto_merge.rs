@@ -386,7 +386,60 @@ impl QueueDoor for Remote {
     }
 }
 
+/// The three reads of GitHub behind `green_pull_request_head`, asked of the other
+/// side so that `green_head` itself is the one that decides.
+impl Remote {
+    fn got<T: DeserializeOwned>(&self, port: &str, args: Value) -> Got<T> {
+        let mut answer = self.raw(port, args).map_err(|Thrown(why)| why)?;
+        if answer["ok"] != true {
+            return Err(answer["error"].as_str().unwrap_or("no answer").to_owned());
+        }
+        serde_json::from_value(answer["value"].take()).map_err(|error| format!("{port}: {error}"))
+    }
+}
+
+/// What `green_head` never asks.
+fn unused<T>() -> Got<T> {
+    Err("driver: not a port of this group".into())
+}
+
+impl GithubPulls for Remote {
+    fn repo(&self, cwd: &str) -> Got<String> {
+        self.got("pulls.repo", json!([cwd]))
+    }
+    fn open_pull_request(&self, cwd: &str, repo: &str, branch: &str) -> Got<Option<OpenPull>> {
+        self.got("pulls.open_pull_request", json!([cwd, repo, branch]))
+    }
+    fn pull_request_state(&self, cwd: &str, repo: &str, pr: u64) -> Got<PullStatus> {
+        self.got("pulls.pull_request_state", json!([cwd, repo, pr]))
+    }
+    fn push(&self, _: &str, _: &str, _: &str, _: Option<&str>) -> Got<Pushed> {
+        unused()
+    }
+    fn remote_head(&self, _: &str, _: &str) -> Got<Option<String>> {
+        unused()
+    }
+    fn contains(&self, _: &str, _: &str, _: &str) -> Got<bool> {
+        unused()
+    }
+    fn draft_pull_request(&self, _: &str, _: &str, _: &str, _: &str, _: &str) -> Got<u64> {
+        unused()
+    }
+    fn mark_ready(&self, _: &str, _: &str, _: u64) -> Got<()> {
+        unused()
+    }
+    fn enable_auto_merge(&self, _: &str, _: &str, _: u64, _: &str, _: bool) -> Got<()> {
+        unused()
+    }
+    fn disable_auto_merge(&self, _: &str, _: &str, _: u64) -> Got<()> {
+        unused()
+    }
+}
+
 impl LandingSteps for Remote {
+    fn green_pull_request_head(&self, repo: &str, branch: &str, tip: &str) -> Answer<Option<String>> {
+        Ok(green_head(self, repo, branch, tip))
+    }
     fn undo_merge(&self, merge: LandMerge<'_>) -> Answer<Option<String>> {
         let LandMerge { cwd, branch, default_branch, before, live } = merge;
         self.ask("steps.undo_merge", json!([{ "cwd": cwd, "branch": branch, "defaultBranch": default_branch, "before": before, "live": live }]))
@@ -438,6 +491,9 @@ impl ThreadRules for Remote {
     }
     fn held_by_bounce_cap(&self, description: Option<&str>) -> bool {
         self.sure("rules.held_by_bounce_cap", json!([description]))
+    }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        self.sure("rules.waits_on_owner", json!([description]))
     }
     fn closes_alone(&self, labels: &[String], checks_state: Option<&str>) -> bool {
         self.sure("rules.closes_alone", json!([labels, checks_state]))
@@ -735,6 +791,7 @@ fn free_op(op: &str, args: &Args) -> Answer<Value> {
                 delivery_commit: text_field(&given, "deliveryCommit"),
                 prior_branch: text_field(&given, "priorBranch").flatten(),
                 reason: text_field(&given, "reason").flatten(),
+                work: text_field(&given, "work").flatten(),
             };
             wire(land_fallout(skip_code(args.get(0)?), &context))
         }

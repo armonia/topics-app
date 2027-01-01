@@ -1,5 +1,5 @@
 /**
- * A FOLDER SPEAKS FOR ITS CHILDREN ONLY WHILE IT IS SHUT.
+ * A FOLDER SPEAKS FOR ITS CHILDREN WHILE IT IS SHUT, AND QUIETLY WHILE IT IS OPEN.
  *
  * A project row rolls up "something in here is working" into one loader plus one
  * clock. That roll-up is the ONLY way to know while the accordion is closed, and
@@ -13,8 +13,9 @@
  * What this file proves, on the rendered DOM and on video:
  *   1. closed folder + a working child  -> the project ROW carries the loader
  *      and the live clock, and no child row is on screen to repeat them;
- *   2. open folder                      -> the project row loses BOTH, and the
- *      child row carries its own loader;
+ *   2. open folder                      -> the project row loses the clock and
+ *      keeps a quieter mark (how many work, LAYOUT-47), and the child row
+ *      carries its own loader;
  *   3. closing it again brings them back, so what drives the gate is the
  *      accordion state and not the passing of time;
  *   4. the project TAB does the same against selection;
@@ -62,6 +63,7 @@ import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { bringTabForward } from "./helpers/tab-front";
 
 hermetic(test);
 
@@ -240,7 +242,7 @@ async function armBackgroundSibling(page: Page, request: APIRequestContext) {
  *  roll-up loader and the roll-up clock. The accordion children are siblings of
  *  it, so nothing below can leak into these locators. */
 function projectHeader(page: Page) {
-  return projectRow(page, PROJECT_NAME).locator("xpath=..");
+  return projectRow(page, PROJECT_NAME).locator('xpath=ancestor::*[contains(@class, "row-head")][1]');
 }
 
 test.describe("Project folder loader", () => {
@@ -311,7 +313,8 @@ test.describe("Project folder loader", () => {
     await header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` }).click();
     await expect(header.getByRole("button", { name: `Comprimi ${PROJECT_NAME}` })).toBeVisible();
     await expect(childRow).toBeVisible({ timeout: 15_000 });
-    await expect(rollupLoader, "the parent must not repeat the child").toHaveCount(0);
+    // Open, the parent keeps how many work (31/12), more quietly than the child: never its clock.
+    await expect(rollupLoader, "the parent says it more quietly").toHaveAttribute("data-quiet", "true");
     await expect(header.getByTestId("row-end"), "nor repeat its clock").toHaveAttribute("data-row-state", "still");
     await expect(childRow.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
     await beat(page);
@@ -345,7 +348,7 @@ test.describe("Project folder loader", () => {
 
     // SELECTED: the glyph is not gated on the tab being open, it is the same
     // one the sidebar row draws.
-    await projectTab.click();
+    await bringTabForward(projectTab);
     await expect(projectTab).toHaveAttribute("data-active", "true");
     await expect(projectTab.locator("[data-loader-state]")).toBeVisible({ timeout: 15_000 });
 
@@ -360,7 +363,7 @@ test.describe("Project folder loader", () => {
     );
   });
 
-  test("a chat waiting on background work: the shut folder says it is at work, and counts no turn", async ({
+  test("a chat waiting on background work: the shut folder says it waits, and counts no turn", async ({
     page,
     request,
   }) => {
@@ -374,11 +377,11 @@ test.describe("Project folder loader", () => {
       await expect(header).toBeVisible({ timeout: 15_000 });
       await expect(header.getByRole("button", { name: `Espandi ${PROJECT_NAME}` })).toBeVisible();
 
-      // SHUT, only background work inside: something runs in there, so the row
-      // is at work; there is no turn, so there are no minutes of one.
+      // SHUT, only a Monitor inside: no turn and no command of its own, so it
+      // waits, as its tab says (LAYOUT-51), and there are no minutes of a turn.
       await didascalia(page, "Cartella CHIUSA, solo lavoro in background: in attesa, niente tempo vivo");
-      const rollupLoader = header.locator("[data-loader-state]");
-      await expect(rollupLoader).toHaveAttribute("data-loader-state", "working", { timeout: 15_000 });
+      await expect(header.locator('.state-sign[data-state="waiting"]')).toBeVisible({ timeout: 15_000 });
+      await expect(header.locator("[data-loader-state]")).toHaveCount(0);
       await expect(header.getByTestId("row-end")).not.toContainText(`${TURN_AGE_MS / 60_000} min`);
       await beat(page);
     } finally {

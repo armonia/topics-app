@@ -1195,7 +1195,8 @@ sono partiti sullo stesso giro. Il comando SHALL quindi aspettare anche:
 Non c'è un prezzo per comando: con la suite unit letta dalla CI della PR
 (`github-ci:unit`, KANBAN-84) nessun comando di consegna di topics-app supera 1 GB
 (tsc 460 MB, build vite 316 MB, misurati il 15/09), e la riga è il pavimento. SHALL
-fallire aperto solo sulla memoria: un giro aspetta al massimo 30 minuti IN TOTALE,
+fallire aperto solo sulla memoria, e mai sopra 3 di carico per core
+(KANBAN-CHECKS-LOAD-01): un giro aspetta al massimo 30 minuti IN TOTALE,
 poi i comandi rimasti partono comunque, mai con lo swap sostenuto; una memoria che
 non si misura (fuori da macOS) non fa aspettare. Il rilascio dopo un'attesa SHALL
 comparire nel log con i secondi aspettati, e ogni cambio di motivo di attesa una volta.
@@ -1413,6 +1414,11 @@ dietro» da «un altro pesante sta lavorando».
 - **GIVEN** un pesante in volo i cui controlli pre-review sono `running` con una CI remota registrata (`checks_json.ci`)
 - **THEN** SHALL NON contare come pesante al lavoro, e i claim locali SHALL partire
 - **AND** finché i controlli pre-review girano sul Mac (nessuna `ci`) il blocco SHALL restare
+
+#### Scenario: il pesante è fermo su una domanda a una persona
+- **GIVEN** un pesante in volo il cui turno è fermo su una domanda che aspetta la risposta di una persona
+- **THEN** SHALL NON contare come pesante al lavoro, e i claim locali SHALL partire
+- **AND** dalla risposta in poi SHALL contare di nuovo; con un altro pesante al lavoro il blocco SHALL restare
 
 ### Requirement: KANBAN-17 — Le etichette hanno un vocabolario chiuso, e un agente può solo alzare la mano
 
@@ -1979,8 +1985,8 @@ SHALL aprirsi in «Dettagli»; evidenze, file, verifiche e
 comandi della decisione SHALL essere raccolti in «Consegna», accessibile accanto a
 «Dettagli» con un gesto a qualunque posizione dello scroll. Le due sezioni SHALL
 usare il flusso della conversazione, senza uno scroller concorrente. Chiudere
-una sezione NON SHALL muovere il composer. Lo spazio finale e la sfumatura dello
-scroll SHALL seguire l'altezza misurata del composer.
+una sezione NON SHALL muovere il composer. Lo spazio finale dello scroll SHALL
+seguire l'altezza misurata del composer, che ha un fondo suo e finisce netto: niente sfumatura.
 
 La sessione dell'agente SHALL stare nella conversazione (KANBAN-73), mai in una
 scheda o colonna separata. Il workspace SHALL aprirsi soltanto su richiesta:
@@ -2892,6 +2898,14 @@ come un fatto. E vale solo su una card CHIUSA: in revisione non essere sul ramo
 principale è la norma.
 
 I plurali SHALL essere corretti: nessuna frase SHALL dire «uno … aperti».
+
+A wait for the machine SHALL keep the words it was first said with for five
+minutes while its motive stands: the figures in the sentence are of the moment,
+and the wait "by resources" moves between its motives seconds apart. The heat is a
+motive of its own and SHALL be said as it starts and dropped as it ends. A gap
+shorter than 90 s SHALL NOT take the reason off the card. Two reads of the board
+page with the same waits SHALL be the same bytes, so the second answers "not
+modified".
 
 #### Scenario: un pesante in volo
 - **GIVEN** un lavoro pesante in corso
@@ -5256,7 +5270,7 @@ nota. Una vista scelta a mano vince.
 - tenere `path` alle regole di `gitDiffFilePatch`: relativo, senza `..`, senza
   NUL, letto con `--literal-pathspecs`;
 - su `worktree`, leggere dal disco solo se il `realpath` del file sta dentro il
-  `realpath` del worktree (`isInsideDir`, `server/lib/path-containment.ts:28`):
+  `realpath` del worktree (`isInsideDir`, `scripts/lib/bundle/path-containment.ts:28`):
   un symlink che esce SHALL essere `404`;
 - servire solo le estensioni della mappa condivisa, con il loro MIME; il resto
   `415`;
@@ -5305,8 +5319,8 @@ Richiesta dell'utente, 05/10/2026: «la barra di ricerca è troppo piccola nella
 Kanban». Sotto un dito il campo di ricerca (e l'`<input>` che riceve il tocco)
 SHALL essere alto almeno 44 px, come ogni altro controllo della barra
 (KANBAN-12). Sotto la larghezza `sm` la board occupa lo schermo intero e il
-campo SHALL prendere almeno tre quarti della larghezza visibile; accanto sta il
-solo bottone che apre il resto (KANBAN-PHONE-SHEET-01).
+campo SHALL prendere almeno tre quarti della larghezza visibile, su una riga sua; il
+bottone che apre il resto sta sulla barra del titolo (KANBAN-PHONE-SHEET-01).
 
 Misurato prima: campo 231x24 su una finestra da 390, `<input>` 197x24, il
 segnaposto tagliato a «@agente, et».
@@ -6422,9 +6436,9 @@ a comment, and the session-scoped `create_task` and `update_task` routes SHALL p
 - **WHEN** it calls `create_task(text, blockedByTaskId=A)` through its session route
 - **THEN** the new card SHALL carry the link, and its kickoff SHALL have said to do so
 
-### Requirement: KANBAN-125 — The backlog sorts itself twice a day, off by default, per board
+### Requirement: KANBAN-125 — The backlog sorts itself as cards change, off by default, per board
 
-A board with the setting on SHALL, once per half-day slot, read each backlog card with a cheap model and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
+A board with the setting on SHALL read a backlog card with a cheap model when the card changes after its placement, or when it has been quiet for long enough to be parked, and decide one of four things: move it to todo (workable by an agent, not blocked by an open card, still current), ask a person (the question goes on the card in review with the system signature, through the task service; feedback whose author already wrote what to change and how it should look is todo, never a question of taste, and the person approves the result in review), close it as already done, or leave it with a one-line reason. A card SHALL close as already done only when the code found a proof (a commit on the project's origin main after a fetch, or the id of the card that did it) AND a second model confirmed it; the closing is signed by the system, never by a person. A subtask SHALL keep its parent. A card that a person, or an agent acting for one, moved into the backlog is deferred: the triage SHALL NOT sort, move or archive it until somebody moves it out, or the card it is blocked by finishes after that move. A card born in the backlog or parked there by the board itself SHALL be sorted. The setting SHALL be off by default and no name or path of a user SHALL appear in it.
 
 #### Scenario: workable, human decision, done without proof
 - **GIVEN** three backlog cards: one workable, one needing a human decision, one that looks done but has no verified proof
@@ -6658,6 +6672,11 @@ When a card in a branch worktree moves to review, the server SHALL push the card
 - **GIVEN** a delivery planted from a node whose branch cannot be published
 - **WHEN** the board would move it to review
 - **THEN** the card SHALL be parked with the reason and SHALL NOT enter review
+
+#### Scenario: origin is read-only
+- **GIVEN** a push refused because the repository is archived or the account has no write access
+- **WHEN** another publication or remote cleanup of that repository follows within an hour
+- **THEN** the system SHALL NOT push to origin again and SHALL have said it once in the log, while a protected branch, a hook or an unreachable network are not remembered
 
 #### Scenario: a node delivery whose push is slow but alive
 - **GIVEN** a node delivery whose push runs the pre-push hooks for longer than 30 s, within the push's own deadline (`SPAWN_TIMEOUT.commit`)

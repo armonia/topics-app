@@ -28,6 +28,7 @@
  */
 import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useStableCallback } from '../../../hooks/useStableCallback';
 import type { TerminalAgentType } from '../../../../../shared/terminal-session-types';
 import type {
   Pane,
@@ -51,6 +52,7 @@ import {
   clearBrowserTombstone,
   clearViewTombstone,
   getViewTombstones,
+  viewTombstoneSubject,
   viewTombstoneKey,
   getBrowserTombstones,
   recordBrowserOrigin,
@@ -102,6 +104,9 @@ import { tracePaneAttach } from '../../../lib/paneAttachTrace';
 import { createProjectSingletonPaneId, isProjectSingletonPaneType } from '../../../state/pane/adapters/paneConfig';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
 import { CLOSE_PROJECT_INNER_PANE_EVENT, type CloseProjectInnerPaneDetail } from '../../../lib/closedRows';
+import { isUnusedNewTab } from '../../../lib/newTabDraft';
+import { isPaneClosing } from '../../../contexts/PendingActionContext';
+import { PAGE_CLOSED_ELSEWHERE_EVENT } from '../../../state/pane/adapters/tombstoneSync';
 import { isInProject } from '../../../state/projectRoots';
 import { ADOPT_TABS_EVENT, type AdoptTabsDetail } from './adoptWorktreeTabs';
 import '../../../lib/i18n-surface-words';
@@ -302,7 +307,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
           return !tombstoned;
         }
         if (p.type === 'chat' || p.type === 'terminal') return true;
-        return !viewTombstones.has(viewTombstoneKey(projectPath, p.type));
+        return !viewTombstones.has(viewTombstoneKey(projectPath, viewTombstoneSubject(p)));
       });
     const seenIds = new Set(seed.map(p => p.id));
     for (const topicId of initial?.openChatTopicIds || []) {
@@ -427,7 +432,9 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // --- Stop streaming (closes pane locally if first-message stop) ---
   // Si toglie la pane solo se la chat è stata davvero buttata via, e a dirlo è
   // il server (`stopSession` risolve sul suo `cleared`).
-  const handleStopStreaming = useCallback((paneId: string) => {
+  // Stable: memoized on `panes` and `topics`, it held the render it was born in,
+  // and through it every earlier one with its map of all the chats.
+  const handleStopStreaming = useStableCallback((paneId: string) => {
     const pane = panes.find(p => p.id === paneId);
     if (!pane?.topicId) return;
     const topic = topics[pane.topicId];
@@ -435,7 +442,7 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     void stopSession(topic.sessionKey).then((discarded) => {
       if (discarded) setPanes(prev => prev.filter(p => p.id !== paneId));
     });
-  }, [panes, topics, stopSession]);
+  });
 
   // --- Sync terminal panes: remove stale, auto-add active terminals ---
   // Roster, prune e dormienti stanno in `useProjectTerminalSync`: possiede le
@@ -790,13 +797,14 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
     queueMicrotask(() => {
       for (const paneId of parked) {
         tracePaneAttach('parked focus drained', { projectPath, paneId });
-        window.dispatchEvent(new CustomEvent('topics:focus-project-pane', {
-          detail: { projectPath, paneId },
-          cancelable: true,
-        }));
+        const request = new CustomEvent('topics:focus-project-pane', { detail: { projectPath, paneId }, cancelable: true });
+        window.dispatchEvent(request);
+        // Closed somewhere else between the row and the click: the project opens
+        // without it, and says so instead of showing another tab in silence.
+        if (!request.defaultPrevented && paneId.startsWith('browser:')) toast.info(tr('app.pageGone'));
       }
     });
-  }, [projectPath]);
+  }, [projectPath, toast, tr]);
 
   // Drain any reopen parked for THIS project by openBrowserPane's not-open path:
   // when a pinned browser is reopened while its ProjectWindow is closed, that
@@ -841,19 +849,30 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
   // the window's own close, so the row and the tab agree (see lib/closedRows).
   useEffect(() => {
     const handler = (e: Event) => {
-      const { projectPath: target, paneIds } = (e as CustomEvent<CloseProjectInnerPaneDetail>).detail ?? {};
+      const { projectPath: target, paneIds, now } = (e as CustomEvent<CloseProjectInnerPaneDetail>).detail ?? {};
       if (target !== projectPath || !paneIds?.length) return;
       for (const paneId of paneIds) {
         const group = groupsRef.current.find(g => g.paneIds.includes(paneId));
         if (!group) continue;
         e.preventDefault();
-        handleClosePaneRef.current?.(group.id, paneId);
+        if (now) handleClosePaneNow(group.id, paneId);
+        else handleClosePaneRef.current?.(group.id, paneId);
         return;
       }
     };
     window.addEventListener(CLOSE_PROJECT_INNER_PANE_EVENT, handler);
     return () => window.removeEventListener(CLOSE_PROJECT_INNER_PANE_EVENT, handler);
-  }, [projectPath, groupsRef]);
+  }, [projectPath, groupsRef, handleClosePaneNow]);
+
+  // The same page was closed in another window or on another device: it goes from here too, with nothing to undo.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { contextId } = (e as CustomEvent<{ contextId?: string }>).detail ?? {};
+      if (contextId) reclaimBrowserPane(createPaneId('browser', contextId));
+    };
+    window.addEventListener(PAGE_CLOSED_ELSEWHERE_EVENT, handler);
+    return () => window.removeEventListener(PAGE_CLOSED_ELSEWHERE_EVENT, handler);
+  }, [reclaimBrowserPane]);
 
   // A project singleton view has one id per project (PANE-AUTH-04): opening it
   // again focuses the open one instead of minting a second pane with that id.
@@ -882,6 +901,14 @@ export function useProjectLayout(args: UseProjectLayoutArgs): UseProjectLayoutRe
       }
       const openSingleton = focusOpenSingleton(type);
       if (openSingleton) return openSingleton;
+      // One empty new tab per project is enough: the «+» goes to it. One with something written in it is somebody's work.
+      const unused = type === 'browser' && !paneKey && panesRef.current.find(p => isUnusedNewTab(p) && !isPaneClosing(p.id));
+      const holder = unused && groupsRef.current.find(g => g.paneIds.includes(unused.id));
+      if (unused && holder) {
+        setFocusedGroupId(holder.id);
+        setGroups(prev => prev.map(g => (g.id === holder.id ? { ...g, activePaneId: unused.id } : g)));
+        return unused.id;
+      }
       if (config.singleton) {
         const targetGroup = groups.find(g => g.id === groupId);
         const groupPaneIds = new Set(targetGroup?.paneIds || []);

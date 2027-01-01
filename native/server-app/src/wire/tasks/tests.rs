@@ -4,8 +4,7 @@ use serde_json::json;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
-use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, WritePorts};
-#[cfg(unix)]
+use topics_server_tasks::ports::{CardPorts, Clock, CommentPorts, ReviewedCard, WritePorts};
 use topics_server_tasks::side::cards::step_owners::{take_card, Signature};
 use topics_server_tasks::{CreateTaskInput, TaskService, UpdateArgs};
 
@@ -269,6 +268,38 @@ async fn a_card_waiting_for_an_owner_of_the_app_settings_says_so() {
     .unwrap();
 }
 
+/// The Plan, its forecast and the machines panel read raw rows: for a card in
+/// review they get the answer the card carries. A technical question is nobody's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_technical_question_waits_for_nobody_and_the_raw_readers_hear_the_cards_answer() {
+    let board = board("review-waits");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let service = TaskService::new(&db, &*board);
+        let mut input = new_card();
+        input.description = Some("A brief".into());
+        let id = service.create(&input).unwrap().id;
+        let ask = |status: &str, class: &str| {
+            db.execute("UPDATE tasks SET status = ?1, human_ask = 'Which one?', human_ask_class = ?2 WHERE id = ?3", (status, class, &id)).unwrap();
+            let card = service.get(&id, Some("p")).unwrap().expect("the card").task;
+            card.wait_on_person.map(|w| w["reason"].as_str().unwrap_or("").to_string())
+        };
+        assert_eq!(ask("in_progress", "technical"), None);
+        assert_eq!(ask("in_progress", "money").as_deref(), Some("human_ask"));
+        for (class, code, reason) in [("money", "board.review.ask.question", "human_ask"), ("technical", "board.review.ask.approve", "review")] {
+            let carried = ask("review", class);
+            let place = service.get(&id, Some("p")).unwrap().expect("the card").task.review_place.expect("a place");
+            assert_eq!((&place["section"], &place["reason"]["key"]), (&json!("you"), &json!(code)));
+            assert_eq!(carried.as_deref(), Some(reason));
+            assert_eq!(board.review_waits(&db).get(&id), Some(&carried));
+        }
+        ask("todo", "money");
+        assert!(board.review_waits(&db).is_empty());
+    })
+    .await
+    .unwrap();
+}
+
 /// Who does each step travels with an open card somebody chose something about,
 /// and with no other.
 #[tokio::test(flavor = "multi_thread")]
@@ -378,15 +409,9 @@ fn take(db: &Connection, id: &str) -> topics_server_core::rusqlite::Result<()> {
 
 /// Puts a card of the chat `one` to wait. While its git is stopped another write, `change`
 /// on the card, must go through. The status, the chip, the chat and the branch the card is
-/// left with.
+/// left with, and whether the wait was refused.
 #[cfg(unix)]
-async fn wait_while_git_is_slow(name: &str, change: Change) -> Left {
-    wait_from(name, None, change).await
-}
-
-/// [`wait_while_git_is_slow`], on a card that `before` changed ahead of the wait.
-#[cfg(unix)]
-async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
+async fn wait_while_git_is_slow(name: &str, change: Change) -> (Left, bool) {
     let board = board(name);
     let repo = working_chat(&board, "one", "card/one");
     working_chat(&board, "two", "card/two");
@@ -394,13 +419,9 @@ async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
     let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
     db.execute("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working', assigned_topic_id = 'one' WHERE id = ?", [&id]).unwrap();
 
-    if let Some(before) = before {
-        before(&db, &id).unwrap();
-    }
-
     let slow = SlowGit::on(&repo);
     let (waiter, args) = (board.clone(), json!({ "taskId": id, "reason": "CI", "minutes": 15 }));
-    let waiting = tokio::task::spawn_blocking(move || waiter.defer_for_wait(&args).unwrap());
+    let waiting = tokio::task::spawn_blocking(move || waiter.defer_for_wait(&args));
     let stopped = tokio::task::spawn_blocking(move || slow.stopped()).await.unwrap();
     let (asked, card) = (std::time::Instant::now(), id.clone());
     let other = board.app.ctx.db.write(move |c| change(c, &card));
@@ -412,8 +433,17 @@ async fn wait_from(name: &str, before: Option<Change>, change: Change) -> Left {
     println!("the other write took {took:?}");
     let sql = "SELECT status, dispatch_state, assigned_topic_id, prior_branch FROM tasks WHERE id = ?";
     let left: Left = db.query_row(sql, [&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();
-    assert_eq!((&answered.status, &answered.dispatch_state), (&left.0, &left.1), "the agent is told the card as it is");
-    left
+    let refused = match answered {
+        Ok(card) => {
+            assert_eq!((&card.status, &card.dispatch_state), (&left.0, &left.1), "the agent is told the card as it is");
+            false
+        }
+        Err(refusal) => {
+            assert_eq!(refusal.code, "card_changed", "a card that changed under the wait");
+            true
+        }
+    };
+    (left, refused)
 }
 
 #[cfg(unix)]
@@ -421,12 +451,13 @@ fn waiting_on(branch: &str) -> Left {
     ("todo".into(), Some("waiting".into()), None, Some(branch.into()))
 }
 
+/// @covers WORKTREE-18
 /// @covers RUSTSRV-10
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_put_to_wait_asks_git_before_it_takes_the_writer() {
     let kept = wait_while_git_is_slow("wait-git", |c, id| c.execute("UPDATE tasks SET priority = 2 WHERE id = ?", [id]).map(drop)).await;
-    assert_eq!(kept, waiting_on("card/one"));
+    assert_eq!(kept, (waiting_on("card/one"), false));
 }
 
 /// The branch git named belongs to a chat the card has left: git is asked again.
@@ -436,12 +467,14 @@ async fn a_card_put_to_wait_asks_git_before_it_takes_the_writer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_changes_chat_while_git_answers_keeps_the_branch_of_the_new_one() {
     let kept = wait_while_git_is_slow("wait-moved", |c, id| c.execute("UPDATE tasks SET assigned_topic_id = 'two' WHERE id = ?", [id]).map(drop)).await;
-    assert_eq!(kept, waiting_on("card/two"));
+    assert_eq!(kept, (waiting_on("card/two"), false));
 }
 
-/// Who moves the card, or takes it from its agent, while git answers comes last and wins.
+/// Who moves the card, or takes it from its agent, while git answers comes last and wins,
+/// and the agent is refused.
 ///
 /// @covers RUSTSRV-10
+/// @covers RUSTSRV-16
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
@@ -465,23 +498,28 @@ async fn a_card_a_person_moves_while_git_answers_stays_where_it_was_put() {
     ];
     let mut undone = Vec::new();
     for (name, change, put) in moves {
-        let kept = wait_while_git_is_slow(name, change).await;
-        if kept != put {
-            undone.push((name, kept));
+        let (kept, refused) = wait_while_git_is_slow(name, change).await;
+        if kept != put || !refused {
+            undone.push((name, kept, refused));
         }
     }
-    assert!(undone.is_empty(), "the wait undid the move: {undone:?}");
+    assert!(undone.is_empty(), "the wait undid the move, or did not say it was refused: {undone:?}");
 }
 
-/// Only a hold taken while git answers stops the wait: a card that was a person's before
-/// is put to wait as its agent asks.
+/// A card in a person's hands is not parked under them, as the Bun routes answer.
 ///
-/// @covers RUSTSRV-10
-#[cfg(unix)]
+/// @covers RUSTSRV-16
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_already_taken_before_git_is_asked_is_put_to_wait() {
-    let kept = wait_from("wait-held", Some(take), |c, id| c.execute("UPDATE tasks SET priority = 2 WHERE id = ?", [id]).map(drop)).await;
-    assert_eq!(kept, waiting_on("card/one"));
+async fn a_card_a_person_holds_is_not_put_to_wait() {
+    let board = board("wait-held");
+    let db = connection(&board);
+    let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+    db.execute("UPDATE tasks SET status = 'in_progress', dispatch_state = 'working' WHERE id = ?", [&id]).unwrap();
+    assert!(take_card(&db, &id, Signature { actor: "user", quote: None }).unwrap());
+    let ask = || board.defer_for_wait(&json!({ "taskId": id, "reason": "CI", "minutes": 15 }));
+    assert_eq!(tokio::task::block_in_place(ask).unwrap_err().code, "card_changed");
+    let status: String = db.query_row("SELECT status FROM tasks", [], |r| r.get(0)).unwrap();
+    assert_eq!(status, "in_progress");
 }
 
 /// The door the routes use without a dispatcher: nothing is written of a wait that is over.
@@ -514,3 +552,71 @@ async fn a_card_is_not_parked_on_a_mail_wait_that_is_over() {
     assert_eq!(tokio::task::block_in_place(second).unwrap_err().code, "already_waiting");
     assert_eq!(left("SELECT wait_reason FROM tasks"), "mail-wait:w");
 }
+
+/// The copy of another machine's card is measured where it was born: here it
+/// would say «checks queued» for ever. The same card of this board does wait.
+/// @covers KANBAN-REVIEW-PLACE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_nodes_mirror_never_waits_for_checks_here() {
+    let board = board("mirror");
+    tokio::task::spawn_blocking(move || {
+        let db = connection(&board);
+        let id = TaskService::new(&db, &*board).create(&new_card()).unwrap().id;
+        db.execute("INSERT INTO board_settings (project_id, review_checks) VALUES ('p', ?)", [r#"[{"name":"t","cmd":"true"}]"#]).unwrap();
+        let queued = |project: &str, mirror_of: Option<&str>| {
+            board.measure_is_queued(&ReviewedCard {
+                id: id.clone(),
+                project_id: project.into(),
+                delivery_branch: Some("topics/one".into()),
+                delivery_commit: Some("0123456789abcdef".into()),
+                checks_state: None,
+                checks_commit: None,
+                human_ask: None,
+                claude_task_id: mirror_of.map(Into::into),
+            })
+        };
+        assert!(queued("p", None), "a card of this board waits for its bar");
+        assert!(!queued("p", Some("node-run:abc")), "a mirror waits for nothing here");
+        assert!(!queued("no-bar", None), "a board with no declared check has nothing to run");
+    })
+    .await
+    .unwrap();
+}
+
+/// Two reads of a queued card 30 s apart, the machine busy and its figures moving:
+/// the same bytes, so the board page answers "not modified".
+// @covers KANBAN-64
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waiting_for_resources_reads_the_same_while_the_load_moves() {
+    use topics_server_capacity::api::BlockSignal;
+    let board = board("steady-wait");
+    let signal = match board.app.services.find::<BlockSignal>() {
+        Some(signal) => signal,
+        None => {
+            board.app.services.put(Arc::new(BlockSignal::default()));
+            board.app.services.get::<BlockSignal>()
+        }
+    };
+    tokio::task::spawn_blocking(move || {
+        let db = Connection::open(board.app.ctx.data_dir.join("topics.db")).unwrap();
+        let on = "INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 1); UPDATE app_settings SET auto_dispatch = 1;";
+        db.execute_batch(on).unwrap();
+        let service = TaskService::new(&db, &*board);
+        // No question on it: a card that asks the person says nothing about the machine.
+        let plain = serde_json::from_value(json!({ "projectId": "p", "text": "A card", "status": "backlog", "priority": 1 })).unwrap();
+        let task = service.create(&plain).unwrap();
+        service.update(&to_todo(&task.id)).unwrap();
+        service.set_dispatch_state(&task.id, Some("queued"), None).unwrap();
+        let read = || serde_json::to_string(&board.read(|svc| svc.get(&task.id, Some("p"))).unwrap().expect("the card").task).unwrap();
+        signal.publish(None, None, Some("Topics usa 5,0 dei 4,0 core"), None);
+        let first = read();
+        assert!(first.contains("resourcePressure") && first.contains("5,0"), "the card says why it waits: {first}");
+        signal.publish(None, None, Some("Topics usa 5,4 dei 4,0 core"), None);
+        assert_eq!(read(), first);
+        signal.publish(None, None, None, None);
+        assert_eq!(read(), first);
+    })
+    .await
+    .unwrap();
+}
+

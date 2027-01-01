@@ -24,8 +24,7 @@ export function coverJump(scroller: HTMLElement): () => void {
     top: `${scroller.offsetTop}px`,
     width: `${scroller.clientWidth}px`,
     height: `${scroller.clientHeight}px`,
-    maskImage: scroller.style.maskImage,
-    webkitMaskImage: scroller.style.webkitMaskImage,
+    clipPath: scroller.style.clipPath,
   });
   const copy = list.cloneNode(false) as HTMLElement;
   const box = list.getBoundingClientRect();

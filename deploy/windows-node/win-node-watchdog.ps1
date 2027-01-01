@@ -28,7 +28,7 @@ param(
   # A hang can leave more than one of these alive (three extra instances were
   # found running on 21/11): all of them are killed, not just the last PID this
   # script remembers.
-  [string[]]$ProcessNames = @("topics-server"),
+  [string[]]$ProcessNames = @("topics-server-rust", "topics-server"),
   # How to start the daemon again. A script path (.ps1) or a plain executable
   # with its arguments; this watchdog does not know or care which.
   [Parameter(Mandatory = $true)][string]$StartCommand,

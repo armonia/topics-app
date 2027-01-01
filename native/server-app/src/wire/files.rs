@@ -4,7 +4,7 @@
 //! media cleanup and the commit message. The rest is mounted by `server-rs`
 //! (`solo_files.rs`), which reads multipart bodies and streams files.
 
-use std::path::Path;
+use std::path::{Component, Path};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
@@ -27,6 +27,7 @@ use topics_server_files::watch::{TreeWatch, Watchers};
 use topics_server_providers::registry::Registry as Providers;
 use topics_server_providers::{ChatMessage, ChatRole, CompletionOptions};
 use topics_server_review::ci::api::{github_gate, Lane};
+use topics_server_shared::server::canonical_project_path::canonical_project_path;
 use topics_server_system_around::housekeeping::media_cleanup as cleanup;
 use topics_server_system_around::housekeeping::ports::ProjectWatchHost;
 use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
@@ -40,6 +41,17 @@ const MODEL_WAIT: Duration = Duration::from_secs(30);
 
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
+
+/// May a paired device name `dir`, to bind a chat to it or to run something in it?
+/// Only inside a known project, by its real path: the boundary of the file routes.
+/// Callers ask for a device without the agent token; this computer is never asked.
+pub(crate) fn device_may_name(app: &App, dir: &str) -> bool {
+    let Some(host) = app.services.find::<ServerHost>() else { return false };
+    let real = canonical_project_path(dir, &app.ctx.home.to_string_lossy());
+    // A missing piece keeps the `..` after it as written, and would climb out once it appears.
+    let climbs = Path::new(&real).components().any(|part| part == Component::ParentDir);
+    !climbs && files::project_path(&*host, &real).is_some()
+}
 
 pub fn install(app: &Arc<App>) {
     let db = app.ctx.db.clone();
@@ -59,6 +71,9 @@ pub fn install(app: &Arc<App>) {
     host.topics = Some(Box::new(Topics { db: app.ctx.db.clone() }));
     app.services.put(Arc::new(host));
 
+    let settings = app.ctx.db.clone();
+    files::set_git_switch(move || settings.read_blocking(|db| Ok(git_in_process(db))).unwrap_or(true));
+
     let events = app.ctx.events.clone();
     let watchers = Watchers::new(move |frame| events.publish(frame));
     let trees = ProjectWatchers::new(
@@ -67,6 +82,13 @@ pub fn install(app: &Arc<App>) {
     );
     watchers.set_tree_watch(Box::new(Trees(trees)));
     app.services.put(watchers);
+}
+
+/// `nativeGitStatusEnabled` of the synced settings; on where nothing says otherwise.
+fn git_in_process(db: &Connection) -> bool {
+    let saved = db.query_row("SELECT value FROM ui_state WHERE key = 'settings'", [], |r| r.get::<_, String>(0));
+    let settings: Value = saved.ok().and_then(|value| serde_json::from_str(&value).ok()).unwrap_or_default();
+    settings["nativeGitStatusEnabled"].as_bool().unwrap_or(true)
 }
 
 pub fn router(app: &Arc<App>) -> Router<Ctx> {
@@ -123,6 +145,9 @@ impl ProjectWatchHost for TreeHost {
     }
     fn invalidate_git_cache(&self, path: &str) -> u64 {
         self.watchers.upgrade().map_or(0, |w| w.invalidate(Path::new(path)))
+    }
+    fn git_ignores(&self, path: &str, changed: &[std::path::PathBuf]) -> bool {
+        topics_server_files::all_ignored(Path::new(path), changed)
     }
     // The library's status cache is short-lived with or without a watcher.
     fn set_git_status_watcher(&self, _path: &str, _active: bool) {}
@@ -307,5 +332,21 @@ async fn commit_message(app: Arc<App>, _ctx: Ctx, req: Request) -> Response {
     match answered.ok().filter(|r| r.error.is_none()).and_then(|r| files::commit::usable_message(&r.content)) {
         Some(message) => Reply::json(json!({ "message": message, "source": "ai" })),
         None => failed(503, "The model produced no message", "provider_failed"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_saved_switch_decides_who_reads_the_git_status() {
+        let db = Connection::open_in_memory().unwrap();
+        assert!(git_in_process(&db));
+        db.execute_batch("CREATE TABLE ui_state (key TEXT PRIMARY KEY, value TEXT)").unwrap();
+        for (saved, on) in [("{}", true), (r#"{"nativeGitStatusEnabled":false}"#, false), (r#"{"nativeGitStatusEnabled":true}"#, true), ("broken", true)] {
+            db.execute("INSERT OR REPLACE INTO ui_state VALUES ('settings', ?1)", [saved]).unwrap();
+            assert_eq!(git_in_process(&db), on, "{saved}");
+        }
     }
 }

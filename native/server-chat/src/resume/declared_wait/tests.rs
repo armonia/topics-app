@@ -8,7 +8,8 @@ use super::*;
 use crate::resume::open_questions::close_questions_answered_by;
 
 const REAL_REPORT: &str = "**Esito:** 7 minuti attivi.\n\nNon chiuderla: aspetta il sì sulla prossima mossa.\n\nProssima mossa (cura, da decidere): correggo i 15 e2e in una PR? (consigliata: sì)";
-const MIGRATION: &str = include_str!("../../../../../server/db/migrations/20261217105259-open-questions.sql");
+const MIGRATION: &str = include_str!("../../../../../runtime/db/migrations/20261217105259-open-questions.sql");
+const ON_CARDS: &str = include_str!("../../../../../runtime/db/migrations/20261229123029-open-questions-on-cards.sql");
 const LATER_MS: i64 = 4_000_000_000_000;
 
 struct NoPictures;
@@ -32,10 +33,11 @@ fn markers() -> Vec<String> {
 fn database() -> Connection {
     let db = Connection::open_in_memory().expect("database");
     db.execute_batch(MIGRATION).expect("migration");
+    db.execute_batch(ON_CARDS).expect("migration");
     db.execute_batch(
         "CREATE TABLE topics (id TEXT PRIMARY KEY, session_key TEXT, icon TEXT, archived INTEGER);
          CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, partial INTEGER, timestamp TEXT, sort_order INTEGER);
-         CREATE TABLE tasks (assigned_topic_id TEXT);
+         CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER, assigned_topic_id TEXT);
          INSERT INTO topics VALUES ('t1', 'topic:one', 'MessageSquare', 0);",
     )
     .expect("schema");
@@ -217,7 +219,7 @@ fn the_restart_leaves_channels_cards_unfinished_old_and_replied_chats_alone() {
     let db = database();
     add(&db, "channel", REAL_REPORT, "Discord", "assistant", 0, NOW);
     add(&db, "card", REAL_REPORT, "MessageSquare", "assistant", 0, NOW);
-    db.execute("INSERT INTO tasks VALUES ('card')", []).expect("task");
+    db.execute("INSERT INTO tasks (id, assigned_topic_id) VALUES ('c', 'card')", []).expect("task");
     add(&db, "partial", REAL_REPORT, "MessageSquare", "assistant", 1, NOW);
     add(&db, "old", REAL_REPORT, "MessageSquare", "assistant", 0, "2026-01-01T00:00:00.000Z");
     add(&db, "replied", "sì", "MessageSquare", "user", 0, NOW);

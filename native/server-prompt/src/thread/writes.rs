@@ -357,7 +357,13 @@ impl Thread<'_> {
         })
     }
 
+    /// Reads the row, changes it and writes it back: in one transaction, or a turn that ends in between is
+    /// undone, its row reopened and its last words put back as they were (`carried_params`).
     pub fn update_last_message(&self, session_key: &str, updates: &Message, row_id: Option<&str>) -> Result<Option<Message>, ThreadError> {
+        self.transaction(|| self.update_last_message_locked(session_key, updates, row_id))
+    }
+
+    fn update_last_message_locked(&self, session_key: &str, updates: &Message, row_id: Option<&str>) -> Result<Option<Message>, ThreadError> {
         let found = self.target_row(sql::GET_MESSAGE_FOR_BODY_UPDATE_BY_ID, sql::GET_LAST_MESSAGE_FOR_BODY_UPDATE, session_key, row_id)?;
         let Some(r) = found else { return Ok(None) };
         let mut msg = self.row_to_message(&r, LoadOpts::LEAN);
@@ -397,6 +403,10 @@ impl Thread<'_> {
     }
 
     pub fn append_to_last_message(&self, session_key: &str, content_delta: &str, thinking_delta: Option<&str>) -> Result<Option<Message>, ThreadError> {
+        self.transaction(|| self.append_to_last_message_locked(session_key, content_delta, thinking_delta))
+    }
+
+    fn append_to_last_message_locked(&self, session_key: &str, content_delta: &str, thinking_delta: Option<&str>) -> Result<Option<Message>, ThreadError> {
         let Some(r) = row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])? else { return Ok(None) };
         let mut msg = self.row_to_message(&r, LoadOpts::default());
         if !content_delta.is_empty() {
@@ -412,6 +422,10 @@ impl Thread<'_> {
     }
 
     pub fn finalize_last_message(&self, session_key: &str) -> Result<Option<Message>, ThreadError> {
+        self.transaction(|| self.finalize_last_message_locked(session_key))
+    }
+
+    fn finalize_last_message_locked(&self, session_key: &str) -> Result<Option<Message>, ThreadError> {
         let Some(r) = row::first(self.db, sql::GET_LAST_MESSAGE, &[text(session_key)])? else { return Ok(None) };
         let mut msg = self.row_to_message(&r, LoadOpts::default());
         msg.shift_remove("partial");
@@ -430,12 +444,29 @@ impl Thread<'_> {
         }
     }
 
+    /// Asked before the lock is taken: a turn comes here at every event, and mostly for nothing.
+    fn nothing_to_write(&self, session_key: &str, row_id: Option<&str>) -> Result<bool, ThreadError> {
+        let found = self.target_row(sql::GET_MESSAGE_FOR_TOOL_UPDATE_BY_ID, sql::GET_LAST_MESSAGE_FOR_TOOL_UPDATE, session_key, row_id)?;
+        Ok(found.is_none_or(|r| matches!(Self::tool_column_mode(&r, true), ToolColumn::Skip)))
+    }
+
     fn tool_calls_text(&self, calls: Option<&Value>) -> SqlValue {
         let calls = self.redacted(calls);
         self.ports.tool_calls_for_disk(calls.as_ref()).map(SqlValue::Text).unwrap_or(SqlValue::Null)
     }
 
     pub fn add_tool_call_to_last_message(
+        &self,
+        session_key: &str,
+        call: &Value,
+        mirrored_in_blocks: bool,
+        row_id: Option<&str>,
+    ) -> Result<Option<Message>, ThreadError> {
+        let work = || self.add_tool_call_to_last_message_locked(session_key, call, mirrored_in_blocks, row_id);
+        if mirrored_in_blocks && self.nothing_to_write(session_key, row_id)? { work() } else { self.transaction(work) }
+    }
+
+    fn add_tool_call_to_last_message_locked(
         &self,
         session_key: &str,
         call: &Value,
@@ -481,6 +512,21 @@ impl Thread<'_> {
         mirrored_in_blocks: bool,
         row_id: Option<&str>,
     ) -> Result<Option<Message>, ThreadError> {
+        let work = || self.update_tool_call_result_locked(session_key, tool_call_id, result, error, extra, mirrored_in_blocks, row_id);
+        if mirrored_in_blocks && self.nothing_to_write(session_key, row_id)? { work() } else { self.transaction(work) }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_tool_call_result_locked(
+        &self,
+        session_key: &str,
+        tool_call_id: &str,
+        result: &str,
+        error: Option<&str>,
+        extra: Option<&Message>,
+        mirrored_in_blocks: bool,
+        row_id: Option<&str>,
+    ) -> Result<Option<Message>, ThreadError> {
         let found = self.target_row(sql::GET_MESSAGE_FOR_TOOL_UPDATE_BY_ID, sql::GET_LAST_MESSAGE_FOR_TOOL_UPDATE, session_key, row_id)?;
         let Some(r) = found else { return Ok(None) };
         let mut msg = self.row_to_message(&r, LoadOpts { with_blocks: false, ..LoadOpts::default() });
@@ -513,6 +559,16 @@ impl Thread<'_> {
 
     /// A patch of one tool call, written on both copies: screens read `blocks`.
     pub fn update_tool_call_fields(
+        &self,
+        session_key: &str,
+        tool_call_id: &str,
+        patch: &Message,
+        row_id: Option<&str>,
+    ) -> Result<Option<Message>, ThreadError> {
+        self.transaction(|| self.update_tool_call_fields_locked(session_key, tool_call_id, patch, row_id))
+    }
+
+    fn update_tool_call_fields_locked(
         &self,
         session_key: &str,
         tool_call_id: &str,

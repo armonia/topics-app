@@ -187,6 +187,10 @@ impl PauseChannels for Channels {
         self.info(project, None).map_or_else(|| "points".to_string(), |i| i.measure_unit.to_string())
     }
 
+    fn points_per_usd(&self) -> Option<f64> {
+        self.owner.limits.money.quota.shared(js::now_ms() as f64)?.data["rates"]["pointsPerUsd"].as_f64()
+    }
+
     fn top_chats(&self, project: &str) -> Result<Vec<TopChatEntry>, String> {
         let Some(reading) = self.owner.limits.money.quota.shared(js::now_ms() as f64) else { return Ok(Vec::new()) };
         let row = reading.data["projects"].as_array().into_iter().flatten().find(|p| p["projectId"] == project);

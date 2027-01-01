@@ -70,7 +70,7 @@ export function stuckLabelOf(offices: Array<{ office: string; count: number }>, 
 
 /** The flows that run and have stats: the rows of the table, in the order of `FLOWS`. */
 export function overviewFlows(): FlowSeed[] {
-  return FLOWS.filter((f) => f.org === 'nocera' && f.status !== 'bozza' && f.status !== 'spento' && f.perMonth > 0 && FLOW_STATS[f.id]); // allow-italian: status code of the data, not shown
+  return FLOWS.filter((f) => f.org === 'pontesempio' && f.status !== 'bozza' && f.status !== 'spento' && f.perMonth > 0 && FLOW_STATS[f.id]); // allow-italian: status code of the data, not shown
 }
 
 export function buildOverview(state: DemoState, period: OverviewPeriod, copy: UiCopy): OverviewData {
@@ -107,7 +107,7 @@ export function buildOverview(state: DemoState, period: OverviewPeriod, copy: Ui
   const ratio = monthTotal === 0 ? 0 : total / monthTotal;
 
   // Who waits for a person right now: the cases to confirm, by flow and office.
-  const waiting = orgCases(state, 'nocera').filter((c) => c.status === 'da-confermare');
+  const waiting = orgCases(state, 'pontesempio').filter((c) => c.status === 'da-confermare');
   const stuckTotal = waiting.length;
   const byOffice: Record<string, number> = {};
   for (const c of waiting) byOffice[c.office] = (byOffice[c.office] ?? 0) + 1;

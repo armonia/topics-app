@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use topics_server_core::step_owners;
 use topics_server_dispatcher::ports::{PortError, PortResult, TaskStore};
-use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, Task, TaskComment, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::{AddCommentArgs, ListTasksInput, ReviewDecisionArgs, Sweep, Task, TaskComment, TaskError, TaskService, UpdateArgs};
 
 use super::super::super::review::{beside_the_loop, on_board};
 use super::super::super::tasks::Board;
@@ -93,29 +93,22 @@ impl DispatcherHost {
     }
 
     /// A sweep that writes, with predicates that borrow the engine: they cannot
-    /// cross to another thread, so they are asked first, for every board a card
-    /// is on, and the answers travel.
+    /// cross to another thread, so they are asked first and the answers travel.
+    /// Asked only for the boards the sweep has a card on: one of them looks for the
+    /// folder of the board on the disk, and every beat did it for every board ever
+    /// used. With no card to move nothing is written either.
     fn sweep_on(
         &self,
+        sweep: Sweep,
         eligible: &dyn Fn(&str) -> bool,
         run: impl FnOnce(&TaskService, &dyn Fn(&str) -> bool) -> topics_server_tasks::Result<Vec<Task>> + Send + 'static,
     ) -> PortResult<Vec<Value>> {
-        let yes = self.boards_where(eligible)?;
+        let boards = self.read_card(|svc| svc.sweep_boards(sweep))?;
+        let yes: std::collections::HashSet<String> = boards.into_iter().filter(|p| eligible(p)).collect();
+        if yes.is_empty() {
+            return Ok(Vec::new());
+        }
         tasks(self.change(move |svc| run(svc, &|p| yes.contains(p)))?)
-    }
-
-    fn boards_where(&self, ask: &dyn Fn(&str) -> bool) -> PortResult<std::collections::HashSet<String>> {
-        let boards = self
-            .app
-            .ctx
-            .db
-            .read_blocking(|c| {
-                let mut query = c.prepare("SELECT DISTINCT project_id FROM tasks WHERE project_id IS NOT NULL")?;
-                let rows = query.query_map([], |r| r.get::<_, String>(0))?;
-                rows.collect::<Result<Vec<_>, _>>()
-            })
-            .map_err(|e| PortError::new(e.to_string()))?;
-        Ok(boards.into_iter().filter(|p| ask(p)).collect())
     }
 }
 
@@ -212,6 +205,24 @@ impl TaskStore for DispatcherHost {
         self.read_card(|svc| svc.pending_reopen(task))
     }
 
+    fn owed_answers(&self, task_id: &str) -> Option<Value> {
+        let owed = self.read_card(|svc| Ok(svc.owed_answers(task_id))).unwrap_or_else(|e| {
+            eprintln!("[dispatcher] answers owed to {task_id} not read: {}", e.message);
+            None
+        })?;
+        Some(json!({ "text": owed.text, "commentIds": owed.comment_ids, "answers": owed.answers }))
+    }
+
+    fn answers_handed_over(&self, task_id: &str, answers: &[Value]) -> PortResult<Option<Value>> {
+        let (task_id, answers) = (task_id.to_string(), answers.to_vec());
+        self.changed_opt(move |svc| svc.answers_handed_over(&task_id, &answers))
+    }
+
+    fn mirror_questions(&self, task_id: &str, listed: &[Value]) -> PortResult<Option<Value>> {
+        let (task_id, listed) = (task_id.to_string(), listed.to_vec());
+        self.changed_opt(move |svc| svc.mirror_questions(&task_id, &listed))
+    }
+
     fn raise_agent_usage(&self, args: Value) -> PortResult<Value> {
         self.changed(move |svc| svc.raise_agent_usage(&args))
     }
@@ -262,6 +273,14 @@ impl TaskStore for DispatcherHost {
 
     fn agent_spend(&self) -> PortResult<Value> {
         self.read_card(|svc| svc.agent_spend())
+    }
+
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        self.read_card(|svc| svc.agent_tokens_24h())
+    }
+
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        crate::wire::metering::money::points_per_usd(&self.app)
     }
 
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>> {
@@ -390,12 +409,12 @@ impl TaskStore for DispatcherHost {
     }
 
     fn sweep_machine_waited_out(&self, eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
-        self.sweep_on(eligible, |svc, yes| svc.sweep_machine_waited_out(yes))
+        self.sweep_on(Sweep::MachineWaitedOut, eligible, |svc, yes| svc.sweep_machine_waited_out(yes))
     }
 
     fn sweep_parked_children(&self, by: Option<&str>, eligible: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
         let by = by.map(str::to_string);
-        self.sweep_on(eligible, move |svc, yes| svc.sweep_parked_children(by.as_deref(), yes))
+        self.sweep_on(Sweep::ParkedChildren, eligible, move |svc, yes| svc.sweep_parked_children(by.as_deref(), yes))
     }
 
     fn sweep_unowned_backlog(&self) -> PortResult<Vec<Value>> {
@@ -411,7 +430,7 @@ impl TaskStore for DispatcherHost {
     }
 
     fn sweep_unresolved_project_parked(&self, resolvable: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
-        self.sweep_on(resolvable, |svc, yes| svc.sweep_unresolved_project_parked(yes))
+        self.sweep_on(Sweep::UnresolvedProject, resolvable, |svc, yes| svc.sweep_unresolved_project_parked(yes))
     }
 
     fn sweep_waited_out(&self, eligible: &dyn Fn(&str) -> bool, busy: &dyn Fn(&str) -> bool) -> PortResult<Vec<Value>> {
@@ -427,6 +446,6 @@ impl TaskStore for DispatcherHost {
             })
             .map_err(|e| PortError::new(e.to_string()))?;
         let held: std::collections::HashSet<String> = waiting.into_iter().filter(|id| busy(id)).collect();
-        self.sweep_on(eligible, move |svc, yes| svc.sweep_waited_out(yes, &|id| held.contains(id)))
+        self.sweep_on(Sweep::WaitedOut, eligible, move |svc, yes| svc.sweep_waited_out(yes, &|id| held.contains(id)))
     }
 }

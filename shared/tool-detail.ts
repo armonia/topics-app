@@ -46,6 +46,7 @@ export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
   "browser_list_tabs",
   "cancel_local_wait",
   "cancel_mail_wait",
+  "cancel_pr_wait",
   "close_browser_pane",
   "close_goal",
   "comment_global_task",
@@ -359,6 +360,7 @@ export function deriveToolDetail(
       ...((s(a.old_string) ?? s(a.old)) ? { oldString: (s(a.old_string) ?? s(a.old))! } : {}),
       ...((s(a.new_string) ?? s(a.new)) ? { newString: (s(a.new_string) ?? s(a.new))! } : {}),
       ...(s(a.unified_diff) ? { unifiedDiff: s(a.unified_diff)! } : {}),
+      ...(n(a.lines_above) != null ? { linesAbove: n(a.lines_above)! } : {}),
     };
   }
 
@@ -371,11 +373,13 @@ export function deriveToolDetail(
     // `ExitPlanMode` (checked on the wire: 29 tools, that one absent), so the
     // model writes the plan to `~/.claude/plans/<slug>.md` instead. There the
     // plan showed up as a `Write` row into a folder nobody opens.
-    if (content && isPlanFile(filePath)) return { type: "plan", text: content };
+    // Only once it is whole: a piece of it is a file being written (CHAT-TOOL-19).
+    if (content && n(a.lines_above) == null && isPlanFile(filePath)) return { type: "plan", text: content };
     return {
       type: "write",
       filePath,
       ...(content ? { content } : {}),
+      ...(n(a.lines_above) != null ? { linesAbove: n(a.lines_above)! } : {}),
     };
   }
 

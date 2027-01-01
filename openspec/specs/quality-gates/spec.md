@@ -801,33 +801,6 @@ suite.
 - **GIVEN** un percorso esplicito
 - **THEN** SHALL essere eseguito solo quello
 
-### Requirement: GATE-17 — L'ordine dei router è una tabella, e due router che rivendicano la stessa rotta si vedono ROSSI
-
-Le richieste `/api/*` SHALL passare dai router nell'ordine di UNA tabella
-esplicita (`API_ROUTER_ORDER`, `server/route-table.ts`): il primo che risponde
-vince, chi restituisce null lascia passare la richiesta al successivo, un router
-che esiste solo sotto una condizione SHALL tenere il suo posto e dichiarare la
-condizione. Prima l'ordine esisteva solo come catena di 45 `||` dentro `fetch`,
-e nessuno poteva leggerlo né fissarlo.
-
-L'ordine SHALL essere fissato da un test con la lista d'oro dei nomi: cambiarlo
-è un cambio di precedenza, e si fa apposta, mai come effetto collaterale.
-
-Un cancello (`check:route-shadowing`) SHALL leggere i predicati di percorso dei
-router veri e uscire NON-ZERO quando un router più avanti rivendica un metodo e
-un percorso che uno più indietro rivendica già, nominando i due file con la
-riga. Una sovrapposizione esaminata e voluta SHALL stare in una lista scritta
-con il motivo, e una voce della lista che non trova più niente SHALL essere
-rossa. Il cancello NON SHALL cambiare la precedenza: riporta.
-
-#### Scenario: due router sulla stessa rotta
-- **GIVEN** un router che rivendica `GET /api/x` dopo un altro che la rivendica già
-- **THEN** il cancello SHALL uscire 1, nominando entrambi i file
-
-#### Scenario: l'ordine cambiato per sbaglio
-- **GIVEN** due router scambiati di posto nella tabella
-- **THEN** il test della lista d'oro SHALL fallire
-
 ### Requirement: GATE-18 — La sincronizzazione col PC Windows toglie solo cio' che ha spedito
 
 `tools/topwin sync` SHALL togliere dalla copia sul PC solo i file che una sync
@@ -1090,7 +1063,7 @@ il commit precedente di main ha un push run di `ci.yml` concluso `success`.
 Il gateway esterno di agenti è spento dal 03/11/2026 e Topics ne ha tolto ogni
 pezzo. Il suo nome SHALL comparire solo nei registri dell'elenco chiuso
 (changelog, change archiviate, risultati dei banchi, migrazioni già applicate,
-la vecchia radice dati in `server/lib/data-dir.ts`). Un file fuori elenco che lo
+la vecchia radice dati in `scripts/lib/state/data-dir.ts`). Un file fuori elenco che lo
 riporta SHALL far fallire il cancello, indicando il file.
 
 #### Scenario: La parola rimessa in un file qualunque
@@ -1376,8 +1349,14 @@ con `verdict` verde in ogni tentativo; in quel caso `ci.yml` salta proof e super
 provato. Un `verdict` rosso in un tentativo, una run su un altro SHA o un errore dell'API SHALL dare
 `proven=false` e la suite piena.
 
+Quando il commit e' provato, `queue-proof` SHALL dire anche quale run lo ha provato, e il job `living-doc` del push
+SHALL pubblicare su spec-flow i report di quella run: main non lancia test, e senza di essi la pagina resta ferma.
+
 #### Scenario: gruppo verde sullo stesso SHA
 - **THEN** il commit e' provato e main non rifà la suite
+
+#### Scenario: la pagina di spec-flow su un commit gia' provato dalla coda
+- **THEN** `living-doc` parte sul push e scarica i report dalla run del gruppo di merge
 
 #### Scenario: un tentativo rosso, un altro verde
 - **THEN** non e' provato
@@ -1537,6 +1516,13 @@ come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
 #### Scenario: un gruppo della merge queue affamato
 - **THEN** nessun rilancio
 
+Vale anche per il rilascio dell'app (`Auto-bump`): senza un Mac la versione resta in bozza e nessuno la riceve. Lì
+il giro successivo è sempre più nuovo e non pubblica niente, quindi NON SHALL contare come superamento. Un rilascio
+più nuovo già partito sì: ripubblicare il vecchio lo renderebbe l'ultimo per tutti.
+
+#### Scenario: il Mac del rilascio non arriva mai
+- **THEN** il rilascio SHALL essere rilanciato, se nessun rilascio più nuovo è partito
+
 Un job annullato con l'annotazione «exceeded the maximum execution time» SHALL contare come affamato quando
 l'unico passo annullato o fallito è `actions/checkout`: non ha giudicato niente. Una scadenza in un altro passo e
 un annullamento a mano restano rossi. Il 26/12 `unit-scope` (301 s) e `changes` (605 s) restarono fermi sul
@@ -1602,6 +1588,10 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 #### Scenario: ramo mancante
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
+
+#### Scenario: script lanciato a mano
+- **WHEN** `ci-state-file.sh`, `ci-quarantine-commit.sh` o `e2e-shadow-commit.sh` girano fuori dalla CI su un clone intero
+- **THEN** il clone SHALL restare intero: `--depth=1` si usa solo in CI, dove il clone è già corto
 
 #### Scenario: il bump spinge solo a coda vuota
 - **WHEN** `auto-bump.yml` sta per spingere il bump

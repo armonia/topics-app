@@ -18,7 +18,7 @@ import { Database } from "bun:sqlite";
 import { PROJECT_ROOT } from "./helpers";
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20261024180000-reprice-5-5-history.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20261024180000-reprice-5-5-history.sql"),
   "utf-8",
 );
 

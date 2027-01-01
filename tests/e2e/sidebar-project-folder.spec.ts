@@ -7,6 +7,7 @@
  * @covers TOPIC-FOLDER-01
  * @covers TOPIC-FOLDER-02
  * @covers TOPIC-FOLDER-03
+ * @covers PROJECT-FILING-01
  */
 import { test as base, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -252,7 +253,7 @@ test.describe("Sidebar folders", () => {
   const projects: Record<string, { id: string; path: string }> = {};
 
   type Tree = {
-    folders: { id: string; name: string; color: string | null; parentId: string | null; open: boolean }[];
+    folders: { id: string; name: string; color: string | null; icon: string | null; parentId: string | null; open: boolean }[];
     items: { key: string; folderId: string; position: number }[];
   };
   const api = `${E2E_BASE}/api/sidebar-folders`;
@@ -341,6 +342,27 @@ test.describe("Sidebar folders", () => {
     await expect.poll(async () => new Set((await colors()).filter(Boolean)).size).toBe(2);
   });
 
+  test("TOPIC-FOLDER-03n: a folder wears the drawing picked for it, then the real icon of a project inside", async ({ page }) => {
+    const [one] = KEPT;
+    writeFileSync(`${projects[one!]!.path}/favicon.svg`, '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#0a0"/></svg>');
+    const id = await makeFolder(page.request, "e2e-signed", { items: [`project:${projects[one!]!.path}`] });
+    await open(page);
+    const stored = async () => (await tree(page.request)).folders.find((f) => f.id === id)?.icon;
+    const pick = async (name: string | RegExp) => {
+      await head(page, "e2e-signed").click({ button: "right" });
+      await page.getByTestId("folder-edit").click();
+      await page.getByTestId("folder-dialog-icons").getByRole("radio", { name }).click();
+      await page.getByTestId("folder-dialog-save").click();
+    };
+    const sign = head(page, "e2e-signed").locator('[data-row-glyph-slot="folder"]');
+    await pick("Tavolozza");
+    await expect.poll(stored).toBe("glyph:palette");
+    await expect(sign.locator("svg.lucide-palette")).toBeVisible();
+    await pick(/^Logo di /);
+    await expect.poll(stored).toBe(`project:${projects[one!]!.id.slice(0, 8)}`);
+    await expect(sign.locator("img")).toBeVisible();
+  });
+
   test("TOPIC-FOLDER-03b: a folder goes inside a folder, and a third level is refused", async ({ page }) => {
     const top = await makeFolder(page.request, "e2e-top");
     await makeFolder(page.request, "e2e-other");
@@ -377,24 +399,88 @@ test.describe("Sidebar folders", () => {
       await open(page);
       await expect(within(page, "e2e-wrap-in", two!)).toBeVisible();
 
-      /** The card drawn right around a folder's header: how much it paints, and whether it holds the row. */
-      const card = (folder: string, row: string) => page.evaluate(([f, r]) => {
-        const header = document.querySelector(`[data-testid="sidebar-folder-${f}"] [data-sidebar-folder-head]`)!;
-        const box = header.parentElement!;
-        const held = box.querySelector(`[data-testid="project-toggle-${r}"]`)?.getBoundingClientRect();
+      /** The card drawn right around a folder's header: how much it paints, and what it leaves outside, of the
+       *  projects it holds (looked up on the whole page) and of every row drawn for the folder. */
+      const card = (folder: string, members: string[]) => page.evaluate(([f, names]) => {
+        const root = document.querySelector(`[data-testid="sidebar-folder-${f}"]`)!;
+        const box = root.querySelector("[data-sidebar-folder-head]")!.parentElement!;
         const own = box.getBoundingClientRect();
+        const inside = (e: Element) => {
+          const r = e.getBoundingClientRect();
+          return r.height > 0 && r.top >= own.top - 0.5 && r.bottom <= own.bottom + 0.5 && r.left >= own.left - 0.5 && r.right <= own.right + 0.5;
+        };
         const ground = getComputedStyle(box, "::before");
         return {
           painted: ground.content !== "none" && ground.backgroundColor !== "rgba(0, 0, 0, 0)" ? Number(ground.opacity) : 0,
-          holds: !!held && held.height > 0 && held.top >= own.top && held.bottom <= own.bottom && held.left >= own.left && held.right <= own.right,
+          outside: [
+            ...names.filter((n) => { const e = document.querySelector(`[data-testid="project-toggle-${n}"]`); return !e || !inside(e); }),
+            ...[...root.querySelectorAll(".row-card")].filter((e) => e.getClientRects().length > 0 && !inside(e)).map((e) => e.textContent?.trim()),
+          ],
         };
-      }, [folder, row] as const);
-      await expect.poll(() => card("e2e-wrap", one!)).toEqual({ painted: 1, holds: true });
-      await expect.poll(() => card("e2e-wrap-in", two!)).toEqual({ painted: 1, holds: true });
+      }, [folder, members] as const);
+      await expect.poll(() => card("e2e-wrap", [one!, two!])).toEqual({ painted: 1, outside: [] });
+      await expect.poll(() => card("e2e-wrap-in", [two!])).toEqual({ painted: 1, outside: [] });
+
+      // At any depth the ends of the rows stand on one line: a box inside a box moved its times off the others.
+      const ends = () => page.evaluate(() => {
+        // Where a row's own room ends: its pills or its time stand flush there (sidebar-state-by-name.spec.ts).
+        const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="sidebar-folder-e2e-wrap"] .row-card:has(> .row-end)')].filter((e) => e.getClientRects().length > 0);
+        const at = rows.map((e) => { const cs = getComputedStyle(e); return Math.round((e.getBoundingClientRect().right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth)) * 10) / 10; });
+        return { rows: at.length >= 4, lines: new Set(at).size };
+      });
+      await expect.poll(ends).toEqual({ rows: true, lines: 1 });
 
       // Shut, the inner one is a plain row again: a ground says «open».
       await page.getByTestId("folder-toggle-e2e-wrap-in").click();
-      await expect.poll(async () => (await card("e2e-wrap-in", two!)).painted).toBe(0);
+      await expect.poll(async () => (await card("e2e-wrap-in", [])).painted).toBe(0);
+    });
+  }
+
+  test("TOPIC-FOLDER-03p: an open folder is washed with its own colour, and one with none stays grey", async ({ page }) => {
+    const colors = { "e2e-wash-red": "#ff0000", "e2e-wash-blue": "#0000ff", "e2e-wash-none": null };
+    for (const [name, color] of Object.entries(colors)) {
+      const id = await makeFolder(page.request, name);
+      if (color) expect((await page.request.patch(`${E2E_BASE}/api/sidebar-folders/${id}`, { data: { color } })).ok()).toBe(true);
+    }
+    await open(page);
+    /** The ground's red, green and blue as painted on white, alpha included. */
+    const ground = (name: string) => page.evaluate((n) => {
+      const box = document.querySelector(`[data-testid="sidebar-folder-${n}"] [data-sidebar-folder-head]`)!.parentElement!;
+      const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d")!;
+      for (const c of ["#fff", getComputedStyle(box, "::before").backgroundColor]) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+      return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)] as [number, number, number];
+    }, name);
+    for (const name of Object.keys(colors)) await expect(folderBox(page, name)).toBeVisible();
+    const [red, blue, none] = await Promise.all(Object.keys(colors).map(ground));
+    expect(red![0] - red![2], "the red folder leans red").toBeGreaterThan(15);
+    expect(blue![2] - blue![0], "the blue folder leans blue").toBeGreaterThan(15);
+    expect(Math.max(...none!) - Math.min(...none!), "no colour, plain grey").toBeLessThan(4);
+  });
+
+  for (const [where, size] of [["a desktop", { width: 1440, height: 900 }], ["a phone", { width: 375, height: 812 }]] as const) {
+    test(`TOPIC-FOLDER-03o: a chat between two projects is drawn as their sibling, at both levels, on ${where}`, async ({ page, request }) => {
+      const [one, two, three] = KEPT;
+      const chats = [await createTopic(request, `own-sibling-${STAMP}`), await createTopic(request, `own-sibling-in-${STAMP}`)];
+      try {
+        const top = await makeFolder(request, "e2e-mixed", { items: [key(one!), chats[0]!.id, key(two!)] });
+        await makeFolder(request, "e2e-mixed-in", { parentId: top, items: [key(three!), chats[1]!.id] });
+        await page.setViewportSize(size);
+        await open(page);
+        /** Where a row's box starts and ends, and where its name starts. */
+        const measure = (entry: string) => page.locator(`[data-folder-entry="${entry}"]`).evaluate((el) => {
+          const row = el.querySelector(".row-card")!;
+          const box = row.getBoundingClientRect();
+          const name = row.querySelector("[data-row-name]")!.getBoundingClientRect();
+          return [box.left, box.right, name.left].map(Math.round);
+        });
+        // Not the first project: a case above gives it an icon, and its name starts after it.
+        for (const [project, chat] of [[two, chats[0]], [three, chats[1]]] as const) {
+          await expect(page.locator(`[data-folder-entry="${chat!.id}"]`)).toBeVisible();
+          await expect.poll(async () => [await measure(chat!.id), await measure(key(project!))].map(String)).toEqual(Array(2).fill(String(await measure(key(project!)))));
+        }
+      } finally {
+        for (const chat of chats) await deleteTopic(request, chat.id).catch(() => {});
+      }
     });
   }
 
@@ -510,8 +596,9 @@ test.describe("Sidebar folders", () => {
 
   test("TOPIC-FOLDER-03k: a shut folder says how many of its chats work", async ({ page, request }) => {
     const chat = await createTopic(request, `own-busy-${STAMP}`);
+    const second = await createTopic(request, `own-busy-too-${STAMP}`);
     try {
-      await makeFolder(request, "e2e-busy", { items: [chat.id] });
+      await makeFolder(request, "e2e-busy", { items: [chat.id, second.id] });
       const ws = await interceptWebSocket(page);
       await open(page);
       const header = folderBox(page, "e2e-busy").locator("[data-sidebar-folder-head]");
@@ -519,13 +606,20 @@ test.describe("Sidebar folders", () => {
       await head(page, "e2e-busy").click();
       await expect(head(page, "e2e-busy")).toHaveAttribute("aria-expanded", "false");
       ws.send(attentionUpdated(`topic:${chat.id}`, { state: "working" }));
-      await expect(header.getByTestId("folder-working")).toHaveText("1");
+      // The moving mark by its name says it: alone for one, with the number from two on.
+      await expect(header.getByTestId("row-state")).toHaveAttribute("data-state", "working");
+      await expect(header.getByTestId("row-state")).toHaveText("");
       await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "working");
-      // Open, its rows say it themselves.
+      ws.send(attentionUpdated(`topic:${second.id}`, { state: "working" }));
+      await expect(header.getByTestId("row-state")).toHaveText("2");
+      await expect(header.getByTestId("row-state")).toHaveAccessibleName("2 al lavoro");
+      // Open, its rows say it themselves and the header repeats it more quietly.
       await head(page, "e2e-busy").click();
-      await expect(header.getByTestId("folder-working")).toHaveCount(0);
+      await expect(header.getByTestId("row-working")).toHaveText("2");
+      await expect(header.getByTestId("row-working")).toHaveAttribute("data-quiet", "true");
       await expect(header.getByTestId("row-end")).toHaveAttribute("data-row-state", "still");
     } finally {
+      await deleteTopic(request, second.id).catch(() => {});
       await deleteTopic(request, chat.id).catch(() => {});
     }
   });
@@ -578,5 +672,29 @@ test.describe("Sidebar folders", () => {
     await page.getByTestId("pin-toggle-item").click();
     await expect(tile).toHaveCount(0);
     await expect(within(page, "e2e-pinned", one!)).toBeVisible();
+  });
+
+  test("PROJECT-FILING-01: a parent with no folder is drawn where its merged project is filed", async ({ page, request }, testInfo) => {
+    const child = await register(request, "e2e-filed-scope");
+    const parent = await register(request, "e2e-filed-art");
+    const link = async (mergeMode: "accorpa" | "separa") => {
+      const res = await request.patch(`${E2E_BASE}/api/projects/${child.id}`, { data: { parentId: parent.id, mergeMode } });
+      expect(res.ok(), await res.text()).toBe(true);
+    };
+    await makeFolder(request, "e2e-lab", { items: [key("e2e-filed-scope")] });
+    const stored = (await tree(request)).items;
+    await link("accorpa");
+    await open(page);
+    await expect(within(page, "e2e-lab", "e2e-filed-art")).toBeVisible();
+    await page.getByTestId("project-chevron-e2e-filed-art").click();
+    await expect(within(page, "e2e-lab", "e2e-filed-scope")).toBeVisible();
+    const body = await page.locator('[aria-label="Topics sidebar"]').first().screenshot({ path: testInfo.outputPath("merged-parent-in-folder.png") });
+    await testInfo.attach("merged-parent-in-folder", { body, contentType: "image/png" });
+    expect((await tree(request)).items).toEqual(stored);
+
+    await link("separa");
+    await expect(within(page, "e2e-lab", "e2e-filed-scope")).toBeVisible();
+    await expect(within(page, "e2e-lab", "e2e-filed-art")).toHaveCount(0);
+    expect((await tree(request)).items).toEqual(stored);
   });
 });

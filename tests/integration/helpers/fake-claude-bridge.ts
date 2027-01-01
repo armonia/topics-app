@@ -24,7 +24,7 @@ import * as net from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { claudeProjectDirName } from "../../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../../scripts/lib/usage/claude-transcript-path";
 
 export interface FakeChild {
   cwd: string; sessionId: string;

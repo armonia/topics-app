@@ -22,7 +22,7 @@ export interface TagModel {
 /** Who has a card in hand now: a person (monogram and colour) or an agent (the bot glyph). */
 export interface WorkerModel {
   kind: 'person' | 'agent';
-  /** The short name on a card: «Avv. Bruno», «Agente fatture». (allow-italian: quotes the Italian interface) */
+  /** The short name on a card: «Resp. legale», «Agente fatture». (allow-italian: quotes the Italian interface) */
   name: string;
   /** The full name, for the tooltip. */
   fullName: string;
@@ -68,7 +68,7 @@ export interface KanbanCardModel {
   /** The step of the flow it is at, in words; empty when the card already says it (the reason, the task). */
   step: string;
   worker: WorkerModel;
-  /** «verifica: Avv. Bruno», already formatted; empty when it is the person at work. (allow-italian: quotes the Italian interface) */
+  /** «verifica: Resp. legale», already formatted; empty when it is the person at work. (allow-italian: quotes the Italian interface) */
   reviewer: string;
   moveTo: MoveOptionModel[];
   /** Set: the person cannot move this card (drag or menu), and this says why. */
@@ -186,7 +186,7 @@ export interface OriginalModel {
   name: string;
   kind: 'mail' | 'photo' | 'screen' | 'form' | 'invoice' | 'tender' | 'sheet' | 'letter' | 'call';
   kindLabel: string;
-  /** «mail AMA · 06/11 10:13», already formatted. (allow-italian: quotes the Italian interface) */
+  /** «mail Città Pulita · 06/11 10:13», already formatted. (allow-italian: quotes the Italian interface) */
   from: string;
   lines: string[];
   /** The picture of a photo or a screen, when the original has one. */

@@ -6,6 +6,7 @@
 //! Frames go to `ctx.events`. The browser pane flows of the crate have no route
 //! of their own: `routes/browser-bridge.ts` belongs to chat-around.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -49,6 +50,8 @@ use topics_server_system_around::security::upstream::{HttpUpstream, ModelLogin};
 
 use super::shared::SharedPorts;
 use crate::wire::chat_around::person::Person;
+use crate::wire::tasks::review_waits::ReviewWaits;
+use crate::wire::tasks::Board;
 use crate::App;
 
 mod account_resets;
@@ -259,7 +262,8 @@ impl GoalsStore for Goals<'_> {
             options: Value::Array(questions::normalize_options(&Pictures, options.unwrap_or(&Value::Null))),
             declared: false,
         };
-        sql(questions::ask_open_question(self.db, &Pictures, topic, question, &body))
+        let card = sql(topics_server_core::card_questions::open_card_of_topic(self.db, topic))?;
+        sql(questions::ask_card_question(self.db, &Pictures, topic, card.as_deref(), question, &body))
     }
     fn close_open_question(&self, topic: &str, id: &str, reason: &str) -> Result<bool, String> {
         sql(questions::close_open_question(self.db, &Pictures, topic, id, reason)).map(|q| q.is_some())
@@ -303,7 +307,18 @@ impl MergeModes for Modes {
 }
 
 /// The rules the plan reads, over the connection of the request.
-struct Rules<'a>(&'a Connection);
+struct Rules<'a> {
+    db: &'a Connection,
+    board: Option<Arc<Board>>,
+    /// The board's answer for its cards in review, listed once and only when asked.
+    review_waits: OnceCell<ReviewWaits>,
+}
+
+impl<'a> Rules<'a> {
+    fn new(db: &'a Connection, board: Option<Arc<Board>>) -> Self {
+        Self { db, board, review_waits: OnceCell::new() }
+    }
+}
 
 impl PlanRules for Rules<'_> {
     fn is_agent_working(&self, dispatch_state: Option<&str>) -> bool {
@@ -316,13 +331,17 @@ impl PlanRules for Rules<'_> {
         serde_json::from_value::<GroupingParentFields>(task.clone()).is_ok_and(|t| grouping_parent::is_grouping_parent(&t, open_kids.into()))
     }
     fn waits_on_person(&self, task: &Value, comments: &[Value], owner_names: &[String], now_ms: i64) -> bool {
-        waits_on_person::wait_on_person(task, comments, owner_names, now_ms, &Questions).is_some()
+        let known = self.review_waits.get_or_init(|| self.board.as_ref().map(|b| b.review_waits(self.db)).unwrap_or_default());
+        match task["id"].as_str().and_then(|id| known.get(id)) {
+            Some(wait) => wait.is_some(),
+            None => waits_on_person::wait_on_person(task, comments, owner_names, now_ms, &Questions).is_some(),
+        }
     }
     fn scheduled_review_minutes(&self, project_id: &str) -> f64 {
-        topics_server_tasks::side::cards::workflow::read_workflow_rules(self.0, project_id).map_or(0.0, |r| r.scheduled_review_minutes as f64)
+        topics_server_tasks::side::cards::workflow::read_workflow_rules(self.db, project_id).map_or(0.0, |r| r.scheduled_review_minutes as f64)
     }
     fn owner_names(&self) -> Vec<String> {
-        app_settings::resolve_owner_names(&app_settings::get_app_settings(self.0))
+        app_settings::resolve_owner_names(&app_settings::get_app_settings(self.db))
     }
     fn duplicate_groups(&self, cards: &[Value]) -> Vec<(String, Vec<String>)> {
         let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_string();
@@ -330,7 +349,7 @@ impl PlanRules for Rules<'_> {
         groups.iter().map(|g| (id(&g.survivor), g.duplicates.iter().map(id).collect())).collect()
     }
     fn family_labels(&self, ids: &[String], name_of: &dyn Fn(&str) -> String) -> Vec<String> {
-        let rows: Vec<FamilyRow> = load_family_rows(self.0, &Modes)
+        let rows: Vec<FamilyRow> = load_family_rows(self.db, &Modes)
             .into_iter()
             .map(|r| FamilyRow {
                 merge_mode: MergeMode::parse(&r.merge_mode).unwrap_or(MergeMode::Accorpa),
@@ -345,7 +364,7 @@ impl PlanRules for Rules<'_> {
         ids.iter().map(|id| format_project_family_label(&project_family_label(id, &parents, name_of))).collect()
     }
     fn resolve_card(&self, reference: &str, project_id: &str) -> Result<String, String> {
-        match resolve_task_id_ref(self.0, reference, Some(project_id)) {
+        match resolve_task_id_ref(self.db, reference, Some(project_id)) {
             Ok(TaskIdRef::Id(id)) => Ok(id),
             Ok(TaskIdRef::Conflict(conflict)) => Err(conflict.error),
             Err(error) => Err(error.message),
@@ -370,7 +389,7 @@ impl PlanRules for Rules<'_> {
 
 /// `listSelectableProjectDirs` (`server/boot/routers-first.ts`), empty when the
 /// projects cannot be read.
-fn selectable_project_dirs(db: &Connection, data_dir: &Path, home: &Path) -> Vec<String> {
+fn selectable_project_dirs(db: &Connection, home: &Path) -> Vec<String> {
     let Ok(projects) = project_store::list(db, None) else { return Vec::new() };
     let registered: Vec<(String, String)> = projects.into_iter().map(|p| (p.path, p.id)).collect();
     // Each source is best effort on its own.
@@ -382,7 +401,7 @@ fn selectable_project_dirs(db: &Connection, data_dir: &Path, home: &Path) -> Vec
     };
     let mut extra = column("SELECT DISTINCT project_path FROM topics WHERE project_path IS NOT NULL AND project_path != ''");
     extra.extend(column("SELECT DISTINCT cwd FROM terminal_sessions"));
-    let workspace = data_dir.join("workspace").to_string_lossy().into_owned();
+    let workspace = super::capacity::peaks::app_data_dir_of(home).join("workspace").to_string_lossy().into_owned();
     let home = home.to_string_lossy();
     resolver::build_project_candidates(&registered, &workspace, &extra)
         .into_iter()
@@ -565,11 +584,11 @@ fn search_param(query: Option<&str>, name: &str) -> Option<String> {
 /// The agent's door to the big cards of ITS board; the tasks router proves the
 /// session and names the project.
 pub(crate) fn session_big_cards_route(db: &Connection, project_id: &str, method: &str, title: Option<&str>, body: &Value) -> Option<Result<(u16, Value), String>> {
-    big_cards::big_cards_route(db, &Rules(db), project_id, method, title, body)
+    big_cards::big_cards_route(db, &Rules::new(db, None), project_id, method, title, body)
 }
 
-async fn plan_route(ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
-    plan_answer(ctx, method, uri, body, String::new()).await
+async fn plan_route(board: Option<Arc<Board>>, ctx: Ctx, method: Method, uri: Uri, body: Bytes) -> Response {
+    plan_answer(board, ctx, method, uri, body, String::new()).await
 }
 
 /// `/api/plan/comments`: a write is signed, and tells the panels to read again.
@@ -578,11 +597,11 @@ async fn plan_comments_route(app: Arc<App>, ctx: Ctx, method: Method, uri: Uri, 
     let author = if posted { crate::wire::tasks_api::request_author(&app, &headers) } else { String::new() };
     // Asking about a path reads the disk: the attachments are filtered before
     // the write takes the database.
-    let body = if posted { allowed_attachments(app, body).await } else { body };
+    let body = if posted { allowed_attachments(app.clone(), body).await } else { body };
     let title = read_json(&body).get("title").and_then(Value::as_str).map(|t| t.trim().to_string());
     let events = ctx.events.clone();
     let project = read_json(&body).get("projectId").and_then(Value::as_str).map(str::to_string);
-    let response = plan_answer(ctx, method, uri, body, author).await;
+    let response = plan_answer(app.services.find::<Board>(), ctx, method, uri, body, author).await;
     if posted && response.status() == StatusCode::CREATED {
         events.publish(json!({ "type": "plan:comment", "projectId": project, "title": title }));
     }
@@ -604,17 +623,17 @@ async fn allowed_attachments(app: Arc<App>, body: Bytes) -> Bytes {
     Bytes::from(value.to_string())
 }
 
-async fn plan_answer(ctx: Ctx, method: Method, uri: Uri, body: Bytes, author: String) -> Response {
+async fn plan_answer(board: Option<Arc<Board>>, ctx: Ctx, method: Method, uri: Uri, body: Bytes, author: String) -> Response {
     let path = uri.path().to_string();
     let reads = method == Method::GET;
     let (project_id, include_done) = (search_param(uri.query(), "projectId"), search_param(uri.query(), "includeDone"));
     let (view, title) = (search_param(uri.query(), "view"), search_param(uri.query(), "title"));
-    let (data_dir, home) = (ctx.data_dir.clone(), ctx.home.clone());
+    let home = ctx.home.clone();
     let verb = method.to_string();
     let body = Some(read_json(&body)).filter(|b| b.is_object()).unwrap_or_else(|| json!({}));
     let handle = move |db: &Connection| {
         // Only the tree names projects nobody registered.
-        let known_dirs = if reads && path == "/api/plan" { selectable_project_dirs(db, &data_dir, &home) } else { Vec::new() };
+        let known_dirs = if reads && path == "/api/plan" { selectable_project_dirs(db, &home) } else { Vec::new() };
         let request = PlanRequest {
             method: &verb,
             pathname: &path,
@@ -626,7 +645,7 @@ async fn plan_answer(ctx: Ctx, method: Method, uri: Uri, body: Bytes, author: St
             known_dirs,
             author: &author,
         };
-        Ok(plan_store::handle(db, request, &Rules(db), &Ids))
+        Ok(plan_store::handle(db, request, &Rules::new(db, board), &Ids))
     };
     let answered = if reads { ctx.db.read(handle).await } else { ctx.db.write(handle).await };
     match answered {
@@ -681,9 +700,11 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         router = router.route(path, any(goals_route));
     }
     for path in PLAN_PATHS {
-        router = router.route(path, any(plan_route));
+        let app = app.clone();
+        router = router.route(path, any(move |ctx: Ctx, method: Method, uri: Uri, body: Bytes| plan_route(app.services.find::<Board>(), ctx, method, uri, body)));
     }
-    router = router.route("/api/plan/forecast", any(forecast::route));
+    let plan = app.clone();
+    router = router.route("/api/plan/forecast", any(move |ctx: Ctx, method: Method, uri: Uri| forecast::route(plan.services.find::<Board>(), ctx, method, uri)));
     let commenting = app.clone();
     router = router.route(
         "/api/plan/comments",

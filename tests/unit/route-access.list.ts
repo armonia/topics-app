@@ -342,7 +342,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/nodes/worktrees/gc": "owner",
   // server/routes/nodes.ts
   "ANY /api/nodes/runs/:id": "owner",
+  "ANY /api/nodes/runs/:id/answers": "owner",
   "ANY /api/nodes/runs/:id/bundle": "owner",
+  "ANY /api/nodes/runs/:id/media": "owner",
   "DELETE /api/nodes/delegated-requests/:id": "public",
   "DELETE /api/nodes/delegated-requests/:id/owner-revoke": "owner",
   "DELETE /api/nodes/delegated-runs/:id": "agent",
@@ -354,6 +356,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/nodes/delegated-requests/:id/deny": "owner",
   "POST /api/nodes/delegated-runs": "agent",
   "POST /api/nodes/runs": "owner",
+  "POST /api/nodes/runs/:id/answers": "owner",
   // server/routes/notice-preferences.ts
   [String.raw`ANY /^\/api\/notifications\/preferences\/([^/]+)$/`]: "person",
   [String.raw`ANY /^\/api\/notifications\/test\/([^/]+)\/answer$/`]: "person",
@@ -464,6 +467,7 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "ANY /": "owner",
   "ANY /index.html": "owner",
   // server/routes/tasks-board-feedback.ts
+  "POST /api/boards/:projectId/tasks/:taskId/answers": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/comments": "owner",
   "POST /api/boards/:projectId/tasks/:taskId/review": "owner",
   // server/routes/tasks-board-settings.ts
@@ -532,7 +536,6 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/orchestrator-sessions/:sessionKey/tasks/:taskId/comments": "agent",
   "POST /api/sessions/:sessionKey/mail-waits": "agent",
   "POST /api/sessions/:sessionKey/mail/:op": "agent",
-  "POST /api/sessions/:sessionKey/pr-waits": "agent",
   "POST /api/sessions/:sessionKey/tasks": "agent",
   "POST /api/sessions/:sessionKey/tasks/:taskId/comments": "agent",
   "POST /api/sessions/:sessionKey/tasks/:taskId/defer": "agent",
@@ -636,10 +639,10 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
  * copy included, is red. The value says who may call what it guards.
  */
 export const INDIRECT_ACCESS: Readonly<Record<string, readonly [Caller | "none", string]>> = {
-  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-claim") => not_wired("server-fleet::primary::claim_primary"),`]: ["owner", "POST /__daemon/primary-claim, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-claim") => primary_claim(&control, req).await,`]: ["owner", "POST /__daemon/primary-claim, loopback with the daemon token"],
   [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-reclaim") => primary_reclaim(&control).await,`]: ["owner", "POST /__daemon/primary-reclaim, loopback with the daemon token"],
   [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-release") => primary_release(&control.app),`]: ["owner", "POST /__daemon/primary-release, loopback with the daemon token"],
-  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-switch") => not_wired("server-fleet::primary::run_primary_switch"),`]: ["owner", "POST /__daemon/primary-switch, loopback with the daemon token"],
+  [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/primary-switch") => primary_switch(&control, req).await,`]: ["owner", "POST /__daemon/primary-switch, loopback with the daemon token"],
   [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/restart-when-idle") => restart_when_idle(&control).await,`]: ["owner", "POST /__daemon/restart-when-idle, loopback with the daemon token"],
   [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/shutdown") => {`]: ["owner", "POST /__daemon/shutdown, loopback with the daemon token"],
   [String.raw`server-rs/src/daemon.rs :: (&Method::POST, "/__daemon/worktree-gc") => worktree_gc(&control.app, req.uri().query()).await,`]: ["owner", "POST /__daemon/worktree-gc, loopback with the daemon token"],

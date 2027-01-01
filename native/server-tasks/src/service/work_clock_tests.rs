@@ -17,7 +17,7 @@ fn t0() -> i64 {
 /// The server's own schema, from its migrations.
 fn database() -> Connection {
     let db = Connection::open_in_memory().unwrap();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../server/db/migrations");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/db/migrations");
     let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "sql")).collect();
     files.sort();
     for file in files {
@@ -155,4 +155,18 @@ fn the_estimate_is_written_at_the_first_start_revised_once_and_never_made_up() {
     card(&db, "billed", "in_progress");
     set(&db, "billed", "agent_tokens = 5000");
     assert!(start(&db, 0, "billed").unwrap().estimate.is_none());
+}
+
+#[test]
+fn a_card_says_where_its_agent_was_sent_on_again() {
+    let db = database();
+    card(&db, "c", "in_progress");
+    start(&db, 0, "c");
+    at(&db, 2, |s| s.hold_work("c", "question").unwrap());
+    at(&db, 9, |s| s.start_work("c", Some("answered")).unwrap());
+    let read = |minute| serde_json::to_value(at(&db, minute, |s| s.get("c", None).unwrap().unwrap().task)).unwrap();
+    assert!(read(9).get("workCuts").is_none(), "a wait inside a turn is not a cut");
+    at(&db, 12, |s| s.stop_work("c", None).unwrap());
+    at(&db, 40, |s| s.start_work("c", Some("next-turn")).unwrap());
+    assert_eq!(read(41)["workCuts"], serde_json::json!([5 * MIN]));
 }

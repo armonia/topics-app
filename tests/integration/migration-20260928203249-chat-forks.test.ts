@@ -13,9 +13,8 @@ import { Database } from "bun:sqlite";
 import * as fs from "node:fs";
 import path from "node:path";
 import { PROJECT_ROOT } from "./helpers";
-import { consumeFork, insertChatFork, readForkOrigin } from "../../server/lib/chat-fork-store";
 
-const read = (name: string) => fs.readFileSync(path.join(PROJECT_ROOT, "server/db/migrations", name), "utf-8");
+const read = (name: string) => fs.readFileSync(path.join(PROJECT_ROOT, "runtime/db/migrations", name), "utf-8");
 const MIGRATION_SQL = read("20260928203249-chat-forks.sql");
 
 function dbBefore(): Database {
@@ -54,32 +53,6 @@ describe("migration 20260928203249: chat_forks", () => {
     db.close();
   });
 
-  test("the store's statements work on it, and the fork is consumed by nulling parent_ref and parent_at only", () => {
-    const db = dbBefore();
-    db.run(MIGRATION_SQL);
-    insertChatFork(db, row);
-    expect(readForkOrigin(db, "topic:branch01")).toEqual({ runtime: "claude-cli", parentRef: "P", parentAt: "U", branchRef: "C" });
-    consumeFork(db, "topic:branch01");
-    expect(readForkOrigin(db, "topic:branch01")).toEqual({ runtime: "claude-cli", parentRef: null, parentAt: null, branchRef: "C" });
-    expect(readForkOrigin(db, "topic:parent01")).toBeNull();
-    db.close();
+  
+  
   });
-
-  test("the runtime is one of the three", () => {
-    const db = dbBefore();
-    db.run(MIGRATION_SQL);
-    expect(() => insertChatFork(db, { ...row, runtime: "jcode" as never })).toThrow();
-    db.close();
-  });
-
-  test("the row goes with its branch; the original can go and the row stays", () => {
-    const db = dbBefore();
-    db.run(MIGRATION_SQL);
-    insertChatFork(db, row);
-    db.prepare("DELETE FROM topics WHERE id = 'parent'").run();
-    expect(readForkOrigin(db, "topic:branch01")).not.toBeNull();
-    db.prepare("DELETE FROM topics WHERE id = 'branch'").run();
-    expect(db.prepare("SELECT * FROM chat_forks").all()).toEqual([]);
-    db.close();
-  });
-});

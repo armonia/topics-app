@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use topics_server_system_around::housekeeping::file_tree::FileTreeCache;
+use topics_server_system_around::housekeeping::own_ignored::{find_own_ignored_file, OwnIgnored};
 use topics_server_system_around::housekeeping::ports::ProjectWatchHost;
 use topics_server_system_around::housekeeping::state::{StaleCache, StaleOptions};
 use topics_server_system_around::housekeeping::watcher::{ProjectWatchers, MAX_WATCHERS};
@@ -104,6 +105,8 @@ struct Host {
     frames: Mutex<Vec<Value>>,
     refreshed: Mutex<Vec<u64>>,
     generation: AtomicU64,
+    /// Questions about what git ignores.
+    asked: AtomicUsize,
 }
 
 impl ProjectWatchHost for Host {
@@ -112,6 +115,10 @@ impl ProjectWatchHost for Host {
     }
     fn invalidate_git_cache(&self, _path: &str) -> u64 {
         self.generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+    fn git_ignores(&self, path: &str, changed: &[std::path::PathBuf]) -> bool {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        topics_server_files::all_ignored(std::path::Path::new(path), changed)
     }
     fn set_git_status_watcher(&self, _path: &str, _active: bool) {}
     fn refresh_git_status(&self, _path: &str, generation: u64) {
@@ -188,6 +195,52 @@ fn a_tree_that_never_rests_does_not_keep_its_status_running() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// @covers IDLE-06
+/// 30/12: the server keeps its database in a folder of its own repository that git
+/// ignores. Every write there read the whole repository again, all day.
+#[test]
+fn what_git_ignores_moves_the_files_and_never_asks_for_a_status() {
+    let made = scratch("ignored-tree");
+    let dir = std::fs::canonicalize(&made).unwrap();
+    assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    std::fs::write(dir.join(".gitignore"), "/data/\n").unwrap();
+    std::fs::write(dir.join("a.txt"), "a").unwrap();
+    assert!(std::process::Command::new("git").args(["add", "."]).current_dir(&dir).status().unwrap().success());
+    let host = Arc::new(Host::default());
+    let watchers = ProjectWatchers::new(host.clone(), |_, _| {});
+    let root = dir.to_string_lossy().into_owned();
+    watchers.watch(&root);
+    std::thread::sleep(Duration::from_millis(1_500));
+    host.frames.lock().unwrap().clear();
+    host.refreshed.lock().unwrap().clear();
+    let generation = host.generation.load(Ordering::SeqCst);
+    for n in 0..8 {
+        std::fs::write(dir.join("data/db-wal"), n.to_string()).unwrap();
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    assert!(!host.frames.lock().unwrap().is_empty(), "the tree of the files still follows");
+    assert_eq!(host.refreshed.lock().unwrap().len(), 0, "a status round for files git ignores");
+    assert_eq!(host.generation.load(Ordering::SeqCst), generation, "a round under way must not be thrown away");
+    std::fs::write(dir.join("a.txt"), "b").unwrap();
+    let start = Instant::now();
+    while host.refreshed.lock().unwrap().is_empty() && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!host.refreshed.lock().unwrap().is_empty(), "a tracked file moves the status at once");
+    // A burst of files git follows: asking for each would read the index two hundred times.
+    std::thread::sleep(Duration::from_millis(600));
+    let (asked, generation) = (host.asked.load(Ordering::SeqCst), host.generation.load(Ordering::SeqCst));
+    for n in 0..200 {
+        std::fs::write(dir.join(format!("new-{n}.txt")), "n").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(1_000));
+    let (asked, moved) = (host.asked.load(Ordering::SeqCst) - asked, host.generation.load(Ordering::SeqCst) - generation);
+    assert!(moved >= 200 && asked <= 10, "{asked} questions for {moved} changes");
+    watchers.unwatch(&root);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn past_the_cap_the_gone_folder_leaves_first_then_the_oldest() {
     let base = scratch("cap");
@@ -213,4 +266,22 @@ fn past_the_cap_the_gone_folder_leaves_first_then_the_oldest() {
     watchers.watch(&base.join("missing").to_string_lossy());
     assert!(watchers.last_error().is_some());
     std::fs::remove_dir_all(base).unwrap();
+}
+
+/// Git exits 0 and names on stderr the folder it could not open: a precious file may be in there.
+#[cfg(unix)]
+#[test]
+fn a_folder_git_could_not_open_is_not_an_answer_about_ignored_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("half-answer");
+    let closed = dir.join("closed");
+    std::fs::create_dir_all(&closed).unwrap();
+    assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
+    assert_eq!(find_own_ignored_file(&dir, None), OwnIgnored::Found(None));
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let open = std::fs::read_dir(&closed).is_ok(); // root reads anything
+    let answer = find_own_ignored_file(&dir, None);
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(open || answer == OwnIgnored::Unreadable, "{answer:?}");
 }

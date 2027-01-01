@@ -267,6 +267,43 @@ async fn a_version_with_a_card_merged_and_not_published_does_not_close() {
     assert_eq!(server.one("SELECT status FROM plan_milestones").as_deref(), Some("open"), "proposed, not closed");
 }
 
+/// @covers IDLE-06
+/// 30/12: two hundred `git` for a board with a hundred finished cards, at every change
+/// of any card, one round every ten seconds.
+#[tokio::test(flavor = "multi_thread")]
+async fn many_finished_cards_cost_the_git_of_one() {
+    let server = Arc::new(Server::new("many"));
+    let (repo, unpushed) = repository(&server.dir);
+    let base = git(&repo, &["rev-parse", "HEAD~1"]);
+    // Landed under another commit, which names the card.
+    let squashed = "0a1b2c3d-0000-4000-8000-000000000000";
+    git(&repo, &["push", "-q", "origin", "main~1:refs/heads/main"]);
+    git(&repo, &["checkout", "-q", "-b", "other", "main~1"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "The work of a card (card 0a1b2c3d)", "-m", "Told at length."]);
+    git(&repo, &["push", "-q", "origin", "other:main"]);
+    let mut cards = vec![squashed.to_string()];
+    let insert = |id: &str, sha: &str| server.sql(&format!(
+        "INSERT INTO tasks (id, project_id, text, status, completed_at, delivery_commit, created_at, updated_at) VALUES ('{id}', '{BOARD}', 'Card', 'done', 'x', '{sha}', 'x', 'x')"
+    ));
+    insert(squashed, &unpushed);
+    for n in 0..30 {
+        let id = format!("{n:08x}-1111-4000-8000-000000000000");
+        // Half are out, some under a shortened commit; the others are on the local main only.
+        insert(&id, if n % 2 == 1 { &unpushed } else if n % 4 == 0 { &base[..9] } else { &base });
+        cards.push(id);
+    }
+    let (s, asked, path) = (server.clone(), cards.clone(), repo.display().to_string());
+    let (out, started) = off(move || {
+        published::STARTED.set(0);
+        let db = own_connection(&s.app).unwrap();
+        (published::published(&db, BOARD, Some(&path), &asked).unwrap(), published::STARTED.get())
+    })
+    .await;
+    let expected: HashSet<String> = std::iter::once(cards[0].clone()).chain(cards[1..].iter().step_by(2).cloned()).collect();
+    assert_eq!(out, expected);
+    assert!(started <= 10, "{started} git for {} cards", cards.len());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_dry_run_of_the_board_writes_nothing_and_counts_what_stays_out() {
     let server = Arc::new(Server::new("dry"));

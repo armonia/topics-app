@@ -41,7 +41,7 @@ for (const mobile of [false, true]) {
         await page.goto(`/topic/${topicId}`);
         const input = page.getByTestId('chat-message-input');
         await expect(input).toBeVisible();
-        if (mobile) await page.getByRole('treeitem', { name: /Provider limit preview/ }).tap();
+        // On the phone too the link shows its chat: the column steps aside by itself.
         await input.click({ trial: true });
         await expect.poll(() => page.locator('html').evaluate((el) => el.classList.contains('dark'))).toBe(theme === 'dark');
 
@@ -67,16 +67,14 @@ for (const mobile of [false, true]) {
 
         if (mobile) {
           const band = page.getByTestId('mobile-transport-band');
-          const nav = page.getByTestId('mobile-chrome-bar');
           await expect(band).toBeVisible();
-          await expect(nav).toBeVisible();
+          // A chat has no bottom row (MOBILE-CHROME-17): the notice stands on the foot of the screen.
+          await expect(page.getByTestId('mobile-chrome-bar')).toHaveCount(0);
           await expect.poll(async () => {
-            const [composerBox, bandBox, navBox] = await Promise.all([
-              page.getByTestId('composer-card').boundingBox(), band.boundingBox(), nav.boundingBox(),
-            ]);
-            return !!composerBox && !!bandBox && !!navBox
+            const [composerBox, bandBox] = await Promise.all([page.getByTestId('composer-card').boundingBox(), band.boundingBox()]);
+            return !!composerBox && !!bandBox
               && composerBox.y + composerBox.height <= bandBox.y + 1
-              && bandBox.y + bandBox.height <= navBox.y + 1;
+              && bandBox.y + bandBox.height <= page.viewportSize()!.height + 1;
           }).toBe(true);
         }
         await page.screenshot({ path: test.info().outputPath('notice.png') });

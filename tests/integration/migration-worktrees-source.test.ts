@@ -14,7 +14,7 @@ test("existing rows read source 'topics' and no session; new rows may name both"
   db.run("CREATE TABLE worktrees (id TEXT PRIMARY KEY, abs_path TEXT NOT NULL UNIQUE)");
   db.run("INSERT INTO worktrees (id, abs_path) VALUES ('w1', '/r/p/a')");
 
-  db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations/20261124120000-worktrees-source.sql"), "utf8"));
+  db.run(readFileSync(join(import.meta.dir, "../../runtime/db/migrations/20261124120000-worktrees-source.sql"), "utf8"));
 
   expect(db.query("SELECT id, abs_path, source, session_ref FROM worktrees").get())
     .toEqual({ id: "w1", abs_path: "/r/p/a", source: "topics", session_ref: null });

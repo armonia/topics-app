@@ -25,6 +25,7 @@ use super::{arg, not_wired, Env};
 
 pub(in crate::wire) mod card;
 mod cut;
+pub(in crate::wire) use cut::kill_tree;
 pub(in crate::wire::tasks_api) use card::spawner;
 mod git;
 pub(super) mod local_waits;
@@ -176,8 +177,10 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "task_stray_branches" => Ok(card::stray_branches(env, &text(0), arg(args, 1))),
         "task_work_ref" => Ok(card::work_ref(env, &text(0), arg(args, 1))),
         "task_publish_branch" => publish_refusal(env, &text(0)),
+        "task_unpublished_delivery" => Ok(card::unpublished_delivery(env, &text(0), arg(args, 1), arg(args, 2), arg(args, 3))),
         "task_worktree_dirt_probe" => Ok(card::dirt_probe(env, &text(0), arg(args, 1))),
         "task_has_branch_attempt" => Ok(card::has_branch_attempt(env, &text(0))),
+        "task_left_nothing" => Ok(card::left_nothing(env, &text(0), arg(args, 1))),
         "task_released_delivery_safe" => Ok(card::released_delivery(env, &text(0), &text(1), arg(args, 2))),
         "task_branch_status" => Ok(card::branch_status(env, &text(0))),
         "task_merged_pr_note" => Ok(card::merged_pr_note(env, &text(0))),
@@ -205,7 +208,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "revs_of_range" => Ok(git::revs(env, &text(0), &text(1), arg(args, 2).as_bool().unwrap_or(false))),
         "serve_diff_blob" => git::serve_blob(env, arg(args, 0), &text(1), &text(2)),
         "run_git" => Ok(git::run_git_port(&text(0), arg(args, 1), arg(args, 2), arg(args, 3))),
-        "list_own_commits" => Ok(json!(git::list_own_commits(&text(0), &text(1), arg(args, 2).as_str().unwrap_or("main")))),
+        "list_own_commits" => Ok(json!(git::list_own_commits(&text(0), &text(1), &arg(args, 2).as_str().map_or_else(|| topics_server_core::work_branch::of(std::path::Path::new(&text(0))), str::to_string)))),
         "merge_name_status" => Ok(git::merge_name_status(arg(args, 0))),
         "run_deploy_command" => run_deploy_command(&text(0), &text(1), arg(args, 2)),
 
@@ -236,7 +239,7 @@ fn column(db: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
 // ── Project folders (`services/project-path-resolver.ts`) ──
 
 fn workspace_dir(env: &Env) -> PathBuf {
-    env.app.ctx.data_dir.join("workspace")
+    crate::wire::capacity::peaks::app_data_dir(&env.app).join("workspace")
 }
 
 /// `path.resolve` of an absolute path.

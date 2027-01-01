@@ -10,7 +10,7 @@ mod fakes;
 use fakes::*;
 use serde_json::{json, Value};
 use topics_server_native_agent::api::{AgentMessage, ChatRole, Content};
-use topics_server_native_agent::engine::history_rehydrate::{history_from_persisted_thread, PersistedTurn};
+use topics_server_native_agent::engine::history_rehydrate::{history_from_persisted_thread, rehydrate_history, PersistedTurn};
 use topics_server_native_agent::engine::user_words::{dropped_notice, PERSON_WORDS_BUDGET};
 use topics_server_native_agent::engine::{person_words_of_rows, run_agent_turn, AgentTurnOptions};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
@@ -176,6 +176,64 @@ async fn the_store_reads_the_persons_words_and_dates_off_the_database() {
     assert!(threads.person_words("nobody").is_none());
     drop(database);
     std::fs::remove_dir_all(dir).ok();
+}
+
+/// @covers CHAT-QUEUE-10
+#[tokio::test]
+async fn a_message_still_in_line_is_not_history_until_it_is_the_one_being_sent() {
+    let dir = std::env::temp_dir().join(format!("topics-waiting-history-{}", std::process::id()));
+    let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::Embedded, retired: false, fenced: false };
+    let database = Database::open(&options, &SystemEnv).expect("database");
+    let insert = "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, parent_id, branch_index) VALUES (?1, 's', ?2, ?3, ?4, ?5, ?6, 0)";
+    for (i, (role, content)) in [("user", "before"), ("assistant", "noted"), ("user", "held"), ("user", "asked")].into_iter().enumerate() {
+        let parent = (i > 0).then(|| format!("m{}", i - 1));
+        database.connection().execute(insert, (format!("m{i}"), role, content, minute(i), i as i64, parent)).expect("row");
+    }
+    let wait = "INSERT INTO waiting_messages (session_key, message_key, id, text, sender, body, row_id) VALUES ('s', ?1, ?1, '', '{}', '{}', ?1)";
+    for row in ["m2", "m3"] {
+        database.connection().execute(wait, [row]).expect("in line");
+    }
+    let path = database.opened().path.clone();
+    let threads = Threads(topics_server_core::Db::new(Some(path), Vec::new()));
+    let read: Vec<Value> = threads.load_active_thread("s").expect("rows").iter().map(|m| m["content"].clone()).collect();
+    assert_eq!(read, ["before", "noted", "asked"]);
+    let words = threads.person_words("s").expect("rows");
+    assert_eq!(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>(), ["before", "asked"]);
+    // Delivered, both are history.
+    database.connection().execute("DELETE FROM waiting_messages", []).expect("delivered");
+    let read: Vec<Value> = threads.load_active_thread("s").expect("rows").iter().map(|m| m["content"].clone()).collect();
+    assert_eq!(read, ["before", "noted", "held", "asked"]);
+    drop(database);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+/// @covers CHAT-QUEUE-10
+#[tokio::test]
+async fn an_unanswered_message_before_the_carried_one_stays_in_the_history() {
+    let dir = std::env::temp_dir().join(format!("topics-waiting-unanswered-{}", std::process::id()));
+    let options = OpenOptions { data_dir: dir.clone(), migrations: MigrationSource::Embedded, retired: false, fenced: false };
+    let database = Database::open(&options, &SystemEnv).expect("database");
+    let insert = "INSERT INTO messages (id, session_key, role, content, timestamp, sort_order, parent_id, branch_index) VALUES (?1, 's', ?2, ?3, ?4, ?5, ?6, 0)";
+    for (i, (role, content)) in [("user", "before"), ("assistant", "noted"), ("user", "unanswered"), ("user", "held"), ("user", "asked")].into_iter().enumerate() {
+        let parent = (i > 0).then(|| format!("m{}", i - 1));
+        database.connection().execute(insert, (format!("m{i}"), role, content, minute(i), i as i64, parent)).expect("row");
+    }
+    let wait = "INSERT INTO waiting_messages (session_key, message_key, id, text, sender, body, row_id) VALUES ('s', ?1, ?1, '', '{}', '{}', ?1)";
+    for row in ["m3", "m4"] {
+        database.connection().execute(wait, [row]).expect("in line");
+    }
+    let path = database.opened().path.clone();
+    let threads = Threads(topics_server_core::Db::new(Some(path), Vec::new()));
+    let w = World::new();
+    let api = FakeApi::start(vec![sse_text("ok")]).await;
+    let engine = wired_engine(&w, &api);
+    // Two rows, as `intake/run.rs` counts them: the carried one and its own.
+    let history = rehydrate_history(Some(&threads), "s", 2, None, engine.host.as_ref(), &engine);
+    let read = serde_json::to_string(&history).expect("json");
+    drop(database);
+    std::fs::remove_dir_all(dir).ok();
+    assert!(read.contains("unanswered"), "{read}");
+    assert!(!read.contains("held") && !read.contains("asked"), "{read}");
 }
 
 /// The row of `the envelope is opened whatever the words open like` in `compaction-recovers-user-words.test.ts`.

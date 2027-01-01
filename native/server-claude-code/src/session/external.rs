@@ -4,10 +4,11 @@ use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::Value;
+use topics_server_core::listing::{self, Listed};
 use topics_server_core::{js, paths};
 
 use super::jsval;
@@ -57,7 +58,8 @@ pub fn parse_transcript_facts(text: &str) -> TranscriptFacts {
             f.permission_mode = filled(&obj, "permissionMode").map(str::to_string);
         }
         if f.cwd.is_none() {
-            if let Some(cwd) = obj.get("cwd").and_then(Value::as_str).filter(|c| Path::new(c).is_absolute()) {
+            // Rooted, as Node's `isAbsolute` reads it: on Windows `/srv` counts.
+            if let Some(cwd) = obj.get("cwd").and_then(Value::as_str).filter(|c| Path::new(c).has_root()) {
                 f.cwd = Some(cwd.to_string());
                 f.sidechain = obj.get("isSidechain") == Some(&Value::Bool(true));
                 f.branch = filled(&obj, "gitBranch").map(str::to_string).or(f.branch);
@@ -82,7 +84,7 @@ pub(crate) fn inside(candidate: &str, dir: &str) -> bool {
 /// `resolveOwningProject`: the longest candidate that holds `cwd`.
 pub fn resolve_owning_project(cwd: &str, candidates: &[String]) -> Option<String> {
     let mut best: Option<String> = None;
-    for raw in candidates.iter().filter(|c| Path::new(c).is_absolute()) {
+    for raw in candidates.iter().filter(|c| Path::new(c).has_root()) {
         let p = paths::text(&paths::resolve(raw));
         if inside(cwd, &p) && best.as_ref().is_none_or(|b| jsval::len(&p) > jsval::len(b)) {
             best = Some(p);
@@ -144,6 +146,8 @@ pub struct ScanOptions<'a> {
     pub window_ms: f64,
     pub active_ms: f64,
     pub now_ms: f64,
+    /// How old the dates of the transcripts may be when another census read them.
+    pub listing_max_age: Duration,
     pub fs: &'a dyn ScanFs,
 }
 
@@ -159,6 +163,7 @@ impl<'a> ScanOptions<'a> {
             window_ms: DEFAULT_WINDOW_MS,
             active_ms: DEFAULT_ACTIVE_MS,
             now_ms: js::now_ms() as f64,
+            listing_max_age: Duration::ZERO,
             fs: &RealFs,
         }
     }
@@ -173,6 +178,24 @@ fn cache() -> MutexGuard<'static, Option<Facts>> {
     CACHE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
+/// Every transcript with its date, in the order of the folders.
+fn transcripts(opts: &ScanOptions) -> Vec<Listed> {
+    let mut found = Vec::new();
+    for entry in opts.fs.readdir(&opts.projects_dir) {
+        let dir = paths::join(Path::new(&opts.projects_dir), &entry);
+        for file in opts.fs.readdir(&paths::text(&dir)) {
+            if !file.ends_with(".jsonl") {
+                continue;
+            }
+            let path = paths::join(&dir, &file);
+            let ask = || opts.fs.stat(&paths::text(&path)).map(|st| (st.mtime_ms, st.size));
+            let Some((mtime_ms, size)) = listing::dated(&path, opts.now_ms - opts.window_ms, opts.listing_max_age, ask) else { continue };
+            found.push(Listed { path, mtime_ms, size });
+        }
+    }
+    found
+}
+
 /// `scanExternalClaudeSessions`, newest first.
 pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession> {
     let cutoff = opts.now_ms - opts.window_ms;
@@ -180,43 +203,81 @@ pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession>
     let mut seen = HashSet::new();
     let mut guard = cache();
     let cache = guard.get_or_insert_with(HashMap::new);
-    for entry in opts.fs.readdir(&opts.projects_dir) {
-        let dir = paths::join(Path::new(&opts.projects_dir), &entry);
-        for file in opts.fs.readdir(&paths::text(&dir)) {
-            let Some(session_id) = file.strip_suffix(".jsonl") else { continue };
-            let transcript_path = paths::text(&paths::join(&dir, &file));
-            let Some(st) = opts.fs.stat(&transcript_path) else { continue };
-            if st.mtime_ms < cutoff || st.size == 0 || session_id.is_empty() {
-                continue;
-            }
-            seen.insert(transcript_path.clone());
-            let facts = match cache.get(&transcript_path) {
-                Some((m, s, facts)) if *m == st.mtime_ms && *s == st.size => facts.clone(),
-                _ => {
-                    let facts = parse_transcript_facts(&opts.fs.read_tail(&transcript_path, TAIL_BYTES));
-                    cache.insert(transcript_path.clone(), (st.mtime_ms, st.size, facts.clone()));
-                    facts
-                }
-            };
-            let Some(cwd) = facts.cwd.filter(|_| !facts.sidechain) else { continue };
-            if is_topics_owned_session(session_id, &cwd, opts.known_session_ids, &opts.worktree_root) {
-                continue;
-            }
-            let project_path = resolve_owning_project(&cwd, opts.candidate_paths);
-            out.push(ExternalSession {
-                session_id: session_id.to_string(),
-                project_id: project_path.as_deref().filter(|p| !p.is_empty()).map(|p| (opts.project_id_for)(p)),
-                project_path,
-                cwd,
-                branch: facts.branch,
-                entrypoint: facts.entrypoint,
-                last_activity_ms: st.mtime_ms,
-                state: if opts.now_ms - st.mtime_ms <= opts.active_ms { "active" } else { "idle" },
-                transcript_path,
-            });
+    for st in listing::shared(Path::new(&opts.projects_dir), opts.listing_max_age, || transcripts(opts)).iter() {
+        if st.mtime_ms < cutoff || st.size == 0 {
+            continue;
         }
+        let file = st.path.file_name().map(|name| name.to_string_lossy()).unwrap_or_default();
+        let Some(session_id) = file.strip_suffix(".jsonl").filter(|id| !id.is_empty()) else { continue };
+        let transcript_path = paths::text(&st.path);
+        seen.insert(transcript_path.clone());
+        let facts = match cache.get(&transcript_path) {
+            Some((m, s, facts)) if *m == st.mtime_ms && *s == st.size => facts.clone(),
+            _ => {
+                let facts = parse_transcript_facts(&opts.fs.read_tail(&transcript_path, TAIL_BYTES));
+                cache.insert(transcript_path.clone(), (st.mtime_ms, st.size, facts.clone()));
+                facts
+            }
+        };
+        let Some(cwd) = facts.cwd.filter(|_| !facts.sidechain) else { continue };
+        if is_topics_owned_session(session_id, &cwd, opts.known_session_ids, &opts.worktree_root) {
+            continue;
+        }
+        let project_path = resolve_owning_project(&cwd, opts.candidate_paths);
+        out.push(ExternalSession {
+            session_id: session_id.to_string(),
+            project_id: project_path.as_deref().filter(|p| !p.is_empty()).map(|p| (opts.project_id_for)(p)),
+            project_path,
+            cwd,
+            branch: facts.branch,
+            entrypoint: facts.entrypoint,
+            last_activity_ms: st.mtime_ms,
+            state: if opts.now_ms - st.mtime_ms <= opts.active_ms { "active" } else { "idle" },
+            transcript_path,
+        });
     }
     cache.retain(|path, _| seen.contains(path));
     out.sort_by(|a, b| b.last_activity_ms.total_cmp(&a.last_activity_ms));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    /// One project folder with an old transcript and a live one; says who was asked its date.
+    struct Asked(RefCell<Vec<String>>);
+
+    impl ScanFs for Asked {
+        fn readdir(&self, dir: &str) -> Vec<String> {
+            if dir.ends_with("project") { vec!["old.jsonl".into(), "live.jsonl".into()] } else { vec!["project".into()] }
+        }
+        fn stat(&self, path: &str) -> Option<FileStat> {
+            let old = path.ends_with("old.jsonl");
+            self.0.borrow_mut().push(if old { "old" } else { "live" }.into());
+            Some(FileStat { mtime_ms: if old { 1.0 } else { 9.9e8 }, size: 0 })
+        }
+    }
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_transcript_nobody_writes_is_not_asked_at_every_census() {
+        let (known, fs) = (HashSet::new(), Asked(RefCell::default()));
+        let id_for = |path: &str| path.to_string();
+        let census = |max_age: Duration| {
+            let mut opts = ScanOptions::new("/nowhere/census-asks", &known, &[], &id_for);
+            (opts.now_ms, opts.window_ms, opts.listing_max_age, opts.fs) = (1e9, 1e8, max_age, &fs);
+            scan_external_claude_sessions(&opts);
+            std::thread::sleep(Duration::from_millis(3));
+            fs.0.take()
+        };
+        // The listing itself is too old at every census: only the dates are spared.
+        let soon = Duration::from_millis(1);
+        assert_eq!(census(soon), ["old", "live"]);
+        assert_eq!(census(soon), ["live"]);
+        // Who cannot take an old answer asks them all.
+        assert_eq!(census(Duration::ZERO), ["old", "live"]);
+    }
 }

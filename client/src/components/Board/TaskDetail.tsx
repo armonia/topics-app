@@ -4,7 +4,7 @@ import { useTopics as useTopicMap } from '../../contexts/TopicsContext';
 import { useProvidersSnapshot } from '@/hooks/useProvidersSnapshot';
 import { resolveShownEffortTier } from '@/lib/effortTiers';
 import { reconcileAcknowledgedComments } from './acknowledgedComments';
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
+import type { CommentChip } from './chipKey';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type TouchEvent as ReactTouchEvent } from 'react';
 import { useT, useLocale } from '../../hooks/useT';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
@@ -30,7 +30,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
 import { useTitleEdit } from './useTitleEdit';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, parseQuestionBlocks, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -153,7 +153,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const [task, setTask] = useState<BoardTask | null>(null);
   const [comments, setComments] = useState<TaskComment[]>([]);
   const acknowledgedComments = useRef(new Map<string, TaskComment>());
-  const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved' } | null>(null);
+  const [commentReceipt, setCommentReceipt] = useState<{ id: string; delivery: CommentChip } | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
   // Shared with the free reply on the card, and kept on the server only.
   const [draft, setDraft] = useReplyDraft(taskId);
@@ -502,6 +502,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       : []),
     [pending, task, tr],
   );
+  const askedContent = pending ? lastThreadComment!.content : '';
+  const moreQuestions = useMemo(() => parseQuestionBlocks(askedContent).slice(1).map((q) => ({ ...q, question: stripMarkdown(q.question) })), [askedContent]);
   // Quale commento è il piano, e quando NON c'è nessun piano: la regola sta in
   // `planPanel.ts`, che è puro e ha i suoi test — qui resta solo il legame.
   const planComment = useMemo(
@@ -539,7 +541,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
         loadGeneration.current++;
         acknowledgedComments.current.set(saved.id, saved);
         setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
-        setCommentReceipt({ id: saved.id, delivery: saved.delivery ?? 'saved' });
+        setCommentReceipt({ id: saved.id, delivery: saved.stale ? `over-${saved.stale}` as const : saved.delivery ?? 'saved' });
         stickRef.current = true;
         setWorkspaceOpen(false);
       }
@@ -1198,6 +1200,22 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const sessionRuns = useMemo(() => taskSessionRuns(timeline, agentBusy, task?.inProgressAt),
     [timeline, agentBusy, task?.inProgressAt]);
   useLayoutEffect(() => { autoGrow(commentRef.current); }, [draft, task?.id, workspaceOpen, twoCol]);
+  // An answer just given stays in view, with the line that says what it did, until the reader touches the
+  // thread: the question that replaced it lands a moment later, and a layout scroll clears the follow.
+  useLayoutEffect(() => {
+    const scroll = threadScrollRef.current;
+    const content = threadContentRef.current;
+    if (!scroll || !content || !commentReceipt) return;
+    const follow = () => { stickRef.current = true; scroll.scrollTop = scroll.scrollHeight; };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(scroll);
+    observer.observe(content);
+    const held = new AbortController();
+    const release = () => { observer.disconnect(); held.abort(); };
+    for (const gesture of ['pointerdown', 'wheel', 'keydown'] as const) scroll.addEventListener(gesture, release, { passive: true, signal: held.signal });
+    return release;
+  }, [commentReceipt]);
   useEffect(() => {
     const el = threadScrollRef.current;
     if (el && stickRef.current) el.scrollTop = el.scrollHeight;
@@ -1296,7 +1314,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       // shrink-0) so the columns viewport shrinks beside it and the board stays
       // scrollable; wide just grows the review surface (72%/64rem caps keep a
       // strip of board visible).
-      className={`pane-frost pane-sheet flex flex-col border-app-border ${swiping ? '' : 'transition-transform duration-base'} absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l ${
+      className={`under-chrome-aside pane-frost pane-sheet flex flex-col border-app-border ${swiping ? '' : 'transition-transform duration-base'} absolute inset-0 z-40 w-full pb-[var(--mobile-band-own-h,0px)] lg:relative lg:inset-auto lg:z-auto lg:shrink-0 lg:border-l ${
         wide ? 'lg:w-[min(64rem,72%)] lg:shadow-2xl' : 'lg:w-96 lg:max-w-[75%]'
       }`}
     >
@@ -1427,9 +1445,9 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                       <AskBox
                         taskId={task.id}
                         question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
-                        options={pending ? replyOptions : []}
+                        options={pending ? replyOptions : []} more={moreQuestions}
                         busy={sending || busy || uploading}
-                        consent={cardConsent(task, replyOptions, pending?.question)}
+                        consent={cardConsent(task, replyOptions, pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
                         onAnswer={(opt) => void answerOption(opt)}
                       />
                     </div>

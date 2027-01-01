@@ -83,6 +83,14 @@ pub trait TaskStore: Send + Sync {
     fn mark_interrupted(&self, args: Value) -> PortResult<u32>;
 
     fn agent_spend(&self) -> PortResult<Value>;
+    /// `agentTokens24h()`: the tokens behind the last 24 hours of spend. 0 = no figure to say.
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        Ok(0.0)
+    }
+    /// `quotaPointsPerUsd`: `None` = not measured, and the brake speaks in tokens.
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        None
+    }
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>>;
     fn get_spend_caps(&self) -> PortResult<Value>;
     fn get_board_settings(&self, project_id: &str) -> PortResult<Value>;
@@ -106,6 +114,20 @@ pub trait TaskStore: Send + Sync {
     fn live_agents(&self, scope: Option<Option<&str>>) -> PortResult<u32>;
     fn memory_waiter_ids(&self) -> PortResult<Vec<String>>;
     fn project_paused(&self, project_id: Option<&str>) -> PortResult<bool>;
+
+    // The questions a card asks while it goes on (`services/card-questions.ts`).
+    /// `{ text, commentIds, answers }`: the answers its agent has not received, as one message.
+    fn owed_answers(&self, _task_id: &str) -> Option<Value> {
+        None
+    }
+    /// These answers are with the agent. The card as it is after.
+    fn answers_handed_over(&self, _task_id: &str, _answers: &[Value]) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
+    /// The questions of a card at work on a node. The card when something changed.
+    fn mirror_questions(&self, _task_id: &str, _listed: &[Value]) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
 
     // The node-run columns, read and written only by the remote lane.
     fn node_run_of(&self, _task_id: &str) -> Option<String> {
@@ -411,6 +433,10 @@ pub trait HostPorts: Send + Sync {
     }
     fn session_activity(&self, _session_key: &str) -> Option<Value> {
         None
+    }
+    /// What the agent of this session was handed of its card lately. Empty: nothing counts as read.
+    fn get_task_reads(&self, _session_key: &str) -> Vec<String> {
+        Vec::new()
     }
     /// `(text, message id)`.
     fn get_last_agent_text(&self, _session_key: &str) -> Option<(String, String)> {

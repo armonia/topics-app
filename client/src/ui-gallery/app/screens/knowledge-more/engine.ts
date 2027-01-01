@@ -111,7 +111,7 @@ export function sourcePath(id: string | undefined): string | undefined {
 /** The token a norm `<item>/<article>` opens. */
 export const normToken = (norm: string) => `k:${norm}`;
 
-/** `L.R. Campania 7/2025 · Art. 10, comma 2` for a norm id, whatever its loaded state. */
+/** `L.R. Valdesempio 9/2024 · Art. 10, comma 2` for a norm id, whatever its loaded state. */
 export function normLabel(docs: DocsState, norm: string): string {
   const [itemId, articleId] = norm.split('/');
   const item = getItem(docs, itemId);

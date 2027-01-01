@@ -208,7 +208,15 @@ async fn mcp_call(app: Arc<App>, env: Arc<AgentsEnv>, headers: HeaderMap, body: 
     };
     fleet.ensure().await;
     let input = body.get("input").and_then(Value::as_object).cloned().unwrap_or_default();
-    let result = fleet.execute(name, &input).await;
+    // The turn host reads the progress lines before an answer: one that predates them would not.
+    if headers.get("x-topics-progress").is_some_and(|v| v == "1") {
+        let name = name.to_string();
+        return held::call_with_progress(|say| async move {
+            let result = fleet.execute(&name, &input, Some(&say)).await;
+            json!({ "result": result, "specs": fleet.tool_specs() })
+        });
+    }
+    let result = fleet.execute(name, &input, None).await;
     Reply::json(json!({ "result": result, "specs": fleet.tool_specs() }))
 }
 
@@ -429,3 +437,27 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 }
 
 pub fn start(_app: &Arc<App>) {}
+
+#[cfg(test)]
+mod client_cost_tests {
+    use std::time::Instant;
+
+    /// Here and not beside the client: only the whole server is built to read the
+    /// authorities of the system. Measured against one reading, on the same machine.
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_request_to_the_server_itself_reads_no_certificate_authority() {
+        let plain = || reqwest::Client::builder().no_proxy().build().expect("client");
+        // The first of each pays for what is prepared once.
+        drop((plain(), topics_server_mcp::http::client()));
+        let started = Instant::now();
+        drop(plain());
+        let one_reading = started.elapsed();
+        let started = Instant::now();
+        for _ in 0..10 {
+            drop(topics_server_mcp::http::client());
+        }
+        let ten = started.elapsed();
+        assert!(ten < one_reading * 5, "ten clients took {ten:?}, one reading of the authorities takes {one_reading:?}");
+    }
+}

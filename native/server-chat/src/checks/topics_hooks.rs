@@ -1,4 +1,4 @@
-//! `server/lib/topics-hooks.ts`: the Claude Code hooks Topics registers, defined once.
+//! `scripts/lib/topics-hooks.ts`: the Claude Code hooks Topics registers, defined once.
 
 use serde_json::{json, Map, Value};
 

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use super::state::{Commands, Effect, Effects, ForgottenEnd, ScriptProcess, State, MAX_FORGOTTEN, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT};
+use super::state::{Commands, Effect, Effects, ForgottenEnd, ForgottenOwner, ScriptProcess, State, MAX_FORGOTTEN, MAX_LOG_FILE_BYTES, MAX_OUTPUT_BYTES, MAX_RECENT};
 use crate::ports::commands::{follow_fields, LogBuffer};
 use crate::api::commands::StdoutFile;
 
@@ -42,6 +42,19 @@ pub(crate) fn end_of_row(row: &ScriptProcess) -> ForgottenEnd {
         stopped: stopped.then_some(true),
         started_at: row.started_at.clone(),
         completed_at: row.completed_at.clone(),
+        owner: None,
+    }
+}
+
+/// `ownerOf`.
+fn owner_of(row: &ScriptProcess) -> ForgottenOwner {
+    let cmd = row.cmd.as_ref();
+    ForgottenOwner {
+        project_path: row.project_path.clone(),
+        script_name: row.script_name.clone(),
+        origin: cmd.and_then(|c| c.origin.clone()),
+        cap_stop_minutes: cmd.filter(|c| c.timed_out == Some(true)).and_then(|c| c.cap_minutes).filter(|m| *m > 0),
+        follows: cmd.and_then(|c| c.follow.as_ref()).map(|f| f.path.clone()),
     }
 }
 
@@ -74,7 +87,7 @@ impl Commands {
             let owes_wake = row.cmd.as_ref().is_some_and(|c| c.wake);
             if !owes_wake && !(row.is_person_run() && !attached) && !(row.is_job_run() && !row.job_settled) {
                 let row = state.recent.remove(index);
-                remember_end(state, end_of_row(&row));
+                remember_end(state, ForgottenEnd { owner: Some(owner_of(&row)), ..end_of_row(&row) });
                 self.host.forgot_end(&end_of_row(&row));
             }
         }
@@ -125,13 +138,13 @@ impl Commands {
         }
         state.ticking = true;
         let me = self.me.clone();
-        std::thread::spawn(move || loop {
+        std::thread::Builder::new().name("command-tails".into()).spawn(move || loop {
             std::thread::sleep(Duration::from_secs(1));
             let Some(commands) = me.upgrade() else { return };
             if !commands.tick_tails() {
                 return;
             }
-        });
+        }).expect("a thread starts");
     }
 
     /// `pumpTail`. True when there was something.

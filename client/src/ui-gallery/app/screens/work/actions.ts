@@ -38,7 +38,7 @@ const confirmChecks = (c: CaseSeed): Record<string, boolean> =>
 
 export function confirmCase(ctx: ScreenCtx, c: LiveCase, silent = false) {
   const w = ctx.copy.work;
-  // The number Halley assigns on confirmation comes from the fixture; the date is the day of the confirmation.
+  // The number ProtocolloPro assigns on confirmation comes from the fixture; the date is the day of the confirmation.
   const assigned = caseSeed(c.id)?.protocol;
   ctx.updateCase(c.id, (live) => ({
     ...live,

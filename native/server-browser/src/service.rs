@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use crate::cdp::{err, lock, Connection, Event};
 use crate::context::*;
 use crate::engine::*;
-use crate::launch::Launched;
+use crate::launch::{self, Launched};
 use crate::remote_pc::RemotePc;
 use crate::nav::{NavFlights, Publish};
 use crate::page::{utf16_cut, NavSignal, Page};
@@ -37,8 +37,10 @@ const RECORD_START: &str = include_str!("../page-js/record-start.js");
 const RECORD_STOP: &str = include_str!("../page-js/record-stop.js");
 const STORAGE_SCRIPT: &str = include_str!("../vendor/storage-script.js");
 /// The recorder the server ships, at the version of the client's replayer.
-const RRWEB: &str = include_str!("../../../server/assets/rrweb.min.js");
+const RRWEB: &str = include_str!("../../../runtime/assets/rrweb.min.js");
 
+/// How long closing a page waits for its storage to be saved.
+const FINAL_SAVE: Duration = Duration::from_secs(10);
 const FOCUS_TIMEOUT: Duration = Duration::from_millis(700);
 const RECORDER_TIMEOUT: Duration = Duration::from_secs(3);
 const EMPTY_DOCUMENT: &str = "PGh0bWw+PC9odG1sPg=="; // <html></html>
@@ -78,7 +80,7 @@ impl EngineConfig {
             evict_idle: Duration::from_secs(10 * 60),
             cleanup_interval: Duration::from_secs(60),
             inactivity_timeout: Duration::from_secs(30 * 60),
-            browser_idle_timeout: Duration::from_secs(5 * 60),
+            browser_idle_timeout: launch::idle_browser_grace(cfg!(target_os = "macos")),
             rest_after: Duration::from_secs(30),
             default_viewport: Viewport { width: 1280, height: 720 },
             screenshot_quality: 70,
@@ -230,7 +232,14 @@ fn cast_params(o: &ScreencastOptions, size: Viewport, dsf: f64) -> Value {
 /// be read or written without loading the site. The caller closes it.
 async fn open_blank_tab(conn: &Arc<Connection>, browser_context: Option<&str>) -> EngineResult<(Page, mpsc::UnboundedReceiver<Event>)> {
     let (page, events) = open_tab(conn, browser_context).await?;
-    if let Err(e) = page.send("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*" }] })).await {
+    // A site's service worker answers before `Fetch` is asked: without the bypass the real site opened in this tab, ran
+    // there, and held the storage being written.
+    let ready = async {
+        page.send("Network.enable", json!({})).await?;
+        page.send("Network.setBypassServiceWorker", json!({ "bypass": true })).await?;
+        page.send("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*" }] })).await
+    };
+    if let Err(e) = ready.await {
         close_tab(&page).await;
         return Err(e);
     }
@@ -389,7 +398,12 @@ async fn restore_origins(conn: &Arc<Connection>, browser_context: Option<&str>, 
     for entry in origins {
         let Some(origin) = entry["origin"].as_str() else { continue };
         outcome = match visit(&page, &mut events, origin).await {
-            Ok(()) => page.eval_json(&collect_script(&format!("script.restore({entry})"))).await.map(drop),
+            Ok(()) => {
+                // The script deletes the site's databases and waits for them: a popup or a worker holding one open would
+                // keep it waiting for ever. This closes them whoever holds them.
+                let _ = page.send("Storage.clearDataForOrigin", json!({ "origin": origin, "storageTypes": "indexeddb" })).await;
+                page.eval_json(&collect_script(&format!("script.restore({entry})"))).await.map(drop)
+            }
             Err(e) => Err(e),
         };
         if outcome.is_err() {
@@ -1076,11 +1090,17 @@ impl ChromiumEngine {
             }
             Owner::Ours { context, .. } => {
                 if !ctx.is_dead() {
-                    if let Err(e) = self.save_state(&ctx).await {
-                        eprintln!("[browser] final state save failed for {id}: {e}");
-                    }
-                    if ctx.persist_cookies {
-                        self.save_cookie_file(&ctx).await;
+                    let save = async {
+                        if let Err(e) = self.save_state(&ctx).await {
+                            eprintln!("[browser] final state save failed for {id}: {e}");
+                        }
+                        if ctx.persist_cookies {
+                            self.save_cookie_file(&ctx).await;
+                        }
+                    };
+                    // A page whose storage does not answer is closed all the same.
+                    if tokio::time::timeout(FINAL_SAVE, save).await.is_err() {
+                        eprintln!("[browser] final state save of {id} did not end: the page is closed without it");
                     }
                 }
                 let _ = ctx.connection().call(None, "Target.disposeBrowserContext", json!({ "browserContextId": context })).await;
@@ -1333,9 +1353,11 @@ impl BrowserEngine for ChromiumEngine {
         self.create(id, opts).await
     }
 
+    /// On a task of its own: a caller that gives up (a request cut at its timeout) used to cut the close half way, and the
+    /// page stayed alive with nobody left to close it.
     async fn destroy_context(&self, id: &str) -> EngineResult<()> {
-        self.destroy(id).await;
-        Ok(())
+        let (engine, id) = (self.arc()?, id.to_owned());
+        tokio::spawn(async move { engine.destroy(&id).await }).await.map_err(|e| err(e.to_string()))
     }
 
     async fn ensure_context(&self, id: &str) -> EngineResult<()> {
@@ -1743,10 +1765,24 @@ impl BrowserEngine for ChromiumEngine {
         let ctx = self.live(id).await?;
         let cookies = state["cookies"].as_array().cloned().unwrap_or_default();
         let origins = state["origins"].as_array().cloned().unwrap_or_default();
-        add_cookies(ctx.connection(), ctx.browser_context(), &cookies).await?;
-        restore_origins(ctx.connection(), ctx.browser_context(), &origins).await?;
-        lock(&ctx.data).origins.extend(origins.iter().filter_map(|o| o["origin"].as_str().map(str::to_owned)));
-        Ok(json!({ "cookies": cookies.len(), "origins": origins.len() }))
+        // To the end whatever the caller does: the tab it writes through is closed by nobody else.
+        let restored = tokio::spawn(async move {
+            add_cookies(ctx.connection(), ctx.browser_context(), &cookies).await?;
+            // The pane leaves the site while its storage is written, then comes back to it signed in: a page left open
+            // holds its databases and writes its own storage over the restored one.
+            let back = Some(ctx.url()).filter(|url| state::is_web_url(url));
+            if back.is_some() {
+                let _ = ctx.page.goto("about:blank", Duration::from_secs(10), false).await;
+            }
+            let written = restore_origins(ctx.connection(), ctx.browser_context(), &origins).await;
+            if let Some(url) = back {
+                let _ = ctx.page.goto(&url, Duration::from_secs(20), false).await;
+            }
+            written?;
+            lock(&ctx.data).origins.extend(origins.iter().filter_map(|o| o["origin"].as_str().map(str::to_owned)));
+            Ok(json!({ "cookies": cookies.len(), "origins": origins.len() }))
+        });
+        restored.await.map_err(|e| err(e.to_string()))?
     }
 
     async fn flush_storage_state(&self, id: &str) -> bool {
@@ -1922,6 +1958,7 @@ pub async fn switch_engine(engine: &dyn BrowserEngine, registry: &sidecar::Engin
 mod tests {
     use super::*;
 
+    /// @covers CDPPORT-01
     #[test]
     fn ports_and_density() {
         let env = |port: &'static str| move |k: &str| (k == "BUN_PORT").then(|| port.to_owned());

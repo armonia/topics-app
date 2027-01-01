@@ -344,6 +344,7 @@ pub fn scan_all_browsers_dry_run(domains: &[String], profile: Option<&str>, home
 mod tests {
     use super::*;
 
+    /// @covers CHROMECK-01
     #[test]
     fn the_registry_is_closed_and_every_entry_is_distinct() {
         assert!(is_cookie_browser("arc"));

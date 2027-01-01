@@ -29,7 +29,7 @@ export interface DragEndSource {
  * Released on the composer or on another pane, released off the window, or
  * cancelled with Esc, the drag never told it: WKWebView (the Tauri shell) gives
  * dragleave no relatedTarget, so a pointer still inside the transcript's rect
- * read as "still here", and the frame stayed up for good (topic:64095902,
+ * read as "still here", and the frame stayed up for good (topic:11111111,
  * 07/10). The proof that the gesture is over is the layout's (GroupLayout): a
  * drop or dragend anywhere in the window, and, since HTML5 DnD holds back
  * pointer events for the whole gesture, the first pointerup, the first

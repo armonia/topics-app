@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { Chip } from '../primitives/Chip';
 
-/** One part of a document (an article, a paragraph, a step of a procedure) as the ORBIT edition shows it. */
+/** One part of a document (an article, a paragraph, a step of a procedure) as the VERDEA edition shows it. */
 export interface PartCardModel {
   id: string;
   heading: string;

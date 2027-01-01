@@ -398,10 +398,20 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
 - **WHEN** si chiede il land, al server in Bun o a quello in Rust
 - **THEN** la card SHALL restare in review, senza fondere nulla e senza la decisione di
   atterrare, e una sola nota SHALL nominare il commit che manca
-- **AND** se git non sa dire che cosa c'è sul ramo la card SHALL restare aperta e dirlo
+- **AND** se git o GitHub non sanno dire che cosa c'è sul ramo il land SHALL aspettare e
+  riprovare, con la card aperta e la decisione di atterrare invariata
+- **AND** prima di dire che un commit manca il main SHALL essere riletto da origin: ciò che
+  un treno ha già portato non trattiene la card, e un main che non si riesce a rileggere
+  non prova che il commit manchi
 - **AND** lo stesso SHALL valere per il giro che chiude le card con la pull request unita:
   finché manca un commit del ramo, o git non risponde, la card SHALL restare com'è
 - **AND** con tutto il ramo su `main` la card SHALL chiudersi `done` con verdetto `landed`
+
+#### Scenario: nessun altro giro chiude una consegna a metà
+- **GIVEN** la stessa card con un commit del ramo che `main` non ha
+- **WHEN** passa il ripasso a orario, o il push arretrato di `main` arriva su origin
+- **THEN** la card SHALL restare in review e una nota SHALL nominare il commit che manca
+- **AND** se git non risponde il giro SHALL lasciare la card com'è e riguardarla dopo
 
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
@@ -694,7 +704,9 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 
 Una consegna SHALL aspettare una persona solo se tocca interfaccia, sito
 pubblico, ciò che raggiunge persone, sicurezza e soldi, dipendenze o il giudice
-(`personPlace`); il resto SHALL atterrare da solo con la barra verde.
+(`personPlace`); il resto SHALL atterrare da solo con la barra verde. Una
+card la cui descrizione porta una riga «Aspetta:» col nome di una persona
+SHALL restare ferma: è la stessa riga che le fa dire «Tocca a te».
 
 #### Scenario: codice tecnico contro posto di una persona
 - **GIVEN** una consegna verde che tocca solo `server/lib/git-numstat.ts`
@@ -820,6 +832,19 @@ inclusa, NON SHALL essere rilanciata.
 
 ### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
 
+Il ramo di lavoro di un repo è `git config topics.mainBranch`, altrimenti `main`:
+il ramo a cui punta `origin/HEAD` non lo sceglie da solo; dove questo requisito dice `main` si legge
+quel ramo. La PR di una consegna SHALL nascere con quel ramo come base; la misura
+della CI, il diff letto dal revisore, la merge queue interrogata, il land e le
+prove che il lavoro è atterrato SHALL leggerlo, e il land NON SHALL toccare
+`main` quando il ramo di lavoro è un altro. Una PR con una base diversa da quel
+ramo NON SHALL essere landata, anche se la base è il ramo di default di GitHub.
+I testi che mandano un agente a rifare la base (primo messaggio, riallineamento,
+conflitto, ripasso, CI della PR) SHALL nominare quel ramo. La dichiarazione SHALL
+viaggiare con la corsa verso un nodo: il nodo appaiato la scrive nel git config
+del suo checkout e ne parte, la sessione cloud parte da quel ramo. Una corsa
+delegata da un ospite non la porta.
+
 Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
 `mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
 il land NON SHALL spingere `main` né fondere in locale: SHALL pubblicare il
@@ -840,6 +865,11 @@ nel ramo, senza push né auto-merge, e una PR unita in un altro ramo NON SHALL
 risultare atterrata. Quando la risposta di GitHub non dice quale sia la base o
 il ramo principale, la base è ignota: la PR NON SHALL essere fermata come basata
 altrove, e una PR unita NON SHALL risultare atterrata, il land riprova.
+
+#### Scenario: un repo che lavora su un ramo diverso da main
+- **GIVEN** un repo con `topics.mainBranch=trunk` e `main` come ramo di default su GitHub
+- **WHEN** la card viene consegnata e poi landata
+- **THEN** la PR SHALL nascere con `--base trunk`, il land SHALL entrare in `trunk` e `main` SHALL restare dov'era
 
 #### Scenario: PR con base diversa da main
 - **GIVEN** una card la cui PR ha come base `topics/rust-port`

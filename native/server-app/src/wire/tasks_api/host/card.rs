@@ -17,7 +17,7 @@ use topics_server_review::api::ci::{self, Capped, Gh};
 use topics_server_review::ports::ci::Priority;
 use topics_server_tasks::side::cards::worktree_of::{worktree_of_task, TaskWorktreeDeps};
 use topics_server_tasks_api::{Answer, PortError};
-use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, list_repo_worktrees, BranchStatus, TrashDoor, WorktreeManager};
+use topics_server_worktrees::api::{branch_status_from_repo, commit_is_ancestor, delivery_pointer, list_repo_worktrees, resolve_main_ref, BranchStatus, OwnCommitsOptions, TrashDoor, WorktreeManager};
 use crate::wire::landing::LandingDesk;
 use crate::wire::worktrees::trash_door;
 
@@ -125,8 +125,9 @@ fn stray(path: &str, delivered: &str, redone: impl Fn(Vec<String>) -> Vec<String
         if branch == delivered || ask(&["rev-parse", "--verify", "--quiet", &full]).code != 0 {
             continue;
         }
-        let origin = "refs/remotes/origin/main";
-        let base = if ask(&["rev-parse", "--verify", "--quiet", origin]).code == 0 { origin } else { "refs/heads/main" };
+        let work = topics_server_core::work_branch::of(Path::new(path));
+        let (origin, local) = (format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}"));
+        let base = if ask(&["rev-parse", "--verify", "--quiet", &origin]).code == 0 { &origin } else { &local };
         let count = ask(&["rev-list", "--count", &full, "--not", &format!("refs/heads/{delivered}"), base]);
         if count.code != 0 {
             return None;
@@ -199,7 +200,16 @@ pub(super) fn work_ref(env: &Env, task_id: &str, timeout: &Value) -> Value {
     bounded(timeout, move || json!(work_ref_gate::work_ref_refusal(&runner, Path::new(&wt.path))))
 }
 
-/// `worktreeDirtProbe`: "clean" and "could not look" are told apart.
+/// `unpublishedDelivery`: why the delivery cites work nobody else can read, or `null`.
+pub(super) fn unpublished_delivery(env: &Env, task_id: &str, project: &Value, summary: &Value, timeout: &Value) -> Value {
+    let Some(desk) = env.app.services.find::<LandingDesk>() else { return Value::Null };
+    let board = env.board();
+    let question = read(env, |c| Ok(board.unpublished_question(c, task_id, project.as_str(), summary.as_str())));
+    let Some(question) = question.flatten() else { return Value::Null };
+    bounded(timeout, move || json!(question.refusal(desk.runner().as_ref())))
+}
+
+/// `worktreeDirtProbe`:"clean" and "could not look" are told apart.
 fn probe(path: &str) -> Value {
     use topics_server_worktrees::git::{worktree_has_no_git, worktree_registration_lost};
     if worktree_registration_lost(Path::new(path)) {
@@ -221,6 +231,21 @@ pub(super) fn dirt_probe(env: &Env, task_id: &str, timeout: &Value) -> Value {
     bounded(timeout, move || probe(&wt.path))
 }
 
+/// A branch worktree, clean, with no commit of its own. Every doubt is `false`.
+pub(super) fn left_nothing(env: &Env, task_id: &str, timeout: &Value) -> Value {
+    let Some(wt) = branch_worktree(env, task_id) else { return json!(false) };
+    let (Some(branch), Some(repo)) = (wt.branch.clone(), project_path(env, &wt.project_id)) else { return json!(false) };
+    bounded(timeout, move || {
+        let state = probe(&wt.path);
+        if state["ok"] != json!(true) || state["paths"].as_array().is_none_or(|p| !p.is_empty()) {
+            return json!(false);
+        }
+        let repo = Path::new(&repo);
+        let options = OwnCommitsOptions { main_ref: &resolve_main_ref(repo), own_refs: std::slice::from_ref(&branch), ..Default::default() };
+        json!(delivery_pointer(repo, &branch, &options).is_some_and(|p| p.commit.is_none()))
+    })
+}
+
 fn project_path(env: &Env, project_id: &str) -> Option<String> {
     let row = read(env, |c| c.query_row("SELECT path FROM projects WHERE id = ?", [project_id], |r| r.get::<_, Option<String>>(0)).optional());
     row.flatten().flatten().filter(|p| !p.is_empty())
@@ -233,7 +258,7 @@ pub(super) fn branch_status(env: &Env, task_id: &str) -> Value {
     let (Some(branch), Some(repo)) = (wt.branch.filter(|b| !b.is_empty()), project_path(env, &wt.project_id)) else { return Value::Null };
     match env.app.services.find::<LandingDesk>() {
         Some(desk) => json!(desk.merged_branches.status(&desk.host, Path::new(&repo), Some(&branch))),
-        None => json!(branch_status_from_repo(Path::new(&repo), Some(&branch), "main")),
+        None => json!(branch_status_from_repo(Path::new(&repo), Some(&branch), &topics_server_core::work_branch::of(Path::new(&repo)))),
     }
 }
 
@@ -245,26 +270,8 @@ pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
     json!(desk.merged_branches.note(Path::new(&repo), wt.branch.as_deref()))
 }
 
-/// Into the system's Trash, never deleted instead; why the folder stayed, if it did.
-fn to_trash(trash: &TrashDoor, repo: &str, path: &str) -> Option<String> {
-    let moved = trash(Path::new(path));
-    if let Err(error) = moved {
-        return Some(format!("Cestino: {error}")); // allow-italian: thread line
-    }
-    if Path::new(path).exists() {
-        return Some("Cestino: la cartella è ancora lì".into()); // allow-italian: thread line
-    }
-    // The registration of this folder only.
-    let out = git::ask(repo, &["worktree", "remove", path]);
-    if out.code != 0 {
-        eprintln!("[worktree] {path} is in the Trash, git still lists it: {}", out.stderr.trim());
-    }
-    None
-}
-
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager, which
-/// refuses a folder with unsaved work. Where the system has no Trash git removes
-/// the folder, without `--force`.
+/// refuses a folder with unsaved work.
 pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
     delete_through(env, task_id, trash_door())
 }
@@ -272,21 +279,9 @@ pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
 pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>) -> Answer {
     let Some(wt) = of_task(env, task_id) else { return Ok(json!(false)) };
     let Some(manager) = env.app.services.find::<WorktreeManager>() else {
-        return Err(not_wired("server-worktrees::WorktreeManager::delete"));
+        return Err(not_wired("server-worktrees::WorktreeManager::delete_to_trash"));
     };
-    let door = trash.zip(project_path(env, &wt.project_id));
-    let refused = std::cell::RefCell::new(None);
-    let take = || {
-        let (trash, repo) = door.as_ref()?;
-        refused.replace(to_trash(trash, repo, &wt.path));
-        refused.borrow().clone()
-    };
-    let take = door.is_some().then_some(&take as &dyn Fn() -> Option<String>);
-    let gone = manager.delete_unless_held(&wt.id, Default::default(), &|| None, take).map_err(|e| PortError::new(e.to_string()))?;
-    match refused.into_inner() {
-        Some(why) => Err(PortError::new(why)),
-        None => Ok(json!(gone)),
-    }
+    manager.delete_to_trash(&wt.id, trash).map(|gone| json!(gone)).map_err(|e| PortError::new(e.to_string()))
 }
 
 /// The git questions of `releasedDeliverySafe`, on one repository.
@@ -296,9 +291,10 @@ struct Released {
 
 impl Released {
     fn on_main(&self, commit: &str) -> Option<bool> {
-        match commit_is_ancestor(&self.repo, commit, "main") {
+        let work = topics_server_core::work_branch::of(&self.repo);
+        match commit_is_ancestor(&self.repo, commit, &work) {
             Some(true) => Some(true),
-            _ => commit_is_ancestor(&self.repo, commit, "origin/main"),
+            _ => commit_is_ancestor(&self.repo, commit, &format!("origin/{work}")),
         }
     }
 }
@@ -308,7 +304,7 @@ impl ReleasedDeliveryDeps for Released {
         self.on_main(commit)
     }
     fn branch_in_main(&self, branch: &str) -> bool {
-        self.on_main(&format!("refs/heads/{branch}")) == Some(true) || branch_status_from_repo(&self.repo, Some(branch), "main") == BranchStatus::Merged
+        self.on_main(&format!("refs/heads/{branch}")) == Some(true) || branch_status_from_repo(&self.repo, Some(branch), &topics_server_core::work_branch::of(&self.repo)) == BranchStatus::Merged
     }
     fn worktrees(&self) -> Option<Vec<ListedWorktree>> {
         let listed = list_repo_worktrees(&self.repo)?;
@@ -435,6 +431,6 @@ pub(super) fn close_delivery(env: &Env, input: &Value) -> Answer {
         return Err(PortError::new("close_delivery: no checkout"));
     }
     let gh = Gh { spawn: spawner(), home: env.app.root.to_string_lossy().into_owned() };
-    let done = block(ci::close_ci_draft(&gh, &cwd, &text("branch"), &text("reason"), input["closePr"] == json!(true)))?;
+    let done = block(ci::close_ci_draft(&gh, &cwd, &text("branch"), &text("reason"), input["closePr"] == json!(true), input["keepBranch"] == json!(true)))?;
     serde_json::to_value(done).map_err(|e| PortError::new(e.to_string()))
 }

@@ -22,7 +22,7 @@ import {
 export type FlowTab = 'steps' | 'byOffice' | 'runs' | 'tests' | 'versions' | 'decides';
 
 const KINDS: FlowStepKind[] = ['classify', 'ai', 'rule', 'robot', 'person', 'program', 'view', 'send'];
-const PROGRAMS = ['Halley', 'Prunes', 'TeamSystem', 'Publisys', 'Traspare'];
+const PROGRAMS = ['ProtocolloPro', 'CatastoPro', 'ContabilePro', 'TributiPro', 'GarePro'];
 const OFFICES = Object.keys(OFFICE_LABEL) as Office[];
 
 /** The page of one flow: its steps (w01) or the by-office view (w03). */

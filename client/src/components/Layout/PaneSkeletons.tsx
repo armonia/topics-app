@@ -92,16 +92,9 @@ const CODE_LINE_WIDTHS = [42, 64, 58, 0, 36, 72, 80, 54, 0, 46, 68, 38, 60, 0, 5
  * `breadcrumb` adds the path strip `FilePane` draws above it (the lazy chunk
  * does not have the real `BreadcrumbNav` yet; `FilePane` passes its own).
  */
-export function EditorSkeleton({ breadcrumb = false }: { breadcrumb?: boolean }) {
+export function EditorSkeleton() {
   return (
     <div data-testid="pane-skeleton-editor" aria-hidden="true" className="flex flex-col h-full min-h-0">
-      {breadcrumb && (
-        <div className="flex items-center px-3 py-1 border-b border-app-border bg-elevated dark:bg-app-panel flex-shrink-0">
-          <span className="text-mini">{NO_BREAK_SPACE}</span>
-          <div className={`h-2.5 w-40 ${BAR}`} />
-          <span className="ml-auto p-0.5"><span className="block h-3.25 w-3.25" /></span>
-        </div>
-      )}
       <div className="flex-1 overflow-hidden pt-1 animate-pulse">
         {CODE_LINE_WIDTHS.map((w, i) => (
           <div key={i} className="flex items-center h-4.75">
@@ -122,7 +115,7 @@ export function PaneSkeleton({ kind }: { kind: PaneSkeletonKind }) {
     case 'board': return <BoardSkeleton />;
     case 'dashboard': return <DashboardSkeleton />;
     case 'profile': return <ProfileSkeleton />;
-    case 'file': return <EditorSkeleton breadcrumb />;
+    case 'file': return <EditorSkeleton />;
     default: return <SpinnerFallback />;
   }
 }

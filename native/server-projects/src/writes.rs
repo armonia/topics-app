@@ -23,7 +23,7 @@ const ICON_MAX: usize = 16;
 const NOT_FOUND: &str = "Project not found";
 const PROVIDERS_NOT_WIRED: &str = "not wired: providers::listProviders";
 
-pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, gate: PersonGate) -> Option<Outcome> {
+pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, gate: PersonGate, from_app: &dyn Fn() -> bool) -> Option<Outcome> {
     if let Some((outcome, _)) = pause::handle(env, db, request, &pause::Meter::NotWired) {
         return Some(outcome);
     }
@@ -33,7 +33,7 @@ pub(crate) fn handle(env: &Env, db: &Connection, request: &Request, gate: Person
         ("POST", ["", "api", "projects", "icon-versions"]) => Ok(icon::versions(env, db, request)),
         ("POST", ["", "api", "projects"]) => create(env, db, request, gate),
         ("PUT", ["", "api", "projects", id, "session-defaults"]) => with_id(id, |id| put_session_defaults(db, request, id, None)),
-        ("PATCH", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| patch(db, request, id, gate)),
+        ("PATCH", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| patch(db, request, id, gate, from_app)),
         ("DELETE", ["", "api", "projects", id]) if !id.is_empty() => with_id(id, |id| delete(db, request, id, gate)),
         ("POST", ["", "api", "projects", id, "archive"]) => with_id(id, |id| set_archived(db, request, id, true, gate)),
         ("POST", ["", "api", "projects", id, "restore"]) => with_id(id, |id| set_archived(db, request, id, false, gate)),
@@ -102,12 +102,16 @@ fn world_refusal(db: &Connection, gate: PersonGate, world: &PolicyWorld, what: &
 
 /// `channelsPatch` (`lib/project-channels-patch.ts`): a list to store, nothing,
 /// or why it is refused.
-fn channels_patch(body: &Value) -> Result<Option<Vec<String>>, (u16, &'static str)> {
+fn channels_patch(body: &Value, from_app: &dyn Fn() -> bool) -> Result<Option<Vec<String>>, (u16, &'static str)> {
     // The single channel is gone: a window from before the list would save into nothing and look done.
     if body.get("channelChat").is_some() {
         return Err((409, "A project holds a list of channels now. Reload Topics to change them."));
     }
     let Some(chats) = body.get("channelChats") else { return Ok(None) };
+    // As for /api/project-links: an agent's credential never chooses which channels sit under a project.
+    if !from_app() {
+        return Err((403, "Only the person chooses the channels of a project, from the app."));
+    }
     let valid = |chat: &Value| {
         let id = chat.as_str()?;
         ((1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.:@-".contains(&b))).then(|| id.to_owned())
@@ -249,6 +253,10 @@ fn device_path_refused(env: &Env, db: &Connection, request: &Request, path: &str
     if request.device_id.is_none_or(str::is_empty) {
         return false;
     }
+    // The text of `..` and where the disk takes it differ after a link.
+    if Path::new(path).components().any(|part| part == std::path::Component::ParentDir) {
+        return true;
+    }
     let real = paths::real_or_same(&paths::resolve(path));
     let home = paths::real_or_same(&env.home);
     let broad = real.parent().is_none() || real == home || paths::is_inside(&home, &real);
@@ -340,8 +348,8 @@ fn create(env: &Env, db: &Connection, request: &Request, gate: PersonGate) -> ru
     )?;
     let now = js::now_iso();
     let inserted = db.execute(
-        "INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at, org_id, owner_person_id) \
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)",
+        "INSERT INTO projects (id, name, slug, path, color, icon, archived, created_at, updated_at, org_id, owner_person_id, listed) \
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 1)",
         params![id, name, slug, path, color, icon, now, now, installation_org(db), acting_person(db, request.device_id)],
     );
     if let Err(error) = inserted {
@@ -425,7 +433,7 @@ fn set_family(db: &Connection, id: &str, parent: Option<Option<&str>>, mode: Opt
     Ok(None)
 }
 
-fn patch(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rusqlite::Result<Outcome> {
+fn patch(db: &Connection, request: &Request, id: &str, gate: PersonGate, from_app: &dyn Fn() -> bool) -> rusqlite::Result<Outcome> {
     let (current, hidden) = visible(db, request, id)?;
     if hidden {
         return refuse(404, NOT_FOUND);
@@ -435,7 +443,7 @@ fn patch(db: &Connection, request: &Request, id: &str, gate: PersonGate) -> rusq
         return refuse(400, "body required");
     }
     let mut changes: Changes = Vec::new();
-    let channels = match channels_patch(&body) {
+    let channels = match channels_patch(&body, from_app) {
         Ok(channels) => channels,
         Err((status, message)) => return refuse(status, message),
     };

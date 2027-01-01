@@ -180,6 +180,9 @@ impl ThreadRules for Rules {
     fn held_by_bounce_cap(&self, _: Option<&str>) -> bool {
         self.0.now().held
     }
+    fn waits_on_owner(&self, description: Option<&str>) -> bool {
+        description.is_some_and(|d| d.contains("WAITS-OWNER"))
+    }
     fn closes_alone(&self, labels: &[String], state: Option<&str>) -> bool {
         labels.iter().any(|l| l == "invisibile") && state == Some("pass") // allow-italian: the label's own name
     }
@@ -237,6 +240,7 @@ fn both(lander: &AutoLander, deps: &Deps) -> Vec<AutoLandOutcome> {
     answers
 }
 
+/// @covers LAND-06
 /// As in Bun: the second of two finds the first in flight and says nothing.
 #[test]
 fn of_two_asks_at_once_one_queues_and_the_other_waits_without_a_word() {
@@ -281,6 +285,7 @@ fn eventually(what: impl Fn() -> bool) {
     panic!("it never happened");
 }
 
+/// @covers LAND-17
 #[test]
 fn a_technical_card_with_a_green_bar_lands_alone() {
     assert_eq!(outcome(|_| ()), AutoLandOutcome::Queued);
@@ -289,7 +294,7 @@ fn a_technical_card_with_a_green_bar_lands_alone() {
 /// One line per protection of the verdict and of the paths.
 #[test]
 fn every_protection_alone_keeps_the_card_in_review() {
-    let refusals: [(&str, Change); 36] = [
+    let refusals: [(&str, Change); 37] = [
         ("not in review", |b| b.card.status = "in_progress".into()),
         ("archived", |b| b.card.archived = Some(true)),
         ("the card says no", |b| b.card.auto_merge_intent = Some("no".into())),
@@ -324,6 +329,7 @@ fn every_protection_alone_keeps_the_card_in_review() {
         ("the bar measured another commit", |b| b.card.checks_commit = Some(OTHER.into())),
         ("a question for a person", |b| b.needs_person = true),
         ("held by the bounce cap", |b| b.held = true),
+        ("a waits line leaves it to a person", |b| b.card.description = Some("WAITS-OWNER".into())),
         ("the run ended on an error", |b| b.card.dispatch_error = Some("quota".into())),
         ("a person wrote last", |b| b.thread = vec![ThreadComment { author: Some("user".into()), ..ThreadComment::default() }]),
         ("the agent asks", |b| b.agent_asks = true),

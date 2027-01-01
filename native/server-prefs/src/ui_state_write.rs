@@ -7,6 +7,7 @@ use std::path::Path;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{Map, Value};
+use topics_server_core::pane_marks;
 
 use crate::js;
 
@@ -157,12 +158,21 @@ pub fn drop_vanished_project_panes(payload: Value, key: &str, home: &Path, now: 
             map.insert(marks.into(), kept.clone());
         }
     }
-    if let Some(tombstones) = map.get_mut("tombstones").and_then(Value::as_object_mut) {
+    if payload.get("tombstones").is_some_and(Value::is_object) {
         for old in order.iter().filter(|id| id.starts_with(PANE_PREFIX)) {
-            tombstones.insert(old.clone(), Value::from(now));
+            // Already closed and not open again: its marker stays as it is.
+            if payload["tombstones"].get(old).is_none() || is_open_pane(&payload, old) {
+                pane_marks::mark_closed(map, old, now);
+            }
         }
     }
     out
+}
+
+/// True when `id` is a pane of the snapshot, or a tab one of its groups lists.
+fn is_open_pane(snapshot: &Value, id: &str) -> bool {
+    let listed = |group: &Value| group["paneIds"].as_array().is_some_and(|ids| ids.iter().any(|v| v.as_str() == Some(id)));
+    snapshot["panes"].get(id).is_some() || snapshot["groups"].as_object().is_some_and(|groups| groups.values().any(listed))
 }
 
 /// The current value of a key, parsed. `Null` when absent or unreadable.
@@ -215,7 +225,8 @@ pub fn put(db: &Connection, key: &str, value: &str, base: Option<i64>) -> rusqli
             }
         }
         let server_seq = max_seq(db)? + 1;
-        db.execute(UPSERT, params![key, value, server_seq])?;
+        let dated = pane_marks::dated_text(key, value, server_seq);
+        db.execute(UPSERT, params![key, dated.as_deref().unwrap_or(value), server_seq])?;
         Ok(Put::Written { server_seq, previous })
     })
 }
@@ -228,7 +239,8 @@ pub fn put_many(db: &Connection, rows: &[(String, String)]) -> rusqlite::Result<
         let mut sequences = Vec::with_capacity(rows.len());
         for (i, (key, value)) in rows.iter().enumerate() {
             let server_seq = current + i as i64 + 1;
-            db.execute(UPSERT, params![key, value, server_seq])?;
+            let dated = pane_marks::dated_text(key, value, server_seq);
+            db.execute(UPSERT, params![key, dated.as_deref().unwrap_or(value), server_seq])?;
             sequences.push(server_seq);
         }
         Ok((sequences, previous))
@@ -253,8 +265,11 @@ mod tests {
         assert_eq!(put(&db, "a", "2", Some(0)).unwrap(), Put::Stale { server_seq: 1 });
         assert_eq!(put_many(&db, &[("b".into(), "{}".into()), ("a".into(), "3".into())]).unwrap().0, vec![2, 3]);
         assert_eq!(read_value(&db, "a").unwrap(), json!(3));
+        put(&db, PANE_STORE_KEY, r#"{"tombstones":{"x":1}}"#, None).unwrap();
+        assert_eq!(read_value(&db, PANE_STORE_KEY).unwrap()["tombstoneSeqs"], json!({ "x": 4 }));
     }
 
+    /// @covers APPSET-02
     #[test]
     fn scroll_offsets_and_sidebar_geometry_are_not_stored() {
         let stored = strip_device_local(json!({ "panes": { "a": { "scrollOffset": 1, "k": 2 } }, "closedStack": [{ "scrollOffset": 3, "pane": { "scrollOffset": 4 } }] }), "x");
@@ -273,6 +288,12 @@ mod tests {
         assert_eq!(got["groups"], json!([id(&new)]));
         assert_eq!(got["tombstones"][id(&old)], 7);
         assert!(got["panes"].get(id(&new)).is_some());
+        // Closed once and only remembered: the old marker stays. Open again: a new one.
+        let row = |tabs: Value| json!({ "groups": { "g": { "paneIds": tabs } }, "tombstones": { id(&old): 1 }, "tombstoneSeqs": { id(&old): 3 } });
+        let quiet = drop_vanished_project_panes(row(json!([id(&new)])), PANE_STORE_KEY, &home, 7);
+        assert_eq!((&quiet["tombstones"][id(&old)], &quiet["tombstoneSeqs"][id(&old)]), (&json!(1), &json!(3)));
+        let again = drop_vanished_project_panes(row(json!([id(&old)])), PANE_STORE_KEY, &home, 7);
+        assert_eq!((&again["tombstones"][id(&old)], &again["tombstoneSeqs"]), (&json!(7), &json!({})));
         std::fs::remove_dir_all(home).unwrap();
     }
 }

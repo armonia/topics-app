@@ -324,10 +324,6 @@ export function pullRequestGaps(text: string): string[] {
   // verdict needs tauri, so on a PR tauri must not run at all, even on its own files: the merge queue judges it.
   if (runs(doc, "tauri", ctx("pull_request", { tauriFiles: true }))) gaps.push("tauri holds the PR verdict");
   if (!(doc.jobs.verdict?.needs ?? []).includes("tauri")) gaps.push("verdict does not wait for tauri (merge group)");
-  for (const job of ["e2e", "unit-shard"]) {
-    const cache = doc.jobs[job]?.steps?.find((s) => s.name === "Restore node_modules");
-    if (!cache?.uses?.startsWith("actions/cache") || !JSON.stringify(cache).includes("hashFiles('bun.lock', 'client/bun.lock'")) gaps.push(`${job}: no node_modules cache`);
-  }
   if (!doc.jobs.e2e?.steps?.some((s) => s.name === "Restore the Playwright browsers")) gaps.push("e2e: no browser cache");
   if (!doc.jobs.tauri?.steps?.some((s) => s.uses?.startsWith("Swatinem/rust-cache"))) gaps.push("tauri: no Rust build cache");
   for (const job of ["unit-shard", "unit", "gates-2"]) if (runs(doc, job, c)) gaps.push(`${job} runs on a PR`);
@@ -553,7 +549,7 @@ describe("a pull request takes the fast path", () => {
   });
 
   it("mutation: pr-unit waits for gates again, red", () => {
-    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 15\n    needs: [changes, light-placement, gates]");
+    const m = TEXT.replace("  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement]", "  pr-unit:\n    timeout-minutes: 40\n    needs: [changes, light-placement, gates]");
     expect(m).not.toBe(TEXT);
     expect(pullRequestGaps(m)).toContain("gates and pr-unit run in series");
   });
@@ -596,11 +592,6 @@ describe("tauri and the setup caches", () => {
     const m = TEXT.replace("&& needs.changes.outputs.tauri != 'false' }}", "&& needs.changes.outputs.tauri != 'false' && github.event_name == 'pull_request' }}");
     expect(mergeGroupGaps(m)).toContain("merge_group: tauri does not run");
   });
-
-  it("mutation: the node_modules cache of the shards removed, red", () => {
-    const m = TEXT.replace(/      - name: Restore node_modules\n        continue-on-error: true\n        if: \$\{\{ needs\.changes\.outputs\.e2e != 'false' \}\}/, "      - name: Gone\n        continue-on-error: true\n        if: ${{ needs.changes.outputs.e2e != 'false' }}");
-    expect(pullRequestGaps(m)).toContain("e2e: no node_modules cache");
-  });
 });
 
 describe("one quality job on a pull request", () => {
@@ -612,7 +603,7 @@ describe("one quality job on a pull request", () => {
   });
 
   it("the CI script guards list is read from gates, not empty", () => {
-    expect(ciScriptGuards(parse(TEXT)).length).toBe(17);
+    expect(ciScriptGuards(parse(TEXT)).length).toBe(18);
   });
 
   it("mutation: a CI script guard step removed from gates-2, red", () => {

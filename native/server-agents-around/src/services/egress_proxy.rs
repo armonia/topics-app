@@ -269,7 +269,7 @@ pub fn start_egress_proxy(dial: DialOptions) -> io::Result<EgressProxy> {
     let port = listener.local_addr()?.port();
     let closing = Arc::new(AtomicBool::new(false));
     let stop = closing.clone();
-    thread::spawn(move || {
+    thread::Builder::new().name("egress-proxy".into()).spawn(move || {
         for client in listener.incoming() {
             if stop.load(Ordering::SeqCst) {
                 break;
@@ -282,7 +282,7 @@ pub fn start_egress_proxy(dial: DialOptions) -> io::Result<EgressProxy> {
                 Err(error) => eprintln!("[egress-proxy] server error: {error}"),
             }
         }
-    });
+    }).expect("a thread starts");
     Ok(EgressProxy { url: format!("http://{PROXY_USER}:{secret}@127.0.0.1:{port}"), port, closing }) // allow-secret: loopback proxy URL whose password is generated at run time
 }
 
@@ -347,6 +347,7 @@ mod tests {
         DialOptions { dialer: Arc::new(Scripted(addresses)), attempt_delay: Duration::from_millis(20), timeout: Duration::from_millis(timeout), accept: None }
     }
 
+    /// @covers MP-NET-01
     #[test]
     fn a_dead_first_address_costs_one_delay() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");

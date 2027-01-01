@@ -41,7 +41,6 @@ export const STARTED_BY_PATTERN: { files: RegExp; starter: string }[] = [
  */
 export const CALLED_FROM_OUTSIDE: string[] = [
   "scripts/backup-restore-check.ts",
-  "scripts/bench/cloud-vs-local/run.sh",
   "scripts/build-client-publish.ts",
   "scripts/build-client.ts",
   "scripts/bump-version.sh",
@@ -64,7 +63,6 @@ export const CALLED_FROM_OUTSIDE: string[] = [
   "scripts/server-program-key.sh",
   "scripts/server-program.ts",
   "scripts/server-reload-gate.sh",
-  "scripts/server-watch.sh",
   "scripts/slot.ts",
   "scripts/start-prod.sh",
   "scripts/test-touched.ts",

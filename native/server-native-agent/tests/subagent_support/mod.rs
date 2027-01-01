@@ -229,7 +229,7 @@ impl SubagentStore for SqlStore {
 /// How the fake chat route answers the next turns.
 #[derive(Debug, Clone, Default)]
 pub struct Route {
-    /// `turn`, `noturn`, `refuse`, `throw`, `null`.
+    /// `turn`, `noturn`, `refuse`, `throw`, `null`, `line`.
     pub mode: String,
     pub status: u16,
     pub error: Option<String>,
@@ -242,6 +242,8 @@ pub type Stream = (String, Option<oneshot::Sender<Result<(), String>>>);
 #[derive(Default)]
 pub struct World {
     pub route: Route,
+    /// The next send waits its place on the machine: the route's answer comes from here.
+    pub line: Option<oneshot::Receiver<Result<Option<RouteResponse>, String>>>,
     pub engine_down: bool,
     pub topics: HashMap<String, Topic>,
     pub messages: HashMap<String, Vec<StoredMessage>>,
@@ -271,6 +273,9 @@ pub struct World {
     pub dormant: Vec<(String, Option<String>)>,
     pub deleted_rows: Vec<String>,
     pub handler: bool,
+    /// An archived chat whose checkout is gone: whoever brings it back waits on this.
+    pub restore_waits: Option<std::sync::mpsc::Receiver<()>>,
+    pub restoring: bool,
 }
 
 pub struct Fake {
@@ -318,6 +323,19 @@ impl Fake {
     }
 }
 
+impl Fake {
+    fn bring_back(&self) {
+        let waits = {
+            let mut world = lock(&self.world);
+            world.restoring |= world.restore_waits.is_some();
+            world.restore_waits.take()
+        };
+        if let Some(waits) = waits {
+            let _ = waits.recv();
+        }
+    }
+}
+
 impl NativeHost for Fake {
     fn send_turn(&self, session_key: &str, text: &str, key: &str, sender: Option<&Value>) -> PortFuture<Result<Option<RouteResponse>, String>> {
         let route = {
@@ -326,12 +344,28 @@ impl NativeHost for Fake {
             world.senders.push(sender.cloned());
             world.route.clone()
         };
+        let line = lock(&self.world).line.take();
+        if let Some(line) = line {
+            // As the server's host does it: said before the wait, answered after.
+            lock(&self.world).streams.insert(session_key.into(), (key.into(), None));
+            if let Some(subagents) = self.subagents() {
+                subagents.note_task_in_line(session_key);
+            }
+            return Box::pin(async move { line.await.unwrap_or(Ok(None)) });
+        }
         let answer = |status, error: Option<String>, stream| Ok(Some(RouteResponse { status, error, stream }));
         let result = match route.mode.as_str() {
             "null" => Ok(None),
             "throw" => Err(route.error.unwrap_or_else(|| "boom".into())),
             "refuse" => answer(route.status, route.error, None),
             "noturn" => answer(200, None, None),
+            // No free seat: the task is noted in line and the route does not answer yet.
+            "line" => {
+                if let Some(subagents) = self.subagents() {
+                    subagents.note_task_in_line(session_key);
+                }
+                return Box::pin(std::future::pending());
+            }
             _ => {
                 let (send, recv) = oneshot::channel();
                 lock(&self.world).streams.insert(session_key.into(), (key.into(), Some(send)));
@@ -362,6 +396,18 @@ impl NativeHost for Fake {
         }
         Ok(world.topics.get(session_key).cloned())
     }
+    /// As the server's host answers it, over the test's database.
+    fn child_policy(&self, parent: &Topic, child_project: Option<&str>) -> Option<(Option<&'static str>, &'static str)> {
+        use topics_server_chat::checks::permission_policy;
+        let text = |key: &str| parent.get(key).and_then(Value::as_str);
+        let db = lock(&self.store.db);
+        permission_policy::has_policy_columns(&db).then(|| {
+            let pin = permission_policy::child_policy_pin(&db, text("permissionPolicy"), text("projectPath"), child_project);
+            let policy = pin.unwrap_or_else(|| permission_policy::effective_policy_for_topic(&db, None, child_project));
+            (pin, permission_policy::legacy_autonomy_for_policy(policy))
+        })
+    }
+
     fn save_topic(&self, topic: &Topic, _created: bool) -> Result<(), HostError> {
         let key = topic.get("sessionKey").and_then(Value::as_str).unwrap_or_default().to_string();
         lock(&self.world).topics.insert(key, topic.clone());
@@ -388,6 +434,15 @@ impl NativeHost for Fake {
     }
     fn background_work(&self, session_key: &str) -> bool {
         lock(&self.world).background.contains(session_key)
+    }
+    /// As the server's reopen: a folder nobody brought back yet is waited for here.
+    fn reopen(&self, _topic: &Topic) -> Option<Result<(), HostError>> {
+        self.bring_back();
+        None
+    }
+    fn restore_folder(&self, _topic: &Topic) -> Result<(), HostError> {
+        self.bring_back();
+        Ok(())
     }
     fn stop_orphan_servers(&self, session_key: &str) {
         lock(&self.world).orphans_stopped.push(session_key.into());

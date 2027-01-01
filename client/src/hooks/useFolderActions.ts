@@ -3,11 +3,14 @@ import { useCallback, useMemo } from 'react';
 import { useT } from './useT';
 import { useToast } from '../components/Shared/Toast';
 import { errMessage } from '../lib/errMessage';
-import { openFolderDialog, suggestFolderColor } from '../lib/folderDialog';
+import { openFolderDialog, suggestFolderColor, type FolderLogo } from '../lib/folderDialog';
+import { getProjectLabel } from '../lib/projectLabel';
+import { getProjectPaths } from '../state/archivedProjects';
 import {
   createSidebarFolder,
   deleteSidebarFolder,
   getSidebarFolders,
+  storedFolderRef,
   moveInSidebarFolders,
 } from '../lib/sidebarFoldersStore';
 import { patchSidebarFolder } from '../lib/sidebarFoldersStore';
@@ -18,7 +21,9 @@ import {
   isFolderRef,
   MAX_FOLDER_DEPTH,
   nextEntry,
+  projectItemKey,
   type FolderEntryRef,
+  type SidebarFolderTree,
 } from '../../../shared/sidebar-folders';
 
 const UNDO_MS = 8000;
@@ -33,6 +38,18 @@ function stays(ref: FolderEntryRef, folderId: string | null, before: FolderEntry
   const order = folderEntries(tree, folderId);
   const same = (a: FolderEntryRef | null, b: FolderEntryRef | null) => JSON.stringify(a) === JSON.stringify(b);
   return same(before, ref) || same(before, next) || (before === null && same(order[order.length - 1]?.ref ?? null, ref));
+}
+
+/** The rows a folder holds, those of the folders inside it included. */
+function itemsUnder(tree: SidebarFolderTree, id: string): string[] {
+  return tree.items.filter((i) => folderPath(tree.folders, i.folderId).some((f) => f.id === id)).map((i) => i.key);
+}
+
+/** The registered projects among those rows. */
+function logosOf(keys: readonly string[]): FolderLogo[] {
+  return Object.entries(getProjectPaths())
+    .filter(([, path]) => keys.includes(projectItemKey(path)))
+    .map(([id, path]) => ({ id, path, name: getProjectLabel(path) }));
 }
 
 export function useFolderActions() {
@@ -50,8 +67,10 @@ export function useFolderActions() {
       const from = folderOfEntry(tree, ref);
       const next = from === null && !isFolderRef(ref) ? null : nextEntry(tree, ref);
       const to = folderId === null ? tr('folders.firstLevel') : tree.folders.find((f) => f.id === folderId)?.name ?? '';
-      moveInSidebarFolders(ref, folderId, before)
-        .then(() => undoable(tr('folders.moved', { to }), () => moveInSidebarFolders(ref, from, next)))
+      // Resolved before the write: after it the parent may stand for nobody.
+      const [moved, at, back] = [ref, before, next].map((r) => r && storedFolderRef(r));
+      moveInSidebarFolders(moved!, folderId, at)
+        .then(() => undoable(tr('folders.moved', { to }), () => moveInSidebarFolders(moved!, from, back)))
         .catch(failed);
     };
 
@@ -68,13 +87,16 @@ export function useFolderActions() {
         name: '',
         color: suggestFolderColor(tree.folders, parentId),
         icon: null,
+        logos: holds ? logosOf([ref.item]) : [],
         submit: ({ name, color, icon }) => {
-          const next = holds && from !== null ? nextEntry(tree, ref) : null;
-          createSidebarFolder({ name, parentId, ...(holds ? { items: [ref.item] } : {}) })
+          const after = holds && from !== null ? nextEntry(tree, ref) : null;
+          const next = after && storedFolderRef(after);
+          const stored = storedFolderRef(ref);
+          createSidebarFolder({ name, parentId, ...('item' in stored ? { items: [stored.item] } : {}) })
             .then(async (id) => {
               if (color || icon) await patchSidebarFolder(id, { color, icon });
               undoable(tr('folders.created', { name }), async () => {
-                if (holds) await moveInSidebarFolders(ref, from, next);
+                if (holds) await moveInSidebarFolders(stored, from, next);
                 await deleteSidebarFolder(id);
               });
             })
@@ -91,6 +113,7 @@ export function useFolderActions() {
         name: folder.name,
         color: folder.color,
         icon: folder.icon,
+        logos: logosOf(itemsUnder(getSidebarFolders(), id)),
         submit: (answer) => { patchSidebarFolder(id, answer).catch(failed); },
       });
     };

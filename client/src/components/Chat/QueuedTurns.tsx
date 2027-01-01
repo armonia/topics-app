@@ -17,8 +17,10 @@
  *     `Esc` annulla). Il pannello faceva scrivere in una textarea staccata dal
  *     posto in cui il messaggio sarebbe apparso;
  *   - **buttare** — la X sulla riga;
- *   - **send now**: stops the turn in flight and fires the queue now. Shown
- *     with the turn IDLE too: a queue that no `stream:end` ever released
+ *   - **send now**: when the running turn takes messages, hands them to it
+ *     without stopping anything; «stop and send» stops the turn and fires the
+ *     queue, and is the only button when the turn takes none. Shown with the
+ *     turn IDLE too: a queue that no `stream:end` ever released
  *     (reload, relaunch, socket lost for a second) used to sit in the
  *     transcript with no control that could fire it;
  *   - **svuotare** — solo quando le righe sono più d'una: con una riga sola la
@@ -36,10 +38,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Send, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import type { QueuedTurn } from '../../state/chatQueue';
+import { isCommand, type QueuedTurn } from '../../state/chatQueue';
 import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
 import { MessageWithAnswers } from './QuestionAnswer';
 import { useTextDraft } from '../../hooks/useTextDraft';
+import { PressArea } from '../../ui/primitives/Bare';
 import { encodeMentions, mentionsIn, plainMentions } from '../../../../shared/mention';
 import { DraftConflict } from '../Shared/DraftConflict';
 
@@ -52,15 +55,22 @@ export interface QueuedTurnsProps {
   onClear?: () => void;
   /** Stops the turn in flight (if any) and fires the queue now. See ChatPane. */
   onSendNow?: () => void;
+  /** Hands the queue to the running turn without stopping it. Present only while that turn takes messages. */
+  onSteer?: () => void;
   /** A turn is still in flight: only changes what the button promises (stop it or not). */
   busy?: boolean;
   /** The queue could not be written to storage (quota): a reload would lose it. */
   unsaved?: boolean;
 }
 
-export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSendNow, busy, unsaved }: QueuedTurnsProps) {
+export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSendNow, onSteer, busy, unsaved }: QueuedTurnsProps) {
   const t = useT();
   if (turns.length === 0) return null;
+  const unsent = turns.filter((turn) => !turn.steer);
+  const waiting = unsent.length;
+  const takesMessages = !!busy && !!onSteer;
+  // A command at the head of the queue never joins the running turn: its bubble says so.
+  const canSteer = takesMessages && !!unsent[0] && !isCommand(unsent[0].content);
   return (
     // `chat-measure` because this block renders in Virtuoso's Footer, OUTSIDE
     // the list that carries the reading column (MessageList `ChatList`).
@@ -80,35 +90,48 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
           turn={turn}
           onUpdate={onUpdate}
           onRemove={onRemove}
+          onInterrupt={onSendNow}
+          sayCommandWaits={takesMessages && isCommand(turn.content)}
         />
       ))}
       {/* La riga delle azioni che valgono per TUTTA la coda, non per una bolla.
           Sta sotto l'ultima e allineata a destra come loro: è il seguito della
           colonna di ciò che sta per partire, non una barra di strumenti. */}
-      {(onSendNow || onClear) && (
-        <div className="mt-1 flex items-center justify-end gap-3 pr-1">
+      {waiting > 0 && (onSendNow || onClear) && (
+        <div className="mt-1 flex items-center justify-end gap-3 coarse:gap-7 pr-1">
           {/* Prima dello «svuota» e non dopo: l'azione che costruisce viene
               prima di quella che butta. */}
+          {canSteer && (
+            <PressArea
+              onClick={onSteer}
+              data-testid="queue-steer"
+              className="inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
+              title={t('chat.queue.steerTitle')}
+            >
+              <Send size={11} className="flex-shrink-0" />
+              {t('chat.queue.sendNow')}
+            </PressArea>
+          )}
           {onSendNow && (
             <button
               type="button"
               onClick={onSendNow}
               data-testid="queue-send-now"
               data-queue-busy={busy ? 'true' : 'false'}
-              className="inline-flex items-center gap-1 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
+              className={`inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium transition-colors ${canSteer ? 'text-app-text-muted hover:text-app-text' : 'text-primary hover:text-primary-hover'}`}
               title={t(busy ? 'chat.queue.sendNowTitle' : 'chat.queue.sendNowIdleTitle')}
             >
-              <Send size={11} className="flex-shrink-0" />
-              {t('chat.queue.sendNow')}
+              {!canSteer && <Send size={11} className="flex-shrink-0" />}
+              {t(busy ? 'chat.queue.interruptSend' : 'chat.queue.sendNow')}
             </button>
           )}
           {/* Con UNA riga sola la sua X è già lo svuota. */}
-          {onClear && turns.length > 1 && (
+          {onClear && waiting > 1 && (
             <button
               type="button"
               onClick={onClear}
               data-testid="queue-clear"
-              className="text-mini text-app-text-muted hover:text-red-500 transition-colors"
+              className="coarse:min-h-11 text-mini text-app-text-muted hover:text-red-500 transition-colors"
               title={t('chat.queue.clearTitle')}
             >
               {t('chat.queue.clear')}
@@ -131,14 +154,21 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
  */
 function QueuedBubble({
   turn,
-  onUpdate,
-  onRemove,
+  onUpdate: update,
+  onRemove: remove,
+  onInterrupt,
+  sayCommandWaits,
 }: {
   turn: QueuedTurn;
   onUpdate?: (id: string, content: string) => void;
   onRemove?: (id: string) => void;
+  onInterrupt?: () => void;
+  sayCommandWaits?: boolean;
 }) {
   const t = useT();
+  // Handed to the running turn: no longer ours to change or take back.
+  const onUpdate = turn.steer ? undefined : update;
+  const onRemove = turn.steer ? undefined : remove;
   const parts = splitOpenQuestionAnswers(turn.content);
   /** Which part is being edited: a message can join typed text and answers. */
   const [editing, setEditing] = useState<number | null>(null);
@@ -198,7 +228,7 @@ function QueuedBubble({
         data-testid="queued-bubble"
         data-queued-id={turn.id}
         className="relative max-w-[85%] min-w-0 px-3 py-2 rounded-2xl outline-1 outline-dashed -outline-offset-1 outline-app-border bg-app-user-bubble/60 text-prose leading-relaxed text-app-text-secondary"
-        title={editing === null ? t('chat.queue.waitingTitle') : undefined}
+        title={editing === null && !turn.steer ? t('chat.queue.waitingTitle') : undefined}
       >
         {carriesAnswer(parts)
           ? <MessageWithAnswers parts={parts} renderText={editable} renderAnswer={editable} />
@@ -207,7 +237,21 @@ function QueuedBubble({
             diceva anche lei «in coda», e due strisce affiancate col nome della
             stessa cosa non si distinguono. Qui l'unica cosa che conta è il
             VERSO: questi messaggi partono da te. */}
-        <p className="mt-0.5 text-right text-mini text-app-text-muted">{t('chat.queue.waiting')}</p>
+        {turn.steer?.handedOver ? (
+          // «On the server» only once the server has said so.
+          <p data-testid={turn.steer.id ? 'queued-handed-over' : 'queued-unconfirmed'} className="mt-0.5 text-right text-mini text-app-text-muted">{t(turn.steer.id ? 'chat.queue.handedOver' : 'chat.queue.unconfirmed')}</p>
+        ) : turn.steer ? (
+          <p data-testid="queued-steered" className="mt-0.5 flex flex-wrap items-center justify-end gap-x-3 text-mini text-app-text-muted">
+            <span>{t(turn.steer.notStarted ? 'chat.queue.steeredNotStarted' : 'chat.queue.steered')}</span>
+            {onInterrupt && (
+              <PressArea data-testid="queue-interrupt-steered" onClick={onInterrupt} className="coarse:min-h-11 font-medium text-primary hover:text-primary-hover">
+                {t('chat.queue.interruptSend')}
+              </PressArea>
+            )}
+          </p>
+        ) : (
+          <p data-testid="queued-waiting" className="mt-0.5 text-right text-mini text-app-text-muted">{t(sayCommandWaits ? 'chat.queue.commandWaits' : 'chat.queue.waiting')}</p>
+        )}
       </div>
     </div>
   );

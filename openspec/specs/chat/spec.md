@@ -2260,21 +2260,16 @@ Both SHALL be drawn in the form of CHAT-AGENTMSG-03.
 
 ### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
 
-While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
-screen without hovering: under the turn's live row when that row is in view,
-otherwise in a dock laid over the bottom of the transcript, above the composer.
-The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
-SHALL not be drawn while the turn waits on a question to the person.
+While a turn runs, what it does and for how long SHALL be on screen without
+hovering, wherever the reader is: in the panel over the composer and nowhere
+else (CHAT-WORK-02). The transcript SHALL keep, empty, the place of the row the
+finished message will have, so the end of the turn moves nothing.
 
-#### Scenario: The live row is out of view
-- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+#### Scenario: Scrolled away from the running turn
+- **GIVEN** a running turn and a reader further up the conversation
 - **WHEN** the chat renders
-- **THEN** the status dock SHALL be drawn with the turn's timer
-
-#### Scenario: The dock hides no part of a line
-- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
-- **WHEN** a line of the transcript passes behind it
-- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+- **THEN** the panel over the composer SHALL say what the turn does, with its timer
+- **AND** nothing else on screen SHALL say it
 
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
@@ -3277,7 +3272,7 @@ after the Stop waiting.
 - **WHEN** the window reconnects before the boot has reattached or resumed that turn
 - **THEN** the session SHALL be open until the boot has decided about it, and the message SHALL leave after the resumed turn
 
-### Requirement: CHAT-QUEUE-08 — A sender that asks to steer joins the running native turn at its next round
+### Requirement: CHAT-QUEUE-08 — A sender that asks to steer joins the running turn at its next boundary
 
 An exception to CHAT-QUEUE-07, opt-in per request. A `POST /api/chat` with
 `steer: true` on a session whose running turn is native (the `topics` runtime)
@@ -3292,7 +3287,9 @@ from the database SHALL place it before that turn's answer.
 Nothing SHALL be lost or read twice. A message the turn never read SHALL go as
 a turn of its own once the session is free, with the same key, author and
 sender kind, unless the chat was archived meanwhile. A person's Stop SHALL hold
-it instead (Stop stops), after a server restart too. A turn cut after a message
+it instead (Stop stops): it stays in the chat's line, on disk, and the chat's
+next turn carries it. A held message SHALL open no turn by itself, after a server
+restart too. A turn cut after a message
 was steered into it SHALL be resumed as if that row were not there; the same
 holds wherever "the person's last row" is read: a turn adopted after a restart
 keeps writing into its own row, a resent row keeps its marks, and Retry resends
@@ -3301,14 +3298,26 @@ read it, whose journal ended before saying so, SHALL leave it `unknown` for the
 sender to decide. A resend under the same key while the message waits SHALL get
 the same steer id. `GET /api/chat/steer?sessionKey=&id=` SHALL say what became
 of it (pending, taken, returned, held, unknown, failed) and, once written, its
-row id. Without `steer: true`, or with no native turn running, CHAT-QUEUE-07
-applies unchanged.
+row id. Without `steer: true` CHAT-QUEUE-07 applies unchanged.
+
+A running claude-code turn SHALL take the message too: it is written on the
+CLI's stdin during the turn, with the note of its `@` mentions, and read at the next tool boundary, and it counts as
+taken only when the CLI says `command_lifecycle started`. One the CLI has not
+started when the turn ends SHALL be taken back (`cancel_async_message`) and go
+as a turn of its own. A running turn that takes no messages (a turn the CLI
+opened by itself, another provider) SHALL NOT refuse it: the message is held as
+in CHAT-QUEUE-09 and answered 202 `queued`.
 
 #### Scenario: Taken at the next round
 - **GIVEN** a native turn running a tool
 - **WHEN** a message arrives with `steer: true`
 - **THEN** the answer is 202, and the next model call carries the message after the tool result
 - **AND** the person's row is written then, under the sender's key
+
+#### Scenario: Taken by a claude-code turn between two tools
+- **GIVEN** a claude-code turn with two tool calls
+- **WHEN** a message arrives with `steer: true` during the first
+- **THEN** it is read before the turn ends, once, and its row is in the chat
 
 #### Scenario: Not taken before the turn ends
 - **GIVEN** a steered message the turn never read
@@ -3319,6 +3328,8 @@ applies unchanged.
 - **GIVEN** a steered message the turn never read
 - **WHEN** the person presses Stop
 - **THEN** the message is held, not sent
+- **AND** after a server restart it is still in line and no turn has started
+- **AND** the chat's next turn carries it, once
 
 #### Scenario: A resend while it waits
 - **GIVEN** a steered message still waiting
@@ -3448,9 +3459,9 @@ quale modello — e sotto una soglia di altezza NON SHALL mostrarle affatto. La
 verifica SHALL guardare il DOCUMENTO: provare la funzione che compone la stringa
 lascia scoperto il caso in cui il componente non la disegna mai.
 
-Su TELEFONO nessun testo SHALL dipingere DIETRO il campo di scrittura, a NESSUNA
-posizione di scorrimento: il difetto segnalato era il BORDO — la riga tagliata di
-netto che restava mezza e illeggibile.
+Il testo SHALL passare DIETRO il campo di scrittura, che ha il suo fondo pieno, senza
+sfumare (30/12), e a NESSUNA posizione di scorrimento SHALL vedersi dentro il campo o
+sotto di lui: né nel margine né nella fascia dell'indicatore.
 
 La misura SHALL essere accompagnata da una CONTROPROVA che inietta i difetti
 apposta: un misuratore che non si è visto fallire non misura.
@@ -5117,9 +5128,11 @@ ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te�
   SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
   `topics:open-inbox`) invece di restare muta (mobile-chrome-feedback A5): le
   altre porte NON SHALL spostarsi quando il numero cambia.
+- A coda vuota la porta SHALL dire dove porta: il nome e il numero della
+  campanella («Da guardare», e quante cose ci sono dentro), dalla stessa lettura.
 - Il nome accessibile della porta SHALL portare il numero, zero compreso
-  («Chat ferme ad aspettarti: 3», «…: 0»): il numero sulla porta è solo disegnato, e il
-  titolo resta il suggerimento.
+  («Chat ferme ad aspettarti: 3», «Da guardare: 0»): il numero sulla porta è solo
+  disegnato, e il titolo resta il suggerimento.
 - Le parole SHALL distinguere i due conti: la porta dice le chat FERME, la
   campanella quante cose da guardare sono «da decidere» (card, decisioni,
   domande). Due numeri diversi non SHALL avere lo stesso nome.
@@ -5234,7 +5247,7 @@ madre), scelta 4 (il 409 `turn_in_progress`).
 Per un ramo con runtime `claude-cli`, alla creazione la rotta SHALL leggere
 l'id di sessione della madre (`claude_code_sessions`) e il suo transcript,
 dovunque la CLI l'abbia archiviato (`findClaudeTranscript`,
-`server/lib/claude-transcript-path.ts`: prima sotto la cwd attuale della
+`scripts/lib/usage/claude-transcript-path.ts`: prima sotto la cwd attuale della
 madre, poi in ogni cartella di `~/.claude/projects`; una madre spostata di
 progetto dopo i suoi turni ha il transcript sotto la cwd di prima, e la CLI la
 riprende lo stesso), prendere
@@ -6085,7 +6098,10 @@ Tre stati di lavoro, uno per significato, su OGNI superficie
   passa da solo;
 - **serve te** (`data-loader-state="waiting"`, ambra ferma): tocca alla persona.
 
-La chat col turno chiuso che aspetta il suo lavoro SHALL avere il loader
+Sulle superfici della tabella unica (LAYOUT-51: riga, tab, tessera, card, fondo della chat) **aspetta** SHALL essere la
+clessidra grigia ferma e **serve te** la campanella; un comando della chat ancora in corso è **lavora**.
+
+La chat col turno chiuso che aspetta il suo lavoro SHALL avere il segno
 **aspetta**; il lavoro dei FIGLI SHALL essere **lavora** sulle loro righe (dal
 20/12 sostituisce la regola del 23/11 «il lavoro che gira è lavoro», per cui una
 chat che aspettava un sottoagente si leggeva identica a una che scrive). Un
@@ -6366,7 +6382,10 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto), se lo ha lasciato acceso
+se discende dalla shell del comando o dal processo che manda il segnale (senza
+tetto: uno script staccato ferma i propri figli anche quando la shell è uscita;
+non vale per la guardia che ha preso il posto della shell con `exec`, né se quel
+processo è il server o lo ospita, come `systemd --user`), se lo ha lasciato acceso
 la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
@@ -6403,6 +6422,16 @@ rifiutato.
 - **GIVEN** `sleep 300 & kill $!`
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
+
+#### Scenario: uno script staccato ferma il proprio figlio
+- **GIVEN** uno script lanciato con `(nohup bash s.sh &)`, il cui padre è uscito, fuori dal workspace
+- **WHEN** lo script esegue `kill` sul figlio che ha acceso, e poi su un processo estraneo
+- **THEN** il figlio termina, il secondo `kill` fallisce con `refused` e l'estraneo è vivo
+
+#### Scenario: la guardia al posto della shell
+- **GIVEN** un processo estraneo
+- **WHEN** il `bash` nativo esegue `exec pkill` che lo prende
+- **THEN** fallisce e il processo è vivo
 
 #### Scenario: l'orfano di un test sparito
 - **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente
@@ -6571,15 +6600,15 @@ topic d740f8ae il 03/10).
 - **WHEN** la route riadotta il turno (`mode: "reattach"`) e il replay riannuncia e chiude entrambi
 - **THEN** nella riga e nei frame i due tool hanno ancora il `startedAt` di prima, e quello già chiuso il suo `endedAt`
 
-### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice da quanto gira
+### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice che non ne ha ancora
 
 Una riga `shell` in corso con `startedAt`, senza coda viva e senza output,
-SHALL mostrare nel corpo `shell-silent-status`, aggiornato ogni secondo e presente
-dal primo istante (senza il tempo finché non c'è un secondo intero, o se la riga
-non ha `startedAt`). Sul motore nativo, che mostra l'output mentre esce e ne tiene
-la coda (CHAT-TOOL-11): «Sta girando da {tempo}, non ha ancora scritto niente».
-Sugli altri, che possono tenerlo per la fine, il testo SHALL NOT affermare che il
-comando non ha stampato: «Sta girando da {tempo}, l'uscita non è ancora arrivata». Una riga
+SHALL mostrare nel corpo `shell-silent-status`, presente dal primo istante. Da
+quanto gira SHALL stare solo a destra della riga (`tool-elapsed`), non anche qui.
+Sul motore nativo, che mostra l'output mentre esce e ne tiene la coda
+(CHAT-TOOL-11): «Non ha ancora scritto niente». Sugli altri, che possono tenerlo
+per la fine, il testo SHALL NOT affermare che il comando non ha stampato:
+«L'uscita non è ancora arrivata». Una riga
 che ha la coda viva (da `stream:tool_update`, dal catch-up o dalla storia,
 CHAT-TOOL-11) SHALL NOT mostrare `shell-silent-status`.
 Se il comando comincia con `sleep N` (secondi, o suffisso `s`/`m`/`h`) seguito
@@ -6591,7 +6620,7 @@ comandi muti restano muti. I testi passano dall'i18n.
 #### Scenario: un sleep si conta alla rovescia
 - **GIVEN** la chat su `:13334` con la CLI finta che lancia `Bash` `sleep 30`
 - **WHEN** il tool gira
-- **THEN** la riga dice da quanto gira e che l'uscita non è ancora arrivata
+- **THEN** la riga dice a destra da quanto gira, e sotto che l'uscita non è ancora arrivata
 - **AND** il conto alla rovescia scende
 
 #### Scenario: un comando che ha stampato non si dice muto in un'altra finestra

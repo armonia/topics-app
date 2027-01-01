@@ -38,6 +38,39 @@ async fn a_whole_turn_is_heard_and_the_broker_forgets_it() {
     assert!(w.broker.killed(ID));
 }
 
+/// The conversation of a turn that says when it is freed.
+struct Spec(Value, Arc<std::sync::atomic::AtomicBool>);
+
+impl std::borrow::Borrow<Value> for Spec {
+    fn borrow(&self) -> &Value {
+        &self.0
+    }
+}
+
+impl Drop for Spec {
+    fn drop(&mut self) {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// @covers PERF-REATTACH-01
+#[tokio::test]
+async fn the_conversation_sent_to_the_host_is_not_held_while_the_turn_runs() {
+    let w = World::new();
+    let freed: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+    let (detached, sent) = (w.detached.clone(), Spec(spec(), freed.clone()));
+    let running = tokio::spawn(async move { detached.run(sent, Heard::new(), RunOptions::default()).await });
+    w.broker.spec_written().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!running.is_finished() && freed.load(std::sync::atomic::Ordering::SeqCst), "the turn holds the copy it has sent");
+    // The text of it stays only until the host proves it has it.
+    assert!(w.detached.keeps_opening("topic:t1"), "a spec lost with its socket could not be sent again");
+    w.broker.feed(ID, &[json!({ "e": "text", "d": "a" })]);
+    assert!(!w.detached.keeps_opening("topic:t1"), "the turn holds the line its host has heard");
+    w.broker.feed(ID, &answer("hi"));
+    running.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn a_host_that_dies_without_its_ending_still_tells_the_chat() {
     let w = World::new();
@@ -264,6 +297,35 @@ async fn a_turn_nobody_follows_is_adopted_before_the_next_one() {
     assert_eq!(w.host.stray_answers(), ["work done after the restart"]);
 }
 
+/// The engine gives back the conversation its turn ended with: the rows are not read to rebuild
+/// one that would be thrown away. Without it they are, as before.
+/// @covers PERF-REATTACH-01
+#[tokio::test]
+async fn a_turn_found_again_hands_its_conversation_over_without_reading_the_rows() {
+    let rows = vec![json!({ "id": "1", "role": "user", "content": "kept in the rows" }), json!({ "id": "2", "role": "assistant", "content": "told in the rows" }), json!({ "id": "3", "role": "user", "content": "q" })];
+    let without = vec![json!({ "e": "text", "d": "no history" }), json!({ "e": "done" }), json!({ "e": "end" })];
+    for (ending, reads_expected, first) in [(answer("done while away"), 0, "q"), (without, 1, "kept in the rows")] {
+        let w = World::new();
+        w.broker.store(ID, &ending, false);
+        let (provider, reads) = w.provider_counting_reads(rows.clone());
+        assert_eq!(provider.reattach("topic:t1", Heard::new()).await, ReattachOutcome::Completed);
+        let ended = || w.host.turn_ends() > 0;
+        for _ in 0..200 {
+            if ended() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(ended(), "the end was never taken");
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), reads_expected);
+        w.broker.answer_with(vec![answer("next")]);
+        assert!(provider.send_chat("topic:t1", "go on", Heard::new(), SendOptions::default()).await);
+        let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
+        assert_eq!(sent["history"][0]["content"], first);
+        assert_eq!(sent["history"].as_array().unwrap().last().unwrap()["content"], "go on");
+    }
+}
+
 /// The options as the chat route writes them, down to the request of the model.
 async fn asked_by_the_route(w: &World, engine: NativeProvider, message: &str, options: Value) -> Value {
     let options: contract::SendOptions = serde_json::from_value(options).unwrap();
@@ -344,9 +406,10 @@ async fn an_idle_session_is_kept_warm_with_its_history_as_it_came() {
     let history = r#"[{"content":"q","role":"user"},{"role":"assistant","content":[{"text":"a","type":"text"}]}]"#;
     let end = format!("{{\"e\":\"end\",\"history\":{history}}}");
     w.broker.answer_with(vec![vec![json!({ "e": "done" }), serde_json::from_str(&end).unwrap()], answer("")]);
-    let provider = w.provider_with_keep_alive(30, 45);
+    // Wide apart: a Windows timer ticks every 16 ms, and a 30 ms ping could come after the 45 ms were over.
+    let provider = w.provider_with_keep_alive(400, 600);
     provider.send_chat("topic:t1", "q", Heard::new(), SendOptions::default()).await;
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    tokio::time::sleep(Duration::from_millis(1200)).await;
     let specs = w.broker.specs();
     // One ping: the next is due past the time an idle session is held warm.
     assert_eq!(specs.len(), 2);
@@ -418,8 +481,7 @@ async fn the_wired_engine_asks_the_guards_before_every_tool() {
     let ws = scratch("ws");
     run_wired_turn(&w, &api, &ws, heard.clone()).await;
     let results = heard.args_of("onToolResult");
-    // On Windows the guard refuses every command, before it reads which.
-    let expected = if cfg!(windows) { "Refused: the command guards are not available on Windows yet." } else { "Comando bloccato" }; // allow-italian: the refusal the model reads
+    let expected = "Comando bloccato"; // allow-italian: the refusal the model reads
     assert!(results[0][1].as_str().is_some_and(|reason| reason.starts_with(expected)), "{results:?}");
     assert_eq!(results[0][2], true);
     let _ = std::fs::remove_dir_all(&ws);

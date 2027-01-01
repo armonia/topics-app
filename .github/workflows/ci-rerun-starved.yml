@@ -15,7 +15,10 @@ on:
     # Every pull request workflow with a macOS job. Sidecar smoke was left out at first
     # and its smoke (macos-latest) stayed red from starvation on #2936, #2986, #2988.
     # So was channels: its macos job kept main red on 24/12 (run 51461672084).
-    workflows: [CI, Sidecar smoke, channels]
+    # So was the shell's own check: its one job is a Mac.
+    # Auto-bump is no pull request check, it ships the app: five times between 28 and 30
+    # December the Mac never came, and the version stayed a draft nobody received.
+    workflows: [CI, Sidecar smoke, channels, Tauri macOS check, Auto-bump]
     types: [completed]
 
 permissions:

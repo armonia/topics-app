@@ -28,6 +28,9 @@ pub struct CreateRunBody {
     /// The branch the run starts from, already on origin. Absent = the default one.
     #[serde(default)]
     pub base_branch: Option<String>,
+    /// The branch the repository integrates on, when it declares one.
+    #[serde(default)]
+    pub work_branch: Option<String>,
     /// Origin's commit identity.
     #[serde(default)]
     pub git_identity: Option<GitIdentity>,

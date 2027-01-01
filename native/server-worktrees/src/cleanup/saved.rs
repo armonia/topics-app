@@ -95,6 +95,22 @@ fn remote_tips(repo: &Path) -> Tips {
     Tips { tips, unread }
 }
 
+/// The head of the local `main` of a project that never publishes: there it is
+/// where work is saved, and a remote, if any, is an archive that stands still.
+fn local_main_where_nothing_is_published(db: &Db, repo: &Path) -> Option<String> {
+    let silent: Vec<Option<String>> = db
+        .read_blocking(|c| {
+            c.prepare("SELECT path FROM projects WHERE publish_mode = 'none'")?
+                .query_map([], |r| r.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .ok()?;
+    let here = canonical_text(&repo.to_string_lossy());
+    silent.iter().flatten().any(|path| canonical_text(path) == here).then_some(())?;
+    let head = git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}^{{commit}}", topics_server_core::work_branch::of(repo))]);
+    head.ok().then(|| head.stdout.trim().to_owned())
+}
+
 /// A symbolic link of the main checkout with the paths it stands for.
 #[derive(Debug, Clone)]
 struct Link {
@@ -269,6 +285,9 @@ pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
     let status = run_git(path, &["--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=none"], Vec::new(), LONG);
     if !status.ok() {
         return Some("git non risponde".into());
+    }
+    if !status.complete() {
+        return Some(format!("git non legge tutta la cartella: {}", status.stderr.trim()));
     }
     let lines: Vec<&str> = status.stdout.split('\n').filter(|l| is_kept_by_status(l)).collect();
     let tail = |l: &str| l.chars().skip(3).collect::<String>();
@@ -458,7 +477,8 @@ pub fn not_fully_saved(f: &CleanupFolder, src: &SavedSources, own_ignored: &dyn 
     if let Some(only) = only_in_folder(path, || own_ignored(path, repo)) {
         return Some(only);
     }
-    let tips = src.memo.tips.get(&f.repo, src.now_ms, || remote_tips(repo));
+    let mut tips = src.memo.tips.get(&f.repo, src.now_ms, || remote_tips(repo));
+    tips.tips.extend(local_main_where_nothing_is_published(db, repo));
     if let Some(local) = unpublished(f, head.stdout.trim(), &branches, &tips) {
         return Some(local);
     }

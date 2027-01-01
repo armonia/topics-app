@@ -1,3 +1,4 @@
+import '../../lib/i18n-board-words';
 /**
  * The message of a FAILED action on a card, in the reader's language.
  *
@@ -22,9 +23,15 @@ type Translate = (key: string, vars?: Record<string, string | number>) => string
 export function taskActionErrorMessage(raw: unknown, tr: Translate, fallback?: string): string {
   const text = (raw instanceof Error ? raw.message : String(raw ?? '')).trim();
   if (!text) return fallback ?? tr('board.actionError.failed');
+  // A button of a question that is over: nothing ran.
+  const code = (raw as { code?: unknown } | null)?.code;
+  if (code === 'question_superseded') return tr('board.task.questionSuperseded');
+  if (code === 'question_answered') return tr('board.task.questionAnswered');
   // The gate that surprises whoever approves: the parent does not close while a
   // child is open, and the child is visible on the card (the checklist expands in review).
   if (/open subtasks/i.test(text)) return tr('board.actionError.openSubtasks');
+  // The agent withdrew its question while the person was answering it.
+  if (/question is no longer open/i.test(text)) return tr('board.actionError.questionClosed');
   // "Stop" on a card with no turn in flight. The 409 was already there, but its
   // sentence is written for an agent: the reader is a person who just pressed a
   // button and saw nothing happen. This one also names the move that sets the

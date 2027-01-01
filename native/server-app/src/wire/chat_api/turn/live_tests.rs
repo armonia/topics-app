@@ -3,10 +3,10 @@
 
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 
-use topics_server_providers::registry::ports::{ProviderFactory, ProviderHolds, RegistrySettings};
 use topics_server_chat_api::ports::{AbortPorts, StreamPorts};
 use topics_server_providers::{AbortReason, Capability, ChatMessage, CompletionOptions, CompletionResult, ProviderError, SendOutcome};
 
+use crate::wire::chat_api::test_provider::only_provider;
 use super::*;
 
 /// `alive`: what it answers about its process, `None` for one that cannot tell.
@@ -53,32 +53,6 @@ impl Provider for Fake {
     }
 }
 
-struct Makes(Arc<Fake>);
-
-impl ProviderFactory for Makes {
-    fn create(&self, _: &ProviderConfig) -> Result<Arc<dyn Provider>, String> {
-        Ok(self.0.clone())
-    }
-    fn update(&self, _: &Arc<dyn Provider>, _: &ProviderConfig) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl RegistrySettings for Makes {
-    fn ai_provider(&self) -> Option<String> {
-        None
-    }
-    fn agent_runtime(&self) -> String {
-        "cli".into()
-    }
-}
-
-impl ProviderHolds for Makes {
-    fn is_held(&self, _: &str) -> bool {
-        false
-    }
-}
-
 /// The server of `sender_tests`, with the fake as its only provider.
 pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
     let app = server(name).await;
@@ -88,11 +62,7 @@ pub(super) async fn with_fake(name: &str) -> (Arc<App>, Arc<Fake>) {
 
 pub(super) fn fake_on(app: &App) -> Arc<Fake> {
     let fake = Arc::new(Fake::default());
-    let makes = Arc::new(Makes(fake.clone()));
-    let registry = Registry::new(makes.clone(), makes.clone(), makes);
-    registry.register(&ProviderConfig::new("openai")).expect("fake");
-    registry.set_default("fake").expect("default");
-    app.services.swap(Arc::new(registry));
+    only_provider(app, fake.clone());
     fake
 }
 
@@ -139,6 +109,27 @@ async fn a_silent_turn_is_closed_only_when_its_process_is_gone() {
     *lock(&fake.alive) = Some(false);
     assert!(run(&mut turn, || !answer(&app).1).await, "a dead process is waited for");
     assert!(answer(&app).0.contains("Response timed out"), "{:?}", answer(&app));
+}
+
+/// The engine of a turn the clock gave up can still answer. Its words went to the window
+/// and not to the row: at the next reload they were gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_that_comes_after_the_close_stays_on_the_row_under_the_cut() {
+    let (app, fake) = with_fake("live-late").await;
+    *lock(&fake.alive) = Some(false);
+    let mut turn = silent_turn(&app, 100, 600_000);
+    assert!(run(&mut turn, || !answer(&app).1).await, "never closed");
+    let cut = answer(&app).0;
+    turn.on_event(ProviderEvent::Done(Value::Null));
+    assert_eq!(answer(&app).0, cut, "the turn ending twice wrote something");
+
+    turn.on_event(ProviderEvent::TextDelta("The words ".into()));
+    turn.on_event(ProviderEvent::TextDelta("that came late.".into()));
+    turn.on_event(ProviderEvent::Done(Value::Null));
+    assert_eq!(answer(&app), (format!("{cut}\n\nThe words that came late."), false));
+    let blocks = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE session_key = 'topic:b' AND role = 'assistant'", [], |r| r.get(0))).expect("blocks");
+    let blocks = topics_server_db::decode_col(&blocks).expect("readable").unwrap_or_default();
+    assert!(blocks.contains("Response timed out") && blocks.contains("The words that came late."), "{blocks}");
 }
 
 /// CHAT-REL-03, the hard cap.
@@ -196,6 +187,7 @@ async fn the_cause_of_a_stop_is_written_as_it_was_said() {
     assert!(reaches("user") && !reaches("stall") && !reaches("send-now"));
 }
 
+/// @covers ASK-15
 /// ASK-15: releasing the wait alone handed the model an error, and it went on
 /// without the person in a chat nobody sees any more.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -244,6 +236,34 @@ async fn archiving_a_chat_that_waits_for_an_answer_stops_its_turn_and_keeps_the_
         let call = serde_json::from_str::<Value>(&call).expect("json")[0]["toolCall"].clone();
         assert_eq!((&call["status"], &call["askerGone"], &call["askEnded"]), (&json!("waiting_for_input"), &json!(true), &Value::Null), "{call}");
     }
+}
+
+/// The board's card answers through the review route: an agent stopped on its question must hear it there, because a
+/// resume waits for the end of the turn and the turn waits for the answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_from_a_card_in_review_reaches_the_agent_that_waits_for_it() {
+    use crate::wire::{chat_around::outbound::route_on_card, tasks::Board};
+    use topics_server_shared::server::ask_user_bridge::{AskUserBridge, AskUserBridgeOptions};
+    use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
+    let (app, _fake) = with_fake("live-card-answer").await;
+    sql(&app, "INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('t1', 'p', 'A card', 'review', 'b', 'x', 'x')".into()).await;
+    let (board, asks, bridge) = (app.services.get::<Board>(), app.services.get::<RoutedAsks>(), app.services.get::<AskUserBridge>());
+    bridge.begin_ask("topic:b", None, Some("When?"));
+    let asked = vec![
+        json!({ "question": "When?", "header": "when", "class": "decision", "options": [{ "label": "At 18", "description": "the night before" }, "At 9"] }),
+        json!({ "question": "New ones too?", "header": "who", "class": "decision", "options": ["Yes", "No"] }),
+    ];
+    let routed = tokio::task::block_in_place(|| route_on_card(&app.ctx, &board, &asks, "topic:b", asked)).expect("route").expect("the chat has a card");
+    assert!(routed.shown, "control: the questions are on the card");
+    let (told, heard) = std::sync::mpsc::channel();
+    bridge.wait_for_answer("topic:b", AskUserBridgeOptions { timeout_ms: Some(600_000), ..Default::default() }, move |end| drop(told.send(end.ok().map(|a| json!(a)))));
+    let words = "When?\n\u{2192} At 18 (the night before)\n\nNew ones too?\n\u{2192} No";
+    let (status, card) = ask(&app, "POST", "/api/boards/p/tasks/t1/review", &[("x-topics-action-origin", "interface".to_string())], json!({ "decision": "reject", "comment": words })).await;
+    assert_eq!((status, &card["status"]), (200, &json!("review")), "{card}");
+    assert_eq!(heard.recv_timeout(std::time::Duration::from_secs(5)), Ok(Some(json!({ "when": "At 18", "who": "No" }))));
+    assert!(asks.pending("t1").is_none(), "the question is over");
+    let said = app.ctx.db.read_blocking(|db| db.query_row("SELECT content FROM task_comments WHERE task_id = 't1' AND author = 'user'", [], |r| r.get::<_, String>(0))).expect("thread");
+    assert_eq!(said, words);
 }
 
 /// A tool event used to rewrite the whole row, twice: a turn cost its length squared.
@@ -306,6 +326,90 @@ async fn the_tools_of_a_long_turn_do_not_rewrite_its_row_at_every_event() {
     assert_eq!((tools(&row), &body["content"]), (62, &json!("said")));
 }
 
+/// A turn taken back after a restart keeps the row it found until it ends. Reading that row
+/// again at every event, and copying the timeline for every window, held whole cores and
+/// gigabytes for minutes. Measured against one reading of the same row, on the same machine.
+/// @covers PERF-REATTACH-01
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_taken_back_reads_its_row_once_and_shares_its_timeline() {
+    use topics_server_chat_api::ports::{StreamPorts, TurnBody};
+    let (app, _fake) = with_fake("live-reattach-cost").await;
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    let key = "topic:b";
+    let row = StreamPorts::open_partial_row(&ports, key, "")["id"].as_str().expect("row").to_string();
+    StreamPorts::start_stream(&ports, key, &row, true, true);
+    let tool = |i: usize| json!({ "kind": "tool", "toolCall": { "id": format!("t{i}"), "name": "Read", "status": "success", "result": "x".repeat(40), "args": { "a": 1, "b": [1, 2, 3], "c": "d" } } });
+    let mut old: Vec<Value> = (0..20_000).map(tool).collect();
+    old[1]["toolCall"]["userResponse"] = "at 18".into();
+    let text = serde_json::to_string(&old).expect("text");
+    let snapshot = json!({ "content": "a longer answer", "thinking": null, "toolCallsJson": null, "blocksJson": text });
+    let started = std::time::Instant::now();
+    drop(serde_json::from_str::<Value>(&text).expect("read"));
+    let one_reading = started.elapsed();
+
+    let produced: Vec<Value> = [0, 1].map(|i| json!({ "kind": "tool", "toolCall": { "id": format!("t{i}"), "status": "running" } })).into();
+    let persist = |blocks: &[Value]| {
+        let body = TurnBody { session_key: key, row_id: &row, blocks, content: "a", thinking: "", tracked_tools: blocks.len(), reattach_snapshot: Some(&snapshot) };
+        StreamPorts::persist_body(&ports, body, false, 1000, false);
+    };
+    // The first event writes the row whole: it is not what repeats.
+    persist(&produced[..1]);
+    let started = std::time::Instant::now();
+    for _ in 0..60 {
+        persist(&produced);
+    }
+    let spent = started.elapsed();
+    // Read at every event, the row cost two readings each: 120. A loaded machine gives 15 to 19.
+    assert!(spent < one_reading * 40, "60 events took {spent:?}, one reading of the row takes {one_reading:?}");
+
+    // What a window is shown is the replay, with the person's answer, and no copy per window.
+    let shown = || ports.prompt.streams().all().into_iter().find(|s| s.session_key == key).and_then(|s| s.replayed_blocks).expect("the replay");
+    let (one, other) = (shown(), shown());
+    assert!(Arc::ptr_eq(&one, &other), "two windows, two copies of the timeline");
+    assert_eq!((one.len(), &one[1]["toolCall"]["userResponse"]), (2, &json!("at 18")));
+    // The row does not shrink under what it held.
+    assert_eq!(lock(&ports.body.unsaved).blocks.len(), 20_000);
+    assert_eq!(lock(&ports.body.unsaved).replayed.clone().expect("replayed").0, "a longer answer");
+}
+
+/// A window that connects at any moment of a turn taken back gets every piece said so far: the
+/// timeline is handed over every ten, and what came after it was missing for the rest of the turn.
+/// @covers CCLI-04
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_window_that_connects_during_a_replay_misses_no_piece() {
+    use topics_server_chat_api::ports::{StreamPorts, TurnBody};
+    use crate::wire::chat::hub_ports::catchup_frames;
+    let (app, _fake) = with_fake("live-reattach-pieces").await;
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    let key = "topic:b";
+    let row = StreamPorts::open_partial_row(&ports, key, "")["id"].as_str().expect("row").to_string();
+    StreamPorts::start_stream(&ports, key, &row, true, true);
+    let snapshot = json!({ "content": "1 2 3 ", "thinking": null, "toolCallsJson": null, "blocksJson": r#"[{"kind":"text","text":"1 2 3 "}]"# });
+    StreamPorts::open_replay(&ports, key, &row, &snapshot, &[]);
+    let shown = || {
+        let frame = catchup_frames(&app, &|_| true).into_iter().find(|f| f["sessionKey"] == key).expect("frame");
+        let text = |kind: &str| frame["blocks"].as_array().into_iter().flatten().filter(|b| b["kind"] == kind).filter_map(|b| b["text"].as_str()).collect::<String>();
+        assert_eq!((text("text"), text("thinking")), (frame["content"].as_str().unwrap_or_default().to_string(), frame["thinking"].as_str().unwrap_or_default().to_string()));
+        frame
+    };
+    let (mut said, mut blocks) = (String::new(), vec![json!({ "kind": "text", "text": "" })]);
+    for piece in 1..=25 {
+        said.push_str(&format!("{piece} "));
+        blocks[0]["text"] = said.clone().into();
+        StreamPorts::update_stream_content(&ports, key, &said, "");
+        if piece % 10 == 0 {
+            let body = TurnBody { session_key: key, row_id: &row, blocks: &blocks, content: &said, thinking: "", tracked_tools: 0, reattach_snapshot: Some(&snapshot) };
+            StreamPorts::persist_body(&ports, body, true, 100, false);
+        }
+        assert_eq!(shown()["content"], json!(said), "after piece {piece}");
+    }
+    // Reasoning after the text is a block of its own, and so is the text that follows it.
+    StreamPorts::update_stream_content(&ports, key, &said, "hm");
+    StreamPorts::update_stream_content(&ports, key, &format!("{said}26 "), "hm");
+    let kinds: Vec<Value> = shown()["blocks"].as_array().expect("blocks").iter().map(|b| b["kind"].clone()).collect();
+    assert_eq!(kinds, ["text", "thinking", "text"]);
+}
+
 /// The final write of an answer is refused while another holds the database: it
 /// is owed, not lost.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -329,4 +433,30 @@ async fn a_final_write_the_database_refused_lands_once_it_is_free() {
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("never written: {:?}", answer(&app));
+}
+
+/// PROJECT-15: the chats of a deleted project stay, and none goes on spending
+/// where the person no longer sees it. The chats of the others are not touched.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deleting_a_project_stops_the_turns_of_its_chats() {
+    let (app, fake) = with_fake("live-project").await;
+    sql(&app, "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/work/project', 'x', 'x'), ('q', 'q', 'q', '/work/other', 'x', 'x')".into()).await;
+    let _turn = silent_turn(&app, 600_000, 600_000);
+    let streams = app.services.get::<topics_server_prompt::service::PromptService>();
+    let working = || streams.streams().is_streaming("topic:b").is_some();
+    assert!(working());
+
+    assert_eq!(ask(&app, "DELETE", "/api/projects/q", &[], json!({})).await.0, 200);
+    assert!(working() && lock(&fake.aborts).is_empty(), "another project's chat was stopped");
+    assert_eq!(ask(&app, "DELETE", "/api/projects/nobody", &[], json!({})).await.0, 404);
+    assert!(working(), "a refusal stopped a chat");
+
+    let (status, said) = ask(&app, "DELETE", "/api/projects/p", &[], json!({})).await;
+    assert_eq!((status, &said["ok"]), (200, &json!(true)), "{said}");
+    assert_eq!(lock(&fake.aborts).len(), 1, "the engine was not told to stop");
+    assert!(!working(), "the turn goes on after its project is gone");
+    let open = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM messages WHERE session_key = 'topic:b' AND partial != 0", [], |r| r.get::<_, i64>(0))).await.expect("messages");
+    assert_eq!(open, 0, "an answer is still being written");
+    let chats = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM topics WHERE id = 'b' AND archived = 0", [], |r| r.get::<_, i64>(0))).await.expect("chats");
+    assert_eq!(chats, 1, "the chat itself stays");
 }

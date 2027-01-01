@@ -22,6 +22,7 @@ import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { canonicalTmpRoot } from "./helpers/test-server";
+import { blockedBy } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -94,7 +95,7 @@ test.describe("Board: a frame's field reaches the card", () => {
     const { target, other, otherText } = await openBoard(page, "blocked");
     await patch(page, target, { blockedByTaskId: other });
     // A card blocked by an open one stays in its column, at the foot.
-    await expect(page.locator(`[data-task-card="${target}"]`).getByText(`aspetta: ${otherText}`)).toBeVisible({ timeout: 10_000 });
+    await expect(blockedBy(page.locator(`[data-task-card="${target}"]`))).toContainText(otherText, { timeout: 10_000 });
   });
 
   test("the subtask checklist follows a new subtask", async ({ page }) => {

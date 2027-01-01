@@ -12,10 +12,10 @@ import { partitionToolGroup } from './toolGrouping';
 import { foldFinishedTurn, type FoldableGroup } from './turnFold';
 
 const SPEC = {
-  title: 'Sitges',
+  title: 'Lidofinto',
   options: [
-    { title: 'Beach Haven', price: '184 €' },
-    { title: 'Nautilus', price: 184, recommended: true },
+    { title: 'Casa Campione', price: '184 €' },
+    { title: 'Faro Finto', price: 184, recommended: true },
   ],
 };
 const RESULT = 'shown in chat · compare · 2 options · page https://127.0.0.1:3333/v/0123456789abcdef';
@@ -55,7 +55,7 @@ test('a finished turn folds the work and keeps the view in sight, before the ans
   const groups: FoldableGroup[] = [
     { kind: 'tools', startIdx: 0, tools },
     { kind: 'view', idx: 3, tool: shown('v1'), view },
-    { kind: 'text', idx: 4, text: 'Nautilus, per la suite tutta vostra.' },
+    { kind: 'text', idx: 4, text: 'Faro Finto, per la suite tutta vostra.' },
   ];
   const fold = foldFinishedTurn(groups, false)!;
   expect(fold.map((p) => (p.folded ? p.tools.map((t) => t.id) : p.group.kind))).toEqual([['r1', 'r2', 'r3'], 'view', 'text']);

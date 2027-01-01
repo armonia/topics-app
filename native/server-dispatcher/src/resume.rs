@@ -20,7 +20,7 @@ use crate::ports_helpers::{BoxFut, DelegatedHost};
 use crate::resume_rules::*;
 use crate::state::{HeldWrite, SlotWait};
 use crate::support::{
-    hold_key, is_mirror_card, js_trim, user_clock_line, utf16_prefix, CHIP_QUEUED, CHIP_WORKING, HELD_RESUME_REFRESH_MS, RESUME_SLOT_RETRY_MS, RESUME_WAIT_OPENINGS,
+    hold_key, is_mirror_card, js_trim, user_clock_line, utf16_prefix, CHIP_QUEUED, CHIP_WORKING, HELD_RESUME_WORDS_MS, HELD_WORKTREE_REREAD_MS, RESUME_SLOT_RETRY_MS, RESUME_WAIT_OPENINGS,
     WAITING_MEMORY,
 };
 use crate::types::{text, ResumeOpts, TaskExt};
@@ -166,7 +166,9 @@ impl Engine {
             _ => true,
         });
         let clock_line = user_clock_line(self.ports.as_ref(), self.clock());
-        resume_prompt(task.id(), message, has_bar, &clock_line)
+        let prompt = resume_prompt(task.id(), message, has_bar, &clock_line);
+        let branch = self.ports.work_branch(task.project_id());
+        prompt.replace("LOCAL merge onto main", &format!("LOCAL merge onto {branch}"))
     }
 
     /// The nudge through the claim on the task; if the service does not answer, the whole text goes.
@@ -210,7 +212,7 @@ impl Engine {
         if let Some(day) = self.spend_day_block().filter(|d| !d.is_empty()) {
             return Some(Hold::of(self.ports.resume_day_spend_sentence(&day), Some("spend")));
         }
-        if let Some(card) = self.spend_task_block(t.get("agentCostCents").and_then(Value::as_f64)).filter(|c| !c.is_empty()) {
+        if let Some(card) = self.spend_task_block(t.get("agentCostCents").and_then(Value::as_f64), t.get("agentTokens").and_then(Value::as_f64)).filter(|c| !c.is_empty()) {
             return Some(Hold::of(card, None));
         }
         if let Some(pressure) = self.pressure_block().filter(|p| !p.is_empty()) {
@@ -349,8 +351,14 @@ impl Engine {
         let last = self.core.held_written.borrow().get(task_id).cloned();
         let queued = t.dispatch_state() == Some(CHIP_QUEUED);
         let row_says = queued && t.dispatch_error() == row_reason.as_deref();
+        // The pressure is one wait whatever it says: its figures and its motive move
+        // at every reading, and each write re-sent the card's board page.
+        let hot = self.ports.machine_hot();
+        let same_wait = |last_key: &str| {
+            last_key == key || (kind == Some("pressure") && floor_block != hot && last_key.starts_with("pressure:"))
+        };
         let same_hold = row_says
-            || last.as_ref().is_some_and(|l| self.clock() - l.at < HELD_RESUME_REFRESH_MS && queued && t.dispatch_error() == l.reason.as_deref() && l.key == key);
+            || last.as_ref().is_some_and(|l| self.clock() - l.at < HELD_RESUME_WORDS_MS && queued && t.dispatch_error() == l.reason.as_deref() && same_wait(&l.key));
         let block = kind.map(|kind| json!({ "kind": kind, "reason": row_reason }));
         let written = HeldWrite { at: self.clock(), key: key.clone(), reason: row_reason.clone() };
         if row_says {
@@ -417,7 +425,7 @@ impl Engine {
     /// BUN DEFECT, reproduced: with dirty work those checks are skipped, so the
     /// hold can be written on a card another resume has just started.
     ///
-    /// Within [`HELD_RESUME_REFRESH_MS`] the last reading of the worktree answers
+    /// Within [`HELD_WORKTREE_REREAD_MS`] the last reading of the worktree answers
     /// "it stays here". It never answers "it leaves": a seat found with it has the
     /// worktree read again before the card moves.
     async fn move_held_resume(self: &Rc<Self>, t: &Task) -> PortResult<Option<bool>> {
@@ -463,7 +471,7 @@ impl Engine {
     fn recent_worktree(self: &Rc<Self>, t: &Task) -> Option<Option<LiveWorktree>> {
         let probed = self.resume.probed.borrow();
         let last = probed.get(t.id())?;
-        let recent = self.clock() - last.at < HELD_RESUME_REFRESH_MS && last.topic.as_deref() == t.assigned_topic_id();
+        let recent = self.clock() - last.at < HELD_WORKTREE_REREAD_MS && last.topic.as_deref() == t.assigned_topic_id();
         recent.then(|| last.live.clone())
     }
 
@@ -573,12 +581,13 @@ impl Engine {
         let t0 = self.clock();
         let usage0 = self.anchor_usage(task_id, session_key, t.model());
         self.start_live_turn(t, session_key, t0, usage0, t.model(), false);
+        let (human_message, opts) = self.with_owed_answers(task_id, human_message, opts);
         // The nudge goes through the claim on the task, a resume never does.
         let content = if opts.continuation {
             let last_chance = t.get("dispatchAttempts").and_then(Value::as_u64).is_some_and(|n| n >= u64::from(self.attempt_cap(t)));
             self.claimed_nudge(task_id, continue_nudge(task_id, last_chance))
         } else {
-            self.build_resume(t, human_message)
+            self.build_resume(t, &human_message)
         };
         // Lean: the session already carries the envelope of the kickoff.
         let mut options = json!({ "timeoutMs": timeout_ms, "idleMs": idle_ms, "contextMode": "lean" });

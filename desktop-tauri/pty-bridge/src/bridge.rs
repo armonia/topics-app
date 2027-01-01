@@ -1,4 +1,4 @@
-// PTY Bridge Daemon — a Rust port of server/pty-bridge.mjs (unix implementation).
+// PTY Bridge Daemon — a Rust port of runtime/bridges/pty-bridge.mjs (unix implementation).
 //
 // The compiled Bun server CANNOT run node-pty (it needs Node, not Bun), so on a
 // virgin install shell/claude-code tabs never opened. This standalone binary

@@ -20,7 +20,7 @@ import {
   type RouteKey,
 } from "./check-route-latency";
 import { relativeVerdict, type PairedPass } from "./route-latency-base";
-import { readRouteFault, applyRouteFault, currentRouteFault, setRouteFault } from "../server/lib/route-fault";
+import { readRouteFault, applyRouteFault, currentRouteFault, setRouteFault } from "./lib/route-fault";
 import { baselineEnvKey, baselineCandidates, pickBaselinePath } from "./route-latency-baseline-pick";
 
 /**

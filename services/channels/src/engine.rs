@@ -421,7 +421,7 @@ fn close_rule(t: &Turn, exe: &str) -> String {
         return String::new();
     }
     let how = match t.thread.filter(|th| !th.is_empty()) {
-        Some(th) if !t.meta.walled => format!(" Se chi ha chiesto dice che va bene o di chiudere, chiudilo tu: `{exe} thread chiudi {th}`, poi una riga «Chiuso.». Se lo chiudi perché è un doppione di un altro thread dello stesso discorso, usa sempre `{exe} thread chiudi {th} --doppione-di <thread tenuto>`: così i lavori legati passano al thread tenuto e un gemello già fatto o in corso lì viene fermato."),
+        Some(th) if !t.meta.walled => format!(" Se chi ha chiesto dice che va bene o di chiudere, chiudilo tu: `{exe} thread chiudi {th}` e rispondi con una riga «Chiuso.»: il servizio archivia il thread dopo aver consegnato la risposta, non scrivere altro dopo. Se lo chiudi perché è un doppione di un altro thread dello stesso discorso, usa sempre `{exe} thread chiudi {th} --doppione-di <thread tenuto>`: così i lavori legati passano al thread tenuto e un gemello già fatto o in corso lì viene fermato."),
         _ => String::new(),
     };
     format!(
@@ -1654,6 +1654,31 @@ fn steer_state_of(cfg: &EngineCfg, c: &Chat, steer_id: &str) -> Option<String> {
     r.body_mut().read_json::<Value>().ok()?["state"].as_str().map(str::to_string)
 }
 
+/// Every how often the state of a message Topics holds is read.
+const HELD_POLL: Duration = Duration::from_secs(5);
+
+/// The row of a message Topics answered 202 for, once a turn carries it. None
+/// when nothing says so any more (a restart, a Stop, an older Topics): the
+/// sender then sends it again, under the same key.
+fn held_row(cfg: &EngineCfg, c: &Chat, steer_id: &str, start: Instant) -> Option<String> {
+    while start.elapsed() < max_turn() {
+        let url = format!("{}/api/chat/steer", cfg.topics);
+        let mut r = http(10).get(&url).query("sessionKey", &c.session_key).query("id", steer_id).call().ok()?;
+        if r.status().as_u16() != 200 {
+            return None;
+        }
+        let v = r.body_mut().read_json::<Value>().ok()?;
+        if let Some(row) = v["messageId"].as_str() {
+            return Some(row.to_string());
+        }
+        if !matches!(v["state"].as_str(), Some("pending" | "taken" | "returned")) {
+            return None;
+        }
+        std::thread::sleep(HELD_POLL);
+    }
+    None
+}
+
 /// The pause before posting again, after an answer with `code`. A 202 means the message is already queued inside Topics:
 /// asking every 5 seconds was 120 requests in ten minutes of one long turn, so the pause doubles up to 30 seconds.
 fn resend_pause(before: Duration, code: u16) -> Duration {
@@ -1696,11 +1721,15 @@ fn chat_turn(cfg: &EngineCfg, c: &Chat, text: &str, id: i64, seed: &str, sender:
         };
         let code = r.status().as_u16();
         pause = resend_pause(pause, code);
-        // 202: Topics tiene questo messaggio in attesa dentro il turno in volo (uno steer con la nostra chiave): si
-        // riprova, finito quel turno lo avrà letto (duplicate_message) o mandato da solo
+        // 202 means Topics has the message: its state is asked until a turn carries it, and it is posted again (same
+        // key, at a growing pause) only when nothing says where it went.
         if code == 202 {
             if !std::mem::replace(&mut behind, true) {
                 wait_log("attesa_dietro_altro_turno", id, "Topics tiene il messaggio dentro il turno in volo");
+            }
+            let v = r.body_mut().read_json::<Value>().unwrap_or(Value::Null);
+            if let Some(row) = v["steerId"].as_str().and_then(|sid| held_row(cfg, c, sid, start)) {
+                return wait_after(cfg, c, id, &row, start);
             }
             continue;
         }
@@ -3362,7 +3391,7 @@ pub(crate) mod tests {
         assert_eq!(finish_text("Ciao ⚠️ occhio".into()).unwrap(), "Ciao ⚠️ occhio", "il simbolo conta solo in apertura");
     }
 
-    /// EI20, 04/11: il turno chiuso da Topics con un motivo diverso da `done` è un guasto anche se ha del testo.
+    /// cliente, 04/11: il turno chiuso da Topics con un motivo diverso da `done` è un guasto anche se ha del testo.
     #[test]
     fn a_message_not_ended_as_done_is_a_failure() {
         let msg = |reason: Value| json!({"content": "Ecco l'elenco che chiedevi", "partial": false, "endReason": reason});
@@ -3893,6 +3922,42 @@ pub(crate) mod tests {
         // ripreso dopo un riavvio il messaggio composto cambia (porta l'ora), la chiave no: Topics lo riconosce
         assert_eq!(chat_turn(&cfg, &c, "(14:19) ciao", 1, "ciao", None, None).unwrap(), "Risposta");
         assert!(t0.elapsed() < Duration::from_secs(30));
+    }
+
+    /// A 202 is Topics holding the message: it is posted once, then only asked about.
+    #[test]
+    fn a_message_topics_holds_is_not_posted_again() {
+        let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        use std::io::Write;
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel::<&str>();
+        std::thread::spawn(move || {
+            let mut asked = 0;
+            for conn in l.incoming() {
+                let Ok(mut c) = conn else { continue };
+                let req = read_request(&mut c);
+                let (status, body) = if req.starts_with("POST /api/chat") {
+                    let _ = tx.send("post");
+                    ("202 Accepted", json!({"held": true, "code": "machine_busy", "steerId": "k1"}))
+                } else if req.starts_with("GET /api/chat/steer") {
+                    asked += 1;
+                    ("200 OK", if asked == 1 { json!({"state": "pending"}) } else { json!({"state": "taken", "messageId": "u1"}) })
+                } else if req.starts_with("GET /api/topics/T/messages/a1") {
+                    ("200 OK", json!({"message": {"id": "a1", "content": "Risposta", "partial": false, "latencyMs": 5, "blocks": [{"kind": "text", "text": "Risposta"}]}}))
+                } else if req.starts_with("GET /api/topics/T/messages") {
+                    ("200 OK", json!({"messages": [{"id": "u1", "role": "user"}, {"id": "a1", "role": "assistant"}]}))
+                } else {
+                    ("404 Not Found", json!({}))
+                };
+                let body = body.to_string();
+                let _ = write!(c, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let cfg = EngineCfg { agents: HashMap::new(), policy: None, model: "m".into(), topics: format!("http://127.0.0.1:{port}"), effort: "low".into(), whisper: None, guest_budget_usd: 1.0, guest_domains: vec![], guest_context_max: 100_000, default_agent: "main".into() };
+        let c = Chat { id: "T".into(), session_key: "topic:T".into(), prompt: String::new(), name: String::new() };
+        assert_eq!(chat_turn(&cfg, &c, "ciao", 3, "ciao", None, None).unwrap(), "Risposta");
+        assert_eq!(rx.try_iter().count(), 1);
     }
 
     /// Un Topics finto con un turno nativo in volo: il messaggio va con `steer`, con la chiave del turno vero, e lo stato

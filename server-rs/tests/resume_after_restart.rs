@@ -12,8 +12,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -75,30 +74,49 @@ struct Row {
     partial: bool,
 }
 
+/// The bodies of the turns the model was asked, in order.
+type Asked = Arc<Mutex<Vec<String>>>;
+
 /// An OpenAI-compatible endpoint: its first answer stops after one piece and
 /// stays open, every later one is whole.
-fn model() -> (u16, Arc<AtomicUsize>) {
+fn model() -> (u16, Asked) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = asked.clone();
+    let asked = Asked::default();
+    let bodies = asked.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let count = count.clone();
-            std::thread::spawn(move || answer(stream, &count));
+            let bodies = bodies.clone();
+            std::thread::spawn(move || answer(stream, &bodies));
         }
     });
     (port, asked)
 }
 
-fn answer(mut stream: TcpStream, asked: &AtomicUsize) -> Option<()> {
+/// The cut turn was asked twice: once before the stop, once after.
+fn assert_asked_twice(asked: &Asked, server: &Server) {
+    let bodies = asked.lock().unwrap().clone();
+    assert_eq!(bodies.len(), 2, "the model was asked:\n{}\n{}", bodies.join("\n"), server.log());
+}
+
+/// A connection opened and closed with nothing in it, as a client that gives up
+/// leaves behind: it is not a turn.
+fn connect_and_leave(port: u16) {
+    drop(TcpStream::connect(("127.0.0.1", port)).unwrap());
+}
+
+fn answer(mut stream: TcpStream, asked: &Asked) -> Option<()> {
     let mut reader = BufReader::new(stream.try_clone().ok()?);
     let mut first = String::new();
-    reader.read_line(&mut first).ok()?;
+    if reader.read_line(&mut first).ok()? == 0 {
+        return None;
+    }
     let mut length = 0;
     loop {
         let mut header = String::new();
-        reader.read_line(&mut header).ok()?;
+        if reader.read_line(&mut header).ok()? == 0 {
+            return None;
+        }
         if let Some(value) = header.to_ascii_lowercase().strip_prefix("content-length:") {
             length = value.trim().parse().ok()?;
         }
@@ -106,14 +124,24 @@ fn answer(mut stream: TcpStream, asked: &AtomicUsize) -> Option<()> {
             break;
         }
     }
-    reader.read_exact(&mut vec![0; length]).ok()?;
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).ok()?;
     if first.contains("/models") {
         let body = r#"{"data":[{"id":"test-model"}]}"#;
         return write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).ok();
     }
+    let mut request = first.split_whitespace();
+    if request.next() != Some("POST") || !request.next().is_some_and(|path| path.ends_with("/chat/completions")) {
+        return write!(stream, "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").ok();
+    }
+    let turn = {
+        let mut bodies = asked.lock().unwrap();
+        bodies.push(String::from_utf8_lossy(&body).into_owned());
+        bodies.len()
+    };
     let piece = |text: &str| format!("data: {}\n\n", json!({ "choices": [{ "index": 0, "delta": { "content": text }, "finish_reason": null }] }));
     write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").ok()?;
-    if asked.fetch_add(1, Ordering::SeqCst) == 0 {
+    if turn == 1 {
         stream.write_all(piece("cut-here").as_bytes()).ok()?;
         std::thread::sleep(WAIT);
         return Some(());
@@ -134,10 +162,11 @@ fn an_endpoint_turn_is_sent_again(name: &str, signal: &str, archived: bool) {
         std::thread::sleep(Duration::from_millis(50));
     }
     let open = server.send_until(&session, "cut-here");
+    connect_and_leave(model_port);
     server.restart(signal);
     drop(open);
     let rows = server.rows_when(&session, |rows| rows.iter().any(|r| r.content == "whole answer" && !r.partial));
-    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    assert_asked_twice(&asked, &server);
     assert!(rows.iter().all(|r| !r.partial), "{rows:?}");
     // An asked stop keeps the text already shown.
     if signal == "-TERM" {
@@ -185,7 +214,7 @@ fn a_cut_turn_waits_for_the_providers_of_the_boot() {
     server.restart("-KILL");
     drop(open);
     server.rows_when(&session, |rows| rows.iter().any(|r| r.content == "whole answer" && !r.partial));
-    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    assert_asked_twice(&asked, &server);
 }
 
 /// A CLI that answers in two pieces, the second once `gate` exists. It notes
@@ -229,13 +258,51 @@ fn a_cli_turn_is_followed_again(name: &str, signal: &str) {
     server.start();
     let (_, session) = server.chat("claude-code");
     let open = server.send_until(&session, "first-half");
+    assert!(server.lossless(), "LOSSLESS-09: the broker keeps this turn\n{}", server.log());
     server.restart(signal);
+    assert!(server.lossless(), "LOSSLESS-09: it still does after the restart\n{}", server.log());
     drop(open);
     std::fs::write(gate, "").unwrap();
     let rows = server.rows_when(&session, |rows| rows.iter().any(|r| r.role == "assistant" && r.content.contains("second-half") && !r.partial));
     let answers: Vec<&str> = rows.iter().filter(|r| r.role == "assistant").map(|r| r.content.trim()).collect();
     assert_eq!(answers, ["first-half second-half"], "{}", server.log());
     assert_eq!(std::fs::read_to_string(spawned).unwrap().lines().count(), 1, "the turn was run again, not followed");
+}
+
+/// One turn the server would take down with it is enough, whoever else is safe.
+/// @covers LOSSLESS-09
+#[test]
+fn a_turn_inside_the_server_beside_one_in_the_broker_is_a_loss() {
+    let (model_port, _) = model();
+    let mut server = Server::new("mixed", true);
+    let (gate, _) = fake_cli(&server.root);
+    server.start();
+    server.api("POST", "/api/providers/endpoints", json!({ "label": "Test", "baseUrl": format!("http://127.0.0.1:{model_port}/v1") }));
+    assert!(server.lossless(), "nobody at work\n{}", server.log());
+    let _cli = server.send_until(&server.chat("claude-code").1, "first-half");
+    assert!(server.lossless(), "{}", server.log());
+    let _endpoint = server.send_until(&server.chat("direct-test").1, "cut-here");
+    assert!(!server.lossless());
+    std::fs::write(gate, "").unwrap();
+}
+
+/// With the broker off the turn of a CLI is a child of the server.
+/// @covers LOSSLESS-09
+#[test]
+fn with_the_broker_off_no_restart_is_lossless() {
+    let mut server = Server::new("broker-off", true);
+    server.env.push(("TOPICS_AI_BRIDGE".into(), "0".into()));
+    let (gate, spawned) = fake_cli(&server.root);
+    server.start();
+    assert!(!server.lossless());
+    let (_, session) = server.chat("claude-code");
+    let open = server.send_until(&session, "first-half");
+    assert!(!server.lossless());
+    server.restart("-TERM");
+    drop(open);
+    std::fs::write(gate, "").unwrap();
+    server.rows_when(&session, |rows| rows.iter().any(|r| r.role == "assistant" && r.content.contains("second-half") && !r.partial));
+    assert_eq!(std::fs::read_to_string(spawned).unwrap().lines().count(), 2, "the turn was cut and run again\n{}", server.log());
 }
 
 #[test]

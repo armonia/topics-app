@@ -1,103 +1,46 @@
 /**
- * The message thread in Rust (`native/server-prompt/src/thread`) against
- * `server/app-context/`: the same operations on two copies of one database,
- * then the answers and every row compared byte for byte.
+ * The message thread in Rust (`native/server-prompt/src/thread`) held to what
+ * the Bun server did: the same operations on the same rows, then the answers
+ * and every row compared. What Bun did (answers, rows, ids, log, long ones as a
+ * SHA-256) is in `thread.cases.json`, with the answers of the functions of other
+ * areas (ports) that the driver calls back for.
  *
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   cargo build --release --manifest-path native/server-prompt/Cargo.toml
  *   bun test ./native/server-prompt/parity/thread.test.ts
  *
- * The functions of other areas (ports) are Bun's own: the driver calls back.
- *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawn } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { closeDatabase, initDatabase } from "../../../server/db";
-import { createAppStatements, topicListColumns, topicScanColumns } from "../../../server/app-context/app-statements";
-import { createMessageThreadReads } from "../../../server/app-context/message-thread-reads";
-import { createMessageThreadWrites } from "../../../server/app-context/message-thread-writes";
-import { createMessageBranches } from "../../../server/app-context/message-branches";
-import { createStreamRegistry } from "../../../server/app-context/stream-registry";
-import { isReusableHeadstone } from "../../../server/lib/empty-turn-headstone";
-import { walkActiveThread } from "../../../server/lib/thread-skeleton";
-import { blocksColumn, putToolOutputs, restoreToolOutputs, type MovedOutput } from "../../../server/lib/tool-output-store";
-import { keepFirstTimes } from "../../../server/lib/tool-call-times";
-import { redactDeep } from "../../../server/lib/secret-redaction";
-import { closeQuestionsAnsweredBy } from "../../../server/services/open-questions";
-import { isEmptyAssistantTurn } from "../../../shared/empty-turn";
-import { blocksForDisk, toolCallsColumnForRow, toolCallsForDisk } from "../../../shared/lean-tool-call";
-import { decodeCol, encodeCol } from "../../../shared/message-blob";
-import { hasMachineMark } from "../../../shared/prompt-number";
-import { knownDetailTypes, parseToolCallDetail } from "../../../shared/tool-call-detail";
+import { migratedDatabase } from "../../chat-schema";
+import { recordedCases } from "../../recorded";
+import { encodeCol } from "../../../shared/message-blob";
 
-const REPO = join(import.meta.dir, "../../..");
 const BIN = join(import.meta.dir, "../target/release", process.platform === "win32" ? "thread_driver.exe" : "thread_driver");
 const NOW = Date.parse("2026-10-01T10:00:00.000Z");
 const TABLES = ["messages", "active_branches", "topic_pinned_messages", "mentions", "compaction_markers", "message_tool_outputs"];
 
+const cases = recordedCases(import.meta.path);
+const sha = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+
 const root = mkdtempSync(join(tmpdir(), "thread-parity-"));
 let ids = 0;
-const log: string[] = [];
-
-type Wire = string | number | null | { blob: number[] };
-const wire = (v: string | Uint8Array | number | null | undefined): Wire => (v instanceof Uint8Array ? { blob: [...v] } : (v ?? null));
-const unwire = (v: any) => (v && typeof v === "object" ? new Uint8Array(v.blob) : v);
-
-/** A scratch database for the port that stores split tool output. */
-const scratch = new Database(":memory:");
-scratch.run("CREATE TABLE message_tool_outputs (message_id TEXT PRIMARY KEY, body BLOB NOT NULL)");
 
 let rustDbPath = "";
-const ports: Record<string, (...a: any[]) => unknown> = {
-  decodeCol: (v) => decodeCol(unwire(v)),
-  encodeCol: (s) => wire(encodeCol(s)),
-  parseDetail: (d) => parseToolCallDetail(d),
-  knownType: (t) => knownDetailTypes.has(t),
-  redactDeep: (v) => redactDeep(v),
-  toolCallsForDisk: (c) => toolCallsForDisk(c),
-  toolCallsColumnForRow: (c, b) => toolCallsColumnForRow(c, b),
-  blocksForDisk: (b) => blocksForDisk(b),
-  blocksColumn: (blocks, final) => {
-    const col = blocksColumn(blocks, final);
-    if (!col.moved) return { value: wire(col.value), split: null };
-    scratch.run("DELETE FROM message_tool_outputs");
-    putToolOutputs(scratch, "m", col.moved, col.stubbed!, col.original!);
-    const row = scratch.query("SELECT body FROM message_tool_outputs").get() as { body: Uint8Array };
-    return { value: wire(col.value), split: wire(row.body) };
-  },
-  restore: (blocks, body) => {
-    if (!body) return blocks;
-    const stored = new Map(Object.entries(JSON.parse(decodeCol(unwire(body))!) as Record<string, MovedOutput>));
-    restoreToolOutputs(blocks, stored);
-    return blocks;
-  },
-  walk: (rows, active) => walkActiveThread(rows, (k) => active[k]).map((n) => ({ id: n.row.id, siblingCount: n.siblingCount, activeBranchIndex: n.activeBranchIndex })),
-  keepFirstTimes: (a, b) => keepFirstTimes(a, b),
-  hasMachineMark: (b) => hasMachineMark(b ?? undefined),
-  headstone: (row, now) => isReusableHeadstone(row, now),
-  emptyTurn: (m) => isEmptyAssistantTurn(m),
-  closeQuestions: (sk, content) => {
-    const db = new Database(rustDbPath);
-    try {
-      return closeQuestionsAnsweredBy(db, sk, content);
-    } finally {
-      db.close();
-    }
-  },
-};
 
 const child = spawn(BIN, [], { stdio: ["pipe", "pipe", "ignore"] });
 let onAnswer: ((v: any) => void) | null = null;
 createInterface({ input: child.stdout! }).on("line", (line) => {
   const message = JSON.parse(line);
   if (message.call) {
-    const value = ports[message.call]!(...message.args);
-    child.stdin!.write(`${JSON.stringify(value === undefined ? null : value)}\n`);
+    const value = cases.take(`port ${message.call} ${sha(JSON.stringify(message.args)).slice(0, 16)}`);
+    child.stdin!.write(`${JSON.stringify(value)}\n`);
     return;
   }
   onAnswer?.(message);
@@ -106,51 +49,6 @@ const rust = (op: string, args: unknown[], startIds: number) => new Promise<{ ok
   onAnswer = done;
   child.stdin!.write(`${JSON.stringify({ db: rustDbPath, op, args, now: Date.now(), ids: startIds })}\n`);
 });
-
-function bunSide(db: Database) {
-  const { stmts } = createAppStatements({ db });
-  const reads = createMessageThreadReads({ MESSAGES_DIR: "/m", db, stmts });
-  const writes = createMessageThreadWrites({ db, stmts, ...reads, onQuestionsAnswered: (t) => log.push(`answered ${t}`) });
-  const branches = createMessageBranches({ db, stmts, rowToMessage: reads.rowToMessage, metaParams: reads.metaParams });
-  const turnLedger = { set: (s: string, _k: string, on: boolean) => log.push(`route ${s} ${on}`), noteEnd: (s: string) => log.push(`awaits ${s}`) };
-  const streams = createStreamRegistry({ db, activeStreams: new Map(), turnLedger: turnLedger as never });
-  const w = writes, r = reads, b = branches;
-  const ops: Record<string, (...a: any[]) => unknown> = {
-    loadActiveThread: r.loadActiveThread,
-    loadHistory: (sk) => r.loadLocalMessages(sk, { withBlocks: false, withToolCalls: false }).map((m) => ({ id: m.id, role: m.role, content: m.content ?? "", partial: !!m.partial })),
-    loadThreadSkeleton: (sk, p) => r.loadThreadSkeleton(sk, { forPrompts: p }),
-    loadThreadWindow: (sk, l, o) => r.loadThreadWindow(sk, l ?? NaN, o ?? NaN),
-    hydrate: (msgs, outputs) => r.hydrateMessageBodies(structuredClone(msgs), { withToolOutputs: outputs }),
-    count: r.countMessagesBySession,
-    messagesPath: (_d, sk) => r.getMessagesPath(sk),
-    save: w.saveLocalMessages,
-    append: (sk, role, content, a, blocks, key) => w.appendLocalMessage(sk, role, content, a ?? undefined, blocks ?? undefined, key ?? undefined),
-    appendImported: w.appendImportedMessages,
-    createPartial: w.createPartialMessage,
-    reattach: w.reuseOrCreatePartialForReattach,
-    headstone: w.reuseHeadstoneOrCreate,
-    updateLast: (sk, u, o) => w.updateLastMessage(sk, u, o ?? undefined),
-    appendToLast: (sk, c, t) => w.appendToLastMessage(sk, c, t ?? undefined),
-    finalizeLast: w.finalizeLastMessage,
-    addToolCall: (sk, tc, o) => w.addToolCallToLastMessage(sk, tc, o ?? undefined),
-    toolResult: (sk, id, res, err, extra, o) => w.updateToolCallResult(sk, id, res, err ?? undefined, extra ?? undefined, o ?? undefined),
-    toolFields: (sk, id, patch, o) => w.updateToolCallFields(sk, id, patch, o ?? undefined),
-    getById: b.getMessageById,
-    sessionKeyOf: b.getMessageSessionKey,
-    branch: (sk, p, role, c, a) => b.createBranchMessage(sk, p, role, c, a ?? undefined),
-    branchPartial: b.createBranchPartialMessage,
-    deleteSubtree: b.deleteMessageSubtree,
-    discardEmpty: b.discardIfEmptyTurn,
-    switchBranch: b.switchActiveBranch,
-    siblings: b.getSiblingMessages,
-    startStream: (sk, id) => streams.startStream(sk, id),
-    streamContent: (sk, c, t) => (streams.updateStreamContent(sk, c, t), streams.getStreamContent(sk)),
-    isStreaming: (sk) => streams.isStreaming(sk)?.messageId ?? null,
-    endStream: (sk, o) => streams.endStream(sk, o ?? undefined),
-    statements: () => null,
-  };
-  return { ops, stmts };
-}
 
 const dump = (path: string) => {
   const db = new Database(path);
@@ -164,37 +62,27 @@ const dump = (path: string) => {
   }
 };
 
-let bun: ReturnType<typeof bunSide>;
-let bunDb: Database;
-let bunPath = "";
-const silence: Array<{ mockRestore(): void }> = [];
+/** What is kept of an answer: its JSON text, or its hash when long. */
+const kept = (text: string) => (text.length <= 300 ? text : `sha256 ${text.length} ${sha(text)}`);
 
-/** Runs `op` on both sides and compares answer (or error message) and rows. */
+/** Runs `op` on Rust and compares answer (or error message) and rows with Bun's. */
 async function both(op: string, ...args: unknown[]) {
   const start = ids;
-  log.length = 0;
-  let expected: string;
-  let failed = false;
-  try {
-    expected = JSON.stringify((await bun.ops[op]!(...structuredClone(args))) ?? null);
-  } catch (error) {
-    failed = true;
-    expected = (error as Error).message;
-  }
-  const bunLog = [...log];
+  const bunSaid = cases.take<{ failed: boolean; expected: string; log: string[]; ids: number; rows: string[] }>(`op ${op}`);
   const answer = await rust(op, args, start);
-  if (failed) {
+  if (bunSaid.failed) {
     expect({ op, failed: answer.error !== undefined }).toEqual({ op, failed: true });
     // A TypeError of JavaScript has its own wording; SQLite's message is the same.
-    if (/constraint|SQLite/i.test(expected)) expect(answer.error!).toBe(expected);
+    if (/constraint|SQLite/i.test(bunSaid.expected)) expect(answer.error!).toBe(bunSaid.expected);
   } else {
     expect(answer.error).toBeUndefined();
-    expect(JSON.stringify(answer.ok)).toBe(expected);
+    expect(kept(JSON.stringify(answer.ok))).toBe(bunSaid.expected);
   }
-  expect(answer.log.filter((l) => /^(route|awaits|answered) /.test(l))).toEqual(bunLog);
-  expect(answer.ids).toBe(ids);
-  expect(dump(rustDbPath)).toEqual(dump(bunPath));
-  return failed ? null : JSON.parse(expected);
+  expect(answer.log.filter((l) => /^(route|awaits|answered) /.test(l))).toEqual(bunSaid.log);
+  expect(answer.ids).toBe(bunSaid.ids);
+  ids = bunSaid.ids;
+  expect(dump(rustDbPath).map(kept)).toEqual(bunSaid.rows);
+  return bunSaid.failed ? null : (answer.ok as any);
 }
 
 const SK = "topic:parity";
@@ -236,24 +124,16 @@ function seed(db: Database) {
 
 beforeAll(() => {
   setSystemTime(new Date(NOW));
-  spyOn(crypto, "randomUUID").mockImplementation((() => `id-${++ids}`) as never);
-  silence.push(spyOn(console, "warn").mockImplementation(() => {}), spyOn(console, "error").mockImplementation(() => {}));
-  delete process.env.DATA_DIR;
-  const db = initDatabase(REPO, root);
-  seed(db);
-  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-  bunPath = db.filename;
   rustDbPath = join(root, "rust.db");
-  copyFileSync(bunPath, rustDbPath);
-  bunDb = db;
-  bun = bunSide(bunDb);
+  const db = migratedDatabase(rustDbPath);
+  db.run("PRAGMA journal_mode = WAL");
+  seed(db);
+  db.close();
 });
 
 afterAll(() => {
   child.kill();
-  closeDatabase();
   setSystemTime();
-  silence.forEach((s) => s.mockRestore());
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -261,14 +141,14 @@ describe("thread, Rust against Bun on the same rows", () => {
   test("statements are the same SQL", async () => {
     const answer = (await rust("statements", [], 0)).ok as { all: [string, string][]; scan: string; list: string };
     const norm = (s: string) => s.replace(/\?\d*|\$\w+/g, "NULL").replace(/\s+/g, " ").trim();
-    const stmts = bun.stmts as unknown as Record<string, { toString(): string }>;
+    const stmts = cases.take<Record<string, string>>("statements");
     expect(answer.all.map(([n]) => n).sort()).toEqual(Object.keys(stmts).sort());
     for (const [name, sql] of answer.all) {
       const columns = /List/.test(name) ? answer.list : answer.scan;
-      expect(`${name}: ${norm(sql.replace("{columns}", columns))}`).toBe(`${name}: ${norm(stmts[name]!.toString())}`);
+      expect(`${name}: ${norm(sql.replace("{columns}", columns))}`).toBe(`${name}: ${stmts[name]}`);
     }
-    expect(answer.scan).toBe(topicScanColumns(bunDb));
-    expect(answer.list).toBe(topicListColumns(bunDb));
+    expect(answer.scan).toBe(cases.take("scan columns"));
+    expect(answer.list).toBe(cases.take("list columns"));
   });
 
   test("reads", async () => {

@@ -81,11 +81,10 @@ async function showFile(page: Page, tab = FILE_TAB): Promise<void> {
 const isKept = (page: Page, text: string) =>
   page.evaluate((t) => Object.values({ ...localStorage }).some((v) => v.includes(t)), text);
 /** Read, and past the question of who holds its unsaved text. */
-const ready = (page: Page) => expect(editorOf(page)).toHaveAttribute("contenteditable", "true", { timeout: 15_000 });
+const ready = (page: Page) => expect(editorOf(page)).not.toHaveAttribute("aria-readonly", "true", { timeout: 15_000 });
 
-/** Typed at the end of the file on show, once it can be written in. */
+/** Typed at the end of the file on show: an editor on screen takes every letter. */
 async function type(page: Page, text: string): Promise<void> {
-  await expect(editorOf(page)).toHaveAttribute("contenteditable", "true");
   await editorOf(page).click();
   await page.keyboard.press("Meta+ArrowDown");
   await page.keyboard.type(text);
@@ -238,7 +237,7 @@ test("a file changed on disk meanwhile: both versions are shown, and nothing is 
     await main.setViewportSize({ width, height: 900 });
     // Across 768 px the editor is made again, on the text: the comparison is asked for again.
     // The phone's bottom bar says that the other layout is there.
-    await expect(main.getByText("Chat ferme", { exact: true }).filter({ visible: true })).toHaveCount(width < 768 ? 1 : 0);
+    await expect(main.getByTestId("mobile-chrome-waiting").filter({ visible: true })).toHaveCount(width < 768 ? 1 : 0);
     await expect.poll(async () => {
       if (!await sides.nth(1).isVisible()) {
         const compare = notice.getByRole("button", { name: "Confronta" });
@@ -287,6 +286,32 @@ test("the window goes the moment after the last key, and the app quits: the text
   await expect(editorOf(back)).toContainText("ultima riga prima di uscire", { timeout: 15_000 });
   await expect(back.getByTestId("unsaved-notice")).toHaveAttribute("data-kind", "restored");
   await shot(back, "restored-1440");
+});
+
+for (const changed of [false, true]) test(`letters typed while the file is still being read stay${changed ? ", and a file changed meanwhile asks" : ""}`, async ({ context }) => {
+  const main = await openMain(context);
+  await showFile(main);
+  await tearOff(main, FILE_TAB);
+  // The new window draws the copy kept on the device, and its reading of the file is held.
+  let answer = () => {};
+  const held = new Promise<void>((go) => { answer = go; });
+  await context.route(/\/api\/files\/content/, async (route) => { await held; await route.continue(); });
+  const { page: torn } = await openAsked(context, main);
+  await expect(editorOf(torn)).toContainText("Prima riga", { timeout: 15_000 });
+  await editorOf(torn).click();
+  await torn.keyboard.press("Meta+ArrowDown");
+  await torn.keyboard.type("ulti");
+  if (changed) writeFileSync(FILE, "scritta da un agente\n");
+  const read = torn.waitForResponse(/\/api\/files\/content/);
+  answer();
+  await (await read).finished();
+  await expect(editorOf(torn)).not.toHaveAttribute("aria-readonly", "true");
+  await torn.keyboard.type("ma riga prima di uscire");
+  await expect(editorOf(torn)).toContainText("Prima rigaultima riga prima di uscire");
+  const notice = torn.getByTestId("unsaved-notice");
+  if (changed) await expect(notice).toHaveAttribute("data-kind", "conflict");
+  else await expect(notice).toHaveCount(0);
+  expect(readFileSync(FILE, "utf8")).toBe(changed ? "scritta da un agente\n" : ON_DISK);
 });
 
 test("a file closed with its text unsaved gives it back when it opens again, until it is thrown away", async ({ context, request }) => {

@@ -7,6 +7,11 @@
 import type { Dict } from './i18n-types';
 
 const APP_BOARD_EN = {
+  'task.priority.urgent': 'Urgent',
+  'task.priority.high': 'High',
+  'task.priority.medium': 'Medium',
+  'task.priority.low': 'Low',
+  'task.priority.minimal': 'Minimal',
   // The row, the card's quota and the palette entry of «Account e quote»;
   // the view's own strings come with its chunk (`i18n-accounts-en.ts`).
   'accounts.open': 'Accounts and quotas',
@@ -17,6 +22,7 @@ const APP_BOARD_EN = {
   'usage.open': 'Usage',
   'usage.openHint': 'Tokens, share of the week, what the plans return and usage per project',
   'usage.todayTail': 'today {tokens} tok · {share} wk',
+  'usage.todayTokens': 'today {tokens} tok',
   'accounts.hot.named': '{provider} {pct}%',
   'accounts.hot.others': 'Other plans in use: {list}',
   'accounts.hot.title': 'Hottest quota: {who}, {window} {pct}%',
@@ -35,6 +41,7 @@ const APP_BOARD_EN = {
   'topic.waitLine.job': 'Background job running',
   'topic.waitLine.card': 'Waiting for a card',
   'topic.waitLine.mail': 'Waiting for a mail',
+  'topic.waitLine.local': 'Waiting for a file or a process',
   'topic.waitLine.scheduled': 'Waiting for a scheduled wake',
   'topic.waitLine.agentsOne': '1 sub-agent at work',
   'topic.waitLine.agentsMany': '{n} sub-agents at work',
@@ -50,6 +57,7 @@ const APP_BOARD_EN = {
   'topic.waitingOnProcess': 'The turn is over: waiting for a background process. It starts writing again when it ends. The chat is free, you can write',
   'topic.waitingOnCard': 'The turn is over: waiting for a board card. It starts writing again when the card moves. The chat is free, you can write',
   'topic.waitingOnMail': 'The turn is over: waiting for a reply by mail. It starts writing again when the mail arrives. The chat is free, you can write',
+  'topic.waitingOnLocal': 'The turn is over: waiting for a file or a process on this computer. It starts writing again when that happens. The chat is free, you can write',
   'topic.waitingOnScheduled': 'The turn is over: waiting for a wake it scheduled. It starts writing again at that time. The chat is free, you can write',
   'topic.waitingOnTool': 'Waiting for work that is not yours (a sub-agent, a process, a job). Nothing is asked of you',
   'board.counts.working': 'Agents at work: {n}',
@@ -194,6 +202,8 @@ const APP_BOARD_EN = {
   'board.systemDelivery.chip.fanout': 'pick the attempt',
   'board.systemDelivery.chip.parkedChildren': 'parked subtasks',
   'board.systemDelivery.chip.unknown': 'moved by the system',
+  'board.chain.waits.place': 'Waits for a free place',
+  'board.chain.waits.checks': 'Waits for its checks',
   'board.chain.waits.cards': 'waits for {n} cards',
   'board.chain.waits.step': 'waits for the turn of its parent card',
   'board.chain.waits.work': 'being worked or queued',

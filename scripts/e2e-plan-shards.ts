@@ -48,6 +48,8 @@ import { resolve } from "path";
 import { queueSpecs } from "./e2e-quarantine.ts";
 
 const DURATIONS_PATH = resolve(import.meta.dir, "e2e-durations.json");
+/** What each file took in the last merge groups (ci.yml, job `e2e-shadow`). Absent outside the CI. */
+const QUEUE_DURATIONS_PATH = resolve(import.meta.dir, "e2e-durations-queue.json");
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 type PwSuite = { file?: string; suites?: PwSuite[]; specs?: Array<{ file?: string }> };
@@ -78,13 +80,23 @@ export function specFilesFromList(report: { suites?: PwSuite[] }): string[] {
   return [...files].sort();
 }
 
-export function loadDurations(): Record<string, number> {
-  if (!existsSync(DURATIONS_PATH)) return {};
+function readDurations(path: string): Record<string, number> {
+  if (!existsSync(path)) return {};
   try {
-    return JSON.parse(readFileSync(DURATIONS_PATH, "utf8")) as Record<string, number>;
+    return JSON.parse(readFileSync(path, "utf8")) as Record<string, number>;
   } catch {
     return {};
   }
+}
+
+/**
+ * The nightly runs more tests per file than the queue tier: on 30/12/2026 one spec weighed 1548 s there and 397 s in
+ * the queue, so it held a piece of the plan alone (7 minutes) while another took 34. For the queue tier the durations
+ * measured in the queue win; a file never seen there keeps the nightly's.
+ */
+export function loadDurations(tier = process.env.E2E_TIER, nightly = DURATIONS_PATH, queue = QUEUE_DURATIONS_PATH): Record<string, number> {
+  const base = readDurations(nightly);
+  return tier === "pr" ? { ...base, ...readDurations(queue) } : base;
 }
 
 /**

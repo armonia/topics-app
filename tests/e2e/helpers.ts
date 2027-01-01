@@ -41,8 +41,9 @@ export async function goToApp(page: Page) {
   await page.goto("/");
   // Wait for sidebar navigation to appear
   // The app is up when its navigation is: the column, or on a phone the bottom
-  // row (a reload there brings back the Profile pane with the drawer closed).
-  await page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first().waitFor({ state: "visible", timeout: 15000 });
+  // row (a reload there brings back the Profile pane with the drawer closed), or
+  // in a chat, which has no row, the button that opens the column.
+  await page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first().waitFor({ state: "visible", timeout: 15000 });
 }
 
 /**

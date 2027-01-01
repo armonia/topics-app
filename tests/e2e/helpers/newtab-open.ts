@@ -2,6 +2,7 @@
 import { expect, type Page } from "@playwright/test";
 import { goToApp } from "../helpers";
 import { fixtureSnapshot } from "./newtab-field";
+import { bringTabForward } from "./tab-front";
 
 export type Sites = ReturnType<typeof fixtureSnapshot>["sites"];
 
@@ -44,8 +45,8 @@ export async function openNewTabPane(page: Page, mocks: NewTabMocks, projectDir:
   // The project is a top-level tab once seeded: open it there, not through
   // the sidebar, whose section toggle has no language-free handle.
   const projectPaneId = `project:${encodeURIComponent(projectDir)}`;
-  await page.locator(`[data-pane-id="${projectPaneId}"]`).click({ timeout: 15_000 });
-  await page.getByTestId("project-window").locator(`[data-testid^="pane-tab-"][data-pane-id="browser:${contextId}"]`).click({ timeout: 15_000 });
+  await bringTabForward(page.locator(`[data-pane-id="${projectPaneId}"]`));
+  await bringTabForward(page.getByTestId("project-window").locator(`[data-testid^="pane-tab-"][data-pane-id="browser:${contextId}"]`));
   const scope = page.locator(`[data-browser-pane="${contextId}"]`);
   await expect(scope.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
   return { scope, restNavigates };

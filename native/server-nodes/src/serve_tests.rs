@@ -101,6 +101,10 @@ impl Host for Fake {
         }
         Ok(Some(BoardReply { status, body: json!({ "code": "blocks_live_dependent" }) }))
     }
+    fn answer_card(&self, _: &str, _: &str, answers: &Value) -> Result<Option<BoardReply>, NotWired> {
+        let closed = answers[0]["id"] == "gone";
+        Ok(Some(BoardReply { status: if closed { 409 } else { 200 }, body: json!({ "error": "closed", "code": "question_closed" }) }))
+    }
     fn on_enter_todo(&self, _: &str, _: &str) -> Result<(), NotWired> {
         Ok(())
     }
@@ -230,6 +234,60 @@ async fn a_run_is_born_once_and_reborn_when_its_copy_is_finished() {
     assert_ne!(fresh["runId"], first["runId"]);
     assert_eq!(count(&fake, "SELECT COUNT(*) FROM tasks WHERE archived = 1"), 1);
     assert_eq!(fake.frames.lock().unwrap().iter().filter(|f| f["type"] == "task:created").count(), 2);
+}
+
+/// A hub's declared branch reaches this checkout: the run starts from it, and
+/// git's config holds it until the hub stops declaring it.
+///
+/// @covers LAND-23
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_brings_the_hubs_work_branch_to_the_nodes_checkout() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (fake, nodes) = setup("work-branch");
+    let repo = fake.root.join("repo");
+    let at = repo.to_str().unwrap().to_string();
+    let git = |dir: &str, args: &[&str]| assert_eq!(crate::repo::git(dir, args).0, 0, "{args:?}");
+    let bare = fake.root.join("origin.git").to_string_lossy().into_owned();
+    git(&at, &["init", "-q", "--bare", &bare]);
+    git(&at, &["-c", "user.name=Sam", "-c", "user.email=sam@example.invalid", "commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&at, &["push", "-q", &bare, "HEAD:trunk"]);
+    // The origin keeps its ssh name; a stand-in for ssh serves the bare repository.
+    let ssh = fake.root.join("ssh.sh");
+    std::fs::write(&ssh, format!("#!/bin/sh\nexec git upload-pack '{bare}'\n")).unwrap();
+    std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let origin = "ssh://example.invalid/tests/nodes.git";
+    git(&at, &["remote", "set-url", "origin", origin]);
+    git(&at, &["config", "core.sshCommand", ssh.to_str().unwrap()]);
+
+    let declared = || crate::repo::git(&at, &["config", "--get", "topics.mainBranch"]).1.trim().to_string();
+    let mut run = json!({ "originTaskId": "card", "text": "Do it", "originUrl": origin, "workBranch": "trunk" });
+    let (status, body, _) = send(&nodes, "POST", "/api/nodes/runs", run.clone(), owner(), &[]).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(declared(), "trunk");
+    let base: String = fake.db.read_blocking(|db| db.query_row("SELECT base_branch FROM tasks WHERE archived = 0", [], |r| r.get(0))).unwrap();
+    assert_eq!(base, "trunk");
+
+    fake.db.write(|db| db.execute("UPDATE tasks SET status = 'review'", [])).await.unwrap();
+    run.as_object_mut().unwrap().remove("workBranch");
+    let (status, body, _) = send(&nodes, "POST", "/api/nodes/runs", run.clone(), owner(), &[]).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(declared(), "");
+
+    // One set here by hand stays, whether the hub declares another or none.
+    git(&at, &["config", "topics.mainBranch", "by-hand"]);
+    for hub in [Some("trunk"), None] {
+        fake.db.write(|db| db.execute("UPDATE tasks SET status = 'review'", [])).await.unwrap();
+        let fields = run.as_object_mut().unwrap();
+        fields.remove("workBranch");
+        if let Some(branch) = hub {
+            fields.insert("workBranch".into(), json!(branch));
+        }
+        let (status, body, _) = send(&nodes, "POST", "/api/nodes/runs", run.clone(), owner(), &[]).await;
+        assert_eq!(status, 201, "{body}");
+        assert_eq!(declared(), "by-hand");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

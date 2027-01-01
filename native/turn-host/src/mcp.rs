@@ -118,7 +118,7 @@ fn images_of(result: &Value, name: &str) -> Vec<crate::images::RawImage> {
 
 /// The client for the Topics server: it serves https with a self-signed certificate on loopback.
 pub fn client() -> Option<reqwest::Client> {
-    reqwest::Client::builder().danger_accept_invalid_certs(true).build().ok()
+    crate::outbound_client::client_builder().danger_accept_invalid_certs(true).build().ok()
 }
 
 fn max_wait() -> Duration {
@@ -157,10 +157,11 @@ async fn pause(ms: u64, abort: &mut watch::Receiver<Option<String>>) -> bool {
     }
 }
 
-/// One MCP call through the server, retried while the server is down.
-pub async fn call(spec: &Value, name: &str, input: &Value, abort: watch::Receiver<Option<String>>) -> McpOut {
+/// One MCP call through the server, retried while the server is down. `say` is
+/// told what the MCP server says of the call while it runs (CHAT-TOOL-20).
+pub async fn call(spec: &Value, name: &str, input: &Value, abort: watch::Receiver<Option<String>>, say: crate::web::Say<'_>) -> McpOut {
     let body = json!({"name": name, "input": input, "sessionKey": spec["sessionKey"]});
-    post(spec, "/api/mcp/call", "MCP call", name, body, abort).await
+    post(spec, "/api/mcp/call", "MCP call", name, body, abort, Some(say)).await
 }
 
 /// One Topics tool through the server, with the context `spec.topics` gives `executeTopicsTool`.
@@ -170,7 +171,7 @@ pub async fn call_topics(spec: &Value, name: &str, input: &Value, abort: watch::
     if let Some(profile) = topics["profile"].as_str() {
         body["profile"] = json!(profile);
     }
-    post(spec, "/api/topics-tools/call", "Topics tool call", name, body, abort).await
+    post(spec, "/api/topics-tools/call", "Topics tool call", name, body, abort, None).await
 }
 
 /// `skill` through the server: the model's `name` untouched (absent stays absent), the workspace as `cwd`.
@@ -179,7 +180,7 @@ pub async fn load_skill(spec: &Value, input: &Value, abort: watch::Receiver<Opti
     if let Some(name) = input.get("name") {
         body["name"] = name.clone();
     }
-    post(spec, "/api/skills/load", "skill load", "skill", body, abort).await
+    post(spec, "/api/skills/load", "skill load", "skill", body, abort, None).await
 }
 
 /// The identity of one call, the same at every attempt: the mail register answers
@@ -214,9 +215,21 @@ const HELD_FOR: Duration = Duration::from_secs(5);
 /// one meanwhile; past this the refusal is about something else.
 const REFUSED_FOR: Duration = Duration::from_secs(60);
 
+/// Takes the progress lines (`{"progress": text}`) off the start of an answer still coming.
+fn progress_of(bytes: &mut Vec<u8>) -> Vec<String> {
+    let mut said = Vec::new();
+    while let Some(end) = bytes.iter().position(|b| *b == b'\n') {
+        // Any other line is the answer's own.
+        let Some(text) = crate::json_text::parse_bytes(&bytes[..end]).ok().and_then(|v| v["progress"].as_str().map(str::to_string)) else { break };
+        said.push(text);
+        bytes.drain(..=end);
+    }
+    said
+}
+
 /// A tool call to the server at `path`, retried while it provably never left, while it is one that may be `asked_again`,
 /// or while the server refuses the token: that check comes before any tool runs, so nothing is done twice.
-async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut abort: watch::Receiver<Option<String>>) -> McpOut {
+async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut abort: watch::Receiver<Option<String>>, mut say: Option<crate::web::Say<'_>>) -> McpOut {
     let base = spec["server"]["baseUrl"].as_str().unwrap_or("").trim_end_matches('/');
     let url = format!("{base}{path}");
     let Some(http) = client() else { return err(format!("{what} failed: no HTTP client")) };
@@ -234,12 +247,25 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
         if let Some(t) = spec["server"]["topicsHome"].as_str().and_then(daemon_token) {
             req = req.header("X-Daemon-Token", t);
         }
+        if say.is_some() {
+            req = req.header("X-Topics-Progress", "1");
+        }
         let started = Instant::now();
         // Headers and body in one future: a held answer sends its headers long before its result, and a Stop must still end it.
         let exchange = async {
-            let res = req.send().await?;
+            let mut res = req.send().await?;
             let status = res.status();
-            Ok::<_, reqwest::Error>((status, res.bytes().await))
+            let mut bytes = Vec::new();
+            loop {
+                match res.chunk().await {
+                    Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+                    Ok(None) => break Ok::<_, reqwest::Error>((status, Ok(bytes))),
+                    Err(e) => break Ok((status, Err(e))),
+                }
+                if let Some(say) = say.as_mut() {
+                    progress_of(&mut bytes).into_iter().for_each(|text| say(text));
+                }
+            }
         };
         let sent = tokio::select! {
             _ = abort.changed() => {
@@ -302,6 +328,7 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
 mod tests {
     use super::*;
 
+    /// @covers SUBAGENT-23
     #[test]
     fn a_profile_narrows_the_tools() {
         let spec = json!({"policy":{"allowed":["read_file","mcp__a__b"],"noDelegation":true}});
@@ -310,6 +337,17 @@ mod tests {
         assert!(!tool_allowed(&json!({"policy":{"allowed":null,"noDelegation":true}}), "spawn_agent"));
         assert!(!tool_allowed(&json!({"policy":{"allowed":null,"noDelegation":false}}), "ask_user_question"));
         assert!(tool_allowed(&json!({}), "anything"));
+    }
+
+    #[test]
+    fn the_progress_of_a_call_comes_off_its_answer() {
+        let mut bytes = b"  {\"progress\":\"one\"}\n {\"progress\":\"two\\nlines\"}\n{\"prog".to_vec();
+        assert_eq!(progress_of(&mut bytes), ["one", "two\nlines"]);
+        assert_eq!(bytes, b"{\"prog");
+        // An answer with a newline of its own stays whole.
+        let mut pretty = b"{\n  \"result\": {} }".to_vec();
+        assert!(progress_of(&mut pretty).is_empty());
+        assert_eq!(pretty, b"{\n  \"result\": {} }");
     }
 
     #[test]

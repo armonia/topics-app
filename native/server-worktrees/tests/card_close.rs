@@ -84,7 +84,8 @@ impl Bench {
         );
         bench.sql(&format!("INSERT INTO worktrees VALUES ('w', '{}', 'work', 'branch', NULL)", text(&bench.wt)));
         let shot = bench.evidence.join("after.png");
-        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '[\"{0}\"]')", text(&shot)));
+        // Encoded as JSON: the backslashes of a Windows path are escapes there.
+        bench.sql(&format!("INSERT INTO task_comments VALUES ('m', 't', 'see {}', '{}')", text(&shot), json!([text(&shot)])));
         bench
     }
 
@@ -123,7 +124,7 @@ impl Bench {
             if let Some(note) = said.iter().find(|act| act.starts_with("comment t")) {
                 return note.clone();
             }
-            if (!self.wt.exists() && !self.evidence.exists()) || Instant::now() > end {
+            if (gone(&self.wt) && gone(&self.evidence)) || Instant::now() > end {
                 return String::new();
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -132,7 +133,7 @@ impl Bench {
 
     fn closer(&self, host: &Arc<ScriptedHost>) -> Arc<CardCloser> {
         let ports: StandIn = serde_json::from_value(json!({})).expect("ports");
-        let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 2], land_wait: Duration::from_millis(20), max_land_waits: 50 };
+        let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 2], land_wait: Duration::from_millis(20), max_land_waits: 50, unanswered_wait: Duration::from_millis(20), max_unanswered_waits: 50 };
         CardCloser::new(host.clone(), Arc::new(ports), Db::new(Some(self.base.join("topics.db")), [SOLE_WRITER.to_string()]), self.base.join("data"), waits)
     }
 
@@ -145,8 +146,30 @@ impl Bench {
     }
 }
 
+/// Gone for good: while Windows moves a folder it answers an error, which `exists` reads as gone.
+fn gone(path: &Path) -> bool {
+    matches!(path.try_exists(), Ok(false))
+}
+
 fn run_sql(base: &Path, sql: &str) {
     Connection::open(base.join("topics.db")).expect("db").execute_batch(sql).expect("sql");
+}
+
+/// @covers WORKTREE-23
+#[test]
+fn a_closed_card_takes_the_evidence_folder_left_under_a_former_root_too() {
+    let b = Bench::new();
+    let former = card_evidence_dir(&b.base.join("former"), "t");
+    write(&former.join("old.png"), "png");
+    let host = Arc::new(b.host(json!({})));
+    let closer = b.closer(&host);
+    closer.also_clean(b.base.join("former"));
+    closer.close("t");
+    let end = Instant::now() + Duration::from_secs(60);
+    while !(gone(&b.evidence) && gone(&former)) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(gone(&b.evidence) && gone(&former), "{:?}", host.taken());
 }
 
 #[test]
@@ -156,7 +179,7 @@ fn merged_work_leaves_nothing_behind_and_the_attachment_still_opens() {
     git(&b.repo, &["push", "-q", "origin", "main", ":work"]);
     let head = git(&b.wt, &["rev-parse", "HEAD"]);
     assert_eq!(b.close(b.host(json!({}))), "");
-    assert!(!b.wt.exists() && !b.evidence.exists());
+    assert!(gone(&b.wt) && gone(&b.evidence));
     assert_eq!(git(&b.repo, &["rev-parse", "work"]), head, "the branch stays");
     assert_eq!(fs::read_to_string(b.base.join("trash/work/work.txt")).expect("whole, in the Trash"), "work.txt");
     // Both removals left their line in the register, the evidence folder's too.
@@ -252,12 +275,30 @@ fn a_doubt_keeps_both_folders_and_the_card_says_why() {
         ("nessun Cestino su questo sistema", |_| json!({ "trash": null })),
     ];
     for (reason, prepare) in cases {
+        // Windows cannot say where a process works: these two answers are Unix ones.
+        // What holds a folder there is `a_process_working_in_the_checkout_keeps_it`.
+        if cfg!(windows) && (reason.starts_with("processo nella") || reason.starts_with("processi")) { // allow-italian: text of the card
+            continue;
+        }
         let b = Bench::new();
         let more = prepare(&b);
         let note = b.close(b.host(more));
         assert!(note.contains("Pulizia alla chiusura") && note.contains(reason), "{reason}: {note}");
         b.intact();
     }
+}
+
+/// The Windows guard: a folder somebody works in cannot be renamed, so it stays.
+#[cfg(windows)]
+#[test]
+fn a_process_working_in_the_checkout_keeps_it() {
+    let b = Bench::new();
+    let mut busy = Command::new("ping").args(["-n", "120", "127.0.0.1"]).current_dir(&b.wt).stdout(std::process::Stdio::null()).spawn().expect("ping runs");
+    let note = b.close(b.host(json!({})));
+    let _ = busy.kill();
+    let _ = busy.wait();
+    assert!(note.contains("un processo o un file aperto"), "{note}"); // allow-italian: text of the card
+    b.intact();
 }
 
 #[test]
@@ -403,7 +444,8 @@ fn the_evidence_left_by_a_server_that_was_down_goes_at_the_next_round() {
     let host = Arc::new(b.host(json!({})));
     b.closer(&host).close_leftovers();
     let end = Instant::now() + Duration::from_secs(60);
-    while b.evidence.exists() && Instant::now() < end {
+    // The two go one after the other: on Windows the folder is still there when the evidence is not.
+    while !(gone(&b.evidence) && gone(&b.wt)) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!b.evidence.exists() && !b.wt.exists());
@@ -432,8 +474,33 @@ fn an_archived_chat_loses_its_folder_at_the_next_round_and_an_open_one_keeps_it(
     let host = Arc::new(b.host(json!({})));
     b.closer(&host).close_leftovers();
     let end = Instant::now() + Duration::from_secs(60);
-    while folder("gone").exists() && Instant::now() < end {
+    while !gone(&folder("gone")) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(!folder("gone").exists() && folder("open").exists());
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn a_dispatcher_that_does_not_answer_is_not_a_turn_and_is_asked_again() {
+    let b = Bench::new();
+    git(&b.repo, &["merge", "-q", "--no-ff", "--no-edit", "work"]);
+    git(&b.repo, &["push", "-q", "origin", "main", ":work"]);
+    let host = b.host(json!({}));
+    // Silent for more questions than the closer has attempts.
+    host.silent.store(5, Ordering::SeqCst);
+    assert_eq!(b.close(host), "");
+    assert!(!b.wt.exists() && !b.evidence.exists());
+}
+
+/// @covers WORKTREE-22
+#[test]
+fn a_card_whose_dispatcher_never_answers_says_that_and_nothing_more() {
+    let b = Bench::new();
+    let host = b.host(json!({}));
+    host.silent.store(u32::MAX, Ordering::SeqCst);
+    let note = b.close(host);
+    assert!(note.contains("il dispatcher non ha risposto"), "{note}");
+    assert!(!note.contains("ancora in corso"), "{note}");
+    b.intact();
 }

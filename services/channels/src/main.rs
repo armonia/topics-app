@@ -151,9 +151,16 @@ async fn main() {
             // qui i bot non sono collegati: il giro dopo la chiusura lo fa il servizio, che li vede tutti
             let mut dots = discord.status_dots.clone();
             dots.accounts = cfg.channels.discord.len();
-            match jarvis_channels::status_dots::close(&db(&home), &dots, &secret(&discord.token), account, &home, &args[2]) {
-                Ok(()) => {
-                    println!("thread chiuso: {}", args[2]);
+            let store = db(&home);
+            // with the answer still on its way the service closes it after delivering: now it would reopen at once
+            let closed = if jarvis_channels::status_dots::defer_close(&store, &args[2]) {
+                Ok("il thread si chiude dopo la consegna della risposta")
+            } else {
+                jarvis_channels::status_dots::close(&store, &dots, &secret(&discord.token), account, &home, &args[2]).map(|()| "thread chiuso")
+            };
+            match closed {
+                Ok(done) => {
+                    println!("{done}: {}", args[2]);
                     if let Some(kept) = kept {
                         let (moved, stopped) = jarvis_channels::threads::merge_duplicate(&db(&home), &args[2], &kept);
                         println!("lavori spostati su {kept}: {moved}, fermati perché doppi: {stopped}");
@@ -413,8 +420,13 @@ fn test_turn_group_meta(file: &Path, group_chat: &str, chat_type: &str, text: &s
     })
 }
 
+/// For the one-shot commands. An agent kept away from the database gets a reason and a 1: a panic here aborts, and left
+/// 30 crash reports in four days (01/01/2027).
 fn db(home: &Path) -> store::Db {
-    store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite")
+    store::open(home.join("channels.sqlite").to_str().unwrap()).unwrap_or_else(|e| {
+        eprintln!("channels.sqlite: {e}");
+        std::process::exit(1)
+    })
 }
 
 /// I job: un jobs.json rovinato (scritto a metà da uno script) non ferma il servizio, vale l'ultima copia buona.
@@ -440,7 +452,12 @@ fn load_all_jobs(home: &Path) -> Vec<Job> {
 /// One-shot processes (agent, test-turn, cron-run, job-fire) build prompts too: like `run`, they must
 /// know the owner's name. Tolerant on purpose: a missing or invalid config.json sets nothing and never panics.
 fn apply_owner_identity(home: &Path) {
-    let Some(rules) = std::fs::read_to_string(home.join("config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v.get("rules").cloned()) else { return };
+    let Some(config) = std::fs::read_to_string(home.join("config.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else { return };
+    // the board card of a job that keeps failing: where it is born is this install's business
+    if let (Some(card), Some(user_home)) = (config.get("failureCard").and_then(|v| serde_json::from_value(v.clone()).ok()), std::env::var_os("HOME")) {
+        jarvis_channels::cron::set_failure_card(card, Path::new(&user_home));
+    }
+    let Some(rules) = config.get("rules") else { return };
     if let Some(name) = rules.get("owner_name").and_then(|n| n.as_str()) {
         jarvis_channels::texts::set_owner_name(name);
     }

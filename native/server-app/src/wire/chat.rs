@@ -16,9 +16,10 @@ use crate::App;
 pub(crate) mod git;
 pub(crate) mod hub_ports;
 mod keepers;
+mod orphans;
 pub(crate) mod ports;
 mod reattach;
-mod resume;
+pub(crate) mod resume;
 pub(crate) use resume::PROVIDERS_BOOT;
 pub(crate) mod route;
 mod stale;
@@ -29,6 +30,11 @@ mod turns;
 
 pub(crate) use sweeps::busy_sessions;
 pub(crate) use turns::Headless;
+
+/// Stops a turn through the route of the Stop.
+pub(crate) async fn abort_turn(app: &Arc<App>, session_key: &str, cause: &str) -> Result<(), String> {
+    turns::abort_turn(app, session_key, cause).await
+}
 pub(crate) use state::{set_turn, TurnEnds};
 
 /// Within the shutdown's limit for one step.
@@ -38,6 +44,7 @@ pub fn install(app: &Arc<App>) {
     state::install(app);
     hub_ports::install(app);
     app.services.put(Arc::new(Headless::new(app)));
+    app.services.put(Arc::new(topics_server_chat::api::ResumeGate::default()));
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {

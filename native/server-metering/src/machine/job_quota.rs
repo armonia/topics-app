@@ -124,10 +124,60 @@ fn quoted(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
+/// `build.jobs` as cargo's config states it, in POSIX `sh`: the nearest
+/// `.cargo/config[.toml]` above the current directory, then `CARGO_HOME`. Only
+/// `[build] jobs = N` and `build.jobs = N` with a positive integer cap.
+const SHIM_CARGO_CONFIG_JOBS: [&str; 18] = [
+    "config_jobs() {",
+    "  f=$1/config",
+    "  [ -f \"$f\" ] || f=$1/config.toml",
+    "  [ -f \"$f\" ] || return 0",
+    r#"  awk '{ sub(/#.*/, ""); gsub(/[ \t\r]/, "") } /^\[/ { s = $0; next } (s == "" && sub(/^build\.jobs=/, "")) || (s == "[build]" && sub(/^jobs=/, "")) { if ($0 ~ /^[0-9]+$/) print; exit }' "$f" 2>/dev/null"#,
+    "}",
+    "c=$j",
+    "d=$PWD",
+    "while :; do",
+    "  n=$(config_jobs \"$d/.cargo\")",
+    "  [ -n \"$n\" ] && break",
+    "  case \"$d\" in */*) ;; *) break ;; esac",
+    "  [ \"$d\" = / ] && break",
+    "  d=${d%/*}",
+    "  d=${d:-/}",
+    "done",
+    "[ -n \"$n\" ] || n=$(config_jobs \"${CARGO_HOME:-$HOME/.cargo}\")",
+    "[ -n \"$n\" ] && [ \"$n\" -ge 1 ] && [ \"$n\" -lt \"$c\" ] 2>/dev/null && c=$n",
+];
+
+/// The same `build.jobs` of `CARGO_HOME` alone, for the environment frozen at launch.
+fn cargo_home_jobs(cargo_home: &str) -> Option<f64> {
+    let mut file = node_join(&[cargo_home, "config"]);
+    if !Path::new(&file).exists() {
+        file = node_join(&[cargo_home, "config.toml"]);
+    }
+    let text = String::from_utf8_lossy(&fs::read(file).ok()?).into_owned();
+    let mut section = String::new();
+    for raw in text.split('\n') {
+        let line: String = raw.split('#').next().unwrap_or_default().chars().filter(|c| !matches!(c, ' ' | '\t' | '\r')).collect();
+        if line.starts_with('[') {
+            section = line;
+            continue;
+        }
+        let key = match section.as_str() {
+            "" => "build.jobs=",
+            "[build]" => "jobs=",
+            _ => continue,
+        };
+        let Some(value) = line.strip_prefix(key) else { continue };
+        let digits = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
+        return digits.then(|| value.parse::<f64>().ok()).flatten().filter(|n| *n >= 1.0);
+    }
+    None
+}
+
 pub fn quota_shim_script(jobs_file: &str, real: &str) -> String {
     let file = quoted(jobs_file);
     let real = quoted(real);
-    [
+    let head = [
         "#!/bin/sh".to_string(),
         "# Topics: quota di core VIVA per un agente dispatchato.".into(),
         "# Il numero sta in un file perché l'ambiente di un processo si scrive una".into(),
@@ -138,10 +188,9 @@ pub fn quota_shim_script(jobs_file: &str, real: &str) -> String {
         format!("  ''|*[!0-9]*) exec {real} \"$@\" ;;"),
         "esac".into(),
         format!("[ \"$j\" -ge 1 ] 2>/dev/null || exec {real} \"$@\""),
-        format!("CARGO_BUILD_JOBS=\"$j\" MAKEFLAGS=\"-j$j\" exec {real} \"$@\""),
-        String::new(),
-    ]
-    .join("\n")
+    ];
+    let tail = [format!("CARGO_BUILD_JOBS=\"$c\" MAKEFLAGS=\"-j$j\" exec {real} \"$@\""), String::new()];
+    head.into_iter().chain(SHIM_CARGO_CONFIG_JOBS.map(String::from)).chain(tail).collect::<Vec<_>>().join("\n")
 }
 
 fn executable(path: &str) -> bool {
@@ -380,6 +429,11 @@ impl JobQuota {
         let get = |env: &[(String, String)], key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
         for (key, value) in job_quota_env(jobs) {
             set(env, key, value);
+        }
+        let cargo_home = get(env, "CARGO_HOME")
+            .unwrap_or_else(|| node_join(&[&get(env, "HOME").unwrap_or_else(|| self.user_home.clone()), ".cargo"]));
+        if let Some(configured) = cargo_home_jobs(&cargo_home).filter(|n| *n < jobs) {
+            set(env, "CARGO_BUILD_JOBS".into(), topics_server_core::js::number(configured));
         }
         if get(env, "CARGO_TARGET_DIR").is_none() {
             for (key, value) in self.host.worktree_cargo_env(db, session_key) {

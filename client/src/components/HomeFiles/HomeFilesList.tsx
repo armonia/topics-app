@@ -12,6 +12,7 @@ import { useLongPress, openContextMenuAt } from '../../hooks/useLongPress';
 import { Button } from '../../ui/primitives/Button';
 import { TextField } from '../../ui/primitives/Field';
 import { getFileIconDef } from '../../lib/fileIcons';
+import { roomUnderBar } from '../../lib/contentUnderBar';
 import type { HomeEntry } from '../../../../shared/home-files';
 import { sizeLabel, stemLength, visibleRange, whenLabel, type Sort, type SortKey } from '../../lib/homeFiles';
 import type { SelectMode, Selection } from '../../lib/homeFilesSelection';
@@ -174,7 +175,8 @@ export function HomeFilesList(props: HomeFilesListProps) {
     if (!el) return;
     // By row, not by pixel: between two rows nothing on the page changes.
     const top = Math.floor(el.scrollTop / height) * height;
-    setView((was) => (was.top === top && was.height === el.clientHeight ? was : { top, height: el.clientHeight }));
+    const seen = el.clientHeight - roomUnderBar(el);
+    setView((was) => (was.top === top && was.height === seen ? was : { top, height: seen }));
   }, [height]);
 
   useLayoutEffect(() => {
@@ -194,8 +196,9 @@ export function HomeFilesList(props: HomeFilesListProps) {
     const el = scroller.current;
     if (!el || cursor < 0) return;
     const top = cursor * height;
+    const seen = el.clientHeight - roomUnderBar(el);
     if (top < el.scrollTop) el.scrollTop = top;
-    else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight;
+    else if (top + height > el.scrollTop + seen) el.scrollTop = top + height - seen;
     measure();
   }, [cursor, height, measure]);
 
@@ -203,8 +206,8 @@ export function HomeFilesList(props: HomeFilesListProps) {
   const words = { today: tr('homeFiles.today'), yesterday: tr('homeFiles.yesterday') };
 
   return (
-    <div className="@container/files flex min-h-0 min-w-0 flex-1 flex-col">
-      <div role="presentation" className={`${COLUMNS} mx-2 h-8 shrink-0 border-b border-app-border-light text-mini text-app-text-secondary`}>
+    <div className="under-chrome-headed @container/files flex min-h-0 min-w-0 flex-1 flex-col">
+      <div role="presentation" className={`under-chrome-head ${COLUMNS} px-2 h-8 shrink-0 border-b border-app-border-light text-mini text-app-text-secondary`}>
         {HEADINGS.map(({ key, label: heading, className }) => {
           const active = sort.key === key;
           const Arrow = sort.down ? ArrowDown : ArrowUp;
@@ -233,7 +236,7 @@ export function HomeFilesList(props: HomeFilesListProps) {
         onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}
         onContextMenu={(e) => { if (!(e.target as HTMLElement).closest('[role=row]')) onFolderMenu(e); }}
         onDragOver={(e) => onDragOver(e, null)}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1 outline-none"
+        className="under-chrome-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-1 outline-none"
       >
         <div role="presentation" className="relative" style={{ height: rows.length * height }}>
           {rows.slice(from, to).map((entry, i) => {

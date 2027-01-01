@@ -19,7 +19,8 @@ async fn folder_told(app: &Arc<App>, id: &str) -> PathBuf {
     assert_eq!(status, 200, "{body}");
     let text = body.to_string();
     let after = text.split("go in ").nth(1).unwrap_or_else(|| panic!("no evidence folder in the context: {body}"));
-    PathBuf::from(after.split(" (create it").next().unwrap())
+    // The body is JSON text, where every backslash of a Windows path is doubled.
+    PathBuf::from(after.split(" (create it").next().unwrap().replace(r"\\", r"\"))
 }
 
 fn write(dir: &Path, name: &str) -> String {
@@ -27,6 +28,18 @@ fn write(dir: &Path, name: &str) -> String {
     let path = dir.join(name);
     std::fs::write(&path, name).unwrap();
     path.to_string_lossy().into_owned()
+}
+
+/// @covers WORKTREE-23
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_chat_puts_in_its_folder_can_be_attached() {
+    let (_at, app) = built("chat-evidence-attach").await;
+    // The two roots of an installed server: its database folder and the app data folder.
+    assert_ne!(app.ctx.data_dir, super::capacity::peaks::app_data_dir(&app));
+    let dir = folder_told(&app, "t").await;
+    // A name only: nothing is written outside the scratch folders of this test.
+    let shot = dir.join("schema.png").to_string_lossy().into_owned();
+    assert!(super::tasks_api::media_allowed(&app, &shot), "refused as an attachment: {shot}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -41,8 +54,9 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
     .unwrap();
     let ports: StandIn = serde_json::from_value(json!({})).unwrap();
     let waits = CloseWaits { attempts: vec![Duration::from_millis(20); 3], ..CloseWaits::default() };
-    let closer = CardCloser::new(Arc::new(host), Arc::new(ports), app.ctx.db.clone(), app.ctx.data_dir.clone(), waits);
-    super::worktrees::arm_closer_for_test(&app, closer);
+    let closer = CardCloser::new(Arc::new(host), Arc::new(ports), app.ctx.db.clone(), super::capacity::peaks::app_data_dir(&app), waits);
+    closer.also_clean(app.ctx.data_dir.clone());
+    super::worktrees::arm_closer_for_test(&app, closer.clone());
     app.ctx
         .db
         .write(|db| db.execute("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('o', 'o', 'o', 'topic:o', 'x', 'x')", []))
@@ -64,6 +78,15 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
         .unwrap();
     assert_eq!(folder_told(&app, "c").await, dir);
 
+    let former = app.ctx.data_dir.join("media").join("chat-evidence").join("t");
+    let old = write(&former, "old.png");
+    write(&former, "old-scratch.png");
+    let said = format!("MEDIA:{old}");
+    app.ctx
+        .db
+        .write(move |db| db.execute("INSERT INTO messages (id, session_key, role, content, timestamp) VALUES ('old', 'topic:t', 'assistant', ?1, '2026-01-01T00:00:00Z')", [&said]))
+        .await
+        .unwrap();
     let shown = write(&dir, "shown.png");
     let listed = write(&dir, "frame.png");
     write(&dir, "scratch.png");
@@ -98,12 +121,17 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
     let (status, body) = ask(&app, "DELETE", "/api/topics/t", json!({ "archived": true }), false).await;
     assert_eq!(status, 200, "{body}");
     for _ in 0..200 {
-        if !dir.exists() {
+        if !dir.exists() && !former.exists() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(!dir.exists(), "the folder stayed");
+    assert!(!former.exists(), "the folder of an earlier release stayed");
+    let said: String = app.ctx.db.read_blocking(|db| db.query_row("SELECT content FROM messages WHERE id = 'old'", [], |r| r.get(0))).unwrap();
+    let moved = PathBuf::from(said.trim_start_matches("MEDIA:"));
+    assert!(moved.starts_with(app.ctx.data_dir.join("media").join("chat-attachments")), "{moved:?}");
+    assert_eq!(std::fs::read_to_string(&moved).unwrap(), "old.png");
 
     let content: String = app.ctx.db.read_blocking(|db| db.query_row("SELECT content FROM messages WHERE id = 'm'", [], |r| r.get(0))).unwrap();
     let now = PathBuf::from(content.split("MEDIA:").nth(1).unwrap().trim());
@@ -111,13 +139,25 @@ async fn archiving_a_chat_removes_its_evidence_and_keeps_what_it_showed() {
         assert!(now.with_file_name("").join(rel).exists(), "{rel}");
     }
     assert!(!now.with_file_name("img").join("stray.png").exists());
-    let rewritten = std::fs::read_to_string(&now).unwrap();
+    // A rewritten path keeps the separators of the system it was written on.
+    let rewritten = std::fs::read_to_string(&now).unwrap().replace('\\', "/");
     assert!(rewritten.contains("chat-attachments/t/full.png") && !rewritten.contains("media/chat-evidence"), "{rewritten}");
     let kept = PathBuf::from(content.split("MEDIA:").nth(2).unwrap());
     assert!(kept.ends_with("media/chat-attachments/t/shown.png"), "{kept:?}");
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "shown.png");
     assert!(!kept.with_file_name("frame.png").exists() && !kept.with_file_name("scratch.png").exists());
     assert!(other.join("theirs.png").exists());
+
+    // Left behind while the server was down: the start-up pass finds it.
+    write(&former, "late.png");
+    closer.close_leftovers();
+    for _ in 0..200 {
+        if !former.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!former.exists(), "the left folder stayed");
 
     let (status, body) = ask(&app, "DELETE", "/api/topics/t", json!({ "archived": false }), false).await;
     assert_eq!(status, 200, "{body}");

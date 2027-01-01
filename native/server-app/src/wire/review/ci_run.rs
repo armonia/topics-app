@@ -24,7 +24,7 @@ use crate::wire::landing::LandingDesk;
 
 /// `INTEGRATION_BRANCH_PREFIX` of `services/own-commits.ts`.
 const BRANCH_PREFIX: &str = "topics/integrazione-"; // allow-italian: the branch names of the board
-/// `SPAWN_TIMEOUT.write` of `server/lib/bounded-spawn.ts`.
+/// `SPAWN_TIMEOUT.write` of `scripts/lib/git/bounded-spawn.ts`.
 const GIT_MS: u64 = 120_000;
 
 /// The worktree root. Found in the registry, else the one of `server-projects`.
@@ -103,7 +103,7 @@ impl system::IntegrationHost for Measuring {
     }
     fn close_draft(&self, cwd: &str, branch: &str, reason: &str) -> Result<(), String> {
         let gh = self.host.github();
-        let done = self.runtime.block_on(ci_api::close_ci_draft(&*gh, cwd, branch, reason, true));
+        let done = self.runtime.block_on(ci_api::close_ci_draft(&*gh, cwd, branch, reason, true, false));
         done.problems.iter().for_each(|p| eprintln!("[integration] {p}"));
         Ok(())
     }
@@ -278,6 +278,11 @@ pub(crate) fn card_pictures(host: &ReviewHost) -> ci_api::CardPictures {
 /// The one in the registry also takes the lands of a board with a phase
 /// (`landing::flow`).
 pub(super) fn ci_phase(host: &ReviewHost) -> ci_api::CiPhase {
+    ci_phase_on(host, Arc::new(host.clone()))
+}
+
+/// The same phase, reading main through `main_ci`.
+pub(super) fn ci_phase_on(host: &ReviewHost, main_ci: Arc<dyn ci_api::MainCi>) -> ci_api::CiPhase {
     let shared = Arc::new(host.clone());
     let events = host.0.ctx.events.clone();
     ci_api::CiPhase::new(ci_api::CiPhaseDeps {
@@ -290,7 +295,7 @@ pub(super) fn ci_phase(host: &ReviewHost) -> ci_api::CiPhase {
         integration: shared.clone(),
         contract: shared.clone(),
         models: shared.clone(),
-        main_ci: shared,
+        main_ci,
         pictures: Some(Arc::new(card_pictures(host))),
         publish: Arc::new(move |frame| events.publish(frame)),
         queue: make_queue(),

@@ -137,6 +137,34 @@ test.describe("hints that say something", () => {
     await gone("menu");
   });
 
+  test("what a press opens under a still pointer says nothing until one goes to it", async ({ page }) => {
+    await panel(page);
+    const box = (await at(page, "icon").boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    // The press puts another control where the pointer is, as a composer that opens under it does.
+    await at(page, "icon").evaluate((el) => el.addEventListener("click", () => {
+      const cover = document.createElement("button");
+      cover.id = "probe-cover";
+      cover.title = "Priorità automatica";
+      cover.style.cssText = `position:fixed;z-index:70;left:${el.getBoundingClientRect().left - 20}px;top:${el.getBoundingClientRect().top - 20}px;width:80px;height:80px`;
+      document.body.appendChild(cover);
+    }));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(at(page, "cover")).toBeVisible();
+    // Longer than the first hint waits: this one must not come at all.
+    const seen = await page.evaluate(() => new Promise<boolean>((done) => {
+      const until = performance.now() + 1500;
+      const look = () => { if (document.querySelector('[role="tooltip"]')) done(true); else if (performance.now() > until) done(false); else requestAnimationFrame(look); };
+      look();
+    }));
+    expect(seen, "nobody went to it").toBe(false);
+    await page.mouse.move(700, 600);
+    await at(page, "cover").hover();
+    await expect(tip(page)).toHaveText("Priorità automatica");
+  });
+
   test("the keyboard gets it with the focus, and names stay for screen readers", async ({ page }) => {
     await panel(page);
     await at(page, "same").focus();

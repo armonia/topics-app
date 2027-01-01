@@ -3,14 +3,16 @@
  * counts. Inputs are the hub's own shapes, trimmed, with placeholder names.
  * @covers HUBBR-06
  * @covers HUBBR-07
+ * @covers LEAK-06
  */
 import { describe, expect, test } from 'bun:test';
-import { NO_HUB, bellLayout, bellSum, bellTone, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub } from './bellGroups';
+import { NO_HUB, bellLayout, bellSum, bellTone, numberWords, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, questionsOfCards, questionsOfLiveChats } from './bellGroups';
 import { bellTimeLabel } from './bellTime';
 import { accountNotes } from './proxyEvents';
 import { accountEvents, contradictions, diaryForHistory, type WaitingItem } from './hubSystem';
 import { automationWaitsOf } from './hubGates';
 import { inboxModel, markAllSeenItems, type InboxItem } from './inboxModel';
+import type { CardReviewPlace } from '../../../shared/review-place-field';
 import type { HubLiveState } from '../state/hubLive';
 
 const HOUR = 3_600_000;
@@ -51,23 +53,30 @@ const layout = (input: Partial<Input> = {}) => bellLayout({ model: { waiting: []
 const keys = (entries: readonly BellEntry[]) => entries.map((e) => e.key);
 const all = (l: ReturnType<typeof layout>) => [...l.top, ...l.groups.flatMap((g) => g.entries)];
 const DAY = 24 * HOUR;
+/** The server's answer for a card: the person's when its question is one a person owns. */
+const placeFor = (askClass: string | undefined): CardReviewPlace => askClass && !['technical', 'system'].includes(askClass)
+  ? { section: 'you', reason: { key: 'board.review.ask.question', vars: {} }, lands: true }
+  : { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true };
 const card = (id: string, humanAskClass: string | undefined, extra: Partial<BellCard> = {}): BellCard => ({
-  id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
+  reviewPlace: placeFor(humanAskClass), id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
 });
 const openQ = (id: string, topicId: string, question: string): BellOpenQuestion => ({
   question: { id, topicId, question, options: [], createdAt: new Date(NOW - HOUR).toISOString() }, chatName: topicId, sessionKey: topicId,
 });
 
 describe('HUBBR-06: the rule of the bell', () => {
-  test('a card in review counts by the class of its question; the rest is listed under «Other»', () => {
+  test('a card in review counts when it waits on the person and its question has a class only a person answers, in the order of the classes; the rest is listed under «Other»', () => {
     const l = layout({ cards: [
       card('m', 'money'), card('pe', 'people'), card('pu', 'public'), card('i', 'irreversible'), card('v', 'visual'),
       card('d', 'decision'), card('t', 'technical'), card('s', 'system'), card('none', undefined),
+      // No question at all: it waits for a yes that whoever runs the board can give.
+      card('left', undefined, { reviewPlace: placeFor('decision') }),
       card('gone', 'money', { archived: true }), card('todo', 'money', { status: 'todo' }),
     ] });
     expect(keys(l.top)).toEqual(['card:m', 'card:pe', 'card:pu', 'card:i', 'card:v']);
-    expect(l.total).toBe(5);
-    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']], ['cards', ['card:t', 'card:s', 'card:none']]]);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']]]);
+    expect(l.total).toBe(6);
+    expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['sorted', ['card:left']], ['cards', ['card:t', 'card:s', 'card:none']]]);
   });
 
   test('five on top: a deadline within 48 hours, then a stopped turn, money, a chat question, the hub; the rest in groups that add up', () => {
@@ -78,7 +87,7 @@ describe('HUBBR-06: the rule of the bell', () => {
       hub: { ...NO_HUB, waiting: [hubItem('later', NOW - HOUR, NOW + 5 * DAY), hubItem('soon', NOW - HOUR, NOW + HOUR)] },
     });
     expect(keys(l.top)).toEqual(['hub:soon', 'topic:perm', 'card:money', 'open-question:q', 'card:v1']);
-    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['visual', ['card:v2']], ['recent', ['hub:later']]]);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['visual', ['card:v2']], ['decisions', ['hub:later']]]);
     expect(l.total).toBe(l.top.length + bellSum(l.groups));
   });
 
@@ -91,14 +100,33 @@ describe('HUBBR-06: the rule of the bell', () => {
     expect(new Set(keys(all(l))).size).toBe(201);
   });
 
-  test('one question said by two sources counts once; two different ones count twice', () => {
+  test('a card that asks while it works is one row, its first question, answered from the bell; the next ones come after it', () => {
+    const asks = (id: string, question: string) => ({ id, topicId: 'chat-a', taskId: 'a', question, class: 'visual' as const, options: [], createdAt: '2026-12-29T10:00:00Z' });
+    const two = [asks('q1', 'Warm or cool?'), asks('q2', 'Which size?')];
+    const working = { ...card('a', undefined), projectId: 'p', text: 'The palette', status: 'in_progress', waitOnPerson: { reason: 'question' as const, detail: 'Warm or cool?' }, reviewPlace: undefined, openQuestions: two };
+    // The attention row of the card says the same question again: it is not one more thing.
+    const row: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', detail: 'Warm or cool?' };
+    const bell = (one: typeof working, waiting: InboxItem[] = [row]) => layout({ cards: [one], openQuestions: questionsOfCards([one as never]), model: { waiting, finished: [] } });
+    expect(keys(all(bell(working)))).toEqual(['card:a']);
+    expect(bell(working).top[0]).toMatchObject({ question: { id: 'q1' }, card: { id: 'a', projectId: 'p' }, chatName: 'The palette' });
+    const delivered = { ...working, status: 'review', reviewPlace: { section: 'you' as const, lands: false, reason: { key: 'board.review.ask.question', vars: { question: 'Warm or cool?' } } } };
+    expect(bell(delivered as never, []).total).toBe(1);
+    // Stopped on another question meanwhile: still the same card.
+    expect(bell(working, [{ ...row, detail: 'Delete it?' }]).total).toBe(1);
+    // The chat's own list has the card's questions too, and leaves them to the card.
+    expect(questionsOfLiveChats(two, { 'chat-a': { name: 'A', sessionKey: 'topic:chat-a' } as never })).toEqual([]);
+  });
+
+  test('a card, the question of its chat and the note about it are one row; another chat is another', () => {
     const asked = card('a', 'money');
     expect(layout({ cards: [asked], openQuestions: [openQ('q', 'chat-a', 'Ask A?')] }).total).toBe(1);
-    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'chat-a', 'Something else?')] }).total).toBe(2);
-    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'another', 'ask a')] }).total).toBe(2);
-    // The card's agent stopped on a permission: the stopped turn is the one row of the card.
+    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'chat-a', 'Something else?')] }).total).toBe(1);
+    expect(layout({ cards: [asked], openQuestions: [openQ('q', 'another', 'Which size?')] }).total).toBe(2);
+    // Its agent stopped on a permission too: the card is there already. A card in work has only that row.
     const stopped: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', reason: 'permission' };
-    expect(keys(all(layout({ cards: [asked], model: { waiting: [stopped], finished: [] } })))).toEqual(['task:a']);
+    expect(keys(all(layout({ cards: [asked], model: { waiting: [stopped], finished: [] } })))).toEqual(['card:a']);
+    const working = card('a', undefined, { status: 'in_progress', reviewPlace: undefined });
+    expect(keys(all(layout({ cards: [working], model: { waiting: [stopped], finished: [] } })))).toEqual(['task:a']);
     // A hub item that names the card.
     expect(layout({ cards: [asked], hub: { ...NO_HUB, waiting: [{ ...hubItem('h', NOW), taskId: 'a' }] } }).total).toBe(1);
   });
@@ -120,12 +148,13 @@ describe('HUBBR-06: the rule of the bell', () => {
     expect(bellTone(l)).toBe('quiet');
   });
 
-  test('what is broken, the quotas, the warnings and the system ask nothing: «Other», never the number', () => {
+  test('a stopped service, the quotas, the warnings and the system ask nothing: «Other», never the number; an automation that failed is in sight and counts', () => {
     const l = layout({
-      hub: { ...NO_HUB, ...liveBellHub(LIVE), waiting: [], failed: [{ key: 'gh:docs', title: 'Docs', at: NOW, reason: 'x' }], contradictions: [{ id: 'c0', why: 'w' }] },
+      hub: { ...NO_HUB, ...liveBellHub(LIVE), waiting: [], failed: [{ key: 'gh:docs', title: 'Docs', at: NOW, reason: 'x', times: 1, atLeast: false, jobId: null }], contradictions: [{ id: 'c0', why: 'w' }] },
       health: [{ id: 'tool-down:docs', type: 'tool-down', severity: 'error', sentence: 's', destination: { section: 'tools' } }],
     });
-    expect(l.total).toBe(0);
+    expect(l.total).toBe(1);
+    expect(keys(l.failed)).toEqual(['job:gh:docs']);
     expect(l.other.map((g) => g.key)).toEqual(['broken', 'look', 'quota', 'system']);
   });
 
@@ -266,18 +295,34 @@ describe('HUBBR-07: the diary in History', () => {
   });
 });
 
-describe('AUTO-05: a failed round of an automation is counted', () => {
-  test('it is on the number, not folded under «Other», and not marked seen with the finished ones', () => {
+describe('AUTO-05: a failed round of an automation is in sight', () => {
+  test('it has a row outside «Other», in the number, and is not marked seen with the finished ones', () => {
     // The row the server sends for a round that failed (`turnEnded` with an error).
     const row = { subject: 'job:j1', state: 'finished', reason: null, outcome: 'error', detail: 'Sites down', since: new Date(NOW - HOUR).toISOString(), epoch: 1, seenEpoch: 0, lit: true, unread: 0, turnUnseen: true, lastTurnAt: new Date(NOW - HOUR).toISOString(), background: [] } as const;
     const [failed] = inboxModel(new Map([['job:j1', row as never]]), {}, [], []).finished;
     const l = layout({ model: { waiting: [], finished: [failed!] } });
     expect(l.total).toBe(1);
-    expect(keys(all(l))).toEqual(['job:j1']);
-    expect(l.other).toEqual([]);
+    expect(keys(l.failed)).toEqual(['job:j1']);
+    expect([l.top, l.groups, l.other]).toEqual([[], [], []]);
+    expect(numberWords(l, (key, vars) => `${key} ${vars?.n ?? ''}`.trim())).toBe('inbox.number.failedOne');
     expect(l.finished).toEqual([]);
     expect(markAllSeenItems({ waiting: [], finished: [failed], working: [] })).toEqual([]);
-    // With the needs-you list on the Dock the panel still counts it.
-    expect(layout({ model: { waiting: [], finished: [failed!] }, needsYou: [] }).total).toBe(1);
+    // With the needs-you list on the Dock it is listed in the same place.
+    expect(keys(layout({ model: { waiting: [], finished: [failed!] }, needsYou: [] }).failed)).toEqual(['job:j1']);
+  });
+});
+
+describe('LEAK-06: the bell does not search what counts once per card', () => {
+  test('a board full of review cards reads each card a fixed number of times', () => {
+    let reads = 0;
+    // The answer of a card's own id, counted: a search of the counted rows per card read it once per row.
+    const cards = Array.from({ length: 400 }, (_, i) => {
+      const plain = card(`c${i}`, 'visual');
+      return Object.defineProperty({ ...plain }, 'id', { enumerable: true, get: () => { reads += 1; return plain.id; } });
+    });
+    const layout = bellLayout({ model: { waiting: [], finished: [] }, hub: NO_HUB, cards, now: NOW });
+    expect(layout.total).toBe(400);
+    expect(layout.other.some((g) => g.key === 'cards')).toBe(false);
+    expect(reads).toBeLessThan(400 * 10);
   });
 });

@@ -1,4 +1,4 @@
-//! `server/services/own-commits.ts`: the commits of a branch that no other local
+//! `scripts/lib/git/own-commits.ts`: the commits of a branch that no other local
 //! branch has. `None` always means "could not count", never "none".
 
 use std::collections::{HashMap, HashSet};
@@ -6,6 +6,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::base_ref::unrelated_origin;
 use super::support::{count_of, git_with_stdin, lines};
 use crate::api::{git, GitResult};
 use crate::cleanup::RESIDUE_SUBJECT;
@@ -38,8 +39,11 @@ fn ref_name(name: &str) -> String {
     }
 }
 
-pub fn resolve_main_ref(repo: &Path) -> &'static str {
-    if git(repo, &["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]).ok() { "origin/main" } else { "main" }
+pub fn resolve_main_ref(repo: &Path) -> String {
+    let work = topics_server_core::work_branch::of(repo);
+    let remote = format!("origin/{work}");
+    let published = git(repo, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]).ok();
+    if published && !unrelated_origin(repo, &work) { remote } else { work }
 }
 
 /// Is `commit` in the history of `reference`? `None` when git cannot tell.

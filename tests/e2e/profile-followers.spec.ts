@@ -77,7 +77,7 @@ function seedProfileCache(): void {
        (login, name, avatar_url, html_url, bio, company, location, blog, twitter_username,
         public_repos, followers, fetched_at, failed_at, status)
      VALUES ('octocat', 'Mona Octocat', '${AVATAR}', 'https://github.com/octocat',
-             'Writes things that must not fall over.', 'Armonia', 'Salerno',
+             'Writes things that must not fall over.', 'Armonia', 'Borgoprova',
              'https://armonia.io', 'octocat',
              31, 12, ${Date.now()}, NULL, 200);`,
   ]);
@@ -111,7 +111,7 @@ test.describe("Il profilo, alla GitHub", () => {
     await expect(page.getByTestId("profile-login")).toHaveText("@octocat");
     await expect(header).toContainText("Writes things that must not fall over.");
     await expect(header).toContainText("Armonia");
-    await expect(header).toContainText("Salerno");
+    await expect(header).toContainText("Borgoprova");
     await expect(header).toContainText("armonia.io");
     await expect(header.locator("img")).toBeVisible();
 

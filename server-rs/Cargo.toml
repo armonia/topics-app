@@ -15,6 +15,9 @@ flate2 = "1"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 hyper = { version = "1", features = ["http1", "server", "client"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+# The address of the engine of accounts, the one the native engine uses.
+topics-server-native-agent = { path = "../native/server-native-agent" }
 hyper-util = { version = "0.1", features = ["tokio", "client", "client-legacy", "http1", "server", "service"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-pki-types = { version = "1", features = ["std"] }
@@ -58,7 +61,8 @@ tower = { version = "0.5", default-features = false, features = ["util"] }
 [target.'cfg(not(target_env = "msvc"))'.dependencies]
 # The memory given back (`src/memory.rs`). It does not build with MSVC.
 tikv-jemallocator = "0.6"
-tikv-jemalloc-sys = "0.6"
+# `stats`: without it the allocator answers nothing about what it holds (`memory::report`).
+tikv-jemalloc-sys = { version = "0.6", features = ["stats"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

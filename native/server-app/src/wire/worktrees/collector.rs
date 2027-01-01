@@ -233,7 +233,10 @@ impl RunnerPorts for Collector {
     /// Only the dispatcher knows its turns: with none, or with one that no
     /// longer answers or is too busy to, every card is taken as having one.
     fn is_in_flight(&self, task_id: &str) -> bool {
-        self.0.find::<Handle>().and_then(|dispatcher| dispatcher.in_flight_within(task_id, ANSWER_WITHIN)).unwrap_or(true)
+        self.in_flight_answer(task_id).unwrap_or(true)
+    }
+    fn in_flight_answer(&self, task_id: &str) -> Option<bool> {
+        self.0.find::<Handle>().and_then(|dispatcher| dispatcher.in_flight_within(task_id, ANSWER_WITHIN))
     }
     fn turn_running(&self, session_key: &str) -> bool {
         self.0.find::<PromptService>().is_none_or(|prompt| prompt.streams().is_streaming(session_key).is_some())
@@ -260,7 +263,7 @@ impl RunnerPorts for Collector {
             .flatten()
     }
     fn delivery_is_on_main(&self, repo: &std::path::Path, commit: &str) -> Result<Option<bool>, String> {
-        Ok(match wt::commit_status_from_repo(&Branches(self.0.clone()), repo, Some(commit), "main") {
+        Ok(match wt::commit_status_from_repo(&Branches(self.0.clone()), repo, Some(commit), &topics_server_core::work_branch::of(repo)) {
             wt::CommitStatus::Merged => Some(true),
             wt::CommitStatus::Unmerged | wt::CommitStatus::Reverted => Some(false),
             wt::CommitStatus::Gone | wt::CommitStatus::Empty => None,

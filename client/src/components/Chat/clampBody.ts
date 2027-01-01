@@ -28,9 +28,9 @@ export function clampBody(text: string, max: number = CLAMP_CHARS): ClampResult 
   return { shown: text.slice(0, max), oversized: true, length };
 }
 
-/** "12 KB" / "3.4 MB" — human size for the expand affordance. */
-export function formatBytes(chars: number): string {
+/** "12 KB" / "3.4 MB", "3,4 MB" in Italian: human size for the expand affordance and for a page arriving. */
+export function formatBytes(chars: number, locale: string = 'en'): string {
   if (chars < 1024) return `${chars} B`;
   if (chars < 1024 * 1024) return `${(chars / 1024).toFixed(0)} KB`;
-  return `${(chars / (1024 * 1024)).toFixed(1)} MB`;
+  return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(chars / (1024 * 1024))} MB`;
 }

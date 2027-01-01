@@ -49,7 +49,9 @@ impl Repo {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let root = std::env::temp_dir().join(format!("conflict-git-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&root).unwrap();
-        let repo = Self(std::fs::canonicalize(&root).unwrap());
+        // git does not read the verbatim form (`\\?\C:\...`) Windows canonicalizes to.
+        let real = std::fs::canonicalize(&root).unwrap();
+        let repo = Self(real.to_string_lossy().trim_start_matches(r"\\?\").into());
         git(&repo.0, &["init", "-q", "--bare", "-b", "main", "origin.git"]);
         git(&repo.0, &["init", "-q", "-b", "main", "work"]);
         for (file, content) in files {
@@ -95,7 +97,7 @@ fn names(out: &str) -> Vec<String> {
 }
 
 const GENERATOR: &str = "scripts/gen-migrations-manifest.ts";
-const MIGRATIONS: &str = "server/db/migrations";
+const MIGRATIONS: &str = "runtime/db/migrations";
 
 /// The generator of the list: one line per migration, in order.
 fn list(cwd: &str) -> bool {
@@ -105,13 +107,13 @@ fn list(cwd: &str) -> bool {
 }
 
 fn list_conflict() -> (Repo, String) {
-    let repo = Repo::new(&[(GENERATOR, "// generator\n"), ("server/db/migrations/1-base.sql", "a"), (MIGRATIONS_MANIFEST, "1-base.sql\n")]);
+    let repo = Repo::new(&[(GENERATOR, "// generator\n"), ("runtime/db/migrations/1-base.sql", "a"), (MIGRATIONS_MANIFEST, "1-base.sql\n")]);
     repo.git(&["switch", "-qc", "topics/m"]);
-    commit(&repo.work(), "server/db/migrations/3-mine.sql", "c", "mine");
+    commit(&repo.work(), "runtime/db/migrations/3-mine.sql", "c", "mine");
     let sha = commit(&repo.work(), MIGRATIONS_MANIFEST, "1-base.sql\n3-mine.sql\n", "list");
     repo.git(&["push", "-q", "origin", "topics/m"]);
     repo.git(&["switch", "-q", "main"]);
-    commit(&repo.work(), "server/db/migrations/2-theirs.sql", "b", "theirs");
+    commit(&repo.work(), "runtime/db/migrations/2-theirs.sql", "b", "theirs");
     repo.move_main(MIGRATIONS_MANIFEST, "1-base.sql\n2-theirs.sql\n", "list");
     (repo, sha)
 }

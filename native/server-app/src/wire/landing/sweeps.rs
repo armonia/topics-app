@@ -14,6 +14,7 @@ use topics_server_attention::api::{is_on_published_main, UnpushedCard};
 use topics_server_attention::ports::LandedState;
 use topics_server_core::js;
 use topics_server_core::rusqlite::Connection;
+use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::api::LandingState;
 use topics_server_landing::history::delivery_ref_keep::{keep_delivery_commit, prune_delivery_refs, DeliveryRefLife};
 use topics_server_landing::history::land_carry::prune_land_carry_refs;
@@ -24,13 +25,14 @@ use topics_server_landing::history::merged_pr_settle::{close_card_merged_on_gith
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::history::{AuditBoard, AuditCard, CardPullRequest, CardPullRequests, LandedCards, ProjectPaths};
 use topics_server_landing::ports::{
-    timeouts, BootPasses, CardLife, Command, DeliveredBranch, DeliverySources, DiffStat, MergedCard, OnPushed, OwnCommit, QueueMode, Runner, UnpushedVerdict,
+    timeouts, BootPasses, CardLife, Command, DeliveredBranch, DeliverySources, DiffStat, MergedCard, OnPushed, OwnCommit, QueueMode, Runner, UnpushedCardAsked, UnpushedVerdict,
 };
 use topics_server_landing::records::boot::{check_production_checkout, ref_retention_days, timers, Pass, Refusals, Timer};
 use topics_server_shared::api::Env;
 use topics_server_shared::server::{boot_timer_delay::boot_timer_delay, quiet_mode::quiet_skip};
 use topics_server_shared::services::project_path_resolver::is_selectable_project_dir;
 use topics_server_tasks::ports::Clock;
+use topics_server_core::work_branch;
 use topics_server_tasks::side::cards::pull_request::parse_card_pull_request;
 use topics_server_tasks::AddCommentArgs;
 use topics_server_worktrees::api as trees;
@@ -115,7 +117,7 @@ impl Sweeps {
         let parsed: Value = serde_json::from_str(&out.stdout).map_err(|e| format!("gh api graphql: unreadable answer ({e})"))?;
         let repository = &parsed["data"]["repository"];
         let Some(nodes) = repository["pullRequests"]["nodes"].as_array() else { return Err("gh api graphql: no pull requests in the answer".into()) };
-        let found = nodes.first().and_then(|n| parse_card_pull_request(n, repository["defaultBranchRef"]["name"].as_str()));
+        let found = nodes.first().and_then(|n| parse_card_pull_request(n, work_branch::pull_request_base(Path::new(cwd), repository["defaultBranchRef"]["name"].as_str()).as_deref()));
         Ok(found.map(|pr| {
             // A merge commit is told only for a merge into the default branch.
             let merged = pr.state == "MERGED" && pr.into_default != Some(false);
@@ -166,14 +168,14 @@ impl DeliverySources for Sweeps {
         self.desk.delivery_ref(task).map(|found| DeliveredBranch { repo: found.repo_path, branch: found.branch })
     }
     fn main_ref(&self, repo: &str) -> Option<String> {
-        Some(trees::resolve_main_ref(Path::new(repo)).to_string())
+        Some(trees::resolve_main_ref(Path::new(repo)))
     }
     fn own_commit(&self, repo: &str, branch: &str, main_ref: &str) -> Option<OwnCommit> {
         let options = trees::OwnCommitsOptions { main_ref, ..Default::default() };
         trees::delivery_pointer(Path::new(repo), branch, &options).map(|p| OwnCommit { branch: p.branch, commit: p.commit })
     }
     fn diff_stat(&self, repo: &str, branch: &str) -> Option<DiffStat> {
-        let found = trees::worktree_diff_stat(Path::new(repo), Some(branch), "main")?;
+        let found = trees::worktree_diff_stat(Path::new(repo), Some(branch), &work_branch::of(Path::new(repo)))?;
         let count = |n: u64| i64::try_from(n).ok();
         Some(DiffStat { files: count(found.files_changed)?, insertions: count(found.insertions)?, deletions: count(found.deletions)? })
     }
@@ -267,7 +269,7 @@ impl BootPasses for Sweeps {
         self.read(|db| column(db, "SELECT path FROM projects WHERE archived = 0")).unwrap_or_default()
     }
     fn selectable_projects(&self) -> Vec<String> {
-        let workspace = self.app.ctx.data_dir.join("workspace").to_string_lossy().into_owned();
+        let workspace = crate::wire::capacity::peaks::app_data_dir(&self.app).join("workspace").to_string_lossy().into_owned();
         let home = self.app.ctx.home.to_string_lossy().into_owned();
         let all = self.desk.host.candidates().map_err(|e| eprintln!("[landing] projects: {}", e.0)).unwrap_or_default();
         all.into_iter().map(|c| c.path).filter(|p| is_selectable_project_dir(p, &workspace, &home, None)).collect()
@@ -316,13 +318,17 @@ impl BootPasses for Sweeps {
             })
             .collect()
     }
-    fn judge_unpushed(&self, repo: &str, cards: &[(String, Option<String>)]) -> Result<Vec<UnpushedVerdict>, String> {
+    fn judge_unpushed(&self, repo: &str, cards: &[UnpushedCardAsked]) -> Result<Vec<UnpushedVerdict>, String> {
         let repo = Path::new(repo);
         let main_ref = trees::published_main_ref(repo);
-        let judge = |(id, commit): &(String, Option<String>)| {
+        let judge = |(id, commit, open_branch): &UnpushedCardAsked| {
             let card = UnpushedCard { id: id.clone(), delivery_commit: commit.clone() };
             match is_on_published_main(self, repo, &card, &main_ref) {
-                Some(true) => UnpushedVerdict::OnMain,
+                Some(true) => match open_branch.as_deref().map(|branch| self.desk.outside_published_main(&repo.to_string_lossy(), branch, commit.as_deref())) {
+                    None | Some(OutsideMain::Nothing) => UnpushedVerdict::OnMain,
+                    Some(OutsideMain::Commit(sha)) => UnpushedVerdict::MoreOnBranch(sha),
+                    Some(OutsideMain::Unknown) => UnpushedVerdict::Unknown,
+                },
                 Some(false) => UnpushedVerdict::NotOnMain,
                 None => UnpushedVerdict::Unknown,
             }
@@ -467,7 +473,12 @@ pub(super) fn arm_passes(app: &Arc<App>, env: &Env) -> Vec<tokio::task::JoinHand
                 let mut next = booted;
                 loop {
                     let (sweeps, env, refusals) = (sweeps.clone(), env.clone(), refusals.clone());
-                    if tokio::task::spawn_blocking(move || sweeps.run(timer.pass, &env, &refusals)).await.is_err() {
+                    let round = move || {
+                        // The audit asks git about every delivery: not beside the cleanup of the checkouts.
+                        let _turn = (timer.pass == Pass::LandingAudit).then(topics_server_core::background::turn);
+                        sweeps.run(timer.pass, &env, &refusals);
+                    };
+                    if tokio::task::spawn_blocking(round).await.is_err() {
                         eprintln!("[landing] {:?} fallito", timer.pass); // allow-italian: the line Bun logs
                     }
                     if timer.every_from_first {

@@ -35,10 +35,10 @@
  *    the spread rises and this case goes red naming the row: the table would
  *    have started describing an app that no longer exists.
  *
- * The same 0.0005 floor separates the two verdicts, and it is deliberate that it
- * is one constant: the chat spec fails BELOW it (nothing passing under means it
- * is measuring the flat cell background, which is how a clipped transcript
- * hid for weeks) and these cases fail ABOVE it. One line, read from both sides.
+ * The same 0.0005 floor for every row, and ABOVE it is always red. What differs is
+ * why it is still: an excluded row has nothing behind the bar, and one that scrolls
+ * there is behind the full ground of the row (CHROME-UNDER-02, 1/1). The second is
+ * asked first whether something went behind, or a clipped page would pass for it.
  */
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
@@ -49,6 +49,7 @@ import { AA_TESTO } from "./helpers/contrast";
 import {
   BACKDROP_SPREAD_FLOOR,
   TAB_LABELS,
+  expectContentBehindBar,
   setTheme,
   sweepChromeLabels,
 } from "./helpers/chrome-contrast";
@@ -91,34 +92,18 @@ const MOUNTED_NODES = 10;
 const NO_SHELL = -1;
 
 /**
- * A BLANK BROWSER PANE ASKS ITS TAB FOR THE ADDRESS EDITOR, and the dropdown it
- * opens hangs over the row the sweep is about to read.
- *
- * `RemoteBrowserPanel` auto-focuses the address of a pane that has nowhere to
- * go, 50 ms after the pane becomes visible (`RemoteBrowserPanel.tsx`, the
- * `setTimeout(() => focusUrlBar(), 50)` guarded by `empty`), and the tab answers
- * by opening its sheet (`BrowserTabSheet`).
- *
- * Since 2026-09-06 that panel no longer REPLACES the label - the tab writes
- * "New tab" and keeps writing it - so the failure this dismissal was written
- * against (a label with no text is skipped by the sweep, and on the browser
- * rows of run ecbc4cd44 the sweep collected nothing at all and failed with "no
- * reading collected") cannot come back the same way. The dismissal stays
- * anyway, and for the reason that outlives the shape: the sweep reads the bar
- * AT REST, and a frosted panel hanging off a tab is not rest. The
- * post-condition is unchanged and is the one the sweep actually needs: every
- * label has ink. The wait is bounded and its absence is not an error, because a
- * pane that never asks for the editor is already in the state we want.
+ * THE BAR IS READ AT REST. A blank browser pane used to open its tab's address
+ * dropdown by itself, over the row the sweep is about to read; it now puts the
+ * caret in the new-tab page's own field (TABSHEET-01), so nothing hangs off the
+ * tab. That is asserted for a browser probe rather than assumed, once the pane
+ * has drawn what it shows: a surface that came back would be read as chrome.
  */
 async function labelsAtRest(page: Page, probe: string): Promise<void> {
-  const editor = page.getByTestId("browser-tab-address-input");
-  const dropdown = page.getByTestId("tab-sheet");
   if (probe.startsWith("browser:")) {
-    await dropdown.waitFor({ state: "attached", timeout: 5_000 }).catch(() => {});
-  }
-  if ((await dropdown.count()) > 0) {
-    await editor.press("Escape");
-    await expect(dropdown).toHaveCount(0);
+    // The probe has an address, and its page is a frame; a blank one has the field.
+    const drawn = page.locator('[data-browser-pane] iframe, [data-testid="browser-new-tab-input"]');
+    await expect(drawn.first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('[data-testid="tab-sheet"], [data-testid="tab-address-field"]')).toHaveCount(0);
   }
 
   const labels = page.locator(TAB_LABELS);
@@ -393,12 +378,12 @@ test.describe("L'inventario delle superfici sotto la barra di chrome", () => {
         });
 
         if (surface.scrollsUnderChrome) {
-          // Under a card or beside it: a pale page behind a nearly full card
-          // moves the label's ground by less than a level.
+          // Under a card or beside it: the page is behind the row's full ground (CHROME-UNDER-02).
+          await expectContentBehindBar(page, surface.id);
           expect(
             Math.max(sweep.spread, sweep.spreadBarra),
-            `la riga «${surface.id}» dice che il contenuto passa sotto il vetro, ma il fondale non cambia mai durante la passata`,
-          ).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+            `the row «${surface.id}» goes behind the bar and is read through it: its ground is missing or not full`,
+          ).toBeLessThanOrEqual(BACKDROP_SPREAD_FLOOR);
         } else {
           expect(
             sweep.spread,

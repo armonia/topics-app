@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{params, Connection};
+use topics_server_shared::services::self_check_words as words;
 
 use super::topics_check_green_review::green_not_queued_cards;
-use super::util::{num, parse_date, round1, row, rows, text, truthy};
+use super::util::{num, parse_date, row, rows, text, truthy};
 use crate::ports::{BoardBatch, CheckHost, ProofRunner, QueueReason};
 
 pub const SAMPLE_INTERVAL_MS: i64 = 5 * 60_000;
@@ -632,10 +633,6 @@ pub fn cause_text(cause: &str) -> &'static str {
     }
 }
 
-fn fmt_hours(h: f64) -> String {
-    format!("{} h", num(round1(h)))
-}
-
 /// The cards that moved `card_moves` times inside the window: one card ping-ponging.
 pub fn ping_pong_cards<'a>(moves: impl IntoIterator<Item = &'a Move>, t: &Thresholds) -> Vec<String> {
     let mut per_card: IndexMap<&str, Vec<Option<i64>>> = IndexMap::new();
@@ -668,8 +665,7 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
     let mut cause: Option<String> = None;
     if !stuck.is_empty() {
         let green = stuck.iter().filter(|c| c.cause == "green-unqueued").count();
-        let also = if green > 0 { format!(" ({green} verdi da unire)") } else { String::new() }; // allow-italian
-        parts.push(format!("{} card ferme{also}", stuck.len())); // allow-italian
+        parts.push(words::still_cards(stuck.len(), green));
         let mut counts: IndexMap<&str, usize> = IndexMap::new();
         for c in stuck {
             *counts.entry(&c.cause).or_default() += 1;
@@ -678,7 +674,7 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
         cause = Some(cause_text(top.0).to_string());
     }
     if !bounces.is_empty() {
-        parts.push(format!("{} rimbalzi", bounces.len())); // allow-italian
+        parts.push(words::bounced(bounces.len()));
         if cause.is_none() {
             let silent = bounces.iter().filter(|m| m.silent).count() * 2 > bounces.len();
             cause = Some(if silent { "le card vengono mandate a una macchina spenta" } else { "le card rimbalzano fra i nodi: segnala «solo Mac»" }.into()); // allow-italian
@@ -689,7 +685,7 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
         id: "cards",
         red: !parts.is_empty(),
         hours_lost: lost,
-        detail: if parts.is_empty() { "le card avanzano".into() } else { format!("{}: {} perse", parts.join(", "), fmt_hours(lost)) }, // allow-italian
+        detail: if parts.is_empty() { "le card avanzano".into() } else { format!("{}: {}", parts.join(", "), words::lost_words(lost)) }, // allow-italian
         cause,
     };
 
@@ -725,7 +721,7 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
         id: "seats",
         red: seats_red,
         hours_lost: seat_hours,
-        detail: if seats_red { format!("{} su {} h", fmt_hours(seat_hours), num(t.seats_window_hours)) } else { "i nodi danno i posti promessi".into() }, // allow-italian
+        detail: if seats_red { format!("{} su {}", words::hour_words(seat_hours), num(t.seats_window_hours)) } else { "i nodi danno i posti promessi".into() }, // allow-italian
         cause: worst.filter(|_| seats_red).map(|w| {
             if w.1 * 2 > w.0 { "un nodo spento resta fra le macchine scelte" } else { "un nodo ha dichiarato posti e ne dà 0 mentre c'è coda" }.to_string() // allow-italian
         }),
@@ -739,10 +735,8 @@ pub fn voices(samples: &[Sample], settings: &TopicsCheckSettings) -> Vec<Voice> 
         hours_lost: 0.0,
         detail: if settings.checks.is_empty() {
             "nessuna prova dichiarata".into() // allow-italian
-        } else if red.is_empty() {
-            format!("{} prove verdi", results.len()) // allow-italian
         } else {
-            format!("{} prove su {} rosse", red.len(), results.len()) // allow-italian
+            words::proof_words(red.len(), results.len())
         },
         cause: red.first().map(|r| format!("{}: {}", r.name, r.reason.as_deref().unwrap_or("esce con errore"))), // allow-italian
     };

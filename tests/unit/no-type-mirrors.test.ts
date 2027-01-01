@@ -41,17 +41,6 @@ const ROOT = resolve(import.meta.dir, '../..');
  * il motivo è la parte che conta, non la riga.
  */
 const ALLOWED: Record<string, string> = {
-  JobAction:
-    'Client = the form the scheduled-jobs editor sends; server (schedule/store.ts) = the parsed row. ' +
-    'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
-  ScheduledJob:
-    'Client = the job as the API returns it for the editor; server (schedule/store.ts) = the stored row. ' +
-    'Declared on both sides by the scheduled-jobs card on main, merged here unchanged.',
-  AppSettings:
-    'Client = preferenze della UI (fontSize, densità, larghezza sidebar, toggle). ' +
-    'Server (services/app-settings.ts) = configurazione dei provider AI (modello, ' +
-    'max tokens, effort). Nessun campo in comune, nessuno dei due attraversa il filo ' +
-    "come l'altro: è solo un nome sfortunato preso due volte.",
   ContextUsage:
     'Client = la forma appiattita che la UI renderizza, prodotta in locale da ' +
     '`useRealContext.flatten(ContextUpdatePayload)`. Server (usage/context-window.ts) ' +
@@ -93,7 +82,7 @@ function declarationsIn(dirs: string[]): Map<string, string[]> {
 }
 
 const client = declarationsIn(['client/src']);
-const backend = declarationsIn(['server', 'shared']);
+const backend = declarationsIn(['shared', 'scripts/lib']);
 const duplicates = [...client.keys()].filter((n) => backend.has(n)).sort();
 
 describe('nessuno specchio di tipi fra client e server', () => {

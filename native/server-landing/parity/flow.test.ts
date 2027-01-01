@@ -1,7 +1,8 @@
 /**
- * The request flows of the landing crate against the Bun code they translate:
- * the same scripted board goes to both, and every call, the answer (errors
- * included) and the card left behind must be the same.
+ * The request flows of the landing crate against what the Bun code they
+ * translate did on the same scripted board: every call, the answer (errors
+ * included) and the card left behind must be the same. Recorded in
+ * `flow.cases.json`, one hash per case.
  *
  *   cargo build --manifest-path native/server-landing/Cargo.toml --bin driver_flow
  *   bun test ./native/server-landing/parity/flow.test.ts
@@ -10,107 +11,63 @@
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
-import { hostname } from "node:os";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createTasksChecksDelivery } from "../../../server/routes/tasks-checks-delivery";
-import { createTasksLand } from "../../../server/routes/tasks-land";
+import { createInterface } from "node:readline";
 import { dice } from "./github-driver";
-import { installSpies, setWorld, startDriver, World, type Json } from "./flow-world";
+import { recordedCases } from "../../recorded";
 
 const ROOT = join(import.meta.dir, "../../..");
+const cases = recordedCases(import.meta.path);
+/** The host name the script answers: not this machine's. */
+const HOST = "parity-host";
+/** Keys in one order, and the checkout by name, so that the hash is the same on every machine. */
+const hash = (value: unknown) => String(Bun.hash(JSON.stringify(value, (_key, v) =>
+  v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v,
+).replaceAll(JSON.stringify(ROOT).slice(1, -1), "{{root}}")));
+
+type Json = any;
+
+const DRIVER = process.env.TOPICS_LANDING_DRIVER_FLOW ?? join(import.meta.dir, "../target/debug/driver_flow");
+
+function startDriver() {
+  if (!existsSync(DRIVER)) throw new Error(`no driver at ${DRIVER}: cargo build --manifest-path native/server-landing/Cargo.toml --bin driver_flow`);
+  const child = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "inherit"] });
+  const waiting: Array<{ done: (line: string) => void; fail: (e: Error) => void }> = [];
+  createInterface({ input: child.stdout! }).on("line", (line) => waiting.shift()?.done(line));
+  child.on("exit", (code) => { for (const w of waiting.splice(0)) w.fail(new Error(`the driver stopped (${code})`)); });
+  return {
+    ask: async (input: Json): Promise<Json> => JSON.parse(await new Promise<string>((done, fail) => {
+      waiting.push({ done, fail });
+      child.stdin!.write(`${JSON.stringify(input)}\n`);
+    })),
+    stop: () => void child.stdin!.end(),
+  };
+}
+
 let driver: ReturnType<typeof startDriver>;
 const lanes = process.env.TOPICS_CHECKS_LANES;
-beforeAll(() => { process.env.TOPICS_CHECKS_LANES = "2"; installSpies(); driver = startDriver(); });
+beforeAll(() => { process.env.TOPICS_CHECKS_LANES = "2"; driver = startDriver(); });
 afterAll(() => {
   driver.stop();
-  mock.restore();
   if (lanes === undefined) delete process.env.TOPICS_CHECKS_LANES;
   else process.env.TOPICS_CHECKS_LANES = lanes;
 });
 
-/** Lets every promise Bun left floating finish. */
-const settle = async (world: World) => {
-  for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
-  for (const job of world.later.splice(0)) job();
-};
-
-const ticket = (t: Json) => (t ? { phase: t.phase, outcome: t.outcome ?? null, reason: t.reason ?? null, error: t.error ?? null, ahead: t.ahead } : null);
-
-async function bun(op: string, input: Json): Promise<Json> {
-  const world = new World(input.script);
-  setWorld(world);
-  for (const row of input.pending ?? []) {
-    world.db.run("INSERT INTO pending_deliveries (task_id, pathname, body_json, commit_sha, created_at, rounds) VALUES (?, ?, ?, ?, '', ?)",
-      [row.task, row.pathname, JSON.stringify(row.body), row.commit ?? null, row.rounds ?? 0]);
-  }
-  const id = input.script.task.id, project = input.script.task.projectId;
-  const out: Json = {};
-  const warn = console.warn, error = console.error, log = console.log;
-  console.warn = console.error = console.log = () => {};
-  try {
-    const isChecks = ["checks", "remember", "resume", "chat"].includes(op);
-    const land = isChecks ? null : createTasksLand(world.core(), world.late());
-    const gate = isChecks ? createTasksChecksDelivery(world.core(), world.late()) : null;
-    const opts = {
-      force: input.force === true, noRealign: input.noRealign === true, signer: input.signer,
-      ...(input.recheck === undefined ? {} : { recheck: async () => { if (input.recheck?.throw) throw new Error(input.recheck.throw); return input.recheck; } }),
-    };
-    try {
-      let value: Json = null;
-      switch (op) {
-        case "land": { const done = (await land!.landTask(project, id, opts))!; value = { outcome: done.outcome ?? null, reason: done.reason ?? null }; break; }
-        case "enqueue": { land!.enqueueLand(project, id, opts); value = ticket(await land!.landings.whenSettled(id)); break; }
-        case "onDone": { const asked = land!.enqueueLandOnDone(project, id, input.branch); value = asked ? ticket(await land!.landings.whenSettled(id)) : null; break; }
-        case "holdDone": value = land!.holdDoneForSilentCi(project, id); break;
-        case "liveness": {
-          const live = land!.cardTurnIsLive(world.task);
-          // Bun closes the orphans inside `afterDelivery`: the count is read off the calls.
-          land!.afterDelivery(project, id);
-          value = [live, world.calls.filter((c) => c[0] === "finishAttempt").length, land!.runningAttempts(id).length];
-          break;
-        }
-        case "cut": value = land!.cutLiveTurn(world.task, "why", "superseded" as never); break;
-        case "sweep": value = await land!.sweepAutoLand(); break;
-        case "green": land!.startScheduledPassOnGreen(world.task); await new Promise((r) => setTimeout(r, 520)); break;
-        case "checks": {
-          const leg = async () => {
-            const got: Json = await gate!.runChecksGate(id, project, 1, undefined, input.fresh === true);
-            return got && "interrupted" in got ? { interrupted: true } : got;
-          };
-          value = await leg();
-          if (input.twice) value = [value, await leg()];
-          break;
-        }
-        case "remember": gate!.rememberDelivery(id, input.pathname, input.body); gate!.settleDelivery(id); await new Promise((r) => setTimeout(r, 20)); break;
-        case "resume": gate!.resumePendingDeliveries(); await new Promise((r) => setTimeout(r, 20)); break;
-        case "chat": gate!.tellChatAboutChecksWait("topic:abcd", input.topic ?? null, id, project, world.task); break;
-      }
-      await settle(world);
-      out.value = value ?? null;
-    } catch (e) {
-      await settle(world);
-      out.error = (e as Error).message;
-    }
-  } finally {
-    console.warn = warn; console.error = error; console.log = log;
-  }
-  out.calls = world.calls;
-  out.task = world.task;
-  out.pendingRows = world.db.query("SELECT task_id, commit_sha, rounds FROM pending_deliveries").all();
-  return JSON.parse(JSON.stringify(out));
-}
-
-/** What both sides must agree on. */
+/** What Bun and Rust must agree on. */
 const seen = (r: Json) => ({
   value: r.value, error: r.error, calls: r.calls, rows: r.pendingRows,
   card: ["status", "landIntent", "humanAsk", "checksState", "checksCommit", "landingState"].map((f) => r.task?.[f] ?? null),
 });
 
 async function same(op: string, input: Json, label: unknown = ""): Promise<Json> {
-  const [ours, theirs] = [await bun(op, input), await driver.ask({ op, ...input })];
-  expect({ label, input, ...seen(theirs) }).toEqual({ label, input, ...seen(ours) });
-  return ours;
+  const out = await driver.ask({ op, ...input });
+  const got = seen(out);
+  // What Rust did goes with the hash: the recorded side is only its hash.
+  expect({ label, input, got, hash: hash(got) }).toEqual({ label, input, got, hash: cases.take(`${op} ${hash(input)}`) });
+  return out;
 }
 
 const A = "a1".repeat(20), M = "d4".repeat(20), R = "e5".repeat(20);
@@ -125,7 +82,7 @@ const merged = (over: Json = {}) => ({
   landedNotLive: false, checkoutBranch: "main", deliveryDrift: null, realigned: null, ...over,
 });
 const base = (answers: Json = {}, over: Json = {}): Json => ({
-  script: { task: card(over), comments: [], children: [], answers: { settings: settings(), hostname: [hostname()], serverRepo: ROOT, confirm: [true], merge: [merged()], ...answers } },
+  script: { task: card(over), comments: [], children: [], answers: { settings: settings(), hostname: [HOST], serverRepo: ROOT, confirm: [true], merge: [merged()], ...answers } },
 });
 
 const CODES = ["no-branch", "branch-missing", "repo-unresolved", "unisolable", "foreign-commits", "dirty-checkout", "dirty-overlap", "untracked-collision",
@@ -196,11 +153,12 @@ describe("the land", () => {
 
   test("a delivery on main with a commit left on its branch holds the card, and says which", async () => {
     for (const proof of [{ alreadyProof: [M] }, { alreadyProof: [null], prProof: [M] }]) {
-      for (const outside of [R, { throw: "no git" }]) {
-        const out = await same("land", base({ repoPath: [ROOT], outside: [outside], ...proof }, { landIntent: "human" }));
-        expect([out.value.outcome, out.task.status, out.task.landIntent]).toEqual(["skipped", "review", null]);
-        expect(out.calls.some((c: Json) => c[0] === "comment" && c[3].startsWith("La card non si chiude: "))).toBe(true);
-      }
+      const held = await same("land", base({ repoPath: [ROOT], outside: [R], ...proof }, { landIntent: "human" }));
+      expect([held.value.outcome, held.task.status, held.task.landIntent]).toEqual(["skipped", "review", null]);
+      expect(held.calls.some((c: Json) => c[0] === "comment" && c[3].startsWith("La card non si chiude: "))).toBe(true);
+      // A git that does not answer says nothing about the branch: the approval stays and the land waits.
+      const silent = await same("land", base({ repoPath: [ROOT], outside: [{ throw: "no git" }], ...proof }, { landIntent: "human" }));
+      expect([silent.value.outcome, silent.task.status, silent.task.landIntent]).toEqual(["waiting", "review", "human"]);
       const whole = await same("land", base({ repoPath: [ROOT], outside: [null], ...proof }));
       expect([whole.value.outcome, whole.task.status]).toEqual(["landed", "done"]);
     }

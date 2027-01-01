@@ -10,18 +10,11 @@ export type Step = (typeof STEPS)[number];
 export const STEP_OWNERS = ["ai", "person", "ai_ask"] as const;
 export type StepOwner = (typeof STEP_OWNERS)[number];
 
-export const isStep = (v: unknown): v is Step => (STEPS as readonly unknown[]).includes(v);
-export const isStepOwner = (v: unknown): v is StepOwner => (STEP_OWNERS as readonly unknown[]).includes(v);
-
 /** `auto_merge_intent` is the card's `approval` choice: one stored value, two vocabularies. */
 export type AutoMergeIntent = "board" | "yes" | "no" | "ai_ask";
-export const AUTO_MERGE_INTENT_VALUES: readonly AutoMergeIntent[] = ["board", "yes", "no", "ai_ask"];
 
 export const approvalOfIntent = (intent: AutoMergeIntent | null | undefined): StepOwner | null =>
   intent === "yes" ? "ai" : intent === "no" ? "person" : intent === "ai_ask" ? "ai_ask" : null;
-
-export const intentOfApproval = (owner: StepOwner | null): AutoMergeIntent =>
-  owner === "ai" ? "yes" : owner === "person" ? "no" : owner === "ai_ask" ? "ai_ask" : "board";
 
 export type StepChoices = Partial<Record<Step, StepOwner>>;
 export type StepOwners = Record<Step, StepOwner>;

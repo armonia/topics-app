@@ -1,7 +1,9 @@
 /**
- * The git history part of the land, Rust against Bun on the same repositories.
- * A function that writes runs on two copies of one repository, and the two are
- * compared afterwards.
+ * The git history part of the land: Rust on real repositories, held to what Bun
+ * answered and left behind on the same ones (recorded in `history.cases.json`,
+ * with what the functions of other cards answered to Rust). The commits are
+ * dated, so the shas are the recorded ones. A function that writes runs on a
+ * copy of the repository. The file runs whole: the cases are taken in order.
  *
  *   cargo build --release --manifest-path native/server-landing/Cargo.toml
  *   bun test ./native/server-landing/parity/history.test.ts
@@ -9,38 +11,26 @@
  * @covers RUSTSRV-01
  */
 import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { branchInMain, commitInMain } from "../../../server/boot/released-delivery";
-import { closeOtherRounds } from "../../../server/services/ci-supersede";
-import { fakePort } from "../../../server/services/ci-evidence.testkit";
-import { conflictRefusalForBranch } from "../../../server/services/delivery-conflict-gate";
-import { deliveryRefName, keepDeliveryCommit, pruneDeliveryRefs } from "../../../server/services/delivery-ref-keep";
-import { findOrResignViolations } from "../../../server/services/land-attribution-gate";
-import { advanceLiveCheckout, photographWork, precheckLiveCheckout, pruneLandCarryRefs, restoreLiveFiles } from "../../../server/services/land-carry";
-import { undoLandMerge } from "../../../server/services/land-merge-undo";
-import { auditOneLanding, runLandingAudit, type AuditWiring } from "../../../server/services/landing-audit-pass";
-import { listLandingAuditCandidates } from "../../../server/services/landing-candidates";
-import { landingFiles, referencedByTheJudge } from "../../../server/services/landing-files";
-import * as verdicts from "../../../server/services/landing-verdict";
-import { closeCardMergedOnGithub, mergedPrIsCards } from "../../../server/services/merged-pr-settle";
-import { fetchMergedPullRequests, mergedPullRequestCarries } from "../../../server/services/merged-pr-proof";
-import { defaultRunGit } from "../../../server/services/own-commits";
 import { projectIdForPath } from "../../../shared/board-base";
-import { openDraftPullRequest, publishDeliveryBranch, resetPublishCachesForTests } from "../../../server/services/publish-delivery-branch";
-import { squashLandedOnMain } from "../../../server/services/squash-landed";
-import { contentProof } from "../../../server/services/task-landing-content-proof";
 import { gitEnv } from "../../../tests/setup/bun-test-preload";
+import { recordedCases } from "../../recorded";
 import { startDriver, type Answers } from "./history-driver";
 
 const CASE_MS = 60_000;
 let driver: ReturnType<typeof startDriver>;
 const root = realpathSync(mkdtempSync(join(tmpdir(), "history-parity-")));
 let serial = 0;
+const cases = recordedCases(import.meta.path, { root });
+/** What Bun answered at this point of the run: the same labels are replayed in order. */
+const ref = <T = any>(label: string): T => cases.take<T>(label);
+// Every commit no test dates itself, the driver's included, gets this date: the shas are the recorded ones.
+process.env.GIT_AUTHOR_DATE = process.env.GIT_COMMITTER_DATE = "2026-12-20T10:00:00Z";
 
-beforeAll(() => { driver = startDriver(); });
+beforeAll(() => { driver = startDriver(ref, root); });
 afterAll(() => { driver?.stop(); rmSync(root, { recursive: true, force: true }); });
 
 function run(cwd: string, args: string[], env: Record<string, string> = {}): string {
@@ -69,11 +59,13 @@ function newRepo(): string {
 }
 const marks = (tag: string, count: number) =>
   Array.from({ length: count }, (_, i) => `export const ${tag}Line${i} = "a long line nobody else writes, number ${i}";\n`).join("");
-/** Two copies of `repo`: one for Bun, one for Rust. */
-function twins(repo: string): [string, string] {
-  const pair = [`${repo}-bun`, `${repo}-rust`] as [string, string];
-  for (const copy of pair) cpSync(repo, copy, { recursive: true, preserveTimestamps: true });
-  return pair;
+/** The copy of `repo` Rust works on. */
+function copyOf(repo: string): string {
+  const copy = `${repo}-rust`;
+  cpSync(repo, copy, { recursive: true, preserveTimestamps: true });
+  // The copy has new inodes: without a refresh the index reads every file as touched.
+  Bun.spawnSync(["git", "-C", copy, "update-index", "-q", "--refresh"], { env: gitEnv({}) });
+  return copy;
 }
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value ?? null));
 /** What git and the disk say of a repository. */
@@ -106,24 +98,26 @@ describe("attribution gate", () => {
       git(repo, "switch", "-qc", "topics/x");
       commits.forEach(([message, env], i) => commit(repo, `f${i}`, `${i}`, message, `2026-07-0${i + 2}T10:00:00+02:00`, env));
       git(repo, "switch", "-q", "main");
-      const [bun, rust] = twins(repo);
+      const rust = copyOf(repo);
       const exclude = ["refs/heads/topics/other"];
-      const expected = await findOrResignViolations(bun, "topics/x", "main", exclude, defaultRunGit);
+      const expected = await ref(`attribution ${name}`);
+      const after = await ref(`attribution ${name} after`);
       const got = await driver.ask("attribution", { repo: rust, branch: "topics/x", base: "main", exclude });
       expect(got).toEqual({ violations: plain(expected.violations), newTip: expected.newTip ?? null });
-      expect(snapshot(rust)).toEqual(snapshot(bun));
+      expect(snapshot(rust)).toEqual(after);
     }, CASE_MS);
   }
   test("a branch that is not there cannot be read", async () => {
     const repo = newRepo();
     expect(await driver.ask("attribution", { repo, branch: "gone", base: "main", exclude: [] })).toEqual({ violations: null, newTip: null });
-    expect(await findOrResignViolations(repo, "gone", "main", [], defaultRunGit)).toEqual({ violations: null });
+    expect(await ref("attribution gone")).toEqual({ violations: null });
   }, CASE_MS);
 });
 
 describe("landing into a live checkout", () => {
   const BASE = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
   const FILES = ["a", "shared", "card", "bin", "new file è"];
+  const LIVE = { shared: "old live\n", a: "old a\n" };
   const scenes: Record<string, (repo: string) => void> = {
     "nothing uncommitted": () => {},
     "a staged file the card does not touch": (r) => { write(r, "a", "mine\n"); git(r, "add", "a"); write(r, "new file è", "untracked\n"); },
@@ -150,35 +144,34 @@ describe("landing into a live checkout", () => {
       commit(repo, "shared", BASE.replace("one", "ONE"), "card");
       git(repo, "switch", "-q", "main");
       dirty(repo);
-      const [bun, rust] = twins(repo);
+      const rust = copyOf(repo);
 
-      const photo = await photographWork(defaultRunGit, bun, "t/è😀", 7);
-      expect(await driver.ask("photograph", { repo: rust, task: "t/è😀", now: 7 })).toBe(photo!);
-      expect(git(rust, "rev-parse", `${photo}^{tree}`)).toBe(git(bun, "rev-parse", `${photo}^{tree}`));
+      // What Bun did, step by step, with the same edits of the test in between.
+      const byBun = await ref(`live ${name}`);
+      expect(await driver.ask("photograph", { repo: rust, task: "t/è😀", now: 7 })).toBe(byBun.photo!);
+      expect(git(rust, "rev-parse", `${byBun.photo}^{tree}`)).toBe(byBun.tree);
       const target = "topics/card";
-      expect(await driver.ask("precheck", { repo: rust, target })).toEqual(plain(await precheckLiveCheckout(defaultRunGit, bun, target)));
-      expect(await driver.ask("advance", { repo: rust, target })).toEqual(plain(await advanceLiveCheckout(defaultRunGit, bun, target)));
-      for (const copy of [bun, rust]) git(copy, "update-ref", "-d", photo!);
-      expect(snapshot(rust, FILES)).toEqual(snapshot(bun, FILES));
+      expect(await driver.ask("precheck", { repo: rust, target })).toEqual(byBun.precheck);
+      expect(await driver.ask("advance", { repo: rust, target })).toEqual(byBun.advance);
+      git(rust, "update-ref", "-d", byBun.photo!);
+      expect(snapshot(rust, FILES)).toEqual(byBun.advanced);
 
-      const live = { shared: "old live\n", a: "old a\n" };
-      write(bun, "shared", "newer\n"); write(rust, "shared", "newer\n");
-      expect(await driver.ask("restore", { repo: rust, live, staged: ["a"] }))
-        .toEqual(await restoreLiveFiles(defaultRunGit, bun, new Map(Object.entries(live)), new Set(["a"])));
-      expect(snapshot(rust, FILES)).toEqual(snapshot(bun, FILES));
+      write(rust, "shared", "newer\n");
+      expect(await driver.ask("restore", { repo: rust, live: LIVE, staged: ["a"] })).toEqual(byBun.restore);
+      expect(snapshot(rust, FILES)).toEqual(byBun.restored);
     }, CASE_MS);
   }
 
   test("a branch git does not know, and the sweep of old photos", async () => {
     const repo = newRepo();
     // The path of the copy is in no message: both run on the same folder, which nothing writes.
-    expect(await driver.ask("precheck", { repo, target: "gone" })).toEqual(plain(await precheckLiveCheckout(defaultRunGit, repo, "gone")));
+    expect(await driver.ask("precheck", { repo, target: "gone" })).toEqual(await ref("precheck gone"));
     git(repo, "update-ref", "refs/topics/land-carry/old", commit(repo, "o", "o", "old", "2020-01-01T00:00:00Z"));
     git(repo, "update-ref", "refs/topics/land-carry/new", commit(repo, "n", "n", "new", "2020-01-10T00:00:00Z"));
-    const [bun, rust] = twins(repo);
+    const rust = copyOf(repo);
     const now = Date.parse("2020-01-20T00:00:00Z");
-    expect(await driver.ask("prunePhotos", { repo: rust, now, days: 14 })).toEqual(await pruneLandCarryRefs(defaultRunGit, bun, now, 14));
-    expect(snapshot(rust)).toEqual(snapshot(bun));
+    expect(await driver.ask("prunePhotos", { repo: rust, now, days: 14 })).toEqual(await ref("prune photos"));
+    expect(snapshot(rust)).toEqual(await ref("prune photos after"));
   }, CASE_MS);
 });
 
@@ -203,10 +196,10 @@ describe("undoing the realign merge", () => {
       git(repo, "switch", "-q", "topics/x");
       git(repo, "merge", "-q", "--no-edit", "main");
       change(repo);
-      const [bun, rust] = twins(repo);
+      const rust = copyOf(repo);
       const merge = { branch: "topics/x", defaultBranch: "main", before, live };
-      expect(await driver.ask("undo", { repo: rust, ...merge })).toBe(await undoLandMerge(defaultRunGit, { cwd: bun, ...merge }) as string);
-      expect(snapshot(rust, ["card", "shared"])).toEqual(snapshot(bun, ["card", "shared"]));
+      expect(await driver.ask("undo", { repo: rust, ...merge })).toBe(await ref<string>(`undo ${name} ${live}`));
+      expect(snapshot(rust, ["card", "shared"])).toEqual(await ref(`undo ${name} ${live} after`));
     }, CASE_MS);
   }
 });
@@ -214,16 +207,16 @@ describe("undoing the realign merge", () => {
 describe("the refs of the deliveries", () => {
   test("safe names only", async () => {
     for (const task of ["5837be63-aaaa", "", "-x", "a..b", "a.lock", "a.", "a/b", "a b", "è", "x".repeat(128), "x".repeat(129)]) {
-      expect(await driver.ask("refName", { task }), task).toBe(deliveryRefName(task) as string);
+      expect(await driver.ask("refName", { task }), task).toBe(await ref<string>("ref name"));
     }
   });
   test("a commit is kept, anything else is not, and the sweep drops the expired only", async () => {
     const repo = newRepo();
     const sha = git(repo, "rev-parse", "HEAD");
-    const [bun, rust] = twins(repo);
+    const rust = copyOf(repo);
     const asked = { full: sha, short: sha.slice(0, 7), tree: git(repo, "rev-parse", "HEAD^{tree}"), gone: "f".repeat(40), word: "HEAD", open: sha, undated: sha, unknown: sha, fresh: sha, ["a/b"]: sha };
     for (const [task, commitId] of Object.entries(asked)) {
-      expect(await driver.ask("keep", { repo: rust, task, commit: commitId }), task).toBe(await keepDeliveryCommit({ repoPath: bun, taskId: task, commit: commitId }));
+      expect(await driver.ask("keep", { repo: rust, task, commit: commitId }), task).toBe(await ref(`keep ${task}`));
     }
     const old = "2026-01-01T00:00:00.000Z";
     const lives: Record<string, { status: string | null; completedAt: string | null }> = {
@@ -232,8 +225,8 @@ describe("the refs of the deliveries", () => {
     };
     const now = Date.parse("2026-06-02T00:00:00Z");
     for (const days of [0, 90]) {
-      expect(await driver.ask("pruneRefs", { repo: rust, lives, now, days })).toEqual(plain(await pruneDeliveryRefs({ repoPath: bun, lifeOf: (id) => lives[id]!, now, retentionDays: days })));
-      expect(snapshot(rust)).toEqual(snapshot(bun));
+      expect(await driver.ask("pruneRefs", { repo: rust, lives, now, days })).toEqual(await ref(`prune refs ${days}`));
+      expect(snapshot(rust)).toEqual(await ref(`prune refs ${days} after`));
     }
     expect(await driver.ask("pruneRefs", { repo: join(root, "nowhere"), lives, now, days: 90 })).toBeNull();
   }, CASE_MS);
@@ -252,7 +245,7 @@ test("a delivery in conflict with origin's main", async () => {
   commit(repo, "README.md", "main\n", "main");
   commit(repo, "scripts/bloat-baseline.json", "2\n", "main");
   for (const branch of ["topics/code", "topics/baseline", "topics/clean", "topics/gone"]) {
-    expect(await driver.ask("conflict", { repo, branch }), branch).toBe(await conflictRefusalForBranch(repo, branch) as string);
+    expect(await driver.ask("conflict", { repo, branch }), branch).toBe(await ref<string>(`conflict ${branch}`));
   }
   expect(await driver.ask("conflict", { repo, branch: "topics/code" })).toContain("- README.md");
 }, CASE_MS);
@@ -275,7 +268,7 @@ test("the files a land would bring, and the ones the checks name", async () => {
   git(repo, "switch", "-q", "main");
   const compare = async () => {
     for (const tip of ["topics/x", sha, sha.slice(0, 9), "deadbeef", "gone", "", "0".repeat(40)]) {
-      expect(await driver.ask("landingFiles", { repo, tip }), tip).toEqual(await landingFiles(repo, tip) as string[]);
+      expect(await driver.ask("landingFiles", { repo, tip }), tip).toEqual(await ref<string[]>("landing files"));
     }
   };
   await compare();
@@ -288,16 +281,9 @@ test("the files a land would bring, and the ones the checks name", async () => {
   await compare();
   const many = [...files, ...Array.from({ length: 90 }, (_, i) => `docs/pad-${i}.md`), "tests/unit/pinned.test.ts"];
   for (const [commitId, asked] of [[sha, many], [sha, []], ["0".repeat(40), files], ["topics/x", files]] as const) {
-    expect(await driver.ask("judge", { repo, commit: commitId, files: asked })).toEqual(await referencedByTheJudge(repo, commitId, asked) as string[]);
+    expect(await driver.ask("judge", { repo, commit: commitId, files: asked })).toEqual(await ref<string[]>("judge"));
   }
 }, CASE_MS);
-
-/** Bun's verdict with the names of the Rust one. */
-function named(v: verdicts.LandingVerdict) {
-  const outcome = { dentro: "inside", superato: "superseded", fuori: "outside", "non-decidibile": "undecidable" }[v.esito]; // allow-italian: the values of Bun
-  const by = v.superatoDa && { sha: v.superatoDa.sha, date: v.superatoDa.data, subject: v.superatoDa.subject, filesTouched: v.superatoDa.fileToccati };
-  return { outcome, reason: v.motivo, searched: v.righe.cercate, present: v.righe.presenti, files: v.file, missingOnMain: v.assentiSuMain, supersededBy: by, commitsAfter: v.commitDopo };
-}
 
 describe("is the work of a branch on main", () => {
   const BRANCH = "2026-07-19T23:00:00+02:00";
@@ -337,23 +323,23 @@ describe("is the work of a branch on main", () => {
       const tip = git(repo, "rev-parse", "HEAD");
       git(repo, "switch", "-q", "main");
       main(repo);
-      expect(await driver.ask("branchVerdict", { repo, branch: "topics/x" })).toEqual(plain(named(await verdicts.classifyBranchLanding(repo, "topics/x"))));
-      expect(await driver.ask("commitVerdict", { repo, commit: tip })).toEqual(plain(named(await verdicts.classifyCommitLanding(repo, tip))));
-      expect(await driver.ask("inTree", { repo, range: "main...topics/x" })).toEqual(await verdicts.contenutoGiaNellAlbero(repo, "main...topics/x") as boolean);
-      expect(await driver.ask("contentProof", { repo, commit: tip, task: "abcdef12-3" })).toEqual(plain(await contentProof(defaultRunGit, repo, tip, "main", "abcdef12-3")));
+      expect(await driver.ask("branchVerdict", { repo, branch: "topics/x" })).toEqual(await ref(`branch verdict ${name}`));
+      expect(await driver.ask("commitVerdict", { repo, commit: tip })).toEqual(await ref(`commit verdict ${name}`));
+      expect(await driver.ask("inTree", { repo, range: "main...topics/x" })).toEqual(await ref<boolean>(`in tree ${name}`));
+      expect(await driver.ask("contentProof", { repo, commit: tip, task: "abcdef12-3" })).toEqual(await ref(`content proof ${name}`));
       const own = git(repo, "rev-list", "main..topics/x").split("\n").filter(Boolean);
-      expect(await driver.ask("squash", { repo, task: "abcdef12-3", branch: "topics/x", own })).toBe(await squashLandedOnMain(repo, { taskId: "abcdef12-3", branchName: "topics/x", ownCommits: own }));
-      expect(await driver.ask("inMain", { repo, commit: tip, branch: "topics/x" })).toEqual([await commitInMain(repo, tip), await branchInMain(repo, "topics/x")]);
-      expect(await driver.ask("mainLines", { repo })).toEqual([...await verdicts.indiceRigheMain(repo)].sort());
+      expect(await driver.ask("squash", { repo, task: "abcdef12-3", branch: "topics/x", own })).toBe(await ref(`squash ${name}`));
+      expect(await driver.ask("inMain", { repo, commit: tip, branch: "topics/x" })).toEqual(await ref(`in main ${name}`));
+      expect(await driver.ask("mainLines", { repo })).toEqual(await ref(`main lines ${name}`));
     }, CASE_MS);
   }
 
   test("what git cannot answer", async () => {
     const repo = newRepo();
     for (const [branch, mainRef] of [["gone", "main"], ["main", "trunk"]] as const) {
-      expect(await driver.ask("branchVerdict", { repo, branch, mainRef })).toEqual(plain(named(await verdicts.classifyBranchLanding(repo, branch, { mainRef }))));
+      expect(await driver.ask("branchVerdict", { repo, branch, mainRef })).toEqual(await ref(`verdict of ${branch} on ${mainRef}`));
     }
-    expect(await driver.ask("commitVerdict", { repo, commit: "0".repeat(40) })).toEqual(plain(named(await verdicts.classifyCommitLanding(repo, "0".repeat(40)))));
+    expect(await driver.ask("commitVerdict", { repo, commit: "0".repeat(40) })).toEqual(await ref("verdict of nothing"));
     expect(await driver.ask("inTree", { repo, range: "main...gone" })).toBeNull();
   }, CASE_MS);
 
@@ -361,7 +347,7 @@ describe("is the work of a branch on main", () => {
     const long = "const result = computeSomethingPrecise(alpha, beta, gamma, delta);";
     const lines = [long, `// ${long}`, `  * ${long}`, `#${long}`, `<!--${long}`, `/*${long}`, `import ${long}`, `imports ${long}`, `export  * from "${long}"`, `export * as x from "${long}"`,
       "=".repeat(70), "è".repeat(59) + "a", "è".repeat(58) + "a", "😀".repeat(30) + "a", "😀".repeat(29) + "a", `\u00a0${"a".repeat(59)}\u00a0`, `\u0085${"a".repeat(59)}`, `\ufeff${"a".repeat(60)}`];
-    expect(await driver.ask("lineKinds", { lines })).toEqual(lines.map((l) => [verdicts.isRigaDistintiva(l), verdicts.isRigaDiSostanza(l)]));
+    expect(await driver.ask("lineKinds", { lines })).toEqual(await ref("line kinds"));
   });
 
   test("a squash is found by card, by branch or by patch, and part of the work is not enough", async () => {
@@ -370,7 +356,7 @@ describe("is the work of a branch on main", () => {
     const own = [commit(repo, "a", "one\n", "a"), commit(repo, "b", "two\n", "b")];
     git(repo, "switch", "-q", "main");
     const same = async () => {
-      const expected = await squashLandedOnMain(repo, { taskId: "abcdef12-3", branchName: "topics/x", ownCommits: own });
+      const expected = await ref("squash found");
       expect(await driver.ask("squash", { repo, task: "abcdef12-3", branch: "topics/x", own })).toBe(expected);
       return expected;
     };
@@ -421,15 +407,15 @@ describe("the landing audit", () => {
   }
 
   async function same(repo: string, card: Partial<Card>, oneCard = false): Promise<string | null> {
-    const [bun, rust] = [board(repo, card), board(repo, card)];
-    const log = spyOn(console, "log").mockImplementation((line: unknown) => { bun.said.push(line); });
-    let expected: unknown = null;
-    try { expected = plain(oneCard ? await auditOneLanding(bun.wiring, ID) : await runLandingAudit(bun.wiring)); } finally { log.mockRestore(); }
+    const rust = board(repo, card);
+    const byBun = await ref(`audit ${oneCard}`);
     const got = await driver.ask("audit", oneCard ? { repo, one: ID } : { repo, tasks: [rust.now] }, rust.answers);
-    expect(got).toEqual(expected as object);
-    expect(plain(rust.said)).toEqual(plain(bun.said));
-    expect(rust.now).toEqual(bun.now);
-    return bun.now.landingState;
+    // The board's id is a hash of the folder of this run.
+    const onBoard = (value: unknown) => JSON.parse(JSON.stringify(value ?? null).replaceAll(projectIdForPath(repo), "<board>"));
+    expect(onBoard(got)).toEqual(byBun.expected as object);
+    expect(onBoard(rust.said)).toEqual(byBun.said);
+    expect(onBoard(rust.now)).toEqual(byBun.now);
+    return byBun.now.landingState;
   }
 
   test("outside main: said once, silent in review, silent after a land", async () => {
@@ -469,9 +455,8 @@ describe("the landing audit", () => {
     const { repo, sha } = delivered();
     git(repo, "update-ref", "refs/remotes/origin/main", "main");
     landing(repo);
-    // Defect of Bun, reproduced: while the branch lives, the local main counts as "another branch", so
-    // the branch has no commit of its own beyond origin/main and a done card reads landed, unpublished.
-    expect(await same(repo, { deliveryCommit: sha })).toBe("landed");
+    // The local main only integrated the branch: its commits are still the branch's own, so not published.
+    expect(await same(repo, { deliveryCommit: sha })).toBe("unpushed");
     expect(await same(repo, { deliveryCommit: sha, status: "review" })).toBe("unpushed");
     git(repo, "branch", "-qD", "topics/x");
     expect(await same(repo, { deliveryCommit: sha })).toBe("unpushed");
@@ -509,9 +494,9 @@ describe("the landing audit", () => {
     db.run("DROP TABLE tasks");
     db.run("ALTER TABLE copy RENAME TO tasks");
     const nowIso = "2026-01-03T00:00:00.000Z";
-    const expected = listLandingAuditCandidates(db, nowIso);
+    const expected = await ref<unknown[]>("candidates");
     expect(expected.length).toBeGreaterThan(100);
-    expect(await driver.ask("candidates", { db: path, nowIso })).toEqual(plain(expected));
+    expect(await driver.ask("candidates", { db: path, nowIso })).toEqual(expected);
     db.close();
   }, CASE_MS);
 });
@@ -539,25 +524,19 @@ describe("merged pull requests", () => {
       // The fake `gh` writes down how it was called: the two must ask the same.
       write(repo, "bin/gh", `#!/bin/sh\nprintf '%s\\n' "$@" >> "${bin}/asked"\ncat "${bin}/answer"\nexit ${code}\n`);
       chmodSync(join(bin, "gh"), 0o755);
-      const viaShell = async (argv: string[], cwd: string) => {
-        const r = Bun.spawnSync([join(bin, "gh"), ...argv.slice(1)], { cwd, stdout: "pipe", stderr: "pipe" });
-        return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
-      };
-      const got = await fetchMergedPullRequests(repo, "o/n", "topics/x", viaShell);
-      const asked = readFileSync(join(bin, "asked"), "utf8");
-      rmSync(join(bin, "asked"));
+      const byBun = await ref(`pulls ${name}`);
       const path = process.env.PATH;
       process.env.PATH = `${bin}:${path}`;
-      const own = startDriver();
+      const own = startDriver(ref, root);
       process.env.PATH = path;
       const rust = await own.ask("mergedPulls", { repo, slug: "o/n", branch: "topics/x", sha: "sha" });
       own.stop();
-      expect(readFileSync(join(bin, "asked"), "utf8")).toBe(asked);
-      expect(rust.carries).toBe(await mergedPullRequestCarries(got, "sha", async (_sha, head) => head === "descendant"));
-      if (got.ok) expect(rust.list).toEqual(got.value.map((p) => ({ number: p.number, mergeCommit: p.mergeCommit, headRefOid: p.headRefOid, mergedAt: p.mergedAt ?? null, intoDefault: p.intoDefault })));
+      expect(readFileSync(join(bin, "asked"), "utf8")).toBe(byBun.asked);
+      expect(rust.carries).toBe(byBun.carries);
+      if (byBun.ok) expect(rust.list).toEqual(byBun.list);
       // The words of a JSON error are the parser's own.
       else if (name === "not JSON") expect(rust.error).toStartWith("gh api graphql: unreadable answer (");
-      else expect(rust.error).toBe(got.error);
+      else expect(rust.error).toBe(byBun.error);
     }, CASE_MS);
   }
 
@@ -571,22 +550,22 @@ describe("merged pull requests", () => {
           const said: unknown[] = [];
           return { said, settleLanded: (a: object) => { said.push(a); return ends && { status: ends }; }, recordLandingState: (a: object) => { said.push(a); }, addComment: (a: object) => { said.push(a); } };
         };
-        const [bun, rust] = [recorder(), recorder()];
-        const closed = closeCardMergedOnGithub(bun, card, pr, () => "now");
+        const rust = recorder();
+        const byBun = await ref("settle");
         const got = await driver.ask("settle", { card, pr }, { ...rust, settleLanded: (a: object) => rust.settleLanded(a)?.status ?? null } as unknown as Answers);
-        expect(got).toEqual({ isCards: mergedPrIsCards(card, pr), closed: closed?.status ?? null });
-        expect(plain(rust.said)).toEqual(plain(bun.said));
+        expect(got).toEqual({ isCards: byBun.isCards, closed: byBun.closed });
+        expect(plain(rust.said)).toEqual(byBun.said);
       }
   }, CASE_MS);
 });
 
 describe("publishing the card's branch", () => {
   const TASK = "5837be63-aaaa";
-  /** A repo and its bare origin; both copies get their own. */
+  /** A repo and its bare origin. */
   function scene(prepare: (repo: string, origin: string) => void): Array<{ repo: string; origin: string }> {
     const base = join(root, `p${++serial}`);
     mkdirSync(base);
-    return ["bun", "rust"].map((side) => {
+    return ["rust"].map((side) => {
       const [repo, origin] = [join(base, side), join(base, `${side}.git`)];
       git(base, "init", "-q", "--bare", "-b", "main", origin);
       git(base, "clone", "-q", origin, repo);
@@ -600,48 +579,60 @@ describe("publishing the card's branch", () => {
       return { repo, origin };
     });
   }
-  function github(over: Parameters<typeof fakePort>[0] = {}) {
+  type Over = Record<string, (...args: any[]) => Promise<any>>;
+  /** The GitHub of the scene, and what was written to it. */
+  function github(over: Over = {}) {
     const did: unknown[] = [];
     const pull = (number: number, headRefName: string, title: string, isDraft = true) => ({ number, url: `u${number}`, headRefName, title, isDraft });
-    const { port } = fakePort({
+    const port: Over = {
+      repo: async () => ({ ok: true, value: "o/r" }),
       draftPullRequest: async (_cwd, repo, branch, title, body) => { did.push(["draft", repo, branch, title, body]); return { ok: true, value: { number: 20, url: "u20" } }; },
       openPullRequests: async () => ({ ok: true, value: [pull(20, "topics/x", "board: topics/x"), pull(11, "topics/old", "board: topics/old (card 5837be63)"), pull(12, "topics/ready", "x (card 5837be63)", false), pull(13, "topics/else", "x (card 99999999)")] }),
       setPullRequestTitle: async (_cwd, _repo, n, title) => { did.push(["title", n, title]); return { ok: true, value: "titled" }; },
       closePullRequest: async (_cwd, _repo, n, comment) => { did.push(["close", n, comment]); return { ok: true, value: "closed" }; },
       branchRuns: async () => ({ ok: true, value: [] }),
+      mergedPullRequests: async () => ({ ok: true, value: [] }),
+      remoteHead: async () => ({ ok: true, value: "c".repeat(40) }),
+      openPullRequest: async () => ({ ok: true, value: null }),
+      contains: async () => ({ ok: true, value: false }),
+      cancelRun: async () => ({ ok: true, value: undefined }),
       ...over,
-    });
+    };
     return { port, did };
   }
   type Asked = { branch?: string; mode?: "github" | "publish-script" | "none"; commit?: string | null; task?: string | null };
 
-  async function same(sides: Array<{ repo: string; origin: string }>, asked: Asked, over: Parameters<typeof fakePort>[0] = {}, times = 1) {
+  async function same(sides: Array<{ repo: string; origin: string }>, asked: Asked, over: Over = {}, times = 1) {
     const { branch = "topics/x", mode = "github", commit: sha = null, task = TASK } = asked;
-    const [bun, rust] = [github(over), github(over)];
-    const unwrap = async <T>(got: Promise<{ ok: true; value: T } | { ok: false; error: string }>) => { const r = await got; if (!r.ok) throw new Error(r.error); return r.value; };
+    const [rustSide] = sides;
+    const rust = github(over);
+    const unwrap = async (got: Promise<any>) => { const r = await got; if (!r.ok) throw new Error(r.error); return r.value; };
     const answers: Answers = {
-      githubRepo: (cwd) => unwrap(rust.port.repo(cwd)),
-      draftPullRequest: (cwd, repo, b, title, body) => unwrap(rust.port.draftPullRequest(cwd, repo, b, title, body)),
-      openPullRequests: (cwd, repo) => unwrap(rust.port.openPullRequests(cwd, repo)),
+      githubRepo: (cwd) => unwrap(rust.port.repo!(cwd)),
+      draftPullRequest: (cwd, repo, b, title, body) => unwrap(rust.port.draftPullRequest!(cwd, repo, b, title, body)),
+      openPullRequests: (cwd, repo) => unwrap(rust.port.openPullRequests!(cwd, repo)),
       setPullRequestTitle: (cwd, repo, n, title) => unwrap(rust.port.setPullRequestTitle!(cwd, repo, n, title)),
-      closeOtherRounds: async (input) => (await closeOtherRounds(rust.port, input)).problems,
-      mergedPullRequests: async (cwd, repo, b) => (rust.port.mergedPullRequests ? unwrap(rust.port.mergedPullRequests(cwd, repo, b)) : []),
-      remoteHead: (cwd, b) => unwrap(rust.port.remoteHead(cwd, b)),
+      // The closing of the earlier rounds is another card's: what it answered and wrote is replayed.
+      closeOtherRounds: async () => {
+        const done = ref("close other rounds");
+        rust.did.push(...done.did);
+        return done.problems;
+      },
+      mergedPullRequests: (cwd, repo, b) => unwrap(rust.port.mergedPullRequests!(cwd, repo, b)),
+      remoteHead: (cwd, b) => unwrap(rust.port.remoteHead!(cwd, b)),
     };
-    resetPublishCachesForTests();
     await driver.ask("forgetPublished", {});
+    const words = (side: { repo: string; origin: string }, text: string | null) => text?.replaceAll(side.repo, "<repo>").replaceAll(side.origin, "<origin>") ?? null;
     let last: { refusal: string | null } | null = null;
     for (let i = 0; i < times; i++) {
-      const expected = await publishDeliveryBranch(sides[0]!.repo, branch, mode, undefined, undefined, (r, b, t) => openDraftPullRequest(r, b, t, bun.port), sha, task);
-      await Bun.sleep(20); // the cleanup of Bun runs on its own
-      const got = await driver.ask("publish", { repo: sides[1]!.repo, branch, mode, commit: sha, task, now: i }, answers);
-      const words = (text: string | null) => text?.replaceAll(sides[1]!.repo, "<repo>").replaceAll(sides[0]!.repo, "<repo>").replaceAll(sides[1]!.origin, "<origin>").replaceAll(sides[0]!.origin, "<origin>") ?? null;
-      const merged = expected.merged ? { ...expected.merged, mergedAt: expected.merged.mergedAt ?? null } : null;
-      expect({ ...got, refusal: words(got.refusal) }).toEqual({ refusal: words(expected.refusal), prUrl: expected.prUrl ?? null, merged });
+      const expected = await ref("publish");
+      const got = await driver.ask("publish", { repo: rustSide!.repo, branch, mode, commit: sha, task, now: i }, answers);
+      expect({ ...got, refusal: words(rustSide!, got.refusal) }).toEqual(expected);
       last = got;
     }
-    expect(plain(rust.did)).toEqual(plain(bun.did));
-    expect(git(sides[1]!.origin, "for-each-ref")).toBe(git(sides[0]!.origin, "for-each-ref"));
+    const byBun = await ref("publish left");
+    expect(plain(rust.did)).toEqual(byBun.did);
+    expect(git(rustSide!.origin, "for-each-ref")).toBe(byBun.refs);
     return { last: last!, did: rust.did };
   }
 

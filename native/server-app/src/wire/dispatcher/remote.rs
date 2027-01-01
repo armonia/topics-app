@@ -14,6 +14,11 @@ pub(super) mod delivery;
 pub(super) mod failure;
 mod launch;
 pub(super) mod machines;
+
+/// The checkout of a board's project on this machine.
+pub(super) fn project_path(app: &crate::App, project_id: &str) -> Option<String> {
+    machines::project_path(app, project_id)
+}
 mod report;
 #[cfg(test)]
 mod e2e_tests;
@@ -128,6 +133,9 @@ impl RemoteNodePorts for RemoteNodes {
     }
     fn cancel_run(&self, input: &Value) -> PortFuture<NodeResult<()>> {
         failure::cancel_run(self, input)
+    }
+    fn answer_run(&self, input: &Value) -> PortFuture<NodeResult<String>> {
+        failure::answer_run(self, input)
     }
     fn block_cloud_account(&self, account: &str, why: &str, until_ms: i64) -> PortResult<bool> {
         failure::block_cloud_account(self, account, why, until_ms)

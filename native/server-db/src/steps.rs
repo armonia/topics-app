@@ -1,4 +1,4 @@
-//! `server/db/migration-steps.ts`: code that runs inside the transaction of a
+//! `scripts/lib/db/migration-steps.ts`: code that runs inside the transaction of a
 //! SQL migration, right after its SQL, and the pieces of `shared/` and
 //! `server/lib/` it calls.
 
@@ -101,7 +101,7 @@ fn rewrite_ui_state(db: &Connection, containers: &[Container], now: i64) -> Resu
     Ok(())
 }
 
-/// `convertContainerProjects` (`server/services/sidebar-folder-migration.ts`):
+/// `convertContainerProjects` (`scripts/lib/db/sidebar-folder-migration.ts`):
 /// a project whose directory holds only a README.md, with no chat and no card
 /// of its own and projects under it, becomes a sidebar folder. Nothing on disk
 /// is touched.
@@ -189,8 +189,8 @@ fn mark_provisional_names(db: &Connection) -> Result<usize> {
 }
 
 /// `ownWords` of `shared/chat-name.ts`: what the person wrote, without what the
-/// composer wraps around it.
-fn own_words(content: &str) -> String {
+/// composer wraps around it. Mentions are read by the caller.
+pub fn own_words(content: &str) -> String {
     const OPEN: &str = "[Context files]";
     const CLOSE: &str = "[/Context files]";
     let mut text = String::new();
@@ -377,7 +377,7 @@ fn seed_topics_app_kickoff_rules(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// `restrictMachineLikeDevices` of `server/lib/node-scope.ts`: every credential
+/// `restrictMachineLikeDevices` of `scripts/lib/db/node-scope.ts`: every credential
 /// that never showed a person's hand becomes a node credential.
 fn restrict_machine_like_devices(db: &Connection, now: i64) -> Result<Vec<(String, String)>> {
     let mut statement = db.prepare(

@@ -49,7 +49,7 @@ export function sharesScreen(_p: Record<string, string>, ctx: ScreenCtx): ReactN
   const canShare = ctx.can('edit:data');
   const denied = ctx.deniedTitle('edit:data');
 
-  const caseOptions = orgCases(ctx.state, 'nocera').map((c) => ({ value: c.id, label: `${c.id} · ${c.title}` }));
+  const caseOptions = orgCases(ctx.state, 'pontesempio').map((c) => ({ value: c.id, label: `${c.id} · ${c.title}` }));
   const viewOptions = SHAREABLE_VIEWS.map((v) => ({ value: v.id, label: v.label }));
   const guestOptions = GUEST_KINDS.map((g) => ({ value: g.id, label: g.label }));
 
@@ -63,7 +63,7 @@ export function sharesScreen(_p: Record<string, string>, ctx: ScreenCtx): ReactN
     const target = isRecord
       ? caseOptions.find((c) => c.value === d.target)
       : viewOptions.find((v) => v.value === d.target);
-    const scopeLabel = isRecord ? (orgCases(ctx.state, 'nocera').find((c) => c.id === d.target)?.title ?? d.target) : (target?.label ?? d.target);
+    const scopeLabel = isRecord ? (orgCases(ctx.state, 'pontesempio').find((c) => c.id === d.target)?.title ?? d.target) : (target?.label ?? d.target);
     const guest = GUEST_KINDS.find((g) => g.id === d.guest)?.label ?? '';
     const id = `sh-${shares.items.length + 1}`;
     const code = codeOf(`${d.target}${d.email}${d.until}`);
@@ -258,7 +258,7 @@ const NO_ACTIONS: ShareActions = {
 export const SHARES_SCREEN: ScreenDef = {
   id: 't02',
   path: '/impostazioni/condivisioni',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'settings',
   needs: 'view:settings',
   samples: [P.settings('condivisioni')],

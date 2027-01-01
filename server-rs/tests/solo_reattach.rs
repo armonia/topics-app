@@ -96,6 +96,8 @@ struct Install {
     model: Arc<Model>,
     server: Option<Child>,
     port: u16,
+    /// Added to the environment of the next start.
+    env: Vec<(&'static str, PathBuf)>,
 }
 
 impl Drop for Install {
@@ -114,15 +116,15 @@ impl Install {
     fn new(name: &str) -> Self {
         let root = std::env::temp_dir().join(format!("reattach-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
-        for dir in ["home/.claude", "topics", "data", "app", "public", "server", "work"] {
+        for dir in ["home/.claude", "topics", "data", "app", "public", "runtime/bridges", "work"] {
             std::fs::create_dir_all(root.join(dir)).unwrap();
         }
         let credentials = json!({"claudeAiOauth":{"accessToken":"stub-token","refreshToken":"stub-refresh","expiresAt":4102444800000u64}});
         std::fs::write(root.join("home/.claude/.credentials.json"), credentials.to_string()).unwrap();
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
-        std::os::unix::fs::symlink(checkout.join("server/ai-bridge.mjs"), root.join("server/ai-bridge.mjs")).unwrap();
+        std::os::unix::fs::symlink(checkout.join("runtime/bridges/ai-bridge.mjs"), root.join("runtime/bridges/ai-bridge.mjs")).unwrap();
         let (url, model) = stub();
-        Self { root, url, model, server: None, port: 0 }
+        Self { root, url, model, server: None, port: 0, env: Vec::new() }
     }
 
     fn start(&mut self) {
@@ -148,6 +150,7 @@ impl Install {
             .env("TOPICS_FRONT_ROOT", &self.root)
             .env("TOPICS_TURN_HOST_BIN", turn_host)
             .env("ANTHROPIC_BASE_URL", &self.url)
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
             .stdout(log.try_clone().unwrap())
             .stderr(log)
             .spawn()
@@ -193,6 +196,25 @@ impl Install {
         // Chunked or whole: the object is between the first and the last brace.
         let (from, to) = (body.find('{').unwrap(), body.rfind('}').unwrap());
         serde_json::from_str(&body[from..=to]).unwrap_or_else(|e| panic!("{method} {path}: {e}: {body}"))
+    }
+
+    /// `losslessRestart` as `/__daemon/healthz` says it now (LOSSLESS-09).
+    fn lossless(&self) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            // Just after a boot the state file is written a second time, with a new token.
+            let state: Value = serde_json::from_str(&std::fs::read_to_string(self.root.join("topics/daemon-state.json")).unwrap()).unwrap();
+            let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            write!(stream, "GET /__daemon/healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nAuthorization: Bearer {}\r\n\r\n", state["token"].as_str().unwrap()).unwrap();
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            if answer.starts_with("HTTP/1.1 200") {
+                return answer.contains("\"losslessRestart\":true");
+            }
+            assert!(Instant::now() < deadline, "{answer}");
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 
     fn database(&self) -> Connection {
@@ -248,9 +270,11 @@ fn cut_and_come_back(signal: &str, round: usize) {
     let session = install.chat();
     install.say(&session);
     install.wait_for("the turn did not start", Duration::from_secs(60), || install.model.said.load(Ordering::SeqCst) >= 20);
+    assert!(install.lossless(), "{signal} {round}: the broker keeps this turn");
     install.kill(signal);
     assert!(install.model.said.load(Ordering::SeqCst) < PIECES, "the cut came after the end of the turn");
     install.start();
+    assert!(install.lossless(), "{signal} {round}: it still does after the restart");
     install.json("GET", &format!("/api/history/{session}"), "");
     let opened = install.answers(&session);
     install.wait_for(&format!("{signal} {round}: the turn was not resumed"), Duration::from_secs(20), || {
@@ -281,6 +305,47 @@ fn a_turn_cut_by_a_stop_is_resumed_whole() {
 #[test]
 fn a_turn_cut_by_a_kill_is_resumed_whole() {
     four_times("KILL");
+}
+
+/// The engines register in the background, the native one after muse. Here the stored session of muse is a
+/// pipe that answers late: a card judged before its engine is there has no live turn, and the model is asked
+/// again beside the turn still running (1 restart in 16 on the program of 3.0, 01/01).
+///
+/// @covers LOSSLESS-10
+#[test]
+fn a_card_waits_for_its_engine_before_it_is_judged() {
+    let mut install = Install::new("late-engine");
+    let stored = install.root.join("muse-auth.json");
+    install.env = vec![("MUSE_BIN", "/bin/sh".into()), ("MUSE_AUTH_PATH", stored.clone())];
+    install.start();
+    let session = install.chat();
+    install.say(&session);
+    install.wait_for("the turn did not start", Duration::from_secs(60), || install.model.said.load(Ordering::SeqCst) >= 20);
+    let db = install.database();
+    db.execute("UPDATE app_settings SET auto_dispatch = 1", []).unwrap();
+    db.execute(
+        "INSERT INTO tasks (id, project_id, text, status, dispatch_state, assigned_topic_id, created_at, updated_at)
+         SELECT 'card', 'b', 'count', 'in_progress', 'working', id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM topics WHERE session_key = ?",
+        params![session],
+    )
+    .unwrap();
+    install.kill("TERM");
+    assert!(Command::new("mkfifo").arg(&stored).status().unwrap().success());
+    std::thread::spawn(move || {
+        while let Ok(mut pipe) = std::fs::OpenOptions::new().write(true).open(&stored) {
+            std::thread::sleep(Duration::from_secs(2));
+            let _ = pipe.write_all(b"{}");
+            drop(pipe);
+            // Opened again at once, the reader would never see the end.
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    install.start();
+    let log = || std::fs::read_to_string(install.root.join("server.log")).unwrap();
+    install.wait_for("the card was not judged", Duration::from_secs(40), || log().contains("[dispatcher] riavvio: 1 riprese"));
+    assert!(log().contains("riavvio: 1 riprese (1 in diretta, 0 da capo"), "{}", log());
+    install.wait_for("the turn did not end", Duration::from_secs(60), || install.answers(&session).iter().any(|a| a.0.contains("w59") && !a.1));
+    assert_eq!(install.model.asked.lock().unwrap().len(), 1, "the message was sent to the model again");
 }
 
 /// A sub-agent cut by the restart, whose turn the resume gives up (its chat was

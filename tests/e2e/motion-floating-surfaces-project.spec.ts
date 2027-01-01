@@ -223,7 +223,7 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     ));
     topicId = (await createTopic(request, "E2E-Motion-Board", { projectPath })).id;
     const res = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, {
-      data: { text: taskText, status: "review", description: "A card with a cover." },
+      data: { text: taskText, status: "backlog", description: "A card with a cover." },
     });
     expect(res.ok(), `task refused: ${res.status()}`).toBe(true);
     taskId = ((await res.json()) as { id: string }).id;
@@ -237,7 +237,7 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     // copy of it that restarts audible.
     copyFileSync(resolvePath(__dirname, "fixtures/video/clip.webm"), `${mediaDir}/clip.webm`);
     const clipTask = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, {
-      data: { text: clipText, status: "review" },
+      data: { text: clipText, status: "backlog" },
     });
     expect(clipTask.ok(), `clip task refused: ${clipTask.status()}`).toBe(true);
     clipTaskId = ((await clipTask.json()) as { id: string }).id;

@@ -437,6 +437,11 @@ pub(crate) fn review_delivery_gate_now(
         }
     }
 
+    // «Work not done» on an empty branch is not a delivery: see `not_done.rs`.
+    if let Some(refusal) = crate::not_done::gate(call, task_id, project_id, body, card.as_ref(), timeout)? {
+        return Ok(Some(refusal));
+    }
+
     // The same work-ref check CI runs, before the push.
     if call.has("taskWorkRef")? {
         match call.ports.task_work_ref(json!(task_id), json!(timeout)) {
@@ -445,6 +450,16 @@ pub(crate) fn review_delivery_gate_now(
             Ok(_) => {}
             Err(error) => eprintln!("[review-gate] work-ref check failed for {task_id}: delivery goes on: {error}"),
         }
+    }
+
+    // Work cited on a branch that is on no origin and in no pull request goes
+    // back before a review is spent on it.
+    let summary = str_of(body, "summary");
+    match call.ports.task_unpublished_delivery(json!(task_id), json!(project_id), json!(summary), json!(timeout)) {
+        Ok(refusal) if refusal == timed_out => eprintln!("[review-gate] unpublished-branch check exceeded the ceiling for {task_id}: delivery goes on"),
+        Ok(refusal) if truthy(&refusal) => return Ok(said("review_needs_published_branch", refusal)),
+        Ok(_) => {}
+        Err(error) => eprintln!("[review-gate] unpublished-branch check failed for {task_id}: delivery goes on: {error}"),
     }
 
     if call.has("taskPublishBranch")? {

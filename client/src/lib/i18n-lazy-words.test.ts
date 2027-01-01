@@ -8,6 +8,8 @@ import CARD_IT from './i18n-card-it';
 import CODE_IT from './i18n-code-it';
 import DISK_IT from './i18n-disk-it';
 import FIRST_RUN_IT from './i18n-first-run-it';
+import LIVE_IT from './i18n-live-it';
+import LOCAL_WAITS_IT from './i18n-local-waits-it';
 import MODALS_IT from './i18n-modals-it';
 import PEOPLE_IT from './i18n-people-it';
 import PERF_IT from './i18n-perf-it';
@@ -23,7 +25,8 @@ import SURFACE_IT from './i18n-surface-it';
  * @covers I18N-01
  */
 const SRC = join(import.meta.dir, '..');
-const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, card: CARD_IT, disk: DISK_IT,
+const GROUPS = { settings: SETTINGS_IT, code: CODE_IT, 'first-run': FIRST_RUN_IT, board: BOARD_TOOLS_IT, bell: BELL_IT, card: CARD_IT, disk: DISK_IT, live: LIVE_IT,
+  'local-waits': LOCAL_WAITS_IT,
   modals: MODALS_IT, people: PEOPLE_IT, perf: PERF_IT, share: SHARE_IT, surface: SURFACE_IT };
 
 function sources(dir: string): string[] {

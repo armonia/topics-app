@@ -32,9 +32,9 @@ const THING_PATH: Record<string, string> = {
   'ai-righe-fattura': P.flowTest('fatture'),
   'rule-scadenze-ricorso': P.flowTest('pec'),
   'rule-canone': P.flowTest('concessioni'),
-  'robot-halley': P.settings('persone'),
-  'robot-prunes': P.settings('persone'),
-  'robot-teamsystem': P.settings('persone'),
+  'robot-comunepro': P.settings('persone'),
+  'robot-visurepro': P.settings('persone'),
+  'robot-pagapro': P.settings('persone'),
   'robot-traspare': P.settings('persone'),
   'data-ricorsi': P.data(),
   'proc-rimborso': P.knowledge(),
@@ -66,7 +66,7 @@ interface Row {
 
 function flowRows(tests: TestsSlice): Row[] {
   const rows: Row[] = [];
-  for (const flow of flowsOf('nocera')) {
+  for (const flow of flowsOf('pontesempio')) {
     const plan = planOf(flow);
     const activated = tests.stages[flow.id] === 'attivo';
     const outcomes = outcomesOf(flow, tests);
@@ -109,7 +109,7 @@ function thingRows(tests: TestsSlice, conns: ConnectionsSlice, ctx: ScreenCtx): 
     const run = lastRunOf(tests, thing.id);
     const conn = thing.connection ? connectionOf(thing.connection) : undefined;
     const offline = conn ? connectionState(conn, conns, vaultSlice(ctx)[0]) !== 'connected' : false;
-    // A connection that was broken and is on again (Halley after its new password): the robot's test is to redo, not its connection.
+    // A connection that was broken and is on again (ProtocolloPro after its new password): the robot's test is to redo, not its connection.
     const repaired = Boolean(conn && conn.state === 'error' && !offline && !run);
     const rowState: RowState = state === 'attivo' ? 'active' : state === 'collaudo' ? 'testing' : 'redo'; // allow-italian: state value compared by value, not shown
     return {
@@ -316,7 +316,7 @@ export function testAllScreen(_p: Record<string, string>, ctx: ScreenCtx): React
 export const TEST_ALL_SCREEN: ScreenDef = {
   id: 'c02',
   path: '/collaudo',
-  org: 'nocera',
+  org: 'pontesempio',
   nav: 'flows',
   needs: 'view:flows',
   samples: [P.testAll()],

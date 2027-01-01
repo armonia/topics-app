@@ -34,7 +34,7 @@ pub struct PoolSpec {
     pub lifetime: u32,
 }
 
-/// `SpawnOpts` of `server/lib/ai-bridge-types.ts`.
+/// `SpawnOpts` of `scripts/lib/bridge/ai-bridge-types.ts`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnOpts {

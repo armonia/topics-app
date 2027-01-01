@@ -20,6 +20,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { join } from "node:path";
 import { hermetic, resetToBaseline } from "./fixtures/hermetic";
 import { openOwnProfile, openUserMenuLevel, requestUserMenuLevel } from "./helpers/user-menu";
+import { pressUserCard } from "./helpers/user-card";
 
 // The boundary between this file and the previous one: without it this spec
 // inherits whatever the tests before it left behind in the shared DB.
@@ -135,7 +136,7 @@ test.describe("Impostazioni: profilo e dispositivi sono due domande", () => {
 
     const io = page.getByTestId("identity-me-profile");
     await expect(io).toBeVisible({ timeout: 20000 });
-    await io.click();
+    await pressUserCard(io);
 
     const porta = page.getByTestId("account-identity");
     await expect(porta).toBeVisible({ timeout: 20000 });

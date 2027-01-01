@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::prompt_number::{has_machine_mark, machine_row_sql, CARD_NOTICE_SQL};
+use topics_server_shared::shared::prompt_number::{has_machine_mark, is_agent_block, machine_row_sql, CARD_NOTICE_SQL};
 
 use super::phrase::{read_close_phrase, Reading, Said};
 use crate::external::util::js_trim;
@@ -43,7 +43,7 @@ pub struct ChatTail {
 enum Opener {
     Person,
     EndOfWork,
-    /// A resume that goes on with the turn before it.
+    /// A row the turn before it took in: a resume, a steered message.
     Continued,
     /// A wake, a goal's or another hook's turn, an agent's message.
     News,
@@ -54,6 +54,10 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     let marks: Value = marks.and_then(|m| serde_json::from_str(m).ok()).filter(Value::is_array).unwrap_or(Value::Null);
     let list = marks.as_array().map(Vec::as_slice).unwrap_or_default();
     let has = |kind: &str| list.iter().any(|b| b["kind"] == kind);
+    // Read by the turn it joined (CHAT-QUEUE-08), though written after that turn's row.
+    if has("steered") {
+        return Opener::Continued;
+    }
     if let Some(nudge) = list.iter().find(|b| b["kind"] == "hook-nudge") {
         return match (crate::external::util::truthy(nudge.get("byPerson")), nudge["endOfWork"] == true) {
             (true, _) => Opener::Person,
@@ -72,6 +76,32 @@ fn opener_of(content: Option<&str>, marks: Option<&str>) -> Opener {
     } else {
         Opener::Person
     }
+}
+
+/// How far back the last one who wrote to a chat is looked for.
+const SPEAKER_ROWS: usize = 200;
+
+/// Was it an agent, and not the person, who last wrote to this chat? The wakes, the nudges
+/// and the hooks in between go on with what was asked. Nobody found: no.
+pub fn agent_spoke_last(db: &Connection, session_key: &str) -> rusqlite::Result<bool> {
+    let mut query = db.prepare_cached(
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END FROM messages INDEXED BY idx_messages_session_order
+    WHERE session_key = ? AND role = 'user' ORDER BY sort_order DESC LIMIT ?",
+    )?;
+    let mut rows = query.query(params![session_key, SPEAKER_ROWS as i64])?;
+    while let Some(row) = rows.next()? {
+        let (content, marks) = (text(row, 0)?, text(row, 1)?);
+        let blocks: Value = marks.as_deref().and_then(|m| serde_json::from_str(m).ok()).unwrap_or(Value::Null);
+        let list = blocks.as_array().map(Vec::as_slice).unwrap_or_default();
+        if list.iter().any(is_agent_block) {
+            return Ok(true);
+        }
+        let steered = list.iter().any(|b| b["kind"] == "steered");
+        if steered || opener_of(content.as_deref(), marks.as_deref()) == Opener::Person {
+            return Ok(false);
+        }
+    }
+    Ok(false)
 }
 
 struct TailRow {

@@ -18,12 +18,14 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_core::{dirs, js, paths, Ctx, Db, Reply, Role};
 use topics_server_fleet::api::commands::*;
 use topics_server_fleet::api::processes as machine;
+use topics_server_shared::server::agent_auth::agent_auth_ok;
 use topics_server_system_around::api::{latest_runs, CommandRun, ListenAddress};
 use topics_server_system_around::housekeeping::log_buffer;
 use topics_server_system_around::processes::{command_runs, command_services, ports::CommandFilesPort};
 
 use super::host::{block, guard, Frames, WireHost};
 use super::{loops, password, Fleet};
+use crate::wire::chat_around::person::headers_of;
 use crate::App;
 
 const SCRIPTS_CACHE_MS: i64 = SCRIPTS_CACHE_TTL as i64;
@@ -337,15 +339,22 @@ fn start_script(state: &State, project_path: &str, script: &str, tty: bool, owne
 }
 
 /// `POST /api/scripts/run`: the UI's button.
-async fn run_script(state: State, bytes: Bytes) -> Response {
+async fn run_script(state: State, ctx: Ctx, headers: HeaderMap, bytes: Bytes) -> Response {
     let body = body_of(&bytes);
     let (Some(project), Some(script)) = (truthy_text(&body["projectPath"]), truthy_text(&body["scriptName"])) else {
         return failed(400, "projectPath and scriptName required");
     };
     let tty = body["tty"] != Value::Bool(false);
-    blocking(move || match start_script(&state, &project, &script, tty, None) {
-        Ok(started) => Reply::json(started_json(&started)),
-        Err(why) => failed(500, format!("Failed to spawn: {why}")),
+    // An agent with its token is not a paired device naming folders.
+    let outsider = ctx.caller.device.is_some() && !agent_auth_ok(&headers_of(&headers), &dirs::topics_home().to_string_lossy());
+    blocking(move || {
+        if outsider && !crate::wire::files::device_may_name(&state.app, &project) {
+            return failed(400, "path must be inside a known project");
+        }
+        match start_script(&state, &project, &script, tty, None) {
+            Ok(started) => Reply::json(started_json(&started)),
+            Err(why) => failed(500, format!("Failed to spawn: {why}")),
+        }
     })
     .await
 }
@@ -716,7 +725,7 @@ async fn script_end(state: State, id: String) -> Response {
     blocking(move || {
         state.commands().load_registry();
         let end = state.commands().row(&id).map(|row| Commands::end_of_row(&row)).or_else(|| state.commands().forgotten_end(&id));
-        end.map_or_else(|| failed(404, "Process not found"), Reply::json)
+        end.map_or_else(|| failed(404, "Process not found"), |end| Reply::json(ForgottenEnd { owner: None, ..end }))
     })
     .await
 }
@@ -764,7 +773,8 @@ async fn session_output(state: State, session: String, id: String, query: Option
             Err(refusal) => return refusal,
         };
         state.commands().load_registry();
-        let Some(row) = mine(state.commands().row(&id), &project) else { return failed(404, "Process not found in this project") };
+        let row = state.commands().row(&id).or_else(|| state.commands().recalled_row(&id));
+        let Some(row) = mine(row, &project) else { return failed(404, "Process not found in this project") };
         // Bun settles the wake here when a turn of the session is live; which
         // turns are live is the chat's knowledge, so the wake stays owed.
         Reply::json(output_payload(&row, offset))
@@ -798,7 +808,8 @@ async fn session_wait(state: State, session: String, id: String, query: Option<S
         let project = lookup.session_cwd(&key)?;
         lookup.commands().load_registry();
         // An agent's only handle on its own shell is the shell id.
-        let row = lookup.commands().row(&id).or_else(|| lookup.commands().row(&shell_process_key(&key, &id)));
+        let (commands, shell_key) = (lookup.commands(), shell_process_key(&key, &id));
+        let row = commands.row(&id).or_else(|| commands.row(&shell_key)).or_else(|| commands.recalled_row(&id)).or_else(|| commands.recalled_row(&shell_key));
         let row = mine(row, &project).ok_or_else(|| failed(404, "Process not found in this project"))?;
         let label = lookup.topic(&key).and_then(|t| t.name).filter(|n| !n.is_empty()).unwrap_or_else(|| key.clone());
         Ok::<_, Response>((row, label))
@@ -900,7 +911,7 @@ pub(super) fn router(app: &Arc<App>, fleet: Arc<Fleet>, own: Db) -> Router<Ctx> 
         }};
     }
     Router::new()
-        .route("/api/scripts/run", post(route!(|s, bytes: Bytes| run_script(s, bytes))))
+        .route("/api/scripts/run", post(route!(|s, ctx: Ctx, h: HeaderMap, bytes: Bytes| run_script(s, ctx, h, bytes))))
         .route("/api/scripts", get(route!(|s, q: RawQuery| list_scripts(s, q.0))))
         .route("/api/scripts/{id}/output", get(route!(|s, p: Segments<String>, q: RawQuery| script_output(s, p.0, q.0))))
         .route("/api/scripts/{id}/end", get(route!(|s, p: Segments<String>| script_end(s, p.0))))

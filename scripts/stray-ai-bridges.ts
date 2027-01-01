@@ -23,16 +23,9 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 
 export const TEST_RUN_ENV = "TOPICS_TEST_RUN_ID";
-
-/** Where a test's own daemon listens: a socket in the temp folder, a named pipe on Windows. */
-export function testBridgeSocket(name: string): string {
-  return process.platform === "win32" ? `\\\\.\\pipe\\${name}-${process.pid}` : join(tmpdir(), `${name}-${process.pid}.sock`);
-}
 
 /** Hex only: it is matched as a whole token inside a space-separated env dump. */
 export function newTestRunId(): string {
@@ -227,7 +220,7 @@ export async function stopOwnAiBridges(): Promise<void> {
   if (pids.length === 0) return;
   // The client first. Left connected, it takes the daemon's death for a crash
   // and spawns a new one.
-  const { __resetAiBridgeClientForTests } = await import("../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("./lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   await endAiBridges(pids);
 }

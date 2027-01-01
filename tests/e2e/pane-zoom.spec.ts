@@ -751,7 +751,7 @@ test.describe("Ingrandimento della sola cella", () => {
 
     // The menu twin, same outcome.
     await tab(page, t1).click({ button: "right" });
-    // The zoom entries live in the Layout level of the tab's sheet.
+    // The zoom entries live in the «This tab» level of the tab's sheet.
     await findInTabSheet(page, "tab-menu-zoom-cell");
     await expect(zoomCellEntry(page)).toBeVisible({ timeout: 5_000 });
     await zoomCellEntry(page).click();
@@ -801,7 +801,8 @@ test.describe("Ingrandimento della sola cella", () => {
     expect(await cellKeys(page)).toEqual(["standalone"]);
 
     await tab(page, t1).click({ button: "right" });
-    await expect(page.getByText("Chiudi le altre", { exact: true })).toBeVisible({ timeout: 5_000 });
+    const others = await findRowInTabSheet(page, "Chiudi le altre");
+    expect(others, "the sheet is the one of a tab with a neighbour").not.toBeNull();
     // Absent from every level, each one looked into while open.
     expect(await findInTabSheet(page, "tab-menu-zoom")).toBeNull();
     expect(await findInTabSheet(page, "tab-menu-zoom-cell")).toBeNull();
@@ -1507,8 +1508,8 @@ test.describe("Le uscite automatiche", () => {
     // A second group, made the only way one can be made: by moving a tab into
     // it. t4 shares the pool cell with t1, so the cell count does not change.
     await tab(page, t4).click({ button: "right" });
-    // The move-to-group row is a level inside the Layout level of the tab's sheet.
-    await openSheetLevel(page, "layout");
+    // The move-to-group row is a level inside the «This tab» level of the tab's sheet.
+    await openSheetLevel(page, "this-tab");
     const move = await openSheetLevel(page, "move-to-group");
     const newGroup = move.getByRole("menuitem", { name: "Nuovo gruppo" });
     await expect(newGroup).toBeVisible({ timeout: 5_000 });

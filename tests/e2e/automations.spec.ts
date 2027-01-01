@@ -34,6 +34,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -138,7 +139,7 @@ test.describe("automations", () => {
     await openMainChat(page, scene!);
 
     const door = page.getByTestId("sidebar-agents");
-    await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("title", /4 da sistemare/, { timeout: 20_000 });
+    await expect(page.getByTestId("sidebar-agents-waiting")).toHaveAttribute("title", /5 da sistemare/, { timeout: 20_000 });
     await expect(page.getByTestId("sidebar-automations")).toHaveCount(0);
     const board = page.getByTestId("sidebar-board-generale");
     if (await board.count()) expect((await door.boundingBox())!.x).toBeLessThan((await board.boundingBox())!.x);
@@ -188,7 +189,7 @@ test.describe("automations", () => {
     await expect(row(page, "cron:job-old").getByTestId("automation-next")).toHaveText("spenta");
     // The hub says nothing of a switched-off job: its schedule comes from jarvis-channels' list.
     await automationHead(row(page, "cron:job-old")).click();
-    await expect(page.getByTestId("automation-detail")).toContainText("pianificata: 0 8 * * 1");
+    await expect(page.getByTestId("automation-detail")).toContainText("ogni lunedì alle 8");
     await expect(page.getByTestId("automation-detail-more")).toBeVisible();
     await pane.getByTestId("automations-search").fill("");
     await expect(row(page, "launchd:com.example.darkroom")).toHaveCount(1);
@@ -385,7 +386,7 @@ test.describe("automations", () => {
     try {
       await fakeCron(page);
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect.poll(() => page.evaluate(() => {
         window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "automations" } }));
         return document.querySelector('[data-testid="automations-pane"]') !== null;

@@ -586,7 +586,7 @@ export interface ProviderSnapshotEntry {
   modelInfo?: Record<string, ModelInfo>;
   /** The Claude plan the CLI is signed in with (`pro`, `max`) and its tier
    *  (`default_claude_max_20x`): two labels and never a credential
-   *  (`server/providers/claude/subscription.ts`). Absent = not known. */
+   *  (`scripts/lib/auth/subscription.ts`). Absent = not known. */
   subscription?: { type: string | null; tier: string | null };
   /** ISO 8601 timestamp of when this entry was last refreshed. */
   fetchedAt: string;
@@ -755,8 +755,8 @@ export interface WSProvidersSnapshotMessage {
 export type ToolCallDetail =
   | { type: 'shell'; command: string; description?: string; cwd?: string; output?: string; exitCode?: number | null; background?: boolean }
   | { type: 'read'; filePath: string; content?: string; offset?: number; limit?: number }
-  | { type: 'edit'; filePath: string; oldString?: string; newString?: string; unifiedDiff?: string }
-  | { type: 'write'; filePath: string; content?: string }
+  | { type: 'edit'; filePath: string; oldString?: string; newString?: string; unifiedDiff?: string; linesAbove?: number }
+  | { type: 'write'; filePath: string; content?: string; linesAbove?: number } // `linesAbove`, on `edit` too: the text is the END of one still being written, and that many lines come before it (CHAT-TOOL-19).
   | { type: 'search'; query: string; toolName?: 'search' | 'grep' | 'glob' | 'web_search' | 'tool_search'; content?: string; filePaths?: string[]; numFiles?: number; numMatches?: number; mode?: 'content' | 'files_with_matches' | 'count' }
   | { type: 'fetch'; url: string; prompt?: string; result?: string; statusCode?: number; bytes?: number }
   | { type: 'todo'; items: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }> }
@@ -1247,6 +1247,12 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
   /**
+   * THE PROJECT PAUSE STILL HOLDS THIS ROW'S MESSAGE: no turn has read it. Never
+   * stored: the server adds it while the message waits in line, and says
+   * `message:unheld` when it goes.
+   */
+  | { kind: 'held'; reason: 'project-paused' }
+  /**
    * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
    * `send_to_agent`): a `user` row because that is the role a provider
    * answers. The client draws it as a message, with its markdown, instead of
@@ -1529,41 +1535,7 @@ export interface Topic {
   };
 }
 
-/** First-class Project entity (Phase A · migration 016). */
-/** `github`: the board pushes the branch and opens the PR. `publish-script`: the project's own script publishes from local main. `none`: nothing to publish. */
-export type PublishMode = 'github' | 'publish-script' | 'none';
-
-export interface Project {
-  id: string;
-  name: string;
-  /** Lowercase, hyphenated identifier — UNIQUE. Used in `~/.topics/worktrees/<slug>/`. */
-  slug: string;
-  /** Absolute filesystem path to the project's primary working directory. */
-  path: string;
-  color?: string | null;
-  icon?: string | null;
-  archived: boolean;
-  /** L'organizzazione che lo vede (migration 092). NULL = solo chi possiede questa macchina. */
-  orgId?: string | null;
-  /** Chi l'ha messo qui. Serve al solo caso `incognito`, non è un permesso. */
-  ownerPersonId?: string | null;
-  /** Marcato incognito: fuori dall'elenco dei compagni d'organizzazione. */
-  incognito?: boolean;
-  /** `projects.id` of the parent project (one level deep), null for a top-level project. */
-  parentId?: string | null;
-  /** On a child: `accorpa` shares the parent's board and sidebar entry, `separa` keeps its own. */
-  mergeMode?: 'accorpa' | 'separa';
-  /** How the delivered branch is published; absent = `github`. */
-  publishMode?: PublishMode;
-  /** The channel bridge chats under this project, in the order they were linked; empty = none. */
-  channelChats?: string[];
-  /** The project's default permission policy; null/absent = follows the app-wide default. */
-  permissionPolicy?: PermissionPolicy | null;
-  /** Plain-words rules the permission reviewer reads ("ask me before every deploy"). */
-  permissionRules?: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
+export type { Project } from './project-types';
 
 /** First-class Worktree entity (Phase A · migration 017). */
 export interface Worktree {
@@ -1641,21 +1613,6 @@ export interface Machine {
   updatedAt: string;
 }
 
-/**
- * Which half of the topics table a list wants. `GET /api/topics` is the live
- * half; `GET /api/topics?archived=1` the archive; the store without a filter
- * still walks all of them.
- */
-export interface TopicsFilter {
-  archived?: boolean;
-  /**
-   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
-   * from the row header) and no `browserState`. A list asks for it so that
-   * dropping those two fields does not cost a per-row read of each prompt.
-   */
-  listShape?: boolean;
-}
-
 /** Corpo della risposta di `GET /api/topics`. */
 export interface TopicsData {
   topics: Record<string, Topic>;
@@ -1667,14 +1624,6 @@ export interface TopicsData {
   workspaceProjects?: string[];
   /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
   worktreeRoots?: Record<string, string>;
-}
-
-/** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */
-export interface UnreadData {
-  [topicId: string]: {
-    lastReadAt: string;
-    unreadCount: number;
-  };
 }
 
 /** Uno snapshot salvato di un topic (`server/routes/checkpoints.ts`). */
@@ -1758,7 +1707,6 @@ export interface StoredCompactionMarker {
   postTokens?: number;
   createdAt: string;
 }
-
 
 /**
  * Un'approvazione in attesa dell'umano, come la annuncia il broadcast

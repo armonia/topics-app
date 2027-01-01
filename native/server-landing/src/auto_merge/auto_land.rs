@@ -265,7 +265,7 @@ impl AutoLander {
         }
         self.memory().waiting.insert(task_id.to_owned());
         let (lander, project_id, task_id) = (self.clone(), project_id.to_owned(), task_id.to_owned());
-        std::thread::spawn(move || lander.wait_for_turns(&project_id, &task_id));
+        std::thread::Builder::new().name("land-waits-turns".into()).spawn(move || lander.wait_for_turns(&project_id, &task_id)).expect("a thread starts");
         Ok(AutoLandOutcome::Waiting)
     }
 
@@ -321,6 +321,11 @@ impl AutoLander {
             self.forget(task_id);
         }
         round
+    }
+
+    /// The commit of this card already offered to the land.
+    pub fn offered_commit(&self, task_id: &str) -> Option<String> {
+        self.memory().offered.get(task_id).cloned()
     }
 
     pub fn is_waiting(&self, task_id: &str) -> bool {

@@ -81,6 +81,10 @@ impl Flow {
         if self.is_held(id)? {
             return Ok(true);
         }
+        // A node's mirror in review is the origin board's: nothing here measures, returns or lands it.
+        if text(card, "claudeTaskId").is_some_and(|k| k.starts_with("node-run:")) {
+            return Ok(true);
+        }
         if self.card_turn_is_live(card) {
             return Ok(false);
         }
@@ -94,7 +98,7 @@ impl Flow {
     }
 
     /// A land of this card is queued, running or in the CI lane.
-    fn land_in_flight(&self, project_id: &str, task_id: &str) -> bool {
+    pub(super) fn land_in_flight(&self, project_id: &str, task_id: &str) -> bool {
         let queued = self.landings().status(task_id).is_some_and(|t| matches!(t.phase, LandingPhase::Queued | LandingPhase::Running));
         queued || self.ports.ci.pending(project_id).iter().any(|p| p == task_id)
     }
@@ -103,6 +107,7 @@ impl Flow {
     pub fn sweep_auto_land(self: &Arc<Self>) -> Result<usize, String> {
         let mut asked = 0;
         self.ports.ci.sweep_after_land();
+        self.refresh_red_mains();
         let rows = self.ports.cards.list_review();
         let in_review: Vec<String> = rows.iter().filter_map(|t| text(t, "id").map(str::to_owned)).collect();
         let known: HashSet<&str> = in_review.iter().map(String::as_str).collect();

@@ -18,6 +18,11 @@ const live = (id: string) => id !== 'archived';
 const topic = (id: string, over: Partial<Topic> = {}) => ({ id, name: id, archived: false, projectPath: '/p', ...over }) as Topic;
 
 describe('questionsByChat', () => {
+  test('a chat that waits for the person by name asks one thing, unless a question of its own says it', () => {
+    const by = questionsByChat([ask('a'), ask('a')], new Map([waits('topic:s')]), live, [], ['a', 's', 'named', 'archived']);
+    expect([...by]).toEqual([['s', { open: 0, blocking: 1 }], ['a', { open: 2, blocking: 0 }], ['named', { open: 1, blocking: 0 }]]);
+  });
+
   test('no question: no chat', () => {
     expect(questionsByChat([], new Map(), live, []).size).toBe(0);
   });
@@ -42,6 +47,17 @@ describe('questionsByChat', () => {
     const by = questionsByChat([], new Map([waits('task:k')]), live, [{ id: 'k', assignedTopicId: 'worker' }]);
     expect(by.get('worker')).toEqual({ open: 0, blocking: 1 });
   });
+});
+
+/** @covers KANBAN-ASK-WORKING-01 */
+test('a question asked on a card while its agent goes on is one, not one more for the card it lights', () => {
+  const pinned = { question: { topicId: 'worker', taskId: 'k', question: 'Warm or cool?' } };
+  const cards = [{ id: 'k', assignedTopicId: 'worker' }];
+  const lit = new Map([waits('task:k', { detail: 'Warm or cool?' })]);
+  expect(questionsByChat([pinned], lit, live, cards).get('worker')).toEqual({ open: 1, blocking: 0 });
+  // The same card stopped on something else has both.
+  const stopped = new Map([waits('task:k', { detail: 'May I delete it?' })]);
+  expect(questionsByChat([pinned], stopped, live, cards).get('worker')).toEqual({ open: 1, blocking: 1 });
 });
 
 describe('a project out of sight', () => {

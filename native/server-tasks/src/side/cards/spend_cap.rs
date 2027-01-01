@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
+use topics_server_core::review_place::CARD_CAP_NOTE_PREFIX;
 
 use super::{text, CardService};
+use topics_server_core::usage_words;
 use crate::api::{Actor, AddCommentArgs, Result, Task, UpdateArgs, UpdateTaskPatch};
 use crate::ports::CardPorts;
 
 pub const DEFAULT_CARD_ATTEMPT_CAP: i64 = 8;
-pub const CARD_CAP_NOTE_PREFIX: &str = "Tetto della card:"; // allow-italian: user-facing board comment
 
 /// `Number(raw)` of a setting.
 fn number(raw: &str) -> f64 {
@@ -51,10 +52,9 @@ pub struct CardCapInput {
     pub last_cause: Option<String>,
     pub attempt_cap: i64,
     pub cost_cap_cents: Option<f64>,
-}
-
-fn dollars(cents: f64) -> String {
-    format!("${:.2}", cents / 100.0)
+    /// The card's tokens and the measured rate: the words come in quota, or in tokens without a rate.
+    pub tokens: Option<f64>,
+    pub points_per_usd: Option<f64>,
 }
 
 pub fn card_cap_question(i: &CardCapInput) -> Option<String> {
@@ -66,17 +66,18 @@ pub fn card_cap_question(i: &CardCapInput) -> Option<String> {
     }
     let cause = i.last_cause.as_deref().unwrap_or_default().split('\n').map(text::trim).find(|l| !l.is_empty()).map(|l| text::head(l, 160));
     let cause = cause.unwrap_or_else(|| "non scritta".into()); // allow-italian: user-facing board comment
+    let (spent, cap) = usage_words::spend_words(i.cost_cents, i.cost_cap_cents.unwrap_or(0.0), i.tokens, i.points_per_usd);
+    let spent = spent.map(|s| format!("{s} consumati, ")).unwrap_or_default(); // allow-italian: user-facing board comment
     let mut grant = Vec::new();
     if i.attempt_cap > 0 {
         grant.push(format!("{} tentativi", i.attempt_cap)); // allow-italian: user-facing board comment
     }
-    if let Some(cap) = i.cost_cap_cents {
-        grant.push(dollars(cap));
+    if i.cost_cap_cents.is_some() {
+        grant.push(cap.unwrap_or_else(|| "un altro tetto di consumo".into())); // allow-italian: user-facing board comment
     }
     Some(format!(
-        "{CARD_CAP_NOTE_PREFIX} {} tentativi, {} spesi, ultima causa: {cause}. Non riparte da sola: rimettila in Todo per altri {}, oppure chiudila.", // allow-italian: user-facing board comment
+        "{CARD_CAP_NOTE_PREFIX} {} tentativi, {spent}ultima causa: {cause}. Non riparte da sola: rimettila in Todo per altri {}, oppure chiudila.", // allow-italian: user-facing board comment
         i.attempts,
-        dollars(i.cost_cents),
         grant.join(" o ")
     ))
 }
@@ -93,7 +94,8 @@ fn stop(svc: &dyn CardService, ports: &dyn CardPorts, t: &Task, attempt_cap: i64
     let said = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
     let last = rows.last();
     let last_cause = t.dispatch_error.clone().filter(|s| !s.is_empty()).or_else(|| last.and_then(|l| said(&l["error"]).or_else(|| said(&l["summary"]))));
-    let input = CardCapInput { attempts, cost_cents: cost, prior_stops, attempt_cap, cost_cap_cents: cost_cap, last_cause };
+    let tokens = Some(t.agent_tokens as f64);
+    let input = CardCapInput { attempts, cost_cents: cost, prior_stops, attempt_cap, cost_cap_cents: cost_cap, last_cause, tokens, points_per_usd: ports.points_per_usd() };
     let Some(question) = card_cap_question(&input) else { return Ok(false) };
     svc.add_comment(&AddCommentArgs { task_id: t.id.clone(), author: "system".into(), kind: Some("service".into()), content: question.clone(), ..Default::default() })?;
     let asked = svc.update(&UpdateArgs {

@@ -5,12 +5,18 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 use topics_server_core::step_owners;
 
+use super::asking::{awaiting_answer_for, questions_of};
 use super::core::*;
 use super::deps;
+use super::review_card::Reading;
+use super::review_facts::{read_review_places, Around};
+use super::review_words::{word_of, Word};
+pub(crate) use super::subtask_counts::with_subtask_counts;
 use crate::api::{Result, Task, TaskComment, TaskService};
 use crate::pure::board::{self, parse_question_block, question_asks_human, SubtaskWork, DISPATCH_CHIP_QUEUED};
 use crate::pure::board_parking::{derive_subtask_work, is_unattributed_subtask, WorkRow};
 use crate::pure::js_text;
+use topics_server_core::card_questions::CardQuestions;
 use crate::pure::task_labels::is_task_label;
 
 const MAX_ANCESTOR_DEPTH: i64 = 32;
@@ -18,13 +24,13 @@ const CARD_COMMENTS_DEPTH: i64 = 3;
 const CARD_COMMENT_CHARS: usize = 1200;
 const CARD_CONTEXT_CHARS: usize = 620;
 const FENCE: &str = "```";
-const QUESTION_FENCE: &str = "```question";
+pub(super) const QUESTION_FENCE: &str = "```question";
 const WAITING_MEMORY_REASON: &str = "waiting-memory";
 /// The chats a card can name, the one linked on purpose first.
 const CHANNEL_COLUMNS: [&str; 3] = ["channel_topic_id", "origin_topic_id", "created_by_topic_id"];
 
 /// 1 for a row that says something, 0 for the machine's bookkeeping.
-const SQL_PAROLA: &str = "CASE WHEN COALESCE(c.kind, 'comment') = 'review-note' THEN 0 \
+pub(super) const SQL_PAROLA: &str = "CASE WHEN COALESCE(c.kind, 'comment') = 'review-note' THEN 0 \
      WHEN c.author = 'system' AND c.content NOT LIKE '%```question%' THEN 0 ELSE 1 END";
 
 const RANK_QUEUE_SQL: &str = "SELECT t.priority AS priority, t.created_at AS created_at FROM tasks t \
@@ -35,14 +41,6 @@ const RANK_QUEUE_SQL: &str = "SELECT t.priority AS priority, t.created_at AS cre
      AND NOT EXISTS (SELECT 1 FROM task_dependencies dep JOIN tasks bk ON bk.id = dep.blocker_id WHERE dep.task_id = t.id \
      AND bk.archived = 0 AND bk.status != 'done' AND NOT (bk.status = 'review' AND COALESCE(bk.landing_state, '') = 'landed')) \
      ORDER BY t.priority DESC, t.created_at ASC";
-
-/// `commentAsksHuman`.
-pub(crate) fn comment_asks_human(content: &str) -> bool {
-    match parse_question_block(content) {
-        Some(parsed) => question_asks_human(Some(&parsed.options)),
-        None => content.contains(QUESTION_FENCE),
-    }
-}
 
 /// `rowToComment`.
 pub(crate) fn row_to_comment(svc: &TaskService, row: &Row) -> TaskComment {
@@ -121,34 +119,16 @@ fn resolve_subtask_work(svc: &TaskService, row: &Row) -> Result<Option<SubtaskWo
     Ok(derive_subtask_work(&task, &ancestors.iter().map(work_row).collect::<Vec<_>>()))
 }
 
-/// Cards whose last word, in the current turn, asks a person.
-fn awaiting_answer_for(svc: &TaskService, ids: &[String]) -> HashSet<String> {
-    if ids.is_empty() {
-        return HashSet::new();
-    }
-    let sql = format!(
-        "SELECT task_id, content FROM (SELECT c.task_id AS task_id, c.content AS content, c.created_at AS asked_at, \
-         t.in_progress_at AS turn_started, row_number() OVER (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC) AS rn \
-         FROM task_comments c JOIN tasks t ON t.id = c.task_id WHERE c.task_id IN (SELECT value FROM json_each(?)) \
-         AND COALESCE(c.kind, 'comment') NOT IN ('status', 'service') AND {SQL_PAROLA} = 1) \
-         WHERE rn = 1 AND (turn_started IS NULL OR asked_at > turn_started)"
-    );
-    let Ok(found) = rows(svc.db, &sql, &[&id_param(ids)]) else { return HashSet::new() };
-    found
-        .iter()
-        .filter(|r| comment_asks_human(&text(r, "content").unwrap_or_default()))
-        .filter_map(|r| text(r, "task_id"))
-        .collect()
-}
-
 fn card_comment_content(content: &str, max: usize) -> String {
     if js_text::len(content) <= max {
         return content.to_string();
     }
     if let Some(open) = content.find(QUESTION_FENCE) {
         if js_text::len(&content[..open]) < max {
-            if let Some(close) = content[open + QUESTION_FENCE.len()..].find(FENCE) {
-                let end = open + QUESTION_FENCE.len() + close + FENCE.len();
+            // The last block of the comment: a card needs every question.
+            let last = content.rfind(QUESTION_FENCE).unwrap_or(open) + QUESTION_FENCE.len();
+            if let Some(close) = content[last..].find(FENCE) {
+                let end = last + close + FENCE.len();
                 let keep = js_text::len(&content[..end]).max(max);
                 return format!("{}…", js_text::head(content, keep));
             }
@@ -157,19 +137,30 @@ fn card_comment_content(content: &str, max: usize) -> String {
     format!("{}…", js_text::head(content, max))
 }
 
-/// The last words of each card's thread, as the board card shows them.
-fn card_comments_for(svc: &TaskService, ids: &[String]) -> HashMap<String, Vec<Value>> {
+/// The last words of each card's thread, as the board card shows them. The rows
+/// the place in review is decided on (the end of the thread, the newest word of a
+/// person) go to `last_words`, whole and oldest first.
+fn card_comments_for(svc: &TaskService, ids: &[String], last_words: &mut HashMap<String, Vec<Word>>) -> HashMap<String, Vec<Value>> {
     let mut out: HashMap<String, Vec<Value>> = HashMap::new();
     if ids.is_empty() {
         return out;
     }
+    let loud = if has_column(svc.db, "task_comments", "quiet") { "COALESCE(c.quiet, 0) = 0" } else { "1" };
+    let ends = format!(
+        "CASE WHEN c.author COLLATE NOCASE IN ('system', 'dispatcher', 'verifier') OR COALESCE(c.kind, 'comment') = 'delivery' THEN 0 ELSE {loud} END"
+    );
+    let person = format!("CASE WHEN (c.author = 'user' COLLATE NOCASE OR c.author LIKE 'guest:%') THEN {loud} ELSE 0 END");
     let mine = "CASE WHEN c.author = 'user' AND COALESCE(c.kind, 'comment') = 'comment' THEN 1 ELSE 0 END";
     let delivery = "CASE WHEN COALESCE(c.kind, 'comment') = 'delivery' THEN 1 ELSE 0 END";
     let sql = format!(
-        "SELECT c.*, w.rn AS rn FROM (SELECT c.rowid AS rid, c.task_id AS task_id, row_number() OVER card_order AS rn, \
+        "SELECT c.*, w.rn AS rn, w.ends_so_far - w.ends AS ended, w.person = 1 AND w.persons_so_far = 1 AS last_person, \
+         w.rn <= {CARD_COMMENTS_DEPTH} OR (w.parola = 1 AND w.parole_so_far = 1) \
+         OR (w.mia = 1 AND w.mie_so_far = 1) OR (w.delivery = 1 AND w.deliveries_so_far = 1) AS drawn FROM (SELECT c.rowid AS rid, c.task_id AS task_id, row_number() OVER card_order AS rn, \
          {SQL_PAROLA} AS parola, SUM({SQL_PAROLA}) OVER card_order AS parole_so_far, \
          {mine} AS mia, SUM({mine}) OVER card_order AS mie_so_far, \
-         {delivery} AS delivery, SUM({delivery}) OVER card_order AS deliveries_so_far \
+         {delivery} AS delivery, SUM({delivery}) OVER card_order AS deliveries_so_far, \
+         {ends} AS ends, SUM({ends}) OVER card_order AS ends_so_far, \
+         {person} AS person, SUM({person}) OVER card_order AS persons_so_far \
          FROM task_comments c WHERE c.task_id IN (SELECT value FROM json_each(?)) \
          AND COALESCE(c.kind, 'comment') NOT IN ('status', 'service') \
          WINDOW card_order AS (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid DESC \
@@ -177,11 +168,18 @@ fn card_comments_for(svc: &TaskService, ids: &[String]) -> HashMap<String, Vec<V
          JOIN task_comments c ON c.rowid = w.rid \
          WHERE w.rn <= {CARD_COMMENTS_DEPTH} OR (w.parola = 1 AND w.parole_so_far = 1) \
          OR (w.mia = 1 AND w.mie_so_far = 1) OR (w.delivery = 1 AND w.deliveries_so_far = 1) \
+         OR w.ends_so_far - w.ends = 0 OR (w.person = 1 AND w.persons_so_far = 1) \
          ORDER BY w.task_id ASC, w.rn DESC"
     );
     let Ok(found) = rows(svc.db, &sql, &[&id_param(ids)]) else { return out };
     let mut per_task: Vec<(String, Vec<TaskComment>)> = Vec::new();
     for r in &found {
+        if int(r, "ended") == Some(0) || truthy(r, "last_person") {
+            last_words.entry(text(r, "task_id").unwrap_or_default()).or_default().push(word_of(r));
+        }
+        if !truthy(r, "drawn") {
+            continue;
+        }
         let comment = row_to_comment(svc, r);
         match per_task.last_mut() {
             Some((id, lines)) if *id == comment.task_id => lines.push(comment),
@@ -204,6 +202,9 @@ fn card_comments_for(svc: &TaskService, ids: &[String]) -> HashMap<String, Vec<V
             .map(|(i, c)| {
                 let max = if i == chosen { CARD_COMMENT_CHARS } else { CARD_CONTEXT_CHARS };
                 let mut v = json!({ "author": c.author, "content": card_comment_content(&c.content, max), "kind": c.kind });
+                if !c.media.is_empty() && c.content.contains(QUESTION_FENCE) { v["media"] = json!(c.media) }
+                // A button drawn from this row says which question it answers.
+                if c.content.contains(QUESTION_FENCE) { v["id"] = json!(c.id) }
                 let optional = [
                     ("messageId", &c.message_id),
                     ("origin", &c.origin),
@@ -242,6 +243,7 @@ impl QueueRank {
 struct Batch {
     now: String,
     labels: HashMap<String, Vec<Value>>,
+    work_cuts: HashMap<String, Vec<i64>>,
     waiting_on: HashMap<String, i64>,
     topics: HashMap<String, (Option<String>, Option<String>)>,
     /// The blocker a card names, by the id of the waiting card.
@@ -263,7 +265,11 @@ struct Batch {
     auto_dispatch: bool,
     heavy: bool,
     queue_readable: bool,
-    ownership: HashMap<String, Value>,
+    /// Every open card's owners, and whether somebody chose something.
+    ownership: HashMap<String, (Value, bool)>,
+    /// What each card asks while it goes on, and the answers its agent has not read yet.
+    questions: HashMap<String, CardQuestions>,
+    review_places: HashMap<String, Reading>,
     briefs: HashMap<String, TopicBrief>,
 }
 
@@ -288,7 +294,7 @@ fn names_of(svc: &TaskService, sql: &str, column: &str, ids: Vec<String>) -> Has
 }
 
 /// Who does each step, of the cards still open.
-fn read_ownership(svc: &TaskService, found: &[Row]) -> Result<HashMap<String, Value>> {
+fn read_ownership(svc: &TaskService, found: &[Row], auto_merge: &HashSet<String>) -> Result<HashMap<String, (Value, bool)>> {
     let open: Vec<(String, String)> = found
         .iter()
         .filter(|r| text(r, "status").as_deref() != Some("done"))
@@ -297,11 +303,14 @@ fn read_ownership(svc: &TaskService, found: &[Row]) -> Result<HashMap<String, Va
     if open.is_empty() {
         return Ok(HashMap::new());
     }
-    // A reduced schema has no switch: no board merges by itself.
-    let auto_merge: HashSet<String> = rows(svc.db, "SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1", &[])
+    Ok(step_owners::read_ownership(svc.db, &open, auto_merge)?)
+}
+
+/// The boards that merge by themselves. A reduced schema has no switch: none does.
+fn auto_merge_boards(svc: &TaskService) -> HashSet<String> {
+    rows(svc.db, "SELECT project_id FROM board_settings WHERE dispatch_auto_merge = 1", &[])
         .map(|boards| boards.iter().filter_map(|b| text(b, "project_id")).collect())
-        .unwrap_or_default();
-    Ok(step_owners::read_ownership(svc.db, &open, &auto_merge)?)
+        .unwrap_or_default()
 }
 
 /// The part of the batch whose failure makes the queue reason unknown.
@@ -343,7 +352,7 @@ fn read_queue_context(svc: &TaskService, found: &[Row], b: &mut Batch) -> Result
         b.queue = Some(QueueRank(ranked.iter().map(|r| (int(r, "priority").unwrap_or(0), text(r, "created_at").unwrap_or_default())).collect()));
     }
     if queued.iter().any(|r| text(r, "dispatch_state").as_deref() == Some(DISPATCH_CHIP_QUEUED)) {
-        b.heavy = heavy_in_flight(svc.db)?;
+        b.heavy = heavy_in_flight(svc)?;
     }
     Ok(())
 }
@@ -361,9 +370,12 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         review_minutes.entry(project.clone()).or_insert_with(|| svc.ports.scheduled_review_minutes(svc.db, &project));
     }
     let drawn: Vec<String> = of_status(found, &["review", "in_progress"]);
+    let auto_merge = auto_merge_boards(svc);
+    let mut last_words = HashMap::new();
     let mut b = Batch {
         now: topics_server_core::js::iso_time(topics_server_core::js::now_ms()),
         labels: labels_for(svc, &ids)?,
+        work_cuts: super::work_clock::work_cuts_for(svc, &ids)?,
         waiting_on: HashMap::new(),
         topics: HashMap::new(),
         blockers: HashMap::new(),
@@ -371,7 +383,7 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         parent_status: HashMap::new(),
         retry_cap: HashMap::new(),
         open_children: HashMap::new(),
-        comments: card_comments_for(svc, &drawn),
+        comments: card_comments_for(svc, &drawn, &mut last_words),
         awaiting: awaiting_answer_for(svc, &of_status(found, &["todo", "in_progress"])),
         owners: svc.ports.owner_names(),
         review_minutes,
@@ -384,7 +396,9 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
         auto_dispatch: false,
         heavy: false,
         queue_readable: true,
-        ownership: read_ownership(svc, found)?,
+        ownership: read_ownership(svc, found, &auto_merge)?,
+        questions: questions_of(svc, found),
+        review_places: HashMap::new(),
         briefs: topic_briefs(svc, found),
     };
     for r in rows(
@@ -417,6 +431,20 @@ fn build_batch(svc: &TaskService, found: &[Row]) -> Result<Batch> {
     }
     if read_queue_context(svc, found, &mut b).is_err() {
         b.queue_readable = false;
+    }
+    let around = Around {
+        labels: &b.labels,
+        ownership: &b.ownership,
+        open_children: &b.open_children,
+        owner_names: &b.owners,
+        last_words: &last_words,
+        auto_merge: &auto_merge,
+        questions: &b.questions,
+    };
+    match read_review_places(svc, found, &around, topics_server_core::js::now_ms()) {
+        Ok(places) => b.review_places = places,
+        // The card keeps `waitOnPerson` from its own columns: it can ask once too often, never vanish from the count.
+        Err(err) => eprintln!("[review-place] not readable: {err:?}"),
     }
     Ok(b)
 }
@@ -527,6 +555,9 @@ fn wait_on_person_of(svc: &TaskService, r: &Row, b: &Batch, description: Option<
         }
     }
     input.insert("awaitingAnswer".into(), json!(b.awaiting.contains(&id)));
+    if let Some(q) = b.questions.get(&id).and_then(|q| q.open.first()) {
+        input.insert("openQuestion".into(), q["question"].clone());
+    }
     if let Some(v) = r.get("review_at") {
         input.insert("reviewAt".into(), v.clone());
     }
@@ -653,6 +684,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
     let human_ask = truthy_text(r, "human_ask");
     let count = |key: &str| int(r, key).unwrap_or(0);
     let amount = |key: &str| int(r, key);
+    let reading = b.review_places.get(&id);
     let mut task = Task {
         id: id.clone(),
         project_id: text(r, "project_id").unwrap_or_default(),
@@ -710,6 +742,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         estimate: int(r, "estimate_first_ms").filter(|ms| *ms != 0).map(|first| {
             json!({ "firstMs": first, "reviseAtMs": raw(r, "estimate_revise_at_ms"), "revisedMs": raw(r, "estimate_revised_ms") })
         }),
+        work_cuts: b.work_cuts.get(&id).cloned().unwrap_or_default(),
         agent_tokens: count("agent_tokens"),
         agent_cache_read_tokens: count("agent_cache_read_tokens"),
         agent_cost_cents: real(r, "agent_cost_cents").unwrap_or(0.0),
@@ -723,7 +756,7 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
             Some(v @ ("yes" | "no" | "ai_ask")) => v.into(),
             _ => "board".into(),
         },
-        ownership: b.ownership.get(&id).cloned(),
+        ownership: b.ownership.get(&id).filter(|(_, chosen)| *chosen).map(|(own, _)| own.clone()),
         overflow_skip_machine: skipped.as_ref().and_then(|s| s.last().cloned()),
         overflow_skip_machines: skipped,
         overflowed_at: truthy_text(r, "overflowed_at").filter(|_| machine.is_some()),
@@ -758,7 +791,13 @@ fn map_row(svc: &TaskService, r: &Row, b: &Batch) -> Result<Task> {
         subtask_work: resolve_subtask_work(svc, r)?.and_then(|w| serde_json::to_value(w).ok()),
         waiting_on_count: b.waiting_on.get(&id).copied().unwrap_or(0),
         awaiting_answer: b.awaiting.contains(&id),
-        wait_on_person: wait_on_person_of(svc, r, b, description.as_deref()),
+        open_questions: b.questions.get(&id).map(|q| q.open.clone()).unwrap_or_default(),
+        owed_answers: b.questions.get(&id).map(|q| q.owed.clone()).unwrap_or_default(),
+        review_place: reading.map(|p| p.place.clone()),
+        wait_on_person: match reading {
+            Some(p) => p.wait.clone(),
+            None => wait_on_person_of(svc, r, b, description.as_deref()),
+        },
         // Work waiting for CI or for its delivery check has no agent by design.
         queue_reason: queue_reason_of(svc, r, b).filter(|reason| {
             let awaited = b.chain.as_ref().and_then(|c| c.waits.get(&id)).is_some_and(|w| w["kind"] == "time" || w["kind"] == "proposal");
@@ -813,71 +852,6 @@ pub(crate) fn row_to_task(svc: &TaskService, row: &Row) -> Result<Task> {
 pub(crate) fn task_by_id(svc: &TaskService, task_id: &str) -> Result<Task> {
     let row = get_task_row(svc, task_id)?.ok_or_else(|| not_found(task_id))?;
     row_to_task(svc, &row)
-}
-
-/// `withSubtaskCounts`: what list and detail add to the cards.
-pub(crate) fn with_subtask_counts(svc: &TaskService, mut tasks: Vec<Task>) -> Result<Vec<Task>> {
-    if tasks.is_empty() {
-        return Ok(tasks);
-    }
-    let ids = id_param(tasks.iter().map(|t| t.id.as_str()));
-    let mut by_parent: HashMap<String, (i64, i64)> = HashMap::new();
-    for r in rows(
-        svc.db,
-        "SELECT parent_task_id AS pid, COUNT(*) AS total, SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END) AS done \
-         FROM tasks WHERE parent_task_id IN (SELECT value FROM json_each(?)) AND archived = 0 GROUP BY parent_task_id",
-        &[&ids],
-    )? {
-        by_parent.insert(text(&r, "pid").unwrap_or_default(), (int(&r, "total").unwrap_or(0), int(&r, "done").unwrap_or(0)));
-    }
-    // `awaitsHumanSql(hasStage, "t")`: the CI column is not waiting for a person.
-    let awaits = if has_column(svc.db, "tasks", "stage") {
-        "(t.status = 'review' AND (t.stage IS NULL OR t.stage <> 'ci'))"
-    } else {
-        "t.status = 'review'"
-    };
-    let sql = format!(
-        "WITH RECURSIVE d(root, id) AS (SELECT parent_task_id, id FROM tasks \
-         WHERE parent_task_id IN (SELECT value FROM json_each(?)) AND archived = 0 \
-         UNION SELECT d.root, t.id FROM tasks t JOIN d ON t.parent_task_id = d.id WHERE t.archived = 0) \
-         SELECT d.root AS pid, COUNT(*) AS n FROM d JOIN tasks t ON t.id = d.id WHERE {awaits} GROUP BY d.root"
-    );
-    let mut in_review: HashMap<String, i64> = HashMap::new();
-    for r in rows(svc.db, &sql, &[&ids]).unwrap_or_default() {
-        in_review.insert(text(&r, "pid").unwrap_or_default(), int(&r, "n").unwrap_or(0));
-    }
-    let mut user_comments: HashMap<String, i64> = HashMap::new();
-    for r in rows(
-        svc.db,
-        "SELECT task_id AS tid, COUNT(*) AS n FROM task_comments WHERE task_id IN (SELECT value FROM json_each(?)) \
-         AND author = 'user' AND kind = 'comment' GROUP BY task_id",
-        &[&ids],
-    )? {
-        user_comments.insert(text(&r, "tid").unwrap_or_default(), int(&r, "n").unwrap_or(0));
-    }
-    let mut actors: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
-    // A range and not a LIKE: the range narrows the (task_id, author) index by both columns.
-    let actor_sql = "WITH guest AS MATERIALIZED (SELECT rowid AS rid FROM task_comments \
-         WHERE task_id IN (SELECT value FROM json_each(?)) AND author >= 'guest:' AND author < 'guest;') \
-         SELECT g.tid AS tid, d.name AS device_name, p.display_name AS person_name FROM (\
-         SELECT c.task_id AS tid, c.author AS author, row_number() OVER (PARTITION BY c.task_id ORDER BY c.created_at DESC, c.rowid ASC) AS rn \
-         FROM task_comments c WHERE c.rowid IN (SELECT rid FROM guest)) g \
-         JOIN devices d ON d.id = substr(g.author, 7) LEFT JOIN people p ON p.id = d.person_id WHERE g.rn = 1";
-    for r in rows(svc.db, actor_sql, &[&ids]).unwrap_or_default() {
-        actors.insert(text(&r, "tid").unwrap_or_default(), (text(&r, "person_name"), text(&r, "device_name")));
-    }
-    for t in &mut tasks {
-        if let Some((total, done)) = by_parent.get(&t.id) {
-            t.subtask_count = *total;
-            t.subtask_done_count = *done;
-        }
-        t.subtask_review_count = in_review.get(&t.id).copied().filter(|n| *n != 0);
-        t.user_comment_count = user_comments.get(&t.id).copied().unwrap_or(0);
-        let (person, device) = actors.get(&t.id).cloned().unwrap_or_default();
-        t.last_actor_person_name = Some(person);
-        t.last_actor_device_name = Some(device);
-    }
-    Ok(tasks)
 }
 
 /// Why each of a batch of cards is waiting, and the column of their parents:

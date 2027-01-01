@@ -2,20 +2,20 @@
  * Case 2381: a request for an irrigation turn handed in at the counter,
  * served and closed. Flow `irrigua`, office Irrigazione.
  *
- * Real: San Valentino Torio in the Consorzio's area, the collective
- * irrigation network of 7 districts fed by wells (DATI-VERI.md). An example:
- * the farm, the parcel, the district number (the sources do not name the 7
- * districts, so the form marks the number as an example), the well, the
+ * All invented: San Fittizio, the collective irrigation network of 7 districts
+ * fed by wells, the farm, the parcel, the district number, the well and the
  * 3-day rule (declared as an internal example).
+ *
+ *
  */
 import type { CaseSeed } from '../types';
 import { original } from './originals';
 
 export const CASE_2381: CaseSeed = {
   id: '2381',
-  org: 'nocera',
+  org: 'pontesempio',
   kind: 'irrigazione',
-  title: 'Turno irriguo, finocchio a San Valentino Torio', // allow-italian: fixture data, shown as written
+  title: 'Turno irriguo, finocchio a San Fittizio', // allow-italian: fixture data, shown as written
   subject: 'Richiesta di turno irriguo per il 14 e 15 ottobre 2026', // allow-italian: fixture data, shown as written
   office: 'irrigazione',
   flow: 'irrigua',
@@ -24,8 +24,8 @@ export const CASE_2381: CaseSeed = {
   counterpart: 'Azienda ortofrutticola (esempio)', // allow-italian: fixture data, shown as written
   status: 'chiusa', // allow-italian: fixture data, shown as written
   assignee: 'direzione',
-  comune: 'San Valentino Torio',
-  parcel: { comune: 'San Valentino Torio', foglio: '5', particella: '318' },
+  comune: 'San Fittizio',
+  parcel: { comune: 'San Fittizio', foglio: '5', particella: '318' },
   proposal: 'Irrigazione · turno 14-15/10 assegnato', // allow-italian: fixture data, shown as written
   fields: [
     {

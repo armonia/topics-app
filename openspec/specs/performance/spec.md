@@ -642,6 +642,20 @@ La lettura di una misura SHALL rifiutare un documento valido di FORMA sbagliata.
 - **GIVEN** un gesto presente nel riferimento e assente nell'inceppata
 - **THEN** SHALL essere nominato
 
+### Requirement: MEM-CURE-03 — A window drawn many times lets go of the earlier draws
+
+A callback a project window or a chat group keeps across draws SHALL NOT hold
+the draw it was born in. A function handed to a hook at every draw, held by a
+memoized callback of that hook, forms a chain with one link per draw, and each
+link keeps a map of all the chats: on 1 January the window grew by about 3 MB of
+heap a minute with nobody touching it. A function that closes such a chain SHALL
+have one identity and hold nothing of the render that made it.
+
+#### Scenario: the chats and the tabs change in turns
+- **GIVEN** a project window drawn forty times, its chats and its tabs changing in turns
+- **WHEN** the memory is collected
+- **THEN** fewer than eight of the forty maps of chats are still alive
+
 ### Requirement: MEM-BENCH-01 — Il banco della memoria sbaglia in SILENZIO, e questi sono i tre modi
 
 Un banco fallisce rumorosamente quando non riesce ad accendere un server.
@@ -1768,6 +1782,10 @@ SHALL scoprire la lista su quelle righe appena Virtuoso le ha dipinte ferme in
 fondo, SENZA aspettare la risposta della prima pagina. La risposta conferma le
 righe a schermo, oppure aggiunge in fondo quelle arrivate nel frattempo, come un
 messaggio che arriva sotto gli occhi.
+
+Finché le righe non ci sono, l'anteprima dell'ultimo messaggio SHALL avere la
+stessa colonna e la stessa larghezza di testo della riga che ne prende il posto:
+aprire una chat NON SHALL far andare a capo in modo diverso le stesse parole.
 
 La risposta NON SHALL anteporre righe a una lista già scoperta: quando la copia è
 più corta della pagina (la fine di un turno la riscrive dimezzandola finché sta nel

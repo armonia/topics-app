@@ -14,15 +14,15 @@
  * @covers CHAT-ENV-01
  */
 import { describe, expect, test, beforeAll } from "bun:test";
+import { initDatabase } from "../../scripts/lib/db/db";
 import * as fs from "node:fs";
 import path from "node:path";
-import { setupTestDataDir, createTestAppContext, PROJECT_ROOT, testTmpDir } from "./helpers";
-import type { AppContext } from "../../server/types";
+import { setupTestDataDir, PROJECT_ROOT, testTmpDir } from "./helpers";
 
 const TEST_DATA = testTmpDir("migration-envelopes-data");
 
 const MIGRATION_SQL = fs.readFileSync(
-  path.join(PROJECT_ROOT, "server/db/migrations/20260904190854-mark-dispatched-envelopes.sql"),
+  path.join(PROJECT_ROOT, "runtime/db/migrations/20260904190854-mark-dispatched-envelopes.sql"),
   "utf-8",
 );
 
@@ -35,7 +35,7 @@ type Row = { id: string; role?: "user" | "assistant"; content: string; blocks?: 
 let seq = 0;
 
 /** Raw rows: the shapes under test are ones the API would not produce today. */
-function insert(ctx: AppContext, sessionKey: string, rows: Row[]): void {
+function insert(ctx: { db: ReturnType<typeof initDatabase> }, sessionKey: string, rows: Row[]): void {
   const insertRow = ctx.db.prepare(
     `INSERT INTO messages (id, session_key, role, content, blocks, timestamp, sort_order)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -53,12 +53,12 @@ function insert(ctx: AppContext, sessionKey: string, rows: Row[]): void {
   }
 }
 
-const blocksOf = (ctx: AppContext, id: string) =>
+const blocksOf = (ctx: { db: ReturnType<typeof initDatabase> }, id: string) =>
   (ctx.db.query(`SELECT blocks FROM messages WHERE id = ?`).get(id) as { blocks: string | null }).blocks;
 
 describe("migration 20260904190854 — the envelopes nobody typed", () => {
   test("the four openings get the envelope mark", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     insert(ctx, "topic:four", [
       { id: "e1", content: "You are the exclusive owner of task 42bbed57 on this board." },
       { id: "e2", content: "Human update on task 42bbed57: land it." },
@@ -72,7 +72,7 @@ describe("migration 20260904190854 — the envelopes nobody typed", () => {
   });
 
   test("a person QUOTING an opening mid sentence is left alone", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     insert(ctx, "topic:quote", [
       { id: "q1", content: "the board writes \"Human update on task\" and I never see it" },
       { id: "q2", content: "why does LAST TURN on a card fire twice?" },
@@ -85,7 +85,7 @@ describe("migration 20260904190854 — the envelopes nobody typed", () => {
   });
 
   test("a row that already carries marks keeps the ones it has", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     const goalAndEnvelope = '[{"kind":"goal-nudge","attempt":3},{"kind":"dispatched-envelope"}]';
     insert(ctx, "topic:marked", [
       { id: "m1", content: "You are the exclusive owner of task 1 on this board.", blocks: goalAndEnvelope },
@@ -97,7 +97,7 @@ describe("migration 20260904190854 — the envelopes nobody typed", () => {
   });
 
   test("an assistant row that opens the same way is prose, not an envelope", async () => {
-    const ctx = await createTestAppContext();
+    const ctx = { db: initDatabase(PROJECT_ROOT) };
     insert(ctx, "topic:assistant", [
       { id: "a1", role: "assistant", content: "You are the exclusive owner of task 7, so you decide." },
     ]);

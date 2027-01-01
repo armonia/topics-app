@@ -90,7 +90,7 @@ export function renderBoard(params: Params, ctx: ScreenCtx) {
   };
 
   const openNew = () => {
-    const org = activeOrg !== 'all' ? activeOrg : (myOrgs[0]?.id ?? 'nocera');
+    const org = activeOrg !== 'all' ? activeOrg : (myOrgs[0]?.id ?? 'pontesempio');
     setDialog({ mode: 'new', values: { title: '', org, column: 'backlog', due: '' } });
   };
 

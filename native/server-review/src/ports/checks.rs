@@ -208,6 +208,8 @@ pub struct ExecOpts {
     pub tree_sample_ms: Option<u64>,
     pub on_tree_kb: Option<Arc<dyn Fn(f64) + Send + Sync>>,
     pub local_gate: Option<LocalGate>,
+    /// What the command is doing, each time it changes: `running`, `queued` behind other gates, `frozen` under load.
+    pub on_state: Option<Arc<dyn Fn(&'static str) + Send + Sync>>,
 }
 
 pub type Exec = Arc<dyn Fn(ReviewCheck, ExecOpts) -> BoxFuture<CheckRun> + Send + Sync>;
@@ -322,6 +324,7 @@ pub struct SweepTask {
     pub checks_commit: Option<String>,
     pub created_at: String,
     pub land_intent: Option<String>,
+    pub claude_task_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,11 +341,10 @@ pub trait ReviewDesk: Send + Sync {
     fn node_measure(&self, task_id: &str) -> BoxFuture<Result<(), String>>;
     fn bounce_red(&self, project_id: &str, task_id: &str) -> BoxFuture<Result<bool, String>>;
     fn after_delivery(&self, project_id: &str, task_id: &str) -> BoxFuture<Result<(), String>>;
-    /// `bounceWithReason`; `no_outcome` is its `{ as: "no-outcome" }`.
-    fn bounce_with_reason(&self, project_id: &str, task_id: &str, why: &str, no_outcome: bool) -> Result<bool, String>;
     /// `None` when no reader of pull requests is configured or it failed.
     fn review_pr_mergeable(&self, task_id: &str, branch: &str) -> BoxFuture<Option<String>>;
-    fn reviewer_covers(&self, project_id: &str) -> bool;
+    /// Does the board declare at least one check? False when its settings cannot be read.
+    fn declares_bar(&self, project_id: &str) -> bool;
     /// The conflict of this card is a person's to resolve (`conflict = person`);
     /// with a decided land, also a card a person holds (`svc.agentBarred`).
     fn conflict_for_person(&self, _task_id: &str, _decided_land: bool) -> bool {
@@ -359,6 +361,8 @@ pub trait ReviewDesk: Send + Sync {
     fn github_ci_green(&self, task: &SweepTask) -> BoxFuture<bool>;
     /// `svc.update` of `humanAsk` (actor human, by system) and its broadcast.
     fn ask_person(&self, task_id: &str, project_id: &str, question: &str) -> Result<(), String>;
+    /// `svc.addComment` of a `service` note by `system`, written `once`.
+    fn add_note(&self, task_id: &str, content: &str) -> Result<(), String>;
     /// `svc.get(id)?.task`.
     fn task(&self, task_id: &str) -> Option<SweepTask>;
     /// `task:updated` with the card as it is now.

@@ -74,12 +74,12 @@ test.describe("Keys that answer", () => {
 
   const FORMATS = [{ class: "decision", question: "Which formats?", header: "Formats", multiSelect: true, options: [{ label: "PDF" }, { label: "CSV" }, { label: "HTML" }] }];
   /** An ask that stops the agent. */
-  async function seedAsk(request: APIRequestContext) {
+  async function seedAsk(request: APIRequestContext, questions: object[] = FORMATS) {
     const id = `keys-ask-${call++}`;
     await seedMessage(request, { sessionKey, role: "user", content: "help me decide" });
     await seedMessage(request, {
       sessionKey, role: "assistant", content: "I need a choice:",
-      toolCalls: [{ id, name: "mcp__topics__ask_user_question", args: { questions: FORMATS }, status: "waiting_for_input", startedAt: Date.now() - 4_000, userInputSchema: { kind: "questions", questions: FORMATS } }],
+      toolCalls: [{ id, name: "mcp__topics__ask_user_question", args: { questions }, status: "waiting_for_input", startedAt: Date.now() - 4_000, userInputSchema: { kind: "questions", questions } }],
     });
     return id;
   }
@@ -214,7 +214,7 @@ test.describe("Keys that answer", () => {
     expect(sent[0]).not.toContain("Answer to open question");
     await expect(question).toBeVisible();
 
-    // Empty: a number is a character, ArrowDown goes in on the recommended one.
+    // Empty: a number is a character, ArrowDown goes in on the recommended one, which stands first (Milan, Paris, Dublin).
     await expect(chatPage.messageInput).toHaveValue("");
     await chatPage.messageInput.focus();
     await page.keyboard.press("2");
@@ -223,12 +223,13 @@ test.describe("Keys that answer", () => {
     // Words were just in the field: the keys stay the message's until the reflex guard is past.
     await settle(page);
     await page.keyboard.press("ArrowDown");
-    await expect(option(1)).toBeFocused();
+    await expect(option(0)).toBeFocused();
+    await expect(option(0)).toContainText("Milan");
     await page.keyboard.press("ArrowDown");
-    await expect(option(2)).toBeFocused();
+    await expect(option(1)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(question).toHaveCount(0, { timeout: 10_000 });
-    expect(sent.at(-1)).toContain("Dublin");
+    expect(sent.at(-1)).toContain("Paris");
   });
 
   test("nobody recommends: Enter in the empty chat field answers nothing, a number on the question does", async ({ page, request, chatPage }) => {
@@ -270,6 +271,117 @@ test.describe("Keys that answer", () => {
     await expect(question).toHaveCount(0, { timeout: 10_000 });
     expect(sent, "only Cmd+Enter answered").toHaveLength(1);
     expect(sent[0]).toContain("Buy");
+  });
+
+  const CONFIRM_HINT = /^(⌘|Ctrl\+)Invio per confermare$/;
+  const DELETE_OLD = [{ label: "Delete them", recommended: true }, { label: "Keep them" }];
+
+  test("a sentence written under a consent leaves with a plain Enter; an empty, held or composing one does not", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "ASK-16" });
+    const sent = await sentMessages(page, request);
+    await pose(request, "Delete the old backups?", DELETE_OLD, "irreversible");
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toBeVisible({ timeout: 10_000 });
+    await settle(page);
+    const field = question.getByTestId("open-question-other");
+    const button = question.getByTestId("open-question-send");
+    await field.click();
+    await expect(button, "nothing to send yet").toHaveCount(0);
+    await page.keyboard.press("Enter");
+    await field.pressSequentially("only the ones before March");
+    await expect(button).toBeVisible();
+    await rawEnter(page, { repeat: true });
+    await rawEnter(page, { isComposing: true });
+    await settle(page);
+    expect(sent).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(question).toHaveCount(0, { timeout: 10_000 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("only the ones before March");
+  });
+
+  test("a consent's option ignores a plain Enter and says which key gives it, moving nothing", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "ASK-16" });
+    const sent = await sentMessages(page, request);
+    await pose(request, "Delete the old backups?", DELETE_OLD, "irreversible");
+    await openChat(page, chatPage);
+    const question = page.getByTestId("open-question");
+    await expect(question).toBeVisible({ timeout: 10_000 });
+    await settle(page);
+    const hint = page.getByTestId("app-tooltip");
+    const boxes = () => page.evaluate(() => ["open-question", "open-question-option", "open-question-other", "chat-message-input"]
+      .flatMap((id) => [...document.querySelectorAll(`[data-testid="${id}"]`)].map((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round); })));
+    await question.getByTestId("open-question-option").first().focus();
+    const before = await boxes();
+    await page.keyboard.press("Enter");
+    await expect(hint).toHaveText(CONFIRM_HINT);
+    await expect(hint.getByRole("status"), "read aloud too").toHaveText(CONFIRM_HINT);
+    expect(await boxes()).toEqual(before);
+    await page.keyboard.press("ArrowDown");
+    await expect(hint, "the next key sends it away").toHaveCount(0);
+    // The empty chat field lends its Enter: the same words, on the highlighted option.
+    await chatPage.messageInput.focus();
+    await settle(page);
+    await page.keyboard.press("Enter");
+    await expect(hint).toHaveText(CONFIRM_HINT);
+    expect(sent).toEqual([]);
+    await question.getByTestId("open-question-option").first().focus();
+    await page.keyboard.press(MOD_ENTER);
+    await expect(question).toHaveCount(0, { timeout: 10_000 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("Delete them");
+  });
+
+  test("in the bell, a sentence under a consent leaves with a plain Enter", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "ASK-16" });
+    const sent = await sentMessages(page, request);
+    await pose(request, "Delete the old backups?", DELETE_OLD, "irreversible");
+    await openChat(page, chatPage);
+    await expect(page.getByTestId("open-question")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("inbox-button").click();
+    const asked = page.getByTestId("inbox-panel").locator("[data-open-question]");
+    await expect(asked).toHaveCount(1, { timeout: 10_000 });
+    await asked.getByTestId("bell-answer").click();
+    // Out of the way: the row has just grown under the pointer, and what comes under it takes the words of a key away.
+    await page.mouse.move(1200, 780);
+    // The answers have just opened: a key in the first moment is a reflex, and is dropped.
+    await settle(page);
+    await asked.getByTestId("open-question-option").first().focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("app-tooltip")).toHaveText(CONFIRM_HINT);
+    expect(sent).toEqual([]);
+    await asked.getByTestId("open-question-other").fill("only the ones before March");
+    await page.keyboard.press("Enter");
+    await expect(asked).toHaveCount(0, { timeout: 10_000 });
+    expect(sent.at(-1)).toContain("only the ones before March");
+  });
+
+  test("the ask that stops the agent: many lines, so Enter breaks the line under a consent as anywhere", async ({ page, request, chatPage }) => {
+    test.info().annotations.push({ type: "spec", description: "ASK-16" });
+    const ask = (askClass: string) => [{ class: askClass, question: "Delete the old backups?", header: "Backups", multiSelect: false, options: DELETE_OLD }];
+    for (const askClass of ["decision", "irreversible"]) {
+      const id = await seedAsk(request, ask(askClass));
+      await openChat(page, chatPage);
+      const form = page.getByTestId(`tool-input-form-${id}`);
+      await expect(form).toBeVisible({ timeout: 15_000 });
+      await settle(page);
+      const answers: string[] = [];
+      page.on("request", (r) => { if (r.method() === "POST" && (r.postData() ?? "").includes("Delete the old backups?")) answers.push(r.postData()!); });
+      if (askClass === "irreversible") {
+        await form.locator("[data-answer-option]").first().focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByTestId("app-tooltip")).toHaveText(CONFIRM_HINT);
+      }
+      const field = form.getByTestId("ask-other-input-0");
+      await field.fill("only the old ones");
+      await page.keyboard.press("Enter");
+      await expect(field, askClass).toHaveValue("only the old ones\n");
+      expect(answers, askClass).toEqual([]);
+      await form.getByTestId("ask-submit").click();
+      await expect.poll(() => answers.length, { message: askClass }).toBeGreaterThan(0);
+      expect(answers[0]).toContain("only the old ones");
+    }
   });
 
   test("multiple choice: Space marks, Enter does nothing, Cmd+Enter sends", async ({ page, request, chatPage }) => {
@@ -314,6 +426,7 @@ test.describe("Keys that answer", () => {
     await settle(page);
     await page.getByTestId(`tool-permission-allow-${id}`).focus();
     await page.keyboard.press("Enter");
+    await expect(page.getByTestId("app-tooltip")).toHaveText(CONFIRM_HINT);
     await settle(page);
     expect(decisions).toEqual([]);
     await page.keyboard.press(MOD_ENTER);
@@ -376,3 +489,71 @@ test.describe("Keys that answer", () => {
     }
   }
 });
+
+/** The button beside the words, by mouse and by finger, and the pictures of what a person sees. */
+for (const [width, height, touch] of [[1440, 900, false], [390, 844, true]] as const) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test.describe(`the button that sends a written answer: ${width} ${colorScheme}`, () => {
+      test.use({ colorScheme, hasTouch: touch, isMobile: touch });
+      let topicId = "";
+      test.afterEach(async ({ request }) => { if (topicId) await deleteTopic(request, topicId); });
+
+      test("it stands in the field, moves nothing and sends", async ({ page, request, chatPage }) => {
+        test.info().annotations.push({ type: "spec", description: "ASK-16" });
+        const name = "Backup del sito";
+        topicId = (await createTopic(request, name)).id;
+        const full = await (await request.get(`/api/topics/${topicId}`)).json();
+        const questions = `/api/sessions/${encodeURIComponent(full.sessionKey ?? full.topic?.sessionKey)}/open-questions`;
+        await resetPaneStore(request, [topicId]);
+        const posed = await request.post(questions, { data: { class: "irreversible", question: "Cancello i backup vecchi?", options: [{ label: "Sì, tutti", recommended: true }, { label: "No, tienili" }] } });
+        expect(posed.status()).toBe(201);
+        const { id } = (await posed.json()).question as { id: string };
+        const sent: string[] = [];
+        await page.route(/\/api\/chat$/, async (route) => {
+          if (route.request().method() !== "POST") return route.fallback();
+          sent.push(route.request().postData() ?? "");
+          expect((await request.delete(`${questions}/${id}`)).ok()).toBe(true);
+          return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: "data: [DONE]\n\n" });
+        });
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await goToApp(page);
+        await page.keyboard.press("Escape");
+        await openTopic(page, new RegExp(name));
+        await chatPage.messageInput.waitFor({ state: "visible", timeout: 15_000 });
+        await page.setViewportSize({ width, height });
+        const question = page.getByTestId("open-question");
+        await expect(question).toBeVisible({ timeout: 10_000 });
+        const shot = (state: string) => page.screenshot({ path: `test-results/typed-answer-${state}-${width}-${colorScheme}.png`, animations: "disabled" });
+        const option = question.getByTestId("open-question-option").first();
+        const field = question.getByTestId("open-question-other");
+        // The Enter counts once the question has been there for a while: it is pressed until it does.
+        const hint = page.getByTestId("app-tooltip");
+        await option.focus();
+        await expect(async () => { await page.keyboard.press("Enter"); await expect(hint).toBeVisible({ timeout: 200 }); }).toPass({ timeout: 5_000 }).catch(() => { /* asserted below, after the picture */ });
+        await shot("refused");
+        const empty = [await question.boundingBox(), await field.boundingBox()];
+        await field.fill("Solo quelli prima di marzo");
+        await shot("typed");
+        const button = question.getByRole("button", { name: "Invia", exact: true });
+        await expect(button).toBeVisible();
+        expect([await question.boundingBox(), await field.boundingBox()], "the field and the card stay as they were").toEqual(empty);
+        const [box, around] = [(await button.boundingBox())!, (await field.boundingBox())!];
+        expect(Math.abs(box.x + box.width - (around.x + around.width)), "at the end of the field").toBeLessThanOrEqual(4);
+        expect(box.y).toBeGreaterThanOrEqual(around.y - 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(around.y + around.height + 1);
+        if (touch) {
+          const reach = await button.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+            return [[-21, 0], [21, 0], [0, -21], [0, 21]].map(([dx, dy]) => el.contains(document.elementFromPoint(x + dx!, y + dy!)));
+          });
+          expect(reach, "44 under a finger").toEqual([true, true, true, true]);
+          await button.tap();
+        } else await button.click();
+        await expect(question).toHaveCount(0, { timeout: 10_000 });
+        expect(sent).toHaveLength(1);
+        expect(sent[0]).toContain("Solo quelli prima di marzo");
+      });
+    });
+  }
+}

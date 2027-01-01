@@ -203,6 +203,7 @@ fn reaching_done_does_not_merge_where_the_switch_is_off_or_unreadable() {
     }
 }
 
+/// @covers LAND-22
 #[test]
 fn a_drag_into_done_with_a_silent_ci_is_held() {
     let c = case(silent_ci(), json!({}), json!({}));
@@ -285,6 +286,7 @@ fn a_server_on_its_way_out_starts_no_round() {
     assert_eq!((c.called("realign"), c.called("run")), (0, 0));
 }
 
+/// @covers KANBAN-SAME-RED-01
 #[test]
 fn the_same_red_with_no_new_commit_is_refused_before_any_command() {
     let task = json!({ "status": "in_progress", "checksState": "fail", "checksCommit": "0000000", "checks": [{ "cmd": "github-ci:unit", "ok": false, "tail": "(fail) x\n  at server/a.ts:1:1" }] });
@@ -495,4 +497,27 @@ fn a_land_that_cannot_read_main_waits_and_the_sweep_asks_it_again() {
     assert_eq!((c.called("returnOrLand"), c.called("returnToCiPhase")), (1, 0));
     c.world.run_later();
     assert!(c.said("Land accodato"));
+}
+
+/// LAND-05: git or GitHub not answering about the rest of the branch is a wait, never a lost decision.
+#[test]
+fn a_branch_git_cannot_read_keeps_the_land_decision_and_waits() {
+    let answers = json!({ "repoPath": ["/repo"], "alreadyProof": ["c0ffee1234"], "workThere": [true], "outside": [{ "throw": "no git" }] });
+    let c = case(json!({ "landIntent": "human" }), answers, json!({}));
+    assert_eq!(c.land().unwrap().outcome, Some(LandOutcome::Waiting));
+    assert_eq!((c.status().as_str(), c.world.task()["landIntent"].clone()), ("review", json!("human")));
+    assert_eq!((c.called("settle"), c.said("non si chiude")), (0, false));
+}
+
+/// LAND-05: the hourly pass asks about the whole branch, and says why a card delivered by half stays open.
+#[test]
+fn the_hourly_pass_hears_what_of_the_branch_is_not_on_main() {
+    for (outside, said) in [(json!("a11fee0000aa"), "Commit(\"a11fee0000aa\")"), (json!({ "throw": "no git" }), "Unknown"), (Value::Null, "Nothing")] {
+        let mut answers = pass_answers("outsideMain");
+        merge(&mut answers, json!({ "outside": [outside] }));
+        let c = judged_case(answers, json!([]));
+        c.flow.start_scheduled_pass(&c.world.task(), true);
+        assert_eq!(door(&c), json!(said));
+        assert_eq!(c.said("a11fee0000"), said.starts_with("Commit"));
+    }
 }

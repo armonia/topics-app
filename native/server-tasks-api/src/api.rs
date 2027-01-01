@@ -68,11 +68,16 @@ pub struct TasksApi {
     pub(crate) deliveries: Arc<crate::delivery::Deliveries>,
     pub(crate) ports: Arc<dyn Ports>,
     pub(crate) publish_cache: Arc<Mutex<Option<PublishCache>>>,
+    pub(crate) feed_walk: Arc<Mutex<Option<crate::feed::FeedWalk>>>,
+    /// One answer to a question at a time: a second press finds the first one in the thread.
+    pub(crate) answering: Arc<Mutex<()>>,
+    /// Blocks a card's button is running or has run: its row reaches the thread only afterwards.
+    pub(crate) claimed: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 impl TasksApi {
     pub fn new(ports: Arc<dyn Ports>) -> Self {
-        Self { ports, publish_cache: Arc::default(), deliveries: Arc::default() }
+        Self { ports, publish_cache: Arc::default(), feed_walk: Arc::default(), deliveries: Arc::default(), answering: Arc::default(), claimed: Arc::default() }
     }
 
     /// `None`: not a route of this crate, so whoever asked goes on (to Bun).
@@ -180,6 +185,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/preview"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/retitle"),
     ("POST", "/api/boards/{projectId}/tasks/{taskId}/comments"),
+    ("POST", "/api/boards/{projectId}/tasks/{taskId}/answers"),
     ("GET", "/api/orchestrator-sessions/{sessionKey}/tasks"),
     ("POST", "/api/orchestrator-sessions/{sessionKey}/tasks"),
     ("POST", "/api/orchestrator-sessions/{sessionKey}/tasks/{taskId}/comments"),
@@ -192,6 +198,7 @@ pub const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/sessions/{sessionKey}/tasks/{taskId}/labels"),
     ("POST", "/api/sessions/{sessionKey}/mail-waits"),
     ("POST", "/api/sessions/{sessionKey}/pr-waits"),
+    ("DELETE", "/api/sessions/{sessionKey}/pr-waits/{waitId}"),
     ("POST", "/api/sessions/{sessionKey}/local-waits"),
     ("DELETE", "/api/sessions/{sessionKey}/local-waits/{waitId}"),
     ("POST", "/api/sessions/{sessionKey}/mail/{op}"),

@@ -4,7 +4,7 @@
  * so a robot passes only while its connection is on.
  */
 import { CONNECTIONS, type ConnectionSeed } from '../../../../ui/fixtures/team';
-import { halleyPasswordSavedAt, type Vault } from '../../store/vault';
+import { registryPasswordSavedAt, type Vault } from '../../store/vault';
 
 export type ConnectionStateId = ConnectionSeed['state'];
 
@@ -20,11 +20,11 @@ export const CONNECTIONS_INITIAL: ConnectionsSlice = { states: {}, attempts: {} 
 export const connectionOf = (id: string): ConnectionSeed | undefined => CONNECTIONS.find((c) => c.id === id);
 
 /**
- * Halley's connection is in error from 05/11 (Halley changed the robot's password) until a new password is in the
+ * ProtocolloPro's connection is in error from 05/11 (ProtocolloPro changed the robot's password) until a new password is in the
  * vault, whichever screen saved it; what a reader did here afterwards (disconnect, reconnect) still wins.
  */
 export function connectionState(seed: ConnectionSeed, slice: ConnectionsSlice, vault: Vault): ConnectionStateId {
   const own = slice.states[seed.id]?.state;
   if (own) return own;
-  return seed.id === 'halley' && halleyPasswordSavedAt(vault) ? 'connected' : seed.state;
+  return seed.id === 'comunepro' && registryPasswordSavedAt(vault) ? 'connected' : seed.state;
 }

@@ -138,12 +138,12 @@ impl Host for WireHost {
     }
 
     fn watch_exit(&self, pid: u32, gone: Box<dyn FnOnce() + Send>) {
-        std::thread::spawn(move || {
+        std::thread::Builder::new().name("process-end".into()).spawn(move || {
             while machine::is_pid_alive(pid) {
                 std::thread::sleep(Duration::from_secs(1));
             }
             gone();
-        });
+        }).expect("a thread starts");
     }
 
     fn kill_process_tree(&self, pid: u32, grace_ms: u64, group: bool) {
@@ -296,6 +296,14 @@ impl Host for WireHost {
 
     fn push_background_changed(&self, session_key: &str, topic_id: Option<&str>) {
         command_work::push_background_changed(&Frames(&self.ctx), topic_id, session_key, None);
+        // `observeCommandChanged`: the chat's own waits move too. Not here: whoever stops a
+        // command may hold what the reading asks for.
+        let (app, key) = (self.app.clone(), session_key.to_string());
+        self.handle.spawn_blocking(move || {
+            if let Some(app) = app.upgrade() {
+                crate::wire::agents_around::sync_waits(&app, &key);
+            }
+        });
     }
 
     fn publish(&self, frame: Value) {
