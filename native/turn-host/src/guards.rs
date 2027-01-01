@@ -191,6 +191,14 @@ const AUTONOMY_REFUSAL: &str = "è un'operazione che non si annulla, e questa co
 
 /// `decide` for a `bash` call past the `ask` gate: the message the model reads, or none.
 pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<String> {
+    if cfg!(windows) {
+        let plain = crate::windows_shells::plain_names(command);
+        if plain != command {
+            if let Some(r) = bash_refusal(&plain, autonomy, scope) {
+                return Some(r);
+            }
+        }
+    }
     // Not an autonomy matter: a mistyped option order kills processes that are not ours, at every level.
     if let Some(r) = kill_guard_reason(command) {
         return Some(r);
@@ -205,8 +213,17 @@ pub fn bash_refusal(command: &str, autonomy: &str, scope: &Scope) -> Option<Stri
             return Some(format!("{r} ({root} is the checkout the Topics server runs from.)"));
         }
     }
+    if cfg!(windows) {
+        if let Some(r) = crate::windows_shells::beyond_repair(command) {
+            return Some(r.to_string());
+        }
+    }
     if autonomy == "yolo" {
         return None;
+    }
+    // What the guards below cannot read, where nobody is asked.
+    if cfg!(windows) && crate::windows_shells::starts_one(command) {
+        return Some(crate::windows_shells::REFUSAL.to_string());
     }
     // The named operation first: a forced `git rm` says so rather than the rm guard's generic reason.
     if let Some((_, what)) = destructive().iter().find(|(re, _)| re.is_match(command)) {
@@ -321,6 +338,57 @@ mod tests {
     #[test]
     fn mkdir_and_worktree_add_are_owned() {
         assert_eq!(paths_created_by("mkdir -p a b && git worktree add ../wt -b x", "/w/p"), vec![PathBuf::from("/w/p/a"), PathBuf::from("/w/p/b"), PathBuf::from("/w/wt")]);
+    }
+
+    /// @covers PERMPOL-12
+    /// Nobody is asked in a native turn: on Windows what hands its work to another shell does not start.
+    #[test]
+    fn another_shell_of_windows_starts_only_in_yolo() {
+        let created = HashSet::new();
+        let server = ServerScope::default();
+        let scope = server.scope(Path::new("/w"), &created);
+        for line in [r#"cmd //c "rd /s /q C:\Users""#, "CMD.exe //c dir", "powershell -c Get-Date", "pwsh -c Get-Date", "wsl ls", "env cmd //c dir", "echo dir | cmd", "$COMSPEC //c dir", "sh -c 'cmd //c dir'"] {
+            let said = bash_refusal(line, "auto-apply", &scope);
+            assert_eq!(said.as_deref() == Some(crate::windows_shells::REFUSAL), cfg!(windows), "{line}: {said:?}");
+            assert_eq!(bash_refusal(line, "yolo", &scope), None, "yolo: {line}");
+        }
+        for line in ["RM -rf /c/Users", "echo /c/Users | xargs rm.exe -rf", "GIT.exe reset --hard", "format.com D: //q", "diskpart //s x.txt"] {
+            assert_eq!(bash_refusal(line, "auto-apply", &scope).is_some(), cfg!(windows), "{line}");
+            assert_eq!(bash_refusal(line, "yolo", &scope), None, "yolo: {line}");
+        }
+        // Five the second reader got through, and five of every day it found stopped.
+        for line in [r#"R"M" -rf /c/Users"#, "\"format.com\" D: //q", "start 'rd /s /q C:/Users'", "EDITOR='cmd //c dir' git commit", "git fetch --upload-pack='cmd //c dir' o"] {
+            assert_eq!(bash_refusal(line, "auto-apply", &scope).is_some(), cfg!(windows), "{line}");
+        }
+        for line in ["ruff format C:/work/a.py", "cargo test cmd", "go build ./cmd", "git commit -m 'docs: diskpart is refused'", "node -e \"const cmd = 'x'; console.log(cmd)\""] {
+            assert_eq!(bash_refusal(line, "auto-apply", &scope), None, "{line}");
+        }
+        // PowerShell on a Mac or on Linux is a program like any other, as before.
+        assert_eq!(bash_refusal("pwsh -c Get-Date", "auto-apply", &scope).is_none(), cfg!(not(windows)));
+        for line in ["vssadmin delete shadows /all", "wsl --unregister Ubuntu"] {
+            assert_eq!(bash_refusal(line, "yolo", &scope).is_some(), cfg!(windows), "{line}");
+        }
+    }
+
+    /// On the disk, and outside every temp folder: what a turn made is its own, and nothing else is.
+    #[test]
+    fn a_folder_the_turn_made_can_be_removed() {
+        let ws = std::env::current_dir().unwrap().join(format!("guards-made-{}", std::process::id()));
+        std::fs::create_dir_all(ws.join("kept")).unwrap();
+        let server = ServerScope::default();
+        let mut created = HashSet::new();
+        let input = serde_json::json!({ "command": "mkdir -p made/inner" });
+        let absent = absent_creations("bash", &input, &ws, &ws);
+        std::fs::create_dir_all(ws.join("made").join("inner")).unwrap();
+        record_created(&mut created, absent);
+        let native = format!("rm -rf '{}'", ws.join("made").join("inner").to_string_lossy());
+        let may = |line: &str| bash_refusal(line, "auto-apply", &server.scope(&ws, &created)).is_none();
+        let (inner, full, other) = (may("rm -rf made/inner"), may(&native), may("rm -rf kept"));
+        std::fs::remove_dir_all(&ws).unwrap();
+        assert!(inner, "its own folder, named from where it is");
+        assert!(full, "its own folder, by its whole path: {native}");
+        // A checkout that is itself in a temp folder may lose anything.
+        assert!(!other || crate::rm_targets::temp_root(&ws.to_string_lossy()), "a folder that was there before");
     }
 
     #[cfg(windows)]

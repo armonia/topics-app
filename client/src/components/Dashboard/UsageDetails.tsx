@@ -7,14 +7,13 @@
  * quotas» and the Board show them.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { AlertTriangle, BarChart3, Bot, CheckCircle, Clock, Cpu, FolderGit2, Loader, MessageSquare, Package, ScanSearch, TrendingUp, UserRound, Wrench, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, BarChart3, Bot, CheckCircle, CircleAlert, Clock, Cpu, FolderGit2, Loader, MessageSquare, Package, ScanSearch, TrendingUp, UserRound, Wrench, type LucideIcon } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import type { DashboardKPIs } from '../../lib/api';
 import {
   bucketTotals, chartLayers, museFolders, museJobs, museWeekTokens, planCostForWindow, planYield, proxyAttribution, tokenParts, type HubUsage, type HubUsageDays, type HubUsageFilter,
 } from '../../lib/hubUsage';
 import type { ReadSource } from '../../lib/readState';
-import { STATUS_ICON } from '../../lib/statusVisual';
 import { NotRead } from '../Shared/NotRead';
 import { RowButton } from '../../ui/primitives/Button';
 import { Saving } from './HubUsageBoxes';
@@ -197,7 +196,7 @@ function BoardWork({ kpis, locale, tr }: { kpis: DashboardKPIs | null; locale: s
     { key: 'cycle', icon: <Clock size={12} />, label: tr('hubUsage.board.cycle'), value: kpis ? tr('hubUsage.hours', { n: oneDecimal(kpis.avgCycleTimeHours) }) : null },
     { key: 'wip', icon: <Loader size={12} />, label: tr('hubUsage.board.wip'), value: kpis ? String(kpis.wipCount) : null },
     { key: 'errors', icon: <AlertTriangle size={12} />, label: tr('hubUsage.board.errors'), value: kpis ? `${oneDecimal(kpis.errorRate * 100)}%` : null },
-    { key: 'approvals', icon: <STATUS_ICON.wait size={12} />, label: tr('hubUsage.board.approvals'), value: kpis ? (kpis.pendingApprovals > 0 ? String(kpis.pendingApprovals) : tr('hubUsage.board.none')) : null, empty: kpis?.pendingApprovals === 0 },
+    { key: 'approvals', icon: <CircleAlert size={12} />, label: tr('hubUsage.board.approvals'), value: kpis ? (kpis.pendingApprovals > 0 ? String(kpis.pendingApprovals) : tr('hubUsage.board.none')) : null, empty: kpis?.pendingApprovals === 0 },
   ];
   return (
     <Box testId="hub-usage-board" icon={<BarChart3 size={13} />} title={tr('hubUsage.board')} meta={tr('hubUsage.boardMeta')}>

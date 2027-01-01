@@ -200,6 +200,26 @@ async fn reserved_scheduled_cards_are_born_off_and_only_a_signature_switches_the
     assert_eq!((status, &born_on["enabled"], &born_on["awaitingOwner"]), (201, &json!(true), &json!(false)), "{born_on}");
 }
 
+/// As in the app, which signs nothing here: the mark is enough, because the choice
+/// can be taken back, and an agent's credential is refused whatever else it sends.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_never_chooses_the_channels_of_a_project_and_the_app_does() {
+    let mine = key(9);
+    let (_at, app) = with_key("channels-gate", &mine).await;
+    app.ctx
+        .db
+        .write(|db| db.execute_batch("INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('one', 'One', 'one', '/nowhere/one', 'x', 'x');"))
+        .await
+        .unwrap();
+    let to = |chats: Value| json!({ "channelChats": chats });
+    for who in [Who::Bare, Who::Agent(&mine)] {
+        let refused = sent(&app, who, "PATCH", "/api/projects/one", to(json!(["-1"]))).await;
+        assert_eq!((refused.0, refused.1["error"].as_str()), (403, Some("Only the person chooses the channels of a project, from the app.")));
+    }
+    let set = sent(&app, Who::Mark, "PATCH", "/api/projects/one", to(json!(["-1"]))).await;
+    assert_eq!((set.0, &set.1["channelChats"]), (200, &json!(["-1"])), "{}", set.1);
+}
+
 /// The `jarvis-channels` of the test, first on the PATH the server builds: it writes
 /// down what it is asked. The answer is all it was asked so far.
 fn scheduler(app: &Arc<App>) -> impl Fn() -> String {

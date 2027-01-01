@@ -118,7 +118,12 @@ impl<'a> Scanner<'a> {
             self.pos += 1;
         }
         self.pos = self.pos.min(self.end);
-        let raw_inner = &self.src[start..self.pos.saturating_sub(1).max(start)];
+        // Unterminated, the last character (not byte) is the one dropped, as unbash does.
+        let mut inner_end = self.pos.saturating_sub(1).max(start);
+        while !self.src.is_char_boundary(inner_end) {
+            inner_end -= 1;
+        }
+        let raw_inner = &self.src[start..inner_end];
         // unbash trims with JavaScript's `trim`.
         let inner_start = start + (raw_inner.len() - raw_inner.trim_start_matches(crate::js_text::is_js_space).len());
         let inner_len = crate::js_text::trim(raw_inner).len();

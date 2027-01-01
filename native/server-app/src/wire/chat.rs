@@ -44,6 +44,7 @@ pub fn install(app: &Arc<App>) {
     state::install(app);
     hub_ports::install(app);
     app.services.put(Arc::new(Headless::new(app)));
+    app.services.put(Arc::new(topics_server_chat::api::ResumeGate::default()));
 }
 
 pub fn router(_app: &Arc<App>) -> Router<Ctx> {

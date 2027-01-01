@@ -1,14 +1,14 @@
 /**
  * THE AGENTS ROW, above the Board: the one door to who works for you, what
  * starts on its own and the channels. Always there, also with no agent. Beside
- * its glyph: how many things wait on you or need a look (chats that wait, the
- * hub's `needsYou + broken`) and how many sessions are at work; nothing when
+ * its glyph: how many things wait on you or are broken (the number of «Now»,
+ * `state/agentsNeed`) and how many sessions are at work; nothing when
  * neither. When the hub stops answering after it was read, the row says so.
  */
 import { Bell, Bot } from 'lucide-react';
 import { OPEN_INBOX_EVENT } from '@/lib/inboxEvents';
 import { useHubEverRead, useHubLive } from '@/state/hubLive';
-import { toFixCount } from '@/lib/automations';
+import { useAgentsNeed } from '@/state/agentsNeed';
 import { useT } from '@/hooks/useT';
 import { useAgentGroups } from '@/state/agentGroups';
 import { agentTotals } from '@/lib/agentSessions';
@@ -24,9 +24,9 @@ export function AgentsRow({ open, focused = false, onClose }: { open: boolean; f
   const groups = useAgentGroups();
   const present = useHubEverRead();
   const automations = useHubLive().automations;
-  const toFix = present && automations?.data !== undefined ? toFixCount(automations.data) ?? 0 : 0;
+  const { asks: waiting, toFix, total } = useAgentsNeed();
   const down = present && automations?.error !== undefined;
-  const { working, pending, waiting } = agentTotals(groups);
+  const { working, pending } = agentTotals(groups);
   const atWork = working > 0
     ? { n: working, tone: 'working' as const, text: tr('agents.working', { n: working }) }
     : pending > 0 ? { n: pending, tone: 'pending' as const, text: tr('agents.pending', { n: pending }) } : null;
@@ -58,8 +58,8 @@ export function AgentsRow({ open, focused = false, onClose }: { open: boolean; f
             {atWork.n}
           </TileCount>
         )}
-        {waiting + toFix > 0 && (
-          <NotificationBadge count={waiting + toFix} variant="needsYou" title={look} ariaLabel={look} className={NAV_TILE_BADGE} testId="sidebar-agents-waiting" />
+        {total > 0 && (
+          <NotificationBadge count={total} variant="needsYou" title={look} ariaLabel={look} className={NAV_TILE_BADGE} testId="sidebar-agents-waiting" />
         )}
       </TileGlyph>
       <span className={NAV_TILE_LABEL} data-row-name="agents">{tr('agents.open')}</span>

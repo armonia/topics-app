@@ -14,6 +14,8 @@ export const CLOSE_WAIT_KINDS = [
   "card",
   /** A person, declared by the agent: never settles by itself. */
   "person",
+  /** The chat that runs this one, its name as the label: a sub-agent declared a person and asked them nothing. */
+  "parent",
   /** A moment: settles when it passes. */
   "time",
   /** A question pinned above the chat, or one the last message asks. */
@@ -74,6 +76,8 @@ export interface CloseState {
    * not, it is the person's call.
    */
   followUp?: "missing";
+  /** The cards it opened and left to the board, by id: it declared it can be closed after opening them. */
+  handedCards?: string[];
 }
 
 /** WS `close-state:updated`: the whole verdict of one chat, null when it has none (archived, or run by a card). */

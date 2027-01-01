@@ -305,9 +305,10 @@ function RailButton({
           L'anello serviva a staccare la pastiglia dal TRATTO dell'icona quando
           le stava sopra: sull'angolo basso non ha più niente da attraversare, e
           un cerchio chiaro attorno a un numero colorato è una terza cosa che non
-          dice niente. */}
+          dice niente.
+          On the title row (not `compact`) it hangs by 2 and not 4: the last one is at the corner of the window. */}
       {badge !== null && badge > 0 && (
-        <span className={`absolute -bottom-1 -right-1 max-md:-bottom-0.5 max-md:-right-0.5 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
+        <span className={`absolute ${compact ? '-bottom-1 -right-1' : '-bottom-0.5 -right-0.5'} max-md:-bottom-0.5 max-md:-right-0.5 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}

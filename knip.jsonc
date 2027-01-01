@@ -63,6 +63,7 @@
         "scripts/hooks/session-neighbours.ts!", // reference session-start hook, enabled from hooks.json: bun run scripts/hooks/session-neighbours.ts
         "scripts/hooks/delegate-guard.ts!", // reference post-tool hook, enabled from hooks.json: bun run scripts/hooks/delegate-guard.ts
         "scripts/primary-watchdog.ts!", // run by deploy/primary/topics-watchdog.service
+        "scripts/update-trial/mirror.ts!", // spawned by scripts/update-trial/update-trial.ts, under sudo
         "runtime/bridges/pty-bridge.mjs!", // idem
         "cli/topics.ts!", // the `topics` CLI binary
         // Loaded by bun before EVERY `bun test` of this repo (`preload` in
@@ -370,7 +371,7 @@
       // stryker.config.mjs), never imported; knip reads `testRunner: "bun"` and looks for an
       // official `@stryker-mutator/bun-runner` that does not exist. `@stryker-mutator/core` is
       // only its `stryker` binary, run through `bun --bun stryker` which knip does not parse.
-      "ignoreDependencies": ["ws", "@types/ws", "axe-core", "typescript7", "@hughescr/stryker-bun-runner", "@stryker-mutator/bun-runner", "@stryker-mutator/core", "jscpd"], // jscpd: run by scripts/check-dup.ts through its binary path; typescript7: alias del TS nativo, gli script lo usano per percorso
+      "ignoreDependencies": ["ws", "@types/ws", "axe-core", "typescript7", "@hughescr/stryker-bun-runner", "@stryker-mutator/bun-runner", "@stryker-mutator/core", "jscpd", "unbash", "web-push"], // unbash, web-push: imported by native parity suites, outside the knip projects; jscpd: run by scripts/check-dup.ts through its binary path; typescript7: alias del TS nativo, gli script lo usano per percorso
 
       // Niente `ignore`. C'era `tests/e2e/**`, ed era il motivo per cui questo
       // check dava falsi positivi a raffica: un export usato SOLO da uno spec

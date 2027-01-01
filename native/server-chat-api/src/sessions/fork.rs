@@ -183,7 +183,7 @@ fn create(ports: &dyn ForkPorts, parent_id: &str, is_side: bool, raw: &[u8]) -> 
     put("effort", or_null("effort"));
     put("autonomyLevel", inherited("autonomyLevel"));
     // Absent follows the default, as `null` does.
-    put("permissionPolicy", inherited("permissionPolicy"));
+    put("permissionPolicy", or_null("permissionPolicy"));
     put("fastMode", inherited("fastMode"));
     put("topicsRouting", or_null("topicsRouting"));
     put("projectPath", inherited("projectPath"));

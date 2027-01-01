@@ -19,6 +19,11 @@ import { unfoldProfile } from "./helpers/profile-panel";
 import type { ProvidersSnapshot, ProviderSnapshotEntry } from "../../shared/types";
 import { videoIfAllowed } from "./helpers/recording";
 import { clickModel, modelDoor } from "./helpers/chat-work";
+import ENTRY_IT from "../../client/src/lib/i18n-it";
+import LIVE_IT from "../../client/src/lib/i18n-live-it";
+
+/** The words of the start and the ones that come with the composer. */
+const IT = { ...ENTRY_IT, ...LIVE_IT };
 
 hermetic(test);
 test.use({ video: videoIfAllowed("on") });
@@ -129,7 +134,7 @@ test.describe("session profile pill", () => {
     if (!fastWasOn) await fast.click();
     await page.keyboard.press("Escape");
 
-    await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(tier, { ignoreCase: true });
+    await expect(pill.getByTestId("session-profile-pill-effort")).toHaveText(IT[`effort.${tier}`]!);
     await expect(pill).toHaveAttribute("data-effort", tier);
     if (!fastWasOn) {
       await expect(pill.getByTestId("session-profile-pill-fast")).toBeVisible();

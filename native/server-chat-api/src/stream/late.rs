@@ -88,7 +88,15 @@ impl ChatStream {
     fn open_late_answer(&mut self) {
         self.adopt_closed_row();
         if !self.late.ended {
-            self.late.open = true;
+            self.mark_late_open();
+        }
+    }
+
+    /// While a late answer runs its row is flushed on demand, as a live turn's is: a reader
+    /// looks up its tools, and a person's answer must reach the timeline the next write takes.
+    fn mark_late_open(&mut self) {
+        if !std::mem::replace(&mut self.late.open, true) {
+            self.ports.register_body_flush(&self.input.session_key);
         }
     }
 
@@ -134,7 +142,7 @@ impl ChatStream {
             self.adopt_closed_row();
             let missing = self.ports.missing_final_text(&self.content, &self.blocks, Some(&text));
             if !missing.is_empty() {
-                self.late.open = true;
+                self.mark_late_open();
                 self.late_text(&missing);
                 return false;
             }
@@ -203,8 +211,12 @@ impl ChatStream {
             }
             self.blocks.push(block);
         }
-        (self.late.open, self.late.ended) = (false, true);
+        let was_open = std::mem::replace(&mut self.late.open, false);
+        self.late.ended = true;
         self.persist(true, true);
+        if was_open {
+            self.ports.release_body_flush(&self.input.session_key);
+        }
         eprintln!("[StreamWS] {}: late answer of the closed turn {} {how}, saved on its own row ({} chars)", self.input.session_key, self.row_id, js::len(&self.late.text));
     }
 }

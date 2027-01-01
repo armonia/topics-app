@@ -25,6 +25,9 @@ use topics_server_system_around::security::small::strip_ctrl;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::TaskError;
 
+use topics_server_chat::api::ResumeGate;
+
+use crate::wire::chat::ports::Role;
 use crate::wire::restart::Restarter;
 use crate::wire::tasks::Board;
 use crate::App;
@@ -475,8 +478,8 @@ impl Host for Server {
     }
 
     fn primary_acquired(&self) {
-        // The chat of this server queues no wake on the gate: the early sweep is all there is to start.
-        topics_server_chat::api::nudge_resume_soon();
+        let Some(app) = self.0.upgrade() else { return };
+        app.services.get::<ResumeGate>().primary_acquired(&Role(&app));
     }
 
     fn quiet_mode(&self) -> bool {

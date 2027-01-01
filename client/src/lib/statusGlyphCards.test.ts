@@ -39,16 +39,16 @@ describe('phase to glyph on the card surfaces', () => {
     });
   }
 
-  test('a space waiting for you shows the amber alert, not the waiting spinner', () => {
+  test('a space waiting for you shows the bell of the table, not the waiting spinner', () => {
     const src = read('Sidebar/SpaceGroups.tsx');
     expect(src).not.toContain('SparkLoader');
-    expect(src).toContain('STATUS_ICON.wait');
+    expect(src).toContain("signOf('needs-you')");
   });
 
-  test('the sidebar needs-you mark is the amber alert, not the spinner', () => {
+  test('the sidebar needs-you mark is the bell of the table, not the spinner', () => {
     const src = read('Sidebar/TopicTree.tsx');
     expect(src).not.toMatch(/<SparkLoader state="waiting"/);
-    expect(src).toContain('STATUS_ICON.wait');
+    expect(src).toContain("signOf('needs-you')");
   });
 
   test('the glyph exposes its status and never spins', () => {

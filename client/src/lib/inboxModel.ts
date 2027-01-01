@@ -18,7 +18,7 @@
  * number is zero (NOTIF-ONE-02).
  */
 import type { Topic, TerminalSessionInfo } from '../types';
-import type { AttentionReason, AttentionSeenItem, AttentionTask } from '../../../shared/attention';
+import { topicSubject, type AttentionReason, type AttentionSeenItem, type AttentionTask } from '../../../shared/attention';
 import { notificationTargetUrl } from '../../../shared/notification-log';
 import { attentionOf, type AttentionRows } from '../state/attention';
 import { chromeAttentionSubjects } from '../state/attentionTotal';
@@ -126,6 +126,8 @@ export function inboxModel(
   topics: Record<string, Topic>,
   terminalSessions: readonly TerminalSessionInfo[],
   cards: readonly CardRef[],
+  /** The chats that wait for the person by name with no question open, and what for (`useAsksByName`): the same fact as an amber row. */
+  byName: ReadonlyMap<string, string> = new Map(),
 ): InboxModel {
   const terminals = new Map(terminalSessions.map((t) => [t.id, t]));
   const waiting: InboxItem[] = [];
@@ -150,6 +152,18 @@ export function inboxModel(
       permission: permissionOf(s.kind, s.id, a.reason, a.permissionCall, topics),
     };
     (a.tier === 'needs-you' ? waiting : finished).push(item);
+  }
+  for (const [id, ask] of byName) {
+    const title = titleOf('chat', id, topics, terminals, cards);
+    const subject = topicSubject(id);
+    if (title === null || waiting.some((i) => i.subject === subject)) continue;
+    // One row for one chat: what it asks says more than that it finished.
+    const at = finished.findIndex((i) => i.subject === subject);
+    const [news] = at < 0 ? [] : finished.splice(at, 1);
+    waiting.push({
+      subject, kind: 'chat', id, title, project: projectOf('chat', id, topics, terminals), since: news?.since ?? (Date.parse(topics[id]!.updatedAt) || 0),
+      tier: 'needs-you', reason: 'question', detail: ask || null, unread: news?.unread ?? 0, seen: news?.seen ?? { subject, epoch: 0 }, url: urlOf('chat', id), permission: null,
+    });
   }
   waiting.sort((x, y) => x.since - y.since);
   finished.sort((x, y) => y.since - x.since);

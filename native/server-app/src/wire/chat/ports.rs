@@ -9,7 +9,10 @@ use topics_server_chat_around::ports::TopicPorts;
 use topics_server_core::rusqlite::types::{Value as SqlValue, ValueRef};
 use topics_server_core::rusqlite::{self, Connection};
 use topics_server_shared::server::{cancelled_notice as notice, quiet_mode};
+use topics_server_fleet::primary::role::PrimaryRole;
 use topics_server_shared::api::process_env;
+
+use crate::App;
 
 /// The heavy columns of `messages` (`shared/message-blob.ts`).
 pub(crate) struct MessageColumns;
@@ -71,13 +74,18 @@ impl Notices for CutNotices {
     }
 }
 
-/// The quiet switch. The primary lease is the fleet's: nothing configures it in
-/// this process yet, so a server that is not quiet may resume.
-pub(crate) struct Role;
+/// Who may resume a turn or wake a chat (`serverResumeRefusal`): never a quiet
+/// copy, and with the primary lease configured only the server that holds it.
+/// Asked once the fleet has started: before, no lease is attached.
+pub(crate) struct Role<'a>(pub(crate) &'a App);
 
-impl ResumeRole for Role {
+impl ResumeRole for Role<'_> {
     fn refusal(&self) -> Option<ResumeRefusal> {
-        quiet_mode::is_quiet_mode(&process_env()).then_some(ResumeRefusal::Quiet)
+        if quiet_mode::is_quiet_mode(&process_env()) {
+            return Some(ResumeRefusal::Quiet);
+        }
+        let role = self.0.services.find::<PrimaryRole>()?;
+        (role.lease_attached() && !role.is_primary()).then_some(ResumeRefusal::NotPrimary)
     }
     fn quiet_skip(&self, what: &str) {
         quiet_mode::quiet_skip(what, &process_env());

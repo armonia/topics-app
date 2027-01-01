@@ -1,5 +1,6 @@
+import '../../lib/chatWorkWords';
 import { memo, useState } from 'react';
-import { AlarmClock, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
+import { AlarmClock, Bot, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
 import { useLayoutMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { scriptsApi } from '../../lib/api';
@@ -191,7 +192,7 @@ function withEnded(rows: readonly LiveWorkRow[], gone: LiveCommandRow): readonly
   return at < 0 ? [...rows, gone] : [...rows.slice(0, at), gone, ...rows.slice(at)];
 }
 
-export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey, max = Infinity }: { topicId: string; sessionKey?: string; /** The most rows shown before «n more». */ max?: number }) {
+export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey, agents: atWork, max = Infinity }: { topicId: string; sessionKey?: string; /** How many agents the title counts; none, no title. */ agents: number; /** The most rows shown before «n more». */ max?: number }) {
   const tr = useT();
   const [all, setAll] = useState(false);
   const dismissed = useDismissedSubAgents();
@@ -219,7 +220,12 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
     setOpen(wasOpen ? null : row);
   };
 
+  // The section is drawn with its rows, and hidden by nobody: a `:has(:empty)` that hid it while it was empty stayed on
+  // in WebKit when the rows came, and the panel opened on nothing.
   return (
+    <section>
+    {atWork > 0 && <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary"><Bot size={12} aria-hidden="true" />{tr('chat.work.agentsTitle')} <span className="text-app-text">{atWork}</span></h3>}
+    <div className="work-flat">
     <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} @container overflow-hidden`}>
       <div className="pointer-coarse:@lg:grid pointer-coarse:@lg:grid-cols-2">
       {shown.map((row, at) => (row.kind === 'agent'
@@ -242,5 +248,7 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
         </button>
       )}
     </div>
+    </div>
+    </section>
   );
 });

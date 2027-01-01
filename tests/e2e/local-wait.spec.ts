@@ -10,6 +10,7 @@
 import { mkdirSync } from "fs";
 import { homedir } from "os";
 import { expect, type Page } from "@playwright/test";
+import { openOther } from "./helpers/bell-panel";
 import { inboxBell } from "./helpers/phone-home-tools";
 import { test } from "./fixtures/layout.fixture";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
@@ -103,7 +104,7 @@ test.describe("A wait on the computer is visible", () => {
         await expect(sidebar).toHaveAttribute("data-drawer", "closed", { timeout: 5_000 });
       }
       const until = row.getByTestId("chat-standing-until");
-      await expect(until).toContainText(/^scade /);
+      await expect(until).toContainText(/^fino al/);
       expect(await until.evaluate((el) => el.scrollWidth <= el.clientWidth), "until when is whole").toBe(true);
       await page.screenshot({ path: `${SHOTS}/row-${width}.png` });
 
@@ -120,7 +121,10 @@ test.describe("A wait on the computer is visible", () => {
       await page.keyboard.press("Escape");
       if (await page.getByTestId("chat-work-panel").isVisible()) await page.getByTestId("chat-work-close").click();
       await (await inboxBell(page)).click();
+      // What an agent waits for asks the person nothing: it is under «Other», by the chat's name and with no path.
+      await openOther(page, "waits");
       const list = page.getByTestId("inbox-panel").getByTestId("local-waits-list");
+      await expect(list).not.toContainText("/Users/");
       await expect(list).toBeVisible({ timeout: 10000 });
       await expect(list.getByTestId("local-wait")).toHaveCount(2);
       await list.scrollIntoViewIfNeeded();

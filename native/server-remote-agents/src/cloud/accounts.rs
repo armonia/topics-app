@@ -24,7 +24,6 @@ pub fn switcher_accounts_dir(home: &Path) -> PathBuf {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct SwitcherAccount {
     /// The plan tier of its login (`rateLimitTier`).
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub tier: Option<String>,
     pub name: String,
     pub label: Option<String>,
@@ -157,7 +156,6 @@ impl AccountBlock {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudAccountRow {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub tier: Option<String>,
     pub account: String,
     pub label: Option<String>,

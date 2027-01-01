@@ -67,7 +67,7 @@ impl ResumePorts for crate::fake::Fake {
         row_reason.is_some() && held.and_then(|b| b.get("reason")).and_then(Value::as_str) == row_reason
     }
     fn resume_day_spend_sentence(&self, day_block: &str) -> String {
-        format!("Tetto di spesa giornaliero raggiunto ({day_block}).") // allow-italian: fake of the card sentence
+        format!("Tetto di consumo giornaliero raggiunto ({day_block}).") // allow-italian: fake of the card sentence
     }
     fn resume_attempts(&self, task_id: &str) -> PortResult<Vec<Value>> {
         let data = self.other::<FakeResume>();

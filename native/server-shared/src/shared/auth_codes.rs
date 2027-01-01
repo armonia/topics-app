@@ -1,7 +1,7 @@
 //! `shared/auth-codes.ts`: why an identity, group or sharing gesture was
 //! refused. A closed list: these strings are what travels on the wire.
 
-pub const CODICI_AUTH: [&str; 36] = [
+pub const CODICI_AUTH: [&str; 37] = [
     "db_unavailable",
     "host_not_allowed",
     "unknown_device",
@@ -35,6 +35,7 @@ pub const CODICI_AUTH: [&str; 36] = [
     "unknown_resource_type",
     "unknown_subject_kind",
     "resource_id_required",
+    "unknown_resource",
     "subject_required",
     "bad_person_id",
     "unknown_level",

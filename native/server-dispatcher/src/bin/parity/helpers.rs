@@ -116,6 +116,12 @@ impl SpendStore for World {
     fn clears_at_ms(&self, _: f64) -> Result<Option<i64>, String> {
         Ok(scripted(self.get("clearsAt"))?.as_i64())
     }
+    fn tokens_24h(&self) -> Option<f64> {
+        n(&self.script, "tokens24h")
+    }
+    fn points_per_usd(&self) -> Option<f64> {
+        n(&self.script, "pointsPerUsd")
+    }
     fn log(&self, message: &str) {
         self.record(json!(["log", message]));
     }
@@ -333,6 +339,12 @@ fn support(name: &str, a: &Value) -> Answer {
             "HELD_RESUME_REFRESH_MS": su::HELD_RESUME_REFRESH_MS,
             "RESUME_WAIT_OPENINGS": su::RESUME_WAIT_OPENINGS,
             "BOOT_QUEUED_NOTE": su::BOOT_QUEUED_NOTE,
+            "DISPATCH_OFF_NOTE": su::DISPATCH_OFF_NOTE,
+            "HELD_WORKTREE_REREAD_MS": su::HELD_WORKTREE_REREAD_MS,
+            "NO_LIVE_TURN_NOTE": su::NO_LIVE_TURN_NOTE,
+            "OPEN_QUESTION_NOTE": su::OPEN_QUESTION_NOTE,
+            "OPEN_QUESTION_OPENINGS": su::OPEN_QUESTION_OPENINGS,
+            "REJECTION_RESUME_NOTE": su::REJECTION_RESUME_NOTE,
             "CHIP_QUEUED": su::CHIP_QUEUED,
             "CHIP_WORKING": su::CHIP_WORKING,
             "CHIP_NEEDS_INPUT": su::CHIP_NEEDS_INPUT,
@@ -353,9 +365,12 @@ fn support(name: &str, a: &Value) -> Answer {
 fn spend(name: &str, a: &Value) -> Answer {
     let host = World::new(a);
     let out = match name {
-        "usd" => json!(sc::usd(n(a, "cents").unwrap_or(f64::NAN))),
+        "spendWords" => {
+            let (spent, cap) = sc::words::spend_words(n(a, "spentCents").unwrap_or(0.0), n(a, "capCents").unwrap_or(0.0), n(a, "tokens"), n(a, "pointsPerUsd"));
+            json!({ "spent": spent, "cap": cap })
+        }
         "overTaskSpendCap" => json!(sc::over_task_spend_cap(n(a, "spent"), n(a, "cap").unwrap_or(0.0))),
-        "taskSpendMessage" => json!(sc::task_spend_message(n(a, "spent"), n(a, "cap").unwrap_or(0.0))),
+        "taskSpendMessage" => json!(sc::task_spend_message(n(a, "spent"), n(a, "cap").unwrap_or(0.0), n(a, "tokens"), n(a, "pointsPerUsd"))),
         // One brake across the steps: the log is said once.
         "brake" => {
             let brake = sc::create_spend_brake();
@@ -367,7 +382,7 @@ fn spend(name: &str, a: &Value) -> Answer {
                         "caps": brake.caps(&store),
                         "stop": brake.day_stop(&store),
                         "block": brake.day_block(&store),
-                        "task": brake.task_block(&store, n(step, "cardCents")),
+                        "task": brake.task_block(&store, n(step, "cardCents"), n(step, "cardTokens")),
                     });
                     for call in store.calls() {
                         host.record(call);

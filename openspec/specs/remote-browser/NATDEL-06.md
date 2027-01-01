@@ -35,7 +35,10 @@ desktop app SHALL be asked, and a second live background executor SHALL be
 refused. A page hosted off screen SHALL NOT make the window count as looked at.
 Card tabs and the pages of chats not on screen (TOPIC-BROWSER-06) SHALL be hosted
 the same way, under one rule of use and one cap. While a page is active in the
-background the foot of the sidebar SHALL say so.
+background, the row of the chat whose agent uses it, or its card on the board,
+SHALL say so with the site's name, and so SHALL the panel over that chat's
+composer (CHAT-WORK-02); a chat SHALL say it for the cards it opened too. The
+sign SHALL open the page, and SHALL not give way to the row's other counts.
 
 #### Scenario: Topics is in the background
 - **GIVEN** a Mac with Topics running behind other windows and a card drawer closed
