@@ -195,6 +195,8 @@ const ASKS: Ask[] = [
 ];
 
 async function ask(t: Target, a: Ask) {
+  // The copy a creation leaves is named after its millisecond: two in the same one are one file.
+  if (a.name.startsWith("create:")) await Bun.sleep(2);
   const res = await fetch(t.base + a.path, {
     method: a.method ?? "GET",
     headers: { "content-type": "application/json", ...(a.token ? { authorization: `Bearer ${t.daemonToken()}` } : {}), ...a.headers },

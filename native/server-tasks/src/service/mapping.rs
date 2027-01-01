@@ -203,6 +203,8 @@ fn card_comments_for(svc: &TaskService, ids: &[String], last_words: &mut HashMap
                 let max = if i == chosen { CARD_COMMENT_CHARS } else { CARD_CONTEXT_CHARS };
                 let mut v = json!({ "author": c.author, "content": card_comment_content(&c.content, max), "kind": c.kind });
                 if !c.media.is_empty() && c.content.contains(QUESTION_FENCE) { v["media"] = json!(c.media) }
+                // A button drawn from this row says which question it answers.
+                if c.content.contains(QUESTION_FENCE) { v["id"] = json!(c.id) }
                 let optional = [
                     ("messageId", &c.message_id),
                     ("origin", &c.origin),
@@ -350,7 +352,7 @@ fn read_queue_context(svc: &TaskService, found: &[Row], b: &mut Batch) -> Result
         b.queue = Some(QueueRank(ranked.iter().map(|r| (int(r, "priority").unwrap_or(0), text(r, "created_at").unwrap_or_default())).collect()));
     }
     if queued.iter().any(|r| text(r, "dispatch_state").as_deref() == Some(DISPATCH_CHIP_QUEUED)) {
-        b.heavy = heavy_in_flight(svc.db)?;
+        b.heavy = heavy_in_flight(svc)?;
     }
     Ok(())
 }

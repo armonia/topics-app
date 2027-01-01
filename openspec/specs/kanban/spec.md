@@ -1415,6 +1415,11 @@ dietro» da «un altro pesante sta lavorando».
 - **THEN** SHALL NON contare come pesante al lavoro, e i claim locali SHALL partire
 - **AND** finché i controlli pre-review girano sul Mac (nessuna `ci`) il blocco SHALL restare
 
+#### Scenario: il pesante è fermo su una domanda a una persona
+- **GIVEN** un pesante in volo il cui turno è fermo su una domanda che aspetta la risposta di una persona
+- **THEN** SHALL NON contare come pesante al lavoro, e i claim locali SHALL partire
+- **AND** dalla risposta in poi SHALL contare di nuovo; con un altro pesante al lavoro il blocco SHALL restare
+
 ### Requirement: KANBAN-17 — Le etichette hanno un vocabolario chiuso, e un agente può solo alzare la mano
 
 Un task SHALL portare etichette da un vocabolario CHIUSO di sette, divise in due
@@ -2893,6 +2898,14 @@ come un fatto. E vale solo su una card CHIUSA: in revisione non essere sul ramo
 principale è la norma.
 
 I plurali SHALL essere corretti: nessuna frase SHALL dire «uno … aperti».
+
+A wait for the machine SHALL keep the words it was first said with for five
+minutes while its motive stands: the figures in the sentence are of the moment,
+and the wait "by resources" moves between its motives seconds apart. The heat is a
+motive of its own and SHALL be said as it starts and dropped as it ends. A gap
+shorter than 90 s SHALL NOT take the reason off the card. Two reads of the board
+page with the same waits SHALL be the same bytes, so the second answers "not
+modified".
 
 #### Scenario: un pesante in volo
 - **GIVEN** un lavoro pesante in corso

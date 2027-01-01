@@ -10,7 +10,9 @@ on:
     branches: [main, topics/rust-port]
     # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
     # release whose key no run has built is never switched on.
-    paths: ["server-rs/**", "native/**", "runtime/db/migrations/**", "services/admin-mac/**", "bench/session-replay/**", "runtime/bridges/ai-bridge.mjs", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+    # The contract too: a program is taken only from a push whose contract is green, so an answer
+    # recorded anew with the same key needs a run of its own (01/01).
+    paths: ["server-rs/**", "native/**", "runtime/db/migrations/**", "services/admin-mac/**", "bench/session-replay/**", "runtime/bridges/ai-bridge.mjs", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", "tests/contract/**", ".github/workflows/server-rs.yml"]
   pull_request:
     # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
     # the board takes its CI for green only with it (server/services/commit-ci-green.ts).

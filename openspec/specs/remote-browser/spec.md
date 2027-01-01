@@ -1557,6 +1557,10 @@ SHALL funzionare per uno stato salvato qui.
 Una memoria locale MANCANTE SHALL essere SEGNALATA, non taciuta: uno stato di
 accesso senza di essa somiglia a uno completo e non lo è.
 
+Il ripristino SHALL finire anche quando una pagina del sito tiene aperto il suo
+database, nella pane o in un'altra finestra, e la pane SHALL tornare sul sito già
+autenticata.
+
 Un nome sconosciuto SHALL valere NIENTE.
 
 La memoria locale salvata da una pane nativa SHALL appartenere solo all'origine
@@ -2641,7 +2645,10 @@ topic. La finestra SHALL stare in uno di questi stati:
 
 - **minimizzato**: flottante sopra l'area della topic, con dimensione predefinita,
   trascinabile e ridimensionabile da ogni bordo e angolo; la chat SHALL restare
-  larga e scorrere sotto;
+  larga. Se la persona non l'ha aperta adesso (ricarico, pagina aperta da un agente) NON SHALL
+  coprire il testo: va accanto, si stringe, o dove non c'è posto si riduce alla riga delle sue
+  pagine, che un clic riapre. Aperta o spostata a mano può coprire il testo finché non si chiude.
+  Una domanda che arriva dopo NON SHALL mai starle sotto (CHAT-WORK-01);
 - **espanso**: agganciata al lato destro dell'area della topic; la chat SHALL
   cedere lo spazio che la finestra occupa, e la larghezza SHALL regolarsi
   trascinando il bordo sinistro;

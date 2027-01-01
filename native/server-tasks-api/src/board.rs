@@ -761,6 +761,14 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
             ("queueGate", Some(json!(!approve))),
         ]))?;
         if truthy(&intercepted) {
+            // The land leaves only a service row: without the person's words the question would still take a press.
+            let thread = got.as_ref().map(|g| g["comments"].clone()).unwrap_or(Value::Null);
+            let asks = thread.as_array().is_some_and(|all| all.iter().any(|c| str_of(c, "content").is_some_and(|t| t.contains("```question"))));
+            if let Some(said) = comment.as_ref().filter(|_| asks && intercepted["status"].as_u64().is_some_and(|s| s < 300)) {
+                if truthy(&call.ports.offers_pending(thread, json!(said))?) {
+                    call.comment(json!({ "taskId": task_id, "author": board.signer, "content": said, "projectId": project_id, "origin": board.origin }))?;
+                }
+            }
             return Ok(Some(forwarded(&intercepted, &warning)));
         }
         // The rejection text is written first, so the row has an id before the resume.
@@ -1024,6 +1032,21 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
         let nobody_resumes = !quiet && resumes_nobody(call, project_id, task_id, str_of(&body, "content").unwrap_or(""))?;
         let mentions = body.get("mentions").filter(|m| m.is_array()).cloned();
         let media = filter_media(call, body.get("media").unwrap_or(&Value::Null)).map(|m| json!(m));
+        // A press on a question that is over runs nothing. Locked from the read of the thread to the row, so a double press is one.
+        let api = call.api;
+        let answering = api.answering.lock().unwrap_or_else(|p| p.into_inner());
+        let mut over = Value::Null;
+        if let Some(answer_to) = str_of(&body, "answerTo").filter(|a| !quiet && !a.is_empty()) {
+            let target = root_or(&bound_root(call, task_id)?, task_id);
+            if str_of(&call.ports.pending_routed_ask(json!(target))?, "askId") != Some(answer_to) {
+                // A block a card's button has taken waits for nobody, whatever the thread says yet.
+                let taken = api.claimed.lock().unwrap_or_else(|p| p.into_inner()).contains(answer_to);
+                let thread = if taken { json!([]) } else { call.get(task_id, Some(project_id))?.map(|g| g["comments"].clone()).unwrap_or(Value::Null) };
+                // A send confirmation keeps its own road: the mail register answers it, or nobody.
+                let yes = is_person && truthy(&call.ports.is_sight_ok_yes(content.clone())?) && !truthy(&call.ports.is_confirm_reply(content.clone())?);
+                over = call.ports.stale_answer(thread, json!(answer_to), content.clone(), json!(yes))?;
+            }
+        }
         let saved = call.comment(object([
             ("taskId", Some(json!(task_id))),
             ("author", Some(json!(author))),
@@ -1033,12 +1056,19 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             ("projectId", Some(json!(project_id))),
             ("origin", Some(json!(board.origin))),
             // The gesture is kept on the row.
-            ("quiet", Some(json!(quiet))),
+            ("quiet", Some(json!(quiet || over.is_string()))),
             ("agentNote", Some(json!(!is_person && body.get("forPerson") != Some(&json!(true))))),
         ]))?;
+        drop(answering);
         let task = call.task(task_id, Some(project_id))?;
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
         let answered = |delivery: &str| spread(&saved, json!({ "delivery": delivery }));
+        if let Some(why) = over.as_str() {
+            let line = crate::routed_answer::over_line(why);
+            call.comment(json!({ "taskId": task_id, "author": "system", "content": line, "projectId": project_id, "origin": board.origin, "quiet": true }))?;
+            call.task_updated(project_id, call.task(task_id, Some(project_id))?.unwrap_or(Value::Null))?;
+            return ok(spread(&saved, json!({ "delivery": "note", "stale": why })));
+        }
         // `quiet` is an annotation, a `no-resume` answer is its asker's: nothing below runs.
         if quiet || nobody_resumes {
             return status(201, answered(delivery));
@@ -1463,8 +1493,8 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     if let Some(p) = match_route(path, "/api/boards/:projectId/duplicates")?.filter(|_| m == "GET") {
         return duplicates(call, param(&p, "projectId"));
     }
-    card_route!("/api/boards/:projectId/tasks/:taskId/review", m == "POST", |project, task| review(call, &board, project, task));
-    card_route!("/api/boards/:projectId/tasks/:taskId/land", m == "POST", |project, task| land(call, &board, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/review", m == "POST", |project, task| crate::routed_answer::from_question(call, &board, (project, task), false, |call| review(call, &board, project, task)));
+    card_route!("/api/boards/:projectId/tasks/:taskId/land", m == "POST", |project, task| crate::routed_answer::from_question(call, &board, (project, task), true, |call| land(call, &board, project, task)));
     card_route!("/api/boards/:projectId/tasks/:taskId/land", m == "GET", |project, task| land_status(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/deploy", m == "POST", |project, task| deploy(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));

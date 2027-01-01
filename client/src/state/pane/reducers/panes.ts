@@ -3,6 +3,7 @@ import { CLOSED_STACK_MAX, TOMBSTONES_MAX, DEFAULT_SPACE_ID, toTombstoneMark } f
 import { groupsReducer } from './groups';
 import { undoReducer } from './undo';
 import { spacesReducer, mergeSpaces } from './spaces';
+import { noteMove, takePanes } from './movedHere';
 import { sanitizeSnapshot, KNOWN_PANE_TYPES } from './sanitizeSnapshot';
 
 /**
@@ -223,6 +224,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
         if (!Object.is(pane[k as keyof typeof pane], safe[k])) { cambiato = true; break; }
       }
       if (!cambiato) break;
+      noteMove(state, pane, safe);
       state.panes[id] = { ...pane, ...safe };
       break;
     }
@@ -576,7 +578,7 @@ export function paneReducer(state: PaneState, action: PaneAction): void {
         if (typeof p.scrollOffset === 'number') localScrollOffset.set(id, p.scrollOffset);
       }
       if (clean.panes) {
-        state.panes = clean.panes;
+        if (takePanes(state, clean.panes)) reconcileOwed = true;
         for (const [id, ts] of localOpenedAt) {
           const p = state.panes[id];
           if (p && (typeof p.openedAt !== 'number' || p.openedAt < ts)) p.openedAt = ts;

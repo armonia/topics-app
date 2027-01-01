@@ -1193,7 +1193,8 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         // testa (la card del progetto) e non c'è nessuna tab a separarlo dal
         // comando. È la stessa regola della colonna — «il primo non porta la sua
         // metà perché sopra c'è chi l'ha già messa» — applicata in orizzontale.
-        className={`flex-1 min-w-0 ${
+        // A title starts from its name's width: from zero, the levels before it would never give way.
+        className={`${asTitle ? 'flex-initial' : 'flex-1'} min-w-0 ${
           hasMenuItems ? CHROME_ROW_ACTION_RESERVE : 'pr-1.5'
         } ${
           hasLeftOverlay

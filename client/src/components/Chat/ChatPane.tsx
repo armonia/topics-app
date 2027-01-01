@@ -1253,7 +1253,7 @@ function ChatPaneComponent({
             done: planRows.filter((s) => s.status === 'completed').length, steps: planRows.length, files, questions, questionInView: questions > 0 && questionInView,
           }}
           open={work.open}
-          onToggle={() => work.setOpen(!work.open)}
+          onToggle={work.toggle}
           onAnswer={() => {
             // A permission stops the agent: before anything else. Then the question; with neither, the answer is written in the field.
             if (goToPermission(paneRootRef.current, topic.id, currentMessages)) return;
