@@ -6,6 +6,7 @@
  * quieter, is who works beside it, and is there only when somebody does. Nothing
  * in the transcript says it again.
  */
+import '../../lib/chatWorkWords';
 import { createElement, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, Bot, ChevronDown, ChevronUp, Clock, FileDiff, PanelRight, Play, Server, Target, type LucideIcon } from 'lucide-react';
 import type { CloseWait } from '../../../../shared/close-state';

@@ -1,4 +1,5 @@
 /** What a chat waits for, in the person's words, and the request to archive it: shared by every surface that says how a chat stands. */
+import '../../lib/chatWorkWords';
 import type { CloseHandoffOffer, CloseWait } from '../../../../shared/close-state';
 import type { useT } from '../../hooks/useT';
 

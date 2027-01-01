@@ -1,3 +1,4 @@
+import '../../lib/chatWorkWords';
 import type { AttentionReason } from '../../../../shared/attention';
 import { useT } from '../../hooks/useT';
 import { wantsPerson, type RowState } from '../../lib/rowState';

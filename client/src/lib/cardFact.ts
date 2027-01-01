@@ -2,6 +2,7 @@
  * A card as a fact of the one table (`rowState`), and what it waits for in
  * words: the card on its board and its row under a chat read both from here.
  */
+import './chatWorkWords';
 import type { useT } from '../hooks/useT';
 import { blockedByChip, type BoardTask } from './board';
 import { cardStanding } from './boardTabCounts';

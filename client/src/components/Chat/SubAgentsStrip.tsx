@@ -1,3 +1,4 @@
+import '../../lib/chatWorkWords';
 import { memo, useState } from 'react';
 import { AlarmClock, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
 import { useLayoutMobile } from '../../hooks/useMobile';

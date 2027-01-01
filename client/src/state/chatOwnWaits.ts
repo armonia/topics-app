@@ -4,6 +4,7 @@
  * what, and until when. Same reading as the banners, never a second one
  * (CHAT-WORK-01, MAIL-06, LOCALWAIT-01).
  */
+import '../lib/chatWorkWords';
 import { isToday, waitTime } from '../components/Chat/closeWaits';
 import { localWaitSubject, type LocalWaitView } from './localWaits';
 import type { MailWaitView } from './mailWaits';

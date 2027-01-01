@@ -21,6 +21,7 @@
  * They live here and not in `PaneTabBar` because each one calls hooks, and the
  * tab bar draws its tabs inside a `panes.map`.
  */
+import '../../lib/chatWorkWords';
 import { useState, type ReactNode } from 'react';
 import { FolderTree } from 'lucide-react';
 import { FACT_SIGNALS, signOf } from '../../lib/rowState';

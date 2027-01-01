@@ -3,6 +3,7 @@
  * the phone. It opens by hand only, from the panel over
  * the field (`ChatStatusPanel`): work that starts or ends never moves the text.
  */
+import '../../lib/chatWorkWords';
 import { useEffect, type ReactNode } from 'react';
 import { Activity, Clock, Square, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';

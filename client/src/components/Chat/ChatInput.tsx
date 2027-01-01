@@ -1,3 +1,4 @@
+import '../../lib/slashWords';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
 import { ChatErrorLine } from './ChatErrorLine';
 import { useServerUnreachable } from '../../lib/connectionProgress';

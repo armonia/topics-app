@@ -3,6 +3,7 @@
  * line over the field and the chat's row in the column say it from here, so the
  * two never tell different waits.
  */
+import '../lib/chatWorkWords';
 import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { isToday, waitText, waitTime } from '../components/Chat/closeWaits';
 import type { useT } from '../hooks/useT';

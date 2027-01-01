@@ -1,3 +1,4 @@
+import '../../lib/chatWorkWords';
 import type { ChatMessage } from '../../types';
 import { isAwaitingHuman, type ToolCall } from '../../../../shared/types';
 import type { Tr } from '../../lib/doing';

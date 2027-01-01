@@ -1,3 +1,4 @@
+import '../../lib/chatWorkWords';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, memo, Suspense, type CSSProperties } from 'react';
 import { useLocale, useT } from '../../hooks/useT';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';

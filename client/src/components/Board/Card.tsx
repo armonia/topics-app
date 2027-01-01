@@ -1,3 +1,4 @@
+import '../../lib/chatWorkWords';
 import '../../lib/i18n-board-words';
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
 import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
