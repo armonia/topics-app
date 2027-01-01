@@ -3311,12 +3311,12 @@ html.native-frost.dark .edge-lit::before {
 /* The row in front, on a card, in light: the step it has on a phone (SELECTED_SURFACE), where rest has a ground too. The
  * desktop's one is made for a transparent rest, and came out the grey of a card beside it. */
 html:not(.dark) :is([data-project-shell], [data-nested-shell]) .row-card:is([aria-selected="true"], [data-front]):not(:has(> .row-end[data-fill])) { background-color: var(--selected-on-card); }
-/* On a phone too a card stands 4px inside the one around it, and the padding gives them back: one line at the right. */
+/* On a phone too a card stands 4px inside the one around it, a chat beside it as well, and the padding gives them back: one line at the right. */
 @media (max-width: 767px) {
   .row-card:where(:has(> .row-end)) { padding-right: 12px; }
-  .project-rows [data-nested-shell] { margin-right: 4px; }
-  [data-nested-shell] .row-card:where(:has(> .row-end)) { padding-right: 8px; }
-  [data-nested-shell] [data-nested-shell] .row-card:where(:has(> .row-end)) { padding-right: 4px; }
+  .project-rows [data-nested-shell], .project-rows [data-folder-row] .row-card { margin-right: 4px; }
+  :is([data-nested-shell], [data-folder-row]) .row-card:where(:has(> .row-end)) { padding-right: 8px; }
+  [data-nested-shell] :is([data-nested-shell], [data-folder-row]) .row-card:where(:has(> .row-end)) { padding-right: 4px; }
 }
 /* On a card the quiet inks (names of closed rows, times) fall under 4.5:1: one step darker, or lighter. */
 html:not(.dark) :is([data-project-shell], [data-nested-shell]) { --text-secondary: hsl(220 2.8% 28%); }
