@@ -4,7 +4,9 @@
  * included. The neighbours of the crate are a tape (`tape.ts`,
  * `parity.cases.json`): each port it calls must be the one it called when its
  * answers were Bun's, with the same arguments, and it gets the answer Bun's
- * services gave then, with the rows they left.
+ * services gave then, with the rows they left. What the crate asks and Bun
+ * never did (a change made on purpose since) is on the tape as the crate asks
+ * it; the replies are still Bun's.
  *
  *   cargo build --release --manifest-path native/server-tasks-api/Cargo.toml
  *   cargo build --release --manifest-path native/server-db/Cargo.toml
