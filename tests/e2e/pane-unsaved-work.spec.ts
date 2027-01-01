@@ -70,7 +70,8 @@ const shell = (page: Page, p: Project) => page.locator(`[data-pane-shell="${p.pa
 
 async function show(page: Page, p: Project): Promise<void> {
   // Already in front: a click on its tab would open the list of the other projects, over the files (LAYOUT-TITLE-02).
-  // A page drawn fast enough shows the first project before this is asked.
+  // Asked once the page shows a project: its tab is drawn a moment before, and by then the click lands on the one in front.
+  await expect(page.locator('[data-pane-shell][data-pane-visible="1"]').first()).toBeAttached({ timeout: 15_000 });
   if (await page.locator(`[data-pane-shell="${p.paneId}"][data-pane-visible="1"]`).count()) return;
   const tab = page.getByTestId(`pane-tab-${p.paneId}`);
   if (await tab.count()) await tab.click();
