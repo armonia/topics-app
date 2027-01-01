@@ -10,11 +10,11 @@ on:
     branches: [main, topics/rust-port]
     # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
     # release whose key no run has built is never switched on.
-    paths: ["server-rs/**", "native/**", "runtime/db/migrations/**", "services/admin-mac/**", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "native/**", "runtime/db/migrations/**", "services/admin-mac/**", "bench/session-replay/**", "runtime/bridges/ai-bridge.mjs", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
   pull_request:
     # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
     # the board takes its CI for green only with it (server/services/commit-ci-green.ts).
-    paths: ["server-rs/**", "services/admin-mac/**", "native/**", "runtime/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+    paths: ["server-rs/**", "services/admin-mac/**", "native/**", "runtime/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml", "bench/session-replay/**", "runtime/bridges/ai-bridge.mjs"]
 
   # THE MERGE QUEUE runs the two contracts and nothing else (RUSTSRV-12), and only when the group
   # changes server/ or shared/: the Bun side moves what the contract compares, and the pull request
@@ -164,6 +164,32 @@ jobs:
         run: |
           cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
             --test primary_claim --test primary_hold --test primary_person --test primary_switch
+
+      # What a card, a chat and a channel send to the model, against their bounds: no model, no quota
+      # (bench/session-replay). After the tests: they made the workspace this crate is a member of.
+      # It warns and never turns this job red: every land and release waits for it.
+      - name: Sessions replayed without a model
+        id: session-replay
+        if: matrix.os == 'ubuntu-latest'
+        continue-on-error: true
+        run: |
+          npm install --global --no-audit --no-fund @anthropic-ai/claude-code@2.1.358
+          cargo run --release --manifest-path server-rs/Cargo.toml -p topics-server-session-replay -- --json session-replay.json
+        env:
+          TOPICS_SERVER_BIN: server-rs/target/release/topics-server-rs
+          TOPICS_TURN_HOST_BIN: ${{ github.workspace }}/native/turn-host/target/release/turn-host
+
+      - name: Warn when a session costs more
+        if: ${{ !cancelled() && steps.session-replay.outcome == 'failure' }}
+        run: echo "::warning title=Sessions cost more::a card, a chat or a channel is over its bounds, or could not be measured. The step above says which number; see bench/session-replay/README.md"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' }}
+        with:
+          name: session-replay
+          path: session-replay.json
+          if-no-files-found: ignore
+          retention-days: 3
 
   # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
   # unclaimed: cross-compiled on the Intel one.

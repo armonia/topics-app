@@ -935,6 +935,12 @@ riprefillarle.
 - **WHEN** vengono costruiti i parametri per il provider
 - **THEN** l'ultimo messaggio porta un marker di cache effimera
 
+#### Scenario: Le immagini vecchie tolte non fanno riscrivere ciò che le precede
+
+- **GIVEN** una conversazione del motore nativo con più immagini di quante ne può tenere
+- **WHEN** una richiesta toglie le più vecchie
+- **THEN** un marker prima dell'immagine viva più vecchia fa rileggere dalla cache tutto ciò che la precede
+
 #### Scenario: Non si superano i breakpoint consentiti
 
 - **GIVEN** una richiesta con tool, sistema e conversazione tutti presenti
@@ -7400,6 +7406,13 @@ Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno 
 - **THEN** non si compatta
 - **WHEN** l'agente ha un tetto di 200k
 - **THEN** si compatta e la storia scende sotto 94k, con la richiesta iniziale ancora in testa
+
+#### Scenario: un tetto comune per le chat senza un tetto proprio
+
+- **GIVEN** `chats.compactAtTokens` in `agent-engine.json` e un agente col suo tetto
+- **WHEN** una chat di un altro agente, o di nessuno, riceve un messaggio di una persona
+- **THEN** vale il tetto comune, mentre l'agente tiene il suo
+- **AND** senza quella voce la chat si compatta solo alla soglia della finestra
 
 #### Scenario: un turno pieno di tool non perde la richiesta
 
