@@ -62,7 +62,18 @@ fn waits_line_regex(owner_names: &[String]) -> Option<Regex> {
 /// The question on the waits line: `""` for a bare line, `None` for none.
 pub fn waits_line(description: Option<&str>, owner_names: &[String]) -> Option<String> {
     let re = waits_line_regex(owner_names)?;
-    let captures = re.captures(description.filter(|d| !d.is_empty())?)?;
+    let text = description.filter(|d| !d.is_empty())?;
+    // Written as `code`, the sentence names the line: it asks nobody.
+    let named = |at: usize| text[text[..at].rfind('\n').map_or(0, |i| i + 1)..at].matches('`').count() % 2 == 1;
+    let mut from = 0;
+    let captures = loop {
+        let found = re.captures_at(text, from)?;
+        let at = found.get(0)?.start();
+        if !named(at) {
+            break found;
+        }
+        from = at + 1;
+    };
     let rest = captures.get(1).map_or("", |m| m.as_str());
     let rest = rest.trim_end_matches(|c| matches!(c, '»' | '"' | '”' | '\'' | '.') || is_js_space(c));
     Some(js_trim(rest).to_string())
@@ -121,4 +132,17 @@ pub fn wait_on_person(t: &Value, comments: &[Value], owner_names: &[String], now
         return answer("parked", why.map(str::to_string));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::waits_line;
+
+    #[test]
+    fn a_sentence_that_names_the_line_is_not_the_line() {
+        let owners = vec!["attilio".to_string()];
+        let named = "39 hanno una domanda o la riga `aspetta: attilio`: a posto.";
+        assert_eq!(waits_line(Some(named), &owners), None);
+        assert_eq!(waits_line(Some(&format!("{named}\naspetta: attilio — quale delle due?")), &owners).as_deref(), Some("quale delle due?"));
+    }
 }

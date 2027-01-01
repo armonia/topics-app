@@ -82,6 +82,8 @@ fn a_waits_line_counts_only_for_a_named_owner() {
     let owners = vec!["Sam".to_string()];
     assert_eq!(thread::waits_line(Some("Note: «Aspetta: sam — which one?»."), &owners).as_deref(), Some("which one?"));
     assert_eq!(thread::waits_line(Some("aspetta: Samuel, hm"), &owners), None);
+    assert_eq!(thread::waits_line(Some("o la riga `aspetta: sam`: a posto."), &owners), None);
+    assert_eq!(thread::waits_line(Some("o la riga `aspetta: sam`: a posto.\naspetta: sam — quale?"), &owners).as_deref(), Some("quale?"));
     let thread = json!([{ "author": "agent:x", "kind": "comment", "content": "```question\nMerge or rewrite?\n- merge\n- rewrite\n```" }]);
     assert_eq!(thread::agent_ask_in_thread(&thread).as_deref(), Some("Merge or rewrite?"));
 }
