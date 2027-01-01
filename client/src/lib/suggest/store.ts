@@ -61,11 +61,29 @@ export async function loadReview(key: string, current: string): Promise<Review |
   return { ...kept, notes: kept.notes ?? [] };
 }
 
-/** One writer per open review. `report` hears how far the last change got. */
-export function createSaver(key: string, report: (state: SaveState) => void) {
+type Saver = ReturnType<typeof newSaver>;
+const savers = new Map<string, Saver>();
+
+/**
+ * The one writer of a review, kept after its screen closes: a text opened again
+ * must not find a second writer still retrying what the first one could not send.
+ */
+export function saverFor(key: string): Saver {
+  let saver = savers.get(key);
+  if (!saver) savers.set(key, (saver = newSaver(key)));
+  return saver;
+}
+
+function newSaver(key: string) {
   let value: Review | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let onDevice = true;
+  let state: SaveState = 'saved';
+  const listeners = new Set<(state: SaveState) => void>();
+  const report = (next: SaveState) => {
+    state = next;
+    listeners.forEach((hear) => hear(next));
+  };
 
   const send = async (leaving = false) => {
     if (timer) clearTimeout(timer);
@@ -81,6 +99,12 @@ export function createSaver(key: string, report: (state: SaveState) => void) {
   onDraftFlush((leaving) => { if (value) void send(leaving); });
 
   return {
+    /** `hear` gets how far the last change got, starting from now. */
+    listen(hear: (state: SaveState) => void) {
+      listeners.add(hear);
+      hear(state);
+      return () => { listeners.delete(hear); };
+    },
     save(review: Review) {
       value = review;
       const raw = JSON.stringify(review);
