@@ -1,8 +1,8 @@
 //! Topics' own Trash, for the systems that have none: a folder goes in whole but
 //! for what can be rebuilt, says where it came from, and is deleted for good only
 //! from in there, only when Topics wrote it, after 7 days (or after one, when the
-//! disk is short), and never while the clock of the computer has just jumped. The
-//! command that puts it back: `scripts/lib/git/topics-trash.test.ts`.
+//! disk is short), and never while the clock of the computer has just jumped. It
+//! goes back where it was, registered in git again, or stays whole in there.
 //!
 //! @covers WORKTREE-09
 
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use tempfile::TempDir;
-use topics_server_core::js::now_ms;
+use topics_server_core::js::{iso_time, now_ms};
 use topics_server_worktrees::api::*;
 
 const DAY: i64 = 24 * 3_600_000;
@@ -323,4 +323,132 @@ fn the_hold_ends_while_the_server_is_on_even_if_nothing_can_be_written_down() {
         assert_eq!(b.expire(now + half_hour * 30 * MINUTE, Some(100.0)), 0, "round {half_hour}");
     }
     assert_eq!(b.expire(now + DAY, Some(100.0)), 1);
+}
+
+fn id_of(b: &Bench, name: &str) -> String {
+    own_trash_entries(&b.trash).into_iter().find(|(_, entry)| entry.name == name).expect("an entry").1.id
+}
+
+fn forget(b: &Bench) {
+    sh(&b.repo, &["worktree", "remove", &b.wt.to_string_lossy()]);
+}
+
+/// Git forgot the folder when it left, as the callers ask it to, or still names it.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_folder_taken_out_is_where_it_was_registered_in_git_and_on_its_branch() {
+    for forgotten in [true, false] {
+        let b = Bench::new();
+        b.put(&b.wt, now_ms()).expect("in the Trash");
+        if forgotten {
+            forget(&b);
+        }
+        assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "work")), Ok(Some(b.wt.clone())), "forgotten: {forgotten}");
+        assert_eq!(fs::read_to_string(b.wt.join("build/notes.docx")).expect("whole"), "only here");
+        assert_eq!(sh(&b.wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "topics/own");
+        assert_eq!(sh(&b.wt, &["rev-parse", "HEAD"]), b.head);
+        assert_eq!(sh(&b.wt, &["status", "--porcelain"]), "");
+        assert_eq!(b.refs(), "");
+        assert!(b.trash.read_dir().expect("dir").next().is_none(), "nothing of the entry is left");
+    }
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn a_branch_that_moved_or_is_gone_leaves_the_folder_detached_on_its_commit() {
+    for gone in [false, true] {
+        let b = Bench::new();
+        b.put(&b.wt, now_ms()).expect("in the Trash");
+        forget(&b);
+        if gone {
+            sh(&b.repo, &["branch", "-q", "-D", "topics/own"]);
+        } else {
+            sh(&b.repo, &["branch", "-q", "-f", "topics/own", "main"]);
+        }
+        restore_own_trash(&b.trash, &id_of(&b, "work")).expect("back");
+        assert_eq!(sh(&b.wt, &["rev-parse", "--abbrev-ref", "HEAD"]), "HEAD", "gone: {gone}");
+        assert_eq!(sh(&b.wt, &["rev-parse", "HEAD"]), b.head);
+        if !gone {
+            assert_eq!(sh(&b.repo, &["rev-parse", "topics/own"]), sh(&b.repo, &["rev-parse", "main"]), "the branch is not moved");
+        }
+    }
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn a_restore_leaves_alone_what_is_already_there() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.put(&b.wt, now).expect("in the Trash");
+    write(b.wt.join("new.txt"), "somebody's");
+    let id = id_of(&b, "work");
+    let why = restore_own_trash(&b.trash, &id).expect_err("taken");
+    assert!(why.contains("esiste già"), "{why}");
+    assert_eq!(fs::read_to_string(b.wt.join("new.txt")).expect("theirs"), "somebody's");
+    assert!(b.trash.join(&id).join("folder/build/notes.docx").exists());
+
+    // No checkout: an empty folder there would be replaced without a word.
+    b.plain("plain", now, 0);
+    let there = b.base.join("worktrees/app/plain");
+    fs::create_dir(&there).expect("mkdir");
+    let why = restore_own_trash(&b.trash, &id_of(&b, "plain")).expect_err("taken");
+    assert!(why.contains("esiste già"), "{why}");
+    assert!(there.read_dir().expect("dir").next().is_none());
+    fs::remove_dir(&there).expect("rmdir");
+    assert_eq!(restore_own_trash(&b.trash, &id_of(&b, "plain")), Ok(Some(there.clone())));
+    assert_eq!(fs::read_to_string(there.join("f.txt")).expect("back"), "plain");
+
+    assert_eq!(restore_own_trash(&b.trash, "1700000000000-aaaaaa"), Ok(None));
+    assert_eq!(restore_own_trash(&b.trash, "../worktrees"), Ok(None));
+}
+
+/// Git registers the folder and then cannot read the tree of its commit: the last step fails.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_restore_that_fails_half_way_leaves_the_entry_whole() {
+    let b = Bench::new();
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    forget(&b);
+    let id = id_of(&b, "work");
+    let folder = b.trash.join(&id).join("folder");
+    let pointer = fs::read(folder.join(".git")).expect("pointer");
+    let tree = sh(&b.repo, &["rev-parse", &format!("{}^{{tree}}", b.head)]);
+    let (object, away) = (b.repo.join(".git/objects").join(&tree[..2]).join(&tree[2..]), b.base.join("tree.away"));
+    fs::rename(&object, &away).expect("away");
+
+    let why = restore_own_trash(&b.trash, &id).expect_err("git cannot read the commit");
+    assert!(why.contains("intera nel cestino"), "{why}");
+    assert!(!b.wt.exists());
+    assert_eq!(fs::read_to_string(folder.join("build/notes.docx")).expect("whole"), "only here");
+    assert_eq!(fs::read(folder.join(".git")).expect("pointer"), pointer);
+    let registered = sh(&b.repo, &["worktree", "list", "--porcelain"]);
+    assert_eq!(registered.lines().filter(|line| line.starts_with("worktree ")).count(), 1, "{registered}");
+    assert_eq!(b.left(), ["work"]);
+
+    fs::rename(&away, &object).expect("back");
+    assert_eq!(restore_own_trash(&b.trash, &id), Ok(Some(b.wt.clone())));
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn what_is_shown_says_when_a_folder_goes_or_why_it_stays() {
+    let (b, now) = (Bench::new(), now_ms());
+    b.plain("kept", now, 2 * DAY);
+    b.plain("going", now, DAY);
+    let shown = |off: Option<&str>| {
+        list_own_trash(&b.trash, &b.clock, now, off.map(str::to_owned), &|entry| (entry.name == "kept").then(|| "its card".to_owned()))
+    };
+    // No round has passed yet: the first one will hold.
+    let held = shown(None);
+    assert_eq!((held[0].name.as_str(), held[0].kept_because.as_deref()), ("kept", Some("its card")));
+    assert!(held[1].deleted_at.is_none());
+    assert!(held[1].kept_because.as_deref().is_some_and(|why| why.contains("altre 24 ore")), "{:?}", held[1].kept_because);
+
+    b.on_for_almost_a_day(now);
+    assert_eq!(b.expire(now, Some(100.0)), 0);
+    let free = shown(None);
+    assert_eq!((free[0].deleted_at.as_deref(), free[1].kept_because.as_deref()), (None, None));
+    assert_eq!(free[1].deleted_at, Some(iso_time(now - DAY + 7 * DAY)));
+    assert_eq!(shown(Some("switched off"))[1].kept_because.as_deref(), Some("switched off"));
 }

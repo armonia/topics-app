@@ -5,13 +5,14 @@
 //!   removed-folders/{ms}-{rand}/folder       the folder, minus what can be rebuilt (`slim.rs`)
 //!
 //! In by rename only, never a copy: a folder on another disk stays where it is.
-//! Out by `bun run scripts/topics-trash.ts restore <id>`, or for good after 7
+//! Out back where it was (`own_trash_restore.rs`), or for good after 7
 //! days; sooner, the oldest first and never before 24 hours, while free disk is
 //! under the floor. Never for good while `why_entry_stays` has a reason, nor
 //! while the clock holds (`own_trash_clock.rs`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 use topics_server_core::rusqlite::OptionalExtension;
@@ -26,7 +27,7 @@ use super::slim::{directory_size_bytes, slim_by_name};
 use crate::api::git;
 use crate::lifecycle::random;
 
-const KEEP_MS: i64 = 7 * DAY_MS;
+pub(super) const KEEP_MS: i64 = 7 * DAY_MS;
 const SHORT_DISK_KEEP_MS: i64 = DAY_MS;
 const CARD_VERSION: u8 = 1;
 
@@ -49,8 +50,15 @@ pub fn own_trash_dir(env: Env) -> PathBuf {
     topics_home(env).join("removed-folders")
 }
 
+/// A round that deletes an entry and a restore that takes it out never meet: a deletion
+/// goes on inside a folder that was renamed under it.
+pub(super) fn own_trash_turn() -> MutexGuard<'static, ()> {
+    static TURN: Mutex<()> = Mutex::new(());
+    TURN.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// The commit of an entry is held while the entry lives: its branch may be deleted right after.
-fn trash_ref(id: &str) -> String {
+pub(super) fn trash_ref(id: &str) -> String {
     format!("{ARCHIVE_REF_PREFIX}trash/{id}")
 }
 
@@ -225,6 +233,7 @@ pub fn expire_own_trash(
             eprintln!("[topics-trash] {} ({}) stays: {why}", entry.from, entry.id);
             continue;
         }
+        let _turn = own_trash_turn();
         let at = dir.join(&entry.id);
         // The folder before its card: a deletion cut short is still an entry, and the next
         // round ends it. A link inside is unlinked, never followed.

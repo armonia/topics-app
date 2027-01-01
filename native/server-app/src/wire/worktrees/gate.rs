@@ -14,6 +14,8 @@ use topics_server_worktrees::lifecycle::{clamp_into, DISK_FLOOR_GB};
 
 use super::host::find_own_ignored;
 
+pub mod removed_folders;
+
 /// Where the cleanup leaves its reports, its marks and the trace of what it removed.
 pub fn report_dir() -> PathBuf {
     wt::sweep_report_dir(&process_env)
@@ -84,6 +86,18 @@ pub fn empty_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock, reports: 
     let (now, memo) = (js::now_ms(), wt::SavedMemo::default());
     let free = || wt::read_volume(&dir.to_string_lossy(), &wt::volume_stat).map(|volume| volume.free_gb);
     wt::expire_own_trash(dir, clock, now, floor, &free, &|entry| wt::why_entry_stays(db, dir, entry, now, &memo));
+}
+
+/// Topics' own Trash as the owner is shown it, each entry with what the round would say.
+pub fn listed_own_trash(db: &Db, dir: &Path, clock: &wt::OwnTrashClock, reports: &Path) -> Vec<wt::OwnTrashListed> {
+    let (now, memo) = (js::now_ms(), wt::SavedMemo::default());
+    let off = wt::idle_sweep_off_reason(&process_env, reports).map(|why| format!("la pulizia è spenta: {why}"));
+    wt::list_own_trash(dir, clock, now, off, &|entry| wt::why_entry_stays(db, dir, entry, now, &memo))
+}
+
+/// `restore_own_trash` in the Trash of this server.
+pub fn restore_own_folder(id: &str) -> Result<Option<PathBuf>, String> {
+    wt::restore_own_trash(&wt::own_trash_dir(&process_env), id)
 }
 
 /// The gate of the roads that are not the collector's (which builds its own).

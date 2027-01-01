@@ -646,3 +646,42 @@ async fn a_closed_cards_folder_somebody_works_in_stays_until_they_are_done() {
     assert!(within_20_s(|| !wt::own_trash_entries(&trash).is_empty()).await);
     assert_eq!(wt::own_trash_entries(&trash)[0].1.task.as_deref(), Some("t1"));
 }
+
+/// A request through the router of the server, from its owner on this computer.
+async fn through_the_router(app: &Arc<App>, method: &str, path: &str) -> (u16, Value) {
+    let mut request = axum::http::Request::builder().method(method).uri(path).header("host", "localhost").body(Body::empty()).unwrap();
+    let address = std::net::IpAddr::from([127, 0, 0, 1]);
+    request.extensions_mut().insert(topics_server_core::Caller { role: Some(Role::Owner), address, via_tunnel: false, ..topics_server_core::Caller::unknown() });
+    let response = tower::ServiceExt::oneshot(app.router().with_state(app.ctx.clone()), request).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// @covers WORKTREE-09
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back() {
+    let at = Scratch::new("own-trash-routes");
+    let Some(home) = without_a_trash(&at, "the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back") else { return };
+    let app = app(&at);
+    let (plain, trash) = (at.0.join("was-here"), home.join("removed-folders"));
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::write(plain.join("f.txt"), "mine").unwrap();
+    gate::own_trash_door(&app.ctx.db, trash.clone())(&plain).unwrap();
+    let id = wt::own_trash_entries(&trash)[0].1.id.clone();
+
+    let (status, body) = through_the_router(&app, "GET", "/api/removed-folders").await;
+    let shown = &body["folders"][0];
+    assert_eq!((status, shown["id"].as_str(), shown["from"].as_str()), (200, Some(&*id), plain.to_str()), "{body}");
+    assert!(shown["at"].is_string() && shown["keptBecause"].is_string() && shown["deletedAt"].is_null(), "no round has passed: {body}");
+
+    let url = format!("/api/removed-folders/{id}/restore");
+    std::fs::create_dir(&plain).unwrap();
+    let (status, body) = through_the_router(&app, "POST", &url).await;
+    assert_eq!(status, 409, "{body}");
+    std::fs::remove_dir(&plain).unwrap();
+    let (status, body) = through_the_router(&app, "POST", &url).await;
+    assert_eq!((status, body["ok"].as_bool(), body["path"].as_str()), (200, Some(true), plain.to_str()), "{body}");
+    assert_eq!(std::fs::read_to_string(plain.join("f.txt")).unwrap(), "mine");
+    assert_eq!(through_the_router(&app, "POST", &url).await.0, 404);
+}

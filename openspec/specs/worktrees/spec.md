@@ -381,10 +381,11 @@ never as freed. Where the system has none (a headless Linux, Windows) the folder
 `~/.topics/removed-folders`, an expired quarantine included: one door (`trash_door`) serves the
 timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
-repository, branch, commit, card and time, and the commit held by a ref. `scripts/topics-trash.ts
-restore <id>` SHALL put it back, registered in git. It SHALL be deleted for good only from in there, only
+repository, branch, commit, card and time, and the commit held by a ref. It SHALL be deleted for good only from in there, only
 when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
 under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
+`list` does not stop this deletion, the switch-off file does. A folder that stays after its lock was lifted SHALL
+get it back with the same reason.
 It SHALL never delete for good a folder whose work is not published: before every deletion the remotes
 themselves are asked, and an entry SHALL stay, with the reason in the log, when its commit is on none of
 them (nor on the local main of a project that never publishes), when a remote does not answer, when the
@@ -402,8 +403,13 @@ nothing SHALL be deleted, not even on a full disk. The hold SHALL end once Topic
 hours: only the intervals from one round to the next between 0 and 24 hours are added up, and a new jump
 while it is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
 so that the hold ends while the server is on even if the note cannot be written.
-`list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
-with the same reason.
+Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give,
+for each folder, its id, name, where it was, its card, when it went in, and either when it may be deleted
+(7 days after, sooner on a full disk) or why it stays; `POST /api/removed-folders/{id}/restore` SHALL put
+it back where it was. Both SHALL be the owner's alone. A checkout SHALL come back registered in git, on
+its branch when that still points at its commit, else detached on the commit; the restore SHALL refuse when
+something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
+A restore and a round that deletes SHALL NOT run on an entry together.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
@@ -525,7 +531,7 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 
 #### Scenario: a node with no Trash of its own
 - **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away
-- **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
+- **THEN** it SHALL be in `~/.topics/removed-folders` with its card; it SHALL be put back on its commit from the app's server; 7 days later it SHALL be gone for good, and nothing outside that folder with it
 - **AND** with `worktree_gc_mode` on `list` the entries over their time SHALL still go, and with the switch-off file none SHALL
 - **AND** a card that closes while a process works in its folder SHALL leave the folder there; once the process is over a later attempt SHALL move it
 
@@ -557,6 +563,16 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** the hold SHALL end with the eighth start, and the entry SHALL go
 
 > Tests: `native/server-worktrees/tests/own_trash.rs`, `a_clock_put_seven_days_ahead_deletes_nothing_and_nothing_is_lost_once_it_is_right_again`, `the_first_round_ever_holds_until_topics_has_been_on_for_a_day`, `a_note_of_the_last_round_nobody_can_understand_opens_a_hold`, `a_computer_off_for_ten_days_holds_before_it_deletes`, `eight_starts_of_three_hours_are_enough_for_the_hold_to_end`, `the_hold_ends_while_the_server_is_on_even_if_nothing_can_be_written_down`.
+
+#### Scenario: a folder taken back
+- **GIVEN** a checkout in Topics' own Trash, whether git still names its registration or not
+- **WHEN** its owner asks for it back
+- **THEN** it SHALL be where it was with every file, registered, on its branch and clean for `git status`
+- **AND** with the branch moved or deleted it SHALL be detached on its commit, and the branch left as it is
+- **AND** with anything already at that place, or with a step of git that fails, the answer SHALL say why and the entry SHALL be whole
+- **AND** a guest, a node, a screen or a caller with no identity SHALL NOT reach either route
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_taken_out_is_where_it_was_registered_in_git_and_on_its_branch`, `a_branch_that_moved_or_is_gone_leaves_the_folder_detached_on_its_commit`, `a_restore_leaves_alone_what_is_already_there`, `a_restore_that_fails_half_way_leaves_the_entry_whole`, `what_is_shown_says_when_a_folder_goes_or_why_it_stays`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`; `native/gate/tests/removed_folders.rs`, `only_the_owner_gets_to_the_removed_folders`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

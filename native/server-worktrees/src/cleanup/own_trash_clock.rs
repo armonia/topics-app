@@ -56,6 +56,12 @@ impl OwnTrashClock {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// How long Topics still has to be on before anything is deleted; `None` with no hold.
+    pub fn hold_left(&self, dir: &Path, now_ms: i64) -> Option<i64> {
+        let known = *self.memory();
+        Round::after(known.or_else(|| read(dir)), now_ms).held.map(|held| DAY_MS - held)
+    }
+
     /// One round at `now_ms`. False while a hold is open: nothing is to be deleted.
     pub(super) fn round(&self, dir: &Path, now_ms: i64) -> bool {
         let mut memory = self.memory();
