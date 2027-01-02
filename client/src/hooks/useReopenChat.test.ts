@@ -8,7 +8,7 @@
  * @covers ARCHIVE-BOOT-01 TOPIC-PURGE-01
  */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, useEffect } from 'react';
 import type { Topic } from '../types';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import type { UsePanelLifecycleArgs } from './usePanelLifecycle';
@@ -281,17 +281,21 @@ describe('what the tab says', () => {
 
   // Drawn apart from the window, as the chat is: nothing else redraws it.
   test('the chat is told that its mark is gone', async () => {
-    let phase: string | undefined;
-    const Row = (): null => { phase = useReopening(X).phase; return null; };
+    const drawn: (string | undefined)[] = [];
+    const Row = (): null => {
+      const { phase } = useReopening(X);
+      useEffect(() => { drawn.push(phase); }, [phase]);
+      return null;
+    };
     root = createRoot(box());
     root.render(createElement(Row));
     await wait(20);
     startReopening(X, async () => ({ found: 'failed' }));
     await wait(20);
-    expect(phase).toBe('failed');
+    expect(drawn.at(-1)).toBe('failed');
     settleReopened({ [X]: chat(5) }, [X], [X]);
     await wait(20);
-    expect(phase).toBeUndefined();
+    expect(drawn).toEqual([undefined, 'going', 'failed', undefined]);
   });
 
   test('nor when it is the list that says so, and not the news', async () => {
@@ -312,7 +316,7 @@ describe('what the tab says', () => {
   });
 
   test('a chat of a project, once its tab is closed, is not held when another device sends it back', async () => {
-    const a = await failed({ held: true }, { projectPath: '/p' });
+    await failed({ held: true }, { projectPath: '/p' });
     expect(keepsItsTab({ id: X })).toBe(true);
     bus.dispatchEvent(new CustomEvent('topic-archive-on-close', { detail: { topicId: X } }));
     expect(keepsItsTab({ id: X })).toBe(false);
