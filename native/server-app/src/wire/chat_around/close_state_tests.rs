@@ -151,6 +151,8 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
         w.say(id, "user", "<messaggio da=\"Ann\">Any news?</messaggio>", Some(r#"[{"kind":"dispatched-envelope"}]"#), None); // allow-italian: the tag the channels write
         w.say(id, "user", "The build is green.", Some(r#"[{"kind":"steered","byAgent":true}]"#), None);
         w.say(id, "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
+        // The server's own words carry no mark.
+        w.say(id, "user", "[Topics] The server restarted in the middle of your previous turn. Go on.", None, None);
         assert_eq!(labels(w.of(id)), both, "{id}");
 
         w.say(id, "user", "The clouds are too small", marks, None);
