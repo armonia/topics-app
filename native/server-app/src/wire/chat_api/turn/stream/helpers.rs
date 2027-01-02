@@ -28,6 +28,20 @@ impl RowCodec for Columns {
     }
 }
 
+/// The pane the chat already has, or one named after it.
+pub(super) fn context_of(topic: &Value) -> String {
+    let named = topic["browserState"]["contextId"].as_str().filter(|c| !c.is_empty());
+    named.or_else(|| topic["id"].as_str()).unwrap_or_default().to_string()
+}
+
+/// A `browser_open` that opened something says on which context (BROWSER-CHAT-05).
+pub(super) fn opened_context(tool: &str, mut result: Value, context: &str) -> Value {
+    if let Some(fields) = result.as_object_mut().filter(|r| tool == "browser_open" && !r.contains_key("error")) {
+        fields.insert("contextId".into(), context.into());
+    }
+    result
+}
+
 pub(super) struct Stops;
 
 impl AbortCauses for Stops {

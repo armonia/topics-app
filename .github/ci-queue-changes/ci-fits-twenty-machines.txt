@@ -1,0 +1,70 @@
+# The organisation runs 20 hosted jobs at once (GATE-49). Nothing stops running, it moves:
+#   unit-shard (8) and the old `unit`  -> job `unit`, which runs the whole suite on one machine
+#   pr-unit                            -> the same job, named `pr-unit` on a pull request
+#   growth                             -> the first steps of gates-2
+merge_group: job unit-shard added or removed
+merge_group: quarantine-update waits for other jobs
+merge_group: quarantine-update step Apply the events to the ci-state branch changed
+merge_group: quarantine-cap waits for other jobs
+merge_group: unit waits for other jobs
+merge_group: unit step Every shard green runs differently
+merge_group: unit step actions/checkout@v5 changed
+merge_group: unit step Download the shards' unit JUnit runs differently
+merge_group: unit step Merge the shards' unit JUnit runs differently
+merge_group: unit step setup-node runs differently
+merge_group: unit step Install server deps (root) runs differently
+merge_group: unit step Rebuild node-pty (Linux) runs differently
+merge_group: unit step Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato) runs differently
+merge_group: unit step Install client deps runs differently
+merge_group: unit step Fetch main (tests read it as a ref) runs differently
+merge_group: unit step Install age runs differently
+merge_group: unit step Read the CI quarantine runs differently
+merge_group: unit step turn-host runs differently
+merge_group: unit step ./.github/actions/build-test-server runs differently
+merge_group: unit step setup runs differently
+merge_group: unit step Unit + integration tests runs differently
+merge_group: unit step Upload what the quarantine saw runs differently
+merge_group: gates-2 step Build client for the growth bench runs differently
+merge_group: gates-2 step Long-session growth budget runs differently
+merge_group: gates-2 step Long-session growth budget (WebKit) runs differently
+merge_group: job growth added or removed
+merge_group: check waits for other jobs
+merge_group: check step Unit + integration tests changed
+merge_group: living-doc waits for other jobs
+merge_group: inherit-verdict waits for other jobs
+merge_group: inherit-verdict step Write this run's verdict on the commits it superseded changed
+merge_group: verdict waits for other jobs
+merge_group: verdict step Red when a blocking job failed or was cancelled changed
+push: job unit-shard added or removed
+push: quarantine-update waits for other jobs
+push: quarantine-update step Apply the events to the ci-state branch changed
+push: quarantine-cap waits for other jobs
+push: unit waits for other jobs
+push: unit step Every shard green runs differently
+push: unit step actions/checkout@v5 changed
+push: unit step Download the shards' unit JUnit runs differently
+push: unit step Merge the shards' unit JUnit runs differently
+push: unit step setup-node runs differently
+push: unit step Install server deps (root) runs differently
+push: unit step Rebuild node-pty (Linux) runs differently
+push: unit step Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato) runs differently
+push: unit step Install client deps runs differently
+push: unit step Fetch main (tests read it as a ref) runs differently
+push: unit step Install age runs differently
+push: unit step Read the CI quarantine runs differently
+push: unit step turn-host runs differently
+push: unit step ./.github/actions/build-test-server runs differently
+push: unit step setup runs differently
+push: unit step Unit + integration tests runs differently
+push: unit step Upload what the quarantine saw runs differently
+push: gates-2 step Build client for the growth bench runs differently
+push: gates-2 step Long-session growth budget runs differently
+push: gates-2 step Long-session growth budget (WebKit) runs differently
+push: job growth added or removed
+push: check waits for other jobs
+push: check step Unit + integration tests changed
+push: living-doc waits for other jobs
+push: inherit-verdict waits for other jobs
+push: inherit-verdict step Write this run's verdict on the commits it superseded changed
+push: verdict waits for other jobs
+push: verdict step Red when a blocking job failed or was cancelled changed
