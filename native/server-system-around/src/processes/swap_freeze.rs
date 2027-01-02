@@ -499,7 +499,7 @@ impl SwapFreezer {
         let guard_sample: Vec<i64> = guard.as_slice().iter().copied().filter(|p| *p != server).take(200).collect();
         let asked: Vec<i64> = stopped.iter().chain(&guard_sample).copied().collect();
         let mut failed = false;
-        match world.stat_of(&asked) {
+        match rules::stats_once_stopped(&mut *world, |world| world.stat_of(&asked), |world| world.wait_a_moment()) {
             None => world.log(format!(
                 "[freeze] post-check of \"{command}\" skipped: ps did not answer; the guard was still checked before the first signal"
             )),

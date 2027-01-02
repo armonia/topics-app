@@ -539,6 +539,11 @@ impl FreezerWorld for World<'_> {
         }
     }
 
+    fn wait_a_moment(&mut self) -> bool {
+        std::thread::sleep(Duration::from_millis(50));
+        true
+    }
+
     fn on_freeze_tree(&mut self, root: &ToolRoot) {
         if let (Some(task), Some(dispatcher)) = (&root.task_id, self.app.services.find::<Dispatcher>()) {
             dispatcher.work_frozen(task, &format!("swap:{}", root.pid));
