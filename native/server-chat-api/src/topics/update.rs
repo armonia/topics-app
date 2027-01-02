@@ -338,8 +338,12 @@ pub fn delete(ports: &dyn TopicsPorts, req: &Request, id: &str) -> Answer {
             }
         }
     }
+    // Asked of a chat already open it brings nothing back, and the automatic archive is not told.
+    let was_closed = js::truthy(&topic["archived"]);
     let reopened = ports.reopen_topic_fully(id).unwrap_or(topic);
-    ports.note_reopened(id);
+    if was_closed {
+        ports.note_reopened(id);
+    }
     Answer::ok(ports.present_orchestrator_topic(reopened))
 }
 

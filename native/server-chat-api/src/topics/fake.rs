@@ -147,6 +147,9 @@ impl TopicsPorts for Fake {
         self.record(json!({ "reopen": id }));
         Some(topic)
     }
+    fn note_reopened(&self, id: &str) {
+        self.record(json!({ "noteReopened": id }));
+    }
     fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String> {
         if self.flag("uiStateFails") {
             return Err("database is locked".into());

@@ -39,6 +39,18 @@ fn delete_wants_a_boolean_and_an_empty_body_archives() {
     assert_eq!(call(&fake, &db, "DELETE", "/api/topics/a", "{\"archived\":false}").1["archived"], false);
 }
 
+/// @covers TOPIC-DONE-01
+#[test]
+fn only_a_chat_that_was_archived_is_noted_as_brought_back() {
+    let (fake, db) = (Fake::new(json!({ "topics": { "a": topic("a") } })), db());
+    let noted = || fake.effects().iter().filter(|e| !e["noteReopened"].is_null()).count();
+    call(&fake, &db, "DELETE", "/api/topics/a", "{\"archived\":false}");
+    assert_eq!(noted(), 0, "it was open: the sweep may still take it");
+    call(&fake, &db, "DELETE", "/api/topics/a", "");
+    call(&fake, &db, "DELETE", "/api/topics/a", "{\"archived\":false}");
+    assert_eq!(noted(), 1);
+}
+
 #[test]
 fn patch_refuses_cycles_the_archive_flag_and_a_looser_autonomy() {
     let (fake, db) = (Fake::new(json!({ "topics": { "a": topic("a"), "b": topic("b") } })), db());
