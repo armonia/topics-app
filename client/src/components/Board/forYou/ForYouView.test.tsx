@@ -38,3 +38,16 @@ test('the questions to be said again have a closed row of their own, above what 
 
   expect(draw('none', [clear]), 'at zero there is no row').not.toContain('for-you-unclear');
 });
+
+test('what does not wait for you is named by its card, never by a question or an advice', () => {
+  const clear = asks('clear', 'Do I keep both pages open?');
+  const technical = asks('technical', 'Which cache do I clear tonight?', { humanAskClass: 'technical' });
+  const advised = asks('advised', 'Merge it (recommended): the tests are green.', { humanAskClass: 'technical' });
+  const delivered = asks('delivered', '', { humanAsk: null, waitOnPerson: null });
+  forYouPlace('aside').open = new Set(['aside']);
+  const html = draw('aside', [clear, technical, advised, delivered]);
+  expect(rowsOf(html).sort()).toEqual(['advised', 'clear', 'delivered', 'technical']);
+  const words = (id: string) => html.slice(html.indexOf(`data-for-you-row="${id}"`)).match(/line-clamp-3[^>]*>([^<]*)</)?.[1];
+  expect(['technical', 'advised', 'delivered'].map(words)).toEqual(['Card technical', 'Card advised', 'Card delivered']);
+  expect(words('clear'), 'a row that asks still says its question').toBe('Do I keep both pages open?');
+});

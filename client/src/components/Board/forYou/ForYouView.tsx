@@ -168,7 +168,8 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
     </div>
   ));
 
-  const row = (card: BoardTask) => {
+  /** `words`: the question, not the card's name, where the row asks: the name is in the whole card. */
+  const row = (card: BoardTask, words: string = forYouTitle(card, tr)) => {
     const decision = decisions.get(card.id);
     const selected = !narrow && card.id === current?.id;
     const needs = card.humanAskKind && HANDS_KINDS.has(card.humanAskKind) ? tr(`board.forYou.needs.${card.humanAskKind}`) : null;
@@ -181,8 +182,7 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
           data-testid="for-you-row" aria-current={selected ? 'true' : undefined} onClick={() => setChosen(card.id)}
           className={`block w-full rounded-lg px-3 py-1 text-left ${selected ? 'bg-black/[0.07] dark:bg-white/[0.09]' : 'hover:bg-app-hover'}`}
         >
-          {/* The question, not the card's name: the name is in the whole card. */}
-          <span className="line-clamp-3 break-words text-body-lg leading-5 text-app-text">{forYouTitle(card, tr)}</span>
+          <span className="line-clamp-3 break-words text-body-lg leading-5 text-app-text">{words}</span>
           {/* Centred, not on the baseline: a box that opens with an icon has the icon's foot as its baseline, and the time
               on the right would hang below the project's name. */}
           <span className="flex items-center gap-2 text-compact leading-4 text-app-text-secondary">
@@ -228,14 +228,14 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
       {projectName && <h3 data-testid="for-you-project" className="shrink-0 truncate px-4.5 pt-2 text-compact font-medium leading-4 text-app-text-secondary">{tr('board.forYou.inProject', { project: projectName })}</h3>}
       <div ref={scroller} data-testid="for-you-scroll" onScroll={(e) => { forYouPlace(boardId).top = e.currentTarget.scrollTop; }} className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2 pt-1 [overflow-anchor:none]">
         {counted.length === 0 && <p className="px-3 py-3 text-body-lg text-app-text-secondary">{tr(loading ? 'common.loading' : 'board.forYou.empty')}</p>}
-        <ul data-testid="for-you-requests">{requests.map(row)}</ul>
+        <ul data-testid="for-you-requests">{requests.map((c) => row(c))}</ul>
         {(news.length > 0 || unclear.length > 0 || asideCount > 0) && (
           // After the last request, read with the list: closed rows, each with what it holds.
           <div data-testid="for-you-foot" className="mt-2 border-t border-app-border pt-1">
             {news.length > 0 && (
               <section data-testid="for-you-news">
                 {fold('news', tr(news.length === 1 ? 'board.forYou.news.one' : 'board.forYou.news.many', { n: news.length }))}
-                {open.has('news') && <ul>{news.map(row)}</ul>}
+                {open.has('news') && <ul>{news.map((c) => row(c))}</ul>}
               </section>
             )}
             {unclear.length > 0 && (
@@ -244,7 +244,7 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
                 {open.has('unclear') && (
                   <>
                     <p className="px-3 pb-0.5 pt-1 text-compact leading-4 text-app-text-secondary">{tr('board.forYou.unclearWhy')}</p>
-                    <ul>{unclear.map(row)}</ul>
+                    <ul>{unclear.map((c) => row(c))}</ul>
                   </>
                 )}
               </section>
@@ -265,7 +265,8 @@ export function ForYouView({ boardId, sorted, working, liveById, loading, narrow
                       return cards.length > 0 && (
                         <div key={r} data-testid={`for-you-aside-${r}`}>
                           {heading(tr(`board.forYou.why.${r}`), cards.length)}
-                          <ul>{cards.map(row)}</ul>
+                          {/* A row that asks nothing of you says which card it is, never a question or its asker's advice. */}
+                          <ul>{cards.map((c) => row(c, c.text))}</ul>
                         </div>
                       );
                     })}
