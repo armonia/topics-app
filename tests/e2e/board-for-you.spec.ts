@@ -256,6 +256,8 @@ test.describe("on a computer", () => {
   });
 
   test("one list, one number on the button, the bell and the rows; all cards and back to the same point", async ({ page }) => {
+    // A low window: ten rows with no headings are shorter than a full one, and there would be nothing to scroll.
+    await page.setViewportSize({ width: 1440, height: 480 });
     await openBoard(page);
     const all = String(REQUESTS.length);
     await expect(page.getByTestId("sidebar-board-generale").getByTestId("board-count-review")).toHaveText(all);

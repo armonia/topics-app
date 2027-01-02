@@ -69,7 +69,7 @@ async function seed(request: APIRequestContext, long: boolean): Promise<string> 
   const delivered = await request.patch(agent, { data: { status: 'review', summary: SUMMARY, humanAsk: long ? LONG_QUESTION : SHORT_QUESTION } });
   expect(delivered.status(), await delivered.text()).toBe(200);
   if (long) {
-    const asked = await request.post(`${agent}/comments`, { data: { content: LONG_QUESTION, options: OPTIONS } });
+    const asked = await request.post(`${agent}/comments`, { data: { content: LONG_QUESTION, options: OPTIONS, humanAskShort: 'Tolgo le copie di lavoro ferme?', humanAskYes: 'Le 175 copie spariscono, i rami restano.' } });
     expect(asked.ok(), await asked.text()).toBe(true);
   }
   return id;

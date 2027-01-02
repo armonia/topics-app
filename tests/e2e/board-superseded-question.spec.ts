@@ -79,7 +79,7 @@ async function delivered(request: APIRequestContext, title: string, branch = fal
   return {
     task, detail,
     ask: async (content: string, options: string[]) => {
-      const res = await request.post(`${agent}/comments`, { data: { content, options } });
+      const res = await request.post(`${agent}/comments`, { data: { content, options, humanAskShort: content, humanAskYes: 'La versione entra.' } });
       expect(res.ok(), await res.text()).toBe(true);
     },
     status: async () => ((await (await request.get(detail)).json()) as { task: { status: string } }).task.status,

@@ -140,7 +140,7 @@ async fn a_question_that_stops_the_agent_lights_its_chat_or_its_card() {
     for (session, subject) in [("topic:chat", "topic:chat"), ("topic:of-card", "task:busy")] {
         let asking = {
             let (app, uri) = (app.clone(), format!("/api/sessions/{}/ask-user", session.replace(':', "%3A")));
-            let body = json!({ "questions": [{ "question": "Do I paint it blue or red?", "class": "visual", "options": [{ "label": "Blue" }, { "label": "Red" }] }], "legMs": 20_000 });
+            let body = json!({ "questions": [{ "question": "Do I paint the door blue or red?", "class": "visual", "options": [{ "label": "Blue" }, { "label": "Red" }] }], "legMs": 20_000 });
             tokio::spawn(async move { call(&app, "POST", &uri, body).await })
         };
         until(&app, subject, SOON, "needs-you", Some("question")).await;

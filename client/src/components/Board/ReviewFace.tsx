@@ -172,8 +172,9 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
                 <AnswerButtons
                   // Buttons of their own for each question: one used again for the next took the press meant for this one.
                   key={`${step}:${question}`}
-                  neutral={cannotUndo} answers={shown} marked={marked} lostAt={lostAt} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
+                  answers={shown} marked={marked} keys={!replying} enter={consent ? MOD_ENTER : ENTER} busy={busy}
                   onPicture={(at) => setViewer(shown.slice(0, at).filter((a) => a.picture).length)}
+                  neutral={cannotUndo} lostAt={lostAt}
                 />
               </div>
             )}
