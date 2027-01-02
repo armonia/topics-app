@@ -21,7 +21,7 @@ use super::disk::exists;
 use super::gc_mode::GcMode;
 use super::process_cwds::{refuses_to_move, ProcessRead};
 use super::salvage::{hidden_file_reason, ARCHIVE_REF_PREFIX};
-use super::saved::{file_only_in_folder, nested_checkout, nested_checkout_under, not_fully_saved, CleanupFolder, SavedMemo, SavedSources};
+use super::saved::{file_that_keeps, nested_checkout, nested_checkout_under, not_fully_saved, CleanupFolder, SavedMemo, SavedSources};
 use super::slim::directory_size_bytes;
 use crate::api::git;
 use crate::branches::worktree_has_uncommitted;
@@ -412,7 +412,7 @@ impl CleanupGate {
             return Err(nested);
         }
         if mode == GcMode::Saved {
-            return file_only_in_folder(path, repo).map_or_else(|| Ok(Vec::new()), Err);
+            return file_that_keeps(path, repo).map_or_else(|| Ok(Vec::new()), Err);
         }
         if let Some(own) = self.own_ignored_reason(path, repo).or_else(|| hidden_file_reason(path)) {
             return Err(own);

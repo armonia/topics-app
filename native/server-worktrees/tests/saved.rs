@@ -142,6 +142,42 @@ fn a_finished_folder_goes_to_the_trash_with_what_its_tests_showed() {
     assert!(trash.join("client/playwright-report/index.html").exists());
 }
 
+/// The last look, right before the door, asks what the first answer asked: the pictures of a
+/// test run go along, and any other file that is only there keeps the folder beside them.
+///
+/// @covers WORKTREE-07
+#[test]
+fn the_last_look_lets_the_pictures_go_and_no_other_file() {
+    let b = Bench::new();
+    write(b.repo.join(".git/info/exclude"), "test-results\n");
+    write(b.wt.join("test-results/card/proof.png"), "seen that day");
+    write(b.wt.join("out/take.mp4"), "the only copy");
+    let trash = b.base.join("trash");
+    let door = trash.clone();
+    // No first answer on this road: what stops the folder here is the last look alone.
+    let gate = CleanupGate::new(GateOptions {
+        road: CleanupRoad::SessionEnd,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: None,
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &door).map_err(|e| e.to_string()))),
+        given_back: Box::new(|_| None),
+        read_processes: Box::new(|| Ok(Vec::new())),
+        own_ignored: Box::new(|_, _| topics_server_worktrees::ports::OwnIgnored::None),
+        clock: now_ms,
+        report_dir: None,
+    });
+    let folder = CleanupFolder { path: text(&b.wt), repo: text(&b.repo), branch: Some("work".into()), id: None, closed_card: None };
+    let why = gate.remove(&folder).expect("it stays");
+    assert!(why.contains("out/"), "{why}");
+    assert_eq!(fs::read_to_string(b.wt.join("out/take.mp4")).expect("where it was"), "the only copy");
+
+    fs::remove_dir_all(b.wt.join("out")).expect("rm");
+    assert_eq!(gate.remove(&folder), None);
+    assert!(!b.wt.exists());
+    assert_eq!(fs::read_to_string(trash.join("test-results/card/proof.png")).expect("whole"), "seen that day");
+}
+
 /// The round of Topics' own Trash `days` after `now`, with the rule that keeps an entry.
 /// Topics has been on for the day before it, so the clock holds nothing.
 fn trash_round(db: &Db, dir: &Path, now: i64, days: i64, free_gb: f64) -> usize {
