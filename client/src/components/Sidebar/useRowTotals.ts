@@ -1,9 +1,9 @@
 /** The column's side of `rowTotals`: one reading of who works, for every row that sums others. */
 import { createContext, useCallback, useMemo } from 'react';
 import { Bot, Globe } from 'lucide-react';
-import { useShallow } from 'zustand/react/shallow';
 import { attentionOf, type AttentionRows } from '../../state/attention';
 import { useSignalsStore } from '../../state/signals';
+import { openTurnTopics } from '../../state/openTurns';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { waitsForCard, standsWaiting, useChatsAskingOwner, useParkedChats } from '../../state/chatStandsWaiting';
 import { useCloseStates } from '../../state/closeStates';
@@ -27,7 +27,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
   cards: { get: (topicId: string) => ReturnType<RowFacts['cardsOf']> };
   pages: { get: (topicId: string) => ReturnType<RowFacts['pagesOf']> };
 }): TotalsOf {
-  const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
+  const turns = useSignalsStore(openTurnTopics);
   const verdicts = useCloseStates();
   const askOwner = useChatsAskingOwner();
   const parked = useParkedChats();
@@ -39,7 +39,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
       if (!id || item.archived) return false;
       const own = attention.get(item.topic ? topicSubject(id) : terminalSubject(id));
       return standsWaiting({
-        turnOpen: live.has(id) || hydrated.has(id) || children.get(id)?.state === 'working', inProgress: own?.state === 'working', tasks: own?.background ?? [],
+        turnOpen: turns.has(id) || children.get(id)?.state === 'working', inProgress: own?.state === 'working', tasks: own?.background ?? [],
         agents: item.topic ? agentsAtWorkUnder(agents, id) : 0, state: item.topic && verdicts[id], sent: waitsForCard(board, id, verdicts[id]), asksOwner: askOwner.has(id),
       });
     };
@@ -54,7 +54,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
       if (view.lit && (view.tier === 'needs-you' || view.tier === 'error')) return false;
       // A closed turn that only waits (an agent, a card, an hour) is not work: its row says so, and so does the sum.
       if (attention.get(subject)?.state === 'working' && !isWaiting(item)) return true;
-      return !!item.topic && (live.has(item.topic.id) || hydrated.has(item.topic.id) || children.get(item.topic.id)?.state === 'working');
+      return !!item.topic && (turns.has(item.topic.id) || children.get(item.topic.id)?.state === 'working');
     },
     wantsOf: (item) => {
       const wants = wantsOf(item, attention, questions, askOwner);
@@ -66,7 +66,7 @@ export function useRowTotals({ attention, questions, unlisted, children, cards, 
     pagesOf: (id) => pages.get(id),
     };
     return facts;
-  }, [verdicts, askOwner, parked, board, attention, questions, unlisted, children, cards, pages, live, hydrated]);
+  }, [verdicts, askOwner, parked, board, attention, questions, unlisted, children, cards, pages, turns]);
   return useCallback((items) => rowTotals(items, facts), [facts]);
 }
 

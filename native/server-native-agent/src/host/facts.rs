@@ -289,16 +289,54 @@ pub fn agent_tools() -> AgentTools {
     AgentTools { parked_mcp: strings(&raw["parkedMcp"]), filters }
 }
 
-/// `readAgentEngineSettings`: the compaction ceiling of each agent.
-pub fn compaction_ceilings() -> HashMap<String, f64> {
-    let Some(raw) = json_file(&topics_server_core::dirs::app_data_dir().join("agent-engine.json")) else { return HashMap::new() };
-    raw["agents"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(id, p)| {
-            let cap = p["compactAtTokens"].as_f64().filter(|c| c.is_finite() && *c >= 1.0)?;
-            Some((id.clone(), cap.floor()))
-        })
-        .collect()
+/// The compaction ceilings of `agent-engine.json`: `agents.<id>.compactAtTokens`,
+/// and `chats.compactAtTokens` for every conversation whose agent declares none.
+/// Without the file, or without an entry, only the model's window counts.
+#[derive(Debug, Default)]
+pub struct CompactionCeilings {
+    agents: HashMap<String, f64>,
+    chats: Option<f64>,
+}
+
+impl CompactionCeilings {
+    pub fn read() -> Self {
+        json_file(&topics_server_core::dirs::app_data_dir().join("agent-engine.json")).map(|raw| Self::from_value(&raw)).unwrap_or_default()
+    }
+
+    fn from_value(raw: &Value) -> Self {
+        let cap = |p: &Value| p["compactAtTokens"].as_f64().filter(|c| c.is_finite() && *c >= 1.0).map(f64::floor);
+        Self {
+            agents: raw["agents"].as_object().into_iter().flatten().filter_map(|(id, p)| Some((id.clone(), cap(p)?))).collect(),
+            chats: cap(&raw["chats"]),
+        }
+    }
+
+    /// Whether an agent has one of its own: only then is it worth finding who owns the chat.
+    pub fn by_agent(&self) -> bool {
+        !self.agents.is_empty()
+    }
+
+    pub fn of(&self, agent_id: Option<&str>) -> Option<f64> {
+        agent_id.and_then(|id| self.agents.get(id).copied()).or(self.chats)
+    }
+}
+
+#[cfg(test)]
+mod ceiling_tests {
+    use super::CompactionCeilings;
+    use serde_json::json;
+
+    #[test]
+    fn an_agent_keeps_its_own_ceiling_and_every_other_chat_takes_the_common_one() {
+        let c = CompactionCeilings::from_value(&json!({"agents":{"main":{"compactAtTokens":200000.7}},"chats":{"compactAtTokens":300000}}));
+        assert_eq!((c.of(Some("main")), c.of(Some("other")), c.of(None)), (Some(200_000.0), Some(300_000.0), Some(300_000.0)));
+    }
+
+    #[test]
+    fn without_a_valid_common_ceiling_a_chat_has_none() {
+        for raw in [json!({}), json!([]), json!({"chats":{}}), json!({"chats":{"compactAtTokens":0}}), json!({"chats":{"compactAtTokens":"300000"}})] {
+            let c = CompactionCeilings::from_value(&raw);
+            assert_eq!((c.of(None), c.of(Some("main")), c.by_agent()), (None, None, false), "{raw}");
+        }
+    }
 }

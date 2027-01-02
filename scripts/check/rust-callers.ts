@@ -385,12 +385,14 @@ const NOT_PRODUCT = /(?:^|\/)(?:tests|testing|fake|driver|benches|examples|vendo
 const PRODUCT = new Set(["native/server-chat-api/src/stream/drive.rs"]);
 const PROGRAMS_IN_BIN = new Set(["server-rs/src/bin/topics-askpass.rs"]);
 
-/** Every program a person's machine starts that is built from these crates. */
+/** Every program a person's machine starts that is built from these crates, and the one CI runs on
+ *  the built server (`server-rs.yml`): it uses no other crate, so it cannot make server code look reached. */
 const MAINS = [
   "server-rs/src/main.rs",
   "server-rs/src/bin/topics-askpass.rs",
   "native/turn-host/src/main.rs",
   "native/server-claude-code/src/bridge/main.rs",
+  "native/server-session-replay/src/main.rs",
 ];
 
 export function cratesOf(root: string, tracked: string[]): Crate[] {
