@@ -321,8 +321,9 @@ async fn answer(name: &str, a: &Value) -> Value {
             json!({ "stdout": r.stdout, "stderr": r.stderr, "exitCode": r.exit_code, "timedOut": r.timed_out, "spawnFailed": r.spawn_failed, "spawnError": r.spawn_error })
         }
         "descendants" => json!(sorted(api::descendant_pids(pid(&a[0]), true).await.into_iter().collect())),
-        "startTimes" => {
-            let found = api::pid_start_times(&pids(&a[0])).await;
+        "startedUnder" => {
+            let root = pid(&a[0]);
+            let found = api::started_under(&[root]).await.and_then(|mut trees| trees.remove(&root)).unwrap_or_default();
             sorted(found.keys().copied().collect()).into_iter().map(|p| json!([p, found[&p]])).collect()
         }
         "killRealTree" => {

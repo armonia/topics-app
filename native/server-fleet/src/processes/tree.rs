@@ -9,7 +9,6 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
 use super::{js_space, misc, spawn};
-use crate::api::processes::{spawn_timeout, SpawnOptions};
 
 /// `PROC_TABLE_DEADLINE_MS`.
 pub const PROC_TABLE_DEADLINE: Duration = Duration::from_secs(5);
@@ -113,33 +112,6 @@ pub async fn descendant_pids(pid: u32, fresh: bool) -> HashSet<u32> {
         }
     }
     descendants_in(&table().children, pid)
-}
-
-/// `pid -> lstart`: a reused pid has a different start time.
-pub fn parse_start_times(text: &str) -> HashMap<u32, String> {
-    text.split('\n').filter_map(number_and_rest).map(|(pid, at)| (pid, at.to_string())).collect()
-}
-
-fn pid_list(pids: &[u32]) -> String {
-    pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
-}
-
-/// The marks of the kernel, which no correction of the clock moves; `None` where only `ps` tells.
-pub(crate) fn kernel_marks(pids: &[u32]) -> Option<HashMap<u32, String>> {
-    cfg!(target_os = "linux").then(|| pids.iter().filter_map(|pid| Some((*pid, crate::chat_procs::started_of(*pid)?))).collect())
-}
-
-/// `getPidStartTimes`. Empty on failure, so that the delayed SIGKILL is skipped.
-pub async fn pid_start_times(pids: &[u32]) -> HashMap<u32, String> {
-    if pids.is_empty() {
-        return HashMap::new();
-    }
-    if let Some(marks) = kernel_marks(pids) {
-        return marks;
-    }
-    let argv: Vec<String> = vec!["ps".into(), "-o".into(), "pid=,lstart=".into(), "-p".into(), pid_list(pids)];
-    let result = spawn::run_bounded(&argv, SpawnOptions { timeout: spawn_timeout::QUERY, ..Default::default() }).await;
-    parse_start_times(&result.stdout)
 }
 
 /// What runs under each of `roots`, pid to start mark, in one reading (`forced_stop.rs`).

@@ -20,7 +20,7 @@ pub use crate::processes::reaper_rules::{normalize_setting as normalize_process_
 pub use crate::processes::shell_text::shell_exec_text;
 pub use crate::processes::snapshot::{read_process_states, read_process_table, read_start_times};
 pub use crate::processes::spawn::{reap_bounded_groups, run_bounded, set_spawn_env_hook, spawn_bounded, BoundedProcess, Launch, Signal};
-pub use crate::processes::tree::{descendant_pids, kill_process_tree, pid_start_times, read_proc_table_text, started_under, PROC_TABLE_DEADLINE};
+pub use crate::processes::tree::{descendant_pids, kill_process_tree, read_proc_table_text, started_under, PROC_TABLE_DEADLINE};
 pub use crate::processes::wait::{
     await_process, clamp_wait_timeout, close_watches_of_session, compile_until, is_watched_by_session, open_watch, watches_for_process, OpenWatch as OpenWatchHandle, WaitOutcome,
     WaitSlice, WallClock, WAIT_DEFAULT_TIMEOUT_MS, WAIT_POLL_MS,

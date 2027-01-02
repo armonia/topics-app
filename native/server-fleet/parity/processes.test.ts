@@ -227,18 +227,18 @@ describe("killing a tree", () => {
     expect(children.length).toBeGreaterThanOrEqual(2);
     expect(pids).toEqual(expect.arrayContaining(children));
     expect(pids.length).toBe(3);
-    const started = (await driver.ask("startTimes", [pids])) as [number, string][];
-    expect(started.map(([pid]) => pid)).toEqual(pids);
+    const started = (await driver.ask("startedUnder", [root.pid])) as [number, string][];
+    const under = pids.filter((pid) => pid !== root.pid);
+    expect(started.map(([pid]) => pid)).toEqual(under);
     if (process.platform === "linux") {
       // Not the date of `ps`, which there follows the clock: the boot and the tick of the kernel.
       const ticks = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19]!;
       const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").split("-")[0];
-      expect(started).toEqual(pids.map((pid) => [pid, `${boot}.${ticks(pid)}`]));
+      expect(started).toEqual(under.map((pid) => [pid, `${boot}.${ticks(pid)}`]));
     } else {
-      const listed = Bun.spawnSync(["ps", "-o", "pid=,lstart=", "-p", pids.join(",")]).stdout.toString().trim().split("\n").map((line) => line.trim().match(/^(\d+)\s+(.+)$/)!);
-      expect(started).toEqual(listed.map((m) => [Number(m[1]), m[2]!]).sort((x: any, y: any) => x[0] - y[0]) as [number, string][]);
+      const listed = Bun.spawnSync(["ps", "-o", "pid=,lstart=", "-p", under.join(",")], { env: { PATH: process.env.PATH!, LC_ALL: "C", TZ: "UTC" } }).stdout.toString().trim().split("\n").map((line) => line.trim().match(/^(\d+)\s+(.+)$/)!);
+      expect(started).toEqual(listed.map((m) => [Number(m[1]), m[2]!.split(/\s+/).join("_")]).sort((x: any, y: any) => x[0] - y[0]) as [number, string][]);
     }
-    expect(await driver.ask("startTimes", [[]])).toEqual([]);
     await driver.ask("killRealTree", [root.pid]);
     await root.exited;
     await Bun.sleep(500);
