@@ -37,7 +37,7 @@ const seeds = (media: (name: string) => string): Seed[] => [
   {
     key: "reminder", project: "agenda", text: "Promemoria il giorno prima", hours: 5, asks: [
       { question: "A che ora parte il promemoria?", class: "decision", options: [{ label: "Alle 18", recommended: true }, { label: "Alle 9" }] },
-      { question: "Lo mando anche a chi ha prenotato oggi?", class: "decision", options: [{ label: "Sì", recommended: true }, { label: "No" }] },
+      { question: "Mando il promemoria anche a chi ha prenotato oggi?", class: "decision", options: [{ label: "Sì", recommended: true }, { label: "No" }] },
     ],
   },
   { key: "export", project: "ordini", text: "Esportare gli ordini del mese", hours: 26, change: "Un foglio con una riga per ordine, pronto per il commercialista." },

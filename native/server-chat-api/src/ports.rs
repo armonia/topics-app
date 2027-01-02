@@ -886,6 +886,10 @@ pub trait PermissionPorts: ChatRows {
 
     // The card thread.
     fn outbound_hold_of_session(&self, session_key: &str) -> bool;
+    /// Why a NEW question cannot go on this session's card. One its thread already holds is never taken back.
+    fn card_question_refusal(&self, _session_key: &str, _questions: &serde_json::Value) -> Option<String> {
+        None
+    }
     fn route_ask_to_task_thread(
         &self,
         session_key: &str,

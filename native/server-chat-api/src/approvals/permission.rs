@@ -205,6 +205,11 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
     // A send confirmation of this session is waiting: this leg touches nothing.
     let mut held = ports.outbound_hold_of_session(sk);
     if !held {
+        // Before the card's thread hears of it: the asker asks again in the same turn, and nobody saw a question go.
+        if let Some(refused) = ports.card_question_refusal(sk, questions) {
+            ports.end_ask(sk);
+            return cancelled(format!("ask_user_question: {refused}"));
+        }
         if let Ok(Some(routed)) = ports.route_ask_to_task_thread(sk, questions, &comment) {
             shown_id = routed.ask_id.clone().filter(|id| !id.is_empty());
             if routed.created {

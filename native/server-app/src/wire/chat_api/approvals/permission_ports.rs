@@ -37,11 +37,13 @@ use crate::wire::fleet::processes::refusal::REVIEWED_COMMANDS;
 use topics_server_shared::server::ask_user_bridge::{AskIdentity, AskUserBridge, AskUserBridgeOptions, ASK_LEG_MS};
 use topics_server_shared::server::{autonomy_mode, outbound_gate, subagent_tool_policy};
 use topics_server_tasks::side::runs::ask_routing::{self, RoutedAsks, ENDED_LINE};
-use topics_server_tasks::AddCommentArgs;
+use topics_server_core::card_questions::open_card_of_topic;
+use topics_server_tasks::{torn_question_refusal, AddCommentArgs};
 
 use super::super::topics::host::{Codec, Host};
 use crate::wire::chat_around::outbound::{off_runtime, route_on_card};
 use crate::wire::chat_around::person::Person;
+use crate::wire::chat_around::torn_question::refused_once;
 use crate::wire::tasks::Board;
 use crate::App;
 
@@ -403,6 +405,28 @@ impl PermissionPorts for Ports {
 
     /// The question also goes out in the thread of the session's card. The board
     /// writes it itself, so `comment` is not used.
+    fn card_question_refusal(&self, session_key: &str, questions: &Value) -> Option<String> {
+        let all = questions.as_array()?.clone();
+        let asked: Vec<&str> = all.iter().filter_map(|q| q["question"].as_str()).collect();
+        asked.iter().find_map(|question| torn_question_refusal(question, false))?;
+        let topic = self.topic_by_session_key(session_key)?["id"].as_str()?.to_string();
+        let card = self.read(|db| open_card_of_topic(db, &topic).ok().flatten())?;
+        // Every leg comes here: one of a question its thread already holds goes on waiting.
+        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let thread: Vec<String> = block_in_place(|| {
+            self.host.read(|db| {
+                let mut rows = db.prepare("SELECT content FROM task_comments WHERE task_id = ? AND content LIKE '%```question%'")?;
+                let all = rows.query_map([&card], |r| r.get(0))?.collect();
+                all
+            })
+        })
+        .unwrap_or_default();
+        if thread.iter().any(|said| asked.iter().all(|question| words(said).contains(&words(question)))) {
+            return None;
+        }
+        self.write(move |db| refused_once(db, &card, &topic, &all, false))
+    }
+
     fn route_ask_to_task_thread(&self, session_key: &str, questions: &Value, _comment: &CardComment<'_>) -> Result<Option<RoutedAsk>, String> {
         let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return Ok(None) };
         let questions = questions.as_array().cloned().unwrap_or_default();

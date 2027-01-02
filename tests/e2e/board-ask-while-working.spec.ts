@@ -25,7 +25,7 @@ const SIZES = [
 
 const COLORS = [{ label: "Blu notte" }, { label: "Grigio caldo", description: "come il sito", recommended: true }];
 const BACKGROUND: AskedQuestion = { question: "Quale sfondo tengo per il tema scuro?", class: "visual", options: COLORS };
-const TEXT: AskedQuestion = { question: "E per il testo?", class: "visual", options: COLORS };
+const TEXT: AskedQuestion = { question: "Quale colore tengo per il testo?", class: "visual", options: COLORS };
 
 let agent: AskingAgent | null = null;
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });

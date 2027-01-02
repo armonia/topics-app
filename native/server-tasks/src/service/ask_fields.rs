@@ -9,6 +9,7 @@ use topics_server_shared::shared::ask_forms::form_refusals;
 use topics_server_shared::shared::ask_shape::{last_paragraph_asks, nothing_to_decide, several_questions, title_refusals, title_within};
 use topics_server_shared::shared::workflow::{ask_needs_person, is_approval_only};
 
+use crate::pure::ask_alone::asks_alone;
 use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, ThreadRow};
 use crate::pure::js_text;
 use crate::pure::person_wait::{is_unreadable, unsaid_ask, WaitingCard};
@@ -305,6 +306,17 @@ pub fn unclear_ask(task: &Value, now: i64) -> Option<String> {
     Some(error_text(&asked_errors("human_ask", &sent, &unsaid_ask(&card)?)))
 }
 
+/// Why a question asked in the middle of the work cannot go on a card: its row would not say what is asked. The asker is
+/// still there, so it asks again at once. `by_short`: this question can carry its one sentence beside it.
+pub fn torn_question_refusal(question: &str, by_short: bool) -> Option<String> {
+    if asks_alone(question) {
+        return None;
+    }
+    let example = title_within(question, true).filter(|said| asks_alone(said)).unwrap_or("Unisco la modifica dei colori nuovi?"); // allow-italian: an example for the agent
+    let short = if by_short { format!("send short=\"{example}\", at most {MAX_ASK_SHORT_CHARS} characters, or ") } else { String::new() };
+    Some(format!("on a card the person reads one sentence, in a list, and this one does not say by itself what is asked. Nothing was asked: ask again now, in this turn. To do it, {short}open the question with that one sentence, e.g. \"{example}\": five words or more, naming what it is about, with the reasons after it."))
+}
+
 /// Keeps on the card how a comment's question is said, under the question itself. A card whose delivery asks something
 /// else keeps its own.
 pub fn store_comment_ask(db: &Connection, task_id: &str, body: &Value, by: &str) -> topics_server_core::rusqlite::Result<()> {
@@ -517,5 +529,21 @@ mod tests {
         said["humanAskShort"] = Value::Null;
         said["status"] = json!("done");
         assert_eq!(unclear_ask(&said, 0), None, "it waits for nobody");
+    }
+
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn a_question_torn_from_its_reasons_is_refused_with_the_one_that_goes_through() {
+        let torn = "The copies take 6 GB. Do I delete the old copies tonight?";
+        let said = torn_question_refusal(torn, true).expect("refused");
+        assert!(said.contains("short=\"Do I delete the old copies tonight?\"") && said.contains("ask again now"), "{said}");
+        assert!(!torn_question_refusal(torn, false).expect("refused").contains("short="), "a blocking one has no such field");
+        // What the refusal says to send is taken, whatever was asked.
+        for asked in [torn, "Merge?", "It is green. Shall I merge it?", "The bar is red."] {
+            let said = torn_question_refusal(asked, false).expect("refused");
+            let example = said.split("e.g. \"").nth(1).and_then(|rest| rest.split('"').next()).expect("an example");
+            assert_eq!(torn_question_refusal(example, true), None, "{example}");
+        }
+        assert_eq!(torn_question_refusal("Do I delete the old copies tonight? They take 6 GB.", true), None);
     }
 }

@@ -207,7 +207,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     }
@@ -251,7 +251,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     }
@@ -299,7 +299,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -340,7 +340,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -404,7 +404,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -428,7 +428,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     }
@@ -486,7 +486,7 @@
   },
   "body": {
    "answers": {
-    "From where?": "from the chat"
+    "From where do I start it?": "from the chat"
    }
   }
  },
@@ -501,7 +501,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -525,7 +525,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     },
@@ -537,7 +537,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  From where do I start it?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -578,7 +578,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -602,7 +602,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     },
@@ -614,7 +614,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  From where do I start it?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -664,7 +664,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -688,7 +688,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     },
@@ -700,7 +700,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  From where do I start it?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -724,7 +724,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Do I ship it this evening?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     }
@@ -772,7 +772,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -796,7 +796,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     },
@@ -808,7 +808,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  From where do I start it?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -832,7 +832,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Do I ship it this evening?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     }
@@ -876,7 +876,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -900,7 +900,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     },
@@ -912,7 +912,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  From where do I start it?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -936,7 +936,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Do I ship it this evening?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -948,7 +948,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  One more?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Do you want one more now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     }
@@ -996,7 +996,7 @@
    "comments": [
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which one?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which one do you want now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -1020,7 +1020,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Which picture?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Which picture do you like more?  Classe: decisione\n- Yes\n- No\n```",
      "media": 1,
      "quiet": null
     },
@@ -1032,7 +1032,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  From where?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  From where do I start it?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -1056,7 +1056,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  Ship it?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Do I ship it this evening?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     },
@@ -1068,7 +1068,7 @@
     },
     {
      "author": "agent",
-     "content": "```question\nDomanda a meta' turno:  One more?  Classe: decisione\n- Yes\n- No\n```",
+     "content": "```question\nDomanda a meta' turno:  Do you want one more now?  Classe: decisione\n- Yes\n- No\n```",
      "media": 0,
      "quiet": null
     }

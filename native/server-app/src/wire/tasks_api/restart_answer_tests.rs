@@ -56,7 +56,7 @@ impl Asked {
              INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('busy', 'p', 'At work', 'in_progress', 'of-card', 'x', 'x');";
         app.ctx.db.write(move |db| db.execute_batch(rows)).await.unwrap();
         let options: Vec<Value> = options.iter().map(|o| json!({ "label": o })).collect();
-        let question = json!({ "questions": [{ "question": "Blue or grey?", "class": class, "options": options }], "legMs": 300 });
+        let question = json!({ "questions": [{ "question": "Do I paint it blue or grey?", "class": class, "options": options }], "legMs": 300 });
         let mut asked = Self { app, dir, question, row: String::new() };
         assert_eq!(asked.comes_back().await["pending"], true);
         asked.row = one(&asked.app, "SELECT id FROM task_comments WHERE task_id = 'busy' ORDER BY rowid DESC LIMIT 1");
@@ -78,12 +78,12 @@ impl Asked {
 
     /// How many times the question stands in the thread.
     fn asked_rows(&self) -> i64 {
-        one(&self.app, "SELECT COUNT(*) FROM task_comments WHERE task_id = 'busy' AND content LIKE '%Blue or grey?%'")
+        one(&self.app, "SELECT COUNT(*) FROM task_comments WHERE task_id = 'busy' AND content LIKE '%Do I paint it blue or grey?%'")
     }
 
     /// The question row as the thread shows it now.
     fn last_question(&self) -> String {
-        one(&self.app, "SELECT content FROM task_comments WHERE task_id = 'busy' AND content LIKE '%Blue or grey?%' ORDER BY rowid DESC LIMIT 1")
+        one(&self.app, "SELECT content FROM task_comments WHERE task_id = 'busy' AND content LIKE '%Do I paint it blue or grey?%' ORDER BY rowid DESC LIMIT 1")
     }
 
     /// Asked long enough ago for the ten-second dedupe to be over.

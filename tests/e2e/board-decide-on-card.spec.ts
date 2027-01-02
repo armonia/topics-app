@@ -99,13 +99,13 @@ for (const size of SIZES) {
       const ask = card(page, "reminder").getByTestId("review-ask");
       await expect(ask).toHaveText("A che ora parte il promemoria? 1 di 2");
       await answer(page, "reminder", "Alle 18").click();
-      await expect(ask).toHaveText("Lo mando anche a chi ha prenotato oggi? ‹ 2 di 2");
+      await expect(ask).toHaveText("Mando il promemoria anche a chi ha prenotato oggi? ‹ 2 di 2");
       expect(await scene.words("reminder"), "nothing leaves after the first").toEqual([]);
       await card(page, "reminder").getByTestId("review-step-back").click();
       await answer(page, "reminder", "Alle 9").click();
       await answer(page, "reminder", "No").click();
       await expect(said(page, "reminder")).toHaveText("2 risposte date, l'agente riprende");
-      await expect.poll(() => scene.words("reminder")).toEqual(["A che ora parte il promemoria?\n→ Alle 9\n\nLo mando anche a chi ha prenotato oggi?\n→ No"]);
+      await expect.poll(() => scene.words("reminder")).toEqual(["A che ora parte il promemoria?\n→ Alle 9\n\nMando il promemoria anche a chi ha prenotato oggi?\n→ No"]);
       await pageNeverOpened(page);
     } finally { await context.close(); }
   });
