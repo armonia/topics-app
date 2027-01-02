@@ -2,7 +2,7 @@
 /**
  * Fills in a `scripts/launchd/com.armonia.topics-<job>.plist.in` template with
  * the paths of THIS machine and loads it. The job is the DB snapshot unless
- * `--job` names another template (`worktree-sweep`, `server-watchdog`, `replica`, `offload-tunnel`, `offload-dms`).
+ * `--job` names another template (`worktree-sweep`, `replica`, `offload-tunnel`, `offload-dms`).
  *
  * The template is tracked and the filled-in plist is not, because this repo is
  * public and a concrete plist carries the home directory and the username of

@@ -1003,7 +1003,7 @@
     ]
   },
   {
-    "reason": "Missing on the Mac (02/01): nothing outside the server samples and restarts one that hangs; systemd does it on Linux.",
+    "reason": "`scripts/server-engine.ts check` runs beside the server for as long as it lives: three health questions in a row with no answer, and it takes a sample and starts it again (`scripts/server-sentinel.ts`, read 02/01).",
     "functions": [
       "topics_server_system_around::WatchdogHost::take_sample native/server-system-around/src/housekeeping/loop_health.rs",
       "topics_server_system_around::watchdog_tick native/server-system-around/src/housekeeping/loop_health.rs"
