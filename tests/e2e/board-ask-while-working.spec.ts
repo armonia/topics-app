@@ -64,7 +64,7 @@ for (const size of SIZES) {
       // A second question: two things to answer, on one card, asked in the same place and sent together.
       await agent.goOn();
       await expect(yours(page).getByTestId("working-yours-count")).toHaveText("2", { timeout: 20_000 });
-      await card(page).getByRole("button", { name: "Blu notte", exact: true }).click();
+      await card(page).getByRole("button", { name: /^Blu notte( · consigliata)?$/ }).click();
       await expect(card(page).getByTestId("review-ask")).toContainText(TEXT.question);
       expect((await agent.read()).task.openQuestions, "nothing leaves after the first").toHaveLength(2);
       const rounds = agent.rounds();
@@ -108,7 +108,7 @@ test("«Change» replaces the answer the agent has not received: it hears only t
   await openSceneBoard(page, "all");
   await agent.goOn();
   await agent.goOn();
-  await card(page).getByRole("button", { name: "Blu notte", exact: true }).click();
+  await card(page).getByRole("button", { name: /^Blu notte( · consigliata)?$/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await card(page).getByTestId("review-change").click();
   await answers(page).first().click();

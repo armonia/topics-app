@@ -238,7 +238,10 @@ test("the drawer closed in the pause: a deletion asks to be confirmed, what can 
   await expect.poll(() => arrived(request, undoable, UNDOABLE.yes), { timeout: 5_000, message: "left with the drawer" }).toBe(1);
   await page.goto(`/task/${final}`);
   await expect(box().getByTestId("answer-unsent")).toHaveText("La tua risposta non è partita: confermi?", { timeout: 30_000 });
-  await page.waitForLoadState("networkidle");
+  // Longer than the whole pause: whatever was going to leave by itself has left. The page never goes quiet enough for
+  // `networkidle`, it keeps reading the board.
+  const backAt = Date.now();
+  await expect.poll(() => Date.now() - backAt, { timeout: 20_000 }).toBeGreaterThan(10_000);
   expect(await arrived(request, final, FINAL.yes), "nothing irreversible leaves by itself").toBe(0);
   expect(await arrived(request, undoable, UNDOABLE.yes), "once").toBe(1);
 });

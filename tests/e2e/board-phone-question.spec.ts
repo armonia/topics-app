@@ -275,6 +275,12 @@ for (const long of [false, true]) {
         const folded = up ? 0 : (await rect(done))[3]!;
         if (up) await expect.soft(done, '«done when» leaves its room to the answers while typing').toBeHidden();
         else expect.soft(folded, '«done when» on one line').toBeLessThanOrEqual(24);
+        // What the buttons decide is said on open, and gives its room to the answers while typing.
+        if (long) {
+          const aside = drawer.getByTestId('task-delivery-aside');
+          if (up) await expect.soft(aside, 'the line over the buttons leaves its room while typing').toBeHidden();
+          else await expect.soft(aside, 'the line over the buttons in view on open').toBeInViewport({ ratio: 1 });
+        }
 
         // At the end of the answers the sign is gone, and the top has not moved.
         if (long) {

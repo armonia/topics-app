@@ -2643,10 +2643,10 @@ input[type="range"]::-webkit-slider-thumb {
  * rule for every tile of one line: the four lines below are the four ways the second figure is not there. */
 @media (hover: hover) {
   .nav-tile > .row-actions { right: 0; }
-  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):is(:not(:has(.nav-tile-side)), :has(.nav-tile-split > *)) { padding-right: 22px; }
-  @container (width < 230px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { padding-right: 22px; } }
-  @container (width < 248px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="2"]) { padding-right: 22px; } }
-  @container (width < 260px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="3"]) { padding-right: 22px; } }
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):is(:not(:has(.nav-tile-side)), :has(.nav-tile-split > *)) { padding-right: 24px; }
+  @container (width < 230px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { padding-right: 24px; } }
+  @container (width < 248px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="2"]) { padding-right: 24px; } }
+  @container (width < 260px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="3"]) { padding-right: 24px; } }
   .row-card:hover:has(> .row-actions) .nav-tile-side,
   .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {

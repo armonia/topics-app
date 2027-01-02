@@ -157,14 +157,15 @@ export function ReviewDecisionDock({ phone, asking, aside = false, quiet = false
   const barFolded = asking && !barOpen;
   if (!canDecideReview(task)) return null;
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-t border-app-border px-3 py-1.5" data-testid="task-decision-dock">
+    // On a phone under a question the lines stand closer: what the foot takes, the answers above it lose.
+    <div className={`flex shrink-0 flex-col ${phone && asking ? 'gap-0.5' : 'gap-1.5'} border-t border-app-border px-3 py-1.5`} data-testid="task-decision-dock">
       {task.bar && (
         editingBar ? <BarLine testId="task-head-bar-edit" task={task} saveField={saveField} editing onEditing={setEditingBar} /> :
         <p data-testid="task-head-bar" onClick={() => (barFolded ? setBarOpen(true) : setEditingBar(true))} title={tr('board.task.editBarTitle')} aria-expanded={asking ? barOpen : undefined} className={`${barFolded ? 'line-clamp-1' : 'line-clamp-6'} ${phone ? 'in-data-[keyboard=open]:hidden' : ''} w-full cursor-text break-words rounded-sm text-compact leading-4 text-app-text hover:bg-app-hover`}>
           <span className="text-app-text-muted">{tr('board.task.barLabel')}:</span> {task.bar}
         </p>
       )}
-      {aside && <p data-testid="task-delivery-aside" className="text-mini leading-4 text-app-text-secondary">{tr('board.task.aboutDelivery')}</p>}
+      {aside && <p data-testid="task-delivery-aside" className={`text-mini leading-4 text-app-text-secondary ${phone ? 'in-data-[keyboard=open]:hidden' : ''}`}>{tr('board.task.aboutDelivery')}</p>}
       <div className="flex w-full flex-wrap items-center gap-1.5 max-md:flex-nowrap max-md:overflow-x-auto max-md:[&>div]:shrink-0 max-md:[&>div]:flex-nowrap max-md:[&_button]:whitespace-nowrap max-md:[&:has([data-testid=task-land],[data-testid=task-choices]>:nth-child(2))_button]:px-2 max-md:[&:has([data-testid=task-land],[data-testid=task-choices]>:nth-child(2))_svg]:hidden" data-testid="task-review-actions">
         <ReviewDecisionRow
           task={task} busy={busy || sending} quiet={quiet}

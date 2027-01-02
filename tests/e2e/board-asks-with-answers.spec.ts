@@ -120,7 +120,7 @@ for (const size of SIZES) {
       await column(page, "in_progress").scrollIntoViewIfNeeded();
       const asks = column(page, "in_progress").getByTestId("working-yours").locator(`[data-task-card="${scene.ids.stopped}"]`);
       await expect(asks.getByTestId("review-ask")).toHaveText(STOPPED);
-      await expect(asks.getByTestId("review-answer-0")).toHaveText("Blu notte");
+      await expect(asks.getByTestId("review-answer-0")).toHaveText("Blu notte · consigliata");
       await expect(asks.getByTestId("review-answer-1")).toHaveText("Grigio caldo");
       await expect(asks.getByTestId("card-agent-now"), "«Up to you» says it waits").toHaveCount(0);
       const goal = column(page, "in_progress").getByTestId("goal-card");
@@ -136,7 +136,7 @@ test("a choice has its choices; a question without them has no filled button, wh
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   const choice = cardOf(page, "choice");
-  await expect(choice.getByTestId("review-answer-0")).toHaveText("Unisci senza il controllo");
+  await expect(choice.getByTestId("review-answer-0")).toHaveText("Unisci senza il controllo · consigliata");
   await expect(choice.getByTestId("review-answer-1")).toHaveText("Sistemo il pagamento, poi riprova");
   await expect(choice.getByTestId("task-choice-accept")).toHaveCount(0);
   // «Other» shares the row of the last answer when it fits, else starts at the buttons' edge.
@@ -162,7 +162,7 @@ test("a choice has its choices; a question without them has no filled button, wh
   // The choices written in the thread are not lost to the delivery that follows them.
   const lost = cardOf(page, "lost");
   await expect(lost.getByTestId("review-ask")).toHaveText(LOST);
-  await expect(lost.getByTestId("review-answer-0")).toHaveText("Rinnova");
+  await expect(lost.getByTestId("review-answer-0"), "the thread named it: its pick, and said so").toHaveText("Rinnova · consigliata");
   await expect(lost.getByTestId("review-answer-1")).toHaveText("Non rinnovare");
 
   await choice.getByTestId("review-answer-1").click();

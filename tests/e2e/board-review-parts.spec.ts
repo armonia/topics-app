@@ -74,7 +74,7 @@ for (const size of SIZES) {
       const asks = cardIn(page, yours, "card");
       await expect(asks.getByTestId("review-ask")).toHaveText(QUESTION);
       await expect(asks.getByText(QUESTION), "the question is said once").toHaveCount(1);
-      await expect(asks.getByTestId("review-answer-0"), "the mark is the fill, not a word").toHaveText("Riprova con un'altra carta");
+      await expect(asks.getByTestId("review-answer-0"), "the asker's pick is filled, and says so").toHaveText("Riprova con un'altra carta · consigliata");
       await expect(cardIn(page, yours, "form").getByTestId("review-ask")).toHaveText("Va bene il testo «Ti rispondiamo entro domani»?");
       // The card is its four lines: nothing of the whole card is left on it.
       await expect(asks.locator('[data-testid^="card-"]:not([data-testid="card-more"])')).toHaveCount(0);
@@ -184,7 +184,7 @@ test("one button is filled; approve and correct are in the menu when the questio
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   const asks = cardIn(page, yours, "card");
-  await expect(filled(asks)).toHaveText(["Riprova con un'altra carta"]);
+  await expect(filled(asks)).toHaveText(["Riprova con un'altra carta · consigliata"]);
   await expect(asks.getByTestId("task-choice-accept")).toHaveCount(0);
   // The «…» is under the pointer and on focus, never at rest.
   const more = asks.getByTestId("card-more");
@@ -226,7 +226,7 @@ test("a finished card with no question: approve filled, correct beside it, the o
   // Nobody asked anything: it is whole, with its buttons, under the line of what does not wait for the person.
   const card = cardIn(page, others, "export");
   await expect(cardIn(page, yours, "export")).toHaveCount(0);
-  await expect(filled(card)).toHaveText(["Approva"]);
+  await expect(filled(card), "the card's own action: filled, and nobody's recommendation").toHaveText(["Approva"]);
   await expect(card.getByTestId("review-correct")).toHaveText("Rimanda");
   await card.getByTestId("card-more").focus();
   await expect(card.getByTestId("card-more")).toHaveCSS("opacity", "1");

@@ -35,7 +35,8 @@ const DELIVERED: ReadonlySet<string> = new Set(["prices", "export", "shoulders"]
 /** Looked for only where the rule puts it: in the other part it is not found. */
 const card = (page: Page, key: string, part = DELIVERED.has(key) ? others : yours) => part(page).locator(`[data-task-card="${scene.ids[key]}"]`);
 const said = (page: Page, key: string) => card(page, key).getByTestId("review-said");
-const answer = (page: Page, key: string, name: string) => card(page, key).getByTestId("review-answers").getByRole("button", { name, exact: true });
+/** A button by its name, with or without the small word that marks the asker's pick: what each one says is asserted by itself. */
+const answer = (page: Page, key: string, name: string) => card(page, key).getByTestId("review-answers").getByRole("button", { name: new RegExp(`^${name}( · consigliata)?$`) });
 
 async function open(browser: Browser, size: { width: number; height: number; touch: boolean }): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
@@ -57,7 +58,7 @@ for (const size of SIZES) {
       // The question whole, the recommended answer first and the only filled one.
       await expect(card(page, "form").getByTestId("review-ask")).toHaveText("Entro quando promettiamo una risposta?");
       const buttons = card(page, "form").getByTestId("review-answers").getByRole("button");
-      await expect(buttons).toHaveText(["Domani", "Due giorni", "Altro"]);
+      await expect(buttons, "the asker's pick says so").toHaveText(["Domani · consigliata", "Due giorni", "Altro"]);
       await expect(buttons.first()).toHaveClass(/bg-emerald-700/);
       await expect(card(page, "form").getByTestId("review-title")).toHaveText("Modulo di contatto");
 
@@ -103,6 +104,9 @@ for (const size of SIZES) {
       expect(await scene.words("reminder"), "nothing leaves after the first").toEqual([]);
       await card(page, "reminder").getByTestId("review-step-back").click();
       await answer(page, "reminder", "Alle 9").click();
+      await expect(ask).toHaveText("Mando il promemoria anche a chi ha prenotato oggi? ‹ 2 di 2");
+      // Buttons that take the place of others rest for the reflex time (`REFLEX_MS`): a person reads before pressing.
+      await page.waitForTimeout(500);
       await answer(page, "reminder", "No").click();
       await expect(said(page, "reminder")).toHaveText("2 risposte date, l'agente riprende");
       await expect.poll(() => scene.words("reminder")).toEqual(["A che ora parte il promemoria?\n→ Alle 9\n\nMando il promemoria anche a chi ha prenotato oggi?\n→ No"]);
@@ -123,7 +127,7 @@ for (const size of SIZES) {
 
       // Approve, and take it back in time: nothing has left.
       await answer(page, "export", "Approva").click();
-      await expect(said(page, "export")).toContainText(/Approvata, parte tra \d s/);
+      await expect(said(page, "export")).toContainText(/Approvata, Parte fra \d secondi/);
       await card(page, "export").getByTestId("review-undo").click();
       await expect(answer(page, "export", "Approva")).toBeVisible();
       expect(await scene.status("export")).toBe("review");
@@ -169,7 +173,7 @@ for (const size of SIZES) {
 
       // What cannot be undone waits, then leaves by itself; the explanation is on the button and in the words.
       await card(page, "disk").getByTestId("review-answer-0").click();
-      await expect(said(page, "disk")).toContainText("I giochi vecchi, parte tra");
+      await expect(said(page, "disk")).toContainText("I giochi vecchi, Parte fra");
       expect(await scene.words("disk"), "not yet").toEqual([]);
       await expect.poll(() => scene.words("disk"), { timeout: 15_000 }).toEqual(["I giochi vecchi (111 GB, si riscaricano) (consigliata)"]);
       await expect(card(page, "disk").getByTestId("review-change"), "too late to change it").toHaveCount(0);
@@ -235,7 +239,7 @@ test("a press the column moves away from answers nothing and does not open the c
     await page.mouse.up();
     // A whole press after it is heard, so the one before had its time.
     await approve.click();
-    await expect(said(page, "export")).toContainText("parte tra");
+    await expect(said(page, "export")).toContainText("Parte fra");
     await pageNeverOpened(page);
     await card(page, "export").getByTestId("review-undo").click();
     expect(await scene.status("export")).toBe("review");
@@ -272,19 +276,25 @@ test("the keys answer the card that has the focus, and show on it alone", async 
     await expect.poll(() => Date.now() - restedAt).toBeGreaterThan(1_500);
     await expect(page.getByTestId("task-session-peek")).toHaveCount(0);
 
-    // What cannot be undone does not take a plain Enter, nor does an approval.
+    // An approval takes the held key alone. What cannot be undone takes neither as it opens: only a choice reached with the arrows.
     const mod = await page.evaluate(() => (/Mac/.test(navigator.platform) ? "Meta" : "Control"));
     for (const key of ["disk", "export"]) {
       await card(page, key).evaluate((el) => (el as HTMLElement).focus());
       await page.keyboard.press("Enter");
       await expect(said(page, key)).toHaveCount(0);
+      if (key === "disk") {
+        await page.keyboard.press(`${mod}+Enter`);
+        await expect(said(page, key), "the recommended one is not taken by itself").toHaveCount(0);
+        await page.keyboard.press("ArrowDown");
+      }
       await page.keyboard.press(`${mod}+Enter`);
-      await expect(said(page, key)).toContainText("parte tra");
+      await expect(said(page, key)).toContainText("Parte fra");
       await card(page, key).getByTestId("review-undo").click();
     }
 
     // The ignored Enter says which key does it, and words written by hand leave with a plain one.
     await card(page, "disk").evaluate((el) => (el as HTMLElement).focus());
+    await page.keyboard.press("ArrowDown");
     await expect(async () => {
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("app-tooltip")).toHaveText(/^(⌘|Ctrl\+)Invio per confermare$/, { timeout: 200 });
@@ -389,9 +399,10 @@ for (const size of [SIZES[2], SIZES[0]]) {
     // Out of launches it does ask: nobody starts it again by itself, so it is among the person's.
     const stopped = card(page, "export", yours);
     try {
-      await expect(stopped.getByTestId("review-ask")).toHaveText("Ha provato 17 volte: riprovo o chiudo?");
+      await expect(stopped.getByTestId("review-ask")).toHaveText("Si è fermata dopo 17 tentativi: la faccio riprovare?");
       await expect(stopped).not.toContainText("$");
-      await expect(stopped.getByTestId("review-answers").getByRole("button")).toHaveText(["Riprova", "Chiudi", "Altro"]);
+      await expect(stopped.getByTestId("review-answers").getByRole("button")).toHaveText(["Sì, riprova", "No, chiudila", "Altro"]);
+      await expect(stopped.locator("button.bg-emerald-700"), "nobody chose for the person: none is filled").toHaveCount(0);
 
       const row = yours(page).getByTestId("review-elsewhere");
       await expect(row).toHaveText("Altra 1 in In Progress");
@@ -399,8 +410,8 @@ for (const size of [SIZES[2], SIZES[0]]) {
       await expect(page.locator(`[data-task-card="${scene.ids.space}"]`)).toBeInViewport({ timeout: 10_000 });
 
       await column(page).scrollIntoViewIfNeeded();
-      await stopped.getByTestId("review-answers").getByRole("button", { name: "Riprova", exact: true }).click();
-      await expect(stopped.getByTestId("review-said")).toContainText("Riprova, torna in coda");
+      await stopped.getByTestId("review-answers").getByRole("button", { name: "Sì, riprova", exact: true }).click();
+      await expect(stopped.getByTestId("review-said")).toContainText("Sì, riprova, torna in coda");
       await expect.poll(() => scene.status("export")).not.toBe("review");
       await pageNeverOpened(page);
     } finally { await context.close(); }

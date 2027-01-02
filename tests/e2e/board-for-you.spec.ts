@@ -213,7 +213,7 @@ async function oneList(page: Page, tap: boolean) {
   // A plain question has no icon: only what asks to look or to use one's hands says so.
   await expect(rows.locator("[data-gesture]")).toHaveCount(0);
   await oneLine(page);
-  await expect(page.getByTestId("board-filters")).toHaveCount(0);
+  await expect(page.getByTestId("board-filters-open")).toHaveCount(0);
   await expect(page.getByTestId("project-filter")).toHaveCount(0);
   const press = async (name: string) => { const at = page.getByTestId("board-page").getByText(name); if (tap) await at.tap(); else await at.click(); };
 
@@ -222,7 +222,7 @@ async function oneList(page: Page, tap: boolean) {
   const read = tap ? null : await page.getByTestId("for-you-request").getAttribute("data-task-id");
   await press("Tutte le card");
   await expect(page.getByTestId("kanban-columns-row")).toBeVisible();
-  await expect(page.getByTestId("board-filters")).toHaveCount(1);
+  await expect(page.getByTestId("board-filters-open")).toHaveCount(1);
   await expect.poll(() => scrolled(page, "kanban-columns-row")).toBeGreaterThanOrEqual(0);
   await scrolled(page, "kanban-columns-row", 120);
   const column = await scrolled(page, "kanban-columns-row");
@@ -322,6 +322,7 @@ test.describe("on a computer", () => {
         glyph: Math.round(glyph.width * 10) / 10,
         whole: badge.scrollWidth <= badge.clientWidth && b.left >= t.left && b.right <= t.right,
         covered: shown && circle!.getBoundingClientRect().left < b.right - 0.5,
+        px: { tile: t.width, badgeEnd: b.right - t.left, circleStart: circle ? circle.getBoundingClientRect().left - t.left : 0 },
       };
     });
     // The column at its narrowest and at 288: the row is 12px less than the column, and the row is what the rules read.
@@ -333,10 +334,12 @@ test.describe("on a computer", () => {
           const what = `${name}, column ${column}, ${needs} waiting and ${work} at work`;
           await page.mouse.move(700, 500);
           await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-          expect(await measure(name), `${what}, at rest`).toEqual({ glyph: 14, whole: true, covered: false });
+          const rest = await measure(name);
+          expect(rest, `${what}, at rest`).toMatchObject({ glyph: 14, whole: true, covered: false });
           await page.getByTestId(name).hover();
           await expect(page.getByTestId(name).locator(".row-actions")).toHaveCSS("opacity", "1");
-          expect(await measure(name), `${what}, under the pointer`).toEqual({ glyph: 14, whole: true, covered: false });
+          const over = await measure(name);
+          expect(over, `${what}, under the pointer ${JSON.stringify(over.px)}`).toMatchObject({ glyph: 14, whole: true, covered: false });
         }
       }
     }
@@ -417,7 +420,8 @@ test.describe("on a computer", () => {
 });
 
 test.describe("on a phone", () => {
-  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
+  // Short enough for the list to scroll whatever the font makes a row: at 844 it barely did, and in WebKit it did not.
+  test.use({ viewport: { width: 390, height: 667 }, hasTouch: true, isMobile: true, colorScheme: "dark" });
 
   test("one list, no command but the pages and the search; all cards and back to the same point", async ({ page }) => {
     await openBoard(page);

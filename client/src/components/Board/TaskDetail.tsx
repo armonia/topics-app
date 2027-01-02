@@ -516,6 +516,17 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   );
 
 
+  /** The words as the server saved them, with where they went written under them, brought into view. */
+  const showReceipt = (saved: Awaited<ReturnType<typeof boardApi.comment>>) => {
+    if (!saved?.id || saved.taskId !== taskId) return;
+    loadGeneration.current++;
+    acknowledgedComments.current.set(saved.id, saved);
+    setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
+    setCommentReceipt({ id: saved.id, delivery: saved.stale ? `over-${saved.stale}` as const : saved.delivery ?? 'saved' });
+    stickRef.current = true;
+    setWorkspaceOpen(false);
+  };
+
   /**
    * `quiet` = la nota RESTA QUI. Il gesto rumoroso rimanda il task all'agent
    * (reject + resume, la card torna In Progress) ed è quello che il composer
@@ -540,14 +551,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       const saved = await boardApi.comment(projectId, taskId, v || '(allegato)', {
         media, quiet, answerTo: opts && 'answerTo' in opts ? opts.answerTo ?? undefined : !quiet && pending ? lastThreadComment?.id : undefined,
       });
-      if (saved?.id && saved.taskId === taskId) {
-        loadGeneration.current++;
-        acknowledgedComments.current.set(saved.id, saved);
-        setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
-        setCommentReceipt({ id: saved.id, delivery: saved.stale ? `over-${saved.stale}` as const : saved.delivery ?? 'saved' });
-        stickRef.current = true;
-        setWorkspaceOpen(false);
-      }
+      showReceipt(saved);
       setError(null);
       void load(); onChanged();
       return true;
@@ -570,16 +574,23 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // sends what can be undone and gives up what cannot.
   const tookHere = useRef<string | null>(null);
   useEffect(() => () => { if (tookHere.current) leaveCard(tookHere.current); tookHere.current = null; }, [taskId]);
-  const held = (question: string, said: string, words: string, commits: boolean, send: () => Promise<unknown>) => {
+  const held = (question: string, said: string, words: string, commits: boolean, send: () => Promise<boolean>) => {
     if (sending || busy || uploading || !task) return;
     tookHere.current = task.id;
     holdChoice({
       task, question, said, words, commits, hold: true, changeable: false, next: tr('board.review.agentResumes'),
       // No wait before the request: when the page goes it leaves with `keepalive`.
       send: async () => {
-        try { await send(); void load(); onChanged(); return true; } catch (e) { showError(e); return false; }
+        try { const ran = await send(); void load(); onChanged(); return ran; } catch (e) { showError(e); return false; }
       },
     });
+  };
+  /** A choice sent to the question it was pressed on. That one may be over by now: nothing ran, and it is said. */
+  const sendChoice = async (words: string, answerTo: string | undefined): Promise<boolean> => {
+    const saved = await boardApi.comment(projectId, taskId, words, { answerTo });
+    if (!saved.stale) return true;
+    showReceipt(saved);
+    return false;
   };
   const answerAsk = (opt: string, each: readonly string[], said: string) => {
     if (!task || !asked?.steps.length) return;
@@ -588,12 +599,12 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     const answerTo = asked.from === 'thread' ? lastThreadComment?.id : undefined;
     held(first.question, said, opt, asked.steps.some((s) => s.consent) || (first.askClass ?? task.humanAskClass) === 'irreversible',
       // A question asked at work is answered where it waits, each by its id; any other answer is a word on the card.
-      () => (open ? boardApi.answer(projectId, taskId, open) : boardApi.comment(projectId, taskId, opt, { answerTo })));
+      () => (open ? boardApi.answer(projectId, taskId, open).then(() => true) : sendChoice(opt, answerTo)));
   };
   // The choices drawn under the comment that asks. In review they wait too: the box above shows the count.
   const answerOption = async (opt: string) => {
     if (task?.status === 'review' && pending) {
-      held(pending.question, opt, opt, cardConsent(task, replyOptions, pending.question), () => boardApi.comment(projectId, taskId, opt, { answerTo: lastThreadComment?.id }));
+      held(pending.question, opt, opt, cardConsent(task, replyOptions, pending.question), () => sendChoice(opt, lastThreadComment?.id));
       return;
     }
     if (sending || busy || uploading) return;
