@@ -3715,29 +3715,6 @@ testo vuoto NON SHALL produrre nessun riepilogo.
 - **GIVEN** un corpo senza riepilogo
 - **THEN** SHALL passare intatto, senza riepilogo
 
-### Requirement: THINK-05 — La frase di attesa non tremola
-
-La frase mostrata mentre il turno lavora SHALL dipendere SOLO dal tempo trascorso:
-lo stesso tempo SHALL dare sempre la stessa frase, così l'indicatore non tremola né
-si rimescola quando l'interfaccia si ridisegna.
-
-SHALL partire dalla prima frase e tenerla per tutta la prima finestra, avanzare di
-UN passo per finestra, e ricominciare dopo l'ultima.
-
-Un tempo non valido — negativo, non numerico, infinito, come può produrlo un
-istante sbagliato o futuro — SHALL degradare alla prima frase, non a un indice
-fuori elenco.
-
-L'insieme delle frasi SHALL essere non banale e privo di voci vuote.
-
-#### Scenario: lo stesso tempo trascorso
-- **GIVEN** due letture allo stesso istante trascorso
-- **THEN** SHALL dare la stessa frase
-
-#### Scenario: un istante futuro
-- **GIVEN** un tempo trascorso negativo
-- **THEN** SHALL essere mostrata la prima frase
-
 ### Requirement: CLEAR-01 — Lo svuotamento rapido vale solo dove non c'è niente da perdere
 
 Lo svuotamento SHALL essere permesso su un thread del tutto vuoto, su quello col
