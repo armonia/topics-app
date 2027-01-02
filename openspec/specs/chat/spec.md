@@ -691,7 +691,10 @@ all'arrivo del risultato — non solo durante l'esecuzione. Il `ToolCall` SHALL 
 Il sistema SHALL collassare i gruppi di tool call consecutive con 3 o più call in una
 riga di sintesi con conteggi per tool e durata totale, espandibile al click nelle righe
 per-call. Con il gruppo ancora in streaming, la sintesi delle call completate e la call
-attiva (body aperto) SHALL essere visibili insieme. `waiting_for_input` e sub-agent non
+attiva (body aperto) SHALL essere visibili insieme. Finché il gruppo è in fondo a un turno
+che si sta ancora scrivendo SHALL restare aperto anche fra una call e la successiva,
+sull'ultima finita, e SHALL chiudersi una volta sola: quando segue altro o il turno finisce.
+`waiting_for_input` e sub-agent non
 si aggregano mai; gli errori SHALL restare visibili (conteggio) anche a gruppo chiuso.
 
 #### Scenario: gruppo settled collassato con conteggi
@@ -710,6 +713,12 @@ si aggregano mai; gli errori SHALL restare visibili (conteggio) anche a gruppo c
 - **GIVEN** un turno in streaming con 5 call completate e una in esecuzione
 - **WHEN** l'utente guarda il messaggio
 - **THEN** vede la sintesi delle 5 completate e la call attiva col pannello aperto
+
+#### Scenario: fra una call e la successiva il gruppo non si chiude
+- **GIVEN** un turno in streaming che fa cinque comandi di fila, con una pausa dopo ognuno
+- **WHEN** l'utente guarda il messaggio
+- **THEN** il gruppo nasce aperto alla terza call, resta aperto nelle pause e si chiude
+  una volta sola, quando arriva il testo
 
 #### Scenario: errore visibile a gruppo chiuso
 - **GIVEN** un gruppo settled con una call in errore
@@ -763,7 +772,9 @@ chat che non è la sessione di un task il comportamento SHALL restare invariato.
 
 Il body auto-aperto di una tool call running SHALL aprirsi solo se l'esecuzione supera
 una soglia percettiva (~250ms) e, una volta aperto, restare visibile per un tempo minimo
-(~1.5s) anche se il tool termina prima. Un toggle esplicito dell'utente SHALL sempre
+(~1.5s) anche se il tool termina prima. La soglia conta dall'inizio della call: una riga
+montata di nuovo a comando già avviato (la corsa che diventa gruppo, la chat aperta a metà)
+SHALL nascere aperta. Un toggle esplicito dell'utente SHALL sempre
 prevalere sull'automatismo.
 
 #### Scenario: tool istantaneo non sfarfalla

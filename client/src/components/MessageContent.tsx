@@ -1064,7 +1064,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
                 // il margine del messaggio.
                 className="space-y-px"
               >
-                <GroupedToolRows tools={g.tools} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
+                <GroupedToolRows tools={g.tools} growing={partial && g === blockGroups[blockGroups.length - 1]} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
               </div>
             );
           }

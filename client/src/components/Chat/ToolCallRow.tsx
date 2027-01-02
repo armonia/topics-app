@@ -33,7 +33,7 @@ import { sendOutcomeOf } from '../../../../shared/outbound-confirm';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
-import { autoOpenSchedule, bodyIsOpen } from './toolRowDisclosure';
+import { AUTO_OPEN_DELAY_MS, autoOpenSchedule, bodyIsOpen, opensAtMount } from './toolRowDisclosure';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { ActionsPanelRow } from './ActionsPanel';
 import { SpinnerFallback } from '../Shared/Spinner';
@@ -306,7 +306,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // once engaged it lingers AUTO_OPEN_MIN_DWELL_MS past completion so a
   // sub-second tool stays readable instead of blinking.
   const [userToggled, setUserToggled] = useState(false);
-  const [autoOpen, setAutoOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(() => !answer && opensAtMount(isRunning, toolCall.startedAt, Date.now()));
   // The chat find bar landed on a result inside this call (CHAT-FIND-02): the
   // row opens on the edge of that, as for the failure badge above, and stays
   // as the reader leaves it. Opening fetches the whole output below
@@ -318,7 +318,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     setUserToggled(true);
     setOpen(true);
   }
-  const autoOpenedAtRef = useRef(0);
+  const autoOpenedAtRef = useRef(autoOpen ? (toolCall.startedAt ?? 0) + AUTO_OPEN_DELAY_MS : 0);
   useEffect(() => {
     // The rule itself lives in `toolRowDisclosure.ts`, where a test can reach
     // it; this effect is only the timer that carries it out. An answered

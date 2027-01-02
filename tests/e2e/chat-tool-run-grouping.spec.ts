@@ -19,6 +19,7 @@ import { goToApp, openTopic } from "./helpers";
 import { isEvidenceRun } from "./helpers/evidence";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
+import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -259,3 +260,46 @@ async function scattoDiConsegna(page: Page, gruppi: Locator): Promise<void> {
     clip: { x, y, width, height },
   });
 }
+
+/**
+ * A LIVE RUN OPENS ONCE AND CLOSES ONCE.
+ *
+ * Reported 02/01: "the chat closes and opens some folds while it streams". The
+ * group was open only while a call was running, so in the seconds the model
+ * thinks between two calls it folded away, and unfolded at the next one.
+ */
+test.describe("A live run of tools", () => {
+  test("stays open between its calls and folds once, when the answer arrives", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-TOOL-02" });
+    const removeCli = installSlowTurnCli();
+    const topic = await createTopic(request, `tool-live-${Date.now()}`);
+    try {
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await openTopic(page, new RegExp(topic.name));
+      // Every change of the group's fold, as the page makes it.
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { __folds: string[] }).__folds = seen;
+        const read = () => {
+          const now = document.querySelector('[data-testid="tool-group-toggle"]')?.getAttribute("aria-expanded");
+          if (now && now !== seen[seen.length - 1]) seen.push(now);
+        };
+        new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded"] });
+      });
+      const field = page.locator('[data-testid="chat-input-area"]:visible [data-testid="chat-message-input"]').first();
+      await field.fill("TOOLRUN:5:1200:900");
+      await field.press("Enter");
+      if (isEvidenceRun()) {
+        await expect(page.getByTestId("tool-group-summary")).toContainText("4 azioni", { timeout: 30_000 });
+        await page.screenshot({ path: "test-results/daily-annoyances/folds-between-calls.png" });
+      }
+      await expect(page.locator('[data-testid="chat-message"]').filter({ hasText: "END of the run." })).toBeVisible({ timeout: 40_000 });
+      await expect(page.getByTestId("tool-group-toggle")).toHaveAttribute("aria-expanded", "false");
+      expect(await page.evaluate(() => (window as unknown as { __folds: string[] }).__folds)).toEqual(["true", "false"]);
+    } finally {
+      removeCli();
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
+});

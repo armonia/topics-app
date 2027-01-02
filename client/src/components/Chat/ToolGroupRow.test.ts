@@ -90,3 +90,24 @@ describe('the chevron of a group', () => {
     expect(tag).toContain('pointer-fine:group-focus-within/fold:opacity-100');
   });
 });
+
+describe('a group at the end of a turn still being written', () => {
+  const running = (id: string): ToolCall => ({ id, name: 'Bash', args: { command: 'bun test' }, status: 'running', startedAt: Date.now() - 5_000 });
+  const draw = (tools: ToolCall[], growing: boolean) => renderToStaticMarkup(createElement(GroupedToolRows, { tools, growing }));
+  const isOpen = (html: string) => /data-testid="tool-group-toggle"[^>]*aria-expanded="true"/.test(html);
+  const rows = (html: string) => [...html.matchAll(/data-testid="tool-call-row-([^"]+)"/g)].map((m) => m[1]);
+
+  test('stays open between two calls, on the one that just ended', () => {
+    const html = draw([ok('a'), ok('b'), ok('c')], true);
+    expect(isOpen(html)).toBe(true);
+    expect(rows(html)).toEqual(['c']);
+  });
+
+  test('hands over to the next call when it starts', () => {
+    expect(rows(draw([ok('a'), ok('b'), ok('c'), running('d')], true))).toEqual(['d']);
+  });
+
+  test('closes once something else follows, or the turn ends', () => {
+    expect(isOpen(draw([ok('a'), ok('b'), ok('c')], false))).toBe(false);
+  });
+});

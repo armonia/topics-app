@@ -28,6 +28,7 @@ import {
   AUTO_OPEN_MIN_DWELL_MS,
   autoOpenSchedule,
   bodyIsOpen,
+  opensAtMount,
 } from "./toolRowDisclosure";
 
 /** The row's state, as the effect sees it. */
@@ -111,5 +112,17 @@ describe("an explicit toggle always wins over the automatism", () => {
     expect(bodyIsOpen({ ...base, isHumanTurn: true })).toBe(true);
     expect(bodyIsOpen({ ...base, autoOpen: true })).toBe(true);
     expect(bodyIsOpen(base), "and nothing opens it without a reason").toBe(false);
+  });
+});
+
+describe("a row mounted again in the middle of its command", () => {
+  test("a command already past the delay is born open", () => {
+    expect(opensAtMount(true, 1_000, 1_000 + AUTO_OPEN_DELAY_MS)).toBe(true);
+  });
+
+  test("one that has just started still waits, and a finished one stays closed", () => {
+    expect(opensAtMount(true, 1_000, 1_000 + AUTO_OPEN_DELAY_MS - 1)).toBe(false);
+    expect(opensAtMount(true, undefined, 99_000)).toBe(false);
+    expect(opensAtMount(false, 1_000, 99_000)).toBe(false);
   });
 });

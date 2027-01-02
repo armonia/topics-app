@@ -59,6 +59,17 @@ export function isQueuedTool(tc: ToolCall): boolean {
   return tc.status === 'pending';
 }
 
+/**
+ * The rows a group shows while the agent is still on it: the calls it is on,
+ * or, between one and the next, the last one that ended. Never none: an empty
+ * body folds a result away before it can be read, and opens again at the next
+ * call.
+ */
+export function hotTools(tools: ToolCall[]): ToolCall[] {
+  const active = tools.filter(isActiveTool);
+  return active.length > 0 ? active : tools.slice(-1);
+}
+
 /** Split a consecutive run into aggregatable stretches and solo rows, in order. */
 export function partitionToolGroup(tools: ToolCall[]): ToolGroupSegment[] {
   const segments: ToolGroupSegment[] = [];

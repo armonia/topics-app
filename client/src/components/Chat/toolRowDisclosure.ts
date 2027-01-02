@@ -73,6 +73,19 @@ export function autoOpenSchedule(
   return { action: "close", delayMs: Math.max(0, AUTO_OPEN_MIN_DWELL_MS - (now - openedAt)) };
 }
 
+/**
+ * Whether a row is born with its body already auto-opened.
+ *
+ * The third call of a run turns loose rows into a group, and every row in it is
+ * mounted again; the same happens to a chat opened in the middle of a command.
+ * Starting from closed, the open body of a running command shut and opened
+ * again a quarter of a second later. The delay counts from the start of the
+ * CALL: one that already ran past it has nothing left to wait for.
+ */
+export function opensAtMount(isRunning: boolean, startedAt: number | undefined, now: number): boolean {
+  return isRunning && typeof startedAt === "number" && now - startedAt >= AUTO_OPEN_DELAY_MS;
+}
+
 /** The inputs that can open a row's body, in the order they are considered. */
 export interface DisclosureInputs {
   /** The user has clicked the row at least once. */
