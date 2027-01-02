@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Layout/StripQuestions.tsx",
+    "widths": {
+      "375": "strip-375.jpg",
+      "768": "strip-768.jpg",
+      "1440": "strip-1440.jpg",
+      "3440": "strip-3440.jpg"
+    },
+    "reference": "strip-before-1440.jpg"
+  }
+]

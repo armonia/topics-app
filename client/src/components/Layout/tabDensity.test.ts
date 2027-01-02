@@ -122,6 +122,14 @@ describe('tabDensity, squeezing tabs that are as wide as their names', () => {
     }
   });
 
+  it('in a narrower strip too, a short name is whole while a longer one has something to give', () => {
+    const tabs = [96, 126, 300, 300].map((naturalPx, i) => ({ naturalPx, active: i === 0 }));
+    const { widths } = tabDensity(466, 6, 28, tabs, true);
+    expect(widths.map(Math.round)).toEqual([96, 126, 113, 113]);
+    // Nothing left in the long ones: now the short one gives too.
+    expect(tabDensity(420, 6, 28, tabs, true).widths.map(Math.round)).toEqual([96, 114, 96, 96]);
+  });
+
   it('in a narrower strip keeps 96, so a cell of 340 shows three tabs of six; a shorter name stays whole', () => {
     const at = (room: number) => tabDensity(room, 6, 28, [300, 300, 300, 300, 300, 90].map((naturalPx, i) => ({ naturalPx, active: i === 0 })), true).widths;
     expect(at(599)).toEqual([96, 96, 96, 96, 96, 90]);

@@ -19,10 +19,11 @@ cosa sulla tab che chiede qualcosa. Sul progetto in primo piano non c'è: lo dic
 SHALL portare al suo posto: git, processi e file nella colonna del progetto, il
 budget nella pagina dei consumi. Sul telefono i numeri NON SHALL esserci.
 
-LE DOMANDE DELLE TAB FUORI VISTA. Quando la fila scorre, in fondo SHALL restare fermo un numero ambra
+LE DOMANDE DELLE TAB FUORI VISTA. Quando la fila scorre, in fondo SHALL restare fermo un numero sull'ambra piena delle tab che chiedono,
 con quante domande aspettano nelle tab che non si vedono, di chat o di progetto: un clic SHALL portare alla prima.
 Una tab in vista lo dice da sé e NON SHALL contare qui, come la chat in primo piano, che ha le domande sullo schermo.
-Senza domande fuori vista NON SHALL esserci, né lasciare un posto vuoto.
+Senza domande fuori vista NON SHALL esserci, né lasciare un posto vuoto. Se le tab ci stanno tutte NON SHALL
+comparire: NON SHALL tagliare lui l'ultima tab col posto che prende.
 
 #### Scenario: due tab in una finestra larga
 - **GIVEN** un progetto con un file modificato, a 1440 px, con due tab

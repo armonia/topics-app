@@ -129,8 +129,8 @@ export function tabDensity(
 
 /**
  * The long names give room first, down to two words; only if that is not enough the
- * short ones are cut too, then the numbers beside them go, and in a narrow strip
- * every name gives a little more.
+ * short ones are cut too, then the numbers beside them go. In a narrow strip the long
+ * names then give a little more, and the short ones only after them.
  */
 function cutLongestFirst(
   widths: readonly number[],
@@ -142,8 +142,9 @@ function cutLongestFirst(
   const shortMin = widths.map((width, i) => Math.min(width, Math.max(floors[i]!, TWO_WORDS_PX)));
   const longMin = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? shortMin[i]! : width);
   const allMin = widths.map((width, i) => Math.min(width, floors[i]!));
+  const longLeast = widths.map((width, i) => width > SHORT_NAME_MAX_PX ? allMin[i]! : shortMin[i]!);
   let from: readonly number[] = widths;
-  for (const to of [longMin, shortMin]) {
+  for (const to of [longMin, shortMin, longLeast]) {
     if (sum(to) <= roomPx) return commonCut(from, to, bonus, roomPx);
     from = to;
   }

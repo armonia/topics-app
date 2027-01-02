@@ -83,11 +83,11 @@ test.describe("the person's bubble", () => {
 
     test(`${colorScheme} ${width}: a link, code, a quote and a file in a comment`, async ({ page }) => {
       await paint(page, colorScheme, width);
-      // A comment sent by this test is "via API" and gets no bubble: served as one written here, with a file.
+      // A comment sent by this test is an agent's note, folded and with no bubble: served as one written here, with a file.
       await page.route(`**/api/boards/${BOARD}/tasks/${taskId}`, async (route) => {
         const response = await route.fetch();
         const data = (await response.json()) as { comments: Record<string, unknown>[] };
-        await route.fulfill({ response, json: { ...data, comments: data.comments.map((c) => ({ ...c, origin: "interface", media: [file] })) } });
+        await route.fulfill({ response, json: { ...data, comments: data.comments.map((c) => ({ ...c, origin: "interface", author: "user", agentNote: false, media: [file] })) } });
       });
       await page.goto(`/task/${taskId}`);
       const bubble = page.getByTestId("task-detail-drawer").locator(".user-bubble").filter({ hasText: "See the list" });

@@ -67,7 +67,7 @@ import { useStripWheel } from '../../hooks/useStripWheel';
 import { chatApi } from '../../lib/apiChat';
 import { isResident } from '../../state/pane/residency/registry';
 import { tabDensity, type TabDensityMode } from './tabDensity';
-import { clearLiveWidths, liveTabWidth, stripPlan, writeLiveWidths } from './tabDragWidths';
+import { clearLiveWidths, liveTabWidth, stripOverflows, stripPlan, writeLiveWidths } from './tabDragWidths';
 import { numbersRoom, stripTab, type StripTab } from './stripTab';
 import { WHOLE_NAME_MAX_PX, holdsTitleWidth, useTabNameWidths } from './useTabNameWidths';
 import { ProjectTabNumbers } from './ProjectTabNumbers';
@@ -1854,7 +1854,7 @@ export function PaneTabBar({ panes, activePaneId, onActivate, onClose, onCloseIm
         );
       })}
         </div>
-        {!asTitle && <StripQuestions stripRef={scrollContainerRef} panes={panes} activePaneId={activePaneId} topics={topics} />}
+        {!asTitle && stripOverflows(densityMeasure, plannedWidths) && <StripQuestions stripRef={scrollContainerRef} panes={panes} activePaneId={activePaneId} topics={topics} />}
       </div>
 
       {/* Edge-split preview — a narrow strip at the bar's left or right edge

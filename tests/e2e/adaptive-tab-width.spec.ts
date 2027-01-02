@@ -250,6 +250,9 @@ test("however full the strip, the questions behind a project are counted on its 
     const row = bar.locator("[data-tab-list]");
     const kept = bar.getByTestId("strip-questions");
     await expect(kept.locator("[data-count]")).toHaveText("2");
+    // The full amber of a tab that asks, and the black that reads on it.
+    await expect(kept).toHaveCSS("background-color", "rgb(255, 167, 38)");
+    await expect(kept.locator("[data-count]")).toHaveCSS("color", "rgb(0, 0, 0)");
     await expect(row).toHaveJSProperty("scrollLeft", 0);
     expect(await bar.locator("[data-pane-id]").evaluateAll((tabs) => tabs.filter((t) => {
       const label = t.querySelector<HTMLElement>('[data-testid="pane-tab-label"]')!;
@@ -263,6 +266,13 @@ test("however full the strip, the questions behind a project are counted on its 
     const still = await place();
     expect(still).toEqual({ x: still.x, inBar: true, clearOfTabs: true, covered: false });
     await page.screenshot({ path: `${SHOTS}/tabs-asked-1024.jpg`, quality: 80, clip: { x: 0, y: 0, width: 1024, height: 120 } });
+    // Wide enough again for every tab: it leaves, and does not hold its place by cutting the last one.
+    await page.setViewportSize({ width: 1900, height: 900 });
+    await expect(kept).toHaveCount(0);
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1024, height: 900 });
+    await expect(kept.locator("[data-count]")).toHaveText("2");
+    expect(await place()).toEqual(still);
     // By hand, a little: it does not move, and neither does the strip on its own.
     await row.hover();
     await page.mouse.wheel(0, 200);

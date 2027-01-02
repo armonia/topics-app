@@ -5,7 +5,7 @@
 import { expect, test } from 'bun:test';
 import { tabDensity } from './tabDensity';
 import { stripTab, type StripTab } from './stripTab';
-import { clearLiveWidths, liveTabWidth, stripPlan, writeLiveWidths } from './tabDragWidths';
+import { clearLiveWidths, liveTabWidth, stripOverflows, stripPlan, writeLiveWidths } from './tabDragWidths';
 
 const tabs: StripTab[] = [
   { paneId: 'a', naturalPx: 260, active: true, weight: 1 },
@@ -19,6 +19,13 @@ test('a squeezed strip gets the widths of the density rule, and React only when 
   expect(narrower!.widths).not.toEqual(wider!.widths);
   expect(narrower!.drawn).toBe(wider!.drawn);
   expect(stripPlan(at(500), tabs, true).drawn).not.toBe(wider!.drawn);
+});
+
+test('a strip its tabs fill to the last pixel does not overflow, one tab more does', () => {
+  const widths = stripPlan(at(400), tabs, true).widths;
+  expect(widths[0]! + widths[1]! + 4).toBeCloseTo(400, 0);
+  expect(stripOverflows(at(400), widths)).toBe(false);
+  expect(stripOverflows(at(400), [...widths, 96])).toBe(true);
 });
 
 test('a number that leaves needs React, the name that shortens before it does not', () => {

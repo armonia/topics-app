@@ -1,9 +1,12 @@
 /**
  * The questions of the tabs a full strip has scrolled out of sight (LAYOUT-TABS-02):
  * one amber number that stays at the end of the strip. A tab in sight carries its
- * own, so it is not counted here: the same question is never said twice.
+ * own, so it is not counted here: the same question is never said twice. Drawn only
+ * when the tabs overflow without it: else the room it takes cut the last tab, and that kept it there.
  */
 import { useEffect, useState, type RefObject } from 'react';
+import { cn } from '@/lib/utils';
+import { ASKING_SIGNAL_SURFACE } from '@/lib/selectionStyles';
 import { paneChatIds } from '../../state/attentionRollups';
 import { openChatWithQuestions, sumQuestions, useQuestionsByChat } from '../../state/chatQuestions';
 import type { Pane } from '../../state/pane/types';
@@ -53,8 +56,8 @@ export function StripQuestions({ stripRef, panes, activePaneId, topics }: {
   const out = useOutOfSight(stripRef, asking.map(({ id }) => id).join(' '));
   const chats = asking.filter(({ id }) => out.has(id)).flatMap((tab) => tab.chats);
   return chats.length === 0 ? null : (
-    <span className="shrink-0 flex items-center app-no-drag" data-testid="strip-questions">
-      <QuestionsChip topicIds={chats} onOpen={openChatWithQuestions} />
+    <span className={cn('shrink-0 flex items-center rounded-md app-no-drag', ASKING_SIGNAL_SURFACE)} data-testid="strip-questions">
+      <QuestionsChip topicIds={chats} onOpen={openChatWithQuestions} onFill />
     </span>
   );
 }
