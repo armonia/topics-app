@@ -96,11 +96,14 @@ export function RowEnd({ state, since, last, time, word, plain }: {
   /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
   plain?: boolean;
 }) {
+  const tr = useT();
+  // «1 d» on a quiet row is a day of silence: the same figure on one that works or waits says it is a duration.
+  const lasts = (state === 'working' || state === 'waiting') && !!since;
   return (
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined}>
       {state === 'error' && word
         ? <span className="row-end-word">{word}</span>
-        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>}
+        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} suffix={lasts ? tr('rowState.for') : undefined} />}</span>}
     </div>
   );
 }

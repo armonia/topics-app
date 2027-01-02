@@ -199,3 +199,34 @@ fn the_badge_of_the_phone_counts_what_the_bell_counts() {
         assert_eq!(counts_on_bell(&row, now), counted, "{row}");
     }
 }
+
+/// ATTN-19: a chat with a wait of its own is `working` between its turns too, so
+/// the state alone keeps the hour of days ago.
+#[test]
+fn a_turn_that_opens_over_a_wait_says_when_it_began() {
+    let fake = Fake::default();
+    let mut store = AttentionStore::new(Box::new(fake.clone()));
+    let wait = json!({ "local:w": { "kind": "local", "label": "x.done", "startedAt": "2026-12-31T17:48:24.000Z" } });
+    let wait = wait.as_object().cloned().unwrap_or_default();
+    store.set_background_tasks("topic:a", &wait);
+    let waiting = store.get_attention("topic:a");
+    assert_eq!((&waiting["state"], waiting.get("turnSince")), (&json!("working"), None));
+
+    fake.world().began = Some("2027-01-02T11:12:30.000Z".into());
+    fake.world().log.clear();
+    store.turn_started("topic:a", None, None);
+    let open = store.get_attention("topic:a");
+    assert_eq!((&open["turnSince"], &open["since"]), (&json!("2027-01-02T11:12:30.000Z"), &waiting["since"]));
+    assert_eq!(fake.world().log.iter().filter(|e| e[0] == "frame").count(), 1, "the windows hear of it");
+
+    // Said twice, it is the same turn.
+    fake.world().began = Some("2027-01-02T12:00:00.000Z".into());
+    store.turn_started("topic:a", None, None);
+    assert_eq!(store.get_attention("topic:a")["turnSince"], "2027-01-02T11:12:30.000Z");
+
+    store.turn_ended("topic:a", TurnEnd { turn_id: Some("m1".into()), outcome: Some("done".into()), ..Default::default() });
+    let closed = store.get_attention("topic:a");
+    assert_eq!((&closed["state"], closed.get("turnSince")), (&json!("working"), None));
+    store.turn_started("topic:a", None, None);
+    assert_eq!(store.get_attention("topic:a")["turnSince"], "2027-01-02T12:00:00.000Z");
+}

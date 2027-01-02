@@ -22,6 +22,8 @@ pub struct World {
     pub engaged: HashSet<String>,
     pub servers: HashSet<(String, String)>,
     pub described: Vec<(String, Value)>,
+    /// When the next turn to open began; `None`: nobody knows, as in the recorded cases.
+    pub began: Option<String>,
     pub recorded: HashSet<String>,
 }
 
@@ -102,6 +104,9 @@ impl AttentionPorts for Fake {
     }
     fn is_server_task(&self, subject: &str, task_id: &str) -> bool {
         self.world().servers.contains(&(subject.to_string(), task_id.to_string()))
+    }
+    fn turn_began(&self, _subject: &str, _last_end: Option<&str>) -> Option<String> {
+        self.world().began.clone()
     }
     fn is_subagent(&self, subject: &str) -> bool {
         self.world().subagents.contains(subject)
