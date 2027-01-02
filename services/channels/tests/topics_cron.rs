@@ -346,3 +346,29 @@ fn an_edit_of_a_clocked_job_reaches_both_sides_or_none() {
         assert_eq!((definition(&h, "clock-1"), topics.lock().unwrap()[0].clone()), before, "{extra:?}: half an edit");
     }
 }
+
+/// The definition of a clocked job is paused in the file on purpose: `show` printed it as it was, and every job that
+/// Topics starts read as paused (1 January).
+/// @covers CRONCLI-01
+#[test]
+fn show_says_whether_a_clocked_job_really_runs() {
+    let (url, topics) = fake_topics();
+    let h = home("show");
+    topics.lock().unwrap().push(topic_job("clock-1", "Con consegna", true));
+    let show = |id: &str| serde_json::from_str::<Value>(&out(&run(&h, &url, &["cron", "show", id]))).unwrap();
+
+    let on = show("clock-1");
+    assert_eq!(on["paused"], false, "on in Topics, paused in the file: it runs");
+    assert_eq!((&on["startedBy"], &on["nextRunAt"]), (&json!("Topics"), &json!("2026-12-05T07:00:00.000Z")));
+    assert_eq!(on["schedule"]["expr"], "0 8 * * *", "the time is the clock's");
+    let file = definition(&h, "clock-1");
+    assert_eq!((&on["run"], &on["deliver"]), (&file["run"], &file["deliver"]), "the body stays the file's");
+    assert_eq!(file["paused"], true, "reading changes nothing");
+
+    topics.lock().unwrap()[0]["enabled"] = json!(false);
+    let off = show("clock-1");
+    assert_eq!((&off["paused"], &off["nextRunAt"]), (&json!(true), &Value::Null), "off in Topics: it does not run");
+
+    let own = show("file-only");
+    assert_eq!((&own["paused"], own.get("startedBy")), (&json!(false), None), "a job of the file alone is read as it is");
+}

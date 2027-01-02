@@ -490,7 +490,20 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
             Some(0)
         }
         // the clock launches `cron-run` by itself: running it by hand stays the file's way
-        "run" | "runs" | "get" | "show" if clock.is_some() => None,
+        "run" | "runs" if clock.is_some() => None,
+        // The file keeps the definition paused so that it does not start twice: whether the job runs, and when, is the
+        // clock's to say (on 1 January a morning report told the owner that working jobs were paused)
+        "get" | "show" if clock.is_some() && !runs_here => {
+            let mut j = file.iter().find(|j| j["id"] == id.as_str()).cloned().unwrap_or_default();
+            let on = target["enabled"] == true;
+            j["paused"] = json!(!on);
+            j["schedule"] = target["schedule"].clone();
+            j["nextRunAt"] = if on { target["nextRunAt"].clone() } else { Value::Null };
+            j["startedBy"] = json!("Topics");
+            println!("{}", serde_json::to_string_pretty(&j).unwrap());
+            Some(0)
+        }
+        "get" | "show" if clock.is_some() => None,
         "run" => Some(tc::run_now(&base, &id).map_or_else(|e| fail(e).unwrap(), |_| {
             if rest.iter().any(|a| a == "--json") { println!("{}", json!({"ok": true, "enqueued": true, "jobId": id})) } else { println!("avviato") }
             0
