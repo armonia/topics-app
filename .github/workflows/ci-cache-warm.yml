@@ -17,6 +17,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the compiled test server of another run
 
 concurrency:
   group: ci-cache-warm

@@ -5,7 +5,7 @@ description: >
   where a cold build outlasts the wait for the server.
 inputs:
   save:
-    description: "'true' only in ci-cache-warm.yml: an entry saved outside main is read by nobody else."
+    description: "'true' only in ci-cache-warm.yml: what a run outside main keeps is read by nobody else."
     default: 'false'
 runs:
   using: composite
@@ -18,16 +18,16 @@ runs:
       id: key
       shell: bash
       run: echo "key=$(scripts/ci-test-server-key.sh)" >> "$GITHUB_OUTPUT"
+    # Red never: whatever stops the download, the next step compiles it.
     - name: Take it from main
       id: program
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          server-rs/target/release/topics-server-rs
-          native/turn-host/target/release/turn-host
-        key: ${{ steps.key.outputs.key }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KEY: ${{ steps.key.outputs.key }}
+      run: if timeout 120 scripts/ci-test-server-fetch.sh "$KEY"; then echo "found=true" >> "$GITHUB_OUTPUT"; fi
     - name: Build
-      if: ${{ steps.program.outputs.cache-hit != 'true' }}
+      if: ${{ steps.program.outputs.found != 'true' }}
       shell: bash
       env:
         CARGO_PROFILE_RELEASE_LTO: "false"
@@ -43,10 +43,12 @@ runs:
         chmod +x server-rs/target/release/topics-server-rs native/turn-host/target/release/turn-host
         echo "TOPICS_TEST_SERVER_BIN=$PWD/server-rs/target/release/topics-server-rs" >> "$GITHUB_ENV"
     - name: Keep it for everybody
-      if: ${{ inputs.save == 'true' && steps.program.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v4
+      if: ${{ inputs.save == 'true' && steps.program.outputs.found != 'true' }}
+      uses: actions/upload-artifact@v4
       with:
+        name: ${{ steps.key.outputs.key }}
         path: |
           server-rs/target/release/topics-server-rs
           native/turn-host/target/release/turn-host
-        key: ${{ steps.key.outputs.key }}
+        retention-days: 14
+        if-no-files-found: error

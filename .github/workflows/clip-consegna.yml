@@ -55,6 +55,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read # the compiled test server of another run
 
 jobs:
   clip:

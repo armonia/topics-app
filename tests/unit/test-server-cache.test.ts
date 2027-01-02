@@ -61,6 +61,31 @@ describe("the key of the compiled test server", () => {
   });
 });
 
+describe("whose program is run", () => {
+  const FETCH = "scripts/ci-test-server-fetch.sh";
+  const KEY = "test-server-bin-v1-x";
+  const from = (id: number, branch: string, owner = 1, expired = false) => ({ id, expired, workflow_run: { head_branch: branch, head_repository_id: owner, repository_id: 1 } });
+  function fetched(...artifacts: object[]) {
+    const bin = join(repo, "bin");
+    mkdirSync(bin, { recursive: true });
+    copyFileSync(join(ROOT, FETCH), join(repo, FETCH));
+    writeFileSync(join(repo, "list.json"), JSON.stringify({ artifacts }));
+    // The download names the artifact and brings nothing: here only the choice counts.
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$2" in *name=${KEY}*) cat list.json ;; *) echo "asked $2" >&2; exit 9 ;; esac\n`, { mode: 0o755 });
+    return Bun.spawnSync(["/bin/bash", FETCH, KEY], {
+      cwd: repo,
+      env: { ...gitEnv(), PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: "o/r", GITHUB_REF_NAME: "mine" },
+      stdout: "pipe",
+      stderr: "pipe",
+    }).stderr.toString();
+  }
+  it.if(Bun.which("jq") !== null)("one of main or of this branch, never of a fork, of another branch or expired", () => {
+    expect(fetched(from(1, "main", 2), from(2, "other"), from(3, "main", 1, true))).toBe("");
+    expect(fetched(from(1, "main", 2), from(4, "main"))).toContain("artifacts/4/zip");
+    expect(fetched(from(1, "mine", 2), from(5, "mine"))).toContain("artifacts/5/zip");
+  });
+});
+
 describe("who writes the entry", () => {
   const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
   const uses = (path: string) => [...read(path).matchAll(/uses: \.\/\.github\/actions\/build-test-server\n(?:\s+if: .*\n)?(?:\s+with:\n\s+save: '(\w+)')?/g)].map((m) => m[1]);
@@ -75,6 +100,6 @@ describe("who writes the entry", () => {
   it("the build checks what it read before anybody can keep it", () => {
     const action = read(".github/actions/build-test-server/action.yml");
     expect(action.indexOf("--check server-rs/target")).toBeGreaterThan(action.indexOf("cargo build"));
-    expect(action.indexOf("actions/cache/save@")).toBeGreaterThan(action.indexOf("--check server-rs/target"));
+    expect(action.indexOf("actions/upload-artifact@")).toBeGreaterThan(action.indexOf("--check server-rs/target"));
   });
 });
