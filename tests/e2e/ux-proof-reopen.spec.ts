@@ -257,7 +257,7 @@ test.describe("Topics — the archive is off the boot path", () => {
     const [row, box] = [await strip.boundingBox(), await field.boundingBox()];
     expect(row!.y + row!.height).toBeLessThanOrEqual(box!.y + 1);
     expect(row!.height).toBeLessThan(60);
-    for (const w of [375, 768, 1440, 3440]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(900); await page.screenshot({ path: `test-results/proof/reopen-${w}.jpg`, type: "jpeg", quality: 80 }); }
+    for (const w of [375, 768, 1440, 3440]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(900); await page.screenshot({ path: `test-results/proof/reopen-${w}.png` }); }
     await page.setViewportSize({ width: 1440, height: 900 });
     refuses = false;
     await retry.click();

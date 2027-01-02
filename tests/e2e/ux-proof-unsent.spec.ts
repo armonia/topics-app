@@ -126,7 +126,7 @@ test.describe.serial("Unsent messages banner", () => {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.screenshot({ path: `${SHOTS}/unsent-banner-desktop.png` });
-    for (const w of [375, 768, 1440, 3440]) { await page.setViewportSize({ width: w, height: 800 }); await page.waitForTimeout(900); await page.screenshot({ path: `test-results/proof/unsent-${w}.jpg`, type: "jpeg", quality: 80 }); }
+    for (const w of [375, 768, 1440, 3440]) { await page.setViewportSize({ width: w, height: 800 }); await page.waitForTimeout(900); await page.screenshot({ path: `test-results/proof/unsent-${w}.png` }); }
     await page.setViewportSize({ width: 1280, height: 800 });
 
     // Click the row: the chat it names comes to the front as the active tab.
