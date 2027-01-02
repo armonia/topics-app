@@ -161,6 +161,10 @@ impl StreamPorts for Ports {
         Ports::read_row_body(self, row_id)
     }
 
+    fn row_closed(&self, row_id: &str) -> bool {
+        self.db("row closed", |db| db.query_row("SELECT COALESCE(partial, 0) = 0 FROM messages WHERE id = ?", [row_id], |r| r.get(0)).optional()).flatten().unwrap_or(false)
+    }
+
     fn last_message_id(&self, session_key: &str) -> Option<String> {
         self.db("last row", |db| db.query_row("SELECT id FROM messages WHERE session_key = ? ORDER BY sort_order DESC LIMIT 1", [session_key], |r| r.get(0)).optional())?
     }

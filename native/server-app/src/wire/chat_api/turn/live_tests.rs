@@ -132,6 +132,34 @@ async fn an_answer_that_comes_after_the_close_stays_on_the_row_under_the_cut() {
     assert!(blocks.contains("Response timed out") && blocks.contains("The words that came late."), "{blocks}");
 }
 
+/// After a restart a message sent again was picked up a second time: two streams on one row.
+/// The provider spoke to the second; the first heard nothing, and when the process went idle
+/// it wrote its timeout over the answer.
+/// @covers TIMEDOUT-02
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stream_nobody_speaks_to_leaves_the_answer_of_the_other_alone() {
+    for (name, grace_ms, hard_ms) in [("live-deaf-grace", 150, 600_000), ("live-deaf-hard", 600_000, 250)] {
+        let (app, fake) = with_fake(name).await;
+        *lock(&fake.alive) = Some(true);
+        let mut deaf = silent_turn(&app, grace_ms, hard_ms);
+        let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+        lock(&ports.live).provider = app.services.get::<Registry>().try_get(None);
+        let input = api::TurnInput { session_key: "topic:b".into(), topic: ports.topic_by_id("b"), provider_name: "fake".into(), is_reattach: true, ..api::TurnInput::default() };
+        let mut heard = ChatStream::start(Arc::new(ports), input, Windows { soft_ms: 600_000, grace_ms: 600_000, hard_ms: 600_000 });
+        assert_eq!(heard.row_id(), deaf.row_id(), "control: one row for both");
+        heard.on_event(ProviderEvent::TextDelta("The whole answer.".into()));
+        heard.on_event(ProviderEvent::Done(Value::Null));
+        assert_eq!(answer(&app), ("The whole answer.".into(), false));
+
+        *lock(&fake.alive) = Some(false);
+        let start = std::time::Instant::now();
+        run(&mut deaf, || start.elapsed() > Duration::from_millis(900)).await;
+        assert!(deaf.finalized(), "{name}: it waits for ever");
+        assert_eq!(answer(&app), ("The whole answer.".into(), false), "{name}");
+        assert_eq!(*lock(&fake.aborts), [], "{name}: the provider was told to stop the turn that came next");
+    }
+}
+
 /// CHAT-REL-03, the hard cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_hard_cap_spares_a_live_process_and_closes_a_provider_that_cannot_tell() {
