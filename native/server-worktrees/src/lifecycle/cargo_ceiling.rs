@@ -150,6 +150,14 @@ fn lock_profile(profile: &Path) -> Option<Vec<File>> {
     there.map(|path| File::options().read(true).write(true).open(path).ok().filter(|file| file.try_lock().is_ok())).collect()
 }
 
+/// Not by closing them alone: a process the server starts at that moment holds a copy of the
+/// files for an instant, and whoever builds next would find them taken.
+fn give_back<'a>(locks: impl Iterator<Item = &'a File>) {
+    locks.for_each(|lock| {
+        let _ = lock.unlock();
+    });
+}
+
 fn remove(unit: &Unit) {
     for path in &unit.paths {
         // A failure leaves a piece behind: the next round finds it again.
@@ -199,7 +207,7 @@ pub fn trim_cargo_folder(folder: &Path, max: u64, now: SystemTime, cargo_at_work
         remove(unit);
         held = held.saturating_sub(unit.bytes);
     }
-    drop(locks);
+    give_back(locks.iter().flatten());
     Some(CargoTrim { folder: folder.to_path_buf(), before, after: bytes_of(&read_units(&profiles)) })
 }
 
@@ -250,7 +258,7 @@ pub fn trim_own_targets(project: &Path, shared: u64, max: u64, now: SystemTime) 
             // A failure leaves a piece behind: the next round finds it again.
             let _ = fs::remove_dir_all(profile);
         }
-        drop(locks);
+        give_back(locks.iter().flatten());
         let after = bytes_of(&read_units(&profiles_of(&folder)));
         held = held.saturating_sub(before.saturating_sub(after));
         done.push(CargoTrim { folder, before, after });

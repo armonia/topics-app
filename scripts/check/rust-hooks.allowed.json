@@ -1,56 +1,8 @@
 [
   {
-    "reason": "Missing (02/01): a card whose delivery is already in main starts again with an agent instead of closing; the question is written and never asked.",
-    "functions": [
-      "topics_server_dispatcher::HostPorts::has_delivery_landed native/server-dispatcher/src/ports.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): no model judges whether a card held here for its words needs the files of this machine; the text rule decides alone.",
-    "functions": [
-      "topics_server_dispatcher::HostPorts::classify_local_files native/server-dispatcher/src/ports.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): a card stopped on an engine with no quota never moves to jcode by itself.",
-    "functions": [
-      "topics_server_dispatcher::HostPorts::engine_model_is_free native/server-dispatcher/src/ports.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): a turn cut by an outage tells the person to send the message again also where the sweep resends it.",
-    "functions": [
-      "topics_server_chat_api::StreamPorts::outage_cut_picked_up native/server-chat-api/src/ports.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): a sub-agent asked with the model of its parent starts on Sonnet when the chat has no model of its own.",
-    "functions": [
-      "topics_server_native_agent::RuntimeHost::default_model native/server-native-agent/src/ports.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): after a refusal for too many requests the resume sends again without asking whether the limit is still full.",
-    "functions": [
-      "topics_server_chat::ResumeHost::rate_limit_free native/server-chat/src/ports/resume.rs"
-    ]
-  },
-  {
     "reason": "Missing (02/01), small: the folders removed by the round of the finished sessions are not written in the log.",
     "functions": [
       "topics_server_worktrees::SweepHost::log native/server-worktrees/src/cleanup/idle_sweep.rs"
-    ]
-  },
-  {
-    "reason": "Missing (01/01): an attempt left running is never closed, and its card stands still.",
-    "functions": [
-      "topics_server_landing::FlowHost::sees_streams native/server-landing/src/ports/flow.rs"
-    ]
-  },
-  {
-    "reason": "Missing (01/01): in a turn that started by itself a mail or a Google action waits for a confirmation nobody is there to give.",
-    "functions": [
-      "topics_server_shared::OutboundGatePort::unattended native/server-shared/src/ports/g3.rs"
     ]
   },
   {
@@ -63,19 +15,6 @@
     "reason": "Missing (01/01): while a delivery waits for its checks the chat of the agent shows no progress.",
     "functions": [
       "topics_server_landing::FlowHost::running_tool_call native/server-landing/src/ports/flow.rs"
-    ]
-  },
-  {
-    "reason": "Missing (01/01): the weight of the start always asks for a message first, and the conflicts between rules are not shown.",
-    "functions": [
-      "topics_server_context::Host::latest_envelope native/server-context/src/lib.rs",
-      "topics_server_context::Host::rule_conflicts native/server-context/src/lib.rs"
-    ]
-  },
-  {
-    "reason": "Missing (01/01), rare: the age of the terminal bridge.",
-    "functions": [
-      "topics_server_agents_around::BridgeHost::identify_bridge native/server-agents-around/src/ports.rs"
     ]
   },
   {

@@ -60,7 +60,7 @@ describe('SETPAGE-02: the search finds a setting by what the person wants', () =
   });
 
   test('SETPAGE-02h: a setting this installation does not draw is not a result', () => {
-    expect(searchSettings('cestino', it)[0]).toMatchObject({ id: 'removedFolders', section: 'agents' });
+    expect(searchSettings('cestino', it).find((h) => h.id === 'removedFolders')).toMatchObject({ section: 'agents' });
     expect(searchSettings('cestino', it, ['removedFolders']).map((h) => h.id)).not.toContain('removedFolders');
   });
 

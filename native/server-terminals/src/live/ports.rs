@@ -624,7 +624,8 @@ mod tests {
         let lsof = std::env::temp_dir().join(format!("bridge-holder-{}", std::process::id()));
         std::fs::write(&lsof, format!("#!/bin/sh\necho {}\n", bridge.id())).unwrap();
         std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        // As in the server: a runtime of this thread alone would never move what `block_on` waits for.
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         let found = {
             let _inside = runtime.enter();
             bridge_holder(lsof.to_str().unwrap(), "/tmp/any.sock")

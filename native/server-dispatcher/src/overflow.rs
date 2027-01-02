@@ -81,6 +81,19 @@ fn node_bound(task: &Task) -> bool {
     text(task, "claudeTaskId").is_some_and(|id| id.starts_with("node-run:"))
 }
 
+/// What a card needs of a machine, asked at most once however many machines it is tried on.
+struct Needs<'a> {
+    card: &'a Value,
+    full: std::cell::OnceCell<Option<Vec<String>>>,
+    plain: std::cell::OnceCell<Option<Vec<String>>>,
+}
+
+impl<'a> Needs<'a> {
+    fn of(card: &'a Value) -> Self {
+        Self { card, full: Default::default(), plain: Default::default() }
+    }
+}
+
 impl Engine {
     fn machines(self: &Rc<Self>) -> Option<Result<Vec<Value>, crate::ports::PortError>> {
         self.ports.overflow_machines()
@@ -508,13 +521,14 @@ impl Engine {
         let card_mb = self.predicted_mb_of(task, dispatch_model);
         let Some(Ok(machines)) = self.sent_machines() else { return false };
         let bridged = cloud_only && self.bridge_covers(task, &card);
+        let needs = Needs::of(&card);
         machines.iter().any(|m| {
             let id = str_of(m, "id");
             Some(id) != local.as_deref()
                 && !skip.iter().any(|s| s == id)
                 && yes(m, "online")
                 && (!cloud_only || str_of(m, "kind") == "cloud")
-                && self.fits_card(m, &card, bridged)
+                && self.fits_card(m, &needs, bridged)
                 && !self.ports.machine_lacks_model(m, model.as_deref())
                 && self.has_room(m, Some(card_mb))
         })
@@ -662,6 +676,7 @@ impl Engine {
             None => return false,
         };
         let skip = string_list(task, "overflowSkipMachines");
+        let needs = Needs::of(&card);
         let machines: Vec<Value> = listed
             .into_iter()
             .filter(|m| {
@@ -669,7 +684,7 @@ impl Engine {
                 id != local
                     && (!cloud_only || str_of(m, "kind") == "cloud")
                     && !skip.iter().any(|s| s == id)
-                    && self.fits_card(m, &card, cloud_only)
+                    && self.fits_card(m, &needs, cloud_only)
                     && round.by_machine.get(id).copied().unwrap_or(0) < OVERFLOW_MAX_PER_ROUND
             })
             .collect();
@@ -841,7 +856,8 @@ impl Engine {
             let (root, home) = self.repo_of(task);
             bridged = self.ports.needs_mac_bridge(&card, root.as_deref(), &home) && self.bridge_covers(task, &card);
         }
-        if let Some(holder) = others.iter().find(|m| self.fits_card(m, &card, bridged)) {
+        let needs = Needs::of(&card);
+        if let Some(holder) = others.iter().find(|m| self.fits_card(m, &needs, bridged)) {
             return self.ports.capability_wait_reason(missing, Some(str_of(holder, "name")));
         }
         let plain = self.ports.requires_without_pictures(&card);
@@ -852,10 +868,10 @@ impl Engine {
     }
 
     /// The bridge covers the card, picture included: the cloud then needs no browser of its own declared.
-    fn fits_card(self: &Rc<Self>, machine: &Value, card: &Value, bridged: bool) -> bool {
+    fn fits_card(self: &Rc<Self>, machine: &Value, needs: &Needs<'_>, bridged: bool) -> bool {
         let requires = match bridged && str_of(machine, "kind") == "cloud" {
-            true => self.ports.requires_without_pictures(card),
-            false => self.ports.effective_requires(card),
+            true => needs.plain.get_or_init(|| self.ports.requires_without_pictures(needs.card)),
+            false => needs.full.get_or_init(|| self.ports.effective_requires(needs.card)),
         };
         self.ports.machine_fits_requires(machine, requires.as_deref())
     }
@@ -879,9 +895,10 @@ impl Engine {
             Some(Err(_)) => return true,
             None => Vec::new(),
         };
+        let wanted = Needs::of(&card);
         let node = |m: &Value| {
             let id = str_of(m, "id");
-            Some(id) != local.as_deref() && str_of(m, "kind") == "node" && yes(m, "online") && !skip.iter().any(|s| s == id) && self.fits_card(m, &card, false)
+            Some(id) != local.as_deref() && str_of(m, "kind") == "node" && yes(m, "online") && !skip.iter().any(|s| s == id) && self.fits_card(m, &wanted, false)
         };
         if listed.iter().any(node) {
             return true;

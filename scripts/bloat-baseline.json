@@ -301,7 +301,7 @@
   "min_clone_lines": 20,
   "duplicated_lines": 597,
   "clone_groups": 23,
-  "max_over_files": 144,
+  "max_over_files": 143,
   "files": {
     "client/src/App.tsx": 1143,
     "client/src/components/Board/Card.tsx": 2275,
@@ -384,7 +384,6 @@
     "native/server-app/src/wire/chat_api/sessions/ports.rs": 1327,
     "native/server-app/src/wire/chat_api/topics/ports.rs": 913,
     "native/server-app/src/wire/chat_api/turn/intake.rs": 933,
-    "native/server-app/src/wire/chat_around/wakes.rs": 822,
     "native/server-app/src/wire/claude_code.rs": 1356,
     "native/server-app/src/wire/fleet/machines/routes.rs": 936,
     "native/server-app/src/wire/fleet/processes/routes.rs": 843,
@@ -515,10 +514,6 @@
       "expires": "2027-02-28"
     },
     "native/server-app/src/wire/chat_api/turn/intake.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/chat_around/wakes.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },

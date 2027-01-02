@@ -1,6 +1,6 @@
 /**
  * The scan that finds the Rust code no program reaches, on small sources.
- * @covers GATE-50
+ * @covers GATE-51
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";

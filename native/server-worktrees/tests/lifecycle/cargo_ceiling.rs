@@ -60,7 +60,8 @@ fn a_build_in_progress_keeps_everything_and_a_link_is_not_followed() {
     build.lock().expect("held");
     trim_cargo_folder(&folder, 0, SystemTime::now(), &|| false);
     assert_eq!(there(&pieces), [true, true, true]);
-    drop(build);
+    // Not by closing it: a process another test starts right now holds a copy for an instant.
+    build.unlock().expect("free");
     let outside = piece(bench.base.join("outside/kept"), 9);
     #[cfg(unix)]
     std::os::unix::fs::symlink(bench.base.join("outside"), folder.join("debug/build/linked")).expect("link");
