@@ -175,7 +175,11 @@ for (const size of SIZES) {
       expect(await scene.status("export")).toBe("review");
       // Left alone, the approval goes too.
       if (whole) {
-        await answer(page, "export", "Approva").click();
+        // The card answered before leaves about now: a press the column moves away from is dropped, and given again.
+        await expect(async () => {
+          await answer(page, "export", "Approva").click({ timeout: 2_000 });
+          await expect(said(page, "export")).toBeVisible({ timeout: 1_000 });
+        }).toPass({ timeout: 15_000 });
         await expect.poll(() => scene.status("export"), { timeout: 20_000 }).toBe("done");
       }
       await pageNeverOpened(page);
