@@ -133,6 +133,11 @@ pub struct AuditCard {
 /// The board behind the landing audit (`server.ts` and the task service).
 pub trait AuditBoard {
     fn get(&self, task_id: &str) -> Option<AuditCard>;
+    /// The verdict written on a card. A pass asks it of every candidate: the board
+    /// answers from that one column, without building the card.
+    fn landing_state_of(&self, task_id: &str) -> Option<LandingState> {
+        self.get(task_id).and_then(|card| card.landing_state)
+    }
     /// Writes `tasks.landing_state`.
     fn record_landing_state(&self, task_id: &str, state: LandingState, checked_at: &str) -> Result<(), String>;
     /// Writes a comment signed by the system, of kind `service`.

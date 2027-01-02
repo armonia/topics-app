@@ -19,7 +19,9 @@ macro_rules! prior_only {
     };
 }
 
-// Left out: a decision ('superseded'), what the push sweep owns ('unpushed'), a
+// A card with no commit has nothing to verify: it is asked about only to withdraw
+// an accusation already written.
+// Left out also: a decision ('superseded'), what the push sweep owns ('unpushed'), a
 // witnessed landing, and a verdict settled less than a day ago.
 const QUERY: &str = concat!(
     "SELECT id, project_id, COALESCE(NULLIF(delivery_branch, ''), CASE WHEN ", prior_only!(), " THEN prior_branch END),
@@ -29,6 +31,8 @@ const QUERY: &str = concat!(
         AND (delivery_commit IS NOT NULL OR (delivery_branch IS NOT NULL AND delivery_branch <> '')
              OR ", prior_only!(), " OR landing_state = 'unlanded')
         AND status IN ('review', 'done')
+        AND (COALESCE(NULLIF(delivery_commit, ''), CASE WHEN ", prior_only!(), " THEN prior_commit END, '') <> ''
+             OR COALESCE(landing_state, '') = 'unlanded')
         AND COALESCE(landing_state, '') NOT IN ('superseded', 'unpushed')
         AND NOT (COALESCE(landing_witnessed, 0) = 1 AND landing_state = 'landed')
         AND NOT (landing_state IN ('landed', 'unverifiable') AND landing_checked_at IS NOT NULL AND landing_checked_at > ?1)"
@@ -57,6 +61,7 @@ pub fn list_landing_audit_candidates(db: &Connection, now_iso: &str) -> Result<V
 mod tests {
     use super::*;
 
+    /// @covers PERF-IDLE-READS-01
     #[test]
     fn who_is_asked_and_about_what() {
         let db = Connection::open_in_memory().unwrap();
@@ -76,8 +81,8 @@ mod tests {
         .unwrap();
         let got = list_landing_audit_candidates(&db, "2026-01-03T00:00:00.000Z").unwrap();
         let ids: Vec<&str> = got.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, ["commit", "branch", "prior", "accused", "seen-out", "stale"]);
-        assert_eq!((got[2].delivery_branch.as_deref(), got[2].delivery_commit.as_deref()), (Some("pb"), Some("pc")));
+        assert_eq!(ids, ["commit", "prior", "accused", "seen-out", "stale"]);
+        assert_eq!((got[1].delivery_branch.as_deref(), got[1].delivery_commit.as_deref()), (Some("pb"), Some("pc")));
         assert!(list_landing_audit_candidates(&db, "never").is_err());
     }
 }
