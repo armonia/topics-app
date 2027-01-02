@@ -216,6 +216,23 @@ async function runOrganizations(engine, browser) {
   await page.close();
 }
 
+/* A CHAT OPENS. The boot draws a project and no chat, so a mock that only a chat reads can break
+ * every one of them under a clean check: on 02/01/2027 `/topics/:id/changes` fell through to the
+ * generic `[]`, and a visitor who opened a chat read «This pane broke». */
+const CHAT = 'ship v1.1';
+
+async function runChat(engine, browser) {
+  const tag = (m) => `[chat ${engine}] ${m}`;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  watchErrors(page, engine, tag);
+  if (!(await open(page, target, tag))) return;
+  const row = page.locator('[data-testid="sidebar-loose"]').getByText(CHAT, { exact: true }).first();
+  const field = page.locator('[data-testid="chat-message-input"]').first();
+  if (!(await row.click({ timeout: 10000 }).then(() => true, () => false))) problemi.push(tag(`the sidebar does not list «${CHAT}»`));
+  else if (!(await field.waitFor({ state: 'visible', timeout: 10000 }).then(() => true, () => false))) problemi.push(tag(`«${CHAT}» opens without its message field`));
+  await page.close();
+}
+
 /* AT REST THE DEMO DRAWS NOTHING (client/src/demo/runtime/rest.ts). Its sessions are
  * always at work, so a visitor who started it and went on reading paid for their
  * loaders as long as the page stayed open. Counted in frames asked for, which does not
@@ -266,6 +283,7 @@ try {
     try {
       await runEngine(engine, browser);
       if (!MUTANT) await runOrganizations(engine, browser);
+      if (!MUTANT) await runChat(engine, browser);
       if (!MUTANT) await runRest(engine, browser);
     } finally {
       await browser.close();
