@@ -294,6 +294,9 @@ test.describe("Kanban board", () => {
     // exact:true — the dnd-kit card is itself role=button and its accessible
     // name (whole card text) also contains the label.
     await reviewCol.getByRole("button", { name: "Approva", exact: true }).click();
+    // The approval waits for «Stop» first: the card moves once its countdown is over, not before.
+    await expect(reviewCol.getByTestId("review-count")).toBeVisible();
+    await expect(page.getByTestId("review-count")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByTestId("kanban-column-done").getByText(text)).toBeVisible({ timeout: 10000 });
     await expect(reviewCol.getByText(text)).not.toBeVisible();
   });
