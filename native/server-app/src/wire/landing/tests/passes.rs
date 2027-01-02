@@ -759,3 +759,28 @@ async fn the_hourly_pass_closes_work_that_is_still_on_main() {
     assert_eq!(hourly_pass(&app).await, "landed");
     assert_eq!(status_of_card(&app), "done");
 }
+
+/// A land that did not see its outcome has the card judged at once, not at the next audit.
+///
+/// @covers LAND-05
+#[tokio::test(flavor = "multi_thread")]
+async fn an_outcome_the_land_did_not_see_is_read_on_main_at_once() {
+    use topics_server_landing::ports::flow::FlowHost;
+
+    let folder = Folder::new("ask");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    // Enough lines of its own to be told apart on main.
+    git(&repo, &["switch", "-q", "topics/card"]);
+    commit(&repo, "work.ts", &(0..5).map(|i| format!("export const work{i} = \"a long line that only this delivery writes, {i}\";\n")).collect::<String>());
+    git(&repo, &["switch", "-q", "main"]);
+    delivered_card(&app, &repo);
+    let judged = || async {
+        blocking(&desk(&app), |desk| desk.flow_host().stamp_landing("t1", "ask")).await.unwrap();
+        value(&app, "SELECT landing_state FROM tasks WHERE id = 't1'")
+    };
+    assert_eq!(judged().await.as_deref(), Some("unlanded"));
+    git(&repo, &["merge", "-q", "--no-edit", "topics/card"]);
+    assert_eq!(judged().await.as_deref(), Some("landed"));
+}

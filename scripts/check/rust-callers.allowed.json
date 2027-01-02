@@ -156,12 +156,6 @@
     ]
   },
   {
-    "reason": "Missing (31/12): the uncertain outcome of a land reaches the card at the periodic round, not at once.",
-    "functions": [
-      "topics_server_landing::audit_one_landing native/server-landing/src/history/landing_audit_pass.rs"
-    ]
-  },
-  {
     "reason": "Missing for people since the server left Bun, rare enough to wait (31/12): the weekly verdict on the quota of the cloud is always empty, so it never decides where a card goes.",
     "functions": [
       "topics_server_metering::CloudQuotaReader::default_bin native/server-metering/src/money/cloud_quota.rs",

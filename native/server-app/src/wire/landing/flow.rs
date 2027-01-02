@@ -486,8 +486,13 @@ impl FlowHost for Host {
         let api = self.tasks_api()?;
         self.entered(|| api.sweep_remote_delivery(project_id, task_id, comment, over)).map_err(|e| e.to_string())
     }
-    /// `ask` is left to the landing audit, which is armed.
+    /// `ask`: the land did not see the outcome, so main is read now and not at the next audit.
     fn stamp_landing(&self, task_id: &str, verdict: &str) -> Result<(), String> {
+        if verdict == "ask" {
+            let sweeps = super::sweeps::Sweeps::of(&self.app()?).ok_or_else(|| not_wired("server-landing::audit_one_landing"))?;
+            self.entered(|| sweeps.audit_card(task_id));
+            return Ok(());
+        }
         if serde_json::from_value::<LandingState>(Value::String(verdict.to_string())).is_err() {
             return Ok(());
         }

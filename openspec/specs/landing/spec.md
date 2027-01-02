@@ -314,6 +314,9 @@ asimmetrici: `unlanded` è l'unico che ACCUSA, e ogni dubbio SHALL cadere su
 decidibile o una supersessione sospetta SHALL dare `unverifiable`, mai
 `unlanded`.
 
+Un land che non ha visto il proprio esito SHALL farlo leggere su main subito, sulla
+sola card che ha chiesto di atterrare, e NON SHALL lasciarlo al giro periodico.
+
 `superseded` NON SHALL mai essere prodotto dall'audit: lo scrive soltanto un
 gesto umano esplicito, e l'audit SHALL lasciare in pace le card che lo portano.
 Un rifiuto NON SHALL scriverlo nemmeno se richiesto.
