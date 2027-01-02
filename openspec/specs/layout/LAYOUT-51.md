@@ -9,7 +9,7 @@ tabella sola (`client/src/lib/rowState.ts`), nell'ordine in cui vince:
 | errore non visto | rosso pieno | triangolo | «Errore: …» |
 | al lavoro | nessuno | il segno che si muove | cosa fa |
 | novità | blu pieno | nessuno | l'ultima frase |
-| in attesa di una PR, una card, un orario, un posto, un altro agente | nessuno | clessidra grigia | «Aspetta: …» |
+| in attesa di una PR, una card, un orario, un posto, un altro agente | nessuno | clessidra grigia | «Aspetta: …» nella chat e sulla card; nella colonna solo nel suggerimento |
 | letta e ferma | nessuno | nessuno | l'orario |
 
 Una domanda SHALL accendere la sua riga, la sua tab e la sua tessera anche mentre l'agente lavora, e il segno di lavoro SHALL
@@ -24,7 +24,12 @@ testa c'è già una freccia, un marchio o l'icona di un progetto SHALL stare dop
 sola domanda di una sola chat è il segno senza numero. Su una
 tab SHALL stare nel suo unico posto in fondo.
 
-UNA FONTE SOLA PER L'ATTESA. La riga di una chat e la riga sopra il suo campo SHALL dire la stessa attesa con le stesse
+NELLA COLONNA UN'ATTESA È LA CLESSIDRA E BASTA. Una riga che aspetta SHALL avere una riga di testo sola: il nome, la clessidra e i
+numeri che ha già. Vale per chat, righe figlie, card annidate, terminali, tessere fissate, e per cartelle e progetti chiusi. Il nome
+intero e cosa aspetta SHALL stare nel suggerimento della clessidra e nella sua etichetta per chi usa un lettore di schermo. Nessuna
+riga della colonna SHALL scrivere «Aspetta», nemmeno una con una novità: lì la seconda riga è l'ultima frase.
+
+UNA FONTE SOLA PER L'ATTESA. La clessidra di una chat e la riga sopra il suo campo SHALL dire la stessa attesa con le stesse
 parole (CHAT-WORK-02), e le card quella che dice il server. Un comando della chat che gira è lavoro, non attesa. Una chat che
 aspetta soltanto NON SHALL contare fra chi lavora nei totali di chi la contiene; chiusi, un progetto e una cartella SHALL
 mostrare la clessidra se dentro qualcuno aspetta e niente di più urgente c'è.
@@ -56,10 +61,12 @@ altro colore: la porta «Chat ferme» del telefono, che ha un numero blu, tiene 
 
 #### Scenario: aspetta una card
 - **GIVEN** una chat ferma che ha aperto una card ancora in corso
-- **THEN** la sua riga resta neutra, con la clessidra in testa e «Aspetta: …» col nome della card, le stesse parole del fondo della chat
+- **THEN** la sua riga resta neutra e su una riga di testo sola, con la clessidra in testa, alta come una riga a riposo
+- **AND** la clessidra, al passaggio e per un lettore di schermo, dice il nome della chat e «Aspetta: …» col nome della card, le stesse
+  parole del fondo della chat
 
 #### Scenario: una superficie fuori dalla tabella
 - **GIVEN** un componente di quelle superfici che scrive `amber-500` o disegna la campanella da sé
 - **THEN** `tests/unit/one-fact-one-signal.test.ts` cade e lo nomina
 
-> Tests: `client/src/lib/rowState.test.ts`, `client/src/state/chatStandsWaiting.test.ts`, `tests/unit/one-fact-one-signal.test.ts`, `tests/e2e/one-fact-one-signal.spec.ts`.
+> Tests: `client/src/lib/rowState.test.ts`, `client/src/components/Sidebar/WaitSign.test.tsx`, `client/src/state/chatStandsWaiting.test.ts`, `tests/unit/one-fact-one-signal.test.ts`, `tests/e2e/one-fact-one-signal.spec.ts`.

@@ -270,50 +270,73 @@ test("DENS-01: a wide group gives every tab its whole name", async ({ page, requ
   )).toEqual([]);
 });
 
+/** The scrolling row of the tabs, and whether the tab in front is inside it. */
+async function row(page: Page, paneId: string) {
+  return densityBar(page, paneId).locator("[data-tab-list]").evaluate((el) => {
+    const [strip, front] = [el.getBoundingClientRect(), el.querySelector('[data-active="true"]')!.getBoundingClientRect()];
+    return { overflow: el.scrollWidth - el.clientWidth, left: el.scrollLeft, frontInSight: front.left >= strip.left - 1 && front.right <= strip.right + 1 };
+  });
+}
+
 test("DENS-02: compact tabs fit and keep every label present", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
   const ids = await seedDensityGrid(page, request);
-  await setGroupWidth(page, ids[0]!, 600);
+  await setGroupWidth(page, ids[0]!, 1000);
 
   const strip = await expectMode(page, ids[0]!, "compact");
-  expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
+  expect((await row(page, ids[0]!)).overflow).toBeLessThanOrEqual(0);
   for (const measured of strip.tabs) {
     expect(measured.labelText, measured.id).not.toBe("");
     expect(measured.labelVisible, measured.id).toBe(true);
-    expect(measured.width, measured.id).toBeGreaterThanOrEqual(measured.active ? 120 : 76);
   }
 });
 
-test("DENS-03: square tabs fit while the active name stays readable", async ({ page, request }) => {
+test("DENS-03: a narrow group shows three named tabs and scrolls, the tab in front in sight, the wheel of a mouse enough", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
   const ids = await seedDensityGrid(page, request);
   await setGroupWidth(page, ids[0]!, 340);
 
-  const strip = await expectMode(page, ids[0]!, "square");
-  expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth);
-  const active = strip.tabs.find((measured) => measured.active)!;
-  expect(active.width).toBeGreaterThanOrEqual(96);
-  expect(active.labelText).not.toBe("");
-  expect(active.labelVisible).toBe(true);
-  for (const measured of strip.tabs.filter((candidate) => !candidate.active)) {
-    expect(Math.abs(measured.width - measured.height), measured.id).toBeLessThanOrEqual(1);
-    expect(measured.hasGlyph, measured.id).toBe(true);
-  }
-});
-
-test("DENS-08: a bar that went square grows back when the room comes back", async ({ page, request }) => {
-  // The measure once read the strip, which shrinks to its tabs: a bar that went
-  // square stayed square on 800px (11/10, split-reorg-budget in CI).
-  test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
-  const ids = await seedDensityGrid(page, request);
-  await setGroupWidth(page, ids[0]!, 340);
-  await expectMode(page, ids[0]!, "square");
-  await setGroupWidth(page, ids[0]!, 1200);
-  // Six whole names want more than 1200 px (LAYOUT-TABS-01): back to names, not full.
   const strip = await expectMode(page, ids[0]!, "compact");
   for (const measured of strip.tabs) {
-    expect(measured.width, measured.id).toBeGreaterThanOrEqual(96);
+    expect(measured.labelVisible, measured.id).toBe(true);
+    // The start of its name, or all of it when that is shorter: never the initial alone.
+    const label = await tab(page, measured.id).getByTestId("pane-tab-label").evaluate((l) => ({ whole: l.scrollWidth <= l.clientWidth + 1, px: l.clientWidth }));
+    if (!label.whole) {
+      expect(measured.width, measured.id).toBeGreaterThanOrEqual(95.5);
+      expect(label.px, `${measured.id}: letters, not one letter`).toBeGreaterThanOrEqual(30);
+    }
   }
+  // Three of them have their icon and the start of their name in sight.
+  const seen = await densityBar(page, ids[0]!).locator("[data-tab-list]").evaluate((el) => {
+    const strip = el.getBoundingClientRect();
+    return Array.from(el.querySelectorAll<HTMLElement>('[data-testid="pane-tab-label"]')).filter((l) => {
+      const name = l.getBoundingClientRect();
+      return name.left >= strip.left && name.left + Math.min(30, name.width) <= strip.right;
+    }).length;
+  });
+  expect(seen).toBeGreaterThanOrEqual(3);
+  expect((await row(page, ids[0]!)).overflow).toBeGreaterThan(200);
+  // The last one, asked for from elsewhere: it comes into view.
+  await tab(page, chatId(2)).click();
+  await expect.poll(async () => (await row(page, ids[0]!)).frontInSight).toBe(true);
+  const box = (await densityBar(page, ids[0]!).boundingBox())!;
+  await page.mouse.move(box.x + 100, box.y + box.height / 2);
+  await page.mouse.wheel(0, -2_000);
+  await expect.poll(async () => (await row(page, ids[0]!)).left, { message: "a wheel that only turns up and down moves it" }).toBe(0);
+});
+
+test("DENS-08: a bar that was squeezed grows back when the room comes back", async ({ page, request }) => {
+  // The measure once read the strip, which shrinks to its tabs: a bar that was
+  // squeezed stayed so on 800px (11/10, split-reorg-budget in CI).
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
+  const ids = await seedDensityGrid(page, request);
+  await setGroupWidth(page, ids[0]!, 340);
+  await expect.poll(async () => (await row(page, ids[0]!)).overflow).toBeGreaterThan(0);
+  await setGroupWidth(page, ids[0]!, 1200);
+  // Six whole names want more than 1200 px (LAYOUT-TABS-01): all in, and wider than squeezed.
+  await expect.poll(async () => (await row(page, ids[0]!)).overflow).toBeLessThanOrEqual(0);
+  const { tabs } = await measureStrip(page, ids[0]!);
+  expect(tabs.filter(({ width }) => width > 145).length).toBeGreaterThan(1);
 });
 
 test("DENS-09: with room to spare a long name is whole, from the first frame", async ({ page, request }) => {
@@ -344,7 +367,7 @@ test("DENS-05: hovering across the strip never changes tab widths", async ({ pag
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
   const ids = await seedDensityGrid(page, request);
   await setGroupWidth(page, ids[0]!, 340);
-  const strip = await expectMode(page, ids[0]!, "square");
+  const strip = await expectMode(page, ids[0]!, "compact");
   const before = Object.fromEntries(strip.tabs.map((measured) => [measured.id, measured.width]));
 
   for (const id of ids) {
@@ -357,7 +380,7 @@ test("DENS-05: hovering across the strip never changes tab widths", async ({ pag
 test("DENS-06: pointer close freezes survivors until the pointer leaves the bar", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
   const ids = await seedDensityGrid(page, request);
-  await setGroupWidth(page, ids[0]!, 600);
+  await setGroupWidth(page, ids[0]!, 1000);
   const before = await expectMode(page, ids[0]!, "compact");
   const beforeGeometry = Object.fromEntries(before.tabs.map((measured) => [measured.id, {
     x: measured.x,
@@ -386,14 +409,14 @@ test("DENS-06: pointer close freezes survivors until the pointer leaves the bar"
   }, { timeout: 8_000, message: "surviving tabs should redistribute after pointerleave" }).toBe(true);
 });
 
-test("DENS-07: a square tab keeps its full name in the tooltip and accessible label", async ({ page, request }) => {
+test("DENS-07: a cut name is whole in the tooltip and accessible label", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-42" });
   const ids = await seedDensityGrid(page, request);
   await setGroupWidth(page, ids[0]!, 340);
-  await expectMode(page, ids[0]!, "square");
+  await expectMode(page, ids[0]!, "compact");
 
-  const square = tab(page, chatId(1));
+  const cut = tab(page, chatId(1));
   const fullName = topics[1]!.name;
-  await expect(square).toHaveAttribute("title", fullName);
-  expect(await square.getAttribute("aria-label")).toContain(fullName);
+  await expect(cut.getByTestId("pane-tab-label")).toHaveAttribute("title", new RegExp(fullName));
+  expect(await cut.getAttribute("aria-label")).toContain(fullName);
 });

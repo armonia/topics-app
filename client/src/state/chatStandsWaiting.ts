@@ -16,7 +16,7 @@ import { saidOf, saidWords, type Said } from './chatSaid';
 import { TOPIC_SUBJECT_PREFIX } from '../../../shared/attention';
 import { useAgentActionStore } from './agentActions';
 import { useAttentionStore } from './attention';
-import { askOfOwner } from './asksByName';
+import { askOfOwner } from '../../../shared/ask-of-owner';
 import { standingOf } from './chatStanding';
 import { useChatWaits, useWorkPulse } from './chatWaits';
 import { useAgentsAtWork, useChildrenOf } from './childWork';

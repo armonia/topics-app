@@ -23,4 +23,8 @@ pub trait CorePorts: Send + Sync {
     fn deadline_from(&self, from_ms: i64, until_hhmm: &str) -> Option<i64>;
     fn publish_block(&self, machine_id: &str, project_id: &str, now_ms: i64);
     fn set_held_resume_block(&self, task_id: &str, block: Option<Value>);
+    /// Marks these card comments as sent to the agent in a message and gives back
+    /// the ones to send: not those whoever asked already read from the thread.
+    fn mark_replies_sent(&self, comment_ids: &[String]) -> Vec<String>;
+    fn replies_held_by_asker(&self, comment_ids: &[String]) -> Vec<String>;
 }

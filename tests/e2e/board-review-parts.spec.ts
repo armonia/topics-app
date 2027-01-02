@@ -48,6 +48,8 @@ test.afterEach(async ({ request }) => { await scene?.dispose(request); });
 const column = (page: Page) => page.getByTestId("kanban-column-review").filter({ visible: true });
 const yours = (page: Page) => column(page).getByTestId("review-yours");
 const moving = (page: Page) => column(page).getByTestId("review-moving");
+/** Delivered with no question: in Review, under their own line, in no number. */
+const others = (page: Page) => column(page).getByTestId("review-others");
 const cardIn = (page: Page, part: (p: Page) => ReturnType<Page["locator"]>, key: string) => part(page).locator(`[data-task-card="${scene.ids[key]}"]`);
 
 /**
@@ -72,7 +74,7 @@ for (const size of SIZES) {
       const asks = cardIn(page, yours, "card");
       await expect(asks.getByTestId("review-ask")).toHaveText(QUESTION);
       await expect(asks.getByText(QUESTION), "the question is said once").toHaveCount(1);
-      await expect(asks.getByTestId("review-answer-0"), "the mark is the fill, not a word").toHaveText("Riprova con un'altra carta");
+      await expect(asks.getByTestId("review-answer-0"), "the asker's pick is filled, and says so").toHaveText("Riprova con un'altra carta · consigliata");
       await expect(cardIn(page, yours, "form").getByTestId("review-ask")).toHaveText("Va bene il testo «Ti rispondiamo entro domani»?");
       // The card is its four lines: nothing of the whole card is left on it.
       await expect(asks.locator('[data-testid^="card-"]:not([data-testid="card-more"])')).toHaveCount(0);
@@ -98,14 +100,17 @@ for (const size of SIZES) {
         return (await composer.boundingBox())!.y - (await row.boundingBox())!.y - (await row.boundingBox())!.height;
       }, { message: "the last card is whole above the field" }).toBeGreaterThanOrEqual(8);
       // A short row opens the card, like the whole one.
-      await row.scrollIntoViewIfNeeded();
-      await row.getByTestId("review-moving-row").click();
+      // The seeded «running» may be taken back while the row is being clicked (see `twoAskOneRuns`): said again then.
+      await expect(async () => {
+        await checks(request, "export", "running");
+        await row.getByTestId("review-moving-row").click({ timeout: 2_500 });
+      }).toPass({ timeout: 30_000 });
       await expect(page.getByTestId("task-drawer-body").or(page.getByTestId("task-details-toggle")).first()).toBeVisible();
     } finally { await context.close(); }
   });
 }
 
-test("the badge and the first part say one number, the bell counts none of these cards, and a card that starts asking moves by itself", async ({ page, request }) => {
+test("the badge, the bell and the first part say one number, and a card that starts asking moves by itself", async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   const badge = page.locator('[role="tab"][data-pane-id="__board__"]').getByTestId("tab-board-count-review");
@@ -113,19 +118,30 @@ test("the badge and the first part say one number, the bell counts none of these
     await expect(yours(page).getByTestId("review-yours-count")).toHaveText(String(n), { timeout: 15_000 });
     await expect(badge, "the board's badge").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
     await expect(page.getByTestId("board-count-review").first(), "the board's row in the sidebar").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
-    // No question here has a class only a person answers: the bell lists the cards under «Other» (HUBBR-06).
-    await expect(page.getByTestId("inbox-count"), "the bell").toHaveCount(0);
+    await expect(page.getByTestId("inbox-count"), "the bell (HUBBR-06)").toHaveAttribute("data-notification-count", String(n), { timeout: 15_000 });
   };
   await twoAskOneRuns(page, request);
   await says(2);
-  // The checks end and nobody else is coming: it is the person's, with no reload.
+  // The checks end and nobody else is coming: it stops moving with no reload, but nobody asked, so no number counts it.
   await checks(request, "export", "pass");
-  await expect(cardIn(page, yours, "export")).toBeVisible({ timeout: 15_000 });
+  await expect(cardIn(page, others, "export")).toBeVisible({ timeout: 15_000 });
   await expect(moving(page)).toHaveCount(0);
-  await says(3);
+  await says(2);
   // They run again: it goes on by itself, and nobody counts it.
   await twoAskOneRuns(page, request);
   await says(2);
+  // Its agent asks: it climbs to the person's and the three numbers follow.
+  await ok(await request.post(`/api/test/tasks/${scene.ids.export}/anchored-comment`, {
+    data: { author: "agent", messageId: "m-export", content: "```question\nMetto il foglio nel riepilogo del mese?\n- Sì\n- No\n```" },
+  }), "export asks");
+  await ok(await request.patch(`/api/boards/${scene.board.export}/tasks/${scene.ids.export}`, { data: { priority: 2 } }), "touch export");
+  await expect(cardIn(page, yours, "export")).toBeVisible({ timeout: 15_000 });
+  await says(3);
+  // The checks that run take no question away: until it is answered it is the person's.
+  await checks(request, "export", "running");
+  await expect(cardIn(page, yours, "export").getByTestId("review-ask")).toHaveText("Metto il foglio nel riepilogo del mese?");
+  await expect(moving(page)).toHaveCount(0);
+  await says(3);
 });
 
 test("a server older than the field: the card is up to the person, with the generic sentence", async ({ page }) => {
@@ -136,9 +152,9 @@ test("a server older than the field: the card is up to the person, with the gene
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  await expect(yours(page).getByTestId("review-yours-count")).toHaveText("3");
+  await expect(yours(page).getByTestId("review-yours-count")).toHaveText("2");
   await expect(moving(page)).toHaveCount(0);
-  await expect(cardIn(page, yours, "export").getByTestId("review-ask")).toHaveText("Il lavoro è finito: lo approvi?");
+  await expect(cardIn(page, others, "export").getByTestId("review-ask")).toHaveText("Il lavoro è finito: lo approvi?");
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
@@ -168,7 +184,7 @@ test("one button is filled; approve and correct are in the menu when the questio
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   const asks = cardIn(page, yours, "card");
-  await expect(filled(asks)).toHaveText(["Riprova con un'altra carta"]);
+  await expect(filled(asks)).toHaveText(["Riprova con un'altra carta · consigliata"]);
   await expect(asks.getByTestId("task-choice-accept")).toHaveCount(0);
   // The «…» is under the pointer and on focus, never at rest.
   const more = asks.getByTestId("card-more");
@@ -189,7 +205,8 @@ test("one button is filled; approve and correct are in the menu when the questio
 
   // An open question with no options: approve, or answer it; and what was typed is kept.
   const form = cardIn(page, yours, "form");
-  await expect(filled(form)).toHaveText(["Approva"]);
+  await expect(filled(form), "the asker recommended nothing: neither is filled").toHaveCount(0);
+  await expect(form.getByTestId("task-choice-accept")).toHaveText("Approva");
   await expect(form.getByTestId("review-correct")).toHaveText("Rispondi");
   await form.getByTestId("review-correct").click();
   await expect(form.getByTestId("review-reply-field")).toBeFocused();
@@ -206,8 +223,10 @@ test("a finished card with no question: approve filled, correct beside it, the o
   await checks(request, "export", "pass");
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  const card = cardIn(page, yours, "export");
-  await expect(filled(card)).toHaveText(["Approva"]);
+  // Nobody asked anything: it is whole, with its buttons, under the line of what does not wait for the person.
+  const card = cardIn(page, others, "export");
+  await expect(cardIn(page, yours, "export")).toHaveCount(0);
+  await expect(filled(card), "the card's own action: filled, and nobody's recommendation").toHaveText(["Approva"]);
   await expect(card.getByTestId("review-correct")).toHaveText("Rimanda");
   await card.getByTestId("card-more").focus();
   await expect(card.getByTestId("card-more")).toHaveCSS("opacity", "1");

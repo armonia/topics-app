@@ -5,6 +5,7 @@
  * the session switches and the rename. `buildTabSheetEntries`
  * places them, `TabSheetBody` draws the rest; loaded with the body.
  */
+import '../../lib/i18n-browser-tab-words';
 import { useState } from 'react';
 import {
   Minus, Plus, MonitorSmartphone, Monitor, Smartphone, Tablet, Maximize, SlidersHorizontal,

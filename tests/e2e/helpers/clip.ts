@@ -50,6 +50,7 @@ import { existsSync, mkdirSync, unlinkSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { misuraWebmFile, type MisuraWebm } from "./webm-duration";
 import { removeTmpDir } from "./file-project";
+import { OPEN_ON_ALL_CARDS } from "./open-on-all-cards";
 
 /** Il tetto del protocollo board per un'anteprima video. */
 export const CLIP_BUDGET_MS = 20_000;
@@ -115,6 +116,8 @@ export async function clipDiConsegna(opts: OptionsClip): Promise<Clip | null> {
       ? { recordVideo: { dir: temporaryDir, ...(viewport ? { size: viewport } : {}) } }
       : {}),
   });
+  // A clip's browser is its own, outside the spec's hooks: its board opens on the columns too.
+  await context.addInitScript(OPEN_ON_ALL_CARDS);
 
   let errorScene: unknown = null;
   let muroMs = 0;

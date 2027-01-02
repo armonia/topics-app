@@ -84,7 +84,7 @@ const rows = (page: Page) => page.evaluate(() => [...document.querySelectorAll<H
     pillsEnd: seen.length ? Math.max(...seen.map((p) => p.getBoundingClientRect().right)) : null,
     timeEnd: timed ? time!.getBoundingClientRect().right : null,
     order: seen.map((p) => p.dataset.testid!.replace(/^(topic|project|folder)-/, "").replace(/-chip$/, "").replace(/^board.*/, "cards")),
-    line: line ? { from: line.left - box.left, to: line.right } : null, colour: end?.dataset.fill ?? null,
+    line: !!line, colour: end?.dataset.fill ?? null,
     working: at ? Number(at.dataset.count ?? 1) : 0,
     cards: count("topic-cards-chip") || count("project-board-") || count("folder-board"),
     agents: count("subagents-chip") || count("project-subagents") || count("folder-subagents"),
@@ -119,12 +119,9 @@ for (const view of [
         expect(ends.length, JSON.stringify(all.map((r) => [r.name, r.states, r.pillsEnd, r.timeEnd]))).toBeGreaterThan(6);
         expect(Math.max(...ends) - Math.min(...ends), JSON.stringify(all.map((r) => [r.name, r.pillsEnd, r.timeEnd]))).toBeLessThanOrEqual(0.5);
         expect(all.filter((r) => r.pillsEnd !== null && r.timeEnd !== null).map((r) => r.name), "a time after the pills").toEqual([]);
-        // The line of the work: on every row of its own at work, from its name to that vertical; never on a colour, never on a quiet one.
-        for (const r of all.filter((o) => ["chat", "nested", "terminal", "channel"].includes(o.kind))) {
-          expect(!!r.line, `«${r.name}» (${r.states}, ${r.colour})`).toBe(r.states.includes("working") && !r.colour);
-          if (r.line) expect(Math.max(Math.abs(r.line.from), Math.abs(r.line.to - Math.max(...ends))), `«${r.name}»: ${JSON.stringify(r.line)}`).toBeLessThanOrEqual(0.5);
-        }
-        expect(all.filter((r) => r.line).length).toBeGreaterThan(1);
+        // No work of this scene has an estimate: no row draws a line under itself. Where there is one, `sidebar-work-line` measures it.
+        expect(all.filter((r) => r.states.includes("working")).length).toBeGreaterThan(1);
+        expect(all.filter((r) => r.line).map((r) => r.name), "a line that measures nothing").toEqual([]);
         // One place for each icon: the cards last, then the pages, then the agents.
         for (const r of all) expect(r.order, `«${r.name}»`).toEqual([...r.order].sort((a, b) => ["questions", "subagents", "pages", "cards"].indexOf(a) - ["questions", "subagents", "pages", "cards"].indexOf(b)));
         // The quiet pills of what is open are still read.

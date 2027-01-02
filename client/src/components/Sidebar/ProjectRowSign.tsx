@@ -6,7 +6,7 @@ import { useAsked } from './useChatCounts';
 import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
 
 /** How many rows of a project have something for the person, in the most urgent colour, one step after its name, and how many of them work. */
-export function ProjectRowSign({ signals, atWork }: { signals: ProjectRowSignals; atWork: number }) {
+export function ProjectRowSign({ signals, name, atWork }: { signals: ProjectRowSignals; name: string; atWork: number }) {
   const tr = useT();
   const { here, wanting, folded } = signals;
   const state = useProjectRowState(signals);
@@ -16,6 +16,7 @@ export function ProjectRowSign({ signals, atWork }: { signals: ProjectRowSignals
   return (
     <RowSign
       state={state}
+      name={name}
       count={wanting.length}
       going={signals.tier !== 'needs-you' && allGoing(wanting)}
       atWork={atWork}

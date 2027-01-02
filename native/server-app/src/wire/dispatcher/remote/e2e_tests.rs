@@ -59,6 +59,8 @@ struct NodeState {
     /// `None` while the run goes, then what it delivered.
     delivered: Option<Delivery>,
     comments: Vec<Value>,
+    /// What the node says its run is doing; `None` as an older node.
+    doing: Option<Value>,
     log: NodeLog,
 }
 
@@ -99,15 +101,18 @@ async fn read(State(state): State<Arc<Mutex<NodeState>>>, Segment(_id): Segment<
     }
     node.log.reads += 1;
     let done = node.delivered.clone();
-    Json(json!({
+    let mut report = json!({
         "status": if done.is_some() { "review" } else { "in_progress" },
         "dispatchState": if done.is_some() { "delivered" } else { "working" },
         "comments": node.comments,
         "deliveryBranch": done.as_ref().map(|d| d.branch.clone()),
         "deliveryCommit": done.as_ref().map(|d| d.commit.clone()),
         "baseSha": done.as_ref().map(|d| d.base.clone()),
-    }))
-    .into_response()
+    });
+    if let Some(doing) = &node.doing {
+        report["doing"] = doing.clone();
+    }
+    Json(report).into_response()
 }
 
 async fn bundle(State(state): State<Arc<Mutex<NodeState>>>, Segment(_id): Segment<String>) -> Response {
@@ -126,7 +131,7 @@ async fn cancel(State(state): State<Arc<Mutex<NodeState>>>, Segment(_id): Segmen
 
 impl FakeNode {
     fn start(mode: Mode) -> Self {
-        let state = Arc::new(Mutex::new(NodeState { mode, delivered: None, comments: Vec::new(), log: NodeLog::default() }));
+        let state = Arc::new(Mutex::new(NodeState { mode, delivered: None, comments: Vec::new(), doing: None, log: NodeLog::default() }));
         let router = Router::new()
             .route("/api/nodes/runs", post(create))
             .route("/api/nodes/runs/{id}", get(read).delete(cancel))
@@ -492,3 +497,31 @@ fn a_delivery_that_speaks_for_one_requirement_enters_review_with_the_boards_own_
     assert_eq!(git(&world.folder.0.join("origin.git"), &["rev-parse", &branch]), tip, "what is reviewed is on origin");
     assert_eq!(node.creates().len(), 1, "no second run");
 }
+
+/// MACHINE-87: the primary repeats what the node last said, and forgets it with the run.
+#[test]
+fn a_card_on_a_node_says_what_it_is_doing_until_it_leaves() {
+    let node = FakeNode::start(Mode::Works);
+    let mut world = World::new(&[("pc", &node)]);
+    let doing = json!({ "tool": "Bash", "lines": ["Running the tests."], "since": "2026-10-15T09:00:00.000Z" });
+    let heard = |w: &World| w.engine.as_ref().unwrap().node_run_doing("card");
+    node.state.lock().unwrap().doing = Some(doing.clone());
+    world.until("what the run is doing", |w| heard(w).is_some());
+    assert_eq!(heard(&world), Some(doing.clone()));
+
+    // A restart keeps nothing of it: the next poll brings it back.
+    world.restart();
+    assert_eq!(heard(&world), None);
+    world.until("said again after the restart", |w| heard(w) == Some(doing.clone()));
+
+    // A report without it (an older node) leaves nothing behind.
+    node.state.lock().unwrap().doing = None;
+    world.until("nothing to say", |w| heard(w).is_none());
+
+    node.state.lock().unwrap().doing = Some(doing.clone());
+    world.until("said again", |w| heard(w).is_some());
+    let db = Connection::open(topics_server_db::database_file_path(&world.app.ctx.data_dir, false)).unwrap();
+    db.execute("UPDATE tasks SET machine_id = NULL WHERE id = 'card'", []).unwrap();
+    assert_eq!(heard(&world), None, "{}", world.card());
+}
+

@@ -65,13 +65,15 @@ async function watchTopic(page: Page, messageInput: Locator, topicName: string, 
 }
 
 /**
- * Opens a closed row by hand, once the body its run auto-opened has closed
- * after its dwell (CHAT-TOOL-03, unchanged): clicking earlier would race that
- * timer and close it instead.
+ * The body that opened by itself stays until its turn ends (CHAT-TOOL-03): a
+ * person's first click closes it, the next one opens the whole card.
  */
-async function openClosedRow(row: Locator) {
+async function openWholeCard(row: Locator) {
+  const head = row.getByRole("button").first();
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await head.click();
   await expect(row.getByTestId("tool-call-args")).toHaveCount(0, { timeout: 10_000 });
-  await row.getByRole("button").first().click();
+  await head.click();
 }
 
 test.describe("Running tail of a long command", () => {
@@ -141,9 +143,10 @@ test.describe("Running tail of a long command", () => {
       detail: { type: "shell", command, output: finalOutput, exitCode: 0 },
     });
     await expect(row).toHaveAttribute("data-status", "success", { timeout: 10_000 });
-    await expect(tail).toHaveCount(0);
+    // The command is over and its turn is not: the same box says the result.
+    await expect(tailLines).toHaveText(["400 pass", "0 fail"]);
 
-    await openClosedRow(row);
+    await openWholeCard(row);
     const result = row.getByTestId("tool-call-result");
     await expect(result).toContainText("400 pass");
     await expect(result).toContainText("0 fail");
@@ -178,7 +181,7 @@ test.describe("Running tail of a long command", () => {
 
     ws.send({ type: "stream:tool_result", sessionKey, topicId, toolCallId, status: "success", result: finalOutput });
     await expect(row).toHaveAttribute("data-status", "success", { timeout: 10_000 });
-    await openClosedRow(row);
+    await openWholeCard(row);
     const result = row.getByTestId("tool-call-result");
     await expect(result).toContainText("400 pass");
 

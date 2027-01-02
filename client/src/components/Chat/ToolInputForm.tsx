@@ -9,7 +9,7 @@ import { OptionEnter, OptionNumber } from './AnswerHints';
 import { SendAnswer } from '../Shared/SendAnswer';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
-import { RECOMMENDED_CHIP, recommendedFirst } from '../../lib/recommendedAnswer';
+import { RECOMMENDED_CHIP, answerLook, recommendedFirst } from '../../lib/recommendedAnswer';
 import { Send, ChevronRight, ArrowRight } from 'lucide-react';
 import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../../types';
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
@@ -486,7 +486,7 @@ function QuestionsForm({
               let already = false;
               return q.options.map((opt, oIdx) => {
                 const rec = readRecommendation(opt);
-                const showRec = rec.isRecommended && !already;
+                const showRec = answerLook({ recommended: rec.isRecommended }).said && !already;
                 if (showRec) already = true;
                 return (
               <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className={optionsInRow(q) ? 'shrink-0 @md:w-min @md:min-w-40' : undefined}>

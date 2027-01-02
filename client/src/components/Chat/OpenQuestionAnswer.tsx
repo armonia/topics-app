@@ -6,13 +6,13 @@
  * the answers, which stay in reach. Touching a picture only opens it: an
  * answer here leaves at once, so it takes the button, never a picture.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { isConsentClass } from '../../lib/answerKeys';
 import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
-import { RECOMMENDED_VARIANT, recommendedFirst } from '../../lib/recommendedAnswer';
+import { RECOMMENDED_VARIANT, answerLook, recommendedFirst } from '../../lib/recommendedAnswer';
 import { holdsSecretAnswer } from '../../lib/secretAnswer';
 import { questionDraftKey } from '../../state/textDrafts';
 import type { OpenQuestion } from '../../types';
@@ -41,9 +41,14 @@ interface Props {
   pictures?: boolean;
   /** The answer commits the person even without a class that says so (a plan, a landing): Cmd+Enter, never a plain Enter. */
   consent?: boolean;
+  /** The surface's own buttons for the choices. Pictured choices keep the deck's. */
+  renderOptions?: RenderOptions;
 }
 
-export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false }: Props) {
+/** What a surface needs to draw the choices itself: pick one, and where the keyboard stands. */
+export type RenderOptions = (o: { pick: (label: string) => void; at: number | null; consent: boolean; busy: boolean }) => ReactNode;
+
+export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', optionsTestId = 'open-question-options', optionTestId = 'open-question-option', allowOther = true, disabled = false, pictures = true, consent: committing = false, renderOptions }: Props) {
   const tr = useT();
   const question = useMemo(() => ({ ...asked, options: recommendedFirst(asked.options, (o) => !!o.recommended) }), [asked]);
   const [busy, setBusy] = useState(false);
@@ -72,14 +77,17 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
   });
   const pictured = pictures && question.options.some((o) => o.image);
   const inRow = pictured && optionsInRow(question);
-  const options = question.options.length > 0 && (
+  const options = question.options.length > 0 && (renderOptions && !pictured ? (
+    <div data-testid={optionsTestId}>{renderOptions({ pick: send, at, consent, busy: busy || disabled })}</div>
+  ) : (
     <div className={inRow ? PHOTO_ROW : 'flex flex-wrap gap-2'} data-testid={optionsTestId}>
       {question.options.map((opt, i) => {
-        const fill = !!opt.recommended && !busy && !disabled;
+        const look = answerLook(opt);
+        const fill = look.filled && !busy && !disabled;
         const button = (
           <Button
             key={opt.label}
-            variant={opt.recommended ? RECOMMENDED_VARIANT : 'secondary'}
+            variant={look.filled ? RECOMMENDED_VARIANT : 'secondary'}
             size="lg"
             className={`min-h-11 max-md:h-auto max-md:whitespace-normal max-md:py-1.5 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
             title={opt.description}
@@ -90,7 +98,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
             onClick={busy || disabled ? false : () => send(opt.label)}
           >
             <OptionNumber at={i} on={at === i} fill={fill} />
-            {opt.recommended ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}
+            {look.said ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}
           </Button>
         );
         return pictured && opt.image ? (
@@ -101,7 +109,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
         ) : button;
       })}
     </div>
-  );
+  ));
   return (
     <div ref={rootRef} role="group" aria-label={question.question || undefined} className={`flex-col gap-2 outline-none ${className}`} data-testid="open-question-answer">
       {pictures && (pictured || !!question.images?.length) && (

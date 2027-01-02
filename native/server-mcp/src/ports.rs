@@ -41,6 +41,10 @@ pub trait Ports: Send + Sync {
     /// `commentAuthorLabel(author).label`.
     fn comment_author_label(&self, author: Option<&Value>) -> String;
     fn acceptance_bar_line(&self, bar: &Value) -> String;
+    /// Why the question of this card cannot be read in the person's list, and how to say it; `None` when there is nothing to say.
+    fn unclear_ask(&self, _task: &Value) -> Option<String> {
+        None
+    }
     /// The tag of each comment a delivery has to answer (`pickFeedback`), as
     /// `(comment id, tag)` (KANBAN-FEEDBACK-TAG-01).
     fn feedback_tags(&self, _comments: &[Value]) -> Vec<(String, String)> {

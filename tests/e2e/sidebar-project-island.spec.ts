@@ -26,7 +26,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { projectStep } from "./helpers/motion-contract";
-import { createTopic, deleteTask, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
+import { askPersonOnCard, createTopic, deleteTask, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerChats, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { expectOnNameLine, placeOfChip } from "./helpers/board-chip";
@@ -165,7 +165,11 @@ test.describe("sidebar: an open project is one card", () => {
     for (let i = 1; i <= REVIEW_CARDS; i++) {
       await ensureBoardProject(request, board);
       const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text: `Rivedere la pagina ${i}`, status: "review" } });
-      if (res.ok()) tasks.push([board, ((await res.json()) as { id: string }).id]);
+      expect(res.ok(), await res.text()).toBe(true);
+      const { id } = (await res.json()) as { id: string };
+      tasks.push([board, id]);
+      // In review it waits for the person only with a question that is theirs (`whyNotPerson`).
+      await askPersonOnCard(request, board, id, `Va bene la pagina ${i}?`);
     }
   });
 
@@ -269,7 +273,7 @@ test.describe("sidebar: an open project is one card", () => {
       // A chat row with no preview line: the name and the time on one line (owner, 22/12: the name sat above the time).
       const chatLines = await page.evaluate(() =>
         Array.from(document.querySelectorAll<HTMLElement>('[aria-label="Topics sidebar"] [data-row-name="chat"]'))
-          .filter((n) => !n.closest(".row-words")?.querySelector('[data-testid="topic-preview"], [data-testid="topic-waiting-on"]'))
+          .filter((n) => !n.closest(".row-words")?.querySelector('[data-testid="topic-preview"]'))
           .map((n) => {
             const row = n.closest<HTMLElement>('[role="treeitem"]');
             const time = row?.querySelector<HTMLElement>(".row-end .row-end-time");
@@ -721,6 +725,7 @@ test.describe("sidebar: an open project is one card", () => {
         expect(res.ok(), `card ${status} ${i} created`).toBe(true);
         const id = ((await res.json()) as { id: string }).id;
         tasks.push([board, id]);
+        if (status === "review") await askPersonOnCard(request, board, id, `Va bene il disegno ${i}?`);
         if (status === "in_progress") await putAgentOnCard(request, id);
         // A queued card counts as pending only while it waits on something.
         if (status === "todo") {

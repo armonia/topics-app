@@ -11,6 +11,17 @@ use topics_server_core::rusqlite::Connection;
 
 use crate::side::runs::auto_plan::CodingModel;
 
+/// Who had the reply to a card's question when its asker came to read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyTaken {
+    /// Nobody: it is the asker's now.
+    Fresh,
+    /// The board sent it as a message.
+    SentAsMessage,
+    /// An asker read it already.
+    Before,
+}
+
 /// Clock and ids, injected as Bun's `ServiceOpts` injects them.
 pub trait Clock: Sync {
     /// `new Date().toISOString()`.
@@ -353,6 +364,10 @@ pub trait RunPorts: Clock {
     /// thread and returns the comment id.
     fn ask_comment(&self, comment: Value) -> Option<String>;
     fn ask_deliver(&self, session_key: &str, answers: Value) -> Result<bool, String>;
+    /// Claims the reply comment an asker reads back from the thread.
+    fn take_reply(&self, comment_id: &str) -> ReplyTaken;
+    /// An answer delivered to this session still waits for its next leg.
+    fn holds_answer(&self, session_key: &str) -> bool;
     /// `broadcastToAll`.
     fn broadcast(&self, frame: Value);
     fn destroy_browser_context(&self, context_id: &str);

@@ -5,6 +5,8 @@
  *
  * @covers SCHED-07, ATTN-08
  */
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
 import { describe, expect, test } from "bun:test";
 import { chromeAttentionSubjects } from "../state/attentionTotal";
 import { inboxModel } from "./inboxModel";

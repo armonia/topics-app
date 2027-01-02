@@ -30,7 +30,7 @@ import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { useUnsavedField } from '../../hooks/useUnsavedText';
 import { useTitleEdit } from './useTitleEdit';
-import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, parseQuestionBlocks, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
+import { boardApi, isUnfinishedReview, isAgentWorking, isThreadSpeech, parseQuestionBlock, isProjectlessId, projectMoveTargets, boardDrafts, hasDeliveryToMerge, splitDeliverySummary, blockedByChip, subtaskWorkChip, reopenedChip, type TaskLabel, type BoardTask, type TaskStatus, type TaskComment, type BoardProjectRef, type UpdateTaskBody } from '../../lib/board';
 import { collectTaskMediaPaths } from './taskMedia';
 import { taskActionErrorMessage } from './taskActionError';
 import { usableQuestionOptions } from './taskChoices';
@@ -47,8 +47,11 @@ import { mergeTaskTimeline, type TimelineItem } from './taskTimeline';
 import { ChainChangedContext } from './versionContext';
 import { deliveryNotesToFold } from './taskDeliveryNotes';
 import { AskBox } from './AskBox';
-import { AnswersBelow } from './AnswersBelow';
 import { cardConsent } from './cardQuestion';
+import { decide as holdChoice, leaveCard } from '../../state/cardDecisions';
+import '../../lib/i18n-board-words';
+import { drawerAsk } from './drawerAsk';
+import { AnswersBelow } from './AnswersBelow';
 import { canDecideReview } from '../../../../shared/board';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { usePaneAlive } from '../../state/paneLiveness';
@@ -503,8 +506,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       : []),
     [pending, task, tr],
   );
-  const askedContent = pending ? lastThreadComment!.content : '';
-  const moreQuestions = useMemo(() => parseQuestionBlocks(askedContent).slice(1).map((q) => ({ ...q, question: stripMarkdown(q.question) })), [askedContent]);
+  const asked = task && task.status !== 'done' ? drawerAsk(task, pending ? lastThreadComment : null, tr) : null;
   // Quale commento è il piano, e quando NON c'è nessun piano: la regola sta in
   // `planPanel.ts`, che è puro e ha i suoi test — qui resta solo il legame.
   const planComment = useMemo(
@@ -513,6 +515,17 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
     [comments, task?.planFirst, task?.planCommentId, task?.status],
   );
 
+
+  /** The words as the server saved them, with where they went written under them, brought into view. */
+  const showReceipt = (saved: Awaited<ReturnType<typeof boardApi.comment>>) => {
+    if (!saved?.id || saved.taskId !== taskId) return;
+    loadGeneration.current++;
+    acknowledgedComments.current.set(saved.id, saved);
+    setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
+    setCommentReceipt({ id: saved.id, delivery: saved.stale ? `over-${saved.stale}` as const : saved.delivery ?? 'saved' });
+    stickRef.current = true;
+    setWorkspaceOpen(false);
+  };
 
   /**
    * `quiet` = la nota RESTA QUI. Il gesto rumoroso rimanda il task all'agent
@@ -523,7 +536,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
    * `boardApi.comment`, che di suo sveglia l'agent. Senza propagare il flag,
    * «Nota» con una foto attaccata avrebbe rimandato indietro la card.
    */
-  const deliverAnswer = async (v: string, media?: string[], opts?: { quiet?: boolean }): Promise<boolean> => {
+  const deliverAnswer = async (v: string, media?: string[], opts?: { quiet?: boolean; answerTo?: string | null }): Promise<boolean> => {
     const quiet = opts?.quiet === true;
     try {
       // The comments route owns notes, answers and review continuations. Its
@@ -536,16 +549,9 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
       // and a confirmed send left for a different recipient. With it, a reply
       // to a question that is no longer the open one stays a note.
       const saved = await boardApi.comment(projectId, taskId, v || '(allegato)', {
-        media, quiet, answerTo: !quiet && pending ? lastThreadComment?.id : undefined,
+        media, quiet, answerTo: opts && 'answerTo' in opts ? opts.answerTo ?? undefined : !quiet && pending ? lastThreadComment?.id : undefined,
       });
-      if (saved?.id && saved.taskId === taskId) {
-        loadGeneration.current++;
-        acknowledgedComments.current.set(saved.id, saved);
-        setComments((previous) => previous.some((comment) => comment.id === saved.id) ? previous : [...previous, saved]);
-        setCommentReceipt({ id: saved.id, delivery: saved.stale ? `over-${saved.stale}` as const : saved.delivery ?? 'saved' });
-        stickRef.current = true;
-        setWorkspaceOpen(false);
-      }
+      showReceipt(saved);
       setError(null);
       void load(); onChanged();
       return true;
@@ -564,7 +570,43 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   // upload itself lives in `lib/attachments`, shared with the composer that
   // creates a task: same gesture on both surfaces, one implementation.
   const { attachments, setAttachments, uploading, fileDragOver, setFileDragOver, fileInputRef, uploadFiles } = useStagedAttachments(showError, () => setError(null));
+  // A choice waits like one of «For you» (`decide`): it counts down with «Stop», and closing the drawer in the pause
+  // sends what can be undone and gives up what cannot.
+  const tookHere = useRef<string | null>(null);
+  useEffect(() => () => { if (tookHere.current) leaveCard(tookHere.current); tookHere.current = null; }, [taskId]);
+  const held = (question: string, said: string, words: string, commits: boolean, send: () => Promise<boolean>) => {
+    if (sending || busy || uploading || !task) return;
+    tookHere.current = task.id;
+    holdChoice({
+      task, question, said, words, commits, hold: true, changeable: false, next: tr('board.review.agentResumes'),
+      // No wait before the request: when the page goes it leaves with `keepalive`.
+      send: async () => {
+        try { const ran = await send(); void load(); onChanged(); return ran; } catch (e) { showError(e); return false; }
+      },
+    });
+  };
+  /** A choice sent to the question it was pressed on. That one may be over by now: nothing ran, and it is said. */
+  const sendChoice = async (words: string, answerTo: string | undefined): Promise<boolean> => {
+    const saved = await boardApi.comment(projectId, taskId, words, { answerTo });
+    if (!saved.stale) return true;
+    showReceipt(saved);
+    return false;
+  };
+  const answerAsk = (opt: string, each: readonly string[], said: string) => {
+    if (!task || !asked?.steps.length) return;
+    const first = asked.steps[0]!;
+    const open = asked.from === 'open' ? task.openQuestions?.map((q, i) => ({ id: q.id, answer: each[i] ?? opt })) : undefined;
+    const answerTo = asked.from === 'thread' ? lastThreadComment?.id : undefined;
+    held(first.question, said, opt, asked.steps.some((s) => s.consent) || (first.askClass ?? task.humanAskClass) === 'irreversible',
+      // A question asked at work is answered where it waits, each by its id; any other answer is a word on the card.
+      () => (open ? boardApi.answer(projectId, taskId, open).then(() => true) : sendChoice(opt, answerTo)));
+  };
+  // The choices drawn under the comment that asks. In review they wait too: the box above shows the count.
   const answerOption = async (opt: string) => {
+    if (task?.status === 'review' && pending) {
+      held(pending.question, opt, opt, cardConsent(task, replyOptions, pending.question), () => sendChoice(opt, lastThreadComment?.id));
+      return;
+    }
     if (sending || busy || uploading) return;
     setSending(true);
     await deliverAnswer(opt);
@@ -1477,12 +1519,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
                   {task.status === 'review' && (<>
                     <div data-testid="task-ask-dock" className={`-mx-3 px-3 ${hasDigest && !isMobile ? 'sticky bottom-0 z-10 bg-app-bg py-1 [&:has(~details[open])]:static' : ''}`}>
                       <AskBox
-                        taskId={task.id} phone={isMobile}
-                        question={pending ? stripMarkdown(pending.question) : (task.humanAsk ?? null)}
-                        options={pending ? replyOptions : []} more={moreQuestions}
-                        busy={sending || busy || uploading}
-                        consent={cardConsent(task, replyOptions, pending?.question) || moreQuestions.some((q) => cardConsent(task, q.options, q.question))}
-                        onAnswer={(opt) => void answerOption(opt)}
+                        taskId={task.id} phone={isMobile} steps={asked?.steps ?? []} classOfCard={task.humanAskClass} busy={sending || busy || uploading}
+                        onAnswer={answerAsk}
                       />
                     </div>
                   </>)}
@@ -1495,7 +1533,7 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
               )}
             </div>
           )}
-          <TaskComposer dock={<>{isMobile && !workspaceOpen && <AnswersBelow scrollRef={threadScrollRef} footHeight={composerHeight} />}<ReviewDecisionDock phone={isMobile} asking={opensOnQuestion} busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
+          <TaskComposer dock={<>{isMobile && !workspaceOpen && <AnswersBelow scrollRef={threadScrollRef} footHeight={composerHeight} />}<ReviewDecisionDock phone={isMobile} asking={opensOnQuestion} aside={!!asked?.besideDelivery} quiet={!!asked?.quietDelivery} busy={busy} commentRef={commentRef} decide={decide} doLand={doLand} load={load} onChanged={onChanged}
             saveField={saveField} sendBack={sendBack} sending={sending} setError={setError} task={task} tr={tr} /></>} agentBusy={agentBusy} attachments={attachments} busy={busy} commentCursorKey={commentCursorKey} commentRef={commentRef}
             composerAreaRef={composerAreaRef} composerPlaceholder={composerPlaceholder} composerSendTitle={composerSendTitle} draft={draft}
             error={error} fileDragOver={fileDragOver} fileInputRef={fileInputRef} canSendToAgent={canSendToAgent} sendToAgentWord={sendToAgentWord} isAgentReview={isAgentReview} isMobile={isMobile} load={load}

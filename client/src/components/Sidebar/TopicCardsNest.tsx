@@ -71,7 +71,7 @@ export function TopicCardRows({ cards, depth, topicId }: { cards: readonly Board
             key={c.id}
             icon={signOf(state, going) ?? Kanban}
             iconInk={fillsRow(state) ? 'text-inherit' : signOf(state) ? FACT_SIGNALS[state].ink : undefined}
-            second={state === 'waiting' ? waits ?? undefined : undefined}
+            iconSays={state === 'waiting' && waits ? `${c.text} · ${waits}` : undefined}
             data-row-state={state}
             name={c.text}
             depth={depth}

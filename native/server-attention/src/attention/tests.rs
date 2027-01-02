@@ -176,23 +176,21 @@ fn a_deleted_subject_is_forgotten_and_the_others_keep_their_own_state() {
     assert_eq!((store.get_attention("topic:a")["lit"].clone(), store.get_attention("topic:z")["lit"].clone()), (json!(true), json!(false)));
 }
 
-/// The badge of the phone counts what the bell counts (`cardCallOf`, `bellGroups.ts`): the cards nobody
-/// else can decide, the chats that ask, the entries not gone stale.
+/// The badge of the phone counts what the bell counts (`bellGroups.ts`): the person's cards, as `person_wait` judged
+/// them, the chats that ask, the entries not gone stale.
 /// @covers HOLD-31
 #[test]
 fn the_badge_of_the_phone_counts_what_the_bell_counts() {
     use super::needs_you::counts_on_bell;
     const DAY: i64 = 86_400_000;
     let now = 100 * DAY;
-    let card = |class: Value, age: i64, reason: &str| json!({ "source": "card", "reason": reason, "class": class, "since": now - age * DAY, "due": null });
+    let card = |yours: Value, reason: &str| json!({ "source": "card", "reason": reason, "class": null, "since": now - 30 * DAY, "due": null, "yours": yours });
     let other = |source: &str, age: i64, due: Value| json!({ "source": source, "reason": "waits", "class": null, "since": now - age * DAY, "due": due });
     for (row, counted) in [
-        (card(json!("money"), 30, "human_ask"), true),
-        (card(json!("decision"), 6, "human_ask"), true),
-        (card(json!("decision"), 8, "human_ask"), false),
-        (card(json!("technical"), 1, "human_ask"), false),
-        (card(Value::Null, 1, "review"), false),
-        (card(json!("visual"), 1, "parked"), false),
+        (card(json!(true), "human_ask"), true),
+        (card(json!(true), "parked"), true),
+        (card(json!(false), "human_ask"), false),
+        (card(Value::Null, "review"), false),
         (other("chat", 30, Value::Null), true),
         (other("entry", 6, Value::Null), true),
         (other("entry", 8, Value::Null), false),

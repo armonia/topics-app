@@ -176,12 +176,11 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
         aria-label={tr(playing ? 'chat.voice.pause' : 'chat.voice.play')}
         data-testid="voice-player-toggle"
         className={`w-9 h-9 flex-shrink-0 flex items-center justify-center rounded-full transition-colors ${
-          // Bolla utente = bg-primary (blu saturo) in ENTRAMBI i temi: qui
-          // `bg-white/N` è il rialzo corretto sopra fondo scuro garantito,
-          // l'eccezione alla regola in index.css. Fuori dalla bolla si usa il
-          // token accent (bg-primary/N) che si adatta al tema.
+          // The person's bubble is a grey of the theme, light in the light one, so
+          // its player is drawn in the bubble's own ink (CONTRAST-01). A fixed
+          // white was made for the blue bubble of before and read 1.2:1 on this.
           isUserMessage
-            ? 'bg-white/20 hover:bg-white/30 text-white'
+            ? 'bg-app-text hover:bg-app-text/85 text-app-user-bubble'
             : 'bg-primary/15 hover:bg-primary/25 text-primary'
         }`}
       >
@@ -196,8 +195,10 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
             the axis that is missing is the vertical one -- and it has room,
             since nothing else is stacked against it inside the player. */}
         <div
-          className="tap-expand-y h-1.5 rounded-full cursor-pointer relative overflow-hidden"
-          style={{ backgroundColor: isUserMessage ? 'rgba(255,255,255,0.2)' : 'rgba(var(--primary-rgb, 59,130,246),0.15)' }}
+          // The two shares of ink keep 3:1 twice: the bar on the bubble, and what
+          // was played on the bar.
+          className={`tap-expand-y h-1.5 rounded-full cursor-pointer relative overflow-hidden ${isUserMessage ? 'bg-app-text/50 dark:bg-app-text/43' : ''}`}
+          style={isUserMessage ? undefined : { backgroundColor: 'rgba(var(--primary-rgb, 59,130,246),0.15)' }}
           onClick={seek}
           onKeyDown={onBarKey}
           role="slider"
@@ -210,14 +211,11 @@ function VoiceMessagePlayer({ path, isUserMessage }: { path: string; isUserMessa
           data-testid="voice-player-progress"
         >
           <div
-            className="absolute inset-y-0 left-0 rounded-full transition-all"
-            style={{
-              width: `${progress}%`,
-              backgroundColor: isUserMessage ? 'rgba(255,255,255,0.8)' : 'var(--primary, #3b82f6)',
-            }}
+            className={`absolute inset-y-0 left-0 rounded-full transition-all ${isUserMessage ? 'bg-app-text' : 'bg-primary'}`}
+            style={{ width: `${progress}%` }}
           />
         </div>
-        <div className={`flex justify-between text-mini tabular-nums ${isUserMessage ? 'text-white/60' : 'text-app-text-muted'}`}>
+        <div className={`flex justify-between text-mini tabular-nums ${isUserMessage ? 'text-app-text-secondary' : 'text-app-text-muted'}`}>
           <span>{fmt(currentTime)}</span>
           <span>{fmt(duration)}</span>
         </div>
