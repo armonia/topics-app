@@ -11,7 +11,7 @@ use serde_json::Value;
 use topics_server_core::chat_evidence::sessions_writing_into;
 use topics_server_core::rusqlite::types::Value as SqlValue;
 use topics_server_core::rusqlite::{self, params, params_from_iter, Connection, OptionalExtension};
-use topics_server_core::{Db, DbError};
+use topics_server_core::{media_owner, Db, DbError};
 
 const KEPT_TEXT: [&str; 4] = ["md", "markdown", "txt", "prompt"];
 /// Files that show other files by naming them: a kept one takes those along.
@@ -430,7 +430,11 @@ pub(super) fn kept_of_loose(db: &Db, dir: &Path, files: &[PathBuf], writers: &[S
     for cell in &cells {
         if cell.own {
             let json = cell.column == "blocks" || cell.column == "tool_calls";
-            shown.push(if json { shown_in_json(&cell.value) } else { cell.value.clone() });
+            let said = if json { shown_in_json(&cell.value) } else { cell.value.clone() };
+            // The weight line says what folders weigh; it cites none.
+            let lines: Vec<&str> = said.split('\n').flat_map(|l| l.split("\\n")).filter(|l| !l.contains(media_owner::WEIGHT_LINE)).collect();
+            prefixes.extend(cited(&lines.join("\n"), &name));
+            shown.push(said);
         } else {
             prefixes.extend(cited(&cell.value, &name));
             shown.push(cell.value.clone());

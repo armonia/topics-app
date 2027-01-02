@@ -634,3 +634,46 @@ fn an_archived_chat_keeps_what_scheduled_work_and_waiting_messages_name() {
         assert!(file(kept).exists(), "{kept}");
     }
 }
+
+/// @covers WORKTREE-25
+///
+/// Only what the chat wrote itself leaves: not what it just listed, not what a
+/// person put or changed there, not a folder it cited, not where the record of
+/// owners is cut.
+#[test]
+fn an_archived_chat_takes_only_the_files_it_wrote_itself() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    let media = b.base.join("data/media");
+    let file = |path: &str| media.join(path);
+    let m = text(&media);
+    let host = Arc::new(b.host(json!({})));
+    let closer = b.closer(&host);
+
+    // Somebody else writes while the chat only looks.
+    turn(&b, "kg", &format!("cd /tmp && ls -la {m}/theirs 2>&1 | head; grep -c x {m}/theirs/a.png"), "two files there");
+    write(&file("theirs/a.png"), "x");
+    assert_eq!(closer.claim_written("kg"), None);
+
+    turn(&b, "kg", &format!("cd {m}/takes && ffmpeg -i in.mov f.png; render {m}/finals {m}/torn"), "The masters are in media/finals/");
+    for path in ["takes/frame.png", "takes/retouched.png", "finals/master.mov", "torn/a.png"] {
+        write(&file(path), "x");
+    }
+    assert_eq!(closer.claim_written("kg"), None);
+
+    std::thread::sleep(Duration::from_millis(50));
+    write(&file("takes/by-hand.png"), "a person's");
+    write(&file("takes/retouched.png"), "a person's");
+    let record = file("torn/.topics-owners");
+    let cut = fs::read_to_string(&record).expect("record") + "chat-evidence/oth";
+    write(&record, &cut);
+
+    b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
+    closer.close_chat("gone");
+    until(|| !file("takes/frame.png").exists());
+
+    assert!(!file("takes/frame.png").exists(), "{:?}", host.taken());
+    for kept in ["theirs/a.png", "takes/by-hand.png", "takes/retouched.png", "finals/master.mov", "torn/a.png"] {
+        assert!(file(kept).exists(), "{kept}");
+    }
+}

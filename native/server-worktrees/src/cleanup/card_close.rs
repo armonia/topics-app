@@ -190,7 +190,7 @@ impl CardCloser {
                 self.close_chat(&id);
             }
             for folder in media_owner::loose_folders(&root.join("media")) {
-                for (owner, _) in media_owner::owners(&folder) {
+                for owner in media_owner::owners(&folder) {
                     match owner.split_once('/') {
                         Some(("card-evidence", id)) => self.close(id),
                         Some(("chat-evidence", id)) => self.close_chat(id),

@@ -401,9 +401,13 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
     for dir in &roots.media {
         // A repository is not taken apart file by file.
         for folder in media_owner::folders_of(dir, &key).into_iter().filter(|folder| !folder.join(".git").exists()) {
-            let [(_, since)] = media_owner::owners(&folder)[..] else { continue };
-            for file in files_under(&lexical(&folder))? {
-                if !file.ends_with(media_owner::MARKER) && media_owner::written_ms(&file) >= since {
+            if media_owner::owners(&folder).len() != 1 {
+                continue;
+            }
+            let folder = lexical(&folder);
+            let written = media_owner::written_here(&folder);
+            for file in files_under(&folder)? {
+                if written(&file) {
                     found.add(file);
                 }
             }

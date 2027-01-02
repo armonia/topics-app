@@ -107,11 +107,16 @@ fn an_evidence_folder_that_is_a_link_is_left_alone() {
 #[test]
 fn a_loose_folder_of_the_chat_alone_is_among_its_files_and_a_shared_one_is_not() {
     let files = scan_of("loose", &[], |root| {
-        for (folder, owners) in [("takes", "chat-evidence/gone\t0\n"), ("shared", "chat-evidence/gone\t0\nchat-evidence/other\t0\n")] {
+        for (folder, owners) in [("takes", &["gone"][..]), ("shared", &["gone", "other"][..])] {
             let dir = root.join("media").join(folder);
             std::fs::create_dir_all(&dir).expect("folder");
-            std::fs::write(dir.join(format!("{folder}-render.mov")), "x").expect("file");
-            std::fs::write(dir.join(".topics-owners"), owners).expect("owners");
+            let name = format!("{folder}-render.mov");
+            std::fs::write(dir.join(&name), "x").expect("file");
+            std::fs::write(dir.join("added-by-hand.txt"), "x").expect("file");
+            let ms = topics_server_core::media_owner::written_ms(&dir.join(&name));
+            for owner in owners {
+                topics_server_core::media_owner::register(&dir, &format!("chat-evidence/{owner}"), &[(name.clone(), ms)]).expect("owners");
+            }
         }
     })
     .expect("scan");
