@@ -47,21 +47,6 @@ pub trait Git {
     fn git(&self, cwd: &str, args: &[&str], env: &[(&str, &str)]) -> Result<GitOut, String>;
 }
 
-/// What the production release touches (turns, restart, bundle: other owners).
-pub trait ReleaseHost {
-    fn run(&self, argv: &[&str], cwd: &str, cap_ms: Option<u64>) -> Result<GitOut, String>;
-    /// `touchesServer` of `services/auto-land.ts`.
-    fn touches_server(&self, files: Option<&[String]>) -> bool;
-    fn reading(&self) -> Result<super::production_release::WindowReading, String>;
-    fn request_restart(&self);
-    fn sleep_ms(&self, ms: i64);
-    fn now_ms(&self) -> i64;
-    fn log(&self, line: &str);
-    fn link_modules(&self, checkout: &str, worktree: &str) -> Result<(), String>;
-    /// Publishes a staged bundle; the reason when it came out incomplete.
-    fn publish(&self, staging: &str, public_dir: &str) -> Option<String>;
-}
-
 /// CI and draft PRs for the integration measure (owners: board, worktree).
 pub trait IntegrationHost: Git {
     /// `INTEGRATION_BRANCH_PREFIX` of `services/own-commits.ts`.

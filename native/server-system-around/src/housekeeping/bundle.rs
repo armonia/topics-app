@@ -55,7 +55,7 @@ pub fn bundle_breakage_reason(dir: &Path) -> Option<String> {
 }
 
 /// `index-abc.js` for `index-abc.js.br`.
-pub fn precompressed_origin(name: &str) -> Option<&str> {
+fn precompressed_origin(name: &str) -> Option<&str> {
     name.strip_suffix(".br").or_else(|| name.strip_suffix(".gz"))
 }
 

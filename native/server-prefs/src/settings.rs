@@ -57,7 +57,6 @@ const FIELDS: &[(&str, &str, bool)] = &[
     ("worktreeQuarantineDays", "worktree_quarantine_days", false),
     ("commandMaxMinutes", "command_max_minutes", false),
     ("timeZone", "time_zone", false),
-    ("productionCheckout", "production_checkout", false),
     ("quotaDefaultLimit", "quota_default_limit", false),
     ("quotaDefaultUnit", "quota_default_unit", false),
     ("subagentCapUnit", "subagent_cap_unit", false),

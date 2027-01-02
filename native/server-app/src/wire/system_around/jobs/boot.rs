@@ -10,16 +10,13 @@ use topics_server_agents_around::terminals::swap_freeze_ledger::{FileLedgerIo, S
 use topics_server_core::{dirs, js, Events};
 use topics_server_system_around::housekeeping::bundle::{BundleProbe, BundleReload, PROBE_REPEAT_MS};
 use topics_server_system_around::housekeeping::ports::ProjectWatchHost;
-use topics_server_system_around::housekeeping::publish::publish_bundle;
 use topics_server_system_around::housekeeping::ui_state;
 use topics_server_system_around::housekeeping::watcher::ProjectWatchers;
 use topics_server_system_around::integrations::jsx;
 use topics_server_system_around::integrations::mac_bridge_relay::relay_switches;
-use topics_server_system_around::integrations::production_release::{finish_pending_release, read_pending_release};
 use topics_server_system_around::integrations::release_deploy::MainRelease;
 use topics_server_system_around::processes::command_runs::CommandRuns;
 use topics_server_system_around::processes::command_services::ServiceWatch;
-use topics_server_system_around::processes::probes::capture_with_deadline;
 
 use super::quiet_skip;
 use crate::wire::db::Panes;
@@ -132,26 +129,6 @@ async fn repair_panes(app: Arc<App>) {
     }
 }
 
-/// `publishBundle` as the release asks it: the reason when nothing whole is served.
-fn publish(staging: &str, public_dir: &str) -> Option<String> {
-    match publish_bundle(std::path::Path::new(staging), std::path::Path::new(public_dir), js::now_ms()) {
-        Ok(done) => done.broken,
-        Err(error) => Some(error.to_string()),
-    }
-}
-
-/// The half of a release that runs when the restarted server boots.
-fn finish_release(root: &std::path::Path) {
-    let work = dirs::topics_home().join("release");
-    if read_pending_release(&work).is_none() {
-        return;
-    }
-    let head = capture_with_deadline(&["git", "-C", &root.to_string_lossy(), "rev-parse", "HEAD"], 5_000, &[]);
-    let head = head.map(|c| c.text.trim().to_string()).filter(|s| !s.is_empty());
-    let out = finish_pending_release(&work, head.as_deref(), &|line| println!("{line}"), &publish);
-    println!("[release] pending release: {}", out["status"].as_str().unwrap_or("?"));
-}
-
 /// Jobs Bun arms here that still need another crate, each said once and only
 /// when this installation would have run it.
 fn say_what_is_off() {
@@ -166,10 +143,6 @@ pub(super) fn start(app: &Arc<App>) {
     // It signals processes of this machine only, those its own ledger names.
     tokio::task::spawn_blocking(move || thaw_what_was_frozen(&state_dir));
     tokio::spawn(repair_panes(app.clone()));
-    if !quiet_skip("production release") {
-        let root = app.root.clone();
-        tokio::task::spawn_blocking(move || finish_release(&root));
-    }
     say_what_is_off();
     super::freezer::start(app);
     super::orphans::start(app);

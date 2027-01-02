@@ -6635,15 +6635,6 @@ When the context of an agent bound to a live board card exceeds the ceiling (`TO
 - **WHEN** the next turn is about to start
 - **THEN** the session is compacted first and the context left is under half of what it was
 
-### Requirement: KANBAN-140 - A confirmed land releases to production through the settings' checkout, with no outside script
-
-After a land is confirmed on main, and only when the `productionCheckout` setting names a folder, the server SHALL fast-forward that checkout to the landed commit, rebuild the client from a clean worktree of that commit, and, when server code changed since the commit the process booted on, wait for a window without turns (capped, 45 minutes) and restart. The bundle of a restart release SHALL be published by the new process at boot, only when it booted on the landed commit. A failed build or a checkout that cannot fast-forward SHALL stop the chain before any restart. An empty setting SHALL disable the release.
-
-#### Scenario: a server change lands
-- **GIVEN** a production checkout in settings and a landed commit that touches `server/`
-- **WHEN** the window without turns opens
-- **THEN** the server SHALL restart and report the landed commit as its boot commit
-
 ### Requirement: KANBAN-BOARD-BY-TITLE-01 - A card born from the reminder sync or from a chat goes to the board of the project its title names
 
 A root card opened by the reminder sync (`source` `task-sync`) or from a chat SHALL be created on the board of the one registered, not archived project (table `projects`) whose directory name starts with the title's lead (the text before the first colon, at least 4 characters), not on the board of the sync's target or of the chat that opened it. A folder that is only found on disk SHALL NOT take a card by its title, but it SHALL count when judging ambiguity: a name it shares with a registered project moves nothing. A title that names no registered project, or more than one, SHALL leave the card on the board it was opened on. A step of a checklist SHALL stay on the board of its parent. A card in review or closed SHALL be movable to another board, and its linked chat SHALL follow it with the same topic id, so Discord threads and callbacks stay attached.

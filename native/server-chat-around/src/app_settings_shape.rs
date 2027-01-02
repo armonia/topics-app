@@ -54,7 +54,6 @@ pub struct AppSettings {
     pub worktree_quarantine_days: Option<f64>,
     pub command_max_minutes: Option<f64>,
     pub time_zone: Option<String>,
-    pub production_checkout: Option<String>,
     pub quota_default_limit: Option<f64>,
     pub quota_default_unit: Option<String>,
     pub subagent_cap_unit: Option<String>,

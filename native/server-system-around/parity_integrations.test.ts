@@ -352,56 +352,6 @@ describe("git work", () => {
 });
 
 describe("release", () => {
-  const script = [["diff --name-only", { stdout: "server/x.ts\nclient/y.ts\n" }]];
-
-  test("release to production, every outcome", async () => {
-    const busy = { working: true, unrecoverable: 1, lossless: false };
-    const free = { working: false, unrecoverable: 0, lossless: true };
-    const variants: any[] = [
-      { checkout: null }, { checkout: "  " }, { script: [["rev-parse", { code: 1 }]] },
-      { script: [["merge-base", { code: 1 }], ["--ff-only", { code: 1, stderr: "diverged" }]] },
-      { boot: "b0", script: [["diff --name-only", { stdout: "docs/a.md\n" }]] },
-      { boot: "b0", script: [["diff --name-only", { stdout: "client/a.ts\n" }]], index: true },
-      { boot: "b0", script: [["diff --name-only", { stdout: "client/a.ts\n" }]], index: true, broken: "missing chunk" },
-      { boot: "b0", script, index: true, readings: [busy, free] }, { boot: null, index: true, readings: [busy], cap: 25_000 },
-      { boot: "b0", script: [["diff --name-only", { stdout: "server/a.ts\n" }]], readings: [free] },
-      { boot: "b0", script: [["worktree add", { code: 1, stdout: "locked" }]] },
-      { boot: "b0", script: [["build-client", { code: 2, stderr: "type error" }]] }, { boot: "b0", script: [] },
-    ];
-    let n = 0;
-    for (const v of variants) {
-      const works = [join(root, `rel-${++n}-bun`), join(root, `rel-${n}-rust`)];
-      const readings = v.readings ?? [free];
-      const checkout = v.checkout === undefined ? "/co" : v.checkout;
-      const want = said<{ result: unknown; calls: string[]; pending: string | null }>();
-      const got = await driver.ask("release", { ...v, checkout, commit: "abcdef0123456789", work: works[1], readings, now: 0, stderr: "" });
-      expect(got.result).toEqual(want.result as never);
-      expect(got.calls.map((c: string) => c.replaceAll(works[1]!, "W"))).toEqual(want.calls);
-      expect(got.pending?.replaceAll(works[1]!, "W") ?? null).toBe(want.pending);
-    }
-  });
-
-  test("finishing at boot", async () => {
-    const variants = [
-      { marker: null, boot: "c1" }, { marker: "not json", boot: "c1" }, { marker: { commit: 1 }, boot: "c1" },
-      { marker: { commit: "c1", checkout: "/co", staging: null }, boot: null }, { marker: { commit: "c1", checkout: "/co", staging: null }, boot: "c2" },
-      { marker: { commit: "c1", checkout: "/co", staging: "S" }, boot: "c1" }, { marker: { commit: "c1", checkout: "/co", staging: "S" }, boot: "c1", broken: "half" },
-      { marker: { commit: "c1", checkout: "/co", staging: null }, boot: "c1" },
-    ];
-    let n = 0;
-    for (const v of variants) {
-      const [, b] = ["bun", "rust"].map((side) => {
-        const work = join(root, `fin-${++n}-${side}`);
-        mkdirSync(join(work, "S"), { recursive: true });
-        writeFileSync(join(work, "S/index.html"), "x");
-        if (v.marker !== null) writeFileSync(join(work, "pending-release.json"), typeof v.marker === "string" ? v.marker : JSON.stringify({ ...v.marker, staging: (v.marker as any).staging === "S" ? join(work, "S") : null }));
-        return work;
-      });
-      const want = said();
-      expect(await driver.ask("finishRelease", { work: b, boot: v.boot, broken: v.broken ?? null })).toEqual(want);
-    }
-  });
-
   test("release command of a self-hosted checkout", async () => {
     const live = join(root, "live");
     const link = join(root, "live-link");

@@ -87,13 +87,6 @@
     ]
   },
   {
-    "reason": "Missing (31/12): cards in review left without a preview are not covered again at boot.",
-    "functions": [
-      "topics_server_landing::BoardRules::is_auto_preview native/server-landing/src/ports/records.rs",
-      "topics_server_landing::Records::sweep_review_previews native/server-landing/src/records/delivery.rs"
-    ]
-  },
-  {
     "reason": "Missing (31/12): the bridge that lets an agent of the cloud read files of the Mac is not opened; the server says so at boot.",
     "functions": [
       "topics_server_agents_around::card_of_token native/server-agents-around/src/services/mac_bridge.rs",
@@ -124,22 +117,6 @@
       "topics_server_system_around::CheckRunner::run native/server-system-around/src/integrations/ports.rs",
       "topics_server_system_around::remote_command native/server-system-around/src/integrations/remote_check.rs",
       "topics_server_system_around::run_with_fallback native/server-system-around/src/integrations/remote_check.rs"
-    ]
-  },
-  {
-    "reason": "Missing (31/12): the setting of the production checkout is saved and releases nothing; the hourly job outside the server does it.",
-    "functions": [
-      "topics_server_system_around::ReleaseHost::link_modules native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::log native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::now_ms native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::publish native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::reading native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::request_restart native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::run native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::sleep_ms native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::ReleaseHost::touches_server native/server-system-around/src/integrations/ports.rs",
-      "topics_server_system_around::release_to_production native/server-system-around/src/integrations/production_release.rs",
-      "topics_server_system_around::window_is_open native/server-system-around/src/integrations/production_release.rs"
     ]
   },
   {
@@ -1746,7 +1723,8 @@
   {
     "reason": "The same effect is produced by `scripts/build-client.ts` (read 02/01).",
     "functions": [
-      "topics_server_system_around::mismatched_precompressed_siblings native/server-system-around/src/housekeeping/bundle.rs"
+      "topics_server_system_around::mismatched_precompressed_siblings native/server-system-around/src/housekeeping/bundle.rs",
+      "topics_server_system_around::unreachable_assets native/server-system-around/src/housekeeping/bundle.rs"
     ]
   },
   {

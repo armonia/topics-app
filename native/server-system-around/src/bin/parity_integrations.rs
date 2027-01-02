@@ -72,45 +72,6 @@ impl Git for Fake {
     }
 }
 
-impl ReleaseHost for Fake {
-    fn run(&self, argv: &[&str], _cwd: &str, _cap: Option<u64>) -> Result<GitOut, String> {
-        let line = argv.join(" ");
-        self.call(json!(line));
-        if line.starts_with("bun run scripts/build-client.ts") && self.input["index"] == true {
-            let out = Path::new(argv[argv.len() - 1]);
-            let _ = std::fs::create_dir_all(out);
-            let _ = std::fs::write(out.join("index.html"), "x");
-        }
-        Ok(self.scripted(&line))
-    }
-    fn touches_server(&self, files: Option<&[String]>) -> bool {
-        files.is_none_or(|f| f.iter().any(|f| f.starts_with("server/") || f == "server.ts" || f.starts_with("shared/")))
-    }
-    fn reading(&self) -> Result<production_release::WindowReading, String> {
-        serde_json::from_value(self.next("readings")).map_err(|e| e.to_string())
-    }
-    fn request_restart(&self) {
-        self.call(json!("restart"));
-    }
-    fn sleep_ms(&self, ms: i64) {
-        *self.clock.borrow_mut() += ms;
-    }
-    fn now_ms(&self) -> i64 {
-        *self.clock.borrow()
-    }
-    fn log(&self, line: &str) {
-        self.call(json!(format!("log {line}")));
-    }
-    fn link_modules(&self, _: &str, _: &str) -> Result<(), String> {
-        self.call(json!("link"));
-        Ok(())
-    }
-    fn publish(&self, _: &str, _: &str) -> Option<String> {
-        self.call(json!("publish"));
-        self.input["broken"].as_str().map(str::to_string)
-    }
-}
-
 impl IntegrationHost for Fake {
     fn integration_branch_prefix(&self) -> String {
         "topics/integrazione-".into()
@@ -660,29 +621,6 @@ fn run(op: &str, i: &Value, kept: &mut Kept) -> Result<Value, String> {
             let checks = i["checks"].as_array().cloned().unwrap_or_default();
             let result = integration_measure::measure_integration(&fake, &s(&i["repo"]), &cards, &checks)?;
             fake.done(json!(result))
-        }
-        "release" => {
-            let work = PathBuf::from(s(&i["work"]));
-            let options = production_release::ReleaseOptions {
-                boot_commit: i["boot"].as_str().map(str::to_string),
-                work_dir: work.clone(),
-                window_cap_ms: i["cap"].as_i64(),
-                poll_ms: i["poll"].as_i64(),
-            };
-            let commit = s(&i["commit"]);
-            let input = production_release::ReleaseInput { checkout: i["checkout"].as_str(), commit: &commit };
-            let result = production_release::release_to_production(&fake, &input, &options)?;
-            let pending = std::fs::read_to_string(work.join("pending-release.json")).ok();
-            json!({ "result": result, "calls": *fake.calls.borrow(), "pending": pending })
-        }
-        "finishRelease" => {
-            let log = |line: &str| fake.call(json!(format!("log {line}")));
-            let publish = |_: &str, _: &str| {
-                fake.call(json!("publish"));
-                i["broken"].as_str().map(str::to_string)
-            };
-            let result = production_release::finish_pending_release(Path::new(&s(&i["work"])), i["boot"].as_str(), &log, &publish);
-            fake.done(result)
         }
         "mainRelease" => {
             let env = env(&i["env"]);

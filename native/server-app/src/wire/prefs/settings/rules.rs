@@ -97,7 +97,6 @@ fn fields() -> Vec<(&'static str, Rule)> {
         ("commandMaxMinutes", Dial(|n| (n.floor() as i64).clamp(0, 24 * 60))),
         ("worktreeQuarantineDays", Dial(|n| worktrees::clamp_into(Some(n), worktrees::QUARANTINE_DAYS))),
         ("timeZone", Normalized(|raw, _| topics_server_prefs::zone::parse(raw).map(|zone| zone.name().to_string()))),
-        ("productionCheckout", Normalized(|raw, _| Some(trim(raw)).filter(|p| std::path::Path::new(p).is_absolute()).map(str::to_string))),
         ("quotaDefaultLimit", Dial(|n| round(n).clamp(1, 100_000))),
         ("quotaDefaultUnit", OneOf(UNITS)),
         ("subagentCapUnit", OneOf(UNITS)),

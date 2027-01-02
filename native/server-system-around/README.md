@@ -9,7 +9,7 @@ Licence, what leaves the machine, secret custody, integrations and housekeeping 
 Each area declares in `src/<area>/ports.rs` what it needs from other cards; the tests use fakes.
 
 - `security`: `AtomicWrite`, `Grants`, `Orgs`, `NodeRevoker`, `BoardTasks`, `Notifications`, `ProfileSource`, `ModelUpstream`
-- `integrations`: `FollowModels`, `FollowWindows`, `Git`, `ReleaseHost`, `IntegrationHost`, `PrReviewDeps`, `CheckRunner`, `CollisionRules`, `PauseChannels`, `PauseDelivery`, `AnswerRows`, `AskDecoder`, `GoalsStore`, `Triage`, `Sentences`, `Translator`, `BridgeRules`
+- `integrations`: `FollowModels`, `FollowWindows`, `Git`, `IntegrationHost`, `PrReviewDeps`, `CheckRunner`, `CollisionRules`, `PauseChannels`, `PauseDelivery`, `AnswerRows`, `AskDecoder`, `GoalsStore`, `Triage`, `Sentences`, `Translator`, `BridgeRules`
 - `processes`: `ProcessTreePort`, `ShellTextPort`, `CommandFilesPort`, `FramePort`, `MemSignalPort`, `LedgerPort`, `FreezerProcesses`, `ResumeRulesPort`, `UsagePort`, `NodeClientPort`, `SessionPidsPort`, `TopicsTerminalsPort`, `FreezerWorld`
 - `housekeeping`: `ProjectWatchHost`, `PaneStore`
 - `product`: `PlanRules`, `ProjectIds`, `PaneKeys`, `ProjectFamily`, `ProjectDirSources`, `ViewsShared`, `HubHost`, `PaneHost`, `LoginHost`
@@ -156,7 +156,6 @@ Writers to decide before switching on: `security::identities`, `security::revoca
 | `server/services/model-proxy.ts` | security/model_proxy |
 | `server/services/pane-retirement-cascade.ts` | product/panes |
 | `server/services/plan.ts` | product/plan, product/plan_store |
-| `server/services/production-release.ts` | integrations/production_release |
 | `server/services/project-display-name.ts` | product/projects |
 | `server/services/project-family-backfill.ts` | product/projects |
 | `server/services/project-pause-alerts.ts` | integrations/project_pause |
