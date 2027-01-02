@@ -49,8 +49,8 @@ export function weightStatus(weight: ProjectWeight | undefined) {
   if (!weight) return null;
   if (weight.state === 'learning') return { look: 'learning' as const, key: 'consumption.weight.learning' };
   const [first, second] = [...weight.over].sort((a, b) => Number(a.cause === 'cpu') - Number(b.cause === 'cpu'));
-  const vars = figures(first!);
-  if (!second) return { look: 'over' as const, key: KEYS[first!.basis], vars };
+  const shown = figures(first!);
+  if (!second) return { look: 'over' as const, key: KEYS[first!.basis], vars: shown };
   const more = figures(second);
-  return { look: 'over' as const, key: 'consumption.weight.both', vars: { ...vars, now2: more.now, ref2: more.ref } };
+  return { look: 'over' as const, key: 'consumption.weight.both', vars: { ...shown, now2: more.now, ref2: more.ref } };
 }
