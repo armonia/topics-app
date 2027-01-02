@@ -16,10 +16,10 @@ jobs:
       max-parallel: 6
       matrix:
         include:
-          - { name: "bells shell 1", mode: bells, variant: shell }
-          - { name: "bells shell 2", mode: bells, variant: shell }
-          - { name: "bells base 1", mode: bells, variant: base }
-          - { name: "bells base 2", mode: bells, variant: base }
+          - { name: "bells shell 3", mode: bells, variant: shell }
+          - { name: "bells shell 4", mode: bells, variant: shell }
+          - { name: "bells base 3", mode: bells, variant: base }
+          - { name: "bells base 4", mode: bells, variant: base }
     steps:
       - uses: actions/checkout@v5
         with:
