@@ -22,13 +22,22 @@ const asked = new Map<string, Reopening>();
 const listeners = new Set<() => void>();
 const emit = () => { for (const fn of [...listeners]) fn(); };
 
+/** Closed while their reopening travelled: what to do once it has landed. */
+const closedOnTheWay = new Map<string, { mine: Reopening; then: () => void }>();
+
 /** Reopens a chat the person asked for. */
 export function startReopening(id: string, attempt: Attempt): void {
   const run = async () => {
     const mine: Reopening = { phase: 'going', retry: () => { if (asked.get(id) === mine) void run(); } };
     asked.set(id, mine);
+    closedOnTheWay.delete(id);
     emit();
     const outcome = await attempt();
+    const closed = closedOnTheWay.get(id);
+    if (closed?.mine === mine) {
+      closedOnTheWay.delete(id);
+      closed.then();
+    }
     // Closed in the meantime, or asked again: this answer is nobody's.
     if (asked.get(id) !== mine) return;
     if (outcome.found === 'gone') asked.delete(id);
@@ -46,9 +55,15 @@ export function reopenedOnServer(id: string): void {
   emit();
 }
 
-/** The person closed its tab. */
-export function forgetReopening(id: string): void {
-  if (asked.delete(id)) emit();
+/** The person closed its tab. True when its reopening still travels, and `then` waits for it to land. */
+export function forgetReopening(id: string, then?: () => void): boolean {
+  const mine = asked.get(id);
+  if (!mine) return false;
+  asked.delete(id);
+  const waits = !!then && mine.phase === 'going';
+  if (waits) closedOnTheWay.set(id, { mine, then });
+  emit();
+  return waits;
 }
 
 /** The person asked for this chat, and the windows have not placed it yet. */
@@ -81,4 +96,4 @@ export function useReopening(id: string | undefined): { phase: Reopening['phase'
 }
 
 /** @knipignore Tests only. */
-export function __resetReopened(): void { asked.clear(); }
+export function __resetReopened(): void { asked.clear(); closedOnTheWay.clear(); }
