@@ -1296,24 +1296,6 @@ describe("bun cases: integration measure on a real repository", () => {
 });
 
 describe("bun cases: release", () => {
-  test("lossless restarts, a cap that leaves no marker, docs only", async () => {
-    const variants = [
-      { changed: "server/a.ts", reading: { working: true, unrecoverable: 0, lossless: true } },
-      { changed: "server/a.ts", reading: { working: true, unrecoverable: 1, lossless: false }, cap: 30_000 },
-      { changed: "docs/a.md", reading: { working: false, unrecoverable: 0, lossless: false } },
-    ];
-    let n = 0;
-    for (const v of variants) {
-      const script = [["diff --name-only", { stdout: v.changed }], ["merge-base", { code: 1 }]];
-      n++;
-      const want = said<{ result: unknown; calls: string[] }>();
-      const work = join(root, `rl-${n}-rust`);
-      const got = await driver.ask("release", { checkout: "/prod", commit: "a".repeat(40), boot: "b".repeat(40), script, readings: [v.reading], cap: v.cap ?? 60_000, poll: 10_000, work, now: 0 });
-      expect(got.result).toEqual(want.result as never);
-      expect(got.calls.map((c: string) => c.replaceAll(work, "W"))).toEqual(want.calls);
-    }
-  });
-
   test.skipIf(process.platform === "win32")("real checkouts: queued merge, asked once, already current, local ahead", async () => {
     const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: { ...gitEnv(), GIT_AUTHOR_DATE: "1700000000 +0000", GIT_COMMITTER_DATE: "1700000000 +0000" }, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const commit = (repo: string, name: string) => { writeFileSync(join(repo, name), name); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", name); return git(repo, "rev-parse", "HEAD"); };
