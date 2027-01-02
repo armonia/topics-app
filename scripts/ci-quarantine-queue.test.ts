@@ -130,6 +130,22 @@ describe("the 11 merge groups of 26/12", () => {
   });
 });
 
+describe("which job of a group names tests", () => {
+  const job = (id: number, steps: Array<[string, string]>) => ({
+    id, name: "unit", status: "completed", conclusion: "failure", runner_name: "r", labels: [],
+    steps: steps.map(([name, conclusion]) => ({ name, status: "completed", conclusion })),
+  }) as unknown as GroupJob;
+  const read = async (jobs: GroupJob[]) => {
+    const events = (await collect(emptyState(), source([RUNS[0]!], { jobs: async () => jobs, log: async () => " ✗ server/a.test.ts › falls" }))) as Event[];
+    return events.flatMap((e) => (e.kind === "group" ? e.reds.map((r) => `${r.job}: ${r.test}`) : []));
+  };
+
+  test("the `unit` that runs the suite is read; the one that only added shards up is not", async () => {
+    expect(await read([job(1, [["Preparation done", "success"], ["Unit + integration tests", "failure"]])])).toEqual(["unit: server/a.test.ts"]);
+    expect(await read([job(2, [["Every shard green", "failure"]])])).toEqual([]);
+  });
+});
+
 describe("what counts as independent", () => {
   const seen = (id: string, members: number[], over: Partial<QueueRun> = {}): Event => ({
     kind: "group", id, pr: members[0]!, at: `2026-12-26T09:0${id}:00Z`, url: "u", green: false, members, commits: members.map((n) => `c${n}`),

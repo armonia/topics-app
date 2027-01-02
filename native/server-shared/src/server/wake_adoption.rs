@@ -2,7 +2,7 @@
 //! Writes one table: `system_chats`.
 
 use crate::server::provider_hold::ProviderHolds;
-use topics_server_core::rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, params, params_from_iter, Connection, OptionalExtension};
 
 /// "adopt", "no-topic", "archived" or "stopped".
 pub type WakeVerdict = &'static str;
@@ -143,6 +143,17 @@ pub fn chat_takes_turns(db: &Connection, topic_id: Option<&str>, archived: bool,
     launched_since_retired(db, topic_id, session_key, Some(&WakeLaunch::StartedAt { started_at }))
 }
 
+/// [`chat_takes_turns`] by session key; a chat that does not exist takes none.
+/// The one answer for every wait a chat leaves open: a copy that looked only at
+/// `archived` cancelled every pull request wait of the channel chats.
+/// A stopped sub-agent takes none: woken, it worked with no ceiling and told nobody.
+pub fn session_takes_turns(db: &Connection, session_key: &str) -> rusqlite::Result<bool> {
+    let chat = db
+        .query_row("SELECT id, archived FROM topics WHERE session_key = ?", [session_key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?)))
+        .optional()?;
+    Ok(chat.is_some_and(|(id, archived)| !stopped_subagent_chat(db, &id) && chat_takes_turns(db, Some(&id), archived.unwrap_or(0) != 0, session_key)))
+}
+
 /// What [`launching_chat_can_wake`] asks its caller.
 pub trait CanWakeDeps {
     fn topic_by_session_key(&self, session_key: &str) -> Option<WakeTopic>;
@@ -201,6 +212,12 @@ mod chat_takes_turns_tests {
         assert!(!takes(true), "the machine's own rows do not reopen it");
         db.execute_batch("INSERT INTO messages VALUES ('s', 'user', '2026-01-03T00:00:00.000Z');").unwrap();
         assert!(takes(true));
+        db.execute_batch("CREATE TABLE topics (id TEXT, session_key TEXT, archived INTEGER); INSERT INTO topics VALUES ('t', 's', 1);").unwrap();
+        assert_eq!((session_takes_turns(&db, "s"), session_takes_turns(&db, "nobody")), (Ok(true), Ok(false)));
+        db.execute_batch("CREATE TABLE subagents (id TEXT, runtime TEXT, state TEXT); INSERT INTO topics VALUES ('c', 'child', 0); INSERT INTO subagents VALUES ('c', 'topics', 'running');").unwrap();
+        assert_eq!(session_takes_turns(&db, "child"), Ok(true), "a child at work");
+        db.execute_batch("UPDATE subagents SET state = 'stopped';").unwrap();
+        assert_eq!(session_takes_turns(&db, "child"), Ok(false), "a stopped child is not woken by the wait it left open");
         mark_system_chat(&db, "t", "task", "2026-01-01T00:00:00.000Z");
         assert!(!takes(true), "a chat the system made was never archived by a person");
     }

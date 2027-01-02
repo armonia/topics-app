@@ -105,3 +105,43 @@ async fn a_send_that_fails_closes_the_stream_with_the_error_and_done() {
     assert!(world.sse.iter().any(|l| l.contains("\"end\":\"error\"")));
     assert_eq!(world.sse.iter().rev().take(2).collect::<Vec<_>>(), ["<closed>", "[DONE]"]);
 }
+
+/// A provider on a key of its own ends its turn right after asking for a tool: what the
+/// browser answers later is on the row and in front of the person all the same.
+///
+/// @covers BROWSER-CHAT-04
+#[tokio::test]
+async fn a_tool_the_route_runs_answers_on_the_row_of_a_turn_already_closed() {
+    let fake = fake(json!({}));
+    let asked = TurnInput { provider_name: "openai".into(), topic: Some(json!({ "id": "t1" })), has_browser_service: true, ..input(false) };
+    let stream = ChatStream::start(fake.clone(), asked, Windows::default());
+    let (tx, rx) = mpsc::unbounded_channel();
+    let args = json!({ "url": "https://example.com" });
+    tx.send(TurnMessage::Provider(ProviderEvent::ToolStart { id: "call-1".into(), name: "browser_open".into(), args: Some(args.clone()) })).unwrap();
+    tx.send(TurnMessage::Provider(ProviderEvent::Done(json!({})))).unwrap();
+    // The clock of the turn runs on, so its deferred work is over long before the browser answers.
+    let clock = async {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            fake.world().now += 100;
+        }
+    };
+    let slow = async {
+        while !fake.world().sse.iter().any(|l| l == "[DONE]") {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        let outcome = Ok(json!({ "url": "https://example.com/", "title": "Example" }));
+        let _ = tx.send(TurnMessage::BrowserToolDone { id: "call-1".into(), name: "browser_open".into(), args, outcome });
+        std::future::pending::<()>().await;
+    };
+    let done = std::future::ready(Some(DriveEnd::Done { run_id: None, not_sent: false }));
+    let port = FakePort::new(json!({}));
+    let driven = drive_turn(stream, &port, TurnScope::default(), plan(), done, rx);
+    let late = tokio::time::sleep(std::time::Duration::from_secs(20));
+    tokio::select! { () = driven => {}, () = clock => {}, () = slow => {}, () = late => panic!("the turn never ends") }
+
+    let world = fake.world();
+    let answers: Vec<&Value> = world.log.iter().filter(|e| e["c"] == "toolResult").map(|e| &e["a"][2]).collect();
+    assert!(answers.last().is_some_and(|a| a.as_str().is_some_and(|a| a.contains("Example"))), "{answers:?}");
+}
