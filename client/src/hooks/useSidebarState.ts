@@ -211,27 +211,49 @@ export function readServerSeq(raw: unknown): number | null {
   return typeof seq === 'number' && Number.isFinite(seq) ? seq : null;
 }
 
+/** Unione ordinata: prima gli elementi di `a`, poi quelli di `b` che mancano. */
+function unionOrdered(a: readonly string[], b: readonly string[]): string[] {
+  const out = [...a];
+  const seen = new Set(a);
+  for (const x of b) if (!seen.has(x)) { seen.add(x); out.push(x); }
+  return out;
+}
+
+/**
+ * Fonde lo stato REMOTO appena riletto con quello LOCALE, dopo che il server ha
+ * rifiutato la scrittura perché partiva da una versione superata.
+ *
+ * Il criterio non è "vince l'ultimo": è "non si perde niente".
+ *   • `pinnedItems` / `expandedNodes` → UNIONE. Se un altro device ha fissato
+ *     qualcosa mentre fissavo io, alla fine devono esserci entrambi — è lo
+ *     stesso patto dell'union multi-client sull'hydrate del pane-store.
+ *   • `pinnedLayout` → la disposizione LOCALE, riconciliata contro i pin uniti:
+ *     chi ha appena trascinato è qui, e ogni pin arrivato da fuori riceve
+ *     comunque la sua cella invece di restare senza posto.
+ *   • tutto il resto (modo di vista, archiviati, flag legacy) → LOCALE: sono
+ *     intenzioni di questo schermo, non fatti condivisi.
+ *
+ * Esportata per i test.
+ */
+export function mergeSidebarStates(remote: SidebarState, local: SidebarState): SidebarState {
+  const pinnedItems = unionOrdered(remote.pinnedItems, local.pinnedItems);
+  return {
+    ...local,
+    expandedNodes: unionOrdered(remote.expandedNodes, local.expandedNodes),
+    pinnedItems,
+    pinnedLayout: reconcilePinnedLayout(pinnedItems, local.pinnedLayout),
+  };
+}
+
 /** A local change, written as what the person did, so it can be applied again
  *  on top of another starting state. */
 type SidebarEdit = (prev: SidebarState) => SidebarState;
 
-/** Replays the edits the server does not have yet on top of what it answered.
- *  Not a union of the two lists: a union cannot tell a removed pin from one this
+/** Replays the edits made before the first server answer on top of that answer.
+ *  Not `mergeSidebarStates`: a union cannot tell a removed pin from one this
  *  client never had, and would bring it back. Exported for unit tests. */
 export function replaySidebarEdits(base: SidebarState, edits: readonly SidebarEdit[]): SidebarState {
   return edits.reduce((s, change) => change(s), base);
-}
-
-/**
- * The state to write after the server refused a save made on an older version.
- *
- * Pins, their places and the open folders are shared facts: the server's, with this
- * client's unsaved edits on top. The rest (view, archived rows, hand order) is what
- * this screen chose, and stays. Exported for unit tests.
- */
-export function rebaseSidebarState(remote: SidebarState, local: SidebarState, edits: readonly SidebarEdit[]): SidebarState {
-  const { expandedNodes, pinnedItems, pinnedLayout } = remote;
-  return replaySidebarEdits({ ...local, expandedNodes, pinnedItems, pinnedLayout }, edits);
 }
 
 /** Pin or unpin. The direction is explicit, so a replay cannot flip it.
@@ -288,21 +310,23 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
    *  di prima), perché condizionare su un numero inventato bloccherebbe la
    *  prima scrittura per sempre. */
   const serverSeqRef = useRef<number | null>(null);
-  /** Edits the server has not confirmed yet: made before its first answer, or not
-   *  saved so far. What it sends replaces the state, so they are replayed on top. */
-  const unsavedEditsRef = useRef<SidebarEdit[]>([]);
+  /** Edits made before the first server answer. That answer replaces the state,
+   *  so they are replayed on top of it. */
+  const earlyEditsRef = useRef<SidebarEdit[]>([]);
 
   /** Every change made by the person goes through here. */
   const edit = useCallback((change: SidebarEdit) => {
     lastLocalChangeRef.current = Date.now();
-    unsavedEditsRef.current.push(change);
+    if (!hydratedRef.current) earlyEditsRef.current.push(change);
     setStateRaw(change);
   }, []);
 
-  /** A server payload as the state to show, with the unsaved edits on top of it. */
-  const fromServer = useCallback((sv: PartialSidebarState): SidebarState => (
-    replaySidebarEdits(hydrateSidebarState(sv), unsavedEditsRef.current)
-  ), []);
+  /** A server payload as the state to show: before hydration the early edits
+   *  stay on top of it. */
+  const fromServer = useCallback((sv: PartialSidebarState): SidebarState => {
+    const remote = hydrateSidebarState(sv);
+    return hydratedRef.current ? remote : replaySidebarEdits(remote, earlyEditsRef.current);
+  }, []);
 
   useEffect(() => () => { mountedRef.current = false; }, []);
 
@@ -325,7 +349,7 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
         // the historical double-wrap corruption) + strip unknown keys.
         const sv = sanitizeSidebarPayload(envelope);
         if (!mountedRef.current) return;
-        const edited = unsavedEditsRef.current.length > 0;
+        const edited = earlyEditsRef.current.length > 0;
         if (!sv) {
           // Nothing stored yet: publish what the person already did.
           if (edited) {
@@ -397,8 +421,8 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
 
   /**
    * Pubblica lo stato con un CAS: `?base=<server_seq>`, e sul 409 `stale_base`
-   * NON si sovrascrive — si rilegge, ci si riapplicano sopra i gesti non ancora
-   * salvati (`rebaseSidebarState`) e si riprova sulla versione corrente.
+   * NON si sovrascrive — si rilegge, si fonde (`mergeSidebarStates`) e si
+   * riprova sulla versione corrente.
    *
    * Serve perché questa chiave sincronizza come oggetto intero: senza
    * condizione, due device che si muovono nella stessa finestra di debounce si
@@ -407,7 +431,7 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
    */
   const publish = useCallback(async (initial: SidebarState): Promise<void> => {
     // Mirror mode: the sidebar layout (view, pins) is window state, not a setting.
-    if (isNestedInTopicsPane()) { unsavedEditsRef.current = []; return; }
+    if (isNestedInTopicsPane()) return;
     let next = initial;
     // Un ciclo e non una ricorsione: il retry è lo STESSO tentativo su una base
     // più recente, e scritto così il tetto dei giri è in vista invece di essere
@@ -415,7 +439,6 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
     for (let attempt = 0; attempt <= PUBLISH_MAX_RETRY; attempt++) {
       const base = serverSeqRef.current;
       const q = base !== null ? `?base=${base}` : '';
-      const sent = new Set(unsavedEditsRef.current);
       try {
         // PANE-01-ALLOWED: non-pane ui-state key (sidebar-state).
         const res = await apiFetch(`/api/ui-state/${encodeURIComponent(SERVER_KEY)}${q}`, { // PANE-01-ALLOWED
@@ -428,12 +451,11 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
           if (res.ok) {
             const seq = readServerSeq(await res.json().catch(() => null));
             if (seq !== null) serverSeqRef.current = seq;
-            unsavedEditsRef.current = unsavedEditsRef.current.filter(change => !sent.has(change));
           }
           return;
         }
 
-        // Qualcuno ha scritto nel frattempo: si rilegge e si riapplica, invece di
+        // Qualcuno ha scritto nel frattempo: si rilegge e si fonde, invece di
         // ripassarci sopra.
         if (attempt === PUBLISH_MAX_RETRY || !mountedRef.current) return;
         // PANE-01-ALLOWED: rilettura della stessa chiave non-pane per il retry.
@@ -441,12 +463,9 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
           .then((r): Promise<unknown> | null => (r.ok ? r.json() : null))
           .catch(() => null);
         if (!mountedRef.current) return;
-        const sv = sanitizeSidebarPayload(fresh);
-        // Not read: written anyway it would erase what the other device saved. The
-        // edits stay unsaved, and go with the next one.
-        if (!sv) return;
         serverSeqRef.current = readServerSeq(fresh);
-        next = rebaseSidebarState(hydrateSidebarState(sv), stateRef.current, unsavedEditsRef.current);
+        const sv = sanitizeSidebarPayload(fresh);
+        next = sv ? mergeSidebarStates(hydrateSidebarState(sv), next) : next;
         isFromServerRef.current = true;
         setStateRaw(next);
         saveToStorage(next);
