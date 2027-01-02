@@ -283,7 +283,7 @@ mod tests {
     use super::*;
     use crate::ports::checks::BoxFuture;
 
-    /// A conflicting pull request.
+    /// A conflicting pull request, and a gate that gives no outcome.
     #[derive(Default)]
     struct Desk {
         person: bool,
@@ -291,6 +291,10 @@ mod tests {
         returned: AtomicUsize,
         left: AtomicUsize,
         dropped: AtomicUsize,
+        no_bar: bool,
+        measured: AtomicUsize,
+        noted: AtomicUsize,
+        record: Mutex<Option<RemeasureRecord>>,
     }
 
     fn done<T: Send + 'static>(value: T) -> BoxFuture<T> {
@@ -299,7 +303,8 @@ mod tests {
 
     impl ReviewDesk for Desk {
         fn run_checks_gate(&self, _: &str, _: &str, _: i64, _: bool) -> BoxFuture<Result<ChecksLeg, String>> {
-            done(Err("not asked".into()))
+            self.measured.fetch_add(1, Ordering::SeqCst);
+            done(Ok(ChecksLeg::Nothing))
         }
         fn capture_delivery(&self, _: &str) -> BoxFuture<Result<(), String>> {
             done(Ok(()))
@@ -325,9 +330,10 @@ mod tests {
             done(Some("CONFLICTING".into()))
         }
         fn declares_bar(&self, _: &str) -> bool {
-            true
+            !self.no_bar
         }
         fn add_note(&self, _: &str, _: &str) -> Result<(), String> {
+            self.noted.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
         fn conflict_for_person(&self, _: &str, _: bool) -> bool {
@@ -350,12 +356,45 @@ mod tests {
             String::new()
         }
         fn remeasure(&self, _: &str) -> Result<Option<RemeasureRecord>, String> {
-            Ok(None)
+            Ok(lock(&self.record).clone())
         }
-        fn set_remeasure(&self, _: &str, _: &RemeasureRecord) -> Result<(), String> {
+        fn set_remeasure(&self, _: &str, record: &RemeasureRecord) -> Result<(), String> {
+            *lock(&self.record) = Some(record.clone());
             Ok(())
         }
         fn warn(&self, _: &str) {}
+    }
+
+    /// With a declared check the fourth round writes the note; without one there is nothing to measure again.
+    /// @covers KANBAN-REVIEW-PLACE-01
+    #[tokio::test]
+    async fn four_rounds_on_a_board_with_no_declared_check_write_no_note() {
+        let task = SweepTask {
+            id: "c".into(),
+            project_id: "p".into(),
+            delivery_branch: Some("topics/c".into()),
+            delivery_commit: Some("0123456789abcdef".into()),
+            human_ask: None,
+            checks_state: None,
+            checks_commit: None,
+            created_at: String::new(),
+            land_intent: None,
+            claude_task_id: None,
+        };
+        for no_bar in [false, true] {
+            let desk = Arc::new(Desk { no_bar, ..Desk::default() });
+            let clock = Arc::new(AtomicUsize::new(0));
+            let read = clock.clone();
+            let sweep = ReviewSweep::with_clock(desk.clone(), 1, move || read.load(Ordering::SeqCst) as i64 * PAUSE_MS);
+            for round in 1..=4 {
+                clock.store(round, Ordering::SeqCst);
+                assert_eq!(sweep.remeasure_in_review(task.clone()).await, Ok(()));
+            }
+            let count = |n: &AtomicUsize| n.load(Ordering::SeqCst);
+            let expected = if no_bar { (0, 0) } else { (3, 1) };
+            assert_eq!((count(&desk.measured), count(&desk.noted)), expected, "no_bar: {no_bar}");
+            assert_eq!(sweep.owes_measure(&task), !no_bar);
+        }
     }
 
     #[tokio::test]
