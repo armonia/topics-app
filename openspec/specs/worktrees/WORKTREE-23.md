@@ -1,7 +1,9 @@
 ### Requirement: WORKTREE-23 — An archived chat takes its evidence folder with it
 
-Every chat SHALL have an evidence folder of its own, named in the context of the chat. A sub-agent SHALL be told the
-folder of the chat that launched it, and the chat of an open card the folder of the card. The folder named to a chat
+Every chat SHALL have an evidence folder of its own, named in the context of the chat, which SHALL say that temporary
+files go in no other folder under the media folder, the one of the work they are for included. A sub-agent SHALL be told
+the folder of the chat that launched it, and the chat of an open card the folder of the card. An agent in a terminal,
+which has no such folder, SHALL be told to leave them in the temporary folder of the system. The folder named to a chat
 SHALL sit under the app data root, so that a file in it can be attached to a card. A folder that an earlier release put
 under the database folder SHALL leave on archive like any other. When a chat is archived the
 system SHALL remove its evidence folder, within a minute and without any timed job of its own, through the Trash.

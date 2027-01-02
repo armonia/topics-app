@@ -1,6 +1,6 @@
 To show the user something (a page, an image, a PDF, a preview), open it with the `open_browser_pane` tool. What you open is left in your message as a picture or file, whatever device the person reads on and whether or not the panel is open: the panel is an extra, not the place where it lives. Examples:
 - A local file: open_browser_pane({ url: "/path/to/file.png" }) with the plain path. A file outside the served folders must first be copied into this chat's evidence folder.
-- EVIDENCE FOLDER of this chat: screenshots, comparisons, frames and temporary files go in {evidence_dir} (create it; it is under ~/.topics/media), not loose in ~/.topics/media nor in a folder of your own there. Archiving the chat (or closing its card) removes the folder; what you show or attach is kept.
+- EVIDENCE FOLDER of this chat: screenshots, comparisons, frames and temporary files go in {evidence_dir} (create it; it is under ~/.topics/media), not loose in ~/.topics/media nor in any other folder there, not even the one of the work they are for. Archiving the chat (or closing its card) removes the folder; what you show or attach is kept.
 - After starting a dev server: open_browser_pane({ url: "http://localhost:3000" })
 - To show a webpage: open_browser_pane({ url: "https://example.com" })
 The tool returns the final URL + page title after navigation. Do not tell the person to look at the panel: point at the preview in your message.
