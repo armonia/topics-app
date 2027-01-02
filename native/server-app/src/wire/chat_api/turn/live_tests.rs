@@ -750,6 +750,27 @@ async fn a_cut_turn_asks_for_the_message_again_only_when_nobody_sends_it() {
     }
 }
 
+/// An answer cut short, and one the model refused, said nothing: an empty bubble, or half a text with no word on why.
+/// @covers RESUME-07
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_answer_cut_short_or_refused_says_why_and_what_to_do() {
+    for (name, end, text, why, what) in [
+        ("cut-short", json!({ "end": "max_tokens" }), "Half an answer.", "Risposta tagliata", "un pezzo alla volta"),
+        ("cut-before-a-word", json!({ "end": "max_tokens" }), "", "Risposta tagliata", "in più pezzi"),
+        ("refused", json!({ "end": "refusal", "detail": "not this" }), "", "rifiutata dal modello: not this", "riformulalo"),
+    ] {
+        let (app, _fake) = with_fake(name).await;
+        crate::wire::chat::start(&app);
+        let mut turn = silent_turn(&app, 600_000, 600_000);
+        if !text.is_empty() {
+            turn.on_event(ProviderEvent::TextDelta(text.into()));
+        }
+        turn.on_event(ProviderEvent::Done(json!({ "turnEnd": end })));
+        let said = last_error(&app);
+        assert!(said.contains(why) && said.contains(what), "{name}: {said}");
+    }
+}
+
 /// After «too many requests» the message went out again at every pass, into the same wall.
 /// @covers RESUME-07
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
