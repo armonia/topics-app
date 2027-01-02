@@ -76,7 +76,9 @@ export const masked = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? nul
 export function maskedInstant(t: string, started: number, now: number): string {
   const ms = Date.parse(t.includes("T") ? t : `${t.replace(" ", "T")}Z`);
   const clock = started - 60 * 60_000;
-  if (ms < clock - 1000 || ms > now + 1000) return t;
+  // Ahead of the clock by seconds: the machine set it back since (a virtual one does, every half minute).
+  if (ms > now + 1000) return t.endsWith(":00.000Z") || ms > now + 60_000 ? t : "<now>";
+  if (ms < clock - 1000) return t;
   // First: a trigger can write on the stroke of a minute, and that is no literal.
   if (ms >= started - 1000) return "<now>";
   // A literal of a case (whole minute, `:00.000Z`) stays itself, also in the hour it names.
