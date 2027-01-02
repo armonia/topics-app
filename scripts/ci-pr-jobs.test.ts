@@ -395,6 +395,9 @@ export function prScreensGaps(text: string): string[] {
   const steps = job.steps ?? [];
   const touched = steps.find((st) => /bun run check:e2e-touched --base="origin\/\$\{\{ github\.base_ref \}\}"/.test(st.run ?? ""));
   if (!touched) gaps.push(`${PR_SCREENS_JOB} does not run the specs the PR touches`);
+  // Without the prebuilt server the global setup compiles it while it waits for it, and gives up first.
+  const built = steps.findIndex((st) => st.uses === "./.github/actions/build-test-server" && (st.if ?? "${{ github.event_name == 'pull_request' }}") === "${{ github.event_name == 'pull_request' }}");
+  if (touched && (built < 0 || built > steps.indexOf(touched))) gaps.push(`${PR_SCREENS_JOB} starts a server it has not built`);
   if (steps.some((st) => /npx playwright test/.test(st.run ?? ""))) gaps.push(`${PR_SCREENS_JOB} runs more than the touched specs`);
   const upload = steps.find((st) => st.uses?.startsWith("actions/upload-artifact") && st.with?.name === "e2e-screens");
   if (!upload || !String(upload.with?.path ?? "").includes("test-results/**/*.png")) gaps.push(`${PR_SCREENS_JOB} does not upload e2e-screens`);
@@ -436,6 +439,12 @@ describe("the screens of a UI pull request, before the approval", () => {
     const i = TEXT.indexOf("\n  pr-screens:\n");
     const m = TEXT.slice(0, i) + TEXT.slice(i).replace("          name: e2e-screens\n", "          name: e2e-shots\n");
     expect(prScreensGaps(m)).toContain("pr-screens does not upload e2e-screens");
+  });
+
+  it("mutation: the screens job without the prebuilt test server, red", () => {
+    const i = TEXT.indexOf("\n  pr-screens:\n");
+    const m = TEXT.slice(0, i) + TEXT.slice(i).replace("      - uses: ./.github/actions/build-test-server\n        if: ${{ github.event_name == 'pull_request' }}\n", "");
+    expect(prScreensGaps(m)).toContain("pr-screens starts a server it has not built");
   });
 
   it("mutation: the screens job also on the merge group, red", () => {
