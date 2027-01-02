@@ -122,7 +122,8 @@
           "scope": null,
           "breaking": false
         }
-      ]
+      ],
+      "internal": []
     }
   },
   {
