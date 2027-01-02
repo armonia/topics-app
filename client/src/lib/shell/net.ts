@@ -8,7 +8,8 @@
 
 import { isTauri } from './index';
 import { markUnpaired } from '../auth/sessionState';
-import { PERSON_SIGNATURE_HEADER, enrollPersonKey, personSignatureHeader, requestBodyBytes } from './personKey';
+import { mayAskThePerson, type GestureInit } from './personGesture';
+import { PERSON_SIGNATURE_HEADER, offerFirstKey, personSignatureHeader, requestBodyBytes } from './personKey';
 
 // The data server (Bun) serves HTTPS/WSS with a local-CA ("Armonia Local CA")
 // certificate. WKWebView (the Tauri shell's engine) refuses that cert, so the
@@ -114,8 +115,27 @@ async function noticeIdentityRefusal(res: Response): Promise<Response> {
  * Not covered, by nature: `navigator.sendBeacon` (no response to read) and
  * `EventSource` (no status to read).
  */
-export function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  return globalThis.fetch(serverHttpBase() + path, init).then(noticeIdentityRefusal);
+export function apiFetch(path: string, init?: GestureInit): Promise<Response> {
+  const send = (p: string, i?: RequestInit) => globalThis.fetch(serverHttpBase() + p, i);
+  const sent = send(path, init);
+  return (isTauri ? sent : sent.then((first) => signOnPhone(first, path, init, send))).then(noticeIdentityRefusal);
+}
+
+/**
+ * Outside Tauri the phone signs with a passkey when something the person asked for is refused (inside, the
+ * shell signs). The signing code is loaded only then: no page needs it to start. If it does not load, the
+ * refusal goes back as it is.
+ */
+async function signOnPhone(first: Response, path: string, init: GestureInit | undefined, send: typeof apiFetch): Promise<Response> {
+  if (!(await mayAskThePerson(first, init))) return first;
+  try {
+    // Destructured: any other form hides the module's unused exports from the dead code check.
+    const { retryWithPasskey } = await import('./passkey');
+    // Not awaited: only a failed load is caught here, a retry that fails on the network still throws.
+    return retryWithPasskey(first, path, init, send);
+  } catch {
+    return first;
+  }
 }
 
 let shimInstalled = false;
@@ -154,20 +174,30 @@ export function installNetShim(): void {
   shimInstalled = true;
   const base = serverHttpBase();
   const orig = window.fetch.bind(window);
-  // A write to the data server carries the person's signature (card 023cba88).
-  // Reads are never signed. The signature covers the method, the path WITH its
-  // query and the hash of the body bytes, so a body that cannot be read ahead
-  // (FormData, a stream) goes out as it was: the server decides. The same when
-  // the shell cannot sign.
-  const withSignature = async (url: string, init: RequestInit | undefined, method: string, request?: Request) => {
+  // A write is sent unsigned. Only when the server refuses it as reserved to the person
+  // (403 `person_only`), and only when the person asked for it (`personGesture.ts`), the shell
+  // asks for the gesture and retries ONCE with the signature:
+  // an approval of a card never asks for Touch ID. The signature covers the method, the path
+  // WITH its query and the hash of the body bytes; a body that cannot be read ahead
+  // (FormData, a stream) is not retried, and neither when the shell cannot sign.
+  const retrySigned = async (
+    first: Response,
+    send: (init: RequestInit | undefined) => Promise<Response>,
+    url: string,
+    init: RequestInit | undefined,
+    method: string,
+    request?: Request,
+  ): Promise<Response> => {
+    if (!(await mayAskThePerson(first, init))) return first;
     const body = await requestBodyBytes(init, request);
-    if (!body) return init;
+    if (!body) return first;
+    if (await offerFirstKey(apiFetch)) return first;
     const target = new URL(url);
     const signed = await personSignatureHeader(method, target.pathname + target.search, body);
-    if (!signed) return init;
+    if (!signed) return first;
     const headers = new Headers(init?.headers ?? request?.headers);
     headers.set(PERSON_SIGNATURE_HEADER, signed);
-    return { ...init, headers };
+    return send({ ...init, headers });
   };
   const isWrite = (method: string) => method !== 'GET' && method !== 'HEAD';
   const rewriting = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -176,14 +206,18 @@ export function installNetShim(): void {
     if (typeof input === 'string' && (input.startsWith('/') || input.startsWith(base + '/'))) {
       const url = input.startsWith('/') ? base + input : input;
       const method = (init?.method ?? 'GET').toUpperCase();
-      return orig(url, isWrite(method) ? await withSignature(url, init, method) : init);
+      const first = await orig(url, init);
+      if (!isWrite(method) || first.status !== 403) return first;
+      return retrySigned(first, (i) => orig(url, i), url, init, method);
     }
     if (input instanceof Request) {
       const request = input.url.startsWith('/') ? new Request(base + input.url, input) : input;
       if (!request.url.startsWith(base + '/')) return orig(request, init);
       const method = (init?.method ?? request.method).toUpperCase();
       if (!isWrite(method)) return orig(request, init);
-      return orig(request, await withSignature(request.url, init, method, request));
+      const first = await orig(request.clone(), init);
+      if (first.status !== 403) return first;
+      return retrySigned(first, (i) => orig(request, i), request.url, init, method, request);
     }
     return orig(input, init);
   };
@@ -210,7 +244,4 @@ export function installNetShim(): void {
     }
     window.EventSource = ShimmedEventSource as typeof EventSource;
   }
-  // Hand the server the public half of the person's signing key (first one wins).
-  // Where the shell publishes it itself (macOS keychain) this sends nothing.
-  void enrollPersonKey(apiFetch);
 }

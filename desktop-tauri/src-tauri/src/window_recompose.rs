@@ -15,7 +15,7 @@ use crate::{eval_in_main_webview, RELOAD_IF_BLANK_JS};
 /// lost: when the window "grew and shrank several times" nobody could say
 /// whether this bounce was the cause. The file is tiny (a line per display
 /// change or wake) and it is what makes that question answerable.
-fn trace(line: &str) {
+pub(crate) fn trace(line: &str) {
     eprintln!("{line}");
     #[cfg(target_os = "macos")]
     {
@@ -451,6 +451,7 @@ mod tests {
         assert_eq!(next, at_ms + COOLDOWN_MS);
     }
 
+    /// @covers RECOMPOSE-01
     /// A burst of five screen notifications is one bounce, after it settles.
     #[test]
     fn a_burst_bounces_once() {

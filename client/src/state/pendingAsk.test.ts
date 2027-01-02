@@ -2,7 +2,7 @@
  * @covers ASK-08
  */
 import { describe, expect, test } from 'bun:test';
-import { answerFromText, canAnswerWithText, findPendingAsk, type PendingAsk } from './pendingAsk';
+import { answerFromText, canAnswerWithText, findDeckAsk, findPendingAsk, type PendingAsk } from './pendingAsk';
 import type { ChatMessage, ToolCall } from '../types';
 
 function assistant(tools: ToolCall[], extra: Partial<ChatMessage> = {}): ChatMessage {
@@ -87,6 +87,13 @@ describe('answerFromText', () => {
       answers: { 'Quale strada?': 'il secondo, quello dei bug' },
       submittedAt: expect.any(String),
     });
+  });
+
+  // @covers OPENQ-09
+  test('the answer to a pinned question is not the answer to the ask in front of it', () => {
+    const ask = { toolCallId: 't', toolName: 'ask', schema: { kind: 'questions' as const, questions: [{ question: 'Which?', header: 'W', options: [] }] } };
+    expect(answerFromText(ask as never, 'Answer to open question aaaaaaaa «Room?»: the big one')).toBeNull();
+    expect(answerFromText(ask as never, 'the big one')).not.toBeNull();
   });
 
   test('non prova ad agganciare il testo a un’opzione', () => {
@@ -191,5 +198,21 @@ describe('the saving-phase panel is not an open ask', () => {
 
   test('a real question next to it is still found', () => {
     expect(findPendingAsk([assistant([asking, panelCall])])?.toolCallId).toBe('toolu_ask');
+  });
+});
+
+describe('findDeckAsk', () => {
+  test('a complete question goes to the deck', () => {
+    expect(findDeckAsk([assistant([asking])])?.toolCallId).toBe('toolu_ask');
+  });
+
+  test('a question still missing its text waits, so the card never redraws', () => {
+    const partial: ToolCall = { ...asking, userInputSchema: { kind: 'questions', questions: [{ question: '', header: '', options: [] }] } };
+    expect(findDeckAsk([assistant([partial])])).toBeNull();
+  });
+
+  test('a plan approval or an elicitation stays in the transcript', () => {
+    const elicitation: ToolCall = { ...asking, userInputSchema: { kind: 'elicitation', requestedSchema: {} } as never };
+    expect(findDeckAsk([assistant([elicitation])])).toBeNull();
   });
 });

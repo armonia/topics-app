@@ -96,7 +96,7 @@ async function ensureSidebarOpen(page: Page): Promise<void> {
   const open = (s: { moving: boolean; left: number; width: number }) => !s.moving && s.left === 0 && s.width > 0;
   await expect.poll(async () => (await state()).moving, { timeout: 10_000 }).toBe(false);
   if (!open(await state())) {
-    await page.getByRole("button", { name: /Toggle sidebar|Expand sidebar/ }).first().click();
+    await page.getByRole("button", { name: /Apri la colonna|Mostra o nascondi la colonna/ }).first().click();
   }
   await expect.poll(async () => open(await state()), { timeout: 10_000 }).toBe(true);
 }
@@ -112,7 +112,7 @@ async function openProject(page: Page): Promise<void> {
   await ensureSidebarOpen(page);
   const row = page.getByTestId(`project-toggle-${projectName}`);
   await expect(row).toBeVisible({ timeout: 15_000 });
-  const collapse = page.getByRole("button", { name: `Collapse ${projectName}` });
+  const collapse = page.getByRole("button", { name: `Comprimi ${projectName}` });
   if ((await collapse.count()) === 0) await row.click();
   await expect(collapse).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole("treeitem", { name: "E2E-WT-Base" })).toBeVisible({ timeout: 15_000 });
@@ -178,11 +178,11 @@ test.describe("Sidebar — worktree of a topic", () => {
     const header = page.locator(`[data-worktree-header="${beta.id}"]`);
     await header.hover();
     await page.getByTestId(`worktree-new-topic-${beta.id}`).click();
-    const dialog = page.getByRole("dialog", { name: "New Topic" });
+    const dialog = page.getByRole("dialog", { name: "Nuova chat" });
     await expect(dialog).toBeVisible({ timeout: 10_000 });
     // Not a second picker: the dialog's own radio, already on "pick existing",
     // and its own select, already on this worktree.
-    await expect(dialog.getByRole("radio", { name: /Pick existing worktree/ })).toBeChecked({ timeout: 10_000 });
+    await expect(dialog.getByRole("radio", { name: /Scegli un worktree esistente/ })).toBeChecked({ timeout: 10_000 });
     await expect(dialog.getByRole("combobox", { name: "Worktree" })).toContainText(beta.name);
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();

@@ -94,8 +94,8 @@ async function seedTask(
 /** La Board GENERALE dal «+» della barra standalone: la chiave dei filtri e'
  *  `board:filters-all`, e la board vede le card di ogni progetto. */
 async function openGeneralBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
@@ -262,22 +262,15 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     await expect(drawer.getByTestId("task-details-toggle")).toHaveAttribute("aria-expanded", "false");
     await drawer.getByTestId("task-details-toggle").click();
 
-    const manDesc = drawer.getByRole("button", { name: /^Descrizione$/ });
     const manSub = drawer.getByRole("button", { name: /^Sottotask/ });
     // Sections inside the optional details retain their own collapse state.
-    await expect(manDesc.locator("svg.lucide-chevron-down")).toHaveCount(1);
-    await expect(manSub.locator("svg.lucide-chevron-down")).toHaveCount(1);
+    await expect(manSub).toHaveAttribute("aria-expanded", "true");
 
-    await manDesc.click();
     await manSub.click();
-    await expect(drawer.getByTestId("task-desc-summary")).toBeVisible();
 
     await expect
-      .poll(() => page.evaluate(() => [
-        localStorage.getItem("board:taskDescOpen"),
-        localStorage.getItem("board:taskSubtasksOpen"),
-      ].join("|")))
-      .toBe("0|0");
+      .poll(() => page.evaluate(() => localStorage.getItem("board:taskSubtasksOpen")))
+      .toBe("0");
 
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 20000 });
@@ -288,14 +281,7 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     await expect(drawer.getByTestId("task-drawer-body")).toHaveCount(0);
     await drawer.getByTestId("task-details-toggle").click();
 
-    // CHIUSO != VUOTO: la prova che la descrizione e' chiusa (e non assente) e'
-    // l'accenno con la misura, lo stesso appiglio di `board-drawer-truth`.
-    await expect(
-      drawer.getByTestId("task-desc-summary"),
-      "la descrizione si e' riaperta da sola: la scelta di chiuderla non e' sopravvissuta",
-    ).toBeVisible();
-    await expect(drawer.getByRole("button", { name: /^Descrizione$/ }).locator("svg.lucide-chevron-right")).toHaveCount(1);
-    await expect(drawer.getByRole("button", { name: /^Sottotask/ }).locator("svg.lucide-chevron-right")).toHaveCount(1);
+    await expect(drawer.getByRole("button", { name: /^Sottotask/ })).toHaveAttribute("aria-expanded", "false");
     await expect(drawer.getByTestId("task-brief-scroll").getByTestId("media-image")).toHaveCount(0);
   });
 
@@ -545,13 +531,13 @@ test.describe("Durabilita' al ricaricamento: board, drawer, colonna, editor", ()
     await expect(file).toBeVisible({ timeout: 15000 });
     await file.click();
 
-    const briciole = page.locator('[data-testid="breadcrumb-nav"]:visible');
-    await expect(briciole).toContainText("lungo.ts", { timeout: 20000 });
+    // The name of the file is on its tab; the bar beside it has the folders alone.
+    const openFile = page.getByRole("tab", { name: /lungo\.ts/ }).first();
+    await expect(openFile).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(".cm-line:visible").first()).toContainText("export const riga", { timeout: 20000 });
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(
-      page.locator('[data-testid="breadcrumb-nav"]:visible'),
-      "il file su cui si stava lavorando non e' tornato aperto dopo il ricaricamento",
-    ).toContainText("lungo.ts", { timeout: 25000 });
+    await expect(openFile, "il file su cui si stava lavorando non e' tornato aperto dopo il ricaricamento").toHaveAttribute("data-active", "true", { timeout: 25000 });
+    await expect(page.locator(".cm-line:visible").first()).toContainText("export const riga", { timeout: 20000 });
   });
 });

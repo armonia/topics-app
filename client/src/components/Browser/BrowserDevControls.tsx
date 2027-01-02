@@ -48,6 +48,7 @@ const AT_BOTTOM_SLACK = 8;
 const COPIED_FEEDBACK_MS = 1400;
 
 function ConsoleRow({ row }: { row: ConsoleLogRow }) {
+  const tr = useT();
   const tone = LEVEL_STYLE[row.level];
   return (
     <div className="px-3 py-0.5 flex gap-2 hover:bg-app-hover/50" data-testid="browser-console-row">
@@ -61,7 +62,7 @@ function ConsoleRow({ row }: { row: ConsoleLogRow }) {
       {row.count > 1 && (
         <span
           className="shrink-0 self-start px-1 rounded bg-app-hover text-app-text-secondary tabular-nums"
-          title={`Ripetuto ${row.count} volte di fila`}
+          title={tr('names.repeated', { n: row.count })}
         >
           x{row.count}
         </span>
@@ -198,11 +199,11 @@ export function ConsoleBadge({
           restore). A scrollable log panel that owns its own layout → unmanagedFocus.
           The `-my-1` wrapper cancels Menu's POPOVER_SURFACE py-1 so the header/body
           sit flush to the card edges exactly like the old POPOVER_PANEL surface. */}
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" unmanagedFocus className="w-115 max-w-[86vw]" owner={popoverOwner}>
+      <Menu width="panel" open={open} anchorRef={btnRef} onClose={() => setOpen(false)} align="right" unmanagedFocus owner={popoverOwner}>
         <div className="-my-1 flex flex-col" data-testid="browser-console-panel">
           <div className="px-2 py-1.5 border-b border-app-border flex flex-col gap-1.5">
             <div className="flex items-center gap-1.5">
-              <div className="flex-1 min-w-0 flex items-center gap-1 px-1.5 h-6 rounded bg-surface border border-app-border-input focus-within:border-primary">
+              <div className="focus-box flex-1 min-w-0 flex items-center gap-1 px-1.5 h-6 rounded bg-surface border border-app-border-input">
                 <Search size={11} className="shrink-0 text-app-text-faint" aria-hidden />
                 <input
                   ref={searchRef}
@@ -212,7 +213,7 @@ export function ConsoleBadge({
                   placeholder={t('browser.dev.console.filterPlaceholder')}
                   aria-label={t('browser.dev.console.filterLabel')}
                   data-testid="browser-console-search"
-                  className="flex-1 min-w-0 bg-transparent text-mini text-app-text placeholder:text-app-text-faint focus:outline-none"
+                  className="flex-1 min-w-0 bg-transparent text-mini text-app-text placeholder:text-app-text-faint"
                 />
               </div>
               <button
@@ -251,7 +252,7 @@ export function ConsoleBadge({
                     ? 'border-primary/50 bg-primary/10 text-app-text'
                     : 'border-app-border text-app-text-tertiary hover:bg-app-hover'}`}
                 >
-                  {f.label}
+                  {t(f.labelKey)}
                   <span className="tabular-nums opacity-70">{counts[f.id]}</span>
                 </button>
               ))}

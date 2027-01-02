@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect, useMemo, Fragment, Suspense, lazy } from 'react';
+import { useT } from '../../hooks/useT';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, PanelGridRow, PanelGridCellStack, CompactionMarker } from '../../types';
 import { useTopics, useTerminalSessions, useTopicsPending } from '../../contexts/TopicsContext';
@@ -59,6 +60,7 @@ import { buildShallowGridTree } from '../../state/layout/legacyAdapters';
 import { pxToWeightDelta, resizeWeights } from '../../state/layout/splitController';
 import type { SendMessageOptions } from '@/hooks/useChat';
 import { shortcut } from '../../lib/shortcutLabel';
+import '../../lib/i18n-surface-words';
 
 /**
  * The standalone grid, the way the zoom store names it. ONE surface per
@@ -284,6 +286,7 @@ export function PanelGrid({
   promoteDraft,
   draftMeta,
 }: PanelGridProps) {
+  const tr = useT();
   // A working sub-agent's terminal is another session's work: closing it kills
   // the PTY, so it asks first (SUBAGENT-20). Every other tab closes as before.
   const confirmTerminalStop = useConfirmTerminalStop();
@@ -512,6 +515,11 @@ export function PanelGrid({
 
   const exitZoom = useCallback(() => { paneZoomActions.exit(ZOOM_SURFACE_ID); }, []);
 
+  // Read at the gesture, not a dependency: `zoomDeps` carries the topics map,
+  // and a handler rebuilt on every topic update kept its render's closure scope
+  // (and with it the previous map) alive. Same chain as GroupLayout's.
+  const zoomDepsRef = useRefMirror(zoomDeps);
+
   // Returns whether it DID anything. The tab bar throws that answer away — a
   // double click either enlarges or it does not — but the chord listener needs
   // it: a surface that declines has to leave the event for the one it contains,
@@ -527,11 +535,11 @@ export function PanelGrid({
     // outcome and not the key that was pressed. `null` = the gesture is not on
     // offer, i.e. a single live cell exists: the same layout on which `canZoom`
     // is false.
-    const scope = resolveEntryScope(paneId, requested, zoomDeps);
+    const scope = resolveEntryScope(paneId, requested, zoomDepsRef.current);
     if (!scope) return false;
     paneZoomActions.toggle(ZOOM_SURFACE_ID, paneId, scope);
     return true;
-  }, [zoomDeps, exitZoom]);
+  }, [zoomDepsRef, exitZoom]);
 
   // Cmd-E / Alt-Cmd-E. `detail.panelId` is the App-level focused panel, which on
   // this surface IS one of `openPanels` — so the anchor is the panel itself, and
@@ -558,8 +566,9 @@ export function PanelGrid({
     const target = usePaneZoomStore.getState().bySurface[ZOOM_SURFACE_ID];
     if (!target) return false;
     if (target.scope === 'cell') return paneId === target.anchorPaneId;
-    return computeZoomPaneIds(resolveZoomAnchor(target.anchorPaneId, zoomDeps), zoomDeps).includes(paneId);
-  }, [zoomDeps]);
+    const deps = zoomDepsRef.current;
+    return computeZoomPaneIds(resolveZoomAnchor(target.anchorPaneId, deps), deps).includes(paneId);
+  }, [zoomDepsRef]);
 
   // Pruning. The cell set is already live by construction — `cellKeysForPanes`
   // walks the rows and returns only keys `itemMap` knows, i.e. cells the grid
@@ -1144,7 +1153,7 @@ export function PanelGrid({
       const prevHeightsSnap = gridRowHeightsRef.current;
       const prevSoloSnap = soloCellsRawRef.current;
       pushUndo({
-        description: 'Split pane',
+        description: tr('layout.undo.splitPane'),
         undo: () => {
           exitZoom();
           setSoloCells(prevSoloSnap);
@@ -1328,7 +1337,7 @@ export function PanelGrid({
 
     // Focus the split-out panel so the source group falls back to its first remaining tab
     onFocusPanel(topicId);
-  }, [onFocusPanel, openPanels, soloTopicIds, soloCells, onNewChat, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, naturalGridItemsRef, setGridRows, setGridRowHeights, setSoloCells, exitZoom, paneBelongsToZoomSet]);
+  }, [onFocusPanel, openPanels, soloTopicIds, soloCells, onNewChat, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, naturalGridItemsRef, setGridRows, setGridRowHeights, setSoloCells, exitZoom, paneBelongsToZoomSet, tr]);
   handleSplitPaneRef.current = handleSplitPane;
 
   /* ---- Unsolo: merge a solo topic back into the main standalone group ---- */
@@ -2135,7 +2144,7 @@ export function PanelGrid({
     // Collapse discards manual widths/heights/stacks AND the solo extraction, so
     // make it undoable — ⌘Z restores the exact prior geometry and solo cells.
     pushUndo({
-      description: 'Reimposta pannelli',
+      description: tr('layout.undo.resetPanels'),
       undo: () => {
         exitZoom();
         setSoloCells(prevSolo);
@@ -2145,7 +2154,7 @@ export function PanelGrid({
       redo: applyCollapsed,
     });
     applyCollapsed();
-  }, [isGridCollapsed, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom]);
+  }, [isGridCollapsed, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom, tr]);
 
   // Palette / Topics-menu path — same per-window CustomEvent GroupLayout listens
   // to. A focused PROJECT window owns the event (its GroupLayout flattens), so we
@@ -2201,7 +2210,7 @@ export function PanelGrid({
       setGridRowHeights(rowHeights);
     };
     pushUndo({
-      description: 'Disponi automaticamente',
+      description: tr('layout.undo.arrange'),
       undo: () => {
         exitZoom();
         setSoloCells(prevSolo);
@@ -2211,7 +2220,7 @@ export function PanelGrid({
       redo: apply,
     });
     apply();
-  }, [openPanels, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom]);
+  }, [openPanels, gridRowsRef, gridRowHeightsRef, soloCellsRawRef, setSoloCells, setGridRows, setGridRowHeights, exitZoom, tr]);
 
   useEffect(() => {
     const handler = () => handleAutoTileGrid();
@@ -2611,7 +2620,7 @@ export function PanelGrid({
           {emptyDragOver ? (
             <>
               <div className="text-display-lg mb-3 float-icon">{'\uD83D\uDCCC'}</div>
-              <h2 className="text-title font-semibold text-primary">Drop here to open</h2>
+              <h2 className="text-title font-semibold text-primary">{tr('layout.empty.dropHere')}</h2>
             </>
           ) : (
             <>
@@ -2620,11 +2629,11 @@ export function PanelGrid({
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               </div>
-              <h2 className="text-title font-semibold text-app-text mb-2">Welcome to Topics</h2>
+              <h2 className="text-title font-semibold text-app-text mb-2">{tr('layout.empty.welcome')}</h2>
               <p className="text-prose text-app-text-muted leading-relaxed mb-6">
                 {window.innerWidth < 768
-                  ? 'Tap the menu button to browse topics or create a new one.'
-                  : 'Select a topic to start'}
+                  ? tr('layout.empty.tapMenu')
+                  : tr('layout.empty.pickTopic')}
               </p>
               {window.innerWidth >= 768 && (
                 <div className="flex flex-wrap gap-3 justify-center text-compact text-app-text-muted">
@@ -2633,8 +2642,8 @@ export function PanelGrid({
                       screen anyone sees. The binding is unchanged — the handlers
                       accept `metaKey || ctrlKey` — only the caption follows the
                       system. */}
-                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('K')}</kbd> Search</span>
-                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('B')}</kbd> Sidebar</span>
+                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('K')}</kbd> {tr('layout.empty.search')}</span>
+                  <span className="flex items-center gap-1.5 bg-app-hover dark:bg-elevated px-3 py-1.5 rounded-lg"><kbd className="kbd">{shortcut('B')}</kbd> {tr('layout.empty.sidebar')}</span>
                 </div>
               )}
             </>
@@ -2664,7 +2673,7 @@ export function PanelGrid({
       // `role="dialog"`): with any of those, Escape would stop interrupting the
       // streaming turn, and a native browser pane inside the zoomed cell would
       // freeze the very instant you zoom it.
-      data-pane-zoom={isZoomed ? '1' : undefined}
+      data-pane-zoom={isZoomed ? 'framed' : undefined}
       // Mid tab-drag, neutralise the divider grab band (CSS below) so a tab
       // dropped onto a pane's inner edge that abuts a divider still splits —
       // the built-in SplitTree divider is z-50 pointer-events:auto but has no
@@ -2933,7 +2942,7 @@ export function PanelGrid({
           // Under the status bar, never behind it: --sat is 0 where there is none (index.css).
           style={{
             top: 'var(--sat)',
-            minHeight: 'var(--pane-zoom-inset)',
+            minHeight: 'var(--pane-zoom-top)',
             left: `calc(${ROW_INSET}px + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))`,
           }}
           {...NO_DRAG_REGION}

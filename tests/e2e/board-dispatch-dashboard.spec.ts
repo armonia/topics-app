@@ -24,6 +24,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { openBoardSettings } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -86,7 +87,6 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch");
 
 async function stubQueue(page: Page) {
   // Sixty minutes of free memory and working cards, like the server's series.
@@ -163,7 +163,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     });
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     const menu = page.getByTestId("board-settings-menu");
     const dash = menu.getByTestId("dispatch-dashboard");
     await expect(dash).toBeVisible();
@@ -187,7 +187,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     // The three improvements.
     await expect(dash.getByTestId("dispatch-dashboard-live")).toHaveText("dal vivo");
     // The test env starts with Auto-dispatch off: the row does not promise they start by themselves.
-    await expect(dash.getByTestId("dispatch-dashboard-answer")).toHaveText("Auto-dispatch spento: le 3 in coda partono quando lo accendi.");
+    await expect(dash.getByTestId("dispatch-dashboard-answer")).toHaveText("Avvio automatico spento: le 3 in coda partono quando lo accendi.");
     await expect(dash.getByTestId("dispatch-dashboard-turn-on")).toBeVisible();
     await dash.screenshot({ path: join(SHOTS, "riepilogo-spento.png") });
     const chart = menu.getByTestId("dispatch-chart");
@@ -229,7 +229,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
         await page.setViewportSize({ width, height: 1800 });
         await page.goto("/");
         await openBoard(page);
-        await gear(page).click();
+        await openBoardSettings(page);
         const chart = page.getByTestId("board-settings-menu").getByTestId("dispatch-chart");
         await expect(chart).toBeVisible({ timeout: 15000 });
         // The top label is the highest axis text; it must sit wholly inside the chart box.
@@ -253,7 +253,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     await page.setViewportSize({ width: 400, height: 1800 });
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     const menu = page.getByTestId("board-settings-menu");
     await expect(menu.getByTestId("dispatch-dashboard-queue-row")).toHaveCount(3);
     await expect(menu.getByTestId("dispatch-dashboard-start-now")).toBeVisible();
@@ -268,7 +268,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     expect(m[0]!.textW).toBeGreaterThanOrEqual(m[1]!.textW - 2);
   });
 
-  test("DISPATCHDASH-02: Mac libero, «Avvia comunque» chiama start-anyway per la prima; un rifiuto si legge in italiano", async ({ page }) => {
+  test("DISPATCHDASH-02: Mac libero, «Riprendi ora» chiama start-anyway per la prima; un rifiuto si legge in italiano", async ({ page }) => {
     await stubMachine(page, 0);
     await stubQueue(page);
     const started: string[] = [];
@@ -281,7 +281,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     });
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     const menu = page.getByTestId("board-settings-menu");
     const dash = menu;
     const rows = menu.getByTestId("dispatch-dashboard-queue-row");
@@ -294,7 +294,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
     await expect(dash.getByTestId("dispatch-dashboard-start-error")).toHaveCount(0);
     refuse = true;
     await button.click();
-    await expect(rows.first().getByTestId("dispatch-dashboard-start-error")).toHaveText("Non è partita: il Mac non la regge adesso (disco, spesa o CPU)");
+    await expect(rows.first().getByTestId("dispatch-dashboard-start-error")).toHaveText("Non è partita: il Mac non la regge adesso (disco, consumo o CPU)");
     await expect(dash).not.toContainText("task cannot be started");
   });
 
@@ -310,7 +310,7 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
       await page.setViewportSize({ width, height: 1800 });
       await page.goto("/");
       await openBoard(page);
-      await gear(page).click();
+      await openBoardSettings(page);
       const menu = page.getByTestId("board-settings-menu");
       const answer = menu.getByTestId("dispatch-dashboard-answer");
       await expect(answer).toContainText("2 card sono ferme per un guasto");
@@ -343,12 +343,12 @@ test.describe("Il pannello auto-dispatch è un cruscotto dei consumi", () => {
       await page.setViewportSize({ width, height: 1800 });
       await page.goto("/");
       await openBoard(page);
-      await gear(page).click();
+      await openBoardSettings(page);
       const menu = page.getByTestId("board-settings-menu");
       // The test env starts with Auto-dispatch off: the red box keeps the fault, the amber one says it is off.
       await expect(menu.getByTestId("dispatch-dashboard-answer")).toContainText("1 card è ferma per un guasto");
       const off = menu.getByTestId("dispatch-dashboard-off");
-      await expect(off).toContainText("Auto-dispatch spento");
+      await expect(off).toContainText("Avvio automatico spento");
       await expect(off.getByTestId("dispatch-dashboard-turn-on")).toHaveCount(1);
       // DOM measure (helpers/ui-audit.js) of the whole panel, plus the queue rows cut by nothing.
       const audit = JSON.parse(await page.evaluate(`${UI_AUDIT_JS}\n__uiAudit({ scope: '[data-testid="board-settings-menu"]' })`) as string);

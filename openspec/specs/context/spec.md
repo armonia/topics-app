@@ -14,13 +14,13 @@ Common preconditions shared across scenarios:
 
 ### Requirement: CTX-01 — Inspector, Budget Bar, Source Toggle & Memory CRUD
 
-The system SHALL provide a context inspector that displays context sources with token counts, a budget bar showing total usage, the ability to toggle sources on and off, context pills in chat input, and inline CRUD operations for topic memory entries. Global rules are shown read-only from the hub (see CTX-HUB-01); there is no editable global memory (CTX-HUB-02).
+The system SHALL provide a context inspector that displays context sources with token counts, a budget bar showing total usage, the ability to toggle sources on and off, context pills in chat input, and inline editing of the topic memory and of the chat's system prompt (see CTX-LAYERS-02). Sources are grouped in the six layers of CTX-LAYERS-01. Global rules are shown read-only from the hub (see CTX-HUB-01); there is no editable global memory (CTX-HUB-02).
 
 #### Scenario: Context inspector displays list of context sources
 - **GIVEN** a topic is selected with an active chat session
 - **WHEN** the user opens the context inspector
 - **THEN** a list of context sources is displayed
-- **AND** each source shows its name and category
+- **AND** each source shows its name inside its layer
 
 #### Scenario: Each context source displays token count
 - **GIVEN** the context inspector is open
@@ -32,7 +32,7 @@ The system SHALL provide a context inspector that displays context sources with 
 - **GIVEN** a topic exists with default configuration
 - **WHEN** the user opens the context inspector
 - **THEN** at least four source rows are visible
-- **AND** sources include SOUL.md, Topic Memory, `~/.agents/AGENTS.md`, and System Prompt
+- **AND** sources include the topic memory, `~/.agents/AGENTS.md` and the system prompt, named in the reader's language
 
 #### Scenario: Budget bar shows total token usage as a percentage
 - **GIVEN** the context inspector is open
@@ -344,34 +344,19 @@ osservato differisce da quello memorizzato.
 - **AND** l'utente invia di nuovo un messaggio
 - **THEN** il preambolo contiene tutti gli slot abilitati
 
-### Requirement: CTX-README-01 — Il README del progetto arriva con un tetto
+### Requirement: CTX-README-01 — Il README del progetto non entra nel contesto
 
-Il blocco `template:README.md` SHALL portare al massimo i primi 20.000 caratteri del
-README, tagliati a fine riga, seguiti da una nota che dice quanti caratteri restano fuori
-e il percorso del file intero. Un taglio dentro un blocco di codice SHALL chiudere il
-blocco prima della nota, e un taglio SHALL NOT separare le due metà di una coppia
-surrogata. CLAUDE.md e AGENTS.md sono istruzioni e SHALL arrivare interi. Il conteggio
-dei token del blocco SHALL essere quello del testo inviato.
+Il contesto di una chat SHALL NOT portare il blocco `template:README.md`: il README è scritto
+per chi scarica l'app, non per l'agente, e su topics-app costava ~3,3k token nella prima
+richiesta di ogni chat. Resta a un Read di distanza (ai motori diversi dal nativo l'elenco dei file in radice lo nomina; il nativo lo trova con i suoi strumenti, vedi CTX-NOLIST-01).
+CLAUDE.md e AGENTS.md sono istruzioni e SHALL arrivare interi.
 
-#### Scenario: Un README da 136k caratteri
+#### Scenario: Un progetto con un README
 
-- **GIVEN** un progetto con un README.md di 136.000 caratteri
+- **GIVEN** un progetto con un README.md e un AGENTS.md
 - **WHEN** si compone il contesto di una chat su quel progetto
-- **THEN** il blocco porta la testa del README e non la coda
-- **AND** la nota nomina il percorso del file e la sua lunghezza
-
-#### Scenario: Il taglio cade dentro un blocco di codice
-
-- **GIVEN** un README con un blocco ``` aperto prima del taglio e chiuso dopo
-- **AND** un AGENTS.md nello stesso progetto
-- **WHEN** si compone il contesto
-- **THEN** il blocco del README chiude la recinzione prima della nota
-- **AND** nel testo inviato AGENTS.md sta fuori da ogni blocco di codice
-
-#### Scenario: Un README sotto il tetto
-
-- **GIVEN** un progetto con un README.md di 8.000 caratteri
-- **THEN** il blocco porta il README intero, senza nota
+- **THEN** nessun blocco `template:README.md` è presente
+- **AND** il blocco di AGENTS.md arriva intero
 
 ### Requirement: CTX-DEDUP-03 — Uno slot ritirato viene dichiarato
 

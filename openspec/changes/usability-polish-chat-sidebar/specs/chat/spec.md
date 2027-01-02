@@ -16,6 +16,12 @@ Ogni turno dell'assistente SHALL avere una testata su una riga con: l'agente (no
 - **THEN** la testata non va a capo e mostra almeno agente, durata ed esito
 - **AND** un tap sulla testata mostra anche modello e titolo
 
+#### Scenario: Una testata sola per più righe di azioni
+- **GIVEN** un turno finito con modello, durata e due o più righe «N azioni»
+- **WHEN** viene letto
+- **THEN** agente, modello, durata del turno ed esito compaiono solo sulla prima riga
+- **AND** le altre righe dicono solo i propri comandi
+
 ### Requirement: CHAT-USAB-02 — Il comando di shell sta in cima alla riga e si spiega all'hover
 
 Una riga Shell SHALL mostrare il comando eseguito (senza il `cd` iniziale) come testo principale, monospaziato, con la descrizione dell'agente come testo secondario. All'hover o al focus sul comando SHALL aprirsi un riquadro tipo IntelliSense che spiega il programma, le opzioni riconosciute, la cartella di lavoro e il codice d'uscita.
@@ -52,8 +58,8 @@ Ogni percorso di file in una riga di strumento (Read, Edit, Write, Grep, riepilo
 
 Il ragionamento del modello SHALL comparire nella posizione cronologica in cui è avvenuto (prima delle
 azioni che ha motivato), aperto, allineato a sinistra come il resto del turno, senza un clic per
-leggerlo. Il pulsante «Originale» / «Tradotto» SHALL comparire solo all'hover o al focus del
-ragionamento (su touch: al tap). Oggi il ragionamento del primo turno compare dopo le 6 azioni, anche
+leggerlo. Il pulsante «Originale» / «Tradotto» SHALL comparire solo nel menu del messaggio, all'hover o al
+focus (su touch: al tap). Oggi il ragionamento del primo turno compare dopo le 6 azioni, anche
 se è venuto prima (riquadro P3).
 
 #### Scenario: Ordine cronologico
@@ -68,17 +74,6 @@ se è venuto prima (riquadro P3).
 - **THEN** il pulsante «Originale» non è visibile
 - **WHEN** il puntatore entra nel ragionamento
 - **THEN** il pulsante «Originale» compare
-
-### Requirement: CHAT-USAB-05 — La barra dei metadati del messaggio compare solo all'hover
-
-La barra dei metadati di un messaggio (ora relativa, durata, token, cache, costo) SHALL avere opacità 0 quando il messaggio non è in hover o focus, su ogni messaggio compreso l'ultimo, senza stati semitrasparenti fissi. Su touch SHALL comparire con un tap o una pressione lunga. Il suo spazio verticale SHALL restare riservato perché il testo non salti.
-
-#### Scenario: Nascosta fuori dall'hover
-- **GIVEN** un turno finito con metadati
-- **WHEN** il puntatore è fuori dal messaggio
-- **THEN** la barra dei metadati ha opacità 0
-- **WHEN** il puntatore entra nel messaggio
-- **THEN** la barra ha opacità piena e il testo sopra non si sposta
 
 ### Requirement: CHAT-USAB-07 — Il sotto-agente mostra la sua linea di lavoro
 

@@ -17,9 +17,10 @@ import { expect, type Page } from "@playwright/test";
 import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardCommand, closeBoardSheet } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -27,14 +28,15 @@ const BASE = E2E_BASE;
 const STAMP = Date.now();
 const PATH_A = `${canonicalTmpRoot()}/e2e-view-alfa-${STAMP}`;
 const PATH_B = `${canonicalTmpRoot()}/e2e-view-zeta-${STAMP}`;
-const ID_A = boardIdForPath(PATH_A);
-const ID_B = boardIdForPath(PATH_B);
+const ID_A = boardIdFor(PATH_A);
+const ID_B = boardIdFor(PATH_B);
 
 type Req = import("@playwright/test").APIRequestContext;
 const createdTasks: { board: string; id: string }[] = [];
 const topics: string[] = [];
 
 async function createTask(request: Req, board: string, text: string, status: string, extra: Record<string, unknown> = {}): Promise<string> {
+  await ensureBoardProject(request, board);
   const res = await request.post(`${BASE}/api/boards/${board}/tasks`, { data: { text, status, ...extra } });
   expect(res.ok()).toBe(true);
   const { id } = (await res.json()) as { id: string };
@@ -43,7 +45,7 @@ async function createTask(request: Req, board: string, text: string, status: str
 }
 
 async function openGlobalBoard(page: Page) {
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
@@ -60,7 +62,7 @@ const lane = (page: Page, id: string) => page.locator(`[data-testid="board-lane"
 
 test.describe("Selettore di vista e raggruppamento a due livelli", () => {
   test.describe.configure({ timeout: 120_000 });
-  test.use({ viewport: { width: 1360, height: 860 } });
+  test.use({ viewport: { width: 1480, height: 860 } });
 
   let amy = "";
   let bob = "";
@@ -137,8 +139,10 @@ test.describe("Selettore di vista e raggruppamento a due livelli", () => {
     await page.getByTestId("board-view-list").click();
     await pick(page, "board-group-by", "Progetto");
     await pick(page, "board-then-by", "Assegnatario");
-    await page.getByTestId("board-needs-me").click();
-    await expect(page.getByTestId("board-needs-me")).toHaveAttribute("aria-pressed", "true");
+    const needsMe = await boardCommand(page, "board-needs-me");
+    await needsMe.click();
+    await expect(needsMe).toHaveAttribute("aria-pressed", "true");
+    await closeBoardSheet(page);
 
     const zeta = lane(page, ID_B);
     await expect(zeta).toBeVisible();

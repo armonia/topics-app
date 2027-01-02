@@ -9,14 +9,16 @@
  *   · memory, CPU and frame rate are chips with an icon and an accessible
  *     name that says, in a sentence, that they are Topics' own;
  *   · the frame rate carries its recent history as a sparkline;
- *   · the Mac's load is a separate mark, named as the Mac's;
+ *   · the card carries nothing else (23/12): no problem count on the face, no
+ *     quota, no laptop glyph;
  *   · the «Sistema» row is gone from the column, the menu has a «Sistema»
  *     entry that opens the System page, and the level that used to share its
  *     name is now «Activity» (Italian catalogue), on one line;
  *   · the version stays in sight at the foot of the menu, every label starts
- *     on one column, the problem badge leaves the initials and the name whole;
- *   · with problems > 0 a badge on the card says how many, without opening
- *     anything (22/11: nothing hidden).
+ *     on one column;
+ *   · the system's problems are rows of the bell, group «Sistema», each opening
+ *     the place that fixes it; the number on the bell counts only the ones that
+ *     ask something of the person.
  *
  * With `USER_BAR_SHOTS_DIR` set it also writes the delivery shots (foot of the
  * column and open menu, 375 and 1440, light and dark) into that folder: the
@@ -30,6 +32,8 @@ import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { populated, setSidebarWidth, stubIdentity, withMachineNumbers } from "./helpers/identity-stub";
+import { openOther } from "./helpers/bell-panel";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -74,84 +78,52 @@ test.describe("the user bar", () => {
     await expect(fps).toHaveAttribute("aria-label", /minimo \d+ negli ultimi \d+ (s|min)/, { timeout: 15_000 });
   });
 
-  test("USERBAR-02: the Mac's load is its own mark, named as the Mac's", async ({ page }) => {
-    const card = await stage(page, []);
-    const mark = card.getByTestId("connection-status");
-    await expect(mark).toHaveAttribute("role", "img");
-    await expect(mark).toHaveAttribute("aria-label", /Carico del Mac/, { timeout: 20_000 });
-    await expect(mark.locator("svg")).toHaveCount(1);
+  test("USERBAR-02: the card holds who you are and Topics' figures, nothing about the system, the quotas or the Mac", async ({ page }) => {
+    const card = await stage(page, PROBLEMS);
+    await expect(card.getByTestId("figure-fps")).toBeVisible({ timeout: 20_000 });
+    // The problems have arrived (the bell lists them) and the face stays bare.
+    await page.getByTestId("inbox-button").click();
+    await openOther(page, "system");
+    await page.keyboard.press("Escape");
+    await expect(card.getByTestId("identity-glyph")).toHaveText("UL");
+    await expect(card).not.toHaveAttribute("title", /problem|Carico del Mac|Quota/i);
+    // Three glyphs: memory, processor, the frame-rate curve.
+    await expect(card.locator("svg:visible")).toHaveCount(3);
   });
 
-  test("USERBAR-03: no «Sistema» row in the column; the menu has it, it opens the page, and the badge counts the problems", async ({ page }) => {
+  test("USERBAR-03: no «Sistema» row in the column nor in the menu; the Settings have it, it opens the page, and its tail counts the problems", async ({ page }) => {
     const card = await stage(page, PROBLEMS);
     await expect(page.getByTestId("sidebar-system")).toHaveCount(0);
 
-    const badge = card.getByTestId("identity-system-problems");
-    await expect(badge).toHaveText("2", { timeout: 20_000 });
-    await expect(badge).toHaveAttribute("data-severity", "error");
-    await expect(badge).toHaveAttribute("aria-label", "2 problemi da sistemare: apri Sistema dal menu");
-
-    await card.click();
+    await pressUserCard(card);
     const menu = page.getByTestId("profile-menu");
     await expect(menu).toBeVisible({ timeout: 10_000 });
-    const entry = menu.getByTestId("menu-system-page");
+    await expect(menu.getByTestId("menu-system-page")).toHaveCount(0);
+    await expect(menu.getByTestId("menu-system-status")).toContainText("Attività");
+    await menu.getByTestId("topics-menu-settings-agents").click();
+
+    const entry = page.getByTestId("settings-section-agents").getByTestId("menu-system-page");
     await expect(entry).toContainText("Sistema");
     await expect(entry.getByTestId("menu-system-page-count")).toHaveText("2 da sistemare");
-    // ONE «Sistema»: the level beside it says what it holds.
-    await expect(menu.getByTestId("menu-system-status")).toContainText("Attività");
-    await expect(menu.getByText("Sistema", { exact: true })).toHaveCount(1);
-
     await entry.click();
     await expect(page.getByTestId("system-pane")).toBeVisible({ timeout: 15_000 });
-    await expect(menu).toHaveCount(0);
   });
 
-  test("USERBAR-06: the badge sits off the face's corner, initials and name whole", async ({ page }) => {
-    const card = await stage(page, PROBLEMS);
-    await expect(card.getByTestId("identity-system-problems")).toHaveText("2", { timeout: 20_000 });
-    const geometry = await card.evaluate((el) => {
-      const rect = (r: DOMRect) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height });
-      const textRect = (host: Element) => {
-        const range = document.createRange();
-        range.selectNodeContents(host);
-        return rect(range.getBoundingClientRect());
-      };
-      const glyph = el.querySelector('[data-testid="identity-glyph"]')!;
-      const initials = Array.from(glyph.querySelectorAll("span")).find((n) => !n.closest('[data-testid="identity-system-problems"]') && n.textContent)!;
-      // THE INK of the initials, not their line box: the box of a 9px «UL»
-      // fills the whole 14px disc, the letters do not. Measured with the
-      // canvas at the span's own font, centred as the flex centres them.
-      const inkOf = (host: Element) => {
-        const cs = getComputedStyle(host);
-        const ctx = document.createElement("canvas").getContext("2d")!;
-        ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-        const m = ctx.measureText(host.textContent ?? "");
-        const box = host.getBoundingClientRect();
-        const w = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
-        const h = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
-        const cx = box.left + box.width / 2;
-        const cy = box.top + box.height / 2;
-        return { l: cx - w / 2, r: cx + w / 2, t: cy - h / 2, b: cy + h / 2, w, h };
-      };
-      const badge = el.querySelector('[data-testid="identity-system-problems"]')!;
-      // The badge's 1px ring paints outside its box: it counts as the badge.
-      const ring = 1;
-      return {
-        initials: inkOf(initials),
-        name: textRect(el.querySelector('[data-testid="identity-name"]')!),
-        badge: rect(badge.getBoundingClientRect()),
-        ring,
-        digitPx: parseFloat(getComputedStyle(badge).fontSize),
-      };
-    });
-    const apart = (a: typeof geometry.badge, b: typeof geometry.badge, pad: number) =>
-      a.r + pad <= b.l || b.r + pad <= a.l || a.b + pad <= b.t || b.b + pad <= a.t;
-    expect(geometry.badge.w, `badge ${geometry.badge.w}px wide`).toBeLessThanOrEqual(15);
-    expect(geometry.badge.h, `badge ${geometry.badge.h}px high`).toBeLessThanOrEqual(15);
-    expect(geometry.digitPx).toBeGreaterThanOrEqual(9);
-    expect(geometry.digitPx).toBeLessThanOrEqual(10);
-    expect(apart(geometry.badge, geometry.initials, geometry.ring), `badge ${JSON.stringify(geometry.badge)} over the initials ${JSON.stringify(geometry.initials)}`).toBe(true);
-    expect(apart(geometry.badge, geometry.name, geometry.ring), `badge ${JSON.stringify(geometry.badge)} over the name ${JSON.stringify(geometry.name)}`).toBe(true);
+  test("USERBAR-06: the bell lists each problem once under «Other», counts none, and a click opens where it is fixed", async ({ page }) => {
+    await stage(page, PROBLEMS);
+    await page.getByTestId("inbox-button").click();
+    await openOther(page, "system");
+    const group = page.getByTestId("inbox-panel").getByTestId("bell-group-system");
+    await expect(group.getByTestId("bell-fold")).toContainText("Sistema");
+    await expect(page.getByTestId("inbox-count")).toHaveCount(0);
+    const rows = group.getByTestId("bell-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toHaveAttribute("data-severity", "error");
+    await expect(rows.first()).toContainText("Si sistema in Automazioni");
+    await expect(rows.nth(1)).toContainText("Si sistema nella pagina dell’agente");
+    await rows.nth(1).getByTestId("bell-open").click();
+    await expect(page.getByTestId("agents-pane")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("inbox-panel")).toHaveCount(0);
   });
 
   test("USERBAR-07: the menu keeps the version in sight, rows on one line and on one column, at 248, 256 and 400", async ({ page }) => {
@@ -163,14 +135,12 @@ test.describe("the user bar", () => {
       const fps = page.getByTestId("identity-me-profile").getByTestId("figure-fps");
       await expect(fps).toContainText("fps", { timeout: 20_000 });
       await expect(fps.getByTestId("figure-fps-sparkline")).toBeVisible({ visible: width > 248 });
-      // And from the 256 column the first name is whole beside all of it, the
-      // problem badge included (it was «U…» on 18/12).
-      if (width >= 256) {
-        const name = page.getByTestId("identity-me-profile").getByTestId("identity-name");
-        const cut = await name.evaluate((n) => n.scrollWidth - n.clientWidth);
-        expect(cut, `at ${width}: the first name is cut by ${cut}px`).toBeLessThanOrEqual(0);
-      }
-      await page.getByTestId("identity-me-profile").click();
+      // And the first name is whole beside all of it, at the narrowest column too
+      // (it was «U…» on 18/12).
+      const name = page.getByTestId("identity-me-profile").getByTestId("identity-name");
+      const cut = await name.evaluate((n) => n.scrollWidth - n.clientWidth);
+      expect(cut, `at ${width}: the first name is cut by ${cut}px`).toBeLessThanOrEqual(0);
+      await pressUserCard(page.getByTestId("identity-me-profile"));
       const menu = page.getByTestId("profile-menu");
       await expect(menu).toBeVisible({ timeout: 10_000 });
       await expect(menu.getByTestId("menu-system-status")).toBeVisible({ timeout: 10_000 });
@@ -181,17 +151,17 @@ test.describe("the user bar", () => {
           const label = row && Array.from(row.querySelectorAll("span")).find((n) => n.children.length === 0 && (n.textContent ?? "").trim().length > 2);
           return label ? Math.round(label.getBoundingClientRect().left) : null;
         };
-        const ids = ["menu-system-page", "topics-menu-agent-tools", "menu-support", "open-first-run-settings", "profile-menu-friends", "topics-menu-appearance", "menu-system-status", "menu-version"];
+        const ids = ["menu-usage", "profile-menu-friends", "topics-menu-settings-appearance", "menu-system-status", "menu-version"];
         return {
           panel: panel.getBoundingClientRect().bottom,
           status: box("menu-system-status")!.height,
-          page: box("menu-system-page")!.height,
+          page: box("menu-usage")!.height,
           version: box("menu-version"),
           lefts: Object.fromEntries(ids.map((id) => [id, labelLeft(id)])),
         };
       });
       // ONE LINE: the Activity row is as tall as the plain row above it.
-      expect(Math.abs(m.status - m.page), `at ${width}: Attività ${m.status}px, Sistema ${m.page}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(m.status - m.page), `at ${width}: Attività ${m.status}px, Consumi ${m.page}px`).toBeLessThanOrEqual(1);
       // THE VERSION IS IN SIGHT, inside the panel, without scrolling.
       expect(m.version, `at ${width}: no version row`).not.toBeNull();
       expect(m.version!.bottom, `at ${width}: version ends at ${m.version!.bottom}, panel at ${m.panel}`).toBeLessThanOrEqual(m.panel + 0.5);
@@ -205,10 +175,12 @@ test.describe("the user bar", () => {
     }
   });
 
-  test("USERBAR-04: no problems, no badge", async ({ page }) => {
-    const card = await stage(page, []);
-    await expect(card.getByTestId("figure-memory")).toBeVisible({ timeout: 20_000 });
-    await expect(card.getByTestId("identity-system-problems")).toHaveCount(0);
+  test("USERBAR-04: housekeeping alone leaves the bell without a number, and is still listed", async ({ page }) => {
+    await stage(page, PROBLEMS.slice(1));
+    await page.getByTestId("inbox-button").click();
+    await openOther(page, "system");
+    await expect(page.getByTestId("bell-group-system").getByTestId("bell-row")).toHaveCount(1, { timeout: 20_000 });
+    await expect(page.getByTestId("inbox-count")).toHaveCount(0);
   });
 });
 
@@ -219,8 +191,8 @@ const SHOTS_DIR = process.env.USER_BAR_SHOTS_DIR;
 /** The page is still: every running animation (a menu opening, a sheet sliding) has finished, then two frames painted. */
 async function settled(page: Page) {
   await page.evaluate(async () => {
-    // An endless animation (a spinner, a pulsing dot) never finishes: only the finite ones are waited for.
-    const finite = document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity);
+    // An endless animation (a spinner, a pulsing dot) never finishes, nor does one driven by the scroll: only the finite ones on the clock are waited for.
+    const finite = document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity);
     await Promise.all(finite.map((a) => a.finished.catch(() => {})));
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
@@ -246,7 +218,7 @@ for (const scheme of ["light", "dark"] as const) {
       const box = (await column.boundingBox())!;
       const footTop = Math.max(0, box.y + box.height - 160);
       await page.screenshot({ path: join(SHOTS_DIR!, `foot-1440-${scheme}.png`), clip: { x: box.x, y: footTop, width: box.width, height: box.y + box.height - footTop } });
-      await card.click();
+      await pressUserCard(card);
       const menu = page.getByTestId("profile-menu");
       await expect(menu).toBeVisible({ timeout: 10_000 });
       await settled(page);

@@ -27,6 +27,7 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { closeAllBrowserContexts, createTopic, deleteTopic, resetPaneStore, waitForTopicVisible } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
 import {
@@ -42,6 +43,7 @@ import {
 import { mockHistoryWithMedia } from "./helpers/sse-helpers";
 import { reachVersionChip } from "./helpers/open-version-chip";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -74,29 +76,18 @@ test.describe("Floating surfaces enter and leave", () => {
     expect(numbers(ease), `--ease-standard at runtime (${ease}) is the token, not a later override`).toEqual(numbers(EASE_STANDARD));
   });
 
-  test("MOTION-04b: the add menu (the shared Menu primitive)", async ({ page }) => {
+  test("MOTION-04b: a menu of the shared Menu primitive (the project of the new-tab field)", async ({ page }) => {
     await ready(page);
-    // The tab bar's "+" is the dropdown; the sidebar header's "+" is the ⌘N palette (MOTION-04g).
-    const tabBarPlus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
-    await expect(tabBarPlus).toBeVisible({ timeout: 10_000 });
-    await watch(page, '[data-testid="pane-add-menu"]');
-    await tabBarPlus.click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
-    await expectEntrance(page, "add menu", POPOVER_MAX_MS, COMPOSITOR_PROPS);
+    await page.keyboard.press("Meta+t");
+    const project = page.locator('[data-testid="new-tab-project"]:visible');
+    await expect(project).toBeVisible({ timeout: 10_000 });
+    await watch(page, '[data-testid="new-tab-project-menu"]');
+    await project.click();
+    await expect(page.getByTestId("new-tab-project-menu")).toBeVisible();
+    await expectEntrance(page, "project menu", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pane-add-menu")).toHaveCount(0);
-    await expectExit(page, "add menu", "popover", POPOVER_MAX_MS);
-  });
-
-  test("MOTION-04g: the centred ⌘N add palette, its veil and its exit", async ({ page }) => {
-    await ready(page);
-    await watch(page, '[data-testid="pane-add-palette"] > :first-child');
-    await page.keyboard.press("Meta+n");
-    await expect(page.getByTestId("pane-add-palette")).toBeVisible();
-    await expectEntrance(page, "add palette veil", MODAL_MAX_MS, ["opacity"]);
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pane-add-palette")).toHaveCount(0);
-    await expectExit(page, "add palette", "modal", MODAL_MAX_MS);
+    await expect(page.getByTestId("new-tab-project-menu")).toHaveCount(0);
+    await expectExit(page, "project menu", "popover", POPOVER_MAX_MS);
   });
 
   test("MOTION-04c: a sidebar row's context menu (ContextMenuPortal)", async ({ page }) => {
@@ -132,7 +123,7 @@ test.describe("Floating surfaces enter and leave", () => {
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.click();
     // The surface is the menu's panel; its listbox is a child that does not move.
-    const slashMenu = `[data-pane-shell="${topic!.id}"] form [data-testid="slash-menu"]`;
+    const slashMenu = '[data-testid="slash-menu"]';
     await watch(page, slashMenu);
     await page.keyboard.type("/");
     await expect(page.locator(slashMenu)).toBeVisible();
@@ -153,12 +144,11 @@ test.describe("Floating surfaces enter and leave", () => {
     await expectExit(page, "notification panel", "popover", POPOVER_MAX_MS);
   });
 
-  // The forms left in the user menu (the plan, the machines) are levels: a form
-  // level moves like every level, with no veil of its own.
-  test("MOTION-04e: a form level of the user menu (Plan)", async ({ page }) => {
+  // A form level (the plan, on its Settings page; the machines, in the menu)
+  // moves like every level, with no veil of its own.
+  test("MOTION-04e: a form level (Plan)", async ({ page }) => {
     await ready(page);
-    await page.getByTestId("identity-me-profile").click();
-    await expect(page.getByTestId("profile-menu")).toBeVisible();
+    await openSettingsFromMenu(page, "agents");
     await watch(page, '[data-testid="topics-menu-plan-menu"]');
     await page.getByTestId("topics-menu-plan").click();
     await expect(page.getByTestId("topics-menu-plan-menu")).toBeVisible();
@@ -208,7 +198,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
   test("MOTION-04m: the sidebar user menu (profile card)", async ({ page }) => {
     await ready(page);
     await watch(page, '[data-testid="profile-menu"]');
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("profile-menu")).toBeVisible();
     await expectEntrance(page, "user menu", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
@@ -218,7 +208,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04n: a level of the user menu (the version row)", async ({ page }) => {
     await ready(page);
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("profile-menu")).toBeVisible();
     await watch(page, '[data-testid="menu-version-menu"]');
     await page.getByTestId("menu-version").click();
@@ -231,8 +221,8 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04o: the keyboard shortcuts dialog", async ({ page }) => {
     await ready(page);
-    const dialog = '[role="dialog"][aria-label="Keyboard Shortcuts"]';
-    await watch(page, `${dialog} > :first-child`);
+    const dialog = '[role="dialog"][aria-label="Scorciatoie da tastiera"]';
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.keyboard.press("Meta+Slash");
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "shortcuts veil", MODAL_MAX_MS, ["opacity"]);
@@ -243,7 +233,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
 
   test("MOTION-04p: the new topic dialog", async ({ page }) => {
     await ready(page);
-    const panel = '[aria-labelledby="new-topic-title"]';
+    const panel = '[data-testid="new-chat-dialog"]';
     await watch(page, `:has(> ${panel}) > :first-child`);
     await page.keyboard.press("Meta+Shift+n");
     await expect(page.locator(panel)).toBeVisible();
@@ -259,8 +249,8 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     const tab = page.locator(`[data-testid="panel-tab-bar"] [data-pane-id="${topic!.id}"]`).first();
     await tab.click({ button: "right" });
     await expect(page.getByTestId("tab-sheet")).toBeVisible();
-    const dialog = `[role="dialog"][aria-label="${topic!.name} Settings"]`;
-    await watch(page, `${dialog} > :first-child`);
+    const dialog = '[data-testid="chat-settings-dialog"]';
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.getByTestId("tab-sheet").getByRole("menuitem", { name: "Impostazioni della chat" }).click();
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "chat settings veil", MODAL_MAX_MS, ["opacity"]);
@@ -287,7 +277,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     }));
     await ready(page);
     await (await reachVersionChip(page)).click();
-    await watch(page, ':has(> [data-testid="changelog-modal"])');
+    await watch(page, ':has(> [data-testid="changelog-modal"]) > :first-child');
     await page.getByTestId("changelog-open").click();
     const modal = page.getByTestId("changelog-modal");
     await expect(modal).toBeVisible();
@@ -310,7 +300,7 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
   test("MOTION-04s: the app tooltip", async ({ page }) => {
     await ready(page);
     await watch(page, '[data-testid="app-tooltip"]');
-    await page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first().hover();
+    await page.locator('[role="main"] [data-testid="new-tab-button"]').first().hover();
     await expect(page.getByTestId("app-tooltip")).toBeVisible();
     await expectEntrance(page, "tooltip", POPOVER_MAX_MS, COMPOSITOR_PROPS);
     await page.keyboard.press("Escape");
@@ -388,16 +378,14 @@ test.describe("Every other surface enters and leaves on the same mechanism", () 
     }
   });
 
-  test("an empty browser pane's address sheet", async ({ page, request }) => {
+  test("an empty browser pane's command sheet", async ({ page, request }) => {
     await resetPaneStore(request, [`browser:motion-${Date.now()}`]);
     try {
       await installRecorder(page);
-      // The sheet opens by itself as the empty pane is born, so the watch is
-      // armed before the app boots.
-      await page.addInitScript(() => {
-        (window as unknown as { __motionWatch: string }).__motionWatch = '[data-testid="tab-sheet"]';
-      });
       await goToApp(page);
+      await expect(page.getByTestId("browser-new-tab-input")).toBeVisible({ timeout: 15_000 });
+      await watch(page, '[data-testid="tab-sheet"]');
+      await page.locator('[data-testid^="pane-tab-browser:"]').first().click({ button: "right" });
       const sheet = page.getByTestId("tab-sheet");
       await expect(sheet).toBeVisible({ timeout: 15_000 });
       await expectEntrance(page, "tab sheet", POPOVER_MAX_MS, COMPOSITOR_PROPS);
@@ -439,7 +427,7 @@ test.describe("The first ⌘K", () => {
     await goToApp(page);
     // The idle warm-up (App.tsx) has fetched the chunk: the case the audit timed.
     await expect
-      .poll(() => page.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("CommandPalette"))), {
+      .poll(() => page.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("FieldOver"))), {
         message: "the palette chunk is warm",
         timeout: 15_000,
       })
@@ -471,7 +459,7 @@ test.describe("The first ⌘K before the warm-up", () => {
     let release!: () => void;
     const held = new Promise<void>((r) => { release = r; });
     let requested = false;
-    await page.route(/\/assets\/CommandPalette-[^/]*\.js(\?.*)?$/, async (route) => {
+    await page.route(/\/assets\/FieldOver-[^/]*\.js(\?.*)?$/, async (route) => {
       requested = true;
       await held;
       await route.continue();
@@ -482,19 +470,19 @@ test.describe("The first ⌘K before the warm-up", () => {
     await expect(page.getByTestId("command-palette"), "no palette while its chunk is held").toHaveCount(0);
     release();
 
-    const input = page.getByTestId("command-palette").locator("input").first();
+    const input = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(input).toBeVisible({ timeout: 15_000 });
     await input.fill("zz-probe-query");
-    await input.evaluate((el) => { (el as HTMLInputElement & { __probe?: boolean }).__probe = true; });
+    await input.evaluate((el) => { (el as HTMLTextAreaElement & { __probe?: boolean }).__probe = true; });
 
     // A topic created from outside re-renders App, which is what swapped the branch.
     const topic = await createTopic(request, `E2E-Motion-Cold-${Date.now()}`);
     created = topic.id;
     await waitForTopicVisible(page, topic.id, { timeout: 15_000 });
 
-    const after = await page.getByTestId("command-palette").locator("input").first().evaluate((el) => ({
-      sameNode: (el as HTMLInputElement & { __probe?: boolean }).__probe === true,
-      value: (el as HTMLInputElement).value,
+    const after = await page.getByTestId("command-palette").getByTestId("browser-new-tab-input").evaluate((el) => ({
+      sameNode: (el as HTMLTextAreaElement & { __probe?: boolean }).__probe === true,
+      value: (el as HTMLTextAreaElement).value,
     }));
     expect(after, "the palette was not remounted: same input, same query").toEqual({ sameNode: true, value: "zz-probe-query" });
   });
@@ -590,10 +578,8 @@ test.describe("Reduced motion, everywhere", () => {
     // menu, the notification panel, settings, the palette, the sidebar slide.
     const row = page.getByRole("treeitem", { name: topic!.name }).first();
     await row.hover();
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pane-add-menu")).toHaveCount(0);
+    await page.getByTestId("new-tab-button").first().click();
+    await expect(page.locator('[data-testid="browser-new-tab"]:visible')).toBeVisible();
     await row.click({ button: "right" });
     await expect(page.getByRole("menu")).toBeVisible();
     await page.keyboard.press("Escape");

@@ -2,6 +2,7 @@ import { test, expect } from "./fixtures/test-fixtures";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -19,7 +20,7 @@ hermetic(test);
  * @covers CTX-GOAL-01
  * @covers USAGE-23
  */
-test.describe("goal sent and readable, tok/s in line", () => {
+test.describe("goal sent and readable, tok/s out of the way", () => {
   let topicId = "";
   let topicName = "";
   const LONG_GOAL =
@@ -32,10 +33,11 @@ test.describe("goal sent and readable, tok/s in line", () => {
   test.afterAll(async ({ request }) => { if (topicId) await deleteTopic(request, topicId).catch(() => {}); });
   test.beforeEach(async ({ request }) => { await resetPaneStore(request, [topicId]); });
 
-  test("/goal sends a turn, the long goal opens whole, tok/s is not in the composer", async ({ page, chatPage }) => {
+  test("/goal sends a turn, the long goal opens whole, and no speed while it runs", async ({ page, chatPage }) => {
     // The turn the goal starts, streamed from inside the page so the client's
-    // own parser reads it, and held OPEN: a mocked turn is never stored, so the
-    // live meta row of the turn in flight is where tok/s must show. The POST
+    // own parser reads it, and held OPEN: a mocked turn is never stored. Its
+    // speed belongs to the finished message (CHAT-USAB-05), so while it runs
+    // tok/s shows nowhere, the composer included. The POST
     // bodies are the proof the goal was SENT.
     await page.addInitScript(() => {
       const realFetch = window.fetch.bind(window);
@@ -69,27 +71,20 @@ test.describe("goal sent and readable, tok/s in line", () => {
     await page.keyboard.press("Escape");
     await input.press("Enter");
 
-    await expect(page.getByTestId("goal-bar")).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator(WORK_LINE)).toHaveCount(1, { timeout: 10_000 });
     await expect.poll(chatPosts, { timeout: 10_000 }).toEqual([LONG_GOAL]);
 
-    // Closed, the long goal is cut; a click opens it WHOLE, on more lines, in
-    // the panel above the line (the line itself stays put: CHAT-FOLD-01).
-    const text = page.getByTestId("goal-bar-text");
-    const closedHeight = (await text.boundingBox())!.height;
-    expect(await text.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    await page.getByTestId("goal-bar-toggle").click();
-    const whole = page.getByTestId("goal-bar-full-text");
+    // In the panel the long goal is WHOLE, on as many lines as it takes: never cut to one.
+    const whole = (await openChatWork(page)).getByTestId("goal-bar-text");
     await expect(whole).toHaveText(LONG_GOAL);
-    await expect.poll(async () => (await whole.boundingBox())!.height).toBeGreaterThan(closedHeight * 1.5);
-    expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    const line = await whole.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+    expect((await whole.boundingBox())!.height).toBeGreaterThan(line * 1.5);
+    expect(await whole.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    await page.keyboard.press("Escape");
 
-    // tok/s: in the meta row of the answer, never inside the composer.
-    const rate = page.locator('[data-testid="message-meta-row"] [data-testid="stream-token-rate"]');
-    await expect(rate).toHaveCount(1, { timeout: 10_000 });
-    await expect(rate).toBeVisible({ timeout: 10_000 });
-    await expect(rate).toContainText("tok/s");
-    await expect(page.locator('form [data-testid="stream-token-rate"], [data-testid="chat-input-context-ring"] ~ [data-testid="stream-token-rate"]')).toHaveCount(0);
-    await rate.scrollIntoViewIfNeeded();
+    // At work the panel over the field says how long and how much, never how fast (CHAT-WORK-02).
+    await expect(page.locator(WORK_LINE).getByTestId("turn-timer")).toHaveText(/\d+ s/, { timeout: 10_000 });
+    await expect(page.getByTestId("stream-token-rate")).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("goal-send.png") });
   });
 });

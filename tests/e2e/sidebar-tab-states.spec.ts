@@ -61,6 +61,10 @@ async function openApp(page: Page): Promise<void> {
   await expect(page.locator('[aria-label="Topics sidebar"]')).toBeVisible({ timeout: 15_000 });
 }
 
+// A pin outlives its chat, on purpose. Left by the test before, its tile lands above
+// the rows once the page has loaded, and they slide away from a pointer already on them.
+test.beforeEach(async ({ request }) => { await setSidebar(request, {}); });
+
 /** The row of a top-level chat in the hand-ordered list. */
 const row = (page: Page, id: string): Locator => page.locator(`[data-order-id="${id}"] [role="treeitem"]`).first();
 
@@ -307,7 +311,7 @@ test.describe("@sidebar-tab-states tabs in the column: open, closed, archived", 
     // is the way out.
     await openTabSheet(page, page.locator('[data-testid="cell-title-tab"] [role="tab"]'));
     expect(await findRowInTabSheet(page, "Chiudi")).toBeNull();
-    expect(await findRowInTabSheet(page, "Rimuovi dai Fissati")).not.toBeNull();
+    expect(await findRowInTabSheet(page, "Togli pin")).not.toBeNull();
     expect(await isOpen(request, p.id)).toBe(true);
   });
 
@@ -451,7 +455,7 @@ test.describe("@sidebar-tab-states closed rows and door rows", () => {
     await openChats(request, [a]);
     await openApp(page);
 
-    const door = page.getByTestId("sidebar-automations");
+    const door = page.getByTestId("sidebar-agents");
     await expect(door).toHaveAttribute("data-tab-state", "closed", { timeout: 15_000 });
 
     // Right click on the closed door: the Open item opens it, in front.

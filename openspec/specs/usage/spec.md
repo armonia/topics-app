@@ -15,7 +15,7 @@ why a wrong denominator makes the ring lie.
 
 Common preconditions:
 
-- Prices are USD per 1M tokens and live in one table (`server/usage/pricing.ts`).
+- Prices are USD per 1M tokens and live in one table (`scripts/lib/usage/pricing.ts`).
   A wrong price does not raise an error — it produces a plausible number that
   nobody checks until the bill arrives. Measured on the production DB: with the
   table frozen on retired models every Opus turn fell into the family fallback
@@ -541,22 +541,22 @@ and the call count SHALL remain readable in the element's title.
 
 ### Requirement: USAGE-13 — The turn multiplier needs both factors, and moves while the turn works
 
-The interface SHALL show the multiplier — tool calls × context — only when BOTH
-factors exist, SHALL update it as calls accumulate during the turn, and SHALL
-expose the two factors machine-readably with the product spelled out in the
-title. The context inspector SHALL show the same multiplication for the whole
-session, together with the price of the next call, the prompt tokens actually
-sent and the last turn's figures.
+The figures of the running turn, in the panel over the composer, SHALL tell the
+multiplier (tool calls × context, with the product spelled out) in their tooltip,
+only when BOTH factors exist, and SHALL update it as calls accumulate during the
+turn, with the two factors machine-readable. The context inspector SHALL show the
+same multiplication for the whole session, together with the price of the next
+call, the prompt tokens actually sent and the last turn's figures.
 
 #### Scenario: One factor is not a multiplication
 - **GIVEN** a live turn for which the context is known but no call has happened
-- **WHEN** the composer strip is inspected
-- **THEN** the multiplier SHALL NOT be present
+- **WHEN** the figures of the turn are inspected
+- **THEN** no product SHALL be told
 
 #### Scenario: The multiplier appears with the first call and grows
 - **GIVEN** a turn reporting one call, then six, then twelve, at a constant context
 - **WHEN** each frame arrives
-- **THEN** the multiplier SHALL show the current call count against that context each time
+- **THEN** the tooltip SHALL tell the current call count against that context each time
 
 #### Scenario: The factors are machine-readable and the product is spelled out
 - **GIVEN** a multiplier showing twelve calls at a known context
@@ -743,13 +743,13 @@ pura. Un cartello che arriva già scaduto SHALL essere adottato come niente.
 
 ### Requirement: USAGE-22 — Readable and actionable provider-limit notice
 
-The plan-limit notice SHALL identify Claude, show the reset date as well as its time, and remain readable on a narrow sidebar. A compact control SHALL open details explaining the affected usage window and that Claude tasks wait while tasks using other providers can continue, with a direct action to Provider AI settings. It SHALL not describe the limit as a Topics subscription or automatically change providers.
+The plan-limit notice SHALL identify Claude, show the reset's day on its line (its hour when it is today) and the whole date with the time in its details, and remain readable on a narrow sidebar. A compact control SHALL open details explaining the affected usage window and that Claude tasks wait while tasks using other providers can continue, with a direct action to Provider AI settings. It SHALL not describe the limit as a Topics subscription or automatically change providers.
 
 On mobile the notice SHALL remain visible without opening the sidebar and SHALL reserve its actual height so the composer and bottom navigation remain usable. While the software keyboard is open it SHALL close its details, hide and release its reserved space, keeping the underlying status subscribed. Offline status SHALL take precedence. A hold SHALL replace the approaching-limit notice; clearing or expiring it SHALL remove stale details and layout space. Colors and floating details SHALL use the existing chrome/menu design tokens.
 
 #### Scenario: Weekly limit in the sidebar and on a phone
 - **WHEN** Claude reports a weekly limit with a future reset
-- **THEN** the notice identifies Claude and shows the reset day and time without truncating the important text
+- **THEN** the notice identifies Claude and shows the reset day without truncating it, and its details the day and the time
 - **AND** its details open by pointer or keyboard and lead to Provider AI settings without changing the selected provider.
 
 #### Scenario: Notice and mobile composer
@@ -959,7 +959,7 @@ A process belongs to the nearest session head above it. A process several sessio
 #### Scenario: The card's own drawer
 - **GIVEN** a card in progress
 - **WHEN** its drawer opens on the details
-- **THEN** it SHALL show the same row, from the same answer
+- **THEN** it SHALL show that session's figures (model, tokens, memory, processor, start), one per line, from the same answer
 
 ### Requirement: USAGE-27 — Who spent the weekly quota is read per person, from the sender each channel declares
 
@@ -1001,12 +1001,22 @@ The senders already written in the text of past messages (`<messaggio da="…">`
 
 ### Requirement: USAGE-29 — The Dashboard names the sessions that spent the most in the last 24 hours, read as a stream
 
-`GET /api/usage/top-sessions` SHALL rank the heaviest Claude sessions of the last 24 hours from the user's transcripts, counting a subagent on its parent session. Each transcript SHALL be read one line at a time into a per-session numeric accumulator and its text discarded, so memory does not grow with the size of the transcripts. The Dashboard SHALL draw the first five with title, where it runs, model, share of the week, average context and age, mark the one holding half or more of the total, and show nothing when no transcript exists.
+`GET /api/usage/top-sessions` SHALL rank the heaviest Claude sessions of the last 24 hours from the user's transcripts, counting a subagent on its parent session. Each transcript SHALL be read one line at a time into a per-session numeric accumulator and its text discarded, so memory does not grow with the size of the transcripts. The Dashboard SHALL draw the first five with title, where it runs, model, share of the week, average context and age, mark the one holding half or more of the total, and show nothing when no transcript exists. A row's first action SHALL be «Apri» when a chat or a terminal of Topics runs the session, and open it there; for a session living elsewhere it SHALL be «Copia comando» and copy the command that resumes it, so no action says it opens what it only copies.
+
+#### Scenario: Open means open
+- **GIVEN** one session run by a chat of Topics and one of the desktop app
+- **WHEN** the list is drawn
+- **THEN** the first SHALL offer «Apri», which brings that chat to the front, and the second «Copia comando»
 
 #### Scenario: A subagent counts on its parent
 - **GIVEN** a session transcript and a subagent transcript of the same session
 - **WHEN** the ranking is built
 - **THEN** their tokens SHALL be summed on one row
+
+#### Scenario: A message that starts with a dash stays a message
+- **GIVEN** a listed session that is not open anywhere
+- **WHEN** the owner sends it a text that starts with `--`
+- **THEN** the CLI SHALL receive it after the end of options, as the prompt
 
 ### Requirement: USAGE-33 — Project budgets held by the usage hub brake the weekly spend
 
@@ -1016,6 +1026,21 @@ The weekly brake SHALL read the project budgets published by the usage hub, refu
 - **GIVEN** a hub snapshot where a project has spent more than its weekly share
 - **WHEN** a session of that project asks to start
 - **THEN** the start SHALL be refused with a reason naming the project
+
+#### Scenario: An agent cannot lift its own brake
+- **GIVEN** a project stopped by the weekly brake
+- **WHEN** an agent or a guest answers it on `POST /api/usage/weekly-budgets/:project/continue`, `raise` or `leave`, also from this computer
+- **THEN** the answer SHALL be refused and the cap SHALL stay as it was
+
+#### Scenario: The person answers with their click, with or without a registered key
+- **GIVEN** no person key registered, also on macOS
+- **WHEN** the person presses one of the three answers in the app
+- **THEN** the answer SHALL be taken; with a key registered it SHALL be taken only signed, and a `person_only` refusal SHALL be said as a missing signature, with what to do, never as an unreachable server
+
+#### Scenario: The hub's cap is not raised through the bridge
+- **GIVEN** the hub's `project-settings`, which holds the weekly caps
+- **WHEN** an agent or a guest writes it through `POST /api/hub/project-settings`
+- **THEN** the answer SHALL be refused and the hub SHALL receive nothing; the person's write SHALL pass under the same rule as the three answers
 
 ### Requirement: USAGE-34 — In the saving phase, a message typed by hand in a non-work project asks before it spends
 

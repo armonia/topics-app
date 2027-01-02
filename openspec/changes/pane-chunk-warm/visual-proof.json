@@ -1,0 +1,7 @@
+[
+  {
+    "component": "client/src/components/Shared/PaneAddMenu.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "No visible change: the menu looks the same, it only warms the lazy pane chunks when it opens. Diagram in proof.svg."
+  }
+]

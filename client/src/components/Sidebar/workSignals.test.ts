@@ -36,4 +36,11 @@ describe('workSignals', () => {
     const s = workSignals({ openSessions: 12, workingSessions: 3 });
     expect(s.length).toBeLessThanOrEqual(2);
   });
+
+  it("the chats that wait on their own work are their own digit, between working and open (BGVIS-10)", () => {
+    expect(workSignals({ openSessions: 5, workingSessions: 2, pendingSessions: 1 }).map((s) => [s.kind, s.n])).toEqual([
+      ["working", 2], ["pending", 1], ["open", 5],
+    ]);
+    expect(workSignals({ openSessions: 0, workingSessions: 0, pendingSessions: 3 }).map((s) => s.kind)).toEqual(["pending"]);
+  });
 });

@@ -64,6 +64,18 @@ describe('dwellStep / dwellSettle', () => {
 
 describe('applyActionFrame: one source per chat', () => {
   afterEach(() => __resetAgentActions());
+
+  test('a wait on work keeps its tool name until the turn ends (BGVIS-10)', () => {
+    const tools = () => useAgentActionStore.getState().tools;
+    applyActionFrame({ type: 'stream:action', topicId: 'topic-w', action: 'run', tool: 'mcp__topics__wait_for_process' }, () => undefined);
+    expect(tools().get('topic-w')).toBe('mcp__topics__wait_for_process');
+    // The next action of the turn says no tool: it no longer waits.
+    applyActionFrame({ type: 'stream:action', topicId: 'topic-w', action: 'write' }, () => undefined);
+    expect(tools().has('topic-w')).toBe(false);
+    applyActionFrame({ type: 'stream:action', topicId: 'topic-w', action: 'tool', tool: 'wait_for_agent' }, () => undefined);
+    applyActionFrame({ type: 'stream:end', topicId: 'topic-w' }, () => undefined);
+    expect(tools().has('topic-w')).toBe(false);
+  });
   const topicOf = (key: string) => (key === 'sess-1' ? 'topic-1' : undefined);
   const shown = (id: string) => useAgentActionStore.getState().actions.get(id)?.action;
 

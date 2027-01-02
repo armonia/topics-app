@@ -26,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from './helpers/add-menu';
+import { openChatWork } from './helpers/chat-work';
 
 hermetic(test);
 
@@ -103,7 +104,8 @@ test.beforeAll(async ({ request }) => {
   // written by the real service through the test door (a PATCH would not take
   // them: they are MEASURED, not declared).
   const created = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-    data: { text: 'la consegna da rivedere', status: 'review' },
+    // Not in review: there a card that waits for a person shows its question and no files (KANBAN-REVIEW-DECIDE-01).
+    data: { text: 'la consegna da rivedere', status: 'in_progress' },
   });
   taskId = ((await created.json()) as { id: string }).id;
   const delivered = await request.post(`${E2E_BASE}/api/test/tasks/${taskId}/delivery`, {
@@ -160,6 +162,7 @@ test.describe('la stessa lista di file su due superfici', () => {
     expect(opened?.status(), 'the permalink has to be addressable by the server').toBe(200);
     await page.waitForSelector('[aria-label="Topics sidebar"]', { state: 'visible', timeout: 20_000 });
 
+    await openChatWork(page);
     const chip = page.getByTestId('chat-changes-chip');
     await expect(chip).toBeVisible({ timeout: 20_000 });
     await chip.click();
@@ -209,6 +212,6 @@ async function openProjectWindow(page: Page): Promise<void> {
 /** Add the board pane to the open project window. */
 async function openBoardPane(page: Page): Promise<void> {
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  const entry = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const entry = await openAddMenuItem(page, 'new-tab-create-kanban');
   await entry.click();
 }

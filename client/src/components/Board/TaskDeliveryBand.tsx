@@ -1,7 +1,7 @@
 import { useT } from '../../hooks/useT';
 import { STATUS_CHIP } from '@/lib/statusVisual';
 import { Spinner } from '../Shared/Spinner';
-import { getMediaUrl } from '../../lib/api';
+import { getMediaDownloadUrl } from '../../lib/api';
 import { type BoardTask, hasDeliveryToMerge, showsLandingDebt, showsDeployProposal, hasCodeQuestion, systemDeliveryNote } from '../../lib/board';
 import { type TaskBrowserGroupLayout } from './useTaskBrowserGroupLayout';
 import { X, Globe, Paperclip, Camera, PackageCheck, GitMerge, Rocket, TriangleAlert, Download, WifiOff } from 'lucide-react';
@@ -17,6 +17,7 @@ import type { LandingBand } from './landingBand';
 import { ChecksSection } from './TaskChecks';
 import { TaskChoiceRow } from './TaskChoiceRow';
 import { TaskChangesSection, TaskAttemptsSection } from './TaskFiles';
+import '../../lib/i18n-card-words';
 
 /** Hostname of a URL for a compact tab label, or empty if it does not parse. */
 function hostLabel(url: string): string {
@@ -204,7 +205,8 @@ deliveryOpen && task ? (
                     have been seen up front. */}
                 <OutputUrlProbeNotice task={task} />
                 <SystemDeliveryNotice task={task} />
-                <ChecksSection task={task} />
+                {/* Under way they are under the title, wherever the card is (`TaskHeadStrip`). */}
+                {task.checksState !== 'running' && <ChecksSection task={task} />}
                 {/* The decision buttons live in the head strip (`TaskHeadStrip`), always visible above the conversation. */}
                 {hasDeliveryToMerge(task) && (
                   <p data-testid="task-approve-leaves-branch-note" className="mt-1 text-mini text-app-text-secondary">
@@ -252,7 +254,7 @@ deliveryOpen && task ? (
                       className="min-w-0 flex-1 truncate text-left hover:text-white"
                     >{name}</button>
                     <a
-                      href={getMediaUrl(p)}
+                      href={getMediaDownloadUrl(p)}
                       download={name}
                       title={tr('board.task.downloadFileTitle')}
                       className="shrink-0 rounded p-1 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 hover:text-white"

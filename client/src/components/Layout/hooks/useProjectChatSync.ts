@@ -30,6 +30,7 @@
  * pane → topicId) requires it. Added as an additive arg — the component
  * already has it on `layout.state.focusedGroupId`, so no caller burden.
  */
+import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Pane, PaneGroup, PaneType, Topic } from '../../../types';
 import {
@@ -37,6 +38,7 @@ import {
   getBrowserTombstones,
   getTerminalTombstones,
   getViewTombstones,
+  viewTombstoneSubject,
   viewTombstoneKey,
   getBrowserContextFromPaneId,
   isArchivedChatBrowserPane,
@@ -44,7 +46,11 @@ import {
   isProjectSingletonPaneType,
 } from '../../../state/pane/adapters';
 import { migrateProjectPaneIdentity } from './projectPaneIdentity';
+import { findTopicOfPage } from '../../../state/topicBrowserPages';
+import { nestsUnderParent } from '../../../lib/parentRow';
 import { projectFocusActions } from '../../../state/projectFocus';
+import { isInProject, useProjectRoots } from '../../../state/projectRoots';
+import { resolveProjectRoot } from '../../../lib/projectRoot';
 import {
   agentBrowserPaneIds,
   isAgentOwnedTopic,
@@ -86,6 +92,8 @@ export interface UseProjectChatSyncArgs {
    *  `initialChatsSyncedRef` so server-hydrate AND the mount effect
    *  converge on the same "initial restore done" flag. */
   gateRefs: PersistenceGateRefs;
+  /** The chat a click asked for, still to be opened as this window mounts. */
+  pendingFocusTopicId?: string | null;
   /** Idempotent signal that the initial chat-tab restoration has happened
    *  — unblocks the persistence-save effect. */
   markChatSyncDone: () => void;
@@ -116,6 +124,7 @@ export function useProjectChatSync(
     reopenChatPane,
     gateRefs,
     markChatSyncDone,
+    pendingFocusTopicId,
   } = args;
 
   // Mirror initial in a ref so the chat-sync effect reads the latest value
@@ -153,18 +162,20 @@ export function useProjectChatSync(
   // restores these alongside `initial.openChatTopicIds` once the topics land.
   const deferredOpenRef = useRef<Set<string>>(new Set());
 
+  const projectRoots = useProjectRoots();
+
   // --- topicIds: sorted list of topics belonging to this project ---
   const topicIds = useMemo(
     () =>
       Object.values(topics)
-        .filter(t => t.projectPath === projectPath && !t.archived)
+        .filter(t => !!t.projectPath && !t.archived && resolveProjectRoot(t.projectPath, projectRoots) === projectPath)
         .sort(
           (a, b) =>
             (a.sortOrder ?? 0) - (b.sortOrder ?? 0) ||
             a.createdAt.localeCompare(b.createdAt),
         )
         .map(t => t.id),
-    [topics, projectPath],
+    [topics, projectPath, projectRoots],
   );
 
   // --- Chat-sync effect: reconcile chat panes with topicIds ---
@@ -239,26 +250,35 @@ export function useProjectChatSync(
       gateRefs.initialChatsSyncedRef.current = true;
       markChatSyncDone();
 
+      const persisted = initialRef.current;
+      const openSet = new Set([...(persisted?.openChatTopicIds || []), ...deferredOpenRef.current]);
+      deferredOpenRef.current = new Set();
+      const openHere = [...openSet, ...curPanes.map(p => p.id)];
+      const nests = (t: Topic | undefined) => nestsUnderParent(t, topics, openHere);
+
       // The saved layout seeds its chat panes before this runs, sub-agent chats included
-      // (tabs saved before they lived in the sidebar): close those once, at load.
+      // (tabs saved before they lived in the sidebar): close those once, at load. Only the ones
+      // their parent's row shows: any other keeps its tab (TOPIC-LISTED-02).
       for (const p of curPanes) {
-        if (p.type === 'chat' && p.topicId && topics[p.topicId]?.subagentOf && !removeSet.has(p.id)) {
+        if (p.type === 'chat' && p.topicId && nests(topics[p.topicId]) && !removeSet.has(p.id)) {
           remove.push(p.id);
           removeSet.add(p.id);
           survivingChatTopicIds.delete(p.topicId);
         }
       }
 
-      const persisted = initialRef.current;
       // One-time migration (10/11): the agent chats that piled up as tabs
       // before the rule are taken off the bar once. Their topics stay open and
       // in their section; the active chat the user was on is kept.
       const parkAgentTabs = shouldParkAgentTabs(projectPath, typeof localStorage === 'undefined' ? null : localStorage);
+      // The marker is per project: in a new one the first load is always the
+      // migration, so a sub-agent's chat with no parent row must be spared here too.
+      const canPark = (t: Topic | undefined) => isAgentOwnedTopic(t) && (!t?.subagentOf || nests(t));
       if (parkAgentTabs) {
         for (const p of curPanes) {
           if (p.type !== 'chat' || !p.topicId || removeSet.has(p.id)) continue;
           if (p.topicId === persisted?.activeChatTopicId) continue;
-          if (isAgentOwnedTopic(topics[p.topicId])) {
+          if (canPark(topics[p.topicId])) {
             remove.push(p.id);
             removeSet.add(p.id);
             survivingChatTopicIds.delete(p.topicId);
@@ -275,24 +295,21 @@ export function useProjectChatSync(
         }
         markAgentBrowsersParked(projectPath, storage);
       }
-      const openSet = new Set([...(persisted?.openChatTopicIds || []), ...deferredOpenRef.current]);
-      deferredOpenRef.current = new Set();
       // `topicIds` is already filtered by `t.projectPath === projectPath`
       // (see line 112-122), so iterating it is safe — the only way a foreign
       // topic enters the chat-pane set is via the seed loop in
       // useProjectLayout (now guarded) or onServerHydrate below.
       for (const tid of topicIds) {
         if (survivingChatTopicIds.has(tid)) continue;
-        // A sub-agent's chat lives nested under its parent in the sidebar, never as a tab:
-        // a tab persisted before that rule is not restored.
-        if (openSet.has(tid) && !topics[tid]?.subagentOf
-          && !(parkAgentTabs && isAgentOwnedTopic(topics[tid]) && tid !== persisted?.activeChatTopicId)) {
+        // A sub-agent's chat its parent's row shows is not restored as a tab.
+        if (openSet.has(tid) && !nests(topics[tid])
+          && !(parkAgentTabs && canPark(topics[tid]) && tid !== persisted?.activeChatTopicId)) {
           const topic = topics[tid];
           add.push({
             id: createPaneId('chat', tid),
             type: 'chat' as PaneType,
             topicId: tid,
-            title: topic?.name || 'New Chat',
+            title: topic?.name || UNNAMED_CHAT,
             preview: false,
           });
           survivingChatTopicIds.add(tid);
@@ -303,7 +320,9 @@ export function useProjectChatSync(
       // exists (post-add), activate it. Idempotent w/r/t the layout-side
       // `restoredActiveChatRef` effect (which guards itself with its own
       // ref so re-activation is a no-op).
-      const savedTopicId = persisted?.activeChatTopicId;
+      // A chat asked for by a click wins over the saved one: the click is what
+      // mounted this window, and the layout has already put that chat in front.
+      const savedTopicId = pendingFocusTopicId ? null : persisted?.activeChatTopicId;
       if (savedTopicId && currentSet.has(savedTopicId)) {
         const targetPaneId = createPaneId('chat', savedTopicId);
         const curGroups = groupsRef.current;
@@ -344,7 +363,7 @@ export function useProjectChatSync(
           id: createPaneId('chat', tid),
           type: 'chat' as PaneType,
           topicId: tid,
-          title: topic?.name || 'New Chat',
+          title: topic?.name || UNNAMED_CHAT,
           preview: false,
         });
         survivingChatTopicIds.add(tid);
@@ -447,14 +466,20 @@ export function useProjectChatSync(
             return !!sid && terminalTombstones.has(sid);
           }
           if (!STABLE_MULTI_TYPES.has(p.type)) {
-            return viewTombstones.has(viewTombstoneKey(projectPath, p.type));
+            return viewTombstones.has(viewTombstoneKey(projectPath, viewTombstoneSubject(p)));
           }
           return false;
         };
+        const narrow = typeof window !== 'undefined' && window.innerWidth < 768;
         const add = remotePanes.filter(p => {
           if (curIds.has(p.id)) return false;
           if (!unionsById(p.type) && localPerDeviceTypes.has(p.type)) return false;
           if (isTombstoned(p)) return false;
+          // A page this device knows as a sheet of a chat's window: a device that
+          // was away saves the tab it remembers before it reads who holds the
+          // page, and nothing here would let go of it again (TOPIC-BROWSER-01).
+          // Under 768 px there is no such window, the tab is where a page shows.
+          if (p.type === 'browser' && !narrow && findTopicOfPage(getBrowserContextFromPaneId(p.id) ?? '')) return false;
           return true;
         });
         if (add.length > 0) {
@@ -485,14 +510,14 @@ export function useProjectChatSync(
           // Unknown before the first sync: remember it, the first sync opens
           // it when the topics arrive. After it, the delta branch does.
           if (!ftopic && firstSyncPathRef.current !== projectPath) deferredOpenRef.current.add(tid);
-          if (!ftopic || ftopic.archived || ftopic.projectPath !== projectPath) continue;
-          // A sub-agent lives in the sidebar under its parent: a saved snapshot never reopens it as a tab.
-          if (ftopic.subagentOf) continue;
+          if (!ftopic || ftopic.archived || !isInProject(ftopic.projectPath, projectPath)) continue;
+          // A sub-agent its parent's row shows: a saved snapshot does not reopen it as a tab.
+          if (nestsUnderParent(ftopic, topics, [...fresh.openChatTopicIds, ...curPanes.map(p => p.id)])) continue;
           stubs.push({
             id: createPaneId('chat', tid),
             type: 'chat' as PaneType,
             topicId: tid,
-            title: ftopic.name || 'New Chat',
+            title: ftopic.name || UNNAMED_CHAT,
             preview: false,
           });
         }
@@ -513,7 +538,7 @@ export function useProjectChatSync(
   // --- reopenTopic: delegates to layout's atomic placement helper ---
   const reopenTopic = useCallback(
     (topicId: string) => {
-      reopenChatPane(topicId, topics[topicId]?.name || 'New Chat');
+      reopenChatPane(topicId, topics[topicId]?.name || UNNAMED_CHAT);
     },
     [reopenChatPane, topics],
   );

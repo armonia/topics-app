@@ -55,12 +55,28 @@ const row = (name: string) => `${SIDEBAR} [role="treeitem"][aria-label="${name}"
 const projectRowSelector = `${SIDEBAR} [data-testid="project-toggle-${PROJECT_NAME}"]`;
 
 interface Box { x: number; y: number; w: number; h: number; o: number }
-type Frame = { t: number } & Record<string, Box | null>;
+type Frame = Record<string, Box | null>;
+
+/** What one painted frame is worth on the clock of the motion: 60 Hz. */
+const FRAME_MS = 1000 / 60;
 
 /**
- * Samples every animation frame for `ms`, while `act` runs. The sampler is
- * armed (first frame recorded) BEFORE the gesture, so the first frame after it
- * is never missed.
+ * Samples every painted frame while `act` runs and for `ms` after it. The
+ * sampler is armed (first frame recorded) BEFORE the gesture, so the first
+ * frame after it is never missed.
+ *
+ * THE MOTION RUNS ON THE FRAMES, NOT ON THE WALL CLOCK. A browser animation
+ * follows the time of day: on a loaded machine that paints 10 frames a second a
+ * 150 ms fade is over in one or two of them, and a correct animation reads like
+ * a jump (26/12/2026: four e2e shards on one PC, load 38 on 16 threads, this
+ * file red in 4 runs out of 4 and green on every other machine). So each painted
+ * frame moves every running animation by exactly 1/60 s, which is what a person
+ * sees on a machine that keeps up. Nothing is smoothed: a change with no
+ * animation behind it still lands whole in one frame, whatever the clock.
+ *
+ * The page's short timers follow the same clock, because the app pairs them
+ * with its animations (`useSidebarFlipPush` drops the slide's styles 60 ms after
+ * its end, and would cut a slide still on its way).
  */
 async function sampleDuring(
   page: Page,
@@ -68,40 +84,94 @@ async function sampleDuring(
   ms: number,
   act: () => Promise<unknown>,
 ): Promise<Frame[]> {
-  await page.evaluate(() => { (window as unknown as { __sbArmed?: boolean }).__sbArmed = false; });
+  await page.evaluate(() => { Object.assign(window, { __sbArmed: false, __sbActed: false }); });
   const run = page.evaluate(
-    ({ targets, ms }) =>
+    ({ targets, ms, FRAME_MS }) =>
       new Promise<Frame[]>((resolve) => {
+        const flags = window as unknown as { __sbArmed: boolean; __sbActed: boolean };
         const out: Frame[] = [];
-        const t0 = performance.now();
         const read = (sel: string): Box | null => {
           const all = Array.from(document.querySelectorAll(sel)) as HTMLElement[];
           const el = all.find((e) => { const r = e.getBoundingClientRect(); return r.width > 0 || r.height > 0; }) ?? all[0];
           if (!el) return null;
           const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height, o: Number(getComputedStyle(el).opacity) };
+          // As it is seen: a fold fades its body, not each row inside it.
+          let o = 1;
+          for (let n: Element | null = el; n; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+          return { x: r.x, y: r.y, w: r.width, h: r.height, o };
         };
+
+        let clock = 0;
+        const realSet = window.setTimeout;
+        const realClear = window.clearTimeout;
+        const timers = new Map<number, { due: number; fire: () => void }>();
+        let lastId = 0;
+        window.setTimeout = ((fn: TimerHandler, delay = 0, ...args: unknown[]) => {
+          if (typeof fn !== "function" || !(delay > 0 && delay <= 1000)) return realSet(fn, delay, ...args);
+          timers.set(--lastId, { due: clock + delay, fire: () => fn(...args) });
+          return lastId;
+        }) as typeof window.setTimeout;
+        window.clearTimeout = ((id?: number) => {
+          if (id === undefined || !timers.delete(id)) realClear(id);
+        }) as typeof window.clearTimeout;
+
+        /** Where each animation stands on the clock of the frames. */
+        const at = new Map<Animation, number>();
+        const step = () => {
+          clock += FRAME_MS;
+          for (const [id, timer] of timers) {
+            if (timer.due > clock) continue;
+            timers.delete(id);
+            realSet(timer.fire, 0);
+          }
+          for (const a of document.getAnimations()) {
+            const end = Number(a.effect?.getComputedTiming().endTime ?? 0);
+            if (a.playState === "finished" || a.playState === "idle" || !Number.isFinite(end)) continue;
+            // First seen after the sampler was armed: no frame has shown more than
+            // its start, however long the machine took to get here.
+            const now = Number(a.currentTime ?? 0);
+            const next = (at.get(a) ?? (out.length === 0 ? now : Math.min(now, 0))) + FRAME_MS;
+            at.set(a, next);
+            if (next >= end) { a.finish(); continue; }
+            a.pause();
+            a.currentTime = next;
+          }
+        };
+        const release = () => {
+          window.setTimeout = realSet;
+          window.clearTimeout = realClear;
+          for (const timer of timers.values()) realSet(timer.fire, 0);
+          for (const a of at.keys()) if (a.playState === "paused") a.play();
+        };
+
+        let actedAt: { clock: number; wall: number } | null = null;
         const tick = () => {
-          const now = performance.now();
-          const f = { t: now - t0 } as Frame;
-          for (const [k, sel] of Object.entries(targets)) f[k] = read(sel);
-          out.push(f);
-          (window as unknown as { __sbArmed?: boolean }).__sbArmed = true;
-          if (now - t0 >= ms) resolve(out);
+          step();
+          out.push(Object.fromEntries(Object.entries(targets).map(([k, sel]) => [k, read(sel)])));
+          flags.__sbArmed = true;
+          if (flags.__sbActed) actedAt ??= { clock, wall: performance.now() };
+          // Both clocks: the frames for the motion, the wall for what the server answers.
+          if (actedAt && clock - actedAt.clock >= ms && performance.now() - actedAt.wall >= ms) { release(); resolve(out); }
           else requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
       }),
-    { targets, ms },
+    { targets, ms, FRAME_MS },
   );
-  await page.waitForFunction(() => (window as unknown as { __sbArmed?: boolean }).__sbArmed === true);
-  await act();
+  await page.waitForFunction(() => (window as unknown as { __sbArmed: boolean }).__sbArmed);
+  try {
+    await act();
+  } finally {
+    // The window counts from the END of the gesture: counted from its start, a slow
+    // tap was still on its way when the sampling closed.
+    await page.evaluate(() => { (window as unknown as { __sbActed: boolean }).__sbActed = true; });
+  }
   return run;
 }
 
 /** Positions of one axis of one target, frames where it exists. */
 function track(frames: Frame[], key: string, axis: keyof Box): number[] {
-  return frames.map((f) => f[key]).filter((b): b is Box => !!b).map((b) => b[axis]);
+  return frames.flatMap((f) => (f[key] ? [f[key][axis]] : []));
 }
 
 /** The judgement: did it TRAVEL from its first to its last value? */
@@ -213,12 +283,12 @@ test.describe("Sidebar motion contract", () => {
       await openProjectBlock(page);
 
       const collapse = await sampleDuring(page, { below: row(NAMES.bottom) }, 700, () =>
-        page.locator(`${SIDEBAR} button[aria-label="Collapse ${PROJECT_NAME}"]`).click());
+        page.locator(`${SIDEBAR} button[aria-label="Comprimi ${PROJECT_NAME}"]`).click());
       expectTravel(track(collapse, "below", "y"), "row below a closing accordion");
 
       await settled(page, `${SIDEBAR} [role="treeitem"]`);
       const expand = await sampleDuring(page, { below: row(NAMES.bottom), child: row(NAMES.inner[0]) }, 700, () =>
-        page.locator(`${SIDEBAR} button[aria-label="Expand ${PROJECT_NAME}"]`).click());
+        page.locator(`${SIDEBAR} button[aria-label="Espandi ${PROJECT_NAME}"]`).click());
       expectTravel(track(expand, "below", "y"), "row below an opening accordion");
       // The rows that appear fade in where they land instead of popping.
       const childOpacity = track(expand, "child", "o");
@@ -273,12 +343,14 @@ test.describe("Sidebar motion contract", () => {
       const menu = page.getByRole("menu");
       await menu.waitFor({ state: "visible" });
       await menu.getByRole("menuitem", { name: /Archivia/ }).click();
-      await expect(menu.getByText(/Archiviare il topic/)).toBeVisible({ timeout: 3000 });
-      const confirm = menu.locator("button", { hasText: "Archivia" });
+      const confirm = page.getByRole("dialog", { name: "Archiviare il topic?" }).getByRole("button", { name: "Archivia" });
+      await expect(confirm).toBeVisible({ timeout: 3000 });
 
       // `head` is the project header, which is not a treeitem: whichever side
       // of `top` it sits on, it must not jump under the copy either.
-      const frames = await sampleDuring(page, { ghost: `${SIDEBAR} [data-row-ghost]`, below: row(NAMES.bottom), head: projectRowSelector }, 900, () => confirm.click());
+      // The window also covers the click's wait for the dialog to settle and the copy's fade, which the rows below sit out:
+      // on a loaded runner 900 ms ended before they closed the gap.
+      const frames = await sampleDuring(page, { ghost: `${SIDEBAR} [data-row-ghost]`, below: row(NAMES.bottom), head: projectRowSelector }, 2500, () => confirm.click());
       await expect(target).toHaveCount(0);
       const ghostOpacity = track(frames, "ghost", "o");
       const ghostX = track(frames, "ghost", "x");
@@ -344,7 +416,7 @@ test.describe("Sidebar motion contract", () => {
         const tick = () => {
           const main = document.getElementById("main-content");
           const text = main?.innerText ?? "";
-          for (const claim of ["Welcome to Topics", "No chats open"]) {
+          for (const claim of ["Ti diamo il benvenuto in Topics", "Nessuna chat aperta"]) {
             if (!text.includes(claim)) continue;
             const now = Math.round(performance.now());
             const i = seen.findIndex((x) => x.startsWith(claim));
@@ -394,41 +466,46 @@ test.describe("Sidebar motion contract", () => {
       // at 200ms. A transform-only slide covers only 375*(1-p), so it needs a
       // shorter, harder-decelerating curve to keep that pace.
       //
-      // Judged on the transition's OWN clock (`currentTime` of the drawer's
-      // transform transition), not on the wall clock: a loaded CI machine
-      // stretches the wall clock and would make the test about the machine.
+      // Judged on the transition's OWN clock, and read by seeking it: the
+      // transition is paused as soon as it exists and stepped 1ms at a time, so
+      // the curve does not depend on which frames a loaded runner managed to
+      // paint (a stalled main thread skipped from 17ms to 83ms and made the
+      // first sampled frame past half look late).
       await openPhone(page);
       await page.evaluate(() => {
-        const w = window as unknown as { __reveal: { ct: number | null; right: number }[]; __revealStop: boolean };
-        w.__reveal = [];
-        w.__revealStop = false;
+        const w = window as unknown as { __reveal: { ct: number; right: number }[] | null };
+        w.__reveal = null;
         const nav = document.querySelector('[aria-label="Topics sidebar"]') as HTMLElement;
         const tick = () => {
           const transition = nav.getAnimations().find((a) => (a as Animation & { transitionProperty?: string }).transitionProperty === "transform");
-          const ct = transition ? Number(transition.currentTime) : null;
-          w.__reveal.push({ ct, right: Math.max(0, nav.getBoundingClientRect().right) });
-          if (!w.__revealStop) requestAnimationFrame(tick);
+          if (!transition) return void requestAnimationFrame(tick);
+          transition.pause();
+          const total = Number(transition.effect?.getComputedTiming().endTime ?? 0);
+          const curve: { ct: number; right: number }[] = [];
+          for (let ct = 0; ct <= total; ct++) {
+            transition.currentTime = ct;
+            curve.push({ ct, right: Math.max(0, nav.getBoundingClientRect().right) });
+          }
+          transition.finish();
+          w.__reveal = curve;
         };
         requestAnimationFrame(tick);
       });
       await page.locator(row(NAMES.top)).tap();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __reveal: unknown }).__reveal !== null), { timeout: 5_000 }).toBe(true);
       await expect.poll(() => page.locator(SIDEBAR).evaluate((el) => Math.max(0, el.getBoundingClientRect().right)), { timeout: 5_000 }).toBe(0);
-      const samples = await page.evaluate(() => {
-        const w = window as unknown as { __reveal: { ct: number | null; right: number }[]; __revealStop: boolean };
-        w.__revealStop = true;
-        return w.__reveal;
-      });
+      const samples = await page.evaluate(() => (window as unknown as { __reveal: { ct: number; right: number }[] }).__reveal!);
       const width = 375;
       // First frame in which at most `left` of the drawer still covers the chat.
       const at = (left: number) => samples.find((s) => s.right <= left * width);
       const half = at(0.5);
       const ninety = at(0.1);
-      const trace = samples.filter((s) => s.ct !== null).slice(0, 12).map((s) => `${Math.round(s.ct!)}ms:${Math.round(s.right)}`).join(" ");
+      const trace = samples.filter((s) => s.ct % 20 === 0).map((s) => `${s.ct}ms:${Math.round(s.right)}`).join(" ");
       expect(half?.ct ?? null, `half of the chat uncovered while the slide runs (${trace})`).not.toBeNull();
       expect(ninety?.ct ?? null, `90% of the chat uncovered while the slide runs (${trace})`).not.toBeNull();
       // One 60Hz frame (17ms) of slack on top of the old slide's pace.
-      expect(half!.ct!, `THE DEFECT: half of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(28 + 17);
-      expect(ninety!.ct!, `THE DEFECT: 90% of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(74 + 17);
+      expect(half!.ct, `THE DEFECT: half of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(28 + 17);
+      expect(ninety!.ct, `THE DEFECT: 90% of the chat is uncovered later than the old slide did it (${trace})`).toBeLessThanOrEqual(74 + 17);
       const duration = await page.locator(SIDEBAR).evaluate((el) => getComputedStyle(el).transitionDuration);
       expect(duration.split(",").map((d) => parseFloat(d) * (d.trim().endsWith("ms") ? 1 : 1000)).every((ms) => ms <= 200), `the whole slide lasts no longer than the old 200ms (${duration})`).toBe(true);
     });
@@ -438,7 +515,7 @@ test.describe("Sidebar motion contract", () => {
       // The pencil (mobile-chrome-feedback A6): the tap IS the new chat, so
       // there is no menu step any more — the drawer closes over the draft
       // straight from the door, which is what this probe samples.
-      await page.getByTestId("pane-add-menu-trigger").tap();
+      await page.getByTestId("new-tab-button").tap();
       // Judged on the FIRST frame the drawer is off screen, sampled in the page:
       // that is the moment the user sees the draft and reaches for it. A poll
       // from the test lands on whichever frame it happens to hit, and the scrim

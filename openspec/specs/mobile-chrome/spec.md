@@ -3,7 +3,7 @@
 La chrome del telefono dopo il giro di feedback del 05/10/2026 (change
 `mobile-chrome-feedback`, msg 3862): la riga in alto ha una misura sola e le
 sessioni le passano sotto (a riposo la prima sta sotto il titolo), il menu Topics vive nel menu
-utente, la fila in basso tiene le sue misure, Cerca sta nel design system, «In
+utente, la fila in basso tiene le sue misure e dentro una chat non c'è (`MOBILE-CHROME-17`), Cerca sta nel design system, «In
 attesa» risponde sempre e la matita apre subito una chat nuova. Tutto sotto i
 768px; sopra non cambia un pixel.
 
@@ -18,52 +18,55 @@ annotazioni `spec` dei test, non nei titoli.
 ### Requirement: MOBILE-CHROME-07 — La home non ha la riga in alto, i suoi comandi stanno nel Profilo
 
 Sotto i 768px la home SHALL NOT avere una riga in alto (dal 09/12, Attilio: come
-l'app di Claude). La lista SHALL partire a `--sat` più un passo della colonna
-(`COLUMN_GAP`) e, scorrendo, le righe SHALL passare sotto la safe area sfumando
+l'app di Claude). La lista SHALL partire a `--sat`, con le due porte 6 px sotto
+(44 px di bersaglio) perché non tocchino l'orologio, e, scorrendo, le righe SHALL passare sotto la safe area, dietro il vetro
 (`MOBILE-CHROME-15`). Nessun comando di quella riga SHALL sparire:
 - il menu «Topics» (`sidebar-topics-menu`) e la campanella (`inbox-button`)
   SHALL stare in testa alla pane Profilo (`profile-home-tools`);
-- il pallino del carico (`connection-status`) SHALL stare sulla porta Profilo
-  della fila in basso, sempre montato;
-- il foglio dell'Inbox SHALL restare montato, così «In attesa» e ogni
+- il carico del Mac (`connection-status`) SHALL stare sotto di loro, detto a
+  parole accanto al suo pallino; sulla faccia della porta Profilo NON SHALL
+  esserci né numero né pallino (dal 25/12). La connessione persa ha la sua riga;
+- il foglio dell'Inbox SHALL restare montato, così «Chat ferme» e ogni
   `OPEN_INBOX_EVENT` lo aprono ancora.
 Il desktop non cambia.
 
-Il foglio del titolo (che sul telefono È il menu utente) SHALL avere due
-piani: la radice con l'identità, la voce «Topics» (`user-menu-topics-entry`) e
-lo stato, e il piano Topics con le righe e la riga «Indietro»
-(`user-menu-topics-back`). Una richiesta per Aspetto, Notifiche o Vista SHALL
-aprire il foglio già sceso al piano Topics.
+Il foglio del titolo (che sul telefono È il menu utente) SHALL avere un piano
+solo: l'identità, poi le stesse righe del menu del desktop (USERMENU-01).
 
 #### Scenario: niente riga in alto, i comandi nel Profilo
 - **GIVEN** un viewport da telefono sulla home
-- **THEN** non c'è `sidebar-topics-menu`, la prima riga parte a `--sat` + un passo e la porta Profilo porta `connection-status`
+- **THEN** non c'è `sidebar-topics-menu`, la prima riga parte a `--sat` + un passo e sulla porta Profilo c'è solo la faccia
 - **WHEN** si tocca la porta Profilo
-- **THEN** in testa alla pane ci sono «Topics» e la campanella, e «Topics» apre il foglio del menu utente
+- **THEN** in testa alla pane ci sono «Topics», la campanella e il carico del Mac a parole, e «Topics» apre il foglio del menu utente
 
 #### Scenario: il menu Topics si raggiunge dal menu utente
-- **GIVEN** il foglio aperto alla radice
-- **WHEN** si tocca la voce «Topics»
-- **THEN** si vedono la riga «Indietro» e le righe dei topics
-- **WHEN** si tocca «Indietro»
-- **THEN** si torna alla radice (voce «Topics» e stato visibili)
+- **GIVEN** il foglio aperto
+- **THEN** la riga «Impostazioni», l'Attività e la versione si vedono insieme, senza scendere di piano
 
 ### Requirement: MOBILE-CHROME-08 — La fila in basso tiene raggi, aria e bilanciamento
 
-Sotto i 768px, su 390x844 con la fascia dell'home indicator, la fila
+Sotto i 768px, dove la fila c'è (`MOBILE-CHROME-17`), su 390x844 con la fascia dell'home indicator, la fila
 (`MobileChromeBar`) SHALL tenere la geometria misurata: il primo e l'ultimo
 tasto SHALL avere il raggio basso esterno sopra 12px (concentrico, da
 `safeAreaArc`), fra i tasti e fra i due estremi e il bordo dello schermo
 e fra i tasti e il fondo dello schermo SHALL esserci lo stesso PASSO (6px, dal
 08/12; prima stavano a filo) e sopra i tasti l'aria SOPRA (6px), il glifo di ogni tasto SHALL stare al centro del tasto
 (±1px su entrambi gli assi) e la parola SHALL stare sotto il glifo, fuori dal
-flusso, con aria misurabile fra il glifo e il fondo del tasto.
+flusso, con aria misurabile fra il glifo e il fondo del tasto. Da 360px in su ogni parola
+SHALL stare su una riga e dentro il suo tasto: dove un quinto della fila non basta a «Da guardare»,
+il posto lo cedono i tasti dalle parole corte, non il PASSO né la misura del testo, e la fila
+NON SHALL muoversi quando quella porta passa da «Chat ferme» a «Da guardare».
 
 #### Scenario: raggi, aria e glifi al centro
 - **GIVEN** un viewport da telefono con la fascia forzata a 34px e il raggio a 55px
 - **THEN** il basso esterno del primo e dell'ultimo tasto è sopra 12px
 - **AND** fra un tasto e l'altro, ai due lati e sotto ci sono 6px (±1) e sopra i tasti 6px (±1)
 - **AND** ogni glifo è al centro del suo tasto (±1px) con la parola sotto
+
+#### Scenario: telefoni stretti
+- **GIVEN** uno schermo largo 360, 375 o 390
+- **WHEN** la porta dice «Da guardare» e poi «Chat ferme»
+- **THEN** ogni parola è alta una riga e sta dentro il suo tasto, e nessun tasto cambia posto
 
 ### Requirement: MOBILE-CHROME-09 — Il toggle Cerca sta al passo degli altri tasti
 
@@ -79,7 +82,7 @@ dei glifi (±1px).
 ### Requirement: MOBILE-CHROME-10 — Cerca sta nel design system e dentro la safe area
 
 Sotto i 768px Cerca SHALL aprirsi nel foglio unico delle porte della barra
-(`DoorSheet`, lo stesso di «In attesa» e «Nuova»), col campo di ricerca del
+(`DoorSheet`, lo stesso di «Chat ferme» e «Nuova»), col campo di ricerca del
 design system sotto l'header, e il contenuto SHALL stare dentro la safe area:
 il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 
@@ -92,12 +95,14 @@ il foglio parte sotto `--sat`, l'ultima riga sta sopra l'indicatore (`--sab`).
 - **AND** il foglio e il campo stanno sotto `--sat` e l'ultima riga sta sopra l'indicatore
 - **AND** il foglio si chiude dal suo bottone di chiusura
 
-### Requirement: MOBILE-CHROME-11 — «In attesa» risponde sempre, a coda vuota apre l'Inbox
+### Requirement: MOBILE-CHROME-11 — «Chat ferme» risponde sempre, a coda vuota apre l'Inbox
 
-Sotto i 768px la porta «In attesa» SHALL essere sempre abilitata: con la coda
+Sotto i 768px la porta «Chat ferme» SHALL essere sempre abilitata: con la coda
 fa il passo di ⌘J (CHAT-WAIT-04, provato lì), a coda vuota SHALL aprire la
-pagina In attesa (il Now dell'Inbox) invece di restare muta. Il nome
-accessibile SHALL portare il numero, zero compreso.
+pagina Da guardare (il Now dell'Inbox) invece di restare muta. A coda vuota la
+porta SHALL chiamarsi «Da guardare» e portare il numero della campanella, che
+allora il Profilo non ripete (MOBILE-CHROME-16). Il nome accessibile SHALL portare il numero,
+zero compreso.
 
 #### Scenario: a coda vuota apre il Now
 - **GIVEN** un viewport da telefono e nessuna chat in attesa
@@ -105,11 +110,16 @@ accessibile SHALL portare il numero, zero compreso.
 - **WHEN** la si tocca
 - **THEN** si apre il pannello Inbox sul Now
 
-### Requirement: MOBILE-CHROME-14 — «In attesa» non resta mai vuota
+#### Scenario: a coda vuota dice quante cose ci sono dentro
+- **GIVEN** un viewport da telefono, nessuna chat in attesa e due card in revisione che aspettano la persona
+- **THEN** la porta dice «Da guardare» col numero della campanella, e il foglio che apre conta lo stesso numero
 
-Sotto i 768px il foglio che «In attesa» apre SHALL dire sempre in che fase è:
+### Requirement: MOBILE-CHROME-14 — «Chat ferme» non resta mai vuota
+
+Sotto i 768px il foglio che «Chat ferme» apre SHALL dire sempre in che fase è:
 mentre il suo pezzo di codice viaggia SHALL mostrare lo stato di caricamento
-del design system (`LoadingState`, `data-loading`), se il pezzo non arriva
+del design system (`LoadingState`, `data-loading`), che dopo 4 secondi di nuovi
+tentativi SHALL dire perché ci mette tanto (BUNDLE-TOAST-03), se il pezzo non arriva
 SHALL mostrare l'errore (`ErrorState`, `data-error`) con un tasto Riprova che
 ricarica, e a pezzo arrivato il Now; senza nulla in attesa lo stato vuoto del
 design system (`EmptyState`, `data-empty`). Un foglio aperto senza nessuna di
@@ -117,10 +127,10 @@ queste fasi è il difetto.
 
 #### Scenario: rete lenta, poi un errore, poi Riprova
 - **GIVEN** un viewport da telefono e il pezzo del pannello rallentato
-- **WHEN** si tocca «In attesa»
+- **WHEN** si tocca «Chat ferme»
 - **THEN** entro un secondo il foglio mostra lo stato di caricamento
-- **WHEN** il pezzo fallisce
-- **THEN** il foglio mostra l'errore con Riprova
+- **WHEN** il pezzo fallisce e ogni nuovo tentativo pure
+- **THEN** dopo 4 secondi il foglio dice che sta riprovando, e a tentativi finiti (circa 16 secondi) mostra l'errore con Riprova
 - **WHEN** si tocca Riprova e il pezzo arriva
 - **THEN** il foglio mostra il Now
 
@@ -150,7 +160,7 @@ essere più largo del vetro. Una riga di codice più lunga dello schermo SHALL
 scorrere dentro il suo blocco, non la pagina. Gli avvisi sopra la barra in basso
 (limite dell'account, riconnessione, dati in cache) SHALL galleggiare da soli,
 senza una lastra a tutta larghezza dietro, a un passo della barra (6px) dai
-lati e dalla barra.
+lati e dalla barra; in una chat, sopra il campo (`MOBILE-CHROME-17`).
 
 #### Scenario: nessuna vista scorre di lato
 - **GIVEN** un viewport da telefono largo 375 o 402
@@ -162,22 +172,42 @@ lati e dalla barra.
 - **WHEN** la si apre sul telefono
 - **THEN** il blocco di codice scorre di lato e la pagina no
 
-### Requirement: MOBILE-CHROME-15 — Il contenuto sfuma sotto il chrome, il titolo va a capo
+### Requirement: MOBILE-CHROME-15 — Il contenuto passa sotto il chrome senza sfumare, il titolo va a capo
 
-Sotto i 768px ogni lista che scorre sotto il chrome (trascritto della chat,
-lista della home, `.scroll-under-chrome`: Profilo, Dashboard, Board) SHALL
-portare una maschera a gradiente (`mask-image`) che nasconde il contenuto sotto
-il chrome e lo sfuma con una curva ammorbidita per `--edge-fade` (10 passi di
-`--spacing`), invece di tagliarlo o lasciarlo leggibile a metà. Riferimento:
-l'app iOS di Claude (header e compositore come pillole senza lastra, il
-trascritto che sfuma sotto). La riga delle pane SHALL NOT avere un fondo: il
-trascritto sotto il titolo è già a trasparenza zero.
+Sotto i 768px ciò che scorre SHALL passare dietro la riga del titolo e dietro l'orologio, fino in cima allo schermo,
+con lo stesso meccanismo del computer (`CHROME-UNDER-01`), in ogni pane e dentro un progetto. NON SHALL esserci
+nessuna maschera né sfumatura verticale sotto la testata, sotto i tasti in basso o sopra il campo (30/12).
+Il vetro della testata SHALL comparire solo mentre qualcosa passa dietro,
+SHALL finire netto col piede della riga e a riposo NON SHALL notarsi (`CHROME-UNDER-02`). Il titolo SHALL restare almeno
+a 4,5:1 anche sopra codice, in chiaro e in scuro. La lista della home, che non ha testata, SHALL avere lo stesso vetro
+alto quanto la safe area.
 
-Il nome della superficie usato come titolo (la riga sul telefono, la tab-titolo
-della cella sul desktop) SHALL andare a capo invece di troncarsi, al massimo
-due righe e poi i puntini, senza far crescere la riga.
+In basso: dietro la fila dei tasti SHALL esserci lo stesso vetro, alto quanto la fila, così fra un tasto e l'altro non
+si legge mezza riga; nella chat il testo SHALL passare dietro il campo e NON SHALL ricomparire sotto; nei fogli delle
+porte la lista SHALL arrivare al bordo del foglio, con l'ultima riga sopra l'indicatore.
 
-#### Scenario: titolo lungo su due righe e sfumatura presente
+A riposo la prima riga SHALL essere intera sotto la testata, senza lo spazio che serviva alla sfumatura. Sul telefono la
+ricerca della board resta ferma sotto il titolo, e le card SHALL passare dietro a lei e alla testata.
+
+Restano le sfumature che dicono «c'è altro»: di lato (titoli lunghi, colonne della board, tasti su una riga) e in fondo
+a un menu (`MENU-05`).
+
+Il titolo SHALL cominciare dopo il tasto che apre la colonna, con nomi corti e lunghi. Il nome della superficie usato
+come titolo sul telefono SHALL andare a capo invece di troncarsi, al massimo due righe e poi i puntini, senza far
+crescere la riga. La tab-titolo della cella sul desktop SHALL stare su una riga (`LAYOUT-TITLE-01`).
+
+#### Scenario: titolo lungo su due righe
 - **GIVEN** un viewport 402x874 e una chat con un nome lungo
 - **THEN** il titolo occupa due righe, non supera l'altezza della riga e finisce coi puntini oltre la seconda
-- **AND** il trascritto ha una `mask-image` a gradiente che è trasparente in cima, e la riga delle pane ha fondo trasparente
+
+#### Scenario: niente sfuma, e il vetro c'è solo con qualcosa dietro
+- **GIVEN** una chat lunga, un file, la bacheca, il Profilo e Consumi su un telefono con l'orologio
+- **THEN** nessun contenitore che scorre ha una maschera verticale, e in cima non c'è vetro
+- **WHEN** si scorre
+- **THEN** il testo passa dietro il titolo e dietro l'orologio, e il vetro li copre tutti e due fino al piede della riga
+- **WHEN** si torna in cima
+- **THEN** il vetro non c'è più
+
+#### Scenario: sotto il campo di una chat
+- **GIVEN** una chat scorsa a metà
+- **THEN** sotto il campo non si vede testo

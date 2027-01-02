@@ -38,6 +38,7 @@ import {
   showsLandingDebt,
   statusEventEnters,
   type BlockerRef,
+  answersNoResume,
 } from "./board";
 import { queueReasonText } from "./queue-reason-text";
 import { QUEUE_REASON_MESSAGE_KEYS, type QueueReasonKind } from "./board";
@@ -691,7 +692,7 @@ describe("perché questa card è ferma", () => {
   test("tetto di spesa: un'altra frase, perché è un'altra mossa", () => {
     const capped = reason({ dispatchState: "queued" }, {
       ahead: 3,
-      dispatchBlock: { kind: "spend", reason: "Tetto di spesa giornaliero raggiunto ($42 negli ultimi 24h su un tetto di $40)." },
+      dispatchBlock: { kind: "spend", reason: "Tetto di consumo giornaliero raggiunto (≈2,1% sett. nelle ultime 24h su un tetto di ≈2,0% sett.)." },
     });
     expect(capped.kind).toBe("spend_cap");
     expect(capped.tone).toBe("stalled");
@@ -818,7 +819,7 @@ describe("perché questa card è ferma", () => {
 
   test("interruttore spento e board senza directory: due «non partirà», detti diversi", () => {
     expect(reason({}, { autoDispatch: false })).toMatchObject({
-      kind: "dispatch_off", tone: "stalled", detail: "dispatch spento",
+      kind: "dispatch_off", tone: "stalled", detail: "avvio automatico spento",
     });
     // Senza progetto non c'è cwd: vale anche a interruttore acceso, e vince.
     expect(reason({}, { projectless: true, autoDispatch: true }).kind).toBe("no_project");
@@ -1333,4 +1334,13 @@ describe("the recommended mark stops at the labels the board executes", () => {
     expect(RECOMMENDED_OPTION_RULE).toMatch(/verbatim/i);
     expect(RECOMMENDED_OPTION_RULE).toMatch(/by ORDER/);
   });
+});
+
+// @covers OPENQ-16
+test("a no-resume question parses like any other, and only its buttons are kept from the agent", () => {
+  const asked = "```question no-resume\nMerge it?\n- Yes, merge (recommended)\n- No, wait\n```";
+  expect(parseQuestionBlock(asked)).toEqual({ question: "Merge it?", options: ["Yes, merge (recommended)", "No, wait"] });
+  expect(answersNoResume(asked, "yes, merge")).toBe(true);
+  expect(answersNoResume(asked, "change the button first")).toBe(false);
+  expect(answersNoResume(asked.replace(" no-resume", ""), "No, wait")).toBe(false);
 });

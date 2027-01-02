@@ -4,7 +4,6 @@ import { Blank } from '../primitives/Blank';
 import { Button } from '../primitives/Button';
 import { Table } from '../primitives/Table';
 import { PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import { StatTile } from '../overview/OverviewScreen';
 import type { StatTileModel } from '../overview/model';
 import clsx from 'clsx';
@@ -32,7 +31,7 @@ function ShareBar({ value }: { value: number }) {
 }
 
 /**
- * The overview of ORBIT (s04): four headline numbers and every flow's month
+ * The overview of VERDEA (s04): four headline numbers and every flow's month
  * side by side. Tiles and rows lead to what is behind them when their
  * handlers are passed.
  */
@@ -80,7 +79,7 @@ export function OrbitOverview({ tiles, flows, tileLinks, onOpenFlow, onOpenStuck
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onOpenStuck(f.id); }}
-                  className={clsx('rounded text-primary underline-offset-2 hover:underline dark:text-primary-dark', FOCUS_RING)}
+                  className={clsx('rounded text-primary underline-offset-2 hover:underline dark:text-primary-dark')}
                 >
                   {f.stuck}
                 </button>

@@ -114,43 +114,44 @@ const GREEN = /\b(?:emerald|green)-\d|STATUS_(?:DOT|INK|CHIP)\.ok\b|PALLINO_OK|S
 const DANGER = /STATUS_CHIP\.danger|STATUS_INK\.danger|DANGER_TEXT/;
 
 describe('statusVisual wiring', () => {
-  test('STATUS-VISUAL-01e: "awaiting you" is amber with the CircleAlert mark wherever it is drawn', () => {
+  test('STATUS-VISUAL-01e: "awaiting you" is amber with the bell of the table wherever it is drawn', () => {
     const needsInput = entry(objectOf(read('Board/constants.ts'), 'DISPATCH_CHIP'), /\bneeds_input:\s*/);
-    expect(needsInput).toContain('STATUS_CHIP.wait');
-    expect(needsInput).toContain('Icon: STATUS_ICON.wait');
+    expect(needsInput).toContain("FACT_SIGNALS['needs-you'].chip");
+    expect(needsInput).toContain("Icon: FACT_SIGNALS['needs-you'].sign");
     expect(needsInput).not.toMatch(ROSE);
 
-    for (const [file, anchor] of [
-      ['Board/Card.tsx', "tr('board.card.awaitingYou')"],
-      ['Processes/SessionConsumption.tsx', "tr('board.card.awaitingYou')"],
+    for (const [file, chip, sign] of [
+      ['Board/Card.tsx', "FACT_SIGNALS['needs-you'].chip", '<Stopped'],
+      ['LoadScreen/ScreenSession.tsx', 'STATUS_CHIP.wait', '<STATUS_ICON.wait'],
     ] as const) {
-      const el = elementAround(read(file), anchor);
-      expect(el, file).toContain('STATUS_CHIP.wait');
-      expect(el, file).toContain('<STATUS_ICON.wait');
+      const el = elementAround(read(file), "tr('board.card.awaitingYou')");
+      expect(el, file).toContain(chip);
+      expect(el, file).toContain(sign);
       expect(el, file).not.toMatch(ROSE);
     }
 
-    // The lit count of the Board tile: the review slot counts "awaiting you".
+    // The lit count of the Board tile: the review slot counts "awaiting you", drawn
+    // as the amber `needsYou` badge (amber fill, dark text, no glyph of its own).
     const counts = read('Sidebar/BoardTileCounts.tsx');
-    const lit = counts.slice(counts.indexOf("status === 'review'\n"), counts.indexOf('<StatusIcon status={status} />'));
-    expect(lit).toContain('<STATUS_ICON.wait');
-    expect(lit).toContain('STATUS_INK.wait');
+    const lit = counts.slice(counts.indexOf('export function BoardTileBadge'), counts.indexOf('export function BoardTileWork'));
+    expect(lit).toContain('variant="needsYou"');
 
     const sections = objectOf(read('Sidebar/TopicTree.tsx'), 'STATE_SECTIONS');
-    expect(sections).toMatch(/key: 'needs-you', icon: STATUS_ICON\.wait\b/);
+    expect(sections).toMatch(/key: 'needs-you', icon: signOf\('needs-you'\)/);
 
     const mobile = elementAround(read('Sidebar/MobileChromeBar.tsx'), 'testId="mobile-chrome-waiting"');
-    expect(mobile).toContain('<STATUS_ICON.wait');
+    // A door with a number of its own colour: never the bell of who asks (LAYOUT-51).
+    expect(mobile).toContain('<CircleAlert');
   });
 
   test('STATUS-VISUAL-01f: "working" is the sky of in_progress, never the green of done', () => {
-    const pane = read('Agents/AgentsPane.tsx');
+    const pane = read('Agents/AgentSessions.tsx');
     const working = entry(objectOf(pane, 'TEXT'), /\bworking:\s*/);
-    expect(working, 'AgentsPane TEXT.working').toContain('STATUS_INK.working');
+    expect(working, 'AgentSessions TEXT.working').toContain('STATUS_INK.working');
     expect(working).not.toMatch(GREEN);
     // An agent at work wears the square loader, the one status icon of Topics.
-    expect(pane).toContain(`if (state === 'working') return <SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'}`);
-    const groupCount = elementAround(pane, "tr('agents.working', { n: g.working })");
+    expect(pane).toContain(`if (state === 'working') return <span data-loader-state="working" className="inline-flex flex-shrink-0"><SparkLoader size={10} activity={loaderActivityForAction(action) ?? 'think'}`);
+    const groupCount = elementAround(pane, "tr('agents.working', { n: group.working })");
     expect(groupCount).toContain('STATUS_INK.working');
     expect(groupCount).toContain('<AgentStateGlyph state="working" />');
     expect(groupCount).not.toMatch(GREEN);
@@ -159,16 +160,17 @@ describe('statusVisual wiring', () => {
     expect(lines).toContain('tint: STATUS_INK.working');
     expect(lines).not.toMatch(GREEN);
 
-    const row = elementAround(read('Sidebar/AgentsRow.tsx'), "tr('agents.working', { n: working })");
-    expect(row).toContain('STATUS_INK.working');
+    // The Agents tile says it in a pill tinted by its tone (card 76c69af7).
+    const row = read('Sidebar/AgentsRow.tsx');
+    expect(row).toContain("tone: 'working' as const, text: tr('agents.working', { n: working })");
     expect(row).not.toMatch(GREEN);
+    expect(read('Sidebar/TileCount.tsx')).toContain('STATUS_CHIP[tone]');
 
     const tree = read('Sidebar/TopicTree.tsx');
     expect(objectOf(tree, 'STATE_SECTIONS')).toMatch(/key: 'working', icon: STATUS_ICON\.working\b/);
-    // The sub-agents' header row and its dot are gone (25/11): the parent row's
-    // chevron carries the working ink now.
+    // The arrow of a row carries no state (27/12): the end of the row says it, once.
     const toggle = read('Sidebar/SubagentsToggle.tsx');
-    expect(toggle).toMatch(/state\.agents > 0 && STATUS_INK\.working/);
+    expect(toggle).not.toContain('STATUS_INK');
     expect(toggle).not.toMatch(GREEN);
 
     expect(entry(objectOf(read('Board/constants.ts'), 'DISPATCH_CHIP'), /\bworking:\s*/)).toContain('STATUS_CHIP.working');
@@ -184,7 +186,7 @@ describe('statusVisual wiring', () => {
       ['Board/Card.tsx', 'data-testid="card-not-landed"'],
       ['Board/Card.tsx', "tr('board.card.checksRed')"],
       ['Board/Card.tsx', "tr('board.task.stopped')"],
-      ['Board/Card.tsx', 'data-kind="unattended"'],
+      ['Board/CardSteps.tsx', 'data-kind="unattended"'],
       ['Board/TaskThread.tsx', 'data-testid="task-action-error"'],
       ['Board/TaskDeliveryBand.tsx', 'data-testid="task-not-landed-banner"'],
       ['Board/TaskHeader.tsx', "tr('board.task.stopped')"],
@@ -203,7 +205,7 @@ describe('statusVisual wiring', () => {
 
     // Rose survives on the Board only where it is not a state: the Review
     // column glyph and the priority. Every other rose is a regression.
-    for (const file of ['Board/Card.tsx', 'Board/TaskDetail.tsx', 'Board/constants.ts']) {
+    for (const file of ['Board/Card.tsx', 'Board/CardMenu.tsx', 'Board/CardSteps.tsx', 'Board/TaskDetail.tsx', 'Board/constants.ts']) {
       const src = read(file);
       const priorityDots = file.endsWith('constants.ts') ? objectOf(src, 'PRIORITY_DOT') : '';
       const roses = src.replace(priorityDots, '').split('\n').filter((l) => ROSE.test(l) && !/priority|review:|PRIORITY_DOT|\* /.test(l));

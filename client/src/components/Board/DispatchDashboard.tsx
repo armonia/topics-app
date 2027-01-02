@@ -16,11 +16,13 @@
  * the panel recomputes nothing. The waiting texts are the server's neutral
  * ones (`queueReason`), not a phrase of ours.
  */
+import '../../lib/i18n-board-words';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { boardApi, isProjectlessId } from '../../lib/board';
 import { projectNameFromId } from '../../lib/boardProjectsStore';
+import { useProjectNames } from '../../lib/projectLabel';
 import type { BoardTask, DispatchCapacity } from '../../lib/board';
 import type { DispatchMemoryQueueSnapshot } from '../../../../shared/board';
 import { loadSnapshot, snapshotIsLive, useMemoryQueueSnapshot } from './dispatchSnapshot';
@@ -28,6 +30,8 @@ import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { brokenCards, chartMax, overflowedCards, queuedCards, rowReason, waitingLabel, type BrokenCard, type MovedCard, type QueuedCard } from './dispatchDashboardModel';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { admissionVerdictText, verdictSentence } from './dispatchLoad';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 const LOCALE = 'it-IT';
 const gb = (n: number) => `${n.toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`;
@@ -296,7 +300,6 @@ export function DispatchSummaryView({ capacity, snapshot, queue, broken = 0, bro
               <button
                 type="button"
                 data-testid="dispatch-dashboard-broken-card"
-                title={c.title}
                 onClick={() => onOpenTask?.(c.id)}
                 className="block min-h-6 max-w-full truncate text-left underline underline-offset-2 hover:opacity-80 coarse:min-h-11"
               >{c.title}</button>
@@ -334,7 +337,7 @@ export function HoldersFold({ consumers, total }: { consumers: DispatchMemoryQue
   // Closed by default: it opens on request.
   <details className="group" data-testid="dispatch-dashboard-holders-fold">
     <summary className="mb-1 flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-medium uppercase tracking-wide text-app-text-secondary coarse:min-h-11">
-      <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+      <FoldArrow />
       {tr('board.dash.holders', { total: total !== null ? gb(total) : '' })}
     </summary>
     <ul className="space-y-0.5" data-testid="dispatch-dashboard-holders">
@@ -398,7 +401,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
               <li key={q.id} className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 py-1" data-testid="dispatch-dashboard-queue-row">
                 <span className="w-5 shrink-0 text-mini text-app-text-secondary">{i + 1}ª</span>
                 {/* Below 480 px (the panel never gets wider) nothing is cut: the row wraps. */}
-                <span className="min-w-0 flex-1 basis-32 break-words" data-testid="dispatch-dashboard-queue-text" title={q.title}>{q.title}</span>
+                <span className="min-w-0 flex-1 basis-32 break-words" data-testid="dispatch-dashboard-queue-text">{q.title}</span>
                 {q.project && <span className="min-w-0 shrink-0 [overflow-wrap:anywhere] rounded bg-black/5 dark:bg-white/5 px-1 text-mini text-app-text-secondary" data-testid="dispatch-dashboard-queue-project">{q.project}</span>}
                 <span className="shrink-0 text-mini text-app-text-secondary" data-testid="dispatch-dashboard-queue-sub">{tr('board.dash.since', { time: waitingLabel(q.waitingMs) })}</span>
                 {/* The reason shows on the row only when the cards differ; equal, it sits in the header. */}
@@ -410,6 +413,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
                     type="button"
                     data-testid="dispatch-dashboard-start-now"
                     title={tr(seatBusy ? 'board.dash.startNowBusy' : 'board.dash.startNowTitle')}
+                    aria-label={`${tr('board.dash.startNow')} ${q.title}`}
                     disabled={starting === q.id || seatBusy}
                     onClick={() => onStartNow(q)}
                     className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md border border-app-border-light bg-surface px-2 py-0.5 text-mini font-medium text-app-text-secondary enabled:hover:bg-app-hover disabled:opacity-50 coarse:min-h-11"
@@ -429,7 +433,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
         <ul className="space-y-0.5" data-testid="dispatch-dashboard-moved">
           {moved.map((m) => (
             <li key={m.id} className="flex items-center gap-1.5 text-mini text-app-text-secondary" data-testid="dispatch-dashboard-moved-row">
-              <span className="min-w-0 truncate" title={m.title}>{m.title}</span>
+              <span className="min-w-0 truncate">{m.title}</span>
               <span className="shrink-0">· {tr('board.task.node.overflowed', { node: m.node })}</span>
             </li>
           ))}
@@ -443,6 +447,7 @@ export function DispatchDetailsView({ capacity, snapshot, queue, moved = [], now
 /** Capacity from the store, queue and series from the server every 15 s. */
 function useDashboardData(tasks: readonly BoardTask[]) {
   const tr = useT();
+  useProjectNames();
   const { capacity } = useGlobalDispatchCap();
   const snapshot = useMemoryQueueSnapshot();
   const [now, setNow] = useState(() => Date.now());

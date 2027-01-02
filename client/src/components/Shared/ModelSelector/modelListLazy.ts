@@ -3,7 +3,7 @@
  *
  * It is the content of a popover that opens on a click of the composer's model
  * chip, so nothing of it is on screen at first paint; as a static import of
- * `ProviderModelPicker` it sat in the eager entry with the runtime catalog
+ * `SessionProfilePill` it sat in the eager entry with the runtime catalog
  * behind it (measured 2026-09-13: 5.9 KB raw of the entry chunk, arrived with
  * the two-level selector), paid by every session, including the ones that
  * never open the chip. The board already reaches the same module through its
@@ -21,37 +21,26 @@
  */
 import type { ComponentProps, ComponentType } from 'react';
 import { lazyWarm, warm, warmed } from '../../../lib/lazyWarm';
-import { reimportChunk } from '../../../lib/chunkReloadGuard';
+import { retryingChunk } from '../../../lib/chunkReloadGuard';
 // Type-only: erased from the output, so the module stays out of this chunk.
 import type { ModelList as Body } from './ModelList';
-
-type MenuModule = typeof import('./ModelList');
 
 // Destructured on purpose, not `() => import('./ModelList')`:
 // knip reads a bare `import()` as opaque and every export of the module counts
 // as used, so a dead export there would go blind (`check:deadcode-blindspots`).
-// The second import is what makes "the next click tries again" true on WebKit,
-// which otherwise keeps answering a failed chunk from memory: see
-// `reimportChunk`. It must name the chunk file, i.e. this module's file name.
+// `retryingChunk` is what makes "the next click tries again" true on WebKit,
+// which otherwise keeps answering a failed chunk from memory (`reimportChunk`).
+// The name is the chunk file's, i.e. this module's file name.
 //
 // Once the plain import has failed, every later call goes straight to the fresh
 // URL. The plain one would only reject again from WebKit's memory, and Vite's
 // preload helper announces that rejection (`vite:preloadError`) as a missing
 // chunk: the reload prompt came back on the very click that then opened the
 // menu, even after it had been dismissed.
-let firstFailure: { error: unknown } | null = null;
-const importModelList = async () => {
-  if (!firstFailure) {
-    try {
-      const { ModelList: Component } = await import('./ModelList');
-      return { ModelList: Component };
-    } catch (error) {
-      firstFailure = { error };
-    }
-  }
-  const { ModelList: Component } = await reimportChunk<MenuModule>('ModelList', firstFailure.error);
+const importModelList = retryingChunk('ModelList', async () => {
+  const { ModelList: Component } = await import('./ModelList');
   return { ModelList: Component };
-};
+});
 
 export const ModelList: ComponentType<ComponentProps<typeof Body>> = lazyWarm(
   importModelList,

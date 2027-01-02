@@ -17,7 +17,7 @@ import type { MachineStopCause } from '../../../../shared/types';
 import type { useT } from '../../hooks/useT';
 export type { MachineStopCause } from '../../../../shared/types';
 
-const MACHINE_KINDS = new Set(['goal-nudge', 'hook-nudge', 'goal-stop', 'dispatched-envelope', 'machine-stop', 'background-notice', 'process-exit', 'subagent-result', 'scheduled-job']);
+const MACHINE_KINDS = new Set(['goal-nudge', 'hook-nudge', 'goal-stop', 'dispatched-envelope', 'machine-stop', 'background-notice', 'process-exit', 'subagent-result', 'scheduled-job', 'card-born']);
 
 export function isMachineRow(blocks: readonly ContentBlock[] | undefined | null): boolean {
   if (!blocks || blocks.length === 0) return false;
@@ -68,6 +68,14 @@ export function subagentResultOf(blocks: readonly ContentBlock[] | undefined | n
   return b && b.kind === 'subagent-result' ? b : null;
 }
 
+export type CardBornBlock = Extract<ContentBlock, { kind: 'card-born' }>;
+
+/** The card this row says the chat's request became, or null (server/services/card-origin-notice.ts). */
+export function cardBornOf(blocks: readonly ContentBlock[] | undefined | null): CardBornBlock | null {
+  const b = blocks?.find((x) => x.kind === 'card-born');
+  return b && b.kind === 'card-born' ? b : null;
+}
+
 /** The background notice this row is, or null (server/lib/background-notice.ts). */
 export function backgroundNoticeOf(blocks: readonly ContentBlock[] | undefined | null): BackgroundNoticeBlock | null {
   const b = blocks?.find((x) => x.kind === 'background-notice');
@@ -101,10 +109,14 @@ export function backgroundNoticeSentence(tr: ReturnType<typeof useT>, notice: Ba
  * message it hid the cut turn under it, so neither «Retry» nor the interrupted
  * turn's banner came (second review of 25/09). A machine's stop line that
  * carries one is that stop's row, and IS the last word: it answers the envelope.
+ * A message steered into a turn is passed over too.
  */
 export function lastConversationMessage<M extends { blocks?: ContentBlock[] | null }>(messages: readonly M[]): M | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const blocks = messages[i].blocks;
+    // A steered row was read by the turn above it (CHAT-QUEUE-08): it waits for no answer of its own.
+    // One the project pause holds has not been sent to any turn yet: the same.
+    if (blocks?.some((b) => b.kind === 'steered' || b.kind === 'held')) continue;
     if (!backgroundNoticeOf(blocks) || machineStopOf(blocks)) return messages[i];
   }
   return undefined;

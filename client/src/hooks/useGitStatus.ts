@@ -2,6 +2,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { gitApi } from '../lib/api';
 import type { GitStatus, WSMessage } from '../types';
 import { startVisibleInterval } from '../state/documentVisibility';
+import { subscribeFrames, subscribeReconnect } from '../lib/wsFrameBus';
 
 const POLL_VISIBLE = 15000;
 const POLL_BACKGROUND = 60000;
@@ -70,6 +71,8 @@ type Store = {
   snapshot: Snapshot;
   listeners: Set<() => void>;
   timer: (() => void) | null;
+  /** Stops the re-read on socket reconnect; held while somebody is subscribed. */
+  stopReconnect: (() => void) | null;
   subscribers: number;
   fetching: boolean;
   /** Una richiesta arrivata mentre un'altra era in volo, da rieseguire dopo. */
@@ -116,6 +119,7 @@ function getStore(path: string): Store {
       },
       listeners: new Set(),
       timer: null,
+      stopReconnect: null,
       subscribers: 0,
       fetching: false,
       refetchQueued: false,
@@ -309,6 +313,49 @@ function applyWSMessage(msg: WSMessage) {
   retime(path, store);
 }
 
+/**
+ * One read, once a page, of what the server already knows: the repositories it
+ * is watching. It runs no git, and a status read meanwhile wins over it.
+ */
+async function seedKnown(): Promise<void> {
+  try {
+    const { statuses } = await gitApi.known();
+    for (const [path, status] of Object.entries(statuses ?? {})) {
+      const store = getStore(path);
+      if (!store.snapshot.gitStatus && !store.snapshot.notGit) publish(path, store, status);
+    }
+  } catch { /* an older server, or offline: the tabs show nothing until told */ }
+}
+
+let peekArmed = false;
+/** The watcher's frames reach the stores even with no panel of the project mounted. */
+function armPeek(): void {
+  if (peekArmed) return;
+  peekArmed = true;
+  void seedKnown();
+  subscribeFrames((frame) => {
+    const msg = frame as WSMessage;
+    // A mounted panel with the channel already applies it.
+    if (msg.type === 'git:status' && !stores.get(msg.projectPath as string)?.wsChannels) applyWSMessage(msg);
+  }, { types: ['git:status'] });
+}
+
+/**
+ * What is ALREADY known of a project's repository, for a surface that must cost
+ * nothing however many times it is drawn (a project's tab, LAYOUT-TABS-02):
+ * no read, no poll and no `git fetch` start here.
+ */
+export function useGitStatusPeek(projectPath: string): Pick<Snapshot, 'gitStatus' | 'notGit'> {
+  const subscribe = useCallback((listener: () => void) => {
+    armPeek();
+    const store = getStore(projectPath);
+    store.listeners.add(listener);
+    return () => { store.listeners.delete(listener); };
+  }, [projectPath]);
+  const getSnapshot = useCallback(() => getStore(projectPath).snapshot, [projectPath]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
 interface UseGitStatusOptions {
   projectPath: string;
   /** Fornire il canale WS accende il push realtime per TUTTI i consumer di
@@ -329,11 +376,19 @@ export function useGitStatus({ projectPath, onMessage }: UseGitStatusOptions) {
       void load(projectPath);
       retime(projectPath, store);
       retimeFetch(projectPath, store);
+      // The server does not repeat a status it already broadcast, so a frame
+      // lost while the socket was down would never come back by itself.
+      store.stopReconnect = subscribeReconnect(() => { void load(projectPath); });
     }
     return () => {
       store.listeners.delete(listener);
       store.subscribers--;
-      if (store.subscribers === 0) { retime(projectPath, store); retimeFetch(projectPath, store); }
+      if (store.subscribers === 0) {
+        retime(projectPath, store);
+        retimeFetch(projectPath, store);
+        store.stopReconnect?.();
+        store.stopReconnect = null;
+      }
     };
   }, [projectPath]);
   const getSnapshot = useCallback(() => getStore(projectPath).snapshot, [projectPath]);

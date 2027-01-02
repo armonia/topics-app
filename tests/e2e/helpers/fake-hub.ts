@@ -57,7 +57,7 @@ import { createServer, type Server } from "node:http";
 import { E2E_BASE, hubPortFor } from "./test-server";
 import { FOUND_CONTRADICTION, contextModel, contextText, defaultContextCheck, defaultContextDoctor, featuresMap, type FakeContextCheck } from "./fake-hub-context";
 import { FAKE_ICON_PNG, jobsAutomations, jobsBoard, jobsCalendar, jobsDiary, jobsQueue, jobsReminders, withJobsSessions, withLiveAgents } from "./fake-hub-jobs";
-import { applyArchiveWrite, boardAnswer, extraProxyRows, profileExtras, projectsReport, proxyHealthExtras } from "./fake-hub-accounts";
+import { applyArchiveWrite, applyResetUse, boardAnswer, extraProxyRows, profileExtras, projectsReport, proxyHealthExtras } from "./fake-hub-accounts";
 import { automationsCalendar, automationsGraph, automationsModel, automationsRuns, automationsSummary, feedbackRefusal, workflowRunCost, type FeedbackRow } from "./fake-hub-automations";
 
 export interface FakeHubItem {
@@ -90,6 +90,8 @@ export interface FakeHub {
   withdrawn: string[];
   /** True: the queue, the diary and the automations do not answer (503), the rest does. */
   silent: boolean;
+  /** The hub is down and the accounts' proxy, a service of its own, still answers. */
+  proxyOnly: boolean;
   /** Paths that answer 503 while the rest answers: one part of the hub down, not all of it. */
   failing: string[];
   /** Readings that replace the fixture's whole, by hub path (`forecast`, `pc`, `mac`). */
@@ -100,6 +102,12 @@ export interface FakeHub {
   feedback: FeedbackRow[];
   /** The projects' priorities, as `project-settings` writes them. */
   priorities: Record<string, string>;
+  /**
+   * Set: every answer carries `to` where a name reads `from`, so one row of a
+   * spec borrows a project's data. Renamed here, at the source, it holds on
+   * every way the data reaches a window: the snapshot GET and the pushed frame.
+   */
+  rename: { from: string; to: string } | null;
   /** Set: `project-settings` answers 500 with this reason, the way the hub refuses. */
   refuseSettings: string | null;
   /** The contradictions check of the agents' context, as `contesto/check` moves it. */
@@ -255,7 +263,7 @@ export function defaultFakeHubItems(now = Date.now()): FakeHubItem[] {
     { id: "e2e-decide", tipo: "decisione", title: "Rilasciare Topics 0.48 su stable", why: "il fix è su main da ieri sera, la suite è verde su chromium e webkit, il canale beta lo usa da due giorni senza segnalazioni: resta solo da decidere se uscire oggi o aspettare lunedì", link: "https://example.com/release", from: "guardiano", at: now - 26 * HOUR },
     // A link to one automation: Open shows Topics' own view of it, on every device.
     { id: "e2e-look", tipo: "vista", title: "Slide del corso, lezione 4 sul telefono", from: "sessione corso", link: "#automations/gh%3Adocs-reindex", due: now + 20 * HOUR, at: now - 3 * HOUR },
-    { id: "e2e-spend", tipo: "spesa", title: "Passare studio-x al piano Launch", why: "19 EUR al mese", from: "claude", due: now + 2 * HOUR, at: now - HOUR },
+    { id: "e2e-spend", tipo: "spesa", title: "Passare studio-x al piano Launch", why: "19 EUR al mese", from: "claude", due: Math.min(now + 2 * HOUR, new Date(now).setHours(23, 59, 0, 0)), at: now - HOUR }, // Today, late at night too: «by tomorrow 00:02» is longer and cuts the «why».
   ];
 }
 
@@ -339,7 +347,7 @@ function answers(items: FakeHubItem[], devPids: number[] = [], proxy: FakeProxy 
     },
     "automations/summary": { needsYou: 0, broken: 1, ok: 81, hidden: 0, runsToday: 412, calendar: { count: 3, next: { title: "Backup of the Mac", at: now + HOUR } } },
     automations: {
-      broken: [{ key: "gh:docs-reindex", title: "Reindex dell'indice documenti", reason: "ha fallito alle 21:26", last: { at: now - HOUR, outcome: "error" } }],
+      cards: {}, broken: [{ key: "gh:docs-reindex", provider: "github", title: "Reindex dell'indice documenti", level: "rotto", reason: "ha fallito alle 21:26", since: now - HOUR, last: { at: now - HOUR, outcome: "error" }, history: [{ at: now - HOUR, outcome: "error" }] }],
       ...(jobs.on ? { ...jobsAutomations(now), cards: {}, reminders: jobsReminders() } : {}),
     },
     contesto: { contradictions: { at: now - HOUR, items: [{ a: { file: "~/rules-a.md", text: "x" }, b: { file: "~/rules-b.md", text: "y" }, why: "una chiede i commenti in inglese, l'altra in italiano" }] } },
@@ -478,15 +486,15 @@ function projectRows(budgets: Record<string, number | null>, rows: ProjectRows, 
 /**
  * The Claude proxy's raw rows of the week, in its shape: per day two Opus 5.5
  * rows, one Sonnet 5.5 and one Haiku 5.5, on two accounts. Each row is a minute
- * before `now` minus whole days, so it is always inside the window.
+ * before `now` minus whole days, less just after midnight so «today» is not zero.
  */
 function proxyRows(now: number): unknown[] {
   const rows: unknown[] = [];
   const r = (ts: number, model: string, account: string, inputTokens: number, outputTokens: number, cacheReadTokens: number, cacheCreationTokens: number) =>
     ({ ts, repo: "/w/acme-web", branch: "main", model, account, inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens, cwd: "/w/acme-web" });
+  const back = Math.min(60_000, (now - new Date(now).setHours(0, 0, 0, 0)) / 2);
   for (let d = 0; d < 7; d++) {
-    const ts = now - d * 24 * HOUR - 60_000;
-    const swing = 1 + (d % 3) * 0.25;
+    const ts = now - d * 24 * HOUR - back, swing = 1 + (d % 3) * 0.25;
     rows.push(r(ts, "claude-opus-5-5", "lavoro@example.com", 4_000, Math.round(900_000 * swing), 60_000_000, 1_200_000));
     rows.push(r(ts - 1000, "claude-opus-5-5", "riserva@example.com", 2_000, 400_000, 30_000_000, 500_000));
     rows.push(r(ts - 2000, "claude-sonnet-5-5", "lavoro@example.com", 3_000, Math.round(600_000 * swing), 40_000_000, 800_000));
@@ -553,7 +561,7 @@ const LOG_LINES = [
 ];
 
 export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(), opts: { quiet?: boolean; jobs?: boolean; automations?: boolean; projects?: { dirs: Record<string, string> }; context?: boolean } = {}): Promise<FakeHub> {
-  const hub: FakeHub = { items, posts: [], devPids: [], streams: { opened: 0, closed: 0 }, proxy: defaultFakeProxy(), overrides: [], budgets: defaultFakeBudgets(), withdrawn: [], silent: false, failing: [], answersOverride: {}, backup: null, feedback: [], priorities: {}, refuseSettings: null, contextCheck: defaultContextCheck(), checkMs: 3000, activity: null, contextDoctor: defaultContextDoctor(), close: async () => {} };
+  const hub: FakeHub = { items, posts: [], devPids: [], streams: { opened: 0, closed: 0 }, proxy: defaultFakeProxy(), overrides: [], budgets: defaultFakeBudgets(), withdrawn: [], silent: false, proxyOnly: false, failing: [], answersOverride: {}, backup: null, feedback: [], priorities: {}, rename: null, refuseSettings: null, contextCheck: defaultContextCheck(), checkMs: 3000, activity: null, contextDoctor: defaultContextDoctor(), close: async () => {} };
   const server: Server = createServer((req, res) => {
     const path = (req.url ?? "").split("?")[0]!.replace(/^\/api\//, "");
     if (req.method === "GET" && path === "logs/stream") {
@@ -567,10 +575,12 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
     }
     const send = (status: number, body: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
-      res.end(JSON.stringify(body));
+      const json = JSON.stringify(body);
+      res.end(hub.rename ? json.split(`"${hub.rename.from}"`).join(`"${hub.rename.to}"`) : json);
     };
+    if (hub.proxyOnly && !/^(token-usage|profiles|settings|activity)$/.test(path)) return send(503, { error: "hub down" });
     // The icon of a project, the image the hub serves for the names it knows.
-    if (opts.jobs && req.method === "GET" && path === "project-icon") {
+    if ((opts.jobs || opts.automations) && req.method === "GET" && path === "project-icon") {
       res.writeHead(200, { "content-type": "image/png" });
       res.end(FAKE_ICON_PNG);
       return;
@@ -599,13 +609,13 @@ export async function startFakeHub(items: FakeHubItem[] = defaultFakeHubItems(),
       });
       return;
     }
-    if (req.method === "POST" && (path === "accounts/archive" || path === "accounts/restore")) {
+    if (req.method === "POST" && (path === "accounts/archive" || path === "accounts/restore" || path === "reset-credits/use")) {
       let raw = "";
       req.on("data", (c) => { raw += c; });
       req.on("end", () => {
         const body = JSON.parse(raw || "{}") as Record<string, unknown>;
         hub.posts.push({ path, ...body });
-        const r = applyArchiveWrite(hub.proxy, path, body);
+        const r = path === "reset-credits/use" ? applyResetUse(hub.answersOverride.overview, body) : applyArchiveWrite(hub.proxy, path, body);
         send(r.status, r.body);
       });
       return;

@@ -61,7 +61,9 @@ test.describe.serial("Claude Code Provider", () => {
     const registerRes = await request.post(
       `${BASE}/api/providers/claude-code/configure`,
       {
-        data: { model: "claude-sonnet-4-6" },
+        // The server's own default (`defaultChatModel`): the registration outlives
+        // `/api/test/reset`, so this model stays the default of every later spec.
+        data: { model: "claude-opus-5[1m]" },
         ignoreHTTPSErrors: true,
       }
     );
@@ -130,7 +132,7 @@ test.describe.serial("Claude Code Provider", () => {
     );
 
     // Verify tool call card is rendered with the tool name
-    await expect(page.locator("body")).toContainText("Read", {
+    await expect(page.locator("body")).toContainText("Legge index.ts", {
       timeout: 10_000,
     });
   });
@@ -186,11 +188,11 @@ test.describe.serial("Claude Code Provider", () => {
     // Verify the Bash tool call card appears. Assert on the CARD, not on the
     // page body: the topic created above is named "CC Bash E2E …" and sits in
     // the sidebar, so a body-level "Bash" assertion passed whether or not any
-    // card rendered. And the card carries the NORMALISED label, so a `Bash`
-    // call reads `Shell` (see CCPROV-02 and buildToolDisplayLabel).
+    // card rendered. And the card says what the call DOES, never the tool's name
+    // (CHAT-DOING-01).
     await expect(
       page.locator('[data-testid="tool-call-name"]').first()
-    ).toHaveText("Shell", { timeout: 10_000 });
+    ).toHaveText("Lancia i test", { timeout: 10_000 });
 
     // Cleanup
     await page.request
@@ -316,10 +318,10 @@ test.describe.serial("Claude Code Provider", () => {
     await textarea.press("Enter");
 
     // Both tool names should appear
-    await expect(page.locator("body")).toContainText("Grep", {
+    await expect(page.locator("body")).toContainText("Cerca «TODO»", {
       timeout: 15_000,
     });
-    await expect(page.locator("body")).toContainText("Read", {
+    await expect(page.locator("body")).toContainText("Legge app.ts", {
       timeout: 10_000,
     });
     await expect(page.locator("body")).toContainText(

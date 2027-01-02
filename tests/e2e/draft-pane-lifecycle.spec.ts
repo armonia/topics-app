@@ -24,21 +24,17 @@ import { expect, test } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { mockChatStream, unmockChatStream } from "./helpers/sse-helpers";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
 
-/** ⌘T = «una chat nuova, secca» (useKeyboardShortcuts → `topics:new-chat`). */
-async function newChat(page: import("@playwright/test").Page) {
-  await page.keyboard.press("Meta+t");
-}
-
-/** Le tab «New Chat» VISIBILI nella barra: sono le bozze non ancora promosse. */
+/** Le tab «Nuova chat» VISIBILI nella barra: sono le bozze non ancora promosse. */
 function draftTabs(page: import("@playwright/test").Page) {
   return page
     .locator('[data-testid="panel-tab-bar"]')
     .first()
-    .getByText(/^New Chat$/);
+    .getByText(/^Nuova chat$/);
 }
 
 test.describe.serial("Bozza · aperta ma non aperta", () => {
@@ -65,25 +61,25 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await page.getByRole("treeitem", { name: new RegExp(topicName) }).first().dblclick();
     await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
 
     // 1. Il fuoco è nel composer della bozza: si può scrivere subito, senza
     //    prima cliccare dentro.
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await expect(composer).toBeFocused({ timeout: 5_000 });
 
     // 2. Un secondo ⌘T non apre un secondo foglio bianco.
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1);
     await expect(composer).toBeFocused({ timeout: 5_000 });
   });
 
   // La regola è l'INTERAZIONE, non lo sguardo: una chat nuova che non hai mai
   // toccato è un'anteprima e si richiude quando passi ad altro; toccata (un
-  // clic dentro, un tasto, un doppio clic sulla tab) o con del testo, resta.
-  test("non toccata si richiude, toccata resta", async ({ page }) => {
+  // clic dentro, un tasto, un doppio clic sulla tab) ma vuota si richiude lo stesso; solo con del testo resta.
+  test("vuota si richiude, toccata o no; con testo resta", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await ensureTopicVisible(page, new RegExp(topicName));
@@ -92,7 +88,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
     // ── mai toccata → si richiude ───────────────────────────────────────
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
     // Un attimo sulla bozza: una che non ha mai avuto il fuoco non l'hai mai
     // lasciata, e la regola lo dice (DRAFT_MIN_LOOKED_AT_MS). Il fuoco gliel'ha
@@ -109,9 +105,9 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await expect(draftTabs(page)).toHaveCount(0, { timeout: 10_000 });
 
     // ── con del testo → resta, e questo non cambierà mai ────────────────
-    await newChat(page);
+    await newEmptyChat(page);
     await expect(draftTabs(page)).toHaveCount(1, { timeout: 10_000 });
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.fill("questo non deve sparire");
     await page.waitForTimeout(800);
@@ -126,20 +122,20 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
     await page.waitForTimeout(1500);
     await expect(draftTabs(page)).toHaveCount(1);
 
-    // ── toccata (doppio clic sulla tab) → resta, anche se vuota ─────────
-    // Svuoto il campo: senza testo l'unica cosa che la tiene in vita è il
-    // gesto. È il caso che la regola nuova aggiunge, e va misurato da solo.
+    // ── toccata (doppio clic sulla tab) ma vuota → si richiude ──────────
+    // Svuoto il campo: toccarla non la rende più permanente (CHAT-NEWEMPTY-01).
     await draftTabs(page).first().click();
     await composer.fill("");
     await draftTabs(page).first().dblclick();
+    // DELIBERATE FIXED WAIT: DRAFT_MIN_LOOKED_AT_MS is a product timer.
+    await page.waitForTimeout(800);
     await page
       .locator('[data-testid="panel-tab-bar"]')
       .first()
       .getByText(new RegExp(topicName))
       .first()
       .click();
-    await page.waitForTimeout(1500);
-    await expect(draftTabs(page)).toHaveCount(1);
+    await expect(draftTabs(page)).toHaveCount(0, { timeout: 10_000 });
   });
 
   test("appena aperta non si chiude da sola, nemmeno con altre tab davanti", async ({ page, request }) => {
@@ -162,8 +158,8 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
       await expect(page.locator('[role="main"]')).toBeVisible({ timeout: 10_000 });
 
       // Il «+» della barra, che è la strada segnalata.
-      await page.getByTitle("Add pane").first().click();
-      await page.getByTestId("pane-add-menu-new-chat").first().click();
+      await page.locator('[role="main"] [data-testid="new-tab-button"]').first().click();
+      await page.getByTestId("new-tab-create-new-chat").first().click();
 
       await expect(draftTabs(page)).toHaveCount(1, { timeout: 5_000 });
       // Ben oltre la finestra della chiusura differita: se rimbalza, muore qui.
@@ -171,7 +167,7 @@ test.describe.serial("Bozza · aperta ma non aperta", () => {
       await page.waitForTimeout(2000);
       await expect(draftTabs(page)).toHaveCount(1);
       await expect(
-        page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ }),
+        page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ }),
       ).toBeFocused({ timeout: 5_000 });
     } finally {
       await deleteTopic(request, other.id);

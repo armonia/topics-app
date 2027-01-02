@@ -26,6 +26,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { cachedLiveTopics } from "./helpers/topics-cache";
 import { createTopic, deleteTopic, waitForTopicVisible } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
@@ -118,15 +119,9 @@ test.describe.serial("localStorage write volume", () => {
     }
 
     // The condition that closes the burst is not a clock: it is the cache
-    // having caught up with the last update. Polling it also swallows the
-    // debounce window, without asserting anything about its duration.
-    await expect
-      .poll(
-        async () =>
-          page.evaluate(() => window.localStorage.getItem("topics-cache") ?? ""),
-        { timeout: 15000 },
-      )
-      .toContain(lastName);
+    // having caught up with the last update, flushed the way leaving the page
+    // flushes it.
+    await expect.poll(() => cachedLiveTopics(page), { timeout: 15000 }).toContain(lastName);
 
     const after = await readCosts(page);
     const burstCost: CostTable = {};
@@ -161,6 +156,6 @@ test.describe.serial("localStorage write volume", () => {
     expect(costOf(burstCost, "topics-cache").writes).toBeLessThanOrEqual(MAX_WRITES_FOR_BURST);
     // And the cache is not stale: the poll above already proved it carries the
     // last update, so the saving is not paid for with a wrong first frame.
-    expect(costOf(burstCost, "topics-cache").writes).toBeGreaterThan(0);
+    expect(costOf(burstCost, "topics-cache").writes + costOf(burstCost, "topics-cache-delta").writes).toBeGreaterThan(0);
   });
 });

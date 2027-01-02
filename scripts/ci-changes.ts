@@ -116,14 +116,19 @@ const TEST_RUNTIME: readonly RegExp[] = [
   /^tests\/helpers\//,
   /^server\.ts$/,
   /^server\//,
+  /^runtime\//,
   /^shared\//,
 ];
 
-/** The four test files of the `process-groups` job, plus what they import (see the closure test). */
+/** The five test files of the `process-groups` job, plus what they import (see the closure test). */
 export const PROCESS_GROUPS_TRIGGERS: readonly RegExp[] = [
   ...TEST_RUNTIME,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib)\.ts$/,
+  // Modules the server imports, shared with the tools.
+  /^scripts\/(lib|mail-adapters\/lib)\//,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|pr-overlap-lib|check-e2e-touched|e2e-quarantine)\.ts$/,
   /^scripts\/claude-hooks\//,
+  // The worktree birth the macOS leg runs is the turn host.
+  /^native\/turn-host\//,
 ];
 
 /** The Rust crates, the server the sidecar compiles, the native addon, and the tests the job runs. */
@@ -134,7 +139,8 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
   /^public\//,
   /^tests\/tauri-shell\//,
   /^tests\/integration\//,
-  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|measure-file-tree|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib)\.(ts|sh)$/,
+  /^scripts\/(lib|mail-adapters\/lib)\//,
+  /^scripts\/(gate-slot|heavy-slot-client|stray-ai-bridges|fix-node-pty-exec-bit|gen-migrations-manifest|build-[\w-]+|check-cross-shell|offload-broker-core|pr-overlap-lib|check-e2e-touched|e2e-quarantine|check-inp-shell|lag-by-profile)\.(ts|sh)$/,
   /^scripts\/claude-hooks\//,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
@@ -143,8 +149,7 @@ export const TAURI_TRIGGERS: readonly RegExp[] = [
 /**
  * The subset of the triggers above that the macOS and Windows legs exist for: the
  * Rust crates and their root config, the native addon, what gets embedded or
- * installed, the per-system build scripts, the shell tests, the walked tree, and
- * the sidecar entry (it carries `--native-selftest`). The TypeScript those legs
+ * installed, the per-system build scripts, the shell tests and the walked tree. The TypeScript those legs
  * execute is not listed here: see `osSensitiveFiles`. Anything else in
  * TAURI_TRIGGERS is TypeScript that only has to compile, which the Ubuntu leg does.
  */
@@ -159,18 +164,24 @@ export const TAURI_EVERY_SYSTEM: readonly RegExp[] = [
   /^scripts\/check-cross-shell\.sh$/,
   /^tests\/tauri-shell\//,
   /^tests\/integration\/pty-bridge/,
-  /^server\/sidecar-entry\.ts$/,
   ...RUST_ROOT_CONFIG,
   ...WALKED_TREE_CONFIG,
 ];
 
+/**
+ * The processes a chat leaves running, whose environment macOS hides: the macOS leg
+ * of `process-groups` runs their tests, no leg of `tauri` does.
+ */
+export const MACOS_ONLY_TRIGGERS: readonly RegExp[] = [
+  // Clones on APFS: `native/turn-host` is already a system-sensitive input.
+  /^scripts\/claude-hooks\/worktree-hook\.sh$/,
+  /^native\/turn-host\/src\/(chat_procs\.rs|bash_chat_tests\.rs|bash_guard_files\.rs|shell\/guard\.sh)$/,
+];
+
 /** The files whose import closure the macOS and Windows legs execute with per-system branches. */
 export const OS_SENSITIVE_ENTRIES: readonly string[] = [
-  "native/parity.test.ts",
-  "server/lib/git-status.native.test.ts",
-  "server/lib/native-addon.ts",
-  "server/pty-bridge.mjs",
-  "server/pty-bridge-platform.mjs",
+  "runtime/bridges/pty-bridge.mjs",
+  "runtime/bridges/pty-bridge-platform.mjs",
   "tests/integration/pty-bridge-mjs.test.ts",
 ];
 
@@ -201,6 +212,8 @@ export type Verdict = {
   macos: boolean;
   /** A file the review of a UI card looks at changed (`SCREENS_TRIGGERS`): a pull request takes its e2e screens. */
   screens: boolean;
+  /** A pull request whose bun.lock moves a Playwright package: it runs the whole e2e tier (`playwrightBumped`). */
+  e2eFull: boolean;
   why: Record<Surface, string>;
 };
 
@@ -214,6 +227,7 @@ export function runEverything(why: string): Verdict {
     tauriSystems: [...ALL_TAURI_SYSTEMS],
     macos: true,
     screens: true,
+    e2eFull: true,
     why: { e2e: why, tauri: why, processGroups: why },
   };
 }
@@ -229,9 +243,9 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   // The screens follow the files even when the workflow re-judges every job: ci.yml alone shows no UI.
   const screens = files.some((f) => matchesAny(SCREENS_TRIGGERS, f));
   const rebuilder = files.find((f) => matchesAny(REBUILDS_ALL, f));
-  if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens };
+  if (rebuilder) return { ...runEverything(`${rebuilder} re-judges every job`), screens, e2eFull: false };
 
-  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|shared)\//.test(f));
+  const isSystemSensitive = (f: string) => matchesAny(TAURI_EVERY_SYSTEM, f) || (osSensitive ? osSensitive.has(f) : /^(server|runtime|shared|scripts\/lib)\//.test(f));
   const outsideInert = files.find((f) => !matchesAny(E2E_INERT, f));
   const tauriHit = files.find((f) => matchesAny(TAURI_TRIGGERS, f));
   const processHit = files.find((f) => matchesAny(PROCESS_GROUPS_TRIGGERS, f));
@@ -240,8 +254,9 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   return {
     run: { e2e: outsideInert !== undefined, tauri: tauriHit !== undefined, processGroups: processHit !== undefined },
     tauriSystems: tauriHit === undefined ? [] : [...(everySystem ? ALL_TAURI_SYSTEMS : SERVER_ONLY_TAURI_SYSTEMS)],
-    macos: everySystem,
+    macos: everySystem || files.some((f) => matchesAny(MACOS_ONLY_TRIGGERS, f)),
     screens,
+    e2eFull: false,
     why: {
       e2e: outsideInert ? `${outsideInert} is read by the shards` : `all ${files.length} files are inert for the shards`,
       tauri: tauriHit ? `${tauriHit} is an input of the job${everySystem ? "" : ", on Ubuntu only"}` : none,
@@ -250,7 +265,7 @@ export function classify(changed: readonly string[], osSensitive?: ReadonlySet<s
   };
 }
 
-type Reply = { ok: boolean; json(): Promise<unknown> };
+type Reply = { ok: boolean; json(): Promise<unknown>; text?(): Promise<string> };
 export type Fetcher = (url: string, init: { headers: Record<string, string> }) => Promise<Reply>;
 
 const headers = (token: string) => ({ authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "topics-ci-changes" });
@@ -263,7 +278,7 @@ const MAX_PAGES = 30;
 /** The compare API lists at most 300 files and has no page for the rest. */
 const COMPARE_FILE_CAP = 300;
 
-/** A path and, for a rename, the path it came from: moving a file out of `server/` changes the server. */
+/** A path and, for a rename, the path it came from: moving a file out of the server folder changes the server. */
 function pathsOf(entries: FileEntry[]): string[] {
   return entries.flatMap((e) => (e.previous_filename ? [e.filename, e.previous_filename] : [e.filename]));
 }
@@ -292,6 +307,37 @@ export async function pushFiles(repo: string, before: string, after: string, tok
   return pathsOf(body.files);
 }
 
+/**
+ * THE PLAYWRIGHT PACKAGES OF A LOCKFILE (card 0c27b44f). Eight dependency bumps of Playwright reached main
+ * with no e2e run on their pull request (it runs none), and the reds surfaced only in the merge group,
+ * twice blocking other pull requests. A bump changes what every spec runs on, so the diff-based reduction
+ * of the tier cannot judge it: the pull request takes the whole tier.
+ */
+export function playwrightPins(lock: string): string[] {
+  const pins = new Set<string>();
+  for (const m of lock.matchAll(/"((?:@playwright\/test|playwright-core|playwright))@(\d[^"]*)"/g)) pins.add(`${m[1]}@${m[2]}`);
+  return [...pins].sort();
+}
+
+/** True when the two lockfiles pin different Playwright packages or versions. */
+export function playwrightBumped(baseLock: string, headLock: string): boolean {
+  return playwrightPins(baseLock).join("\n") !== playwrightPins(headLock).join("\n");
+}
+
+/** A file of the repository at a commit, or null when it cannot be read. */
+async function fileAt(repo: string, path: string, sha: string, token: string, fetcher: Fetcher): Promise<string | null> {
+  const res = await fetcher(`https://api.github.com/repos/${repo}/contents/${path}?ref=${sha}`, { headers: { ...headers(token), accept: "application/vnd.github.raw+json" } });
+  return res.ok && res.text ? res.text() : null;
+}
+
+/** Whether a pull request changes a Playwright pin in bun.lock. Any doubt (a lockfile unreadable) is yes. */
+export async function pullRequestBumpsPlaywright(repo: string, base: string | undefined, head: string | undefined, token: string, fetcher: Fetcher): Promise<boolean> {
+  if (!base || !head) return true;
+  const [before, after] = await Promise.all([fileAt(repo, "bun.lock", base, token, fetcher), fileAt(repo, "bun.lock", head, token, fetcher)]);
+  if (before === null || after === null) return true;
+  return playwrightBumped(before, after);
+}
+
 type RunEntry = { event?: string; head_branch?: string; conclusion?: string | null };
 
 /** True when `sha` has a push run of ci.yml on main that concluded success. Any doubt is false. */
@@ -311,10 +357,10 @@ export async function previousPushIsGreen(repo: string, sha: string, token: stri
 
 /** `name=value` lines for the outputs of the job. */
 export function renderOutputs(verdict: Verdict): string[] {
-  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`, `screens=${verdict.screens}`];
+  return [...SURFACES.map((s) => `${OUTPUT_NAME[s]}=${verdict.run[s]}`), `tauri_systems=${JSON.stringify(verdict.tauriSystems)}`, `macos=${verdict.macos}`, `screens=${verdict.screens}`, `e2e_full=${verdict.e2eFull}`];
 }
 
-type EventPayload = { pull_request?: { number?: number }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
+type EventPayload = { pull_request?: { number?: number; base?: { sha?: string }; head?: { sha?: string } }; merge_group?: { base_sha?: string; head_sha?: string }; before?: string; after?: string; forced?: boolean };
 
 const NO_COMMIT = /^0+$/;
 
@@ -328,7 +374,13 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
 
     if (event === "pull_request" && payload.pull_request?.number) {
       const files = await pullRequestFiles(repo, payload.pull_request.number, token, fetcher);
-      return files ? classify(files, osSensitive) : runEverything("the file list of the pull request is unreadable or too long: everything runs");
+      if (!files) return runEverything("the file list of the pull request is unreadable or too long: everything runs");
+      const verdict = classify(files, osSensitive);
+      const { base, head } = payload.pull_request;
+      if (files.includes("bun.lock") && (await pullRequestBumpsPlaywright(repo, base?.sha, head?.sha, token, fetcher))) {
+        return { ...verdict, e2eFull: true, run: { ...verdict.run, e2e: true }, why: { ...verdict.why, e2e: "bun.lock changes a Playwright package: the whole e2e tier runs on the pull request" } };
+      }
+      return verdict;
     }
     if (event === "push") {
       const { before, after } = payload;
@@ -347,7 +399,7 @@ export async function judgeEvent(input: EventInput, fetcher: Fetcher = fetch as 
       if (!files) return runEverything("the file list of the merge group is unreadable, too long or not a straight line: everything runs");
       // The queue still runs every surface whatever the diff; only the macOS legs follow the files.
       const narrowed = classify(files, osSensitive);
-      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.macos ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
+      return { ...runEverything("a merge group runs every job"), tauriSystems: narrowed.tauriSystems.length > 1 ? [...ALL_TAURI_SYSTEMS] : [...SERVER_ONLY_TAURI_SYSTEMS], macos: narrowed.macos };
     }
     return runEverything(`the ${event ?? "unknown"} event is judged in full: everything runs`);
   } catch (error) {

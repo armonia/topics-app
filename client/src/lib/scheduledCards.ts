@@ -1,24 +1,17 @@
 /**
- * Board recurrences (D5f): a rule that creates a card at the right time, in the
- * zone written on it. The scheduler lives on the server
- * (`server/services/scheduled-cards.ts`); this is its client.
+ * A board recurrence written through its board's door (D5f), which keeps the
+ * card's column, labels, prompt and model. Read, switched and removed like any
+ * other automation (`lib/scheduledJobs`).
  */
 import type { ScheduledCard, ScheduledCardInput } from '../../../shared/scheduled-cards';
 import { req } from './board';
 
-export type { ScheduledCard, ScheduledCardInput } from '../../../shared/scheduled-cards';
+export type { ScheduledCardInput } from '../../../shared/scheduled-cards';
 
 const encode = encodeURIComponent;
-const base = (projectId: string) => `/boards/${encode(projectId)}/scheduled-cards`;
 
 export const scheduledCardsApi = {
-  list: (projectId: string) => req<{ schedules: ScheduledCard[] }>(base(projectId)).then(r => r.schedules),
-  create: (projectId: string, body: ScheduledCardInput) =>
-    req<ScheduledCard>(base(projectId), { method: 'POST', body: JSON.stringify(body) }),
+  /** A click is enough for a new text or hour: `req` sends the interface mark, and no signature is asked. */
   update: (projectId: string, id: string, body: ScheduledCardInput) =>
-    req<ScheduledCard>(`${base(projectId)}/${encode(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  setEnabled: (projectId: string, id: string, enabled: boolean) =>
-    req<ScheduledCard>(`${base(projectId)}/${encode(id)}`, { method: 'PATCH', body: JSON.stringify({ enabled }) }),
-  remove: (projectId: string, id: string) =>
-    req<{ ok: boolean }>(`${base(projectId)}/${encode(id)}`, { method: 'DELETE' }),
+    req<ScheduledCard>(`/boards/${encode(projectId)}/scheduled-cards/${encode(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
 };

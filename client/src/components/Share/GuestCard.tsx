@@ -1,12 +1,16 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { guestMeets, type GuestLevel } from './guestLevel';
 import { Bot, MessageSquarePlus, Pencil } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { STATUS_LABEL, isProjectlessId } from '../../lib/board';
 import type { TaskStatus } from '../../../../shared/board';
+import { projectNameFromId } from '../../../../shared/project-name';
 import { canGuestStart, guestStartRequest } from './guestStart';
 import { apiFetch } from '../../lib/shell/net';
 import { Spinner } from '../Shared/Spinner';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 /**
  * ONE SHARED CARD, AT THE LEVEL IT WAS SHARED AT.
@@ -69,8 +73,11 @@ export function GuestCard({ task, onChanged }: {
   const tr = useT();
   const level: GuestLevel = task.level ?? 'read';
   const [thread, setThread] = useState<ThreadComment[] | null>(null);
-  const [comment, setComment] = useState('');
-  const [draft, setDraft] = useState<string | null>(null);
+  const [comment, setComment, clearComment] = useTextDraft(`guest:${task.id}:comment`);
+  const [editing, setEditing] = useState(false);
+  const [text, setText, clearText, textConflict] = useTextDraft(`guest:${task.id}:text`, task.text);
+  const draft = editing ? text : null;
+  const closeEditor = () => { clearText(); setEditing(false); };
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [startState, setStartState] = useState<'idle' | 'requesting' | 'queued' | 'cancelled'>('idle');
@@ -111,7 +118,7 @@ export function GuestCard({ task, onChanged }: {
         body: JSON.stringify({ content }),
       });
       if (!r.ok) { setFailed(true); return; }
-      setComment('');
+      clearComment(content);
       await readThread();
       onChanged();
     } catch { setFailed(true); } finally { setBusy(false); }
@@ -119,8 +126,8 @@ export function GuestCard({ task, onChanged }: {
 
   const saveText = async () => {
     const text = (draft ?? '').trim();
-    if (!text || busy) return;
-    if (text === task.text) { setDraft(null); return; }
+    if (!text || busy || textConflict) return;
+    if (text === task.text) { closeEditor(); return; }
     setBusy(true); setFailed(false);
     try {
       const r = await apiFetch(`/api/tasks/${encodeURIComponent(task.id)}`, {
@@ -130,7 +137,7 @@ export function GuestCard({ task, onChanged }: {
         body: JSON.stringify({ text }),
       });
       if (!r.ok) { setFailed(true); return; }
-      setDraft(null);
+      closeEditor();
       onChanged();
     } catch { setFailed(true); } finally { setBusy(false); }
   };
@@ -166,14 +173,15 @@ export function GuestCard({ task, onChanged }: {
     <li className="rounded-lg border border-app-border px-3 py-2.5" data-testid="guest-card">
       {draft !== null ? (
         <div className="space-y-1.5">
+          <DraftConflict conflict={textConflict} />
           <textarea
             ref={areaRef}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
             aria-label={tr('guest.editText')}
             data-testid="guest-edit-text"
             rows={3}
-            className="w-full resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-prose leading-snug text-app-text outline-none focus:border-primary"
+            className="w-full resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-prose leading-snug text-app-text"
           />
           <div className="flex gap-1.5">
             <button
@@ -186,7 +194,7 @@ export function GuestCard({ task, onChanged }: {
             </button>
             <button
               disabled={busy}
-              onClick={() => setDraft(null)}
+              onClick={closeEditor}
               className="rounded-md border border-app-border px-2 py-1 text-mini text-app-text-secondary disabled:opacity-50"
             >
               {tr('common.cancel')}
@@ -198,7 +206,7 @@ export function GuestCard({ task, onChanged }: {
           <div className="min-w-0 flex-1 text-prose leading-snug text-app-text">{task.text}</div>
           {guestMeets(level, 'edit') && (
             <button
-              onClick={() => setDraft(task.text)}
+              onClick={() => setEditing(true)}
               aria-label={tr('guest.editText')}
               data-testid="guest-edit-open"
               className="flex-shrink-0 rounded p-1 text-app-text-tertiary hover:bg-app-hover hover:text-app-text"
@@ -215,7 +223,7 @@ export function GuestCard({ task, onChanged }: {
             only screen where they were printed raw. Same two helpers the board
             card uses. */}
         <span>{STATUS_LABEL[task.status as TaskStatus] ?? task.status}</span>
-        {task.project_id && !isProjectlessId(task.project_id) && <span>· {task.project_id}</span>}
+        {task.project_id && !isProjectlessId(task.project_id) && projectNameFromId(task.project_id) && <span>· {projectNameFromId(task.project_id)}</span>}
         {/* WHAT YOU MAY DO, on the card it applies to. A single line at the
             bottom of the page cannot say it: two cards can be shared at two
             different levels, and the page-wide sentence was wrong for at
@@ -230,7 +238,7 @@ export function GuestCard({ task, onChanged }: {
               type="button"
               onClick={() => void start()}
               data-testid="guest-start"
-              className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-violet-600 px-2.5 py-1 text-mini font-medium text-white outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-app-bg"
+              className="inline-flex min-h-7 items-center gap-1.5 rounded-md bg-violet-600 px-2.5 py-1 text-mini font-medium text-white"
             >
               <Bot size={12} /> {tr('guest.start.action')}
             </button>
@@ -287,7 +295,7 @@ export function GuestCard({ task, onChanged }: {
               aria-label={tr('guest.commentPlaceholder')}
               data-testid="guest-comment-input"
               rows={2}
-              className="min-w-0 flex-1 resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-primary"
+              className="min-w-0 flex-1 resize-y rounded-md border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text"
             />
             <button
               disabled={busy || comment.trim().length === 0}

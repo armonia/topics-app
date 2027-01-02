@@ -10,7 +10,7 @@
     { "pattern": "server/services/{auto-land,red-bounce,checks-gate,task-merge,node-delivery-meter,node-branch-plant,land-attribution-gate,deliveryReportChecks,board-actions,board-workflow,delivery-branch-ref,task-delivery-capture,own-commits,tasks}.ts", "why": "the judge" },
     { "pattern": "server/services/{checks-,review-checks,ci-,integration-,landing-,task-automerge}*.ts", "why": "the judge" },
     { "pattern": "server/lib/live-checkout-branch-guard.ts", "why": "the judge" },
-    { "pattern": "server/routes/{tasks,tasks-board,tasks-ci-phase}.ts", "why": "the judge" },
+    { "pattern": "server/routes/{tasks,tasks-board,tasks-board-feedback,tasks-ci-phase}.ts", "why": "the judge" },
     { "pattern": "shared/{task-labels,workflow,board}.ts", "why": "the judge" },
     { "pattern": "server.ts", "why": "the judge" }
   ]

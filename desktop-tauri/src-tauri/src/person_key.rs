@@ -12,20 +12,17 @@
 //! it single use (the server remembers it for the 60 s window).
 //!
 //! Where the key lives:
-//! - macOS: the keychain only (service `io.armonia.topics`, account
-//!   `person-signing-key`). No file fallback: a file readable by the user is
-//!   exactly what an agent as the same user could read. If the keychain fails
-//!   (a "Deny" included) there is no key, `person_sign` errors, the app sends
-//!   unsigned requests and the client shows an alarm. The failure is cached for
-//!   the session: nothing retries in a loop, only an explicit request does.
-//!   The app also writes the PUBLIC key to the keychain (account
-//!   `person-public-key`), which is how the server learns it (it only reads).
-//!   A registered key that differs from ours is never overwritten silently:
-//!   state "mismatch", replaced only by `person_key_replace` (the alarm button).
+//! - macOS: the Secure Enclave (card b08e24b5, `person_key_se.rs`): a P-256 key
+//!   whose every signature asks for Touch ID or the Mac password, so a process of
+//!   the same user cannot sign. The page registers the PUBLIC half with the
+//!   server over HTTP; replacing it needs the old key's signature or a code on
+//!   the owner's verified channel. The Keychain code below is not used there.
 //! - Elsewhere: the system keychain, then a 0600 file in the app data dir when
 //!   no keychain answers. The client enrols the public key over HTTP.
 //!
 //! The key is generated on first use and kept in memory afterwards.
+
+#![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use std::sync::Mutex;
 
@@ -138,7 +135,7 @@ fn encode_public(key: &SigningKey) -> String {
 }
 
 /// The exact bytes the server verifies (v2).
-fn signed_payload(method: &str, path: &str, body_hash: &str, ts_ms: u128, nonce: &str) -> String {
+pub(crate) fn signed_payload(method: &str, path: &str, body_hash: &str, ts_ms: u128, nonce: &str) -> String {
     format!("v2\n{}\n{}\n{}\n{}\n{}", method.to_uppercase(), path, body_hash, ts_ms, nonce)
 }
 
@@ -149,14 +146,37 @@ fn sign_request(key: &SigningKey, method: &str, path: &str, body_hash: &str, ts_
 }
 
 /// 16 random bytes as 32 lower-case hex characters.
-fn new_nonce() -> String {
+pub(crate) fn new_nonce() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The line the Touch ID prompt shows (macOS): what the person is about to sign, from the page.
+/// Control characters go, the length is capped at `PROMPT_REASON_MAX` characters, and an empty
+/// reason falls back to a generic one. The page never puts a secret in it (method and pathname only).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) const PROMPT_REASON_MAX: usize = 80;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn prompt_reason(raw: Option<&str>) -> String {
+    let clean: String = raw.unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clean.is_empty() {
+        return "Topics: confirm an action".to_string();
+    }
+    clean.chars().take(PROMPT_REASON_MAX).collect()
+}
+
+/// The bytes a key replacement signs: `enroll\n<new key>\n<ts>\n<nonce>`, nonce 32 lower-case hex.
+pub(crate) fn enroll_payload(public_key: &str, ts_ms: u64, nonce: &str) -> Result<String, String> {
+    if nonce.len() != 32 || !nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return Err("nonce must be 32 lower-case hex characters".to_string());
+    }
+    Ok(format!("enroll\n{}\n{}\n{}", public_key.trim(), ts_ms, nonce))
+}
+
 /// A body hash the page computed: 64 hex characters, normalised to lower case.
-fn clean_body_hash(raw: &str) -> Result<String, String> {
+pub(crate) fn clean_body_hash(raw: &str) -> Result<String, String> {
     let hash = raw.trim().to_ascii_lowercase();
     if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(hash)
@@ -359,9 +379,19 @@ fn with_session<T>(f: impl FnOnce(&mut Option<Session>) -> T) -> Result<T, Strin
     Ok(f(&mut slot))
 }
 
-/// Opens the keys at launch, off the main thread: the public key reaches the
-/// keychain (macOS) before the first write needs it.
+/// What the page is told about the Secure Enclave key: present or not.
+#[cfg(target_os = "macos")]
+pub(crate) fn secure_enclave_status(present: bool) -> PersonKeyStatus {
+    let state = if present { KeyState::Ok } else { KeyState::Missing };
+    PersonKeyStatus { state: state.name(), remedy: state.remedy(), managed: false }
+}
+
+/// Opens the keys at launch, off the main thread. On macOS nothing to do: the Secure
+/// Enclave key is created on the person's explicit request, never at launch.
 pub fn warm_up(app: tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = app;
+    #[cfg(not(target_os = "macos"))]
     std::thread::spawn(move || {
         let store = system_store(&app);
         let _ = with_session(|slot| {
@@ -370,7 +400,15 @@ pub fn warm_up(app: tauri::AppHandle) {
     });
 }
 
-/// The 32 raw bytes of the PUBLIC key, base64.
+/// The raw bytes of the PUBLIC key, base64 (32 for Ed25519, 64 for the Secure Enclave P-256 key).
+/// On macOS the key is created here when there is none: that is the person's choice to enrol.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
+    crate::person_key_se::public_key(&app, true)
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
     let store = system_store(&app);
@@ -384,21 +422,67 @@ pub fn person_public_key(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 /// Signs a request: `"{ts_ms}.{nonce}.{base64 signature}"` over the v2 payload.
-/// `path` is pathname+search, `body_hash` the sha256 hex of the body bytes.
+/// `path` is pathname+search, `body_hash` the sha256 hex of the body bytes, `reason` the line the
+/// Touch ID prompt shows (macOS; ignored elsewhere, where no prompt is shown).
+#[cfg(target_os = "macos")]
 #[tauri::command(async)]
-pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String) -> Result<String, String> {
+pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String, reason: Option<String>) -> Result<String, String> {
+    crate::person_key_se::sign_request(&app, &method, &path, &body_hash, &prompt_reason(reason.as_deref()))
+}
+
+#[cfg(not(target_os = "macos"))]
+#[tauri::command(async)]
+pub fn person_sign(app: tauri::AppHandle, method: String, path: String, body_hash: String, reason: Option<String>) -> Result<String, String> {
+    let _ = reason;
     let store = system_store(&app);
     with_session(|slot| sign_with(slot, &store, &method, &path, &body_hash))?
 }
 
-/// The verdict on the key, for the alarm. `retry` opens the keychain again.
+/// Signs `enroll\n<new key>\n<ts>\n<nonce>` with the current key and returns the base64 signature:
+/// the proof that the person, not an agent, replaces the key. The page picks `ts` and `nonce` and
+/// sends `<ts>.<nonce>.<signature>` as `replaceSignature`.
+#[tauri::command(async)]
+pub fn person_sign_enroll(app: tauri::AppHandle, public_key: String, ts: u64, nonce: String, reason: Option<String>) -> Result<String, String> {
+    let payload = enroll_payload(&public_key, ts, &nonce)?;
+    #[cfg(target_os = "macos")]
+    return crate::person_key_se::sign_raw(&app, payload.as_bytes(), &prompt_reason(reason.as_deref()));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = reason;
+        let store = system_store(&app);
+        with_session(|slot| {
+            let session = current(slot, &store, false);
+            let key = session.key.as_ref().ok_or_else(|| "no signing key".to_string())?;
+            Ok(STANDARD.encode(key.sign(payload.as_bytes()).to_bytes()))
+        })?
+    }
+}
+
+/// The verdict on the key, for the alarm. `retry` opens the keychain again (off macOS).
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_key_status(app: tauri::AppHandle, retry: Option<bool>) -> Result<PersonKeyStatus, String> {
+    let _ = retry;
+    Ok(secure_enclave_status(crate::person_key_se::exists(&app)?))
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_key_status(app: tauri::AppHandle, retry: Option<bool>) -> Result<PersonKeyStatus, String> {
     let store = system_store(&app);
     with_session(|slot| current(slot, &store, retry.unwrap_or(false)).status())
 }
 
-/// The person's explicit choice to trust THIS app's key (the alarm button).
+/// The person's explicit choice to trust THIS app's key (the alarm button). On macOS it makes the
+/// Secure Enclave key when there is none; the page then registers it with the server.
+#[cfg(target_os = "macos")]
+#[tauri::command(async)]
+pub fn person_key_replace(app: tauri::AppHandle) -> Result<PersonKeyStatus, String> {
+    crate::person_key_se::public_key(&app, true)?;
+    Ok(secure_enclave_status(true))
+}
+
+#[cfg(not(target_os = "macos"))]
 #[tauri::command(async)]
 pub fn person_key_replace(app: tauri::AppHandle) -> Result<PersonKeyStatus, String> {
     let store = system_store(&app);
@@ -495,6 +579,22 @@ mod tests {
         assert_eq!(a.len(), 32);
         assert!(a.bytes().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn enroll_payload_carries_key_ts_and_a_lower_hex_nonce() {
+        let nonce = "0123456789abcdef0123456789abcdef";
+        assert_eq!(enroll_payload(" k== ", 42, nonce).unwrap(), format!("enroll\nk==\n42\n{nonce}"));
+        assert!(enroll_payload("k", 42, "ABCDEF0123456789ABCDEF0123456789").is_err());
+        assert!(enroll_payload("k", 42, "ab").is_err());
+    }
+
+    #[test]
+    fn prompt_reason_is_one_clean_line_of_at_most_80_characters() {
+        assert_eq!(prompt_reason(Some("Topics: approve POST\n/api/x")), "Topics: approve POST /api/x");
+        assert_eq!(prompt_reason(None), "Topics: confirm an action");
+        assert_eq!(prompt_reason(Some("  \t ")), "Topics: confirm an action");
+        assert_eq!(prompt_reason(Some(&"\u{e8}".repeat(200))).chars().count(), PROMPT_REASON_MAX);
     }
 
     #[test]

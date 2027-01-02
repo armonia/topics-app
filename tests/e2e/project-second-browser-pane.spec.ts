@@ -31,10 +31,10 @@ const PROJECT_PATH = join(tmpdir(), `e2e-second-browser-${Date.now()}`);
  *  `which`: 'standalone' = la barra in cima (quella che ospita la tab del
  *  progetto), 'project' = quella dentro la finestra di progetto. */
 async function addBrowser(page: Page, which: "standalone" | "project"): Promise<void> {
-  const plus = page.locator('[title="Add pane"]');
+  const plus = page.locator('[role="main"] [data-testid="new-tab-button"]');
   await (which === "standalone" ? plus.first() : plus.last()).click();
-  await expect(page.locator('[data-testid="pane-add-menu"]').first()).toBeVisible({ timeout: 5_000 });
-  await page.getByTestId("pane-add-menu-browser").first().click();
+  await expect(page.locator('[data-testid="new-tab-create"]').first()).toBeVisible({ timeout: 5_000 });
+  await page.getByTestId("new-tab-create-browser").first().click();
 }
 
 /** Le tab browser di UNA barra sola: contarle su tutta la pagina mescolerebbe
@@ -81,6 +81,8 @@ test.describe.serial("Due pane browser nello stesso gruppo", () => {
     await addBrowser(page, "project");
     await expect(browserTabsIn(page, "project")).toHaveCount(1, { timeout: 10_000 });
 
+    // An empty one is enough in a project (NEWTAB-ARC-07): with an address begun in it, the next «+» makes another.
+    await page.getByTestId("browser-new-tab-input").filter({ visible: true }).fill("example.com");
     await addBrowser(page, "project");
     await expect(browserTabsIn(page, "project")).toHaveCount(2, { timeout: 10_000 });
   });

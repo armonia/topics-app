@@ -45,13 +45,11 @@ import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
 
 
-export function DevicesLevel({ devices, failed = false, width, onReadDevices, defaultOpen = false, machinesOpen = false }: {
+export function DevicesLevel({ devices, failed = false, onReadDevices, defaultOpen = false, machinesOpen = false }: {
   /** `null` until the route has answered once. */
   devices: DevicesSnapshot | null;
   /** The last read did not answer. */
   failed?: boolean;
-  /** The host panel's width: the level's floor and its ceiling. */
-  width: number;
   /** Asks the route again. Stable: the level calls it on open. */
   onReadDevices: () => void;
   defaultOpen?: boolean;
@@ -110,8 +108,6 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
       icon={Monitor}
       label={tr('statusBar.me.devicesRow')}
       testId="profile-menu-devices"
-      minWidth={260}
-      maxWidth={Math.max(width, 300)}
       onOpenChange={onOpenChange}
       defaultOpen={defaultOpen}
       tail={active.length > 0 || remote > 0 ? (
@@ -212,7 +208,6 @@ export function DevicesLevel({ devices, failed = false, width, onReadDevices, de
           <SubmenuItem
             label={tr('devices.revokedCount', { n: revoked.length })}
             testId="devices-revoked-level"
-            minWidth={240}
           >
             <div data-testid="devices-revoked" className="max-h-60 overflow-y-auto py-1">
               {revoked.map((d) => (
@@ -368,7 +363,7 @@ function DeviceRow({ device: d, people, locale, run }: {
             if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End') e.stopPropagation();
             if (e.key === 'Enter') { e.preventDefault(); void save(); }
           }}
-          className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-mini text-app-text outline-none focus:border-primary coarse:text-compact"
+          className="min-w-0 flex-1 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-mini text-app-text coarse:text-compact"
         />
         <button type="button" aria-label={tr('devices.saveName')} onClick={() => void save()} className={ICON_BUTTON}>
           <Check size={12} />
@@ -419,7 +414,6 @@ function DeviceRow({ device: d, people, locale, run }: {
             onClose={() => setWhoseOpen(false)}
             side="right"
             exclusive={false}
-            minWidth={200}
             ariaLabel={tr('devices.whose')}
             testId="device-whose-menu"
           >

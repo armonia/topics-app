@@ -30,6 +30,8 @@ struct Config {
     // la chat dei job senza destinazione fissa e degli avvisi; senza, la chat WhatsApp del primo proprietario
     #[serde(rename = "main", alias = "principale")]
     main_chat: Option<jarvis_channels::cron::Deliver>,
+    #[serde(default)]
+    retrospectives: jarvis_channels::retro::Config,
 }
 
 #[derive(Deserialize, Default)]
@@ -120,6 +122,12 @@ async fn main() {
     if !matches!(args.first().map(String::as_str), Some("run" | "detach-run")) {
         unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
     }
+    // before every command, compat ones and future ones included: a quiet session (quiet.rs) only reads
+    let topics_session = std::env::var("TOPICS_SESSION_KEY").ok();
+    if let Some(why) = jarvis_channels::quiet::refusal(&default_home(), topics_session.as_deref(), &args) {
+        eprintln!("{why}");
+        std::process::exit(jarvis_channels::quiet::REFUSED_EXIT);
+    }
     apply_owner_identity(&default_home());
     // col vecchio nome `openclaw` (script non ancora aggiornati) parla la sua lingua
     let argv0 = std::env::args().next().unwrap_or_default();
@@ -143,9 +151,16 @@ async fn main() {
             // qui i bot non sono collegati: il giro dopo la chiusura lo fa il servizio, che li vede tutti
             let mut dots = discord.status_dots.clone();
             dots.accounts = cfg.channels.discord.len();
-            match jarvis_channels::status_dots::close(&db(&home), &dots, &secret(&discord.token), account, &home, &args[2]) {
-                Ok(()) => {
-                    println!("thread chiuso: {}", args[2]);
+            let store = db(&home);
+            // with the answer still on its way the service closes it after delivering: now it would reopen at once
+            let closed = if jarvis_channels::status_dots::defer_close(&store, &args[2]) {
+                Ok("il thread si chiude dopo la consegna della risposta")
+            } else {
+                jarvis_channels::status_dots::close(&store, &dots, &secret(&discord.token), account, &home, &args[2]).map(|()| "thread chiuso")
+            };
+            match closed {
+                Ok(done) => {
+                    println!("{done}: {}", args[2]);
                     if let Some(kept) = kept {
                         let (moved, stopped) = jarvis_channels::threads::merge_duplicate(&db(&home), &args[2], &kept);
                         println!("lavori spostati su {kept}: {moved}, fermati perché doppi: {stopped}");
@@ -405,8 +420,13 @@ fn test_turn_group_meta(file: &Path, group_chat: &str, chat_type: &str, text: &s
     })
 }
 
+/// For the one-shot commands. An agent kept away from the database gets a reason and a 1: a panic here aborts, and left
+/// 30 crash reports in four days (01/01/2027).
 fn db(home: &Path) -> store::Db {
-    store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite")
+    store::open(home.join("channels.sqlite").to_str().unwrap()).unwrap_or_else(|e| {
+        eprintln!("channels.sqlite: {e}");
+        std::process::exit(1)
+    })
 }
 
 /// I job: un jobs.json rovinato (scritto a metà da uno script) non ferma il servizio, vale l'ultima copia buona.
@@ -865,6 +885,8 @@ async fn send_cmd(home: &Path, args: &[String]) {
         let (job, drained) = take_opt(&args, "--job");
         args = drained;
         let db = store::open(home.join("channels.sqlite").to_str().unwrap()).expect("channels.sqlite");
+        // a message merged into another turn is answered under the number of the turn that took it
+        let n = store::taking_turn(&db, &n);
         // a turn closed for over an hour does not take a bare send: the agent names the destination (or the job of that turn)
         if let Some(t) = store::stale_turn(&db, &n, job.as_deref(), store::now_ms()) {
             let place = match (t.title.as_deref(), t.thread.as_deref()) {
@@ -1098,6 +1120,10 @@ async fn run(home: &Path) {
     let outbox = Arc::new(Outbox::new(db.clone(), channels.clone(), None));
     *outbox.owner_dm.lock().unwrap() = main_chat(&cfg).map(|d| (d.channel, d.chat));
     outbox.shadow.store(cfg.shadow, Ordering::SeqCst);
+    let retro_cfg = Arc::new(cfg.retrospectives.clone());
+    if retro_cfg.enabled && !cfg.shadow && opens {
+        let _ = outbox.diary.set(jarvis_channels::retro::diary::Diary::new(db.clone(), Arc::clone(&retro_cfg)));
+    }
     let main_chat = main_chat(&cfg);
     let turn_queue = TurnQueue::new(db.clone(), Arc::clone(&outbox), cfg.turn, cfg.rules);
     turn_queue.set_probe(Arc::new(jarvis_channels::launch::HttpProbe::new(home.to_path_buf())));
@@ -1270,9 +1296,10 @@ async fn run(home: &Path) {
 
     // lo storico non cresce senza fine: una pulizia all'avvio e poi una al giorno, 30 giorni di memoria
     let pdb = db.clone();
+    let diary_days = cfg.retrospectives.keep_days;
     tokio::spawn(async move {
         loop {
-            let n = store::prune(&pdb, 30);
+            let n = store::prune(&pdb, 30) + jarvis_channels::retro::prune(&pdb, diary_days, store::now_ms());
             jarvis_channels::media::prune();
             if n > 0 {
                 note(&pdb, "pulizia", &format!("{n} righe oltre 30 giorni"));
@@ -1280,6 +1307,17 @@ async fn run(home: &Path) {
             tokio::time::sleep(Duration::from_secs(86_400)).await;
         }
     });
+
+    // one retrospective at a time (retro/run.rs), each step on disk: a stop in the middle goes on at the next start
+    if outbox.diary.get().is_some() {
+        let retro = jarvis_channels::retro::Retro::new(home.to_path_buf(), db.clone(), retro_cfg);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(jarvis_channels::retro::EVERY).await;
+                retro.tick(store::now_ms()).await;
+            }
+        });
+    }
 
     // jobs.json cambia da fuori (cron add/rm/edit, l'aggancio al taglio): si ricaricano i job senza riavviare
     let (sch, h, ldb) = (Arc::clone(&scheduler), home.to_path_buf(), db.clone());

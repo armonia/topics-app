@@ -1,85 +1,90 @@
 /**
- * boardTabCounts — quanti task ci sono, per stato, dietro una tab «Board».
+ * boardTabCounts: how a card stands, and how many cards of a board stand so.
  *
- * L'aritmetica sta QUI, fuori dal disegno, per la stessa ragione per cui ci sta
- * quella della riga di sidebar: è la parte che si può verificare senza montare
- * niente, e le due superfici che la usano — la riga «Board» in sidebar e la tab
- * — devono contare allo STESSO modo o la stessa board dice due numeri diversi
- * in due punti dello schermo.
+ * ONE RULE (`cardStanding`) for every surface that says a number or a colour of
+ * a card: the squares of the board and their legend (`cardTone`), the sidebar's
+ * Board tile, the board tab, a project's board chip, the new tab page. Before,
+ * the tile read the lit rows of the attention state: closed cards stayed in it,
+ * cards that waited outside Review were missing, and one screen said two numbers.
  */
-import type { BoardTask, TaskStatus } from './board';
+import { isAgentWorking } from '../../../shared/board-base';
+import { trayLitGroups, trayLitReason, type TrayGroup } from '../../../shared/tray-board';
+import { waitsOnPerson } from './waitsOnPerson';
+import { rowState, type RowState } from './rowState';
+import type { BoardTask } from './board';
 
 /**
- * Gli stati che una tab riassume: chi aspetta te, e chi sta lavorando.
+ * THE THREE NUMBERS OF A BOARD, one per way a card stands (`loaderState.ts`,
+ * `statusVisual.ts`). A card is in ONE of them, never in two:
  *
- * DUE, non cinque, ed è la stessa scelta già fatta per la riga di sidebar
- * (`SUMMARY_STATUSES` viveva là, ora vive qui perché ora ha due lettori): «i
- * primi devono essere quelli che cambiano una decisione». `backlog` e `todo`
- * sono una coda — saperne il numero non fa fare niente di diverso — e `done` è
- * lavoro chiuso: la board si annuncia per il lavoro APERTO.
+ *   needsYou  it waits for the person (`waitsOnPerson`, the board's own filter), even
+ *             with its agent still on it, or its agent is stopped on their yes: amber, still
+ *   working   an agent is on it now: the working loader
+ *   pending   it waits on something that is not you: in Todo deferred on a
+ *             condition (`dispatch_state = waiting`), or past its agent and
+ *             waiting on its checks (`checks_state = running`): the pending
+ *             loader. The land queue is not here: the global feed drops
+ *             its land intent (`FEED_OMITTED_TASK_FIELDS`), so no count can read it
  *
- * L'ordine è anche quello in cui si rinuncia quando lo spazio finisce: si perde
- * «in corso», mai «review».
+ * Order is the order of what you would act on first; zeros are left out, so a
+ * board with nothing open shows nothing.
  */
-export const SUMMARY_STATUSES: readonly TaskStatus[] = ['review', 'in_progress'];
+export type WorkCountKind = 'needsYou' | 'working' | 'pending';
 
-export interface StatusCount {
-  status: TaskStatus;
+export interface WorkCount {
+  kind: WorkCountKind;
   n: number;
 }
 
-/**
- * I conteggi da mostrare, nell'ordine di `SUMMARY_STATUSES` e SENZA gli zeri.
- *
- * Uno zero non è un'informazione che vale un glifo: «review 0» accanto a «in
- * corso 3» si legge come una colonna vuota da guardare, e su una tab larga
- * 150px occupa il posto del numero che invece conta. Chi non ha lavoro aperto
- * semplicemente non compare — e una board senza niente aperto non mostra nulla,
- * cioè torna esattamente com'era prima.
- *
- * `projectId` restringe il conto alla board di UN progetto (la tab `kanban`);
- * omesso, conta tutto (la tab `board`, che è la board generale).
- */
-export function boardTabCounts(
-  tasks: readonly BoardTask[] | null | undefined,
-  /** One board, or several (a parent plus the projects merged into it). */
-  projectId?: string | readonly string[] | null,
-): StatusCount[] {
-  const out: StatusCount[] = [];
-  for (const status of SUMMARY_STATUSES) {
-    let n = 0;
-    for (const t of tasks ?? []) {
-      if (projectId && !(typeof projectId === 'string' ? t.projectId === projectId : projectId.includes(t.projectId))) continue;
-      if (status === 'review') n += reviewWaitingOf(t);
-      else if (t.status === status) n++;
-    }
-    if (n > 0) out.push({ status, n });
+export const WORK_COUNT_ORDER: readonly WorkCountKind[] = ['needsYou', 'working', 'pending'];
+
+export type StandingCard = Pick<BoardTask, 'status' | 'archived' | 'dispatchState' | 'waitOnPerson' | 'reviewPlace'> & Partial<Pick<BoardTask, 'checksState' | 'workHeld'>>;
+
+/** The facts of the one table (`rowState`) that a board counts. */
+const COUNTED: Partial<Record<RowState, WorkCountKind>> = { 'needs-you': 'needsYou', working: 'working', waiting: 'pending' };
+
+/** How one card stands, or null: closed, archived, or still with nobody on it (a queue is not work). */
+export function cardStanding(t: StandingCard): WorkCountKind | null {
+  if (t.status === 'done' || t.archived) return null;
+  // In review without waiting on a person is the CI phase.
+  const pastAgent = (t.status === 'in_progress' || t.status === 'review') && !isAgentWorking(t.dispatchState);
+  return COUNTED[rowState({
+    tier: null,
+    asks: waitsOnPerson(t),
+    working: t.status !== 'review' && (t.dispatchState === 'starting' || t.dispatchState === 'working'),
+    waiting: t.status === 'todo' ? t.dispatchState === 'waiting' : pastAgent && t.checksState === 'running',
+  })] ?? null;
+}
+
+/** How many of these cards wait for the person and how many are at work: the pill of a chat, of a project and of a folder. */
+export function cardsStanding(cards: readonly StandingCard[]): { waiting: number; working: number } {
+  const stand = cards.map(cardStanding);
+  return { waiting: stand.filter((s) => s === 'needsYou').length, working: stand.filter((s) => s === 'working').length };
+}
+
+type CountedCard = StandingCard & Pick<BoardTask, 'projectId'>;
+
+/** One board, several (a parent plus the projects merged into it), or none: every board. */
+type Boards = string | readonly string[] | null | undefined;
+
+/** The cards a board draws. `tasks` is the board's feed: a step is in it only when it has no open card to sit in. */
+function cardsOn<T extends CountedCard>(tasks: readonly T[] | null | undefined, projectId: Boards): readonly T[] {
+  return (tasks ?? []).filter((t) => !projectId || (typeof projectId === 'string' ? t.projectId === projectId : projectId.includes(t.projectId)));
+}
+
+/** The three numbers for a board, cards and not the things they ask. */
+export function boardWorkCounts(tasks: readonly CountedCard[] | null | undefined, projectId: Boards): WorkCount[] {
+  const n: Record<WorkCountKind, number> = { needsYou: 0, working: 0, pending: 0 };
+  for (const t of cardsOn(tasks, projectId)) {
+    const kind = cardStanding(t);
+    if (kind) n[kind]++;
   }
-  return out;
+  return WORK_COUNT_ORDER.map((kind) => ({ kind, n: n[kind] })).filter((c) => c.n > 0);
 }
 
-/**
- * What one feed card adds to «review»: itself when it waits on a person
- * (the server's `waitOnPerson`, the CI column left out), plus its steps that do
- * (`subtaskReviewCount`, from the server). The feed holds roots only, and a
- * step in review under a parent in backlog was in the Plan's count and in no
- * column's: the Kanban said 3 where the Plan said 8.
- */
-export function reviewWaitingOf(t: Pick<BoardTask, 'status' | 'waitOnPerson' | 'subtaskReviewCount'>): number {
-  return (t.status === 'review' && t.waitOnPerson ? 1 : 0) + (t.subtaskReviewCount ?? 0);
-}
-
-/**
- * The Board row's counts in the sidebar: the lit cards of every board (ATTN-16:
- * review, parked, a wait mid-turn, from the attention state) on the review
- * glyph, which is the slot that says «waits for you», and the cards in progress
- * as they are. Same order and same rule on the zeros as `boardTabCounts`.
- */
-export function boardRowCounts(
-  byStatus: Partial<Record<TaskStatus, readonly BoardTask[]>> | undefined,
-  lit: number,
-): StatusCount[] {
-  return SUMMARY_STATUSES
-    .map((status) => ({ status, n: status === 'review' ? lit : byStatus?.[status]?.length ?? 0 }))
-    .filter((c) => c.n > 0);
+/** The cards behind the needs-you number, by why they wait: what the tab's tooltip says the number is made of. */
+export function boardWaitGroups(tasks: readonly (CountedCard & Pick<BoardTask, 'id' | 'text'>)[] | null | undefined, projectId: Boards): TrayGroup[] {
+  return trayLitGroups(cardsOn(tasks, projectId).filter((t) => cardStanding(t) === 'needsYou').map((t) => ({
+    id: t.id, title: t.text, projectId: t.projectId, reason: trayLitReason(t.status === 'review' ? 'review' : t.waitOnPerson?.reason),
+  })));
 }

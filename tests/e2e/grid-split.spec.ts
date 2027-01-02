@@ -223,17 +223,17 @@ test.describe("Grid Split System", () => {
       // `body.textContent()` per le parole "Terminal"/"Browser"/"Git" — passava
       // anche col menu chiuso, perché quelle parole stanno pure altrove nella
       // pagina. Ora si asserisce il menu vero e le sue righe vere.
-      const addBtn = page.locator('[role="main"] [data-testid="pane-add-menu-trigger"]').first();
+      const addBtn = page.locator('[role="main"] [data-testid="new-tab-button"]').first();
       await expect(addBtn).toBeVisible({ timeout: 10_000 });
       await addBtn.click();
 
-      const menu = page.locator('[data-testid="pane-add-menu"]').last();
+      const menu = page.locator('[data-testid="new-tab-create"]').last();
       await expect(menu).toBeVisible({ timeout: 5000 });
 
       // Un tipo utility può mancare se è già presente nel gruppo (i singleton
       // vengono filtrati da availableTypesForGroup) — se ne pretende almeno uno.
       const utilityRows = menu.locator(
-        '[data-testid="pane-add-menu-terminal"], [data-testid="pane-add-menu-browser"], [data-testid="pane-add-menu-git"]',
+        '[data-testid="new-tab-create-terminal"], [data-testid="new-tab-create-browser"], [data-testid="new-tab-create-git"]',
       );
       await expect
         .poll(() => utilityRows.count(), {
@@ -726,12 +726,12 @@ test.describe("Grid Split System", () => {
       await expect(tab).toBeVisible({ timeout: 5000 });
       await tab.click({ button: 'right' });
 
-      // The split commands are in the Layout level of the tab's sheet.
-      const ctxMenu = await openSheetLevel(page, 'layout');
+      // The split commands are in the «This tab» level of the tab's sheet.
+      const ctxMenu = await openSheetLevel(page, 'this-tab');
 
       // Verify both split options are present
-      await expect(ctxMenu.getByText('Dividi a destra')).toBeVisible();
-      await expect(ctxMenu.getByText('Dividi in basso')).toBeVisible();
+      await expect(ctxMenu.getByRole('menuitem', { name: 'Dividi a destra', exact: true })).toBeVisible();
+      await expect(ctxMenu.getByRole('menuitem', { name: 'Dividi in basso', exact: true })).toBeVisible();
 
       // Close the menu
       await page.keyboard.press('Escape');
@@ -775,7 +775,7 @@ test.describe("Grid Split System", () => {
       // Right-click a tab → "Reimposta pannelli" is offered on a nested layout.
       const tab = page.locator('[role="main"] [draggable="true"]').first();
       await tab.click({ button: 'right' });
-      const resetBtn = (await openSheetLevel(page, 'layout')).getByText('Reimposta pannelli', { exact: true });
+      const resetBtn = (await openSheetLevel(page, 'this-tab')).getByRole('menuitem', { name: 'Reimposta pannelli', exact: true });
       await expect(resetBtn, 'nested layout must offer Reimposta pannelli').toBeVisible({ timeout: 3000 });
       await resetBtn.click();
 
@@ -869,8 +869,8 @@ test.describe("Grid Split System", () => {
         timeout: 10_000,
       });
       await tab.click({ button: 'right' });
-      const ctxMenu = await openSheetLevel(page, 'layout');
-      const splitDown = ctxMenu.getByText('Dividi in basso', { exact: true });
+      const ctxMenu = await openSheetLevel(page, 'this-tab');
+      const splitDown = ctxMenu.getByRole('menuitem', { name: 'Dividi in basso', exact: true });
       await expect(
         splitDown,
         "il menu contestuale di una tab di progetto deve offrire «Dividi in basso»: senza, non c'è niente da appiattire e questo AC non è verificabile",
@@ -903,7 +903,7 @@ test.describe("Grid Split System", () => {
       // Flatten from any project tab's context menu.
       const anyTab = page.locator('[role="main"] [draggable="true"]').first();
       await anyTab.click({ button: 'right' });
-      const resetBtn = (await openSheetLevel(page, 'layout')).getByText('Reimposta pannelli', { exact: true });
+      const resetBtn = (await openSheetLevel(page, 'this-tab')).getByRole('menuitem', { name: 'Reimposta pannelli', exact: true });
       await expect(resetBtn, 'project window with a stack must offer Reimposta pannelli').toBeVisible({ timeout: 3000 });
       await resetBtn.click();
 

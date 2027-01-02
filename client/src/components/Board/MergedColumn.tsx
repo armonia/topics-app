@@ -10,7 +10,7 @@
  * order the split board never shows. A click still opens the card.
  */
 import type { WorkflowColumn } from '../../../../shared/workflow';
-import { columnOfTask } from '../../../../shared/workflow';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { STATUS_LABEL, type BoardTask } from '../../lib/board';
 import { StatusIcon } from './atoms';
 import { Card, type ColumnProps } from './Card';
@@ -22,7 +22,7 @@ import { useCardRenderer } from './useCardRenderer';
 export type MergedColumnProps = ColumnProps & { columns: readonly WorkflowColumn[] };
 
 function StatusChip({ task, columns }: { task: BoardTask; columns: readonly WorkflowColumn[] }) {
-  const column = columnOfTask(columns, task);
+  const column = columnOfCard(columns, task);
   const label = column && column.id !== column.base ? column.label : STATUS_LABEL[task.status];
   return (
     <span
@@ -32,15 +32,16 @@ function StatusChip({ task, columns }: { task: BoardTask; columns: readonly Work
   );
 }
 
-export function MergedColumn({ tasks, columns, draft, inLane = false, ...input }: MergedColumnProps) {
+export function MergedColumn({ tasks, columns, draft, lead, inLane = false, ...input }: MergedColumnProps) {
   const renderCard = useCardRenderer({ ...input, dragDisabled: true }, Card);
-  if (tasks.length === 0 && !draft) return null;
+  if (tasks.length === 0 && !draft && !lead) return null;
   return (
     <div
       data-testid="kanban-column-merged" data-lane-column={inLane || undefined}
       className={inLane ? 'flex flex-col' : `${COLUMN_FRAME} ${COLUMN_WIDTH.list}`}
     >
       <div className={`flex flex-col gap-2 ${inLane ? '' : 'px-2 py-2'}`}>
+        {lead}
         {draft && <DraftCard draft={draft} />}
         {tasks.map((t) => (
           <div key={t.id} className="min-w-0">

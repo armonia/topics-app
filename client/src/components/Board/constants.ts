@@ -1,9 +1,10 @@
 import type { LucideIcon } from 'lucide-react';
-import { CalendarClock, PackageCheck, Square, TimerOff } from 'lucide-react';
+import { FACT_SIGNALS, NEUTRAL_CHIP } from '../../lib/rowState';
+import { PackageCheck, Square, TimerOff } from 'lucide-react';
 import { MAX_FANOUT, PARKED_STOPPED, PARKED_WAITED_OUT } from '../../lib/board';
 import type { TaskLabel, TaskStatus } from '../../lib/board';
 import { EFFORT_TIERS } from '../../lib/effortTiers';
-import { STATUS_CHIP, STATUS_ICON } from '../../lib/statusVisual';
+import { STATUS_CHIP } from '../../lib/statusVisual';
 
 /** Compact prose for the shared ChatMarkdown renderer inside small board
  *  surfaces (session slices, comments, task description): small text, tight
@@ -52,9 +53,14 @@ export const PRIORITY_DOT: Record<number, string> = {
 };
 // 4-first: the dispatch queue serves higher priorities first.
 export const PRIORITY_ORDER = [4, 3, 2, 1, 0] as const;
-export const PRIORITY_LABEL: Record<number, string> = {
-  4: 'Urgente', 3: 'Alta', 2: 'Media', 1: 'Bassa', 0: 'Minima',
+const PRIORITY_LABEL_KEY: Record<number, string> = {
+  4: 'task.priority.urgent', 3: 'task.priority.high', 2: 'task.priority.medium', 1: 'task.priority.low', 0: 'task.priority.minimal',
 };
+/** The priority's name in the reader's language; undefined for a number out of range. */
+export function priorityLabel(tr: (key: string) => string, priority: number): string | undefined {
+  const key = PRIORITY_LABEL_KEY[priority];
+  return key ? tr(key) : undefined;
+}
 
 /**
  * The colour of a kanban column, on its glyph.
@@ -97,7 +103,7 @@ export const STATUS_ICON_COLOR: Record<TaskStatus, string> = {
 // tint under it being the same `-500/15` in both themes. Light reads `-800`,
 // dark keeps the `-300` it always had. Same rule on every chip of the card
 // (`Card.tsx`, `CardLive.tsx`, `atoms.tsx`).
-export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; titleKey?: string; Icon?: LucideIcon }> = {
+export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; titleKey?: string; Icon?: LucideIcon; pending?: boolean }> = {
   // RIPIEGO, non la voce principale: da quando ogni card in `todo` porta la sua
   // ragione (`task.queueReason`, risolta dal server) questi due si disegnano solo
   // se quella manca — cioè se il server non è riuscito a calcolarla. Restano
@@ -112,24 +118,27 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // CONTRARIO — «altri aspettano questa» (vedi `waitingOnThisChip`) — e due
   // fatti opposti non possono condividere un'etichetta, qualunque cosa dica il
   // tooltip. Un tooltip, poi, su un telefono non esiste.
-  waiting: { textKey: 'board.dispatch.waiting', cls: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300', titleKey: 'board.dispatch.waiting.title', Icon: CalendarClock },
-  starting: { textKey: 'board.dispatch.starting', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
+  //
+  // Its sign is the hourglass of the one table (`lib/rowState`): the card waits
+  // on something that is not you, and time passes by itself.
+  waiting: { textKey: 'board.dispatch.waiting', cls: FACT_SIGNALS.waiting.chip, titleKey: 'board.dispatch.waiting.title', Icon: FACT_SIGNALS.waiting.sign! },
+  starting: { textKey: 'board.dispatch.starting', cls: STATUS_CHIP.working },
   working: { textKey: 'board.dispatch.working', cls: STATUS_CHIP.working },
   // Both live in Review, but they ask different things of the human:
   // needs_input = the agent ASKED (answer required); delivered = clean
   // hand-off, the agent believes it's done (approve/reject).
   // Amber with the "your turn" mark, the same as every other "awaiting you"
   // in the app (`lib/statusVisual.ts`): rose is the Review COLUMN, not a state.
-  needs_input: { textKey: 'board.dispatch.needsInput', cls: STATUS_CHIP.wait, Icon: STATUS_ICON.wait },
+  needs_input: { textKey: 'board.dispatch.needsInput', cls: FACT_SIGNALS['needs-you'].chip, Icon: FACT_SIGNALS['needs-you'].sign! },
   delivered: { textKey: 'board.dispatch.delivered', cls: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300', titleKey: 'board.dispatch.delivered.title', Icon: PackageCheck },
   // Same state as `delivered`, opposite meaning: the reaper pushed the card into
   // review after every attempt was spent, so nobody handed anything over. Green
   // "consegnato" on that card is a promise the thread does not keep — the human
-  // opens it expecting work to judge and finds a run that died. Amber, and the
+  // opens it expecting work to judge and finds a run that died. Neutral, and the
   // word says who moved it.
   delivered_by_system: {
     textKey: 'board.dispatch.deliveredBySystem',
-    cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+    cls: NEUTRAL_CHIP,
     titleKey: 'board.dispatch.deliveredBySystem.title',
     Icon: PackageCheck,
   },
@@ -148,7 +157,7 @@ export const DISPATCH_CHIP: Record<string, { textKey: string; cls: string; title
   // config issue the human must fix first (no worktree / project unresolvable).
   // The specific reason rides in task.dispatchError → shown as the chip tooltip.
   failed: { textKey: 'board.dispatch.failed', cls: `${STATUS_CHIP.danger} ring-1 ring-red-400/40` },
-  blocked: { textKey: 'board.dispatch.blocked', cls: 'bg-amber-500/15 text-amber-800 dark:text-amber-300' },
+  blocked: { textKey: 'board.dispatch.blocked', cls: FACT_SIGNALS['needs-you'].chip },
   // 'stopped' = l'ha fermato una PERSONA (menu della card o bottone del
   // drawer). Neutro per costruzione: non è un fallimento e non c'è niente da
   // sistemare — il turno è stato tagliato e il task aspetta che tu lo rimetta
@@ -199,7 +208,7 @@ export type TaskSurface =
   // store (see state/taskBrowserTabs + state/taskBrowserLayout).
   | { id: 'browser'; kind: 'browser'; label: string };
 
-/** The tool the session is running RIGHT NOW: name, its input cut to one line, since when. */
+/** The tool the session is running RIGHT NOW: name, its input cut to one line (a command to its head, with its lines), since when. Never printed as it is: `sayLine` says it. */
 export interface LiveTool { name: string; input: string | null; since: number }
 
 /**
@@ -220,6 +229,8 @@ export interface RetryWait {
 /** Live per-turn usage pushed by the dispatcher (`task:usage-live`, transient). */
 export interface LiveUsage {
   turnStartedAt: number; baseMs: number; liveTokens: number; model: string | null;
+  /** The run waits (a question, a permission, a freeze): the time stands still at `baseMs`. */
+  held?: boolean;
   /** What the agent is doing now, or null when no tool is running / unknown. */
   lastTool?: LiveTool | null;
   /**
@@ -277,17 +288,17 @@ export const diffFocusPath = (focus: string | null | undefined): string | null =
   focus?.startsWith(DIFF_FOCUS_PREFIX) ? focus.slice(DIFF_FOCUS_PREFIX.length) : null;
 
 /**
- * L'etichetta testuale di un chip nelle barre strette della board (riga di
- * controlli del composer, filtri inline della kanban): sparisce quando il
- * CONTENITORE `@container` scende sotto i 448px, lasciando il chip con la sola
- * icona più il suo `title`.
- *
- * Perché sul contenitore e non sul viewport: queste barre vivono dentro una
- * pane, e una pane può essere molto più stretta di qualunque breakpoint `sm:`
- * — che guarda la finestra e quindi non scatta mai. Stesso schema del composer
- * della chat (`ChatInput.tsx` + `ProviderModelPicker.tsx`).
+ * A chip of the task composer, whenever the composer is not at its full width (a phone, a tablet, a narrow pane): the glyph
+ * on top and one short word under it, so four choices fit in one row and each says what it is. The whole phrases need the
+ * full width (42rem): on a tablet they cut the first choice, halved the third and pushed the fourth out of sight.
+ * On the container and not the viewport: a pane can be far narrower than any `sm:` breakpoint.
  */
-export const CHIP_LABEL = 'truncate @max-[28rem]:hidden';
+export const CHIP_STACK = '@max-[41rem]:min-w-0 @max-[41rem]:max-w-24 @max-[41rem]:flex-1 @max-[41rem]:shrink @max-[41rem]:flex-col @max-[41rem]:justify-center @max-[41rem]:gap-0.5 @max-[41rem]:px-0.5';
+export const CHIP_CHEVRON = 'h-3 w-3 shrink-0 text-app-text-muted @max-[41rem]:hidden';
+/** The two ways a chip says itself: the phrase beside the glyph, or the short word under it. */
+export const CHIP_PHRASE = 'truncate @max-[41rem]:hidden';
+export const CHIP_WORD = 'hidden w-full truncate text-center text-mini leading-none @max-[41rem]:block';
+export const CHIP_DOT = 'h-1.5 w-1.5 shrink-0 rounded-full @max-[41rem]:my-0.75';
 
 /**
  * Da quanti caratteri in su il riassunto di una card in review si RIPIEGA.
@@ -357,6 +368,10 @@ export const TOOLBAR_CONTROL_H = 'h-6 coarse:h-11';
 /** The width of an icon-only toolbar control: square with `TOOLBAR_CONTROL_H`. */
 export const TOOLBAR_ICON_W = 'w-6 coarse:w-11';
 
+/** The box of a control the bar draws as a bare glyph; `named` (the phone's sheet) leaves room for its words. */
+export const toolbarGlyphClass = (named: boolean) =>
+  `rounded ${TOOLBAR_CONTROL_H} ${named ? 'flex items-center gap-1.5 px-2 text-compact leading-4' : `grid ${TOOLBAR_ICON_W} place-items-center`}`;
+
 /**
  * THE SHELL OF EVERY FILTER CONTROL in the board toolbar: the search box, the
  * priority/assignee token field, the labels chip and the project picker wear
@@ -378,31 +393,9 @@ export const TOOLBAR_ICON_W = 'w-6 coarse:w-11';
  * The height is not spelled here: it is `TOOLBAR_CONTROL_H`, the one the whole
  * row wears.
  */
-/**
- * The focus ring of a filter control: 1px, INSET, on the SHELL.
- *
- * The app's one focus rule (`index.css`, `@layer base`) paints
- * `outline: 2px solid var(--primary)` with `outline-offset: 2px` on every
- * button and input. On a 24px-tall control that ring is drawn OUTSIDE the
- * rounded rectangle and escapes the field. A ring is a box-shadow, so it costs
- * no layout, and `ring-inset` cannot leave the shell by construction.
- *
- * Two selectors because this class dresses two kinds of element: a chip IS the
- * focus target (`focus-visible:`), a field CONTAINS it
- * (`has-[:focus-visible]:`). Nothing in `index.css` changes - on a normal-sized
- * button the global offset ring is right, and rewriting it would reach the
- * whole app.
- *
- * It also fills a hole: `filterInputClass` carries `outline-none` with no
- * replacement, so tabbing onto the search input showed nothing at all.
- */
-export const filterFocusRingClass =
-  'outline-none focus-visible:outline-none has-[:focus-visible]:outline-none ' +
-  'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/70 ' +
-  'has-[:focus-visible]:ring-1 has-[:focus-visible]:ring-inset has-[:focus-visible]:ring-primary/70';
-
+/** `focus-box`: the shell is what a person sees as the field, so it wears the focus. */
 export const filterFieldClass = (active: boolean) =>
-  `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 rounded-md px-2 text-mini transition-colors ${filterFocusRingClass} ${
+  `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 rounded-md px-2 text-mini transition-colors focus-box ${
     active
       ? 'bg-black/15 text-app-text dark:bg-white/15'
       : 'bg-black/5 text-app-text-heading hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10'
@@ -416,7 +409,7 @@ export const filterFieldClass = (active: boolean) =>
  * 24 pixels (usability audit, 04/10, WCAG 2.5.8).
  */
 export const filterInputClass =
-  `${TOOLBAR_CONTROL_H} min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder`;
+  `${TOOLBAR_CONTROL_H} min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text placeholder:text-app-placeholder`;
 
 /**
  * A PILL inside the token field: the value the field holds. It sits on an
@@ -471,3 +464,8 @@ export const NO_FILTERS: BoardFilters = { priority: [], assignedTo: [], text: ''
  *  control (it already has a search box and an inline chip strip of its own),
  *  and the origin axes, which have their own bar (`OriginFilterBar`). */
 export type BoardFieldFilters = Omit<BoardFilters, 'projectId' | 'owners' | 'channels' | 'hideInProgress' | 'needsMe' | 'forYou'>;
+
+/** The filters that live in the sheet: the search field already shows its own as tokens. */
+export function sheetFilterCount(f: BoardFilters): number {
+  return f.projectId.length + (f.owners?.length ?? 0) + (f.channels?.length ?? 0) + (f.hideInProgress ? 1 : 0) + (f.needsMe ? 1 : 0);
+}

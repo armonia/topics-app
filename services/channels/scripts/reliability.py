@@ -4,7 +4,7 @@
 Per gli ultimi N giorni, per canale e per proprietario/ospiti: messaggi chiusi senza nessun invio, tempo alla prima
 risposta, turni che hanno tenuto ferma la chat oltre 15 minuti, turni falliti, invii falliti.
 `--thresholds` esce 1 se: risposta mancante al proprietario > 2%, p90 della prima risposta al proprietario > 10 min,
-un turno di chat fermo oltre 30 min nelle ultime 24 h, e sulla consegna delle ultime 24 h: un messaggio perso in uscita,
+un turno di chat che per oltre 30 min non manda nessun messaggio alla persona (ultime 24 h), e sulla consegna delle ultime 24 h: un messaggio perso in uscita,
 un messaggio WhatsApp senza ricevuta di consegna dopo un'ora, eventi Discord arrivati più volte (sessioni del gateway
 rimaste vive: 20 messaggi o più), una conversazione ferma sull'ultimo messaggio del proprietario (non una presa d'atto),
 una promessa aperta senza seguito, un lavoro annunciato e non registrato.
@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import sqlite3
 import sys
 import tempfile
@@ -37,6 +38,7 @@ CLOSE_MARKS = ("testo_finale_privato", "ospite_senza_risposta", "risposta_in_str
                "bg_staccato_non_letto", "bg_non_letto", "risposta_a_voce", "voce_non_riuscita", "invito_privato",
                "ripresa_fallita", "scaduto_dopo_invio", "quota:in_attesa", "quota:lasciato", "richiesta_a_jarvis",
                "richiesta_al_proprietario", "richiesta_senza_novita")
+LATE_MARKS = ("bg_non_letto", "bg_staccato_non_letto")
 
 
 def connect(path):
@@ -91,6 +93,7 @@ def load(db_path, cfg_path):
 
     out = defaultdict(list)  # id del turno -> righe outbox
     outbox_failed = []
+    conversation_sends = defaultdict(list)  # (chat, thread) -> when a message reached the person, whatever sent it
     orphans = []  # `manda:` senza id (JARVIS_TURN_ID assente): si attribuiscono dopo, per chat e ora
     for r in db.execute("SELECT id, channel, chat, thread, origin, status, created, sent_at, error FROM outbox"):
         r = dict(r)
@@ -100,6 +103,8 @@ def load(db_path, cfg_path):
         r["delivered"] = r["status"] == "sent" or (r["status"] == "revocato" and "già nella chat" in (r["error"] or ""))
         if r["status"] in ("failed", "cancelled"):
             outbox_failed.append(r)
+        if r["delivered"] and r["origin"] != "revoca":
+            conversation_sends[(r["chat"], r["thread"] or "")].append(r["at"])
         kind, _, rest = r["origin"].partition(":")
         if kind in REPLY_PREFIXES + ("conferma",):
             tid = rest.split(":")[0]
@@ -117,7 +122,7 @@ def load(db_path, cfg_path):
             logs[int(m.group(1))].append((t, what, detail))
         elif what in ("attesa_detta", "fermato_dal_proprietario"):
             key_logs[detail].append((t, what))
-    return turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans
+    return turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans, conversation_sends
 
 
 def classify(t, owner_discord):
@@ -139,7 +144,7 @@ def classify(t, owner_discord):
 def analyse(args):
     now = int(time.time() * 1000)
     since = now - args.days * 86_400_000
-    turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans = load(args.db, args.config)
+    turns, seen, out, outbox_failed, logs, key_logs, owner_discord, orphans, conversation_sends = load(args.db, args.config)
 
     for t in turns.values():
         t["kind"], t["role"] = classify(t, owner_discord)
@@ -176,8 +181,10 @@ def analyse(args):
         lasciano solo `risposta_in_streaming` nel registro."""
         xs = [r["at"] for r in out.get(tid, []) if r["kind"] in REPLY_PREFIXES and r["delivered"]]
         xs += [x for x, what, _ in logs.get(tid, []) if what == "risposta_in_streaming"]
+        # answered by the turn its message had joined, under that turn's id: the line ends with the time of that send
+        xs += [int(d.rsplit(" ", 1)[1]) for _, what, d in logs.get(tid, []) if what == "risposta_dal_turno_in_volo"]
         if after is not None:
-            xs = [x for x in xs if x >= after] or xs
+            xs = [x for x in xs if x >= after]
         return xs
 
     def sent_kinds(tid):
@@ -242,7 +249,10 @@ def analyse(args):
 
     def close_of(tid):
         t = turns[tid]
-        xs = [x for x, what, _ in logs.get(tid, []) if what in CLOSE_MARKS or what.startswith("annullato:")]
+        marks = [(x, what) for x, what, _ in logs.get(tid, []) if what in CLOSE_MARKS or what.startswith("annullato:")]
+        # a later round writes a failed read of the launches under the same turn id, hours after the chat was freed:
+        # it dates the close only when the turn left no other mark
+        xs = [x for x, what in marks if what not in LATE_MARKS] or [x for x, _ in marks]
         xs += [r["created"] for r in out.get(tid, []) if r["kind"] == "turno"]
         nxt = next((x for x in by_key[t["key"]] if x["id"] > tid and x["status"] != "unito"), None)
         lim = nxt["arrival"] if nxt else now
@@ -297,6 +307,12 @@ def analyse(args):
 
     window = [t for t in turns.values() if t["arrival"] >= since]
     orphans_since = [r for r in orphans if r["created"] >= since]
+
+    def longest_silence(t, end):
+        """The longest stretch of the turn, from arrival to end, in which the person received nothing."""
+        sends = conversation_sends.get((t["chat"], t["thread"] or ""), []) + sent_times(t["id"])
+        marks = [t["arrival"], *sorted(x for x in sends if t["arrival"] < x < end), end]
+        return max(b - a for a, b in zip(marks, marks[1:]))
 
     # ---- 1-2: senza risposta e prima risposta, per canale e ruolo
     groups = defaultdict(lambda: {"chiusi": 0, "senza": [], "lat": [], "aperti": 0})
@@ -407,20 +423,24 @@ def analyse(args):
     miss = len(o["senza"]) / o["chiusi"] if o["chiusi"] else 0
     p90 = pct(o["lat"], .9) or 0
     day = now - 86_400_000
-    recent = [x for x in chat_long if x[1] > 30 * MIN and x[3] >= day]
+    # a long turn that keeps writing is working, not stuck: what counts is how long the person heard nothing
+    recent = [x for x in chat_long if x[3] >= day and longest_silence(x[0], x[3]) > 30 * MIN]
     bad = []
     if miss > 0.02:
         bad.append(("risposta_mancante", f"risposta mancante al proprietario {100 * miss:.1f}% > 2%"))
     if p90 > 10 * MIN:
         bad.append(("p90_prima_risposta", f"p90 prima risposta al proprietario {fmt_min(p90)} > 10m"))
     if recent:
-        bad.append(("turno_fermo", f"{len(recent)} turni di chat pending oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})"))
+        bad.append(("turno_fermo", f"{len(recent)} turni di chat senza un messaggio alla persona per oltre 30 min nelle ultime 24 h ({', '.join(str(x[0]['id']) for x in recent[:8])})"))
     for label, ids in delivery_last_day(args.db, now):
         refs = f" ({', '.join(map(str, ids[:8]))})" if ids else ""
         print(f"{label}: {len(ids)}{refs}")
         if label.startswith("eventi Discord") and len(ids) >= 20 or not label.startswith("eventi Discord") and ids:
             bad.append((slug(label), f"{len(ids)} {label}{refs}"))
     print("\nSoglie: " + ("ROSSO: " + "; ".join(t for _, t in bad) if bad else "verde"))
+    if args.only:
+        # a check run by whoever reviews the card: it never writes on the board
+        return 1 if args.only in dict(bad) else 0
     if args.thresholds and args.board:
         try:
             api = board_api(args.board, os.environ.get("TOPICS_TOKEN"))
@@ -441,11 +461,16 @@ BOARD_FINGERPRINT = "channel-reliability:"
 BOARD_TITLES = {
     "risposta_mancante": "Canali: troppi messaggi del proprietario senza risposta",
     "p90_prima_risposta": "Canali: la prima risposta al proprietario è lenta",
-    "turno_fermo": "Canali: un turno di chat è fermo da oltre 30 minuti",
+    "turno_fermo": "Canali: una chat è rimasta senza messaggi per oltre 30 minuti",
     "senza_risposta": "Canali: una conversazione è ferma sull'ultimo messaggio del proprietario",
     "promessa_senza_seguito": "Canali: una promessa fatta in chat non ha avuto seguito",
     "lavoro_non_seguito": "Canali: un lavoro annunciato in chat non è stato seguito",
 }
+
+
+def board_bar(key):
+    """The bar of an alarm card: a read-only command that looks at that entry alone, runnable from any folder."""
+    return f"python3 -I {shlex.quote(os.path.abspath(__file__))} --thresholds --only {key}"
 
 
 def board_api(base, token):
@@ -464,7 +489,7 @@ def board_api(base, token):
 
 
 def sync_board(bad, project, state_path, api):
-    """Track a card ID for each active threshold until it turns green."""
+    """Track a card for each active threshold until it turns green, keeping its question on the current text."""
     try:
         with open(state_path, encoding="utf-8") as f:
             state = json.load(f)
@@ -472,14 +497,27 @@ def sync_board(bad, project, state_path, api):
         state = {}
     except (OSError, ValueError):
         state = None
-    rebuild = not isinstance(state, dict) or not all(isinstance(tid, str) and tid for tid in state.values())
+    # an entry is {"id", "text", "since"}; older state files hold the card ID alone
+    if isinstance(state, dict):
+        state = {k: {"id": v} if isinstance(v, str) else v for k, v in state.items()}
+    rebuild = not isinstance(state, dict) or not all(
+        isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"] for e in state.values())
     if rebuild:
         state = {}
     lines, red = [], dict(bad)
     base_path = f"/api/boards/{quote(project, safe='')}/tasks"
     since = time.strftime("%Y-%m-%d %H:%M %z")
     for key, text in red.items():
-        if key in state:
+        entry = state.get(key)
+        if entry:
+            if entry.get("text") != text:
+                start = entry.get("since")
+                api("PATCH", f"{base_path}/{quote(entry['id'], safe='')}", {
+                    "human_ask": f"{text}. Rosso dal {start}." if start else f"{text}. Aggiornato il {since}.",
+                    "human_ask_class": "decision"})
+                entry["text"] = text
+                save_board_state(state_path, state)
+                lines.append(f"voce aggiornata: {key} -> {entry['id']}")
             continue
         ask = f"{text}. Rosso dal {since}."
         card = api("POST", base_path, {
@@ -487,7 +525,7 @@ def sync_board(bad, project, state_path, api):
             "description": f"{ask} Si chiude da sola quando la soglia torna verde.",
             "status": "review", "fingerprint": BOARD_FINGERPRINT + key, "createdBy": "cron:channel-reliability",
             "human_ask": ask, "human_ask_class": "decision",
-            "bar": "reliability.py --thresholds non elenca più questa voce",
+            "bar": board_bar(key),
         })
         tid = card.get("id")
         if not isinstance(tid, str) or not tid:
@@ -496,11 +534,14 @@ def sync_board(bad, project, state_path, api):
         if card.get("status") != "review":
             api("PATCH", f"{base_path}/{quote(tid, safe='')}",
                 {"status": "review", "human_ask": ask, "human_ask_class": "decision"})
-        state[key] = tid
+        elif card.get("humanAsk") and not card["humanAsk"].startswith(f"{text}. "):
+            # an open card found again after the state file was lost still asks the old text
+            api("PATCH", f"{base_path}/{quote(tid, safe='')}", {"human_ask": ask, "human_ask_class": "decision"})
+        state[key] = {"id": tid, "text": text, "since": since}
         save_board_state(state_path, state)
         lines.append(f"voce nel «Ti aspetta»: {key} -> {tid}")
     for key in state.keys() - red.keys():
-        api("PATCH", f"{base_path}/{quote(state[key], safe='')}", {"status": "done"})
+        api("PATCH", f"{base_path}/{quote(state[key]['id'], safe='')}", {"status": "done"})
         del state[key]
         save_board_state(state_path, state)
         lines.append(f"voce chiusa (verde): {key}")
@@ -546,6 +587,9 @@ ACK_WORDS = {"ok", "okay", "oki", "va", "bene", "benissimo", "grazie", "perfetto
              "certo", "d'accordo", "daccordo", "ricevuto", "chiaro", "capito", "bravo"}
 # invio di un bot che conta come seguito: i `bg:` sono avvisi automatici dei lavori, non risposte
 BOT_SENDS = "SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent' AND origin NOT LIKE 'bg:%'"
+# A promise is also kept by the result of its job (`bg:<n>:esito…`), which says how the promised work went: on 01/01 a
+# promise was red for 20 hours with three results already sent. It still does not answer a message the owner wrote.
+JOB_RESULTS = "SELECT chat, COALESCE(thread, ''), COALESCE(sent_at, created) FROM outbox WHERE status = 'sent' AND origin LIKE 'bg:%:esito%'"
 
 
 def safe(f):
@@ -565,9 +609,9 @@ def is_ack(text):
     return len(words) <= 4 and all(w in ACK_WORDS for w in words)
 
 
-def last_bot_send(db):
+def last_bot_send(db, query=BOT_SENDS):
     last = {}
-    for chat, thread, t in safe(lambda: db.execute(BOT_SENDS).fetchall()):
+    for chat, thread, t in safe(lambda: db.execute(query).fetchall()):
         last[(chat, thread)] = max(last.get((chat, thread), t), t)
     return last
 
@@ -600,13 +644,63 @@ def unanswered_owner_turns(db, now):
     return safe(run)
 
 
+# DEF-B: what a promise waits for is read from its «Resta aperto:» line, the fixed form Jarvis closes a status with
+OPEN_LINE = re.compile(r"(?i)\bresta(?:no)? apert[oaie]\s*:?\s*([^\n]*)")
+# a person: their yes, opinion or answer, or a name, a mention or «da te» as the one we wait on
+WAITS_PERSON = re.compile(
+    r"(?i:\b(?:il tuo|la tua|i tuoi|le tue|un tuo|il suo|la sua|le sue)\s+(?:(?:due|tre)\s+)?(?:ok\b|sì|codice\b|occhio|giudizio|parere|rispost|scelt|voto"
+    r"|conferm|via\b|login|revisione|approvazione|valori))"
+    r"|(?i:\b(?:l'ok|il sì|il via|l'approvazione|la risposta|la conferma|la scelta|il parere|il giudizio)\s+di\s)"
+    r"|(?i:\b(?:ok|sì) tuo\b|\baspett\w+\s+che\s+(?:l[oaie]\s+)?\w+\s+tu\b)"
+    r"|(?i:\bda\s+(?:te\b|<@))|\bda\s+[A-ZÀ-Ý][a-zà-ÿ]+"
+    r"|(?i:\baspett\w+\s+(?:che\s+)?(?:te\b|tu\b|<@))|\b[Aa]spett\w+\s+(?:che\s+)?[A-ZÀ-Ý][a-zà-ÿ]+"
+    r"|(?i:<@\w+>,?\s+mi\s+(?:dai|dici|confermi|mandi)\b)"
+    r"|<@\w+>[^?]*\?")  # a question put to someone: «<@…>, ti va bene questa intro?»
+# work of ours in the same line: the promise is still ours to keep, whoever else it also waits for
+WAITS_US = re.compile(r"(?i)\bda (?:me|jarvis)\b|\brevisore\b|\bPC\b|\bMac\b|\bin coda\b|\bfinisco\b|\bcorreggo\b|\blettura\b|\bagente\b")
+# «per la tarda mattinata di oggi, 29/12»: a time of day said in words, which the service does not store in due_at
+LATE_MORNING = re.compile(r"(?i)\b(?:in|per la)\s+(?:tarda\s+)?mattinata(?:\s+di\s+(?:oggi|domani))?(?:,?\s+(\d{1,2})/(\d{1,2}))?")
+# how long a promise closed as expired with nothing sent stays in the count
+EXPIRED_SHOWN = 7 * 86_400_000
+
+
+def waits_for_person(text):
+    lines = OPEN_LINE.findall(text or "")
+    if not lines:
+        return False
+    # the first sentence of the last such line: «Fine di tutto: …» and the rest say something else
+    first = re.split(r"\.\s|(?i:\bfine di tutto)", lines[-1])[0]
+    return bool(WAITS_PERSON.search(first)) and not WAITS_US.search(first)
+
+
+def promised_by(text, created):
+    """The deadline of a promise «in (tarda) mattinata», 13:00 local of the day it names; None when it says no such thing."""
+    m = LATE_MORNING.search(text or "")
+    if not m:
+        return None
+    day = time.localtime(created / 1000)
+    year, month, mday = day.tm_year, day.tm_mon, day.tm_mday
+    if m.group(1):
+        mday, month = int(m.group(1)), int(m.group(2))
+        year += month < day.tm_mon
+    elif "domani" in m.group(0).lower():
+        mday += 1
+    return int(time.mktime((year, month, mday, 13, 0, 0, 0, 0, -1))) * 1000
+
+
 def promises_without_follow_up(db, now):
-    """DEF-B: promessa aperta, nata da almeno 2 h, senza un invio di un bot nella stessa conversazione dopo created + 60 s."""
+    """DEF-B: promise at least 2 h old, open or expired in the last 7 days, past its deadline if it has one, not waiting for a
+    person, with no bot send in the same conversation after created + 60 s."""
     def run():
-        bot = last_bot_send(db)
-        rows = db.execute("SELECT id, chat, COALESCE(thread, ''), created FROM promises WHERE closed IS NULL AND created <= ?",
-                          (now - 7_200_000,)).fetchall()
-        return sorted(pid for pid, chat, thread, created in rows if bot.get((chat, thread), -1) <= created + 60_000)
+        bot = last_bot_send(db, f"{BOT_SENDS} UNION ALL {JOB_RESULTS}")
+        rows = db.execute(
+            "SELECT id, chat, COALESCE(thread, ''), created, text, due_at FROM promises WHERE created <= ?"
+            " AND (closed IS NULL OR (closed_text = 'scaduta' AND closed >= ?))",
+            (now - 7_200_000, now - EXPIRED_SHOWN)).fetchall()
+        return sorted(pid for pid, chat, thread, created, text, due in rows
+                      if bot.get((chat, thread), -1) <= created + 60_000
+                      and (due or promised_by(text, created) or 0) <= now
+                      and not waits_for_person(text))
     return safe(run)
 
 
@@ -615,6 +709,7 @@ def main():
     ap.add_argument("--days", type=float, default=7)
     ap.add_argument("--list-days", type=float, default=3, help="giorni per l'elenco dei messaggi del proprietario senza risposta")
     ap.add_argument("--thresholds", action="store_true", help="esce 1 se una soglia è superata")
+    ap.add_argument("--only", metavar="KEY", help="con --thresholds: esce 1 solo se è rossa questa voce, senza toccare la board")
     ap.add_argument("--max-rows", type=int, default=25)
     ap.add_argument("--board", default=os.environ.get("TOPICS_URL"), help="URL del server Topics: con --thresholds, il rosso diventa una voce del «Ti aspetta» (token in TOPICS_TOKEN)")
     ap.add_argument("--board-project", default=os.environ.get("TOPICS_BOARD_PROJECT"), help="id della board che riceve le voci")
@@ -622,7 +717,9 @@ def main():
     ap.add_argument("--db", default=os.path.join(APP, "channels.sqlite"))
     ap.add_argument("--config", default=os.path.join(APP, "config.json"))
     args = ap.parse_args()
-    if args.thresholds and bool(args.board) != bool(args.board_project):
+    if args.only and not args.thresholds:
+        ap.error("--only vale con --thresholds.")
+    if args.thresholds and not args.only and bool(args.board) != bool(args.board_project):
         ap.error("Per sincronizzare «Ti aspetta» servono sia --board sia --board-project.")
     sys.exit(analyse(args))
 

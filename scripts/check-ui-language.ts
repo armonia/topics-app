@@ -96,11 +96,15 @@
  *   bun run check:ui-language --update-baseline     rewrite the baseline
  *   bun run scripts/check-ui-language.ts a.tsx b.ts scan those files, absolute
  */
+import { checkNames, EXCEPTIONS_FILE, readNameExceptions, scanNamesIn } from "./ui-names-scan";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, relative } from "node:path";
 import { spawnSync } from "node:child_process";
 
-import { ALLOW, I18N_CATALOGUES, scanFile, type Hit } from "./ui-language-scan";
+import { ALLOW, I18N_CATALOGUES, italianWords, scanFile, type Hit } from "./ui-language-scan";
+import {
+  checkEnglish, copiedEntries, ENGLISH_EXCEPTIONS_FILE, readCatalogues, readEnglishExceptions, scanEnglishIn,
+} from "./check/ui-english-scan";
 
 const ROOT = resolve(import.meta.dir, "..");
 const BASELINE_PATH = resolve(ROOT, "scripts/ui-language-baseline.json");
@@ -124,11 +128,11 @@ function inScope(p: string): boolean {
   if (I18N_CATALOGUES.has(p)) return false;
   if (p.endsWith(".tsx")) return p.startsWith("client/src/");
   if (!p.endsWith(".ts")) return false;
-  return p.startsWith("client/src/") || p.startsWith("server/routes/") || p.startsWith("shared/");
+  return p.startsWith("client/src/") || p.startsWith("shared/");
 }
 
 function trackedFiles(): string[] {
-  const git = spawnSync("git", ["ls-files", "-z", "client/src", "server/routes", "shared"], {
+  const git = spawnSync("git", ["ls-files", "-z", "client/src", "shared"], {
     cwd: ROOT,
     encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
@@ -223,6 +227,29 @@ function writeBaseline(italian: Map<string, number>, untranslated: Map<string, n
 }
 
 // ---------------------------------------------------------------------------
+// No English in the Italian app: absolute, like the names
+// ---------------------------------------------------------------------------
+
+function checkNoEnglish(files: string[], whole: boolean): void {
+  const exceptions = readEnglishExceptions();
+  const allowed = new Set(exceptions.words);
+  const written = checkEnglish(scanEnglishIn(files, allowed, (text) => italianWords(text).length > 0), exceptions);
+  // A run on a few files says nothing about the catalogues or the other exceptions.
+  if (!whole) written.stale = [];
+  const copied = whole ? copiedEntries(readCatalogues(), allowed) : [];
+  if (written.unexplained.length + written.stale.length + copied.length === 0) return;
+  for (const h of written.unexplained) console.error(`  ${h.file}:${h.line}  [${h.where}]  ${JSON.stringify(h.text)}`);
+  for (const e of written.stale) console.error(`  ${e.file}  no longer says ${JSON.stringify(e.text)}: remove it from ${ENGLISH_EXCEPTIONS_FILE}`);
+  for (const c of copied) console.error(`  ${c.key}  is the English text in the Italian catalogue: ${JSON.stringify(c.text)}`);
+  console.error(
+    `[check-ui-language] FAIL - ${written.unexplained.length} English text(s) written by hand, ` +
+      `${copied.length} Italian entry(ies) left in English, ${written.stale.length} stale exception(s). ` +
+      `Add a key to both catalogues, or declare the word in ${ENGLISH_EXCEPTIONS_FILE} if Italian says it too.`,
+  );
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 
@@ -234,6 +261,22 @@ function main(): void {
   const absolute = argv.includes("--absolute") || explicit.length > 0;
 
   const files = explicit.length > 0 ? explicit.map((p) => relative(ROOT, resolve(p))) : trackedFiles();
+
+  // The names have no debt to ratchet: one written by hand is red on its own.
+  const names = checkNames(scanNamesIn(files), readNameExceptions());
+  // A run on a few files says nothing about the exceptions of the others.
+  if (explicit.length > 0) names.stale = [];
+  if (!update && names.unexplained.length + names.stale.length > 0) {
+    for (const h of names.unexplained) console.error(`  ${h.file}:${h.line}  ${h.attribute}  ${JSON.stringify(h.text)}`);
+    for (const e of names.stale) console.error(`  ${e.file}  no longer says ${JSON.stringify(e.text)}: remove it from ${EXCEPTIONS_FILE}`);
+    console.error(
+      `[check-ui-language] FAIL - ${names.unexplained.length} name(s) written by hand in a title or aria-label, ` +
+        `${names.stale.length} stale exception(s). Add a key to i18n-it.ts and i18n-en.ts and use tr().`,
+    );
+    process.exit(1);
+  }
+
+  if (!update) checkNoEnglish(files, explicit.length === 0);
 
   const hits: Hit[] = [];
   for (const file of files) hits.push(...scanFile(file));

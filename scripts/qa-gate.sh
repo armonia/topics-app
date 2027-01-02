@@ -51,6 +51,10 @@
 #                        verdict the board reads for each delivery
 #                        (`github-ci:e2e`). Here only `--list`: on a Mac it
 #                        refuses to run specs.
+#   `check:rust-twin`    judges a range of commits (changed files and `Bun-only:`
+#                        lines) against a base branch, not the checkout: it runs
+#                        in `gates` for pull requests and merge groups. Here by
+#                        hand: `bun run check:rust-twin -- origin/main`.
 #   `check:bundle`       pretende `public/` gia' costruito (`bun run build:client`,
 #                        minuti): in CI viene dopo una build che qui non c'e'.
 #                        Dal 26/08 non puo' piu' mentire su una build vecchia:
@@ -131,12 +135,12 @@ esegui() {
 # I cancelli statici, in ordine di costo crescente. `check:deadcode-blindspots`
 # non e' qui: scrive nei sorgenti e gira da solo, sotto.
 STATICI=(check:any check:any-budget check:ref-callbacks check:nul check:eol check:eslint-disable
-         check:test-skips check:emdash check:backup-residue check:bloat check:route-shadowing check:typography check:ui-language check:ui-fixtures check:ui-isolation check:comment-language
+         check:test-skips check:emdash check:backup-residue check:bloat check:typography check:ui-language check:words check:text-drafts check:ui-fixtures check:ui-isolation check:comment-language check:client-ceiling
          check:identifier-language check:names check:sleeps check:tmp-canonical
-         check:api-door
+         check:api-door check:rust-callers check:conflict-markers
          check:untraced-tests check:module-mock-restore check:gates-orfani check:spec-coverage
          check:migrations check:security check:deadcode check:deadcode-prod
-         check:dup check:safe-area-source check:primary-role)
+         check:dup check:safe-area-source check:e2e-quarantine check:animation-paint)
 
 # Before the lanes start: the list is exactly what the gates are about to miss.
 misura untracked-files ./scripts/untracked-files.sh
@@ -160,7 +164,7 @@ done
 # it lives outside the static lanes (network, and it runs a test).
 if [ "$VELOCE" = "0" ]; then
   echo "== quality bar =="
-  esegui check:quality-bar bun run check:quality-bar
+  esegui check:quality-bar bun run check quality-bar
 fi
 
 if [ "$VELOCE" = "0" ]; then

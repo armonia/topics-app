@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useMemo, useState } from 'react';
+import { useStableCallback } from '../../../hooks/useStableCallback';
 import { isUtilityPanelType } from '../../../state/pane/adapters/utilityPanelId';
 import type { PaneType } from '../../../types';
 import {
@@ -29,6 +30,7 @@ import { teardownNativeBrowserPane } from '../../../lib/nativeBrowserTeardown';
 import { normalizeTerminalAgent } from '../../../lib/terminalAgents';
 import type { UsePaneLifecycleArgs, UsePaneLifecycleReturn } from './standaloneTypes';
 import { popOutTopic, popOutTopics } from '../../../lib/popOutTopic';
+import { requestTearOff } from '../../../lib/windowTabs';
 import { apiFetch } from '../../../lib/shell/net';
 
 /**
@@ -244,19 +246,21 @@ export function usePaneLifecycle(args: UsePaneLifecycleArgs): UsePaneLifecycleRe
   // il server (`stopSession` risolve sul suo `cleared`). Quando decideva il
   // client, uno Stop su un primo turno che aveva già lavorato chiudeva la pane
   // di una chat che il server teneva intatta.
-  const handleStopStreaming = useCallback((paneId: string) => {
+  // Stable: memoized on `topics`, it held the render it was born in and that map of all the chats.
+  const handleStopStreaming = useStableCallback((paneId: string) => {
     const topic = topics[paneId];
     if (!topic) return;
     void stopSession(topic.sessionKey).then((discarded) => {
       if (discarded) onClosePanel(paneId);
     });
-  }, [topics, stopSession, onClosePanel]);
+  });
 
   const handleSettings = useCallback((paneId: string) => {
     setSettingsTopicId(paneId);
   }, []);
 
   const handlePopOut = useCallback((paneId: string) => {
+    if (requestTearOff([paneId])) return;
     // Close the source pane only if a window actually opened — see popOutTopic.
     void popOutTopic(paneId).then((opened) => {
       if (opened) onClosePanel(paneId);
@@ -268,7 +272,7 @@ export function usePaneLifecycle(args: UsePaneLifecycleArgs): UsePaneLifecycleRe
   // opened (same contract as handlePopOut, but for the group).
   const handlePopOutGroup = useCallback((topicIds: string[]) => {
     const ids = topicIds.filter(Boolean);
-    if (ids.length === 0) return;
+    if (ids.length === 0 || requestTearOff(ids)) return;
     void popOutTopics(ids).then((opened) => {
       if (opened) for (const id of ids) onClosePanel(id);
     });

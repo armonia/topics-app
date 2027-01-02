@@ -15,8 +15,8 @@ import { join } from 'node:path';
  */
 const ROOT = join(import.meta.dir, '../..');
 const FILES = [
-  'client/src/lib/i18n-it.ts',
-  'client/src/lib/i18n-en.ts',
+  'client/src/lib/i18n-settings-it.ts',
+  'client/src/lib/i18n-settings-en.ts',
   'client/src/components/Settings/OrgProjectsSection.tsx',
 ];
 // Names that exist only on the machine this panel was written on.

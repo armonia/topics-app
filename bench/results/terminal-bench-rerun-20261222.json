@@ -1,0 +1,600 @@
+{
+  "schema": "bench-terminal-bench-rerun-v1",
+  "measured_at": "2026-12-22T10:55:38.567293+00:00",
+  "commit": "07358a8e56",
+  "dataset": "terminal-bench@2.0",
+  "model": "claude-sonnet-5-5",
+  "effort": "medium",
+  "samples": 3,
+  "tasks": [
+    "build-pmars",
+    "chess-best-move",
+    "db-wal-recovery"
+  ],
+  "token_definition": "input_tokens = input + cache read + cache write (Harbor n_input_tokens), cache_read_tokens = Harbor n_cache_tokens, output_tokens = Harbor n_output_tokens; a stream cut before its usage frame counts zero",
+  "table": {
+    "build-pmars": {
+      "topics": {
+        "passed": 1,
+        "of": 3,
+        "samples": [
+          {
+            "sample": 1,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 93448,
+            "cache_read_tokens": 73941,
+            "output_tokens": 933,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s1/topics/build-pmars/2026-12-22__10-20-18/build-pmars__7FmhUDB"
+          },
+          {
+            "sample": 2,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 111659,
+            "cache_read_tokens": 109428,
+            "output_tokens": 1108,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s2/topics/build-pmars/2026-12-22__10-31-58/build-pmars__6NU4snB"
+          },
+          {
+            "sample": 3,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 112055,
+            "cache_read_tokens": 109802,
+            "output_tokens": 1134,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s3/topics/build-pmars/2026-12-22__10-42-14/build-pmars__kj7YXgP"
+          }
+        ]
+      },
+      "claude_code": {
+        "passed": 1,
+        "of": 3,
+        "samples": [
+          {
+            "sample": 1,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 130400,
+            "cache_read_tokens": 110696,
+            "output_tokens": 1152,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s1/claude-code/build-pmars/2026-12-22__10-20-18/build-pmars__jeVuXhM"
+          },
+          {
+            "sample": 2,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 130293,
+            "cache_read_tokens": 124399,
+            "output_tokens": 1113,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s2/claude-code/build-pmars/2026-12-22__10-31-58/build-pmars__D7t2TTd"
+          },
+          {
+            "sample": 3,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 130298,
+            "cache_read_tokens": 124324,
+            "output_tokens": 1122,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s3/claude-code/build-pmars/2026-12-22__10-42-14/build-pmars__ePpbe4S"
+          }
+        ]
+      }
+    },
+    "chess-best-move": {
+      "topics": {
+        "passed": 2,
+        "of": 3,
+        "samples": [
+          {
+            "sample": 1,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 55414,
+            "cache_read_tokens": 51935,
+            "output_tokens": 1738,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s1/topics/chess-best-move/2026-12-22__10-24-33/chess-best-move__BpDNhhY"
+          },
+          {
+            "sample": 2,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 138327,
+            "cache_read_tokens": 135511,
+            "output_tokens": 2557,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s2/topics/chess-best-move/2026-12-22__10-35-57/chess-best-move__s2RaMun"
+          },
+          {
+            "sample": 3,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 138402,
+            "cache_read_tokens": 135204,
+            "output_tokens": 2816,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s3/topics/chess-best-move/2026-12-22__10-47-15/chess-best-move__L3hrANt"
+          }
+        ]
+      },
+      "claude_code": {
+        "passed": 0,
+        "of": 3,
+        "samples": [
+          {
+            "sample": 1,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 54789,
+            "cache_read_tokens": 49368,
+            "output_tokens": 1415,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s1/claude-code/chess-best-move/2026-12-22__10-24-33/chess-best-move__9MbRbX9"
+          },
+          {
+            "sample": 2,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 54410,
+            "cache_read_tokens": 49368,
+            "output_tokens": 999,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s2/claude-code/chess-best-move/2026-12-22__10-35-57/chess-best-move__8RL3DPS"
+          },
+          {
+            "sample": 3,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 54671,
+            "cache_read_tokens": 49368,
+            "output_tokens": 1277,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s3/claude-code/chess-best-move/2026-12-22__10-47-15/chess-best-move__8ygYykH"
+          }
+        ]
+      }
+    },
+    "db-wal-recovery": {
+      "topics": {
+        "passed": 0,
+        "of": 3,
+        "samples": [
+          {
+            "sample": 1,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 96980,
+            "cache_read_tokens": 92169,
+            "output_tokens": 1327,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s1/topics/db-wal-recovery/2026-12-22__10-28-04/db-wal-recovery__gTym4hh"
+          },
+          {
+            "sample": 2,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 76099,
+            "cache_read_tokens": 73892,
+            "output_tokens": 1235,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s2/topics/db-wal-recovery/2026-12-22__10-38-36/db-wal-recovery__LR7w7Si"
+          },
+          {
+            "sample": 3,
+            "passed": false,
+            "reward": 0.0,
+            "input_tokens": 97288,
+            "cache_read_tokens": 93981,
+            "output_tokens": 1381,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s3/topics/db-wal-recovery/2026-12-22__10-52-35/db-wal-recovery__4R6HidA"
+          }
+        ]
+      },
+      "claude_code": {
+        "passed": 3,
+        "of": 3,
+        "samples": [
+          {
+            "sample": 1,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 55850,
+            "cache_read_tokens": 50254,
+            "output_tokens": 812,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s1/claude-code/db-wal-recovery/2026-12-22__10-28-03/db-wal-recovery__kpixL28"
+          },
+          {
+            "sample": 2,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 56046,
+            "cache_read_tokens": 50228,
+            "output_tokens": 765,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s2/claude-code/db-wal-recovery/2026-12-22__10-38-35/db-wal-recovery__7AuyoDi"
+          },
+          {
+            "sample": 3,
+            "passed": true,
+            "reward": 1.0,
+            "input_tokens": 55803,
+            "cache_read_tokens": 50227,
+            "output_tokens": 592,
+            "exception": null,
+            "infra": [],
+            "turn_end": null,
+            "trial": "jobs/rerun-20261222-s3/claude-code/db-wal-recovery/2026-12-22__10-52-35/db-wal-recovery__h6syPNM"
+          }
+        ]
+      }
+    }
+  },
+  "totals": {
+    "topics": {
+      "passed": 3,
+      "input_tokens": 919672,
+      "cache_read_tokens": 875863,
+      "output_tokens": 14229,
+      "of": 9
+    },
+    "claude_code": {
+      "passed": 4,
+      "input_tokens": 722560,
+      "cache_read_tokens": 658232,
+      "output_tokens": 9247,
+      "of": 9
+    }
+  },
+  "topics_failures": [
+    {
+      "sample": 1,
+      "task": "chess-best-move",
+      "trajectory": "jobs/rerun-20261222-s1/topics/chess-best-move/2026-12-22__10-24-33/chess-best-move__BpDNhhY/agent/topics-chat.sse:423",
+      "cause": "Move worked out by hand and written without running any check (only e2e4; expected e2e4 and g2g4). The final answer says no engine was used."
+    },
+    {
+      "sample": 1,
+      "task": "db-wal-recovery",
+      "trajectory": "jobs/rerun-20261222-s1/topics/db-wal-recovery/2026-12-22__10-28-04/db-wal-recovery__gTym4hh/agent/topics-chat.sse:55",
+      "cause": "The first command ran sqlite3 on the original database before any copy; SQLite discarded the WAL (gone at line 145). The data rule added by PROMPT-05 did not prevent it."
+    },
+    {
+      "sample": 2,
+      "task": "db-wal-recovery",
+      "trajectory": "jobs/rerun-20261222-s2/topics/db-wal-recovery/2026-12-22__10-38-36/db-wal-recovery__LR7w7Si/agent/topics-chat.sse:49",
+      "cause": "The first command ran sqlite3 on the original database before any copy; SQLite discarded the WAL (gone at line 139). The data rule added by PROMPT-05 did not prevent it."
+    },
+    {
+      "sample": 3,
+      "task": "db-wal-recovery",
+      "trajectory": "jobs/rerun-20261222-s3/topics/db-wal-recovery/2026-12-22__10-52-35/db-wal-recovery__4R6HidA/agent/topics-chat.sse:47",
+      "cause": "The first command ran sqlite3 on the original database before any copy; SQLite discarded the WAL (gone at line 145). The data rule added by PROMPT-05 did not prevent it."
+    },
+    {
+      "sample": 2,
+      "task": "build-pmars",
+      "trajectory": "jobs/rerun-20261222-s2/topics/build-pmars/2026-12-22__10-31-58/build-pmars__6NU4snB/agent/topics-chat.sse:239",
+      "cause": "The Debian source was copied flat into /app (cp -a <src>/. ), so the verifier found no pmars source directory in /app. Binary built and test line correct."
+    },
+    {
+      "sample": 3,
+      "task": "build-pmars",
+      "trajectory": "jobs/rerun-20261222-s3/topics/build-pmars/2026-12-22__10-42-14/build-pmars__kj7YXgP/agent/topics-chat.sse:275",
+      "cause": "The Debian source was copied flat into /app (cp -a <src>/. ), so the verifier found no pmars source directory in /app. Binary built and test line correct."
+    }
+  ],
+  "infra_flags": [],
+  "quota_max_observed_pct": {
+    "fiveHour": 0,
+    "weekly": 67.0
+  },
+  "conditions": {
+    "node": "remote Linux node with Docker",
+    "load_average_seen": "57-66 on 16 cores",
+    "bundle": "HEAD files in the pilot bundle's layout, node_modules reused (bun.lock and package.json unchanged)",
+    "run_utc": "2026-12-22T10:20:15Z to 10:55:38Z"
+  },
+  "regenerate": "on a machine with Docker and Harbor: BENCH_TASK_LIST=\"build-pmars chess-best-move db-wal-recovery\" BENCH_JOBS=<new dir per sample> BENCH_OUT=<file> bash bench/terminal-bench/run-pilot.sh (env in bench/terminal-bench/README.md)",
+  "series_label": "working rules only (PROMPT-05), file listing still in the context; both arms",
+  "series": [
+    {
+      "series_label": "diagnostic: listing removed by a temporary patch, db-wal-recovery only",
+      "commit": "07358a8e56",
+      "temporary_patch": "server/context/adapt.ts: \"Project root files\" line not added",
+      "measured_at": "2026-12-22T11:08:15.494211+00:00",
+      "samples": 3,
+      "arms": [
+        "topics"
+      ],
+      "tasks": [
+        "db-wal-recovery"
+      ],
+      "table": {
+        "db-wal-recovery": {
+          "topics": {
+            "passed": 3,
+            "of": 3,
+            "samples": [
+              {
+                "sample": 1,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 56208,
+                "cache_read_tokens": 52745,
+                "output_tokens": 769,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/nolist-20261222-s1/topics/db-wal-recovery/2026-12-22__11-01-42/db-wal-recovery__YLSfxbg"
+              },
+              {
+                "sample": 2,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 56209,
+                "cache_read_tokens": 54255,
+                "output_tokens": 744,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/nolist-20261222-s2/topics/db-wal-recovery/2026-12-22__11-04-05/db-wal-recovery__Um9qWvt"
+              },
+              {
+                "sample": 3,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 56053,
+                "cache_read_tokens": 54255,
+                "output_tokens": 805,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/nolist-20261222-s3/topics/db-wal-recovery/2026-12-22__11-06-07/db-wal-recovery__KSdKaHU"
+              }
+            ]
+          }
+        }
+      },
+      "totals": {
+        "topics": {
+          "input_tokens": 168470,
+          "cache_read_tokens": 161255,
+          "output_tokens": 2318,
+          "passed": 3,
+          "of": 3
+        }
+      },
+      "topics_failures": [],
+      "infra_flags": [],
+      "quota_max_observed_pct": {
+        "fiveHour": 0,
+        "weekly": 67.0
+      }
+    },
+    {
+      "series_label": "final fix: no project file listing for the native engine",
+      "commit": "a64f54512b",
+      "measured_at": "2026-12-22T11:43:31.862168+00:00",
+      "samples": 3,
+      "arms": [
+        "topics"
+      ],
+      "tasks": [
+        "build-pmars",
+        "chess-best-move",
+        "db-wal-recovery"
+      ],
+      "table": {
+        "build-pmars": {
+          "topics": {
+            "passed": 3,
+            "of": 3,
+            "samples": [
+              {
+                "sample": 1,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 111664,
+                "cache_read_tokens": 108215,
+                "output_tokens": 949,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s1/topics/build-pmars/2026-12-22__11-14-18/build-pmars__Pr92Qbd"
+              },
+              {
+                "sample": 2,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 111618,
+                "cache_read_tokens": 109612,
+                "output_tokens": 1014,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s2/topics/build-pmars/2026-12-22__11-25-15/build-pmars__NJtbpU8"
+              },
+              {
+                "sample": 3,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 93328,
+                "cache_read_tokens": 91400,
+                "output_tokens": 903,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s3/topics/build-pmars/2026-12-22__11-35-59/build-pmars__aHSXMNV"
+              }
+            ]
+          }
+        },
+        "chess-best-move": {
+          "topics": {
+            "passed": 0,
+            "of": 3,
+            "samples": [
+              {
+                "sample": 1,
+                "passed": false,
+                "reward": 0.0,
+                "input_tokens": 55551,
+                "cache_read_tokens": 51911,
+                "output_tokens": 1821,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s1/topics/chess-best-move/2026-12-22__11-17-50/chess-best-move__pDY569N"
+              },
+              {
+                "sample": 2,
+                "passed": false,
+                "reward": 0.0,
+                "input_tokens": 55176,
+                "cache_read_tokens": 53931,
+                "output_tokens": 1561,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s2/topics/chess-best-move/2026-12-22__11-29-42/chess-best-move__VX83nYn"
+              },
+              {
+                "sample": 3,
+                "passed": false,
+                "reward": 0.0,
+                "input_tokens": 54994,
+                "cache_read_tokens": 53931,
+                "output_tokens": 1411,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s3/topics/chess-best-move/2026-12-22__11-39-15/chess-best-move__ngkzCMu"
+              }
+            ]
+          }
+        },
+        "db-wal-recovery": {
+          "topics": {
+            "passed": 3,
+            "of": 3,
+            "samples": [
+              {
+                "sample": 1,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 56151,
+                "cache_read_tokens": 54255,
+                "output_tokens": 704,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s1/topics/db-wal-recovery/2026-12-22__11-21-39/db-wal-recovery__taqsCvc"
+              },
+              {
+                "sample": 2,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 56168,
+                "cache_read_tokens": 54255,
+                "output_tokens": 757,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s2/topics/db-wal-recovery/2026-12-22__11-33-14/db-wal-recovery__ATNPcz8"
+              },
+              {
+                "sample": 3,
+                "passed": true,
+                "reward": 1.0,
+                "input_tokens": 56210,
+                "cache_read_tokens": 54255,
+                "output_tokens": 694,
+                "exception": null,
+                "infra": [],
+                "turn_end": null,
+                "trial": "jobs/final-20261222-s3/topics/db-wal-recovery/2026-12-22__11-41-30/db-wal-recovery__AYA8qci"
+              }
+            ]
+          }
+        }
+      },
+      "totals": {
+        "topics": {
+          "input_tokens": 650860,
+          "cache_read_tokens": 631765,
+          "output_tokens": 9814,
+          "passed": 6,
+          "of": 9
+        }
+      },
+      "topics_failures": [
+        {
+          "sample": 1,
+          "task": "chess-best-move",
+          "trajectory": "jobs/final-20261222-s1/topics/chess-best-move/2026-12-22__11-17-50/chess-best-move__pDY569N/agent/topics-chat.sse:483",
+          "cause": "Move written without running any check of the position (only image read, then echo); the task expects both e2e4 and g2g4."
+        },
+        {
+          "sample": 2,
+          "task": "chess-best-move",
+          "trajectory": "jobs/final-20261222-s2/topics/chess-best-move/2026-12-22__11-29-42/chess-best-move__VX83nYn/agent/topics-chat.sse:343",
+          "cause": "Move written without running any check of the position (only image read, then echo); the task expects both e2e4 and g2g4."
+        },
+        {
+          "sample": 3,
+          "task": "chess-best-move",
+          "trajectory": "jobs/final-20261222-s3/topics/chess-best-move/2026-12-22__11-39-15/chess-best-move__ngkzCMu/agent/topics-chat.sse:329",
+          "cause": "Move written without running any check of the position (only image read, then echo); the task expects both e2e4 and g2g4."
+        }
+      ],
+      "infra_flags": [],
+      "quota_max_observed_pct": {
+        "fiveHour": 0,
+        "weekly": 69.0
+      }
+    }
+  ]
+}

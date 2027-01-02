@@ -44,7 +44,7 @@
  * HOW IT IS CALLED (ci.yml):
  *   bun run scripts/ci-supersede.ts check   --sha S   prints superseded=true|false (and the tip)
  *   bun run scripts/ci-supersede.ts inherit --sha S --needs '<toJSON(needs)>' --url U
- *   bun run scripts/ci-supersede.ts queue-proof --sha S   prints proven=true|false
+ *   bun run scripts/ci-supersede.ts queue-proof --sha S   prints proven=true|false (and run=<id> when true)
  *
  * THE QUEUE ALREADY JUDGED THIS SHA. With the merge queue main moves to the very
  * commit a merge_group run tested (gh-readonly-queue/main/pr-N-<sha> becomes main,
@@ -52,6 +52,8 @@
  * on exactly that SHA has its `verdict` job green, in some attempt, and no attempt
  * with `verdict` red. The run conclusion is not enough: the job is the required check.
  * Any doubt or API failure answers false, and main runs the full suite.
+ * `run` is that merge_group run: the push runs no test, so `living-doc` publishes the
+ * reports that run left.
  */
 import { appendFileSync } from "node:fs";
 
@@ -140,15 +142,33 @@ export function eventVerdict(needs: Record<string, Need>, event: string): { stat
  * annotation below (run 49310332852, tauri; run 49291379970, process-groups; 14/12). That
  * is GitHub's arm64 capacity, not the tree: on a merge group such a leg is not a red, and
  * the push of main runs it again (ci-rerun-starved). Only a cancelled macOS leg with no
- * runner, no step and that annotation counts; a human cancel or a leg that started stays red.
+ * runner, no step and that annotation counts, or one frozen in setup (below); a human cancel or a leg that ran a test stays red.
  */
 export const NOT_ACQUIRED = "was not acquired by Runner";
 export type RunJob = { id: number; name: string; conclusion: string | null; runner_name?: string | null; steps?: unknown[] };
 
+/**
+ * A macOS machine that froze while it was being set up: run 51471407320 (24/12), "Setup Node" ran 20
+ * minutes past its own 4 minute ceiling and the job was cut at its limit. No command of ours had
+ * started, so it says nothing about the tree, exactly like a leg that never got a runner.
+ */
+export const JOB_TIMEOUT = "exceeded the maximum execution time";
+const SETUP_STEP = /^(Set up job|Run actions\/checkout|Setup (Bun|Node))/;
+type JobStep = { name?: string; conclusion?: string | null; started_at?: string | null };
+
+function frozeInSetup(j: RunJob, notes: string[]): boolean {
+  const started = ((j.steps ?? []) as JobStep[]).filter((s) => s.started_at);
+  return started.length > 0 && notes.some((m) => m.includes(JOB_TIMEOUT)) && started.every((s) => SETUP_STEP.test(s.name ?? "") && s.conclusion !== "failure");
+}
+
 export function starvedMacosJobs(jobs: RunJob[], annotationsOf: (id: number) => string[]): string[] {
   return jobs
-    .filter((j) => /\(macos-[^)]*\)$/.test(j.name) && j.conclusion === "cancelled" && !j.runner_name && !(j.steps ?? []).length)
-    .filter((j) => annotationsOf(j.id).some((m) => m.includes(NOT_ACQUIRED)))
+    .filter((j) => /\(macos-[^)]*\)$/.test(j.name) && j.conclusion === "cancelled")
+    .filter((j) => {
+      const notes = annotationsOf(j.id);
+      const neverPlaced = !j.runner_name && !(j.steps ?? []).length && notes.some((m) => m.includes(NOT_ACQUIRED));
+      return neverPlaced || frozeInSetup(j, notes);
+    })
     .map((j) => j.name);
 }
 
@@ -242,22 +262,27 @@ async function inheritStarted(repo: string, run: RunInfo, token: string, fetcher
 
 type Job = { name?: string; conclusion?: string | null };
 
-/** True only when a merge_group run of ci.yml on exactly `sha` has a green `verdict` job and none red. */
-export async function queueProof(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<boolean> {
-  if (!/^[0-9a-f]{40}$/.test(sha)) return false;
+/** The merge_group run of ci.yml on exactly `sha` with a green `verdict` job; null when there is none, or one is red. */
+export async function queueProofRun(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<number | null> {
+  if (!/^[0-9a-f]{40}$/.test(sha)) return null;
   const res = await fetcher(`${API}/repos/${repo}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=20`, { headers: headers(token) });
-  if (!res.ok) return false;
+  if (!res.ok) return null;
   const runs = (((await res.json()) as { workflow_runs?: (RunInfo & { head_sha?: string })[] }).workflow_runs ?? []).filter((r) => r.event === "merge_group" && r.head_sha === sha);
-  let green = false;
+  let green: number | null = null;
   for (const run of runs) {
     // filter=all: every attempt, so a red attempt re-run green still counts as doubt.
     const jr = await fetcher(`${API}/repos/${repo}/actions/runs/${run.id}/jobs?filter=all&per_page=100`, { headers: headers(token) });
-    if (!jr.ok) return false;
+    if (!jr.ok) return null;
     const verdicts = (((await jr.json()) as { jobs?: Job[] }).jobs ?? []).filter((j) => j.name === "verdict");
-    if (verdicts.some((j) => j.conclusion === "failure")) return false;
-    if (verdicts.some((j) => j.conclusion === "success")) green = true;
+    if (verdicts.some((j) => j.conclusion === "failure")) return null;
+    if (verdicts.some((j) => j.conclusion === "success")) green ??= run.id;
   }
   return green;
+}
+
+/** True when the merge queue already judged `sha` green. */
+export async function queueProof(repo: string, sha: string, token: string, fetcher: Fetcher): Promise<boolean> {
+  return (await queueProofRun(repo, sha, token, fetcher)) !== null;
 }
 
 export type Settle = { state: State } | { next: string } | null;
@@ -358,8 +383,9 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
     if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
   };
   if (argv[0] === "queue-proof") {
-    const ok = repo && token && sha ? await queueProof(repo, sha, token, fetcher).catch(() => false) : false;
-    out(`proven=${ok}`);
+    const run = repo && token && sha ? await queueProofRun(repo, sha, token, fetcher).catch(() => null) : null;
+    out(`proven=${run !== null}`);
+    if (run !== null) out(`run=${run}`);
     return 0;
   }
 
@@ -392,7 +418,7 @@ export async function main(argv: string[], fetcher: Fetcher = fetch as unknown a
       const run = await runJobs(repo, runId, token, fetcher).catch(() => null);
       const starved = run ? starvedMacosJobs(run.jobs, (id) => run.notes.get(id) ?? []) : [];
       for (const name of starved) {
-        const line = `${name}: SKIPPED, NOT GREEN. GitHub found no macOS runner and cancelled it; not a red of this group, the push of main runs it again`;
+        const line = `${name}: SKIPPED, NOT GREEN. GitHub gave it no working macOS runner and it was cancelled; not a red of this group, the push of main runs it again`;
         console.log(`::warning title=macOS leg skipped, no runner::${line}`);
         if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ⚠️ ${line}\n`);
       }

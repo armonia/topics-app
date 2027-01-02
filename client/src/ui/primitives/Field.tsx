@@ -1,8 +1,7 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { Suspense, lazy, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { Check, ChevronDown, CircleAlert, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
-import { DatePicker } from './DatePicker';
 import { NATIVE_TEXT, type ControlLanguage } from './nativeText';
 import { FLOAT_SURFACE, LAYER_FLOAT, focusOnMount, revealOnMount } from './overlay';
 import { isCoarse, placeFloat, type FloatBox } from './placement';
@@ -20,11 +19,16 @@ const CONTROL_SIZE = {
   lg: 'h-11 px-3 text-title',
 } as const;
 
+/** Four forms ask for a date: the calendar stays out of the file every start downloads. */
+const DatePicker = lazy(async () => {
+  const { DatePicker: Calendar } = await import('./DatePicker');
+  return { default: Calendar };
+});
+
 /** The box of a text control: a hairline on the surface, a ring on focus. */
 const CONTROL = clsx(
   'w-full min-w-0 rounded-lg border bg-surface text-app-text placeholder:text-app-placeholder transition-colors',
-  'disabled:cursor-default disabled:bg-black/[0.03] disabled:text-app-text-tertiary dark:disabled:bg-white/[0.04]',
-  FOCUS_RING,
+  'disabled:cursor-default disabled:bg-app-inset disabled:text-app-text-tertiary',
 );
 
 const BORDER_OK = 'border-app-border-input hover:border-black/20 dark:hover:border-white/20';
@@ -37,10 +41,25 @@ const BORDER_ERROR = 'border-rose-500/70 dark:border-rose-400/70';
  */
 const BARE = 'w-full min-w-0 border-0 bg-transparent p-0 text-body-lg text-app-text placeholder:text-app-placeholder outline-none';
 
+/**
+ * The inset box of the fields in a settings dropdown: fill, hairline and focus
+ * from the tokens. Size and padding stay with the caller. Exported for the
+ * native inputs of those panels, so the surface is written here only.
+ */
+export const FIELD_FILL = 'rounded-sm border border-app-border-input bg-app-inset text-app-text placeholder:text-app-placeholder disabled:text-app-text-tertiary';
+
+/** A full-width text field on that box, at the dropdown's text size. */
+const FILLED = clsx('w-full min-w-0 resize-none px-1.5 py-1 text-mini coarse:min-h-11', FIELD_FILL);
+
 /** Label above, hint or error below: the frame every text control shares. */
-function FieldFrame({ id, label, hint, error, hintId, className, children }: {
+function FieldFrame({ id, label, labelClass = 'text-mini font-medium text-app-text-secondary', labelAction, labelNote, hint, error, hintId, className, children }: {
   id: string;
-  label?: string;
+  label?: ReactNode;
+  labelClass?: string;
+  /** A control beside the label (a help button): a sibling, never inside it. */
+  labelAction?: ReactNode;
+  /** What that control opens, between the label and the field. */
+  labelNote?: ReactNode;
   hint?: ReactNode;
   error?: string;
   hintId: string;
@@ -49,7 +68,13 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 }) {
   return (
     <div className={clsx('flex min-w-0 flex-col gap-1', className)}>
-      {label && <label htmlFor={id} className="text-mini font-medium text-app-text-secondary">{label}</label>}
+      {label && (labelAction ? (
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <label htmlFor={id} className={clsx('min-w-0', labelClass)}>{label}</label>
+          {labelAction}
+        </div>
+      ) : <label htmlFor={id} className={labelClass}>{label}</label>)}
+      {labelNote}
       {children}
       {error ? (
         <p id={hintId} className="flex items-start gap-1 text-mini leading-4 text-rose-600 dark:text-rose-400">
@@ -66,13 +91,14 @@ function FieldFrame({ id, label, hint, error, hintId, className, children }: {
 /** A one-line text field, optionally with a glyph inside on the left. */
 export function TextField({
   label, value, onChange, placeholder, type = 'text', icon: Icon, hint, error, disabled, title, autoFocus, onEnter,
-  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare,
+  size = 'md', className, name, lang, onBlur, ariaLabel, testId, inputRef, onKeyDown: onKeyDownProp, bare, verbatim, combobox,
+  filled, mono, labelAction, labelNote,
 }: {
   label?: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
-  type?: 'text' | 'search' | 'email' | 'number' | 'date' | 'time' | 'datetime-local';
+  type?: 'text' | 'search' | 'email' | 'number' | 'date' | 'time' | 'datetime-local' | 'password';
   icon?: LucideIcon;
   hint?: ReactNode;
   /** Set: the field is drawn invalid and says why under it. */
@@ -98,6 +124,16 @@ export function TextField({
   testId?: string;
   /** No box at all (see `BARE`): the surface around the field is its frame. */
   bare?: boolean;
+  /** What is typed is a name, not prose: the system must not correct it, capitalise it or underline it. */
+  verbatim?: boolean;
+  /** The field drives a list of suggestions (`SuggestField`): what a screen reader is told. */
+  combobox?: { expanded: boolean; listId: string; activeId?: string };
+  /** Looks like the fields of a settings dropdown (see `TextArea`). */
+  filled?: boolean;
+  /** Commands and paths. */
+  mono?: boolean;
+  labelAction?: ReactNode;
+  labelNote?: ReactNode;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -105,35 +141,38 @@ export function TextField({
     // Never the browser's own date input: the layer draws the field and its calendar.
     return (
       <FieldFrame id={id} label={label} hint={hint} error={error} hintId={hintId} className={className}>
-        <DatePicker
-          id={id}
-          value={value}
-          onChange={onChange}
-          lang={lang}
-          placeholder={placeholder}
-          disabled={disabled}
-          title={title}
-          size={size === 'lg' ? 'md' : size}
-          invalid={!!error}
-          describedBy={error || hint ? hintId : undefined}
-          ariaLabel={label ? undefined : placeholder ?? title}
-          autoFocus={autoFocus}
-          name={name}
-        />
+        {/* The same box while it loads, so nothing under it moves. */}
+        <Suspense fallback={<span className={clsx(CONTROL, BORDER_OK, 'block', size === 'sm' ? 'h-6' : 'h-7')} aria-hidden="true" />}>
+          <DatePicker
+            id={id}
+            value={value}
+            onChange={onChange}
+            lang={lang}
+            placeholder={placeholder}
+            disabled={disabled}
+            title={title}
+            size={size === 'lg' ? 'md' : size}
+            invalid={!!error}
+            describedBy={error || hint ? hintId : undefined}
+            ariaLabel={label ? undefined : placeholder ?? title}
+            autoFocus={autoFocus}
+            name={name}
+          />
+        </Suspense>
       </FieldFrame>
     );
   }
   const onKeyDown = onEnter || onKeyDownProp
     ? (e: KeyboardEvent<HTMLInputElement>) => {
       onKeyDownProp?.(e);
-      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      if (onEnter && !e.defaultPrevented && e.key === 'Enter' && !isComposingKey(e)) {
         e.preventDefault();
         onEnter();
       }
     }
     : undefined;
   return (
-    <FieldFrame id={id} label={label} hint={hint} error={error} hintId={hintId} className={className}>
+    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} labelAction={labelAction} labelNote={labelNote} hint={hint} error={error} hintId={hintId} className={className}>
       <span className="relative flex min-w-0">
         {Icon && (
           <Icon
@@ -146,6 +185,10 @@ export function TextField({
           ref={inputRef}
           id={id}
           name={name}
+          {...(combobox && {
+            role: 'combobox', autoComplete: 'off', 'aria-autocomplete': 'list' as const, 'aria-expanded': combobox.expanded,
+            'aria-controls': combobox.expanded ? combobox.listId : undefined, 'aria-activedescendant': combobox.activeId,
+          })}
           type={type}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -156,10 +199,11 @@ export function TextField({
           disabled={disabled}
           data-tip={title}
           autoFocus={autoFocus}
+          {...(verbatim && { spellCheck: false, autoCorrect: 'off', autoCapitalize: 'off', autoComplete: 'off' })}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? hintId : undefined}
           aria-label={label ? undefined : ariaLabel ?? placeholder ?? title}
-          className={bare ? BARE : clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums')}
+          className={bare ? BARE : filled ? clsx(FILLED, mono && 'font-mono') : clsx(CONTROL, CONTROL_SIZE[size], error ? BORDER_ERROR : BORDER_OK, Icon && (size === 'sm' ? 'pl-6' : size === 'lg' ? 'pl-10' : 'pl-8'), type === 'number' && 'tabular-nums', mono && 'font-mono')}
         />
       </span>
     </FieldFrame>
@@ -167,10 +211,9 @@ export function TextField({
 }
 
 /** A text box of several lines; it grows by hand, never sideways.
- * @knipignore used by the ui kit and its gallery, outside the production graph
  */
-export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className }: {
-  label?: string;
+export function TextArea({ label, value, onChange, placeholder, rows = 3, disabled, hint, className, onBlur, maxLength, testId, filled, mono, verbatim, labelAction, labelNote }: {
+  label?: ReactNode;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
@@ -178,11 +221,23 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
   disabled?: boolean;
   hint?: ReactNode;
   className?: string;
+  /** Called when the field loses focus, which Cmd/Ctrl+Enter also does. */
+  onBlur?: () => void;
+  maxLength?: number;
+  testId?: string;
+  /** Looks like the fields of a settings dropdown: plain label, filled box. */
+  filled?: boolean;
+  /** Commands and paths. */
+  mono?: boolean;
+  /** What is typed is not prose: no spelling marks under it. */
+  verbatim?: boolean;
+  labelAction?: ReactNode;
+  labelNote?: ReactNode;
 }) {
   const id = useId();
   const hintId = `${id}-hint`;
   return (
-    <FieldFrame id={id} label={label} hint={hint} hintId={hintId} className={className}>
+    <FieldFrame id={id} label={label} labelClass={filled ? '' : undefined} labelAction={labelAction} labelNote={labelNote} hint={hint} hintId={hintId} className={className}>
       <textarea
         id={id}
         value={value}
@@ -190,9 +245,18 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3, disabl
         placeholder={placeholder}
         rows={rows}
         disabled={disabled}
+        maxLength={maxLength}
+        spellCheck={verbatim ? false : undefined}
+        data-testid={testId}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey)) return;
+          e.preventDefault();
+          e.currentTarget.blur();
+        }}
         aria-describedby={hint ? hintId : undefined}
-        aria-label={label ? undefined : placeholder}
-        className={clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5')}
+        aria-label={label || !placeholder ? undefined : placeholder}
+        className={clsx(filled ? FILLED : clsx(CONTROL, BORDER_OK, 'resize-y px-2.5 py-1.5 text-compact leading-5'), mono && 'font-mono')}
       />
     </FieldFrame>
   );
@@ -384,7 +448,7 @@ export function Select({ label, value, options, onChange, disabled, title, size 
                     setQuery(e.target.value);
                     setActive(0);
                   }}
-                  className={clsx('h-7 w-full min-w-0 rounded-md border border-app-border-input bg-surface pl-7 pr-2 text-compact text-app-text placeholder:text-app-placeholder coarse:h-11 coarse:text-body-lg', FOCUS_RING)}
+                  className={clsx('h-7 w-full min-w-0 rounded-md border border-app-border-input bg-surface pl-7 pr-2 text-compact text-app-text placeholder:text-app-placeholder coarse:h-11 coarse:text-body-lg')}
                 />
               </div>
             )}
@@ -458,7 +522,7 @@ export function Toggle({ checked, onChange, label, description, disabled, title 
       disabled={disabled}
       data-tip={title}
       onClick={() => onChange(!checked)}
-      className={clsx('flex h-6 shrink-0 items-center rounded-full disabled:cursor-default disabled:opacity-40', FOCUS_RING)}
+      className={clsx('flex h-6 shrink-0 items-center rounded-full disabled:cursor-default disabled:opacity-40')}
     >
       <span className={clsx('relative block h-5 w-9 rounded-full transition-colors duration-fast', checked ? 'bg-primary' : 'bg-black/25 dark:bg-white/25')}>
         <span className={clsx('control-slide absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow-sm ring-1 ring-black/10', checked ? 'translate-x-4' : 'translate-x-0')} />
@@ -481,9 +545,7 @@ export function Toggle({ checked, onChange, label, description, disabled, title 
   );
 }
 
-/** A tick box with its words; the native input underneath keeps the semantics.
- * @knipignore used by the ui kit and its gallery, outside the production graph
- */
+/** A tick box with its words; the native input underneath keeps the semantics. */
 export function Checkbox({ checked, onChange, label, disabled, title }: {
   checked: boolean;
   onChange: (next: boolean) => void;
@@ -508,7 +570,7 @@ export function Checkbox({ checked, onChange, label, disabled, title }: {
         aria-hidden="true"
         className={clsx(
           'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors',
-          'peer-focus-visible:ring-2 peer-focus-visible:ring-primary/60',
+          'peer-focus-visible:focus-mark',
           checked ? 'border-primary bg-primary text-white' : 'border-black/25 bg-surface dark:border-white/25',
           !checked && !disabled && 'group-hover:border-primary',
           disabled && 'opacity-45',

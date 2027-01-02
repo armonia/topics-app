@@ -78,6 +78,17 @@ export const SWEEP_WHEEL_STEP = 90;
  */
 export const BACKDROP_SPREAD_FLOOR = 0.0005;
 
+/** Below one level of 255 nothing changed on the screen: what a bar with a whole ground may move as the page goes by. */
+export const ONE_LEVEL = 1 / 255;
+
+/**
+ * Something HAS gone behind the bar (CHROME-UNDER-02): the card says so while the pane in front is scrolled.
+ * Ask it before reading that nothing shows through, or a page that never reaches the bar passes for a covered one.
+ */
+export async function expectContentBehindBar(page: Page, name: string): Promise<void> {
+  await expect(page.locator("[data-split-card][data-content-under]").first(), `${name}: nothing has gone behind the bar`).toBeAttached();
+}
+
 export interface Reading {
   /** WCAG 2.1 ratio between the glyph core and the backdrop actually rendered. */
   ratio: number;
@@ -112,6 +123,8 @@ export interface SweepResult {
    * the glass" is still a question with an answer.
    */
   spreadBarra: number;
+  /** The wider of the two with the page already scrolled: at rest the bar shows the page's own parts, each with its ground. */
+  moving: number;
   /** Every sample, worst first. */
   samples: LabelSample[];
   /** The five worst, formatted for a console line a card can quote. */
@@ -121,7 +134,7 @@ export interface SweepResult {
 /**
  * Read one label's contrast off the composited frame.
  *
- * The PNG is decoded INSIDE the page (`createImageBitmap` + `OffscreenCanvas`)
+ * The PNG is decoded INSIDE the page (`createImageBitmap` + a canvas)
  * rather than in Node: it keeps the callers free of an image-decoding
  * dependency, and the browser that painted the pixels is also the one that
  * reads them.
@@ -159,7 +172,9 @@ export async function readLabel(
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         const decoded = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-        const cv = new OffscreenCanvas(decoded.width, decoded.height);
+        const cv = document.createElement("canvas");
+        cv.width = decoded.width;
+        cv.height = decoded.height;
         const ctx = cv.getContext("2d")!;
         ctx.drawImage(decoded, 0, 0);
         return ctx.getImageData(0, 0, decoded.width, decoded.height).data;
@@ -174,7 +189,11 @@ export async function readLabel(
       const [pxB, pxN, pxT] = await Promise.all([decode(a), decode(b), decode(c)]);
       const n = Math.min(pxB.length, pxN.length, pxT.length);
 
-      const rgb = declared.match(/[\d.]+/g)!.map(Number);
+      // Painted and read back: a colour may be written in oklch, whose numbers are not levels of red, green and blue.
+      const dot = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      dot.fillStyle = declared;
+      dot.fillRect(0, 0, 1, 1);
+      const rgb = Array.from(dot.getImageData(0, 0, 1, 1).data);
       const inkLum = 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
 
       const coverage: number[] = [];
@@ -275,7 +294,7 @@ async function meanOf(
 
 export async function sweepChromeLabels(
   page: Page,
-  opts: { bar: Locator; body: Locator; dark: boolean; offsets?: number; wheelStep?: number },
+  opts: { bar: Locator; body: Locator; dark: boolean; offsets?: number; wheelStep?: number; labels?: string },
 ): Promise<SweepResult> {
   const offsets = opts.offsets ?? SWEEP_OFFSETS;
   const wheelStep = opts.wheelStep ?? SWEEP_WHEEL_STEP;
@@ -285,7 +304,7 @@ export async function sweepChromeLabels(
   const barRect = await opts.bar.boundingBox();
   expect(barRect, "the chrome bar has no measurable rect").not.toBeNull();
 
-  const labels = page.locator(TAB_LABELS);
+  const labels = page.locator(opts.labels ?? TAB_LABELS);
   const howMany = await labels.count();
   expect(howMany, "no tab label to measure").toBeGreaterThan(0);
 
@@ -359,6 +378,8 @@ export async function sweepChromeLabels(
     worst: samples[0],
     spread: Math.max(...backdrops) - Math.min(...backdrops),
     spreadBarra: Math.max(...bareBar) - Math.min(...bareBar),
+    moving: Math.max(...[bareBar.slice(1), ...Array.from({ length: howMany }, (_, i) => samples.filter((s) => s.index === i && s.offset > 0).map((s) => s.backdrop))]
+      .filter((of) => of.length > 0).map((of) => Math.max(...of) - Math.min(...of))),
     samples,
     card: samples.slice(0, 5).map((s) => `${s.ratio.toFixed(2)}:1@${s.offset}`).join(" | "),
   };

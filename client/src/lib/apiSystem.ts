@@ -1,16 +1,16 @@
 import type { NeedsYouRow } from '../../../shared/needs-you';
 import type { ProvidersSnapshot, ProviderSnapshotEntry, Project, Worktree } from '../types';
-import type { ToolGrant, DiscordDetailLevel, AgentRuntime } from '../../../shared/types';
+import type { ToolGrant, DiscordDetailLevel, AgentRuntime, PermissionPolicy } from '../../../shared/types';
 import type { DirectEndpointInput, DirectEndpointView } from '../../../shared/direct-endpoints';
 import type { CalendarAgenda } from '../../../shared/calendar';
 import type { RelocateAction, RelocateCheckPayload, RelocateResultPayload, WorktreePlanPayload } from '../../../shared/worktree-plan';
 import type { MachineWorktreeLine } from '../../../shared/worktree-summary';
-import type { McpFleetStatus } from '../../../shared/session-environment';
-import type { SessionEnvironment } from '../../../shared/session-environment';
+import type { McpFleetStatus, SessionEnvironment } from '../../../shared/session-environment';
 import type { ProfileStats, DiscordPresenceStatus, DiscordActivity as DiscordActivityPreview } from '../../../shared/types';
 import type { ProfilePrivacy, FollowCounts } from '../../../shared/profile';
 import type { FriendshipState } from '../../../shared/friendship';
 import { request } from './apiBase';
+import type { SessionDefaultSettings } from './apiSessionDefaults';
 import type { MailRuleView, MailRuleActionRow, MailRuleMailbox } from './mailRules';
 
 export interface DashboardKPIs {
@@ -211,10 +211,11 @@ export interface CliAgentPresence {
 // NON-secret defaults; `null` on any field means "not set → env/default wins".
 // ─────────────────────────────────────────────────────────────────────────────
 
-export interface AppBehaviorSettings {
+export interface AppBehaviorSettings extends SessionDefaultSettings {
   dockCount: string | null;
   finishedSeenAfterHours: number | null;
   finishedSessionPhrases: string | null;
+  agentDeletableFolders: string | null;
   memGateCompressorPct: number | null;
   memGatePressureLevel: number | null;
   memGateFreeMb: number | null;
@@ -252,8 +253,10 @@ export interface AppBehaviorSettings {
    *  `null` or `false` = OFF: it writes objects into the user's repository on
    *  every turn, so it is turned on by hand or not at all. */
   turnCheckpointsEnabled: boolean | null;
-  /** Hold off idle sleep while an agent works. `null` = on. */
-  keepAwakeEnabled: boolean | null;
+  keepAwakeEnabled: boolean | null; // hold off idle sleep while an agent works; `null` = on
+  heatControlEnabled: boolean | null; // slow work down while the computer is busy; `null` = on
+  preJobAwakeMinutes: number | null; // keep-awake minutes before the next job; `null` = off
+  scheduleWakeEnabled: boolean | null; // macOS one-shot pmset wake before the next job; `null` = off
   /** The calendar sync (card aa641133). `null` or `false` = off, and nothing
    *  is fetched. */
   calendarEnabled: boolean | null;
@@ -279,22 +282,21 @@ export interface AppBehaviorSettings {
   securityAlertsProjectId: string | null;
   topicsCheck: string | null;
   scheduledDelivery: string | null;
-  /** JSON list of declared mailboxes, one list to receive and to send (`server/mail/inbox/mailboxes.ts`). NULL = none declared. */
-  mailboxes: string | null;
+  mailboxes: string | null; // JSON list of declared mailboxes, one list to receive and to send; `null` = none declared
   /** Folder every worktree is created in. `null` = `<Topics home>/worktrees`. */
   worktreeRoot: string | null;
   /** Worktrees one project may keep before cleanup starts. `null` = 20. */
   worktreeMaxPerProject: number | null;
   /** Free GB under which dispatch stops. `null` = 12. */
   worktreeDiskFloorGb: number | null;
-  /** `shared` | `per-worktree`. `null` = shared. */
-  cargoTargetMode: 'shared' | 'per-worktree' | null;
+  cargoTargetMode: 'shared' | 'per-worktree' | null; // `null` = shared
   /** `off` | `merged`: may cleanup remove worktrees made outside the root. `null` = off. */
   gcForeign: 'off' | 'merged' | null;
+  worktreeGcMode: 'list' | 'saved' | 'remove' | null; // the timed cleanup logs its plan, removes what is saved in full, or all of it; `null` = saved
   /** Days of silence before an unmerged branch's worktree counts as stale. `null` = 7. */
   worktreeAbandonDays: number | null;
   /** `off` | `topics`: the worktree hooks in the Claude sessions Topics launches. `null` = topics. */
-  claudeWorktreeHooks: 'off' | 'topics' | null;
+  claudeWorktreeHooks: 'off' | 'topics' | null; defaultPermissionPolicy?: PermissionPolicy | null;
   worktreeQuarantineDays: number | null;
   commandMaxMinutes: number | null;
   /** IANA zone every time shown to the user is written in. `null` = the device's own zone. */
@@ -302,7 +304,7 @@ export interface AppBehaviorSettings {
   /** Folder of the checkout served in production; the release after a land works there. `null` = no release. */
   productionCheckout: string | null;
   quotaDefaultLimit: number | null;
-  quotaDefaultUnit: string | null;
+  quotaDefaultUnit: string | null; subagentCapUnit: string | null; subagentChildCap: number | null; subagentChainCap: number | null; subagentParentCap: number | null; // sub-agent ceilings (card af683036)
   /** The model every sub-agent spawned inside a board task uses instead of its
    *  agent profile's own choice. `null` = never touched = the profile decides. */
   taskSubagentModel: string | null;
@@ -348,9 +350,9 @@ export const appSettingsApi = {
   },
   async update(patch: Partial<AppBehaviorSettings>): Promise<AppBehaviorSettings> {
     const r = await request<{ ok: boolean; settings: AppBehaviorSettings }>('/app-settings', {
-      method: 'PUT',
-      // Loosening an agent guard (Claude Code mode, Codex approval...) is the person's:
-      // the server takes it only from the interface, so every write from here carries the mark.
+      method: 'PUT', ...('firstRunDoneAt' in patch ? {} : { personGesture: true as const }),
+      // Loosening an agent guard (Claude Code mode, Codex approval...) is the person's: the server takes it only from
+      // the interface, so every write carries the mark. The app records `firstRunDoneAt` by itself: no gesture there.
       headers: { 'X-Topics-Action-Origin': 'interface' },
       body: JSON.stringify(patch),
     });
@@ -536,9 +538,9 @@ export const projectsApi = {
   },
   async update(
     id: string,
-    patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean },
+    patch: { name?: string; color?: string | null; icon?: string | null; incognito?: boolean; permissionPolicy?: PermissionPolicy | null; permissionRules?: string | null },
   ): Promise<Project> {
-    return request<Project>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    return request<Project>(`/projects/${id}`, { method: 'PATCH', personGesture: true, headers: { 'X-Topics-Action-Origin': 'interface' /* policy and rules are the person's */ }, body: JSON.stringify(patch) });
   },
   async archive(id: string): Promise<Project> {
     return request<Project>(`/projects/${id}/archive`, { method: 'POST' });

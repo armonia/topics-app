@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 struct Hub {
     proc: Proc,
     _fake: Proc,
-    dir: PathBuf,
+    dir: TmpDir,
     bin: PathBuf,
     proxy: u16,
     api: u16,
@@ -22,7 +22,7 @@ struct Hub {
 }
 
 impl Hub {
-    /// Il binario è una copia nella cartella del test: così il «binario nuovo» si mette al suo posto come dal vivo.
+    /// The binary sits in the test folder (a hard link, a copy across disks), so the «new binary» replaces it as it does live.
     fn start(name: &str) -> Hub {
         Hub::start_with(name, &[])
     }
@@ -34,10 +34,13 @@ impl Hub {
         write(&dir.join("state/active-credentials.json"), &creds("tok-a", Some("rt-a"), far_ms()));
         write(&dir.join("state/config.json"), r#"{"rotationStrategy":"sticky","usageCapHoldMin":0}"#);
         let bin = dir.join("hub-service");
-        std::fs::copy(env!("CARGO_BIN_EXE_hub-service"), &bin).unwrap();
+        let built = env!("CARGO_BIN_EXE_hub-service");
+        if std::fs::hard_link(built, &bin).is_err() {
+            std::fs::copy(built, &bin).unwrap();
+        }
         let (fake, fake_port) = fake_anthropic();
         let (proxy, api) = (free_port(), free_port());
-        let proc = Proc(
+        let proc = Proc(spawn(
             Command::new(&bin)
                 .args(["--supervise", "--port", &proxy.to_string(), "--api-alias", &api.to_string(), "--state"])
                 .arg(dir.join("state"))
@@ -46,10 +49,8 @@ impl Hub {
                 .env("USAGE_HUB_DIR", &dir)
                 .env("HOME", &dir)
                 .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
+                .stderr(Stdio::null()),
+        ));
         let h = Hub { proc, _fake: fake, dir, bin, proxy, api, fake_port };
         h.wait("il primo worker", |v| v["generation"] == json!(1));
         h
@@ -59,7 +60,7 @@ impl Hub {
     fn install(&self, bytes: &[u8]) {
         let new = self.dir.join("hub-service.new");
         std::fs::write(&new, bytes).unwrap();
-        Command::new("chmod").args(["+x", new.to_str().unwrap()]).status().unwrap();
+        status(Command::new("chmod").args(["+x", new.to_str().unwrap()]));
         std::fs::rename(&new, &self.bin).unwrap();
     }
 
@@ -80,7 +81,7 @@ impl Hub {
     }
 
     fn signal(&self, sig: &str) {
-        assert!(Command::new("kill").args([sig, &self.proc.0.id().to_string()]).status().unwrap().success());
+        assert!(status(Command::new("kill").args([sig, &self.proc.0.id().to_string()])).success());
     }
 
     fn reload(&self) -> Value {
@@ -112,7 +113,7 @@ const STREAM_IN_TMP: &str = r#"{"model":"claude-sonnet-4-5","stream":true,"max_t
 const PLAIN: &str = r#"{"model":"claude-sonnet-4-5","max_tokens":8,"messages":[{"role":"user","content":"ciao"}]}"#;
 
 fn alive(pid: u64) -> bool {
-    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().unwrap().success()
+    status(Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null())).success()
 }
 
 fn gone(pid: u64, within: Duration) -> bool {
@@ -131,8 +132,9 @@ fn a_running_answer_survives_and_no_request_is_refused() {
     let h = Hub::start("lossless-stream");
     let port = h.proxy;
     let first = h.report()["worker"].as_u64().unwrap();
-    // una risposta da sei secondi, a cavallo di due passaggi
-    let slow = std::thread::spawn(move || call(port, "POST", "/v1/messages", "x-fake-chunk-ms: 1000\r\n", STREAM));
+    // A twelve second answer, across two handovers: long enough to still be running after the traffic below, on a slow
+    // machine too.
+    let slow = std::thread::spawn(move || call(port, "POST", "/v1/messages", "x-fake-chunk-ms: 2000\r\n", STREAM));
     std::thread::sleep(Duration::from_millis(1500));
     let stop = Arc::new(AtomicBool::new(false));
     let (done, bad) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::<String>::new())));
@@ -159,6 +161,12 @@ fn a_running_answer_survives_and_no_request_is_refused() {
     assert_eq!(two["reload"]["ok"], json!(true), "{two}");
     assert_eq!(two["generation"], json!(3));
     std::thread::sleep(Duration::from_millis(500));
+    // How many requests fit in a fixed pause depends on the machine: go on until the traffic the check below wants has
+    // passed, or give up after a few seconds and let it say how little there was.
+    let enough = Instant::now() + Duration::from_secs(4);
+    while done.load(Ordering::SeqCst) <= 50 && Instant::now() < enough {
+        std::thread::sleep(Duration::from_millis(20));
+    }
     stop.store(true, Ordering::SeqCst);
     hammers.into_iter().for_each(|t| t.join().unwrap());
     let bad = bad.lock().unwrap().clone();
@@ -230,7 +238,7 @@ fn the_reload_script_passes_the_place_and_refuses_without_a_supervisor() {
     let first = h.report()["worker"].as_u64().unwrap();
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/hub-reload.sh");
     let run = |h: &Hub| {
-        let o = Command::new("sh").args([script, "--label", "", "--state"]).arg(h.dir.join("state")).output().unwrap();
+        let o = output(Command::new("sh").args([script, "--label", "", "--state"]).arg(h.dir.join("state")));
         (o.status.code(), String::from_utf8_lossy(&o.stderr).into_owned())
     };
     assert_eq!(run(&h), (Some(0), String::new()));
@@ -327,7 +335,7 @@ fn workers_that_keep_dying_close_the_ports() {
     let mut h = Hub::start("lossless-loop");
     let first = h.report()["worker"].as_u64().unwrap();
     h.install(b"#!/bin/sh\nexit 1\n");
-    Command::new("kill").args(["-9", &first.to_string()]).status().unwrap();
+    status(Command::new("kill").args(["-9", &first.to_string()]));
     let end = Instant::now() + Duration::from_secs(30);
     let code = loop {
         if let Some(s) = h.proc.0.try_wait().unwrap() {
@@ -345,10 +353,10 @@ fn a_dead_worker_is_replaced_and_the_port_never_closes() {
     let h = Hub::start("lossless-dead");
     let first = h.report()["worker"].as_u64().unwrap();
     // SIGHUP è del supervisore: al worker non fa niente
-    Command::new("kill").args(["-HUP", &first.to_string()]).status().unwrap();
+    status(Command::new("kill").args(["-HUP", &first.to_string()]));
     std::thread::sleep(Duration::from_millis(200));
     assert!(alive(first));
-    Command::new("kill").args(["-9", &first.to_string()]).status().unwrap();
+    status(Command::new("kill").args(["-9", &first.to_string()]));
     let t = Instant::now();
     assert_eq!(call(h.proxy, "POST", "/v1/messages", "", STREAM).expect("la richiesta aspetta il worker nuovo").0, 200);
     assert!(t.elapsed() < Duration::from_secs(5));

@@ -53,9 +53,11 @@
 
 import { useSyncExternalStore } from 'react';
 import type { SendMessageOptions } from '../hooks/useChat';
-import type { MediaSizes } from '../../../shared/media-sizes';
 import type { QueueStorage } from '../hooks/outboundQueue';
+import { writeTypedText } from '../lib/typedTextStorage';
 import { lastStopOf, onStopHeard, serverTurnOf, type ServerTurn, type TurnRef } from './serverTurn';
+import { sameOptions } from './chatQueueBatch';
+export { mergeBatch } from './chatQueueBatch';
 
 /** Un messaggio in attesa del suo turno, con le opzioni con cui è stato SCRITTO. */
 export interface QueuedTurn {
@@ -84,6 +86,13 @@ export interface QueuedTurn {
    * new words away with it (verifier, 03/10).
    */
   sent?: true;
+  /**
+   * Handed to the turn that is running (`steer: true`) and not read yet. The
+   * server owns it from here: the drain skips it, and it leaves the queue when
+   * its row is written or comes back as an ordinary waiting message.
+   * `handedOver`: in the server's line instead (`state/handedOver.ts`); `id` empty until it answers.
+   */
+  steer?: { id: string; notStarted?: true; handedOver?: true };
 }
 
 export const QUEUE_PREFIX = 'msgQueue:v2:';
@@ -126,7 +135,7 @@ const browserStorage: QueueStorage = {
   // that one propagates, where swallowing it here lost an undelivered
   // message queue silently on reload. The caller (`setQueue`) catches,
   // warns and marks the session so it can be surfaced.
-  setItem: (k, v) => { if (typeof localStorage !== 'undefined') localStorage.setItem(k, v); },
+  setItem: (k, v) => { if (typeof localStorage !== 'undefined') writeTypedText(v.length, () => localStorage.setItem(k, v)); },
   removeItem: (k) => { try { localStorage.removeItem(k); } catch {} },
 };
 
@@ -136,6 +145,8 @@ let storage: QueueStorage = typeof localStorage === 'undefined' ? memoryStorage(
 export function __setQueueStorage(next: QueueStorage | null): void {
   storage = next ?? (typeof localStorage === 'undefined' ? memoryStorage() : browserStorage);
   cache.clear();
+  persistErrors.clear();
+  scheduleUnsavedRetry();
 }
 
 // ---------------------------------------------------------------------------
@@ -177,6 +188,7 @@ export function parseQueue(raw: string | null): QueuedTurn[] {
       queuedAt: typeof rec.queuedAt === 'string' ? rec.queuedAt : new Date(0).toISOString(),
       ...(w && typeof w.boot === 'string' && typeof w.turnId === 'number' ? { waitsFor: { boot: w.boot, turnId: w.turnId } } : {}),
       ...(rec.sent === true ? { sent: true as const } : {}),
+      ...(typeof rec.steer?.id === 'string' ? { steer: { id: rec.steer.id, ...(rec.steer.handedOver === true ? { handedOver: true as const } : {}) } } : {}),
     });
   }
   return out;
@@ -228,7 +240,24 @@ export function storedQueueSessions(): string[] {
 
 /** Rilegge dallo STORAGE ignorando la cache: usata dove un'altra finestra può aver scritto. */
 function readFresh(sessionKey: string): QueuedTurn[] {
-  return parseQueue(storage.getItem(queueKey(sessionKey)));
+  const stored = parseQueue(storage.getItem(queueKey(sessionKey)));
+  const seen = persistErrors.get(sessionKey);
+  if (!seen) return stored;
+  // The last write did not reach the disk: read alone, it would lose the
+  // messages that live only here at the next change. What this window holds
+  // stays, minus what another window has taken off the disk since, plus what
+  // another window has added.
+  const mine = cache.get(sessionKey) ?? EMPTY;
+  const storedIds = new Set(stored.map((i) => i.id));
+  const mineIds = new Set(mine.map((i) => i.id));
+  return [
+    ...mine.filter((i) => !seen.has(i.id) || storedIds.has(i.id)),
+    ...stored.filter((i) => !seen.has(i.id) && !mineIds.has(i.id)),
+  ];
+}
+
+function storedIdsOf(sessionKey: string): Set<string> {
+  return new Set(parseQueue(storage.getItem(queueKey(sessionKey))).map((i) => i.id));
 }
 
 /**
@@ -250,8 +279,46 @@ export function queueCount(): { entries: number; items: number } {
   return { entries, items };
 }
 
-/** Sessions whose last persist to storage failed (quota, denied access): `hasQueuePersistError`. */
-const persistErrors = new Set<string>();
+/**
+ * Sessions whose last persist to storage failed (quota, denied access):
+ * `hasQueuePersistError`. The value is what the disk held at that moment, the
+ * base `readFresh` compares with.
+ */
+const persistErrors = new Map<string, Set<string>>();
+
+/** How often an unsaved queue is written again, for as long as there is one. */
+const UNSAVED_RETRY_MS = 10_000;
+let unsavedRetry: ReturnType<typeof setTimeout> | null = null;
+
+/** Nothing announces that storage has room again, so an unsaved queue asks. */
+function scheduleUnsavedRetry(): void {
+  if (persistErrors.size === 0) {
+    if (unsavedRetry !== null) clearTimeout(unsavedRetry);
+    unsavedRetry = null;
+    return;
+  }
+  unsavedRetry ??= setTimeout(() => {
+    unsavedRetry = null;
+    for (const sessionKey of [...persistErrors.keys()]) {
+      const items = readFresh(sessionKey);
+      try {
+        writeStored(sessionKey, items);
+      } catch {
+        continue; // still no room: the notice stays, already warned about
+      }
+      persistErrors.delete(sessionKey);
+      // A new array: the notice is drawn again only when the queue's snapshot changes.
+      cache.set(sessionKey, items.length ? items : EMPTY);
+      emit(sessionKey);
+    }
+    scheduleUnsavedRetry();
+  }, UNSAVED_RETRY_MS);
+}
+
+function writeStored(sessionKey: string, items: QueuedTurn[]): void {
+  if (items.length) storage.setItem(queueKey(sessionKey), JSON.stringify(items));
+  else storage.removeItem(queueKey(sessionKey));
+}
 
 /** Whether the queue for this session may be missing from disk after the last write. */
 export function hasQueuePersistError(sessionKey: string): boolean {
@@ -273,13 +340,13 @@ function setQueue(sessionKey: string, items: QueuedTurn[]): void {
   const next = items.length ? items : EMPTY;
   cache.set(sessionKey, next);
   try {
-    if (items.length) storage.setItem(queueKey(sessionKey), JSON.stringify(items));
-    else storage.removeItem(queueKey(sessionKey));
+    writeStored(sessionKey, items);
     persistErrors.delete(sessionKey);
   } catch (e) {
     console.warn('[chat-queue] failed to persist queue', e);
-    persistErrors.add(sessionKey);
+    persistErrors.set(sessionKey, storedIdsOf(sessionKey));
   }
+  scheduleUnsavedRetry();
   emit(sessionKey);
 }
 
@@ -292,6 +359,37 @@ function setQueue(sessionKey: string, items: QueuedTurn[]): void {
 function newItem(content: string, options?: SendMessageOptions, waitsFor?: TurnRef): QueuedTurn {
   const key = options?.clientMessageId;
   return { id: key ?? newId(), content, options, queuedAt: new Date().toISOString(), ...(waitsFor ? { waitsFor } : {}), ...(key ? { sent: true as const } : {}) };
+}
+
+/** The messages still to be sent: the queue without what the running turn already holds. */
+export function waitingTurns(sessionKey: string): QueuedTurn[] {
+  return getQueue(sessionKey).filter((i) => !i.steer);
+}
+
+/** A claimed batch was handed to the running turn: it stays on screen as one message, under the key it left with. */
+export function markSteered(sessionKey: string, batch: QueuedTurn[], sentAs: { content: string; options?: SendMessageOptions }, steerId: string, handedOver?: true): QueuedTurn | null {
+  const head = batch[0];
+  if (!head) return null;
+  const item: QueuedTurn = { ...head, content: sentAs.content, options: sentAs.options, sent: true, steer: { id: steerId, ...(handedOver ? { handedOver } : {}) } };
+  const rest = readFresh(sessionKey).filter((i) => i.id !== head.id);
+  // Behind what left before it, ahead of what still waits.
+  rest.splice(rest.findLastIndex((i) => i.steer) + 1, 0, item);
+  setQueue(sessionKey, rest);
+  return item;
+}
+
+/** The server answered a handed-over message: what to ask about from now on. `joined`: the running turn has it, as any steered one. */
+export function nameHandedOver(sessionKey: string, id: string, steerId: string, joined?: boolean): void {
+  setQueue(sessionKey, readFresh(sessionKey).map((i) => (i.id === id && i.steer?.handedOver ? { ...i, steer: { id: steerId, ...(joined ? {} : { handedOver: true as const }) } } : i)));
+}
+
+/** The running turn gave a message back unread: it waits to be sent again, under the same key. */
+export function releaseSteered(sessionKey: string, id: string): void {
+  setQueue(sessionKey, readFresh(sessionKey).map((i) => {
+    if (i.id !== id || !i.steer) return i;
+    const { steer: _steer, waitsFor: _waitsFor, ...waiting } = i;
+    return waiting;
+  }));
 }
 
 /** Accoda in FONDO. Ritorna l'item, o null se non c'era niente da accodare. */
@@ -375,7 +473,8 @@ export function dropStoredTurns(sessionKey: string, rows: ReadonlyArray<{ role: 
 }
 
 export function clearQueue(sessionKey: string): void {
-  setQueue(sessionKey, []);
+  // What the running turn holds cannot be thrown away from here.
+  setQueue(sessionKey, readFresh(sessionKey).filter((i) => i.steer));
   // Il freno è DUREVOLE e finora lo toglieva solo un invio riuscito
   // (`performSend`/`editMessage`). Su una sessione fermata e mai più usata la
   // chiave `msgQueue:hold:<sessionKey>` restava in `localStorage` a vita — una
@@ -412,6 +511,17 @@ function parseClaim(raw: string | null): Claim | null {
   return null;
 }
 
+/** A line for the chat itself (`/compact`), not words for the model. A path (`/tmp/a.log is empty`) is words. */
+export const isCommand = (content: string): boolean => /^\/[a-z][\w:-]*(?=\s|$)/i.test(content.trim());
+
+/** What this window took out of a queue and is sending: until `releaseClaim`. */
+const claimed = new Map<string, QueuedTurn[]>();
+
+/** True while a message of this session that satisfies `test` waits for its turn, or left the queue and its send is not over. */
+export function isWaitingToSend(sessionKey: string, test: (content: string) => boolean): boolean {
+  return [...getQueue(sessionKey), ...(claimed.get(sessionKey) ?? [])].some((i) => test(i.content));
+}
+
 /**
  * Estrae la testa, ma solo se nessun altro l'ha già presa.
  *
@@ -443,45 +553,24 @@ export function claimBatch(sessionKey: string, clientId: string, now: number = D
   const readback = parseClaim(storage.getItem(CLAIM_PREFIX + sessionKey));
   if (!readback || readback.clientId !== clientId) return [];
 
-  const items = readFresh(sessionKey);
+  const all = readFresh(sessionKey);
+  const items = all.filter((i) => !i.steer);
   const head = items[0];
   if (!head) { releaseClaim(sessionKey, clientId); return []; }
   let end = 1;
-  // A `sent` item travels alone, and nothing is merged into it.
-  while (!head.sent && end < items.length && !items[end].sent && sameOptions(head.options, items[end].options)) end++;
-  setQueue(sessionKey, items.slice(end));
+  // A `sent` item travels alone, and nothing is merged into it. So does a slash
+  // command: joined to other words it would reach the model as text.
+  const alone = (i: QueuedTurn) => Boolean(i.sent) || isCommand(i.content);
+  while (!alone(head) && end < items.length && !alone(items[end]) && sameOptions(head.options, items[end].options)) end++;
+  // Before the queue announces itself: who asks `isWaitingToSend` must not see a gap.
+  claimed.set(sessionKey, items.slice(0, end));
+  const taken = new Set(items.slice(0, end).map((i) => i.id));
+  setQueue(sessionKey, all.filter((i) => !taken.has(i.id)));
   return items.slice(0, end);
 }
 
-/** Due turni si possono unire solo se partirebbero con la stessa richiesta. */
-function sameOptions(a?: SendMessageOptions, b?: SendMessageOptions): boolean {
-  return !!a?.fastMode === !!b?.fastMode
-    && (a?.provider ?? null) === (b?.provider ?? null)
-    && (a?.model ?? null) === (b?.model ?? null);
-}
-
-/**
- * Riga vuota fra un pezzo e l'altro: è la separazione che il markdown della
- * chat (e il modello) leggono già come «paragrafi distinti», senza inventare
- * un'intestazione che l'umano non ha scritto.
- */
-export const BATCH_SEPARATOR = '\n\n';
-
-/**
- * Il batch come UN turno solo: testo unito, opzioni della testa (sono uguali per costruzione).
- * The sizes of the attached pictures are not an option of the turn: each message
- * brings its own, and the one bubble of the batch draws them all.
- */
-export function mergeBatch(batch: QueuedTurn[]): { content: string; options?: SendMessageOptions } {
-  const mediaSizes = batch.reduce<MediaSizes | undefined>((all, i) => (i.options?.mediaSizes ? { ...all, ...i.options.mediaSizes } : all), undefined);
-  const head = batch[0]?.options;
-  return {
-    content: batch.map(i => i.content).join(BATCH_SEPARATOR),
-    options: mediaSizes ? { ...head, mediaSizes } : head,
-  };
-}
-
 export function releaseClaim(sessionKey: string, clientId: string): void {
+  if (claimed.delete(sessionKey)) emit(sessionKey);
   const existing = parseClaim(storage.getItem(CLAIM_PREFIX + sessionKey));
   if (existing && existing.clientId !== clientId) return;
   storage.removeItem(CLAIM_PREFIX + sessionKey);
@@ -557,7 +646,8 @@ export function isHeld(sessionKey: string): boolean {
  * holds nothing (`stopHolds`).
  */
 function holdForStop(sessionKey: string, stop: TurnRef): void {
-  const head = getQueue(sessionKey)[0];
+  // Handed-over ones count too: the Stop is written down before a relaunch forgets it.
+  const head = getQueue(sessionKey).find((i) => !i.steer || i.steer.handedOver);
   if (!head || !stopHolds(stop, liftedStop(sessionKey), head)) return;
   // The hold keeps the newest Stop of the boot. The one this window pressed is
   // written by `stopSession` before the server has said it, so `stop` (this
@@ -681,8 +771,10 @@ function ensureStorageListener(): void {
     if (!e.key || !e.key.startsWith(QUEUE_PREFIX)) return;
     const sessionKey = e.key.slice(QUEUE_PREFIX.length);
     // Un'altra finestra ha toccato la coda: la cache locale è vecchia.
-    const items = parseQueue(e.newValue);
+    const unsaved = persistErrors.has(sessionKey);
+    const items = unsaved ? readFresh(sessionKey) : parseQueue(e.newValue);
     cache.set(sessionKey, items.length ? items : EMPTY);
+    if (unsaved) persistErrors.set(sessionKey, storedIdsOf(sessionKey));
     emit(sessionKey);
   });
 }

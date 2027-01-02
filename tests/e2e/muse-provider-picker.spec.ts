@@ -17,6 +17,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { beat, didascalia } from "./helpers/evidence";
 import { openHomePanel } from "./helpers/user-menu";
 import { hermetic } from "./fixtures/hermetic";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Hermetic confine: this file restarts from the globalSetup baseline, not from
 // whatever panes the previous specs left behind. See fixtures/hermetic.ts.
@@ -70,11 +71,10 @@ test.describe.serial("Muse provider picker", () => {
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
 
-    const pickerBtn = page.getByTestId("provider-model-picker");
-    await pickerBtn.waitFor({ state: "visible", timeout: 5_000 });
-    await pickerBtn.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 5_000 });
+    await clickModel(page);
 
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
     const current = popover.locator('[data-testid="model-row"][data-provider="muse"][data-model="muse-spark-1.3-contributor"]');
     await expect(current).toBeVisible({ timeout: 5_000 });
@@ -92,10 +92,9 @@ test.describe.serial("Muse provider picker", () => {
     const textarea = page.getByRole("textbox", { name: /Campo del messaggio/ });
     await textarea.waitFor({ state: "visible", timeout: 15_000 });
 
-    const pickerBtn = page.getByTestId("provider-model-picker");
-    await pickerBtn.waitFor({ state: "visible", timeout: 5_000 });
-    await pickerBtn.click();
-    const popover = page.getByTestId("provider-model-popover");
+    await modelDoor(page).waitFor({ state: "visible", timeout: 5_000 });
+    await clickModel(page);
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
     const current = popover.locator('[data-testid="model-row"][data-provider="muse"][data-model="muse-spark-1.3-contributor"]:not([aria-disabled="true"])');
     await expect(current).toBeVisible({ timeout: 5_000 });

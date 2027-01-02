@@ -15,18 +15,19 @@
  * Real pieces: the board door (cards born with the chat as opener), the move
  * route that nests one chat under another (a sub-agent row), the sidebar.
  *
- * @covers LAYOUT-43
+ * @covers LAYOUT-43 @covers CTXMENU-02
  */
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
-import { projectIdForPath } from "../../shared/board";
 import { videoAt } from "./video-evidence";
 import { waitForLayoutSettled } from "./helpers/layout";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { MOTION } from "../../client/src/lib/motion";
 
 hermetic(test);
 const VIEWPORT = { width: 1440, height: 900 };
@@ -49,7 +50,10 @@ async function shot(page: Page, name: string) {
 
 const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
 
-interface Frame { radius: string; height: number }
+interface Frame { radius: string; height: number; at: number }
+
+/** Two frames further apart than this are not one after the other: the machine drew none in between, and the fold went on. */
+const NEXT_FRAME_MS = 40;
 
 /**
  * Presses the row's chevron and reads, once per frame for half a second, the
@@ -59,8 +63,8 @@ interface Frame { radius: string; height: number }
 async function toggleAndSample(parentRow: Locator): Promise<Frame[]> {
   return parentRow.evaluate(async (el) => {
     const group = el.parentElement!;
-    const frames: { radius: string; height: number }[] = [];
-    const read = () => frames.push({ radius: getComputedStyle(el).borderRadius, height: group.getBoundingClientRect().height });
+    const frames: { radius: string; height: number; at: number }[] = [];
+    const read = () => frames.push({ radius: getComputedStyle(el).borderRadius, height: group.getBoundingClientRect().height, at: performance.now() });
     read();
     (el.querySelector('[data-testid="subagents-accordion"]') as HTMLElement).click();
     const end = performance.now() + 500;
@@ -79,19 +83,24 @@ function expectSmooth(frames: Frame[], label: string) {
   const span = Math.abs(last - first);
   expect(span, `${label}: the group changes height`).toBeGreaterThan(40);
   const between = new Set(frames.map((f) => Math.round(f.height)).filter((h) => h > Math.min(first, last) + 1 && h < Math.max(first, last) - 1));
-  expect(between.size, `${label}: frames between the two heights ${JSON.stringify(frames.map((f) => Math.round(f.height)))}`).toBeGreaterThanOrEqual(3);
+  const drawn = JSON.stringify(frames.map((f) => [Math.round(f.at - frames[0].at), Math.round(f.height)]));
+  // At a normal pace the fold is some fourteen frames and three must be on the way; a machine that draws few owes fewer, never none.
+  const during = frames.filter((f) => f.at - frames[0].at <= MOTION.base).length;
+  expect(between.size, `${label}: frames between the two heights ${drawn}`).toBeGreaterThanOrEqual(Math.min(3, Math.max(1, Math.floor(during / 3))));
   let biggest = 0;
-  for (let i = 1; i < frames.length; i++) biggest = Math.max(biggest, Math.abs(frames[i].height - frames[i - 1].height));
-  expect(biggest, `${label}: no frame jumps more than half the way`).toBeLessThan(span / 2);
+  for (let i = 1; i < frames.length; i++) {
+    if (frames[i].at - frames[i - 1].at <= NEXT_FRAME_MS) biggest = Math.max(biggest, Math.abs(frames[i].height - frames[i - 1].height));
+  }
+  expect(biggest, `${label}: no frame jumps more than half the way ${drawn}`).toBeLessThan(span / 2);
   // The direction never turns back.
   const sign = Math.sign(last - first);
   for (let i = 1; i < frames.length; i++) expect(sign * (frames[i].height - frames[i - 1].height), `${label}: monotonic`).toBeGreaterThanOrEqual(-0.5);
 }
 
-test("a chat with two cards and a sub-agent is one row, its children counted in two chips of the same kind, open and closed smoothly", async ({ page, request }) => {
+test("a chat with two cards and a sub-agent is one row, its children counted in one capsule, open and closed smoothly", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "LAYOUT-43" });
   mkdirSync(PROJECT_PATH, { recursive: true });
-  const projectId = projectIdForPath(PROJECT_PATH);
+  const projectId = boardIdFor(PROJECT_PATH);
   const parent = await createTopic(request, `E2E madre card ${STAMP}`);
   const child = await createTopic(request, `E2E figlia card ${STAMP}`);
   const cardIds: string[] = [];
@@ -100,6 +109,7 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     const moved = await request.post(`${E2E_BASE}/api/topics/${child.id}/move`, { headers: { "X-Topics-Action-Origin": "interface" }, data: { parent: parent.id } });
     expect(moved.ok(), await moved.text()).toBe(true);
     for (const text of ["E2E card uno", "E2E card due"]) {
+      await ensureBoardProject(request, projectId);
       const res = await request.post(`${E2E_BASE}/api/boards/${projectId}/tasks`, {
         data: { text: `${text} ${STAMP}`, status: "review", originTopicId: parent.id },
       });
@@ -107,6 +117,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
       cardIds.push(((await res.json()) as { id: string }).id);
     }
 
+    // A column with room for both counts beside a long name: narrow, the second one is in the tooltip of the first.
+    await page.addInitScript(() => localStorage.setItem("app-settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("app-settings") ?? "{}"), sidebarWidth: 380 })));
     await goToApp(page);
     await page.keyboard.press("Escape");
     const parentRow = row(page, parent.name);
@@ -128,12 +140,15 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await expect(cardRows, "closed, no card row").toHaveCount(0);
     await expect(page.getByTestId("topic-cards-nest")).toHaveCount(0);
     await expect(page.getByTestId("topic-cards-toggle")).toHaveCount(0);
-    // The two chips are the same chip: same shape, same height, same type, same corner.
+    // The two counts are segments of one capsule: same height, same type, same corner; the one that waits has the colour.
     const shape = (l: Locator) => l.evaluate((el) => {
       const cs = getComputedStyle(el);
-      return { cls: el.className, h: el.getBoundingClientRect().height, radius: cs.borderRadius, font: cs.fontSize, bg: cs.backgroundColor };
+      return { h: el.getBoundingClientRect().height, radius: cs.borderRadius, font: cs.fontSize, bg: cs.backgroundColor, capsule: el.parentElement!.getAttribute("data-testid") };
     });
-    expect(await shape(agentsChip)).toEqual(await shape(cardsChip));
+    // Read again when they differ: the row may turn from unread to read between the two.
+    await expect(async () => expect(await shape(agentsChip)).toEqual(await shape(cardsChip))).toPass({ timeout: 5_000 });
+    expect((await shape(cardsChip)).capsule).toBe("row-counts");
+    await expect(cardsChip).toHaveAttribute("data-urgent", "true");
     // Both in the chat's row, on the line of its name, right of it.
     const name = parentRow.locator('[data-row-name="chat"]');
     const [rowBox, nameBox] = await Promise.all([parentRow.boundingBox(), name.boundingBox()]);
@@ -167,11 +182,18 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await expect(agentsChip.locator("[data-count]")).toHaveAttribute("data-count", "1");
     await expect(cardsChip.locator("[data-count]")).toHaveAttribute("data-count", "2");
 
-    // The cards chip opens the cards.
-    await cardsChip.click();
+    // The cards chip opens the cards: from the keyboard, Enter is the pill's and not the row's (LAYOUT-46).
+    await cardsChip.press("Enter");
     await expect(cardsChip).toHaveAttribute("aria-expanded", "true");
     await expect(cardRows).toHaveCount(2);
-    await cardsChip.click();
+    // A card row answers the right-click with its own verbs, and a verb is not a press on the row.
+    await cardRows.first().click({ button: "right" });
+    const verbs = page.getByTestId("object-menu");
+    await expect(verbs.getByRole("menuitem")).toHaveCount(2);
+    await page.getByTestId("object-menu-copy-link").click();
+    await expect(verbs).toHaveCount(0);
+    await expect(page.getByTestId("task-detail-drawer"), "copying the link opened the card").toHaveCount(0);
+    await cardsChip.press("Enter");
     await expect(cardRows).toHaveCount(0);
 
     // On a phone the sidebar is a drawer, opened from the corner.
@@ -181,10 +203,10 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     await drawer.click();
     await expect(parentRow).toBeVisible({ timeout: 10_000 });
     await expect(cardsChip).toBeVisible();
-    await expect(agentsChip).toBeVisible();
+    await expect(cardsChip, "the first count says them all").toHaveAttribute("title", /1 sotto-agente/);
     await expect(childRow).toHaveCount(0);
     await shot(page, "after-375.png");
-    await cardsChip.click();
+    await cardsChip.press("Enter");
     await expect(cardRows).toHaveCount(2);
     await expect(childRow).toBeVisible();
     await shot(page, "after-375-open.png");
@@ -195,6 +217,8 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
     removeTmpDir(PROJECT_PATH);
     const video = page.video();
     await page.close();
-    if (video) copyFileSync(await video.path(), test.info().outputPath("open-close.webm"));
+    // A machine that records no video has no file: that must not cover what the test found.
+    const film = await video?.path();
+    if (film && existsSync(film)) copyFileSync(film, test.info().outputPath("open-close.webm"));
   }
 });

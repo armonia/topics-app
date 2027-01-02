@@ -19,8 +19,10 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedPaneStore, seedProjectInnerChats, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
+import { restDragAt } from "./helpers/rest-drag";
 import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE } from "./helpers/test-server";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 // The tabs at the side, the default a person gets: the suite runs with both
@@ -33,36 +35,23 @@ const cells = (page: Page) => page.locator("[data-split-card]");
 const TITLE = '[data-testid="cell-title-tab"] [role="tab"]';
 const row = (page: Page, name: string) => page.locator(`[role="treeitem"][aria-label="${name}"]`).first();
 
-/**
- * Brings a real drag to rest at (x, y): the pointer goes there, then one more
- * step over the same element and back.
- *
- * Measured with a capture listener on window (12 pointer steps, main and this
- * branch alike, 12/12): under Playwright each pointer step that crosses into a
- * new element delivers dragenter/dragleave and no dragover, and a drag at rest
- * fires none of the periodic dragovers a person's drag does. The overlay is
- * decided on dragover, so the step that arrives on the target can leave the
- * previous one (or none) on screen. A second step inside the target is the
- * dragover a hand resting there owes the page: one deterministic move, no
- * synthetic event, no retry.
- */
-async function restDragAt(page: Page, x: number, y: number): Promise<void> {
-  await page.mouse.move(x, y);
-  await page.mouse.move(x + 2, y + 2);
-  await page.mouse.move(x, y);
-}
-
-/** The row menu's Layout level, then one side. */
+/** The Layout level of the row's menu, then one side. */
 async function openBeside(page: Page, name: string, side: RegExp): Promise<void> {
   await row(page, name).click({ button: "right" });
   await page.getByRole("menuitem", { name: /^(Disposizione|Layout)$/ }).click();
   await page.getByRole("menuitem", { name: side }).click();
 }
 
-/** The title of every cell, left to right then top to bottom. */
+/** The level above a title: the project of the pane in front, still a real tab. */
+const CRUMB = '[data-testid="cell-title-crumb"] [role="tab"]';
+
+/** The title of every cell with the project before it, left to right then top to bottom. */
 async function cellTitles(page: Page): Promise<string[]> {
   return page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-split-card]")]
-    .map((el) => ({ r: el.getBoundingClientRect(), t: el.querySelector('[data-testid="cell-title-tab"] [role="tab"]')?.textContent?.trim() ?? "" }))
+    .map((el) => ({
+      r: el.getBoundingClientRect(),
+      t: [...el.querySelectorAll('[data-testid="cell-title-crumb"] [role="tab"], [data-testid="cell-title-tab"] [role="tab"]')].map((x) => x.textContent?.trim()).join(" "),
+    }))
     .filter((c) => c.r.width > 0)
     .sort((a, b) => a.r.top - b.r.top || a.r.left - b.r.left)
     .map((c) => c.t));
@@ -296,7 +285,7 @@ test.describe("split, from zero", () => {
       await expect(row(page, two.name)).toBeVisible({ timeout: 20_000 });
 
       await openBeside(page, two.name, /^(Apri a destra|Open on the right)$/);
-      const map = project.locator("xpath=..").getByTestId("split-mini-map");
+      const map = project.locator('xpath=ancestor::*[contains(@class, "row-head")][1]').getByTestId("split-mini-map");
       await expect(map).toHaveCount(1, { timeout: 10_000 });
       await expect(map.locator(":scope > span > span")).toHaveCount(2);
     } finally {
@@ -374,7 +363,9 @@ test.describe("split, from zero", () => {
       await project.click();
       const win = page.getByTestId("project-window");
       await expect(win).toBeVisible({ timeout: 10_000 });
-      const title = page.locator(TITLE).filter({ hasText: projectName });
+      // With its chat in front the project is the level before the title, and
+      // the one that drags the whole window (LAYOUT-TITLE-02).
+      const title = page.locator(CRUMB).filter({ hasText: projectName });
       await expect(title).toBeVisible();
       // As on the window of 25/11: a chat open inside.
       await row(page, inner.name).click();
@@ -392,7 +383,7 @@ test.describe("split, from zero", () => {
         const git = el.querySelector<HTMLElement>('[data-testid="project-sidebar-git-section"]');
         return { ground: s.backgroundColor, edge: s.borderRightWidth, radius: git ? getComputedStyle(git).borderTopLeftRadius : "" };
       });
-      expect(column).toEqual({ ground: "rgba(0, 0, 0, 0)", edge: "0px", radius: "12px" });
+      expect(column).toEqual({ ground: "rgba(0, 0, 0, 0)", edge: "0px", radius: "8px" });
       // A command on the open column opens or closes its section.
       const gitSection = page.getByTestId("project-sidebar-git-section");
       const gitOpen = await gitSection.evaluate((el) => el.clientHeight);
@@ -403,8 +394,10 @@ test.describe("split, from zero", () => {
       await tools.getByTestId("project-card").click();
       await expect(page.getByTestId("project-sidebar")).toBeHidden();
 
-      // No bar of its own: no tab of its chats, its commands on the title row.
-      await expect(page.locator(`[role="tab"][data-pane-id="${inner.id}"]`)).toHaveCount(0);
+      // No bar of its own: the chat in front is the title and nothing else, the
+      // project's commands sit on the same row.
+      await expect(page.locator(TITLE)).toHaveCount(1);
+      await expect(page.locator(TITLE)).toHaveText(inner.name);
       await expect(tools.getByTestId("project-card")).toBeVisible();
       await expect(tools.getByTestId("project-card")).toHaveAttribute("aria-expanded", "false");
       await expect(tools.getByTestId("project-rail-button").first()).toBeVisible();
@@ -421,15 +414,20 @@ test.describe("split, from zero", () => {
         return null;
       });
       expect(cut, "badge cut by an ancestor").toBeNull();
-      // The body starts under the title, with no empty band where the bar was.
+      // The body starts BEHIND the title, at the top of the window, and its pane
+      // clears exactly the bar: no empty band, and what scrolls passes under it
+      // (CHROME-UNDER-01).
       const gap = await page.evaluate((name) => {
-        const handle = [...document.querySelectorAll<HTMLElement>('[data-testid="cell-title-tab"] [role="tab"]')].find((el) => el.textContent?.includes(name));
+        const handle = [...document.querySelectorAll<HTMLElement>('[data-testid="cell-title-crumb"] [role="tab"]')].find((el) => el.textContent?.includes(name));
         const bar = handle?.closest<HTMLElement>(".pane-chrome-bar");
         const body = document.querySelector<HTMLElement>('[data-testid="project-window"] [data-pane-content]');
         if (!bar || !body) return Number.NaN;
-        return body.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+        const cell = body.querySelector<HTMLElement>('[data-pane-shell][data-pane-visible="1"]');
+        if (!cell) return Number.NaN;
+        const box = bar.getBoundingClientRect();
+        return Math.max(Math.abs(body.getBoundingClientRect().top - box.top), Math.abs(parseFloat(getComputedStyle(cell).paddingTop) - box.height));
       }, projectName);
-      expect(Math.abs(gap), `band between title and body: ${gap}px`).toBeLessThan(2);
+      expect(gap, `body and bar apart by ${gap}px`).toBeLessThan(2);
 
       // At rest a title; under the pointer the tab's fill.
       await page.mouse.move(700, 600);
@@ -439,7 +437,7 @@ test.describe("split, from zero", () => {
       await page.screenshot({ path: test.info().outputPath("project-title-hover-1440.png") });
 
       // No "+" on the title: the project's row in the column has it.
-      await expect(page.locator(".pane-chrome-bar", { has: title }).getByTestId("pane-add-menu-trigger")).toHaveCount(0);
+      await expect(page.locator(".pane-chrome-bar", { has: title }).getByTestId("new-tab-button")).toHaveCount(0);
 
       // The title drags into a split: from the left of a chat to its right.
       await openBeside(page, a.name, /^(Apri a destra|Open on the right)$/);
@@ -554,11 +552,12 @@ test.describe("split, from zero", () => {
       const title = page.locator(TITLE);
       const tools = page.getByTestId("title-project-tools");
 
-      // A chat in front: the title stays the project's (approved 25/11).
+      // A chat in front: it is the title, after its project (LAYOUT-TITLE-02).
       await row(page, inner.name).click();
       await expect(page.getByTestId("project-window").locator("textarea:visible")).toHaveCount(1, { timeout: 10_000 });
       await expect(title).toHaveCount(1);
-      await expect(title).toHaveAttribute("data-pane-id", /^project:/);
+      await expect(title).toHaveText(inner.name);
+      await expect(page.locator(CRUMB)).toHaveAttribute("data-pane-id", /^project:/);
 
       // The browser in front: the title is ITS tab, the project's commands stay
       // at the right of the same row.
@@ -587,12 +586,11 @@ test.describe("split, from zero", () => {
       const [t, k] = await Promise.all([title.boundingBox(), tools.boundingBox()]);
       if (!t || !k) throw new Error("no geometry for the title row");
       // 25/11, the owner: "the tab in the top bar should be bigger, now it is
-      // tiny". A row's height, at least as wide as the active browser tab of a
-      // strip (300), and the address beside the name, always on.
+      // tiny". A row's height, and the address beside the name. As wide as what
+      // it says (26/12): its commands come right after the words.
       expect(Math.round(t.height), "the title tab is a row tall").toBe(34);
-      expect(t.width, "the title tab is as wide as an active browser tab").toBeGreaterThanOrEqual(300);
       // As a strip shows it (`prettyUrl`): https is dropped, http is said.
-      await expect(title.getByTestId("cell-title-tab-address")).toHaveText("http://gtm.sito-vetrina.test/container");
+      await expect(title.getByTestId("pane-tab-address")).toHaveText("http://gtm.sito-vetrina.test/container");
       expect(Math.abs((t.y + t.height / 2) - (k.y + k.height / 2)), "title and project commands on one row").toBeLessThan(2);
       expect(k.x, "the project commands at the right of the title").toBeGreaterThan(t.x + t.width);
       // Its menu and commands under the pointer, as on a cell's title.
@@ -713,17 +711,21 @@ test.describe("split, from zero", () => {
           island: box(proc?.closest("[data-section-island]")),
         };
       }, inner.name) as Promise<Record<string, Box>>;
-      // Since LAYOUT-43 Board is a tile of the nav row: 44 high, the tile's own
-      // 4px inset, and no ground at rest like every row here.
-      const row = (ground: string) => ({ h: 34, pl: "8px", pr: "8px", ground });
+      // Since LAYOUT-43 Board is a tile of the nav row: one line, 32 with a mouse and
+      // 44 under a finger, the tile's own 4px inset, and no ground at rest.
+      const row = (h: number, ground: string) => ({ h, pl: "8px", pr: "8px", ground });
       // Pointer parked on the page, colours settled (`transition-colors`).
       await page.mouse.move(900, 500);
       await expect.poll(measure, { timeout: 5_000 }).toEqual({
-        // The reference: an open tab has its ground, it is active.
-        tab: { ...row(NONE), ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
-        board: { h: 44, pl: "4px", pr: "4px", ground: NONE }, me: row(NONE), header: row(NONE),
-        // A closed island is only its header: no ground of its own either.
-        island: { h: 34, pl: "0px", pr: "0px", ground: NONE },
+        // The reference: an open tab has its ground, it is active. Since LAYOUT-43 a chat inside an open project's
+        // card is drawn 4px in from the card, and those 4px come off its own padding (it was 8, with the row 6 + 16px
+        // in), so its name stays on the project name's column. A chat at rest is one line of text (LAYOUT-47),
+        // 32 plus the card's hairline on each side. At the right a chat with a sign or a time keeps 8: with the card's
+        // own 4px, its end stands on the line of every other row's.
+        tab: { h: 34, pl: "4px", pr: "8px", ground: expect.not.stringMatching(/^rgba\(0, 0, 0, 0\)$/) },
+        board: { h: 32, pl: "4px", pr: "4px", ground: NONE }, me: row(34, NONE), header: row(32, NONE),
+        // A closed island is only its header, a row's 32 (LAYOUT-47): no ground of its own either.
+        island: { h: 32, pl: "0px", pr: "0px", ground: NONE },
       });
 
       // Active in some way: an open island is the card, the header stays a
@@ -735,7 +737,7 @@ test.describe("split, from zero", () => {
         return { island: m.island?.ground !== NONE, header: m.header?.ground };
       }, { timeout: 5_000 }).toEqual({ island: true, header: NONE });
       await processes.click();
-      await page.getByTestId("identity-me-profile").click();
+      await pressUserCard(page.getByTestId("identity-me-profile"));
       await page.mouse.move(900, 500);
       await expect.poll(async () => (await measure()).me?.ground, { timeout: 5_000 }).not.toBe(NONE);
       // The menu is lazy: an Escape sent before it mounts is lost, and the
@@ -755,8 +757,7 @@ test.describe("split, from zero", () => {
       const buttons = {
         toggle: `${HEAD} [data-testid="sidebar-collapse"]`,
         bell: `${HEAD} [data-testid="inbox-button"]`,
-        search: `${HEAD} [aria-label="Search, open the command palette"]`,
-        add: `${HEAD} [data-testid="pane-add-menu-trigger"]`,
+        add: `${HEAD} [data-testid="new-tab-button"]`,
       };
       const look = () => page.evaluate((sels) => Object.fromEntries(Object.entries(sels).map(([k, sel]) => {
         const el = document.querySelector(sel)!;
@@ -765,7 +766,7 @@ test.describe("split, from zero", () => {
       })), buttons) as Promise<Record<keyof typeof buttons, { h: number; left: number; right: number; ground: string }>>;
       await page.mouse.move(900, 500);
       const atRest = await expect.poll(look, { timeout: 5_000 }).toMatchObject({
-        toggle: { h: 34, ground: NONE }, bell: { h: 34, ground: NONE }, search: { h: 34, ground: NONE }, add: { h: 34, ground: NONE },
+        toggle: { h: 34, ground: NONE }, bell: { h: 34, ground: NONE }, add: { h: 34, ground: NONE },
       }).then(look);
       expect(atRest.toggle.right, "the column's toggle comes before the bell").toBeLessThanOrEqual(atRest.bell.left);
       await expect(page.getByTestId("sidebar-reopen")).toBeHidden();

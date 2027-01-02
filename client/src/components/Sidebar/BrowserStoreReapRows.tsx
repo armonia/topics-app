@@ -150,7 +150,7 @@ export function BrowserStoreReapControls({ settings, typed, saveFailed, tr, onTy
           onChange={(e) => onType(e.target.value)}
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-          className="w-14 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-right text-compact tabular-nums text-app-text outline-none focus:border-app-accent focus-visible:ring-2 focus-visible:ring-primary/60 disabled:cursor-not-allowed coarse:min-h-11"
+          className="w-14 rounded border border-app-border bg-app-bg px-1.5 py-0.5 text-right text-compact tabular-nums text-app-text disabled:cursor-not-allowed coarse:min-h-11"
         />
         <span>{after}</span>
       </label>

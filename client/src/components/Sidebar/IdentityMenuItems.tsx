@@ -8,24 +8,24 @@
  * and revoke only through the Settings panel; two hosts of one component cannot
  * drift.
  *
- * THREE GROUPS, hairline between them. What you are and what you pay (the
- * account, the plan right under it), who is around (friends, groups), and the
- * machines (the devices, with the nodes the board spans and the requests from
- * other computers as the Machines section inside the same level: both are
- * computers). The plan and the machines are the only forms left in the menu,
- * because they ARE the account and its computers (SETHOME-01).
+ * THREE GROUPS, hairline between them. What you are and what you have used,
+ * who is around (friends, groups), and the machines (the devices, with the
+ * nodes the board spans and the requests from other computers as the Machines
+ * section inside the same level: both are computers). The plan is on the
+ * Settings page: it is looked at now and then, not every day (USERMENU-01).
  *
  * The data comes from `useIdentityMenuData`, which each host calls once: the
  * desktop card needs it for the card itself, the phone only while its menu is
  * open. This module is the menu's body, loaded with the menu.
  */
+import '../../lib/i18n-first-run-words';
+import '../../lib/i18n-settings-words';
 import { useCallback, useState } from 'react';
-import { Building2, Compass, LifeBuoy, Users, Wrench } from 'lucide-react';
+import { Building2, Compass, LifeBuoy, Users } from 'lucide-react';
 import { SubmenuItem } from '../Shared/SubmenuItem';
 import { FaceStack, MenuAction, PresenceList } from './PresenceList';
 import { AccountPanel } from './AccountPanel';
 import { DevicesLevel } from './DevicesLevel';
-import { PlanLevel } from './FormLevels';
 import { AccountQuotasRow } from './AccountQuotasRow';
 import { UsageRow } from './UsageRow';
 import { CHIP_INK_DIM, ORG_MARKS_IN_CHIP } from './identityChip';
@@ -34,7 +34,7 @@ import { mergePeople } from './orgPresence';
 import type { OrgWithPresence } from '@/hooks/useIdentityPresence';
 import type { FriendPresence } from '@/hooks/useFriendPresence';
 import type { IdentityMenuData } from '@/hooks/useIdentityMenuData';
-import { openUserMenu, type UserMenuLevel } from '@/lib/openUserMenu';
+import type { UserMenuLevel } from '@/lib/openUserMenu';
 import { apriProfilo } from '@/state/profileTarget';
 import { useT } from '@/hooks/useT';
 import { openFirstRun } from '@/lib/openFirstRun';
@@ -45,8 +45,8 @@ import { menuRowClass } from './menuRow';
 /**
  * THE USER MENU'S OWN ROWS, as pieces. The phone's sheet stacks them in the
  * order it always had (`IdentityMenuItems`); the desktop card's menu places
- * them in its own groups (`ProfileMenu`, 18/12): account and plan, people,
- * view, system, the app. Pieces rather than a second list, so a row exists
+ * them in its own groups (`ProfileMenu`, 18/12): account and usage, people,
+ * settings, system. Pieces rather than a second list, so a row exists
  * once whichever host shows it.
  */
 /** The row of the levels around these (`SubmenuItem`): same gap and padding,
@@ -55,8 +55,6 @@ const ROW = menuRowClass(false);
 
 export interface IdentityMenuPieceProps {
   data: IdentityMenuData;
-  /** The host panel's width: the levels' floor and ceiling. */
-  width: number;
   onClose: () => void;
   /** A level asked for by `openUserMenu`, open from the first render. */
   openLevel?: UserMenuLevel | null;
@@ -74,11 +72,10 @@ export function AccountHeader({ data, onClose }: Pick<IdentityMenuPieceProps, 'd
   return <AccountPanel who={data.who} onOpenProfile={() => { onClose(); apriProfilo('profile'); }} />;
 }
 
-/** What you pay and what you have used: plan, quotas, usage. */
-export function PlanRows({ onClose, openLevel = null }: Pick<IdentityMenuPieceProps, 'onClose' | 'openLevel'>) {
+/** What you have used: the quotas (where the hub is) and the usage. */
+export function UsageRows({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>) {
   return (
     <>
-      <PlanLevel defaultOpen={openLevel === 'plan'} />
       <AccountQuotasRow onClose={onClose} />
       <UsageRow onClose={onClose} />
     </>
@@ -99,38 +96,25 @@ export function FirstRunRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>
 }
 
 /** The people: friends and groups. */
-export function PeopleRows({ data, width, onClose }: Pick<IdentityMenuPieceProps, 'data' | 'width' | 'onClose'>) {
-  // THE LEVELS OF NAMES ARE AS WIDE AS THE MENU, NOT AS THEIR LONGEST LINE. A
-  // level is a fixed box that grows to its content, so one unwrapped sentence
-  // pulled it out: with the host's width as the ceiling too, a long name
-  // truncates and a hint wraps.
+export function PeopleRows({ data, onClose }: Pick<IdentityMenuPieceProps, 'data' | 'onClose'>) {
   return (
     <>
-      <FriendsSection friends={data.friends} width={width} onClose={onClose} />
-      <OrgsSection orgs={data.orgs} width={width} onClose={onClose} />
+      <FriendsSection friends={data.friends} onClose={onClose} />
+      <OrgsSection orgs={data.orgs} onClose={onClose} />
     </>
   );
 }
 
-/** The machines and what the agents can reach: devices, agent tools. */
-export function MachineRows({ data, width, onClose, openLevel = null }: IdentityMenuPieceProps) {
-  const tr = useT();
+/** The machines: the devices, with the nodes inside. */
+export function MachineRows({ data, openLevel = null }: Pick<IdentityMenuPieceProps, 'data' | 'openLevel'>) {
   return (
-    <>
-      <DevicesLevel
-        devices={data.devices}
-        failed={data.devicesFailed}
-        width={width}
-        onReadDevices={data.readDevices}
-        defaultOpen={openLevel === 'devices' || openLevel === 'nodes'}
-        machinesOpen={openLevel === 'nodes'}
-      />
-      {/* The agents' tools are a section of the System page now: this row opens it. */}
-      <button type="button" data-testid="topics-menu-agent-tools" onClick={() => { onClose(); openUserMenu('tools'); }} className={ROW}>
-        <Wrench size={14} className="flex-shrink-0" aria-hidden="true" />
-        <span className="min-w-0 flex-1 truncate text-left">{tr('agentTools.row')}</span>
-      </button>
-    </>
+    <DevicesLevel
+      devices={data.devices}
+      failed={data.devicesFailed}
+      onReadDevices={data.readDevices}
+      defaultOpen={openLevel === 'devices' || openLevel === 'nodes'}
+      machinesOpen={openLevel === 'nodes'}
+    />
   );
 }
 
@@ -151,21 +135,17 @@ export function SupportRow({ onClose }: Pick<IdentityMenuPieceProps, 'onClose'>)
 }
 
 /** The phone's sheet: the pieces in the order the sheet always had. */
-export function IdentityMenuItems({ data, width, onClose, openLevel = null }: IdentityMenuPieceProps) {
+export function IdentityMenuItems({ data, onClose, openLevel = null }: IdentityMenuPieceProps) {
   return (
     <>
       <AccountHeader data={data} onClose={onClose} />
-      <FirstRunRow onClose={onClose} />
-      <PlanRows onClose={onClose} openLevel={openLevel} />
+      <UsageRows onClose={onClose} />
 
       <div className="border-t border-app-border" />
-      <PeopleRows data={data} width={width} onClose={onClose} />
+      <PeopleRows data={data} onClose={onClose} />
 
       <div className="border-t border-app-border" />
-      <MachineRows data={data} width={width} onClose={onClose} openLevel={openLevel} />
-
-      <div className="border-t border-app-border" />
-      <SupportRow onClose={onClose} />
+      <MachineRows data={data} openLevel={openLevel} />
     </>
   );
 }
@@ -180,10 +160,8 @@ export function IdentityMenuItems({ data, width, onClose, openLevel = null }: Id
  * section: sending a person to a page to press "accept" is the round trip the
  * panel exists to remove.
  */
-function FriendsSection({ friends, width, onClose }: {
+function FriendsSection({ friends, onClose }: {
   friends: FriendPresence;
-  /** The host panel's width: the level's floor and its ceiling. */
-  width: number;
   onClose: () => void;
 }) {
   const tr = useT();
@@ -207,8 +185,6 @@ function FriendsSection({ friends, width, onClose }: {
       icon={Users}
       label={tr('statusBar.friends.title')}
       testId="profile-menu-friends"
-      minWidth={244}
-      maxWidth={width}
       // A COUNT ONLY WHEN THERE IS SOMETHING TO COUNT. It used to read «0 of
       // 7 online», which spends the tail of the row on the one state that has
       // nothing to say: how many friends you have is not news, and «0 of» is a
@@ -250,7 +226,6 @@ function FriendsSection({ friends, width, onClose }: {
                 disabled={busy === p.id}
                 onClick={() => void answer(p.id, true)}
                 data-testid={`friend-accept-${p.id}`}
-                title={tr('profile.friend.accept')}
                 className="flex-shrink-0 rounded border border-primary px-1.5 py-0.5 text-mini text-primary hover:bg-primary/10 disabled:opacity-50"
               >
                 {tr('profile.friend.accept')}
@@ -260,7 +235,6 @@ function FriendsSection({ friends, width, onClose }: {
                 disabled={busy === p.id}
                 onClick={() => void answer(p.id, false)}
                 data-testid={`friend-decline-${p.id}`}
-                title={tr('profile.friend.decline')}
                 className="flex-shrink-0 rounded px-1.5 py-0.5 text-mini text-app-text-tertiary hover:bg-app-hover disabled:opacity-50"
               >
                 {tr('profile.friend.decline')}
@@ -291,10 +265,8 @@ function FriendsSection({ friends, width, onClose }: {
  * AND IT IS THERE AT ZERO, because "what is an organisation, and how do I end
  * up in one" is a question only somebody in none can have.
  */
-function OrgsSection({ orgs, width, onClose }: {
+function OrgsSection({ orgs, onClose }: {
   orgs: OrgWithPresence[];
-  /** The host panel's width: the level's floor and its ceiling. */
-  width: number;
   onClose: () => void;
 }) {
   const tr = useT();
@@ -311,8 +283,6 @@ function OrgsSection({ orgs, width, onClose }: {
       icon={Building2}
       label={only ? only.nome : tr('statusBar.orgs.title')}
       testId="profile-menu-orgs"
-      minWidth={244}
-      maxWidth={width}
       tail={
         <span data-testid="orgs-count" className={`min-w-0 max-w-[60%] truncate tabular-nums ${online > 0 ? SEGNALE_OK : CHIP_INK_DIM}`}>
           {tailText}

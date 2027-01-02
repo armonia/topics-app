@@ -10,9 +10,10 @@
  * the second-instance trial written in the change's tasks.md.
  * @covers RELEASE-09
  */
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, it } from "bun:test";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -50,6 +51,8 @@ function sandbox() {
     TOPICS_RELEASE_REPO: repo,
     TOPICS_RELEASES_DIR: releases,
     TOPICS_STATE_ROOT: repo,
+    // Never the switch of this computer: with the Rust server on, a release also needs its program.
+    TOPICS_HOME: join(root, "home"),
     RELEASE_LOG: join(root, "release.log"),
     RELEASE_NO_RESTART: "1",
     TOPICS_RELEASE_DAEMON_STATE: join(root, "daemon-state.json"),
@@ -91,6 +94,74 @@ async function fakeServer(root: string, state: { pid: number; commit: string }) 
   const port = await new Promise<string>((res) => p.stdout!.once("data", (d) => res(String(d).trim())));
   return `http://127.0.0.1:${port}`;
 }
+
+// @covers RELEASE-10
+describe("release.sh switch: a pending index on a large table", () => {
+  const MIGRATION = "20261223224431-person-stats-covering-indexes.sql";
+
+  /** A ready release carrying the real migration and reader, and a state database with `rows` messages. */
+  function staged(rows: number, applied: boolean) {
+    const s = sandbox();
+    s.fakeReady(s.head);
+    const d = join(s.releases, s.head);
+    mkdirSync(join(d, "scripts"), { recursive: true });
+    mkdirSync(join(d, "runtime", "db", "migrations"), { recursive: true });
+    copyFileSync(join(SCRIPTS, "release-warm-indexes.ts"), join(d, "scripts", "release-warm-indexes.ts"));
+    copyFileSync(resolve(SCRIPTS, "../runtime/db/migrations", MIGRATION), join(d, "runtime", "db", "migrations", MIGRATION));
+    mkdirSync(join(s.repo, "data"));
+    const db = new Database(join(s.repo, "data", "topics.db"));
+    db.run("CREATE TABLE schema_migrations (version INTEGER NOT NULL, name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
+    db.run("CREATE TABLE messages (id TEXT)");
+    db.query("INSERT INTO messages (rowid, id) VALUES (?, 'last')").run(rows);
+    if (applied) db.query("INSERT INTO schema_migrations VALUES (1, ?, 'now')").run(MIGRATION);
+    db.close();
+    return s;
+  }
+  const log = (s: ReturnType<typeof sandbox>) => readFileSync(s.env.RELEASE_LOG!, "utf8");
+
+  /** `switch` through the restart path, against a server that still waits for its agents. */
+  async function restarting(s: ReturnType<typeof sandbox>) {
+    s.env.TOPICS_RELEASE_URL = await fakeServer(s.root, { pid: 111, commit: "a".repeat(40) });
+    Object.assign(s.env, { RELEASE_NO_RESTART: "0", RELEASE_BOOT_S: "1", RELEASE_MIRROR_WAIT_S: "0" });
+    return s.run("switch", s.head);
+  }
+  const warmedBeforeRestart = (text: string) => {
+    expect(text).toContain("index on messages pending: read");
+    expect(text.indexOf("index on messages pending")).toBeLessThan(text.indexOf("IN ATTESA DI RIAVVIO"));
+  };
+
+  it("reads the database before asking the server to restart", async () => {
+    const s = staged(60_000, false);
+    expect((await restarting(s)).status).toBe(0);
+    warmedBeforeRestart(log(s));
+  });
+
+  it("reads it even when an older release.sh already moved `current`", async () => {
+    const s = staged(60_000, false);
+    // First pass, as the old script did it: `current` moves and nothing is read.
+    s.link("current", s.head);
+    // Second pass, this script.
+    expect((await restarting(s)).status).toBe(0);
+    warmedBeforeRestart(log(s));
+  });
+
+  it("reads nothing for a small table or an applied migration", async () => {
+    for (const s of [staged(10, false), staged(60_000, true)]) {
+      expect((await restarting(s)).status).toBe(0);
+      expect(log(s)).not.toContain("pending: read");
+    }
+  });
+
+  it("a reader that fails does not stop the release", async () => {
+    const s = staged(60_000, false);
+    writeFileSync(join(s.repo, "data", "topics.db"), "not a database");
+    const r = await restarting(s);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain(`pending ${s.head}`);
+    expect(s.target("current")).toBe(s.head);
+    expect(log(s)).toContain("il rilascio prosegue");
+  });
+});
 
 describe("release.sh", () => {
   it("a broken build exits 3, leaves `current` where it was and removes its folder", () => {
@@ -343,10 +414,8 @@ describe("release.sh leave", () => {
 
 describe("start-prod.sh in release mode", () => {
   const src = readFileSync(join(SCRIPTS, "start-prod.sh"), "utf-8");
-  it("re-runs itself from the release, and the watcher and the boot check come from there", () => {
+  it("re-runs itself from the release, and the boot check comes from there", () => {
     expect(src).toContain('exec /bin/bash "$_rel/scripts/start-prod.sh"');
-    expect(src).toContain('"$CODE_DIR/scripts/server-watch-supervisor.sh"');
-    expect(src).toContain('TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh"');
     expect(src).toContain('"$CODE_DIR/scripts/release-boot-check.sh"');
     expect(src).toContain('TOPICS_STATE_ROOT="$APP_DIR" /bin/bash "$CODE_DIR/scripts/release-boot-check.sh"');
     expect(src).not.toMatch(/"\$APP_DIR\/scripts\//);
@@ -405,4 +474,86 @@ describe("release.sh smoke under the production environment", () => {
     const log = existsSync(env.RELEASE_LOG) ? readFileSync(env.RELEASE_LOG, "utf-8") : "";
     expect({ code, log }).toEqual({ code: 0, log: "" });
   }, 240_000);
+});
+
+describe("release-mirror-public.sh sweep", () => {
+  const SH = join(SCRIPTS, "release-mirror-public.sh");
+  const old = new Date(Date.now() - 2 * 3600_000);
+  function setup(withAssets = true) {
+    const root = mkdtempSync(join(tmpdir(), "mirror-"));
+    tmps.push(root);
+    const src = join(root, "src");
+    const dest = join(root, "dest");
+    mkdirSync(join(dest, "assets"), { recursive: true });
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, "index.html"), "new");
+    if (withAssets) {
+      mkdirSync(join(src, "assets"));
+      writeFileSync(join(src, "assets", "keep-new.js"), "x");
+    }
+    return { src, dest };
+  }
+  const put = (dest: string, name: string, aged: boolean) => {
+    const f = join(dest, "assets", name);
+    writeFileSync(f, "x");
+    if (aged) utimesSync(f, old, old);
+  };
+  const run = (src: string, dest: string) => spawnSync("/bin/bash", [SH, src, dest]).status;
+
+  it("drops old chunks the release lacks, keeps old ones it has and recent ones", () => {
+    const { src, dest } = setup();
+    writeFileSync(join(src, "assets", "shared.js"), "x");
+    put(dest, "gone.js", true);
+    put(dest, "shared.js", true);
+    put(dest, "fresh-open.js", false);
+    expect(run(src, dest)).toBe(0);
+    expect(readdirSync(join(dest, "assets")).sort()).toEqual(["fresh-open.js", "keep-new.js", "shared.js"]);
+  });
+
+  it("drops nothing when the release has no assets", () => {
+    const { src, dest } = setup(false);
+    put(dest, "old.js", true);
+    expect(run(src, dest)).toBe(0);
+    expect(existsSync(join(dest, "assets", "old.js"))).toBe(true);
+  });
+
+  it("copies the dotfile generations ledger", () => {
+    const { src, dest } = setup();
+    writeFileSync(join(src, ".bundle-generations.json"), "new");
+    writeFileSync(join(dest, ".bundle-generations.json"), "old");
+    expect(run(src, dest)).toBe(0);
+    expect(readFileSync(join(dest, ".bundle-generations.json"), "utf-8")).toBe("new");
+  });
+});
+
+/** @covers RUSTSRV-06 */
+describe("a release whose server program was given up on", () => {
+  it("is not switched on again until the failure is forgotten", () => {
+    const s = sandbox();
+    const key = "c".repeat(40);
+    s.fakeReady(s.head);
+    s.run("switch", s.head);
+    const next = s.second();
+    s.fakeReady(next);
+    mkdirSync(join(s.releases, next, "server-rs"));
+    // `server-program.ts` is asked for the program of the release: a stand-in answers.
+    const scripts = join(s.root, "scripts");
+    mkdirSync(scripts);
+    copyFileSync(join(SCRIPTS, "release.sh"), join(scripts, "release.sh"));
+    writeFileSync(join(scripts, "pinned-bun.sh"), `#!/bin/bash\ncommand -v bun\n`, { mode: 0o755 });
+    writeFileSync(join(scripts, "server-program.ts"), `if (process.argv[2] === "ensure") console.log("/programs/${key}/topics-server-rs");\n`);
+    const home = join(s.root, "home");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "server-engine-rejected"), `${key} it hangs\n`);
+    const run = () => spawnSync("bash", [join(scripts, "release.sh"), "switch", next], { env: s.env, encoding: "utf-8" });
+
+    const refused = run();
+    expect(refused.status).toBe(5);
+    expect(refused.stderr).toContain("REFUSED");
+    expect(s.target("current")).toBe(s.head);
+
+    rmSync(join(home, "server-engine-rejected"));
+    expect(run().status).toBe(0);
+    expect(s.target("current")).toBe(next);
+  });
 });

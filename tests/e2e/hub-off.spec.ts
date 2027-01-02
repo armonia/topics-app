@@ -23,11 +23,14 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { startFakeHub } from "./helpers/fake-hub";
 import { canonicalTmpRoot, E2E_BASE } from "./helpers/test-server";
 import { openMainChat, seedScene, type Scene } from "./helpers/shot-scene";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -91,8 +94,9 @@ async function expectNoPaletteEntry(page: Page) {
   await page.keyboard.press("ControlOrMeta+k");
   const palette = page.getByTestId("command-palette");
   await expect(palette).toBeVisible();
-  await palette.getByRole("textbox").fill("Sistema");
-  await expect(page.getByTestId("palette-system")).toHaveCount(0);
+  await palette.getByTestId("browser-new-tab-input").fill("Sistema");
+  await expect(palette.getByRole("option").first(), "the field has answered").toBeVisible();
+  await expect(palette.locator('[data-value="system"]')).toHaveCount(0);
   await expect(palette).not.toContainText("agenti, allarmi e automazioni");
   await page.keyboard.press("Escape");
   await expect(palette).toBeHidden();
@@ -121,8 +125,7 @@ test.describe("Without the hub, no trace", () => {
     await expect(page.getByLabel("Topics sidebar")).toBeVisible();
     await expectNoHubTrace(page);
     // The row is the self-check's too: present without the hub, with no hub data in it.
-    await expect(page.getByTestId("sidebar-automations")).toBeVisible();
-    await expect(page.getByTestId("identity-hot-quota")).toHaveCount(0);
+    await expect(page.getByTestId("sidebar-agents")).toBeVisible();
     await page.mouse.move(0, 0);
     await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-senza-hub-scuro.png") });
 
@@ -140,9 +143,7 @@ test.describe("Without the hub, no trace", () => {
       await goToApp(page);
       await openMainChat(page, scene!);
       await expectNoHubTrace(page);
-      await expect(page.getByTestId("sidebar-automations")).toBeVisible();
-      // The row with the name carries the hottest quota, and nothing sits above it.
-      await expect(page.getByTestId("identity-hot-quota")).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId("sidebar-agents")).toBeVisible();
       await page.emulateMedia({ colorScheme: "dark" });
       await page.mouse.move(0, 0);
       await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-scuro.png") });
@@ -162,9 +163,57 @@ test.describe("Without the hub, no trace", () => {
       await expect(page.getByLabel("Topics sidebar")).toBeVisible({ timeout: 30_000 });
       await expectNoHubTrace(page);
       // A page loaded with the hub down has never read it: the row stays, with no hub trace.
-      await expect(page.getByTestId("sidebar-automations")).toBeVisible();
+      await expect(page.getByTestId("sidebar-agents")).toBeVisible();
       await expectNoPaletteEntry(page);
       expect(errors).toEqual([]);
+    } finally {
+      await hub.close().catch(() => {});
+    }
+  });
+
+  test("desktop, hub up, down and up again in one window: a silent hub is not asked, and its rows come back without a reload", async ({ page, request }, testInfo) => {
+    let hub = await startFakeHub();
+    try {
+      await expect.poll(async () => (await hubLive(request)).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
+      // Every read the hub did not answer: the browser writes each one in the console by itself.
+      const unanswered: string[] = [];
+      page.on("response", (r) => { if (r.status() >= 400 && /^\/api\/(hub|switchboard)\//.test(new URL(r.url()).pathname)) unanswered.push(r.url()); });
+      const asked = collectErrors(page);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await goToApp(page);
+      await openMainChat(page, scene!);
+      await page.getByTestId("inbox-button").click();
+      const panel = page.getByTestId("inbox-panel");
+      // The failed automation comes from one list of the hub, the rules that disagree from another.
+      const failed = panel.locator('[data-source="failed"]').first();
+      const disagree = panel.locator('[data-source="contradiction"]').first();
+      await openOther(page, "look");
+      await expect(failed).toBeVisible({ timeout: 20_000 });
+      await expect(disagree).toBeAttached();
+      await page.screenshot({ path: testInfo.outputPath("bell-hub-up.png") });
+
+      await hub.close();
+      const retry = panel.getByTestId("bell-hub-retry");
+      await expect(retry).toBeVisible({ timeout: 30_000 });
+      await expect(failed).toHaveCount(0);
+      await expect(disagree).toHaveCount(0);
+      // «Retry» while the hub is still down asks Topics whether it is back, never the hub.
+      asked.length = 0;
+      const snapshot = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/hub-live");
+      await retry.click();
+      await snapshot;
+      await expect(retry).toBeEnabled();
+      await page.screenshot({ path: testInfo.outputPath("bell-hub-down.png") });
+      expect(asked).toEqual([]);
+      expect(unanswered).toEqual([]);
+
+      hub = await startFakeHub();
+      await openOther(page, "look");
+      await expect(failed).toBeVisible({ timeout: 40_000 });
+      await expect(disagree).toBeAttached();
+      await expect(retry).toHaveCount(0);
+      await page.screenshot({ path: testInfo.outputPath("bell-hub-back.png") });
+      expect(unanswered).toEqual([]);
     } finally {
       await hub.close().catch(() => {});
     }
@@ -174,14 +223,14 @@ test.describe("Without the hub, no trace", () => {
     const hub = await startFakeHub();
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
       await expect.poll(async () => (await hubLive(request)).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
       const errors = collectErrors(page);
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect(page.getByTestId("project-toggle-acme-web")).toBeVisible({ timeout: 20_000 });
       await expectNoHubTrace(page);
       await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-telefono.png") });
@@ -195,13 +244,13 @@ test.describe("Without the hub, no trace", () => {
   test("phone, 390 px, no hub: nothing above the bottom row", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
       const errors = collectErrors(page);
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expectNoHubTrace(page);
       await page.screenshot({ path: testInfo.outputPath("vero-via-sistema-piccolo-senza-hub-telefono.png") });
       expect(errors).toEqual([]);

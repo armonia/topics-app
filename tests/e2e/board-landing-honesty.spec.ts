@@ -26,6 +26,7 @@
  *
  * @covers LAND-07
  */
+import { drawWholeReviewCards } from "./helpers/whole-review-card";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
@@ -118,7 +119,7 @@ async function openTestProject(page: Page) {
 /** Opens the project's board from a «+» menu (the hardened walk lives in `openAddMenuItem`). */
 async function openProjectBoard(page: Page) {
   await openTestProject(page);
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -190,10 +191,11 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     // giro di questo caso e' fallito misurando una colonna mai disegnata, non
     // un chip mancante. La finestra larga e' parte della prova.
     await page.setViewportSize({ width: 1800, height: 1000 });
+    await drawWholeReviewCards(page, PROJECT_ID);
     await page.goto("/");
     await openProjectBoard(page);
 
-    const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
+    const card = page.getByTestId("kanban-column-merged").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
     /* IL NOME E' CAMBIATO SOTTO IL TEST, e la funzione e' migliorata.
      * `25427ba2f` (20/08) ha trasformato il chip in un elenco apribile dei
@@ -237,9 +239,10 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     expect(seeded.ok(), `seed checks: ${seeded.status()}`).toBe(true);
 
     await page.setViewportSize({ width: 1800, height: 1000 });
+    await drawWholeReviewCards(page, PROJECT_ID);
     await page.goto("/");
     await openProjectBoard(page);
-    const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
+    const card = page.getByTestId("kanban-column-merged").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
     await expect(card.getByTestId("card-checks-green")).toBeVisible();
     // E il rosso NON c'e': un chip che dicesse entrambe le cose non sarebbe un
@@ -276,9 +279,9 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     await openProjectBoard(page);
     const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
-    const chip = card.getByTestId("card-review-age");
+    const chip = card.getByTestId("review-age");
     await expect(chip).toBeVisible();
-    await expect(chip).toContainText("3g");
+    await expect(chip).toContainText("3 g");
     await card.screenshot({ path: join(SHOTS, "review-attesa.png") });
   });
 
@@ -301,9 +304,10 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     });
 
     await page.setViewportSize({ width: 1800, height: 1000 });
+    await drawWholeReviewCards(page, PROJECT_ID);
     await page.goto("/");
     await openProjectBoard(page);
-    const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
+    const card = page.getByTestId("kanban-column-merged").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
     await expect(card.getByTestId("card-delivery-stat")).toHaveCount(0);
   });
@@ -329,9 +333,10 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     });
 
     await page.setViewportSize({ width: 1800, height: 1000 });
+    await drawWholeReviewCards(page, PROJECT_ID);
     await page.goto("/");
     await openProjectBoard(page);
-    const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
+    const card = page.getByTestId("kanban-column-merged").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
 
     // Nessuna misura inventata...
@@ -366,9 +371,10 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     // qui basta che ci sia, e il PATCH sopra la produce).
 
     await page.setViewportSize({ width: 1800, height: 1000 });
+    await drawWholeReviewCards(page, PROJECT_ID);
     await page.goto("/");
     await openProjectBoard(page);
-    const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
+    const card = page.getByTestId("kanban-column-merged").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
 
     // In cima c'e' la parola della consegna, non il promemoria.
@@ -400,9 +406,10 @@ test.describe("Done non mente: lo stato di atterraggio sta sulla card", () => {
     });
 
     await page.setViewportSize({ width: 1800, height: 1000 });
+    await drawWholeReviewCards(page, PROJECT_ID);
     await page.goto("/");
     await openProjectBoard(page);
-    const card = page.getByTestId("kanban-column-review").locator("[data-task-card]", { hasText: text });
+    const card = page.getByTestId("kanban-column-merged").locator("[data-task-card]", { hasText: text });
     await expect(card).toBeVisible({ timeout: 10000 });
 
     const bottone = card.getByTestId("card-comment-toggle");

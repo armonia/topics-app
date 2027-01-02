@@ -1,15 +1,21 @@
 // VoiceMessagePlayer v2 - custom player for voice messages
-import React, { createContext, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
+import React, { Fragment, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';
+import { carriesAnswer, splitOpenQuestionAnswers } from '../../../shared/open-questions';
+import { MessageWithAnswers } from './Chat/QuestionAnswer';
 import { type Components, type ExtraProps } from 'react-markdown';
 import { ChatMarkdown } from './ChatMarkdown';
+import { MentionChip } from './Shared/MentionChip';
+import { plainMentions, splitMentions } from '../../../shared/mention';
+import { InlineCode, TextWithFileRefs } from './Chat/FileRefs';
 import { highlightCode, subscribeHighlighter, highlighterReady } from '../lib/syntaxHighlight';
-import { Copy, Check, CheckCheck, Layers, ChevronRight, Bell, Activity, SquareTerminal } from 'lucide-react';
+import { Copy, Check, CheckCheck, Layers, SquareTerminal } from 'lucide-react';
 import { splitCompactionSummary } from '../lib/compactionSummary';
+import { SessionMessage } from './Chat/SessionMessage';
+import { wakeEntry, type WakeBlock } from './Chat/sessionMessageEntry';
 import { CompactionHoistContext } from './Chat/compactionHoist';
 import type { PlanDecisionHandler } from './Chat/planDetection';
-import { ToolCallRow } from './Chat/ToolCallRow';
 import { GroupedToolRows } from './Chat/ToolGroupRow';
 import { ReasoningRow } from './Chat/ReasoningRow';
 import { Spinner } from './Shared/Spinner';
@@ -24,6 +30,7 @@ import { coalesceBrowserOpens, markerMedia, type BrowserMarker } from './Chat/br
 import { viewOf, type ViewOpen } from './Chat/viewOpens';
 import { ViewBlock } from './Views/ViewBlock';
 import { BrowserOpenMarker } from './Chat/BrowserOpenMarker';
+import { MarkdownImage } from './MarkdownImage';
 import { useTaskWorkFold } from './Chat/taskWorkFoldContext';
 import type { ToolCall } from '../types';
 import { isRedoneAnswer, LEGACY_ERROR_PREFIX, turnErrorOf } from './Chat/turnError';
@@ -35,37 +42,19 @@ import { extractMediaPaths, splitBlockMedia } from './messageMedia';
 import { getSession, subscribeSession } from '../lib/auth/session';
 import { CommandRunContext, type CommandRunTarget } from './Chat/commandRunContext';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
+import { MessageMarkdownContext } from './Chat/messageMarkdownContext';
 import { useCommandRun } from './Chat/useCommandRun';
 import { RunButtons, RunConfirmStrip } from './Chat/CodeBlockRunControls';
 import { stripAnsi } from '../lib/stripAnsi';
-import { MediaImage, MediaRenderer } from './MediaBlocks';
+import { MediaRenderer } from './MediaBlocks';
+import '../lib/i18n-surface-words';
+import { FoldArrow } from '../ui/primitives/FoldArrow';
 
 // Only a block that has been run draws one: its output reader stays out of the first load.
 const CommandRunBlock = lazy(async () => {
   const { CommandRunBlock: block } = await import('./Chat/CommandRunBlock');
   return { default: block };
 });
-
-/**
- * Directory of the markdown file currently being previewed. Used by
- * `markdownComponents.img` to resolve relative image srcs (e.g. `./foo.png`,
- * `images/bar.png`, `../sibling/baz.png`) into absolute filesystem paths that
- * the /api/media endpoint can serve. Null in chat-message contexts where
- * markdown has no on-disk "home" — in that case relative srcs fall through
- * to the existing plain-<img> fallback (preserving current behavior).
- */
-// eslint-disable-next-line react-refresh/only-export-components -- context is consumed by markdownComponents.img in THIS file (idiomatic Provider+consumer colocation); splitting it out would orphan that coupling for dev-only HMR
-export const MarkdownBaseDirContext = createContext<string | null>(null);
-
-/**
- * A resolver that decides where EVERY relative image of the markdown is read,
- * ahead of `MarkdownBaseDirContext`: the diff panel renders a `.md` at a
- * revision, and there the disk holds the wrong copy of the picture. It returns
- * a URL, or `null` for a path that must stay its alternative text. Null (the
- * default) leaves the editor pane and the chat exactly as they were.
- */
-// eslint-disable-next-line react-refresh/only-export-components -- consumed by markdownComponents.img in THIS file, next to MarkdownBaseDirContext and for the same reason
-export const MarkdownImageResolverContext = createContext<((src: string) => string | null) | null>(null);
 
 // Helper to extract text content from React nodes
 function getTextContent(node: React.ReactNode): string {
@@ -297,16 +286,21 @@ const CodeBlock = memo(function CodeBlock({ children, className, blockOffset, li
 /**
  * Process React children to highlight @mentions in text nodes.
  */
+/** The bare file paths among the pieces of a sentence get their card (CHAT-USAB-19). */
+function withFileRefs(parts: (string | React.JSX.Element)[]): (string | React.JSX.Element)[] {
+  return parts.map((part, i) => (typeof part === 'string' && part.includes('/') ? <TextWithFileRefs key={`file-${i}`} text={part} /> : part));
+}
+
 function highlightMentionsInChildren(children: React.ReactNode): React.ReactNode {
   if (typeof children === 'string') {
-    const parts = highlightMentions(children);
+    const parts = withFileRefs(highlightMentions(children));
     if (parts.length === 1 && typeof parts[0] === 'string') return children;
     return <>{parts}</>;
   }
   if (Array.isArray(children)) {
     return children.map((child, i) => {
       if (typeof child === 'string') {
-        const parts = highlightMentions(child);
+        const parts = withFileRefs(highlightMentions(child));
         if (parts.length === 1 && typeof parts[0] === 'string') return child;
         return <span key={i}>{parts}</span>;
       }
@@ -340,7 +334,7 @@ function PreBlock({ children, node }: React.ComponentProps<'pre'> & ExtraProps) 
   return <CodeBlock blockOffset={blockOffset} live={live}>{children}</CodeBlock>;
 }
 
-// eslint-disable-next-line react-refresh/only-export-components -- a react-markdown Components map of inline renderers tightly coupled to this file's helpers (highlightMentionsInChildren, MarkdownBaseDirContext, getMediaUrl); not a standalone constant — extracting it is a large, risky refactor for dev-only HMR
+// eslint-disable-next-line react-refresh/only-export-components -- a react-markdown Components map of inline renderers tightly coupled to this file's helpers (highlightMentionsInChildren); not a standalone constant — extracting it is a large, risky refactor for dev-only HMR
 export const markdownComponents: Components = {
   p: ({ children }) => (
     <p>{highlightMentionsInChildren(children)}</p>
@@ -348,50 +342,8 @@ export const markdownComponents: Components = {
   li: ({ children, node: _node, ...rest }) => (
     <li {...rest}>{highlightMentionsInChildren(children)}</li>
   ),
-  img: ({ src, alt }) => {
-    // react-markdown invokes this override as a real component, so useContext
-    // is valid here; the rule misfires only because the key is lowercase `img`.
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const baseDir = useContext(MarkdownBaseDirContext);
-    // Same component, same reason as the line above: the key is lowercase `img`.
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    const resolveImage = useContext(MarkdownImageResolverContext);
-    if (!src || typeof src !== 'string') return null;
-
-    // Pass-through for data/blob/http(s) — no rewriting, no MediaImage.
-    if (/^(data|blob|https?):/i.test(src)) {
-      return <img src={src} alt={alt || ''} className="max-w-full max-h-80 rounded-lg my-1" loading="lazy" />;
-    }
-
-    if (resolveImage) {
-      const url = resolveImage(src);
-      return url
-        ? <img src={url} alt={alt || ''} className="max-w-full max-h-80 rounded-lg my-1" loading="lazy" />
-        : <span className="text-app-text-muted">{alt || ''}</span>;
-    }
-
-    // Normalize upload paths (handle both /uploads/x.png and topics-app/uploads/x.png)
-    let normalizedSrc = src;
-    if (src.includes('uploads/') && !src.startsWith('/') && !src.startsWith('http')) {
-      normalizedSrc = '/uploads/' + src.split('uploads/').pop();
-    }
-
-    // Resolve relative srcs against the active markdown file's directory (MD preview).
-    // `baseDir` is null in chat-message contexts, preserving today's behavior there.
-    if (baseDir && !normalizedSrc.startsWith('/')) {
-      try {
-        normalizedSrc = new URL(normalizedSrc, 'file://' + baseDir + '/').pathname;
-      } catch {
-        // Leave normalizedSrc unchanged on malformed URL input.
-      }
-    }
-
-    // Serve /uploads/ paths directly (screenshots, attachments hosted by Topics server)
-    if (normalizedSrc.startsWith('/uploads/')) return <MediaImage path={normalizedSrc} />;
-    const isMediaPath = normalizedSrc.startsWith('/Users/') || normalizedSrc.startsWith('/tmp/');
-    if (isMediaPath) return <MediaImage path={normalizedSrc} />;
-    return <img src={normalizedSrc} alt={alt || ''} className="max-w-full max-h-80 rounded-lg my-1" loading="lazy" />;
-  },
+  // Repeated here for the two surfaces that hand this map to a bare ReactMarkdown.
+  img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
   // `a` NON è qui: il renderer dei link è il default di ChatMarkdown, che ogni
   // superficie markdown eredita (i commenti della board e i piani non avevano
   // link cliccabili proprio perché la regola viveva solo in questo file).
@@ -399,7 +351,7 @@ export const markdownComponents: Components = {
   code: ({ children, className }) => {
     const isBlock = className?.includes('language-');
     if (isBlock) return <code className="text-prose">{children}</code>;
-    return <code className="bg-app-hover text-app-text-secondary px-1 py-0.5 rounded text-prose font-mono">{children}</code>;
+    return <InlineCode>{children}</InlineCode>;
   },
   table: ({ children }) => (
     <div className="overflow-x-auto my-2">
@@ -416,6 +368,7 @@ export const markdownComponents: Components = {
 
 // Component to render diff blocks with "Apply All" button
 function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
+  const tr = useT();
   const diffRefs = useRef<Map<number, DiffBlockHandle>>(new Map());
   const [applyAllState, setApplyAllState] = useState<'idle' | 'applying' | 'done'>('idle');
   const [applyProgress, setApplyProgress] = useState({ applied: 0, total: 0, failed: 0 });
@@ -473,7 +426,7 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
               onClick={handleApplyAll}
               className="flex items-center gap-1.5 px-3 py-1 rounded text-compact font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
             >
-              <CheckCheck size={14} /> Apply All ({diffIndices.length} edits)
+              <CheckCheck size={14} /> {tr('chat.edit.applyAll', { n: diffIndices.length })}
             </button>
           )}
           {applyAllState === 'applying' && (
@@ -482,8 +435,8 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
                   l'ultima copia a mano del cerchietto è finita qui. */}
               <Spinner size="sm" tone="current" />
               <span className="text-compact text-app-text-secondary">
-                Applying {applyProgress.applied}/{applyProgress.total}...
-                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">({applyProgress.failed} failed)</span>}
+                {tr('chat.edit.applyingAll', { done: applyProgress.applied, total: applyProgress.total })}
+                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">{tr('chat.edit.failedCount', { n: applyProgress.failed })}</span>}
               </span>
             </div>
           )}
@@ -491,8 +444,8 @@ function DiffBlocksWithApplyAll({ segments }: { segments: MessageSegment[] }) {
             <div className="flex items-center gap-2">
               <CheckCheck size={14} className="text-emerald-500" />
               <span className="text-compact text-emerald-600 dark:text-emerald-400 font-medium">
-                {applyProgress.applied} applied
-                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">({applyProgress.failed} failed)</span>}
+                {tr('chat.edit.appliedCount', { n: applyProgress.applied })}
+                {applyProgress.failed > 0 && <span className="text-red-500 ml-1">{tr('chat.edit.failedCount', { n: applyProgress.failed })}</span>}
               </span>
             </div>
           )}
@@ -615,7 +568,7 @@ function renderContentWithInlineTools(
       const tcOffset = tc.contentOffset!;
       // This tool call belongs at or before this split point
       if (i + 1 >= splitPoints.length || tcOffset < splitPoints[i + 1]) {
-        elements.push(<ToolCallRow key={`tc-${tc.id}`} toolCall={tc} sessionKey={sessionKey} messageId={messageId} />);
+        elements.push(<GroupedToolRows key={`tc-${tc.id}`} tools={[tc]} sessionKey={sessionKey} messageId={messageId} />);
         toolIdx++;
       } else {
         break;
@@ -638,7 +591,7 @@ function renderContentWithInlineTools(
 
   // Any remaining tool calls (shouldn't happen, but safety)
   while (toolIdx < inlineTools.length) {
-    elements.push(<ToolCallRow key={`tc-${inlineTools[toolIdx].id}`} toolCall={inlineTools[toolIdx]} sessionKey={sessionKey} messageId={messageId} />);
+    elements.push(<GroupedToolRows key={`tc-${inlineTools[toolIdx].id}`} tools={[inlineTools[toolIdx]]} sessionKey={sessionKey} messageId={messageId} />);
     toolIdx++;
   }
 
@@ -663,10 +616,10 @@ function CompactionSummaryFold({ summary, components }: { summary: string; compo
         aria-expanded={open}
         className="flex items-center gap-1.5 rounded-full border border-app-border/60 bg-app-hover/40 px-2.5 py-0.5 text-mini text-app-text-muted hover:bg-app-hover transition-colors"
       >
+        <FoldArrow open={open} />
         <Layers size={12} className="flex-shrink-0" />
         <span className="font-medium">{tr('compaction.summaryTitle')}</span>
         <span className="text-app-text-muted/70">· ~{approxK}k token</span>
-        <ChevronRight size={12} className={`transition-transform ${open ? 'rotate-90' : ''}`} />
       </button>
       <DisclosureBody open={open} className="pt-1.5 prose prose-sm max-w-none opacity-70 prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5">
         <ChatMarkdown components={components}>{summary}</ChatMarkdown>
@@ -689,11 +642,6 @@ function ProseBlock({ text, components, streaming = false }: { text: string; com
       {summary && !hoisted ? <CompactionSummaryFold summary={summary} components={components} /> : null}
     </>
   );
-}
-
-/** A `user` row an agent wrote (`send_chat_message`, `send_to_agent`), not the person. */
-function writtenByAgent(blocks: readonly import('../types').ContentBlock[] | undefined): boolean {
-  return !!blocks?.some((b) => b.kind === 'agent-message' || (b.kind === 'steered' && b.byAgent === true));
 }
 
 interface MessageContentProps {
@@ -755,49 +703,32 @@ type BlockGroup =
   | { kind: 'view'; idx: number; tool: ToolCall; view: ViewOpen };
 
 /**
- * DA DOVE VIENE QUESTA RISPOSTA.
- *
- * Un `Monitor` armato consegna il suo evento risvegliando la sessione: la
- * risposta compare in chat minuti dopo, sotto un messaggio che non c'entra e
- * senza che nessuno l'abbia chiesta. Senza un cartello è indistinguibile da una
- * risposta qualunque — osservato il 20/08: «Risveglio arrivato: …» apparso da
- * solo, con l'utente che ha dovuto domandare cosa fosse.
- *
- * Stessa forma di `TurnErrorBanner`, colore diverso: blu e non ambra perché
- * non è un problema, è una consegna, ed è la cosa che si stava aspettando. Il
- * POSTO però è l'opposto. Questo sta in cima, perché dice da dove viene una
- * risposta che nessuno ha chiesto e va letto prima di leggerla; il verdetto
- * d'errore sta in fondo, perché dice com'è finito un turno che prima va
- * letto.
+ * WHERE THIS ANSWER COMES FROM, when nobody asked for it: above the answer, to
+ * be read before it. What a watch or background work delivered is the notice of
+ * an automation, in the one form of a message between sessions.
  */
-type WakeBlock = { kind: 'woken'; label?: string; source?: 'monitor' | 'task' | 'command'; text?: string; end?: string; exitCode?: number | null };
+function WakeNotice({ woken, entryKey }: { woken: WakeBlock; entryKey: string }) {
+  const tr = useT();
+  return <div className="mb-1.5"><SessionMessage entry={wakeEntry(woken, entryKey, { background: tr('sessionMessage.backgroundWork'), arrived: tr('woken.arrived') })} /></div>;
+}
 
 /**
- * With a known source (rows from 30/09 on) the banner names it as Claude Code
- * does: a Monitor's event with the Monitor's description and the event's own
- * text, a Monitor's end with how it ended (the CLI's words) and its last event,
- * or a background task's report. An older row carries only a label. A
- * `run_command` that ended says its name, its exit code and its last line of
- * output (BGVIS-07), the way a Monitor's end does.
+ * The end of a command this chat ran is not a message from anybody: it says its
+ * name, its exit code and its last line of output (BGVIS-07), in the blue of a
+ * delivery, since it is not a problem.
  */
-function WokenBanner({ woken }: { woken: WakeBlock }) {
+function CommandEndBanner({ woken }: { woken: WakeBlock }) {
   const tr = useT();
-  const { label, source, text, end, exitCode } = woken;
-  const title = !label ? tr('woken.arrived')
-    : source === 'command' ? (typeof exitCode === 'number' ? tr('woken.commandEnded', { what: label, code: exitCode }) : tr('woken.commandEndedUnknown', { what: label }))
-    : source === 'monitor' && end ? tr('woken.monitorEnded', { what: label, how: end })
-      : source === 'monitor' ? tr('woken.monitorEvent', { what: label })
-        : source === 'task' ? tr('woken.taskReport', { what: label })
-          : tr('woken.arrivedFor', { what: label });
+  const { label = '', text, exitCode } = woken;
   return (
     <div
       data-testid="woken-banner"
-      data-source={source}
+      data-source={woken.source}
       className="mb-1.5 flex items-start gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/25 px-2.5 py-1.5 text-compact leading-snug text-blue-900 dark:text-blue-200"
     >
-      <span aria-hidden className="flex-shrink-0 leading-snug">{source === 'monitor' ? <Activity className="w-4 h-4" /> : source === 'command' ? <SquareTerminal className="w-4 h-4" /> : <Bell className="w-4 h-4" />}</span>
+      <span aria-hidden className="flex-shrink-0 leading-snug"><SquareTerminal className="w-4 h-4" /></span>
       <span className="min-w-0 break-words">
-        {title}
+        {typeof exitCode === 'number' ? tr('woken.commandEnded', { what: label, code: exitCode }) : tr('woken.commandEndedUnknown', { what: label })}
         {text && (
           <span data-testid="woken-event" className="mt-0.5 block max-h-24 overflow-y-auto whitespace-pre-wrap font-mono text-mini text-blue-900/80 dark:text-blue-200/80">{stripAnsi(text)}</span>
         )}
@@ -814,7 +745,7 @@ function WokenBanner({ woken }: { woken: WakeBlock }) {
  * risposto due volte alla stessa domanda — e chi legge cercherebbe la
  * differenza fra le due invece di leggere quella buona.
  *
- * Gemello di `WokenBanner`, stesso posto e stessa forma. Blu come lui: non è un
+ * Gemello di `CommandEndBanner`, stesso posto e stessa forma. Blu come lui: non è un
  * problema, è un recupero già avvenuto.
  */
 function RipresoBanner() {
@@ -935,6 +866,8 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       // what happened inside the turn, and the one that draws them is
       // `MessageBubble` (one compact system line instead of a bubble).
       if (b.kind === 'goal-nudge' || b.kind === 'goal-stop') continue;
+      // Nor the card's line: `MessageBubble` draws it.
+      if (b.kind === 'card-born') continue;
       // Nor the mark of a turn a `turn-end` hook asked for: same reason.
       if (b.kind === 'hook-nudge') continue;
       // Nor the line about the background work: `MessageBubble` draws it.
@@ -1022,6 +955,8 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
   );
 
   if (role === 'user') {
+    // The answer to an open question reads as «question → choice», without the id the agent gets.
+    const parts = cleanText ? splitOpenQuestionAnswers(cleanText) : [];
     const renderUserText = (text: string) => {
       const lines = text.split('\n');
       const blocks: { type: 'quote' | 'text'; content: string }[] = [];
@@ -1051,11 +986,17 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             // azzurro diventa una barra colorata a caso — la stessa ragione per
             // cui la selezione in quest'app non si colora.
             <div key={i} className="border-l-3 border-app-border-light pl-2 mb-1 text-body-lg leading-5 opacity-75 italic">
-              {block.content}
+              {plainMentions(block.content)}
             </div>
           );
         }
-        return <div key={i} className="whitespace-pre-wrap">{highlightMentions(block.content)}</div>;
+        return (
+          <div key={i} className="whitespace-pre-wrap">
+            {splitMentions(block.content).map((piece, at) => (typeof piece === 'string'
+              ? <Fragment key={at}>{highlightMentions(piece)}</Fragment>
+              : <MentionChip key={at} mention={piece} />))}
+          </div>
+        );
       });
     };
 
@@ -1070,15 +1011,11 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             segnale c'era per sbaglio. Qui è al suo posto, e non inventa una
             chiamata a un tool che non c'è stata. */}
         {cleanText && slashInvocation ? (
-          <SlashCommandChip command={slashInvocation.command} args={slashInvocation.args} />
-        ) : cleanText && writtenByAgent(blocks) ? (
-          // An agent's message (CHAT-AGENTMSG-01): it is written in markdown,
-          // like any answer, so it is read as one and not as raw text.
-          <div data-testid="agent-message" className="prose prose-sm max-w-none prose-p:my-0.5 prose-headings:my-1.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-pre:my-1.5 prose-blockquote:my-1">
-            <ChatMarkdown components={markdownComponents}>{cleanText}</ChatMarkdown>
-          </div>
+          <SlashCommandChip command={slashInvocation.command} args={slashInvocation.args && plainMentions(slashInvocation.args)} />
         ) : (
-          cleanText && renderUserText(cleanText)
+          cleanText && (carriesAnswer(parts)
+            ? <MessageWithAnswers parts={parts} renderText={renderUserText} />
+            : renderUserText(cleanText))
         )}
       </div>
     );
@@ -1152,18 +1089,17 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
     // unrelated rows. Visually lighter, easier to scan.
     return (
       <CommandRunContext.Provider value={runTarget}>
+      <MessageMarkdownContext.Provider value={markdownComponents}>
       <div data-testid="message-content-assistant">
         {ripreso && <RipresoBanner />}
-        {woken.map((w, i) => <WokenBanner key={i} woken={w} />)}
-        {turnFold ? (
-          <>
-            {turnFold.head.map(renderGroup)}
-            <TurnWorkRow tools={turnFold.tools} work={turnFold.work} messageId={messageId}>
-              {turnFold.work.map(renderGroup)}
-            </TurnWorkRow>
-            {turnFold.shown.map(renderGroup)}
-          </>
-        ) : blockGroups.map(renderGroup)}
+        {woken.map((w, i) => (w.source === 'command'
+          ? <CommandEndBanner key={i} woken={w} />
+          : <WakeNotice key={i} woken={w} entryKey={`${messageId ?? 'wake'}:${i}`} />))}
+        {turnFold ? turnFold.map((part) => (part.folded ? (
+          <TurnWorkRow key={`g-fold-${part.tools[0]!.id}`} tools={part.tools} messageId={messageId} head={part === turnFold.find((p) => p.folded)}>
+            {part.groups.map(renderGroup)}
+          </TurnWorkRow>
+        ) : renderGroup(part.group))) : blockGroups.map(renderGroup)}
 
         {/* Media — rendered after content blocks */}
         {allMediaPaths.map((path, i) => (
@@ -1177,7 +1113,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             inciampa all'ultimo istante si apriva con la sua lapide, e chi
             leggeva dava per perso un lavoro che era lì, intero, due righe più
             giù (osservato il 22/10 su «Muse turn timed out after 30 minutes»).
-            I cartelli di arrivo (`RipresoBanner`, `WokenBanner`) restano in
+            I cartelli di arrivo (`RipresoBanner`, i risvegli) restano in
             cima: quelli dicono da dove viene una risposta che nessuno ha
             chiesto, e vanno letti PRIMA di leggerla. */}
         {turnError && <TurnErrorBanner text={turnError} />}
@@ -1188,6 +1124,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             fissa coi numeri, che su pane strette andava pure a capo, e una
             sotto per la sola ora. */}
       </div>
+      </MessageMarkdownContext.Provider>
       </CommandRunContext.Provider>
     );
   }
@@ -1200,6 +1137,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
   // inside the prose via renderContentWithInlineTools.
   return (
     <CommandRunContext.Provider value={runTarget}>
+    <MessageMarkdownContext.Provider value={markdownComponents}>
     <div data-testid="message-content-assistant">
       {(() => {
         // When there's no prose, the inline-tools-with-contentOffset path
@@ -1267,6 +1205,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
       {/* Vedi sopra: la striscia di chiusura è salita in <MessageBubble>, sulla
           riga dell'ora. */}
     </div>
+    </MessageMarkdownContext.Provider>
     </CommandRunContext.Provider>
   );
 });

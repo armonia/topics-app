@@ -41,13 +41,21 @@ export const MODAL_LAYER: `z-[${typeof Z_MODAL}]` = 'z-[10000]';
  * dead-center.
  */
 export const MODAL_OVERLAY =
-  `fixed inset-0 ${MODAL_LAYER} flex items-center justify-center bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter`;
+  `fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex items-center justify-center bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter`;
 
 /**
  * Standalone backdrop layer, for modals that render the dimming div separately
- * from the flex container (e.g. CommandPalette, NewTopicModal, TopicSettingsModal).
+ * from the flex container (e.g. FieldOver, NewTopicModal, TopicSettingsModal).
  */
 export const MODAL_BACKDROP = 'fixed inset-0 bg-black/30 dark:bg-black/50 backdrop-blur-sm modal-backdrop-enter';
+
+/**
+ * The same veil WITHOUT the blur, for the command palette, which repaints on
+ * every keystroke. A `backdrop-filter` under a repainting card is filtered
+ * again on each of those frames: without a GPU (VM, remote desktop, CI runner)
+ * that alone took a filter keystroke from about 40 ms to about 110 ms.
+ */
+export const MODAL_VEIL = 'fixed inset-0 bg-black/30 dark:bg-black/50 modal-backdrop-enter';
 
 /*
  * Both veils carry `modal-backdrop-enter` (index.css): they fade in over the
@@ -72,6 +80,10 @@ export const MODAL_BACKDROP = 'fixed inset-0 bg-black/30 dark:bg-black/50 backdr
 export const MODAL_PANEL =
   'native-occlude bg-surface rounded-xl shadow-2xl border border-app-border overflow-hidden command-palette-enter';
 
+/** The same card on a phone: a sheet from the bottom edge (`components/Shared/Dialog`). */
+export const MODAL_SHEET =
+  'native-occlude bg-surface rounded-t-xl shadow-2xl border-t border-app-border overflow-hidden bottom-sheet';
+
 /**
  * La variante MOBILE delle superfici di ricerca: una PAGINA, non una scheda che
  * galleggia. Sotto i 768px una scheda centrata e' il peggio dei due mondi. Il
@@ -89,7 +101,7 @@ export const MODAL_PANEL =
  * `command-palette-enter` resta anche qui: l'entrata e' la stessa, cambia la
  * geometria.
  */
-export const MODAL_PAGE_CONTAINER = `fixed inset-0 ${MODAL_LAYER} flex flex-col`;
+export const MODAL_PAGE_CONTAINER = `fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) ${MODAL_LAYER} flex flex-col`;
 
 /**
  * Il corpo della pagina a schermo pieno. Gemello mobile di `MODAL_PANEL`.

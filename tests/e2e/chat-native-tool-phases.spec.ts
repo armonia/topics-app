@@ -41,7 +41,7 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   // A question queued behind a shell in the same round.
   askq: [{ tools: [
     { name: "bash", input: { command: "sleep 2; echo first" } },
-    { name: "ask_user_question", input: { questions: [{ question: "Which one?", header: "Pick", options: [{ label: "One" }, { label: "Two" }], multiSelect: false }] } },
+    { name: "ask_user_question", input: { questions: [{ class: "decision", question: "Which one?", header: "Pick", options: [{ label: "One" }, { label: "Two" }], multiSelect: false }] } },
   ] }],
   // The model takes 10 s to write one long command.
   slowargs: [{ tools: [{ name: "bash", argStreamMs: 10_000, input: { command: LONG_COMMAND } }] }],
@@ -179,12 +179,25 @@ async function recordWire(page: Page, opts: { holdLikeWebKit?: boolean; until?: 
       if (!/\/api\/chat(\?|$)/.test(url) || !res.body) return res;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
+      // Whole lines only: a read ends wherever the network cut it, and half a
+      // frame is neither recognized as the question nor held as its result.
+      let rest = "";
+      const readLines = async (): Promise<string | null> => {
+        for (;;) {
+          const { done, value } = await reader.read();
+          const read = rest + (done ? decoder.decode() : decoder.decode(value, { stream: true }));
+          const end = done ? read.length : read.lastIndexOf("\n") + 1;
+          rest = read.slice(end);
+          if (end > 0) return read.slice(0, end);
+          if (done) return null;
+        }
+      };
       const body = new ReadableStream<Uint8Array>({
         async pull(controller) {
-          const { done, value } = await reader.read();
-          if (done) { controller.close(); return; }
-          let text = decoder.decode(value, { stream: true });
-          let bytes = value;
+          const whole = await readLines();
+          if (whole === null) { controller.close(); return; }
+          let text = whole;
+          let bytes = new TextEncoder().encode(text);
           if (holdLikeWebKit) {
             if (!asked && text.includes('"tool_calls"')) await askedOverWs;
             const kept = text.split("\n").filter((line) => !(line.startsWith("data: ") && isSseQuestion(line))).join("\n");
@@ -303,7 +316,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(first.getByTestId("tool-elapsed")).toBeVisible();
     // Three seconds into the first shell's sleep, nothing has changed for the second.
-    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34]\.\ds$/, { timeout: 5_000 });
+    await expect(first.getByTestId("tool-elapsed")).toHaveText(/^[34] s$/, { timeout: 5_000 });
     await expect(first).toHaveAttribute("data-status", "running");
     await expect(second).toHaveAttribute("data-status", "pending");
     await expect(second.getByTestId("tool-elapsed")).toHaveCount(0);
@@ -362,7 +375,7 @@ test.describe("native runtime: a call that has not started is not shown running"
       if (status !== "waiting_for_input") return `went back to ${status}`;
       return Date.now() - heldFrom >= 3_000 ? "held" : "holding";
     }, { timeout: 8_000, intervals: [200] }).toBe("held");
-    const form = question.locator('[data-testid^="tool-input-form-"]');
+    const form = page.locator('[data-testid^="tool-input-form-"]');
     await expect(form).toBeVisible();
     await expect(question.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(chatPage.messageInput).toHaveAttribute("placeholder", /Rispondi alla domanda|Answer the question/);
@@ -399,7 +412,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     expect(bornAt!, await timeline(page)).toBeGreaterThan(askedAt!);
     expect(wire.some((e) => e.via === "sse" && e.what.some((w) => w.includes("+form"))), await timeline(page)).toBe(false);
 
-    const form = question.locator('[data-testid^="tool-input-form-"]');
+    const form = page.locator('[data-testid^="tool-input-form-"]');
     await expect(form).toBeVisible();
     await expect(question.getByTestId("tool-elapsed")).toHaveCount(0);
     await expect(chatPage.messageInput).toHaveAttribute("placeholder", /Rispondi alla domanda|Answer the question/);
@@ -427,7 +440,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     await expect(viewerQuestion).toHaveAttribute("data-status", "waiting_for_input", { timeout: 20_000 });
     // Nothing reached the sender's rows yet: its SSE is held.
     await expect(page.locator('[data-testid^="tool-call-row-"]')).toHaveCount(0);
-    const viewerForm = viewerQuestion.locator('[data-testid^="tool-input-form-"]');
+    const viewerForm = viewer.locator('[data-testid^="tool-input-form-"]');
     await viewerForm.locator('input[type="radio"][value="One"]').check();
     await viewerForm.getByTestId("ask-submit").click();
 
@@ -435,7 +448,7 @@ test.describe("native runtime: a call that has not started is not shown running"
     const question = page.locator('[data-testid^="tool-call-row-"]').nth(1);
     await expect(question).toHaveAttribute("data-status", "running", { timeout: RESULT_HELD_MS })
       .catch(async (err: Error) => { throw new Error(`${err.message}\n\nsender timeline:\n${await timeline(page)}`); });
-    await expect(question.locator('[data-testid^="tool-input-form-"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="tool-input-form-"]')).toHaveCount(0);
 
     await expect(page.getByText("FINE-askq").first()).toBeVisible({ timeout: 30_000 });
     // The text can come before the held result: the row closes when the result does.

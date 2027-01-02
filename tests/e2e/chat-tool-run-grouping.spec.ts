@@ -73,13 +73,13 @@ test.describe("Corse di tool nel transcript", () => {
     await expect(gruppo, "la corsa deve produrre una riga di gruppo").toHaveCount(1, { timeout: 15_000 });
     await expect(gruppo.locator('[data-testid="tool-group-summary"]')).toContainText("6 azioni");
     // I conteggi per tool: è la sintesi che rende la riga leggibile.
-    await expect(gruppo.locator('[data-testid="tool-group-summary"]')).toContainText("Read ×3");
+    await expect(gruppo.locator('[data-testid="tool-group-summary"]')).toContainText("Lettura ×3");
 
     // Chiusa, le righe per-azione NON sono a schermo: è tutto il punto.
     await expect(page.locator('[data-testid="tool-call-row-run-0"]')).toHaveCount(0);
 
     // …e aprendola ci sono tutte e sei.
-    await gruppo.locator('[data-testid="tool-group-summary"]').click();
+    await gruppo.locator('[data-testid="tool-group-summary"]').click({ position: { x: 12, y: 8 } });
     for (let i = 0; i < 6; i++) {
       await expect(page.locator(`[data-testid="tool-call-row-run-${i}"]`)).toBeVisible();
     }

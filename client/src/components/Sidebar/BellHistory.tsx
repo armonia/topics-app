@@ -12,6 +12,8 @@ import { createElement, useState } from 'react';
 import { Copy, ExternalLink, Inbox as InboxIcon, Link } from 'lucide-react';
 import { useObjectMenu, useCopyWithToast } from '../Shared/ObjectMenu';
 import { historyRowIcon, historyTitle } from '../../lib/notify/historyGlyph';
+import { serverNotice } from '../../lib/bellText';
+import { cleanPreviewText } from '../../state/topicPreviews';
 import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { useLoadOnReach } from '../../hooks/useLoadOnReach';
@@ -144,12 +146,13 @@ function HistoryRow({ row, lit, onClose }: { row: NotificationRow; lit: boolean;
   const tr = useT();
   const { isMobile } = useMobile();
   const system = row.kind === 'system';
-  const title = historyTitle(row.title);
+  const title = serverNotice(cleanPreviewText(historyTitle(row.title)) || row.title, tr);
+  const said = system ? tr('inbox.system') : cleanPreviewText(row.body ?? '');
   const at = Date.parse(row.createdAt);
   const copy = useCopyWithToast();
   const openRow = () => { if (row.targetUrl && openDeepLinkInApp(row.targetUrl)) onClose(); };
   const rowMenu = useObjectMenu({
-    label: system ? tr('inbox.system') : title,
+    label: title,
     testId: 'inbox-history-row-menu',
     items: [
       row.targetUrl && { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: openRow },
@@ -167,17 +170,17 @@ function HistoryRow({ row, lit, onClose }: { row: NotificationRow; lit: boolean;
         tabIndex={-1}
         disabled={!row.targetUrl}
         onClick={openRow}
-        className={`w-full flex items-center gap-2.5 text-left enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default ${isMobile ? 'min-h-11 pl-3.5 pr-3 py-2' : 'min-h-10 pl-3 pr-2.5 py-1'}`}
+        className={`w-full flex items-center gap-2.5 text-left enabled:hover:bg-app-hover focus-visible:bg-app-hover transition-colors disabled:cursor-default ${isMobile ? 'min-h-11 pl-3.5 pr-3 py-2' : 'min-h-10 pl-3 pr-2.5 py-1'}`}
         data-testid="inbox-history-row"
         data-lit={lit ? 'true' : undefined}
       >
         {createElement(historyRowIcon(row), { size: 15, className: 'self-start mt-0.75 flex-shrink-0 text-app-text-tertiary', 'aria-hidden': true })}
         <span className="min-w-0 flex-1">
-          <span className={`block font-medium text-app-text truncate ${isMobile ? 'text-body-lg' : 'text-compact leading-4'}`}>{system ? tr('inbox.system') : title}</span>
+          <span className={`block font-medium text-app-text truncate ${isMobile ? 'text-body-lg' : 'text-compact leading-4'}`}>{title}</span>
           <span className={`flex items-center gap-1.25 text-app-text-secondary min-w-0 whitespace-nowrap ${isMobile ? 'text-prose' : 'text-compact leading-4'}`}>
-            <span className="truncate">{system ? title : row.body}</span>
-            {Number.isFinite(at) && <span className="flex-shrink-0 text-app-text-muted">·</span>}
-            {Number.isFinite(at) && <BellTime at={at} className="text-app-text-muted" />}
+            {said && <span className="truncate">{said}</span>}
+            {said && Number.isFinite(at) && <span className="flex-shrink-0 text-app-text-muted">·</span>}
+            {Number.isFinite(at) && <BellTime at={at} underDay className="text-app-text-muted" />}
           </span>
         </span>
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${lit ? 'bg-primary' : 'bg-transparent'}`} aria-hidden="true" />

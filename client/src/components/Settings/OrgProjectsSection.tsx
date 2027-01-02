@@ -1,10 +1,11 @@
+import '../../lib/i18n-settings-words';
 import { useEffect, useState } from 'react';
 import { Check, Circle, Copy, Folder, FolderOpen, Hash } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { ShareControl } from '../Share/ShareControl';
 import { type OrgProjectRow, scopeProjectsToOrg } from './orgProjects';
 import { copyText } from '../../lib/clipboard';
-import { installationInviteUrl } from './installationInvite';
+import { installationInviteUrl } from '../../../../shared/installation-invite';
 import { collaborationProgress } from './orgCollaborationProgress';
 import { apiFetch } from '../../lib/shell/net';
 import { useCopyWithToast } from '../Shared/ObjectMenu';
@@ -192,7 +193,7 @@ export function OrgProjectsSection({ orgId }: { orgId: string | null }) {
           <button
             type="button"
             onClick={() => { void copyText(inviteUrl).then(setCopied); }}
-            className="mt-2 inline-flex min-h-7 items-center gap-1.5 rounded-md border border-app-border px-2 py-1 text-mini text-app-text-secondary hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="mt-2 inline-flex min-h-7 items-center gap-1.5 rounded-md border border-app-border px-2 py-1 text-mini text-app-text-secondary hover:bg-app-hover"
             data-testid="copy-installation-link"
           >
             {copied ? <Check size={11} /> : <Copy size={11} />}

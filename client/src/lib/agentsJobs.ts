@@ -64,6 +64,8 @@ export interface JobRow {
   key: string;
   source: JobSource;
   tone: JobTone;
+  /** A live row that waits on work that is not you (a chat with its turn closed): the pending loader. */
+  pending?: boolean;
   /** Readable title, or '' when the source gave none worth showing. */
   title: string;
   /** The chat channel of a Jarvis session on the proxy: the view words the title. */
@@ -113,6 +115,8 @@ export interface JobRow {
   account?: string | null;
   /** The tool a session of the proxy runs now. */
   activity?: ProxyActivity | null;
+  /** A session of the proxy in a folder of Topics: a chat's or a card's own work, which has its row by name. */
+  inTopics?: boolean;
   /** Since when a session of the proxy has asked nothing: past two minutes it waits for input. */
   idleSince?: number | null;
   /** The summariser's lines of a session of the proxy, never its prompts. */
@@ -160,6 +164,8 @@ export interface TopicsAgentRow {
   since?: number | null;
   /** The folder of the chat's project, for its icon and its name. */
   projectPath?: string | null;
+  /** At work only through work it waits on (its turn closed): drawn with the pending loader. */
+  pending?: boolean;
 }
 
 export interface AgentsJobsInput {
@@ -397,8 +403,12 @@ function workflowRuns(raw: unknown, details: Map<string, WorkflowDetail[]>): Wor
   return out;
 }
 
+/** Where Topics puts the folders its own chats, cards and agents work in, on this computer or on a node. */
+const TOPICS_FOLDER = /[\\/]\.topics[\\/](?:worktrees|agents)[\\/]/;
+
 interface ProxySession {
   id: string;
+  inTopics: boolean;
   /** The project the session works in: its repository, else a project folder its commands name. */
   project: string | null;
   /** The chat channel a Jarvis turn came from (WhatsApp, Discord), when the session is one. */
@@ -480,6 +490,7 @@ function proxySessions(raw: unknown): { active: ProxySession[]; recent: ProxySes
       if (!id || skip.has(id)) continue;
       const row: ProxySession = {
         id,
+        inTopics: TOPICS_FOLDER.test(str(s.cwd) ?? ''),
         ...proxySignals(segments.get(id) ?? [s]),
         model: modelLabel(s.model),
         startedAt: num(s.startedAt),
@@ -511,7 +522,7 @@ function sameLabel(a: JobRow, b: JobRow): boolean {
     && (a.channel ?? null) === (b.channel ?? null) && (a.project ?? null) === (b.project ?? null) && (a.model ?? null) === (b.model ?? null)
     && (a.account ?? null) === (b.account ?? null) && (a.runner ?? null) === (b.runner ?? null)
     && (a.place ?? null) === (b.place ?? null)
-    && !!a.onCommand === !!b.onCommand && (a.pausedWhy ?? null) === (b.pausedWhy ?? null);
+    && !!a.onCommand === !!b.onCommand && !!a.inTopics === !!b.inTopics && (a.pausedWhy ?? null) === (b.pausedWhy ?? null);
 }
 
 const add = (x: number | null | undefined, y: number | null | undefined): number | null =>
@@ -558,6 +569,7 @@ const topicRow = (r: TopicsAgentRow, tone: JobTone): JobRow => ({
   key: `${r.kind}:${r.id}`,
   source: r.kind,
   tone,
+  ...(tone === 'live' && r.pending ? { pending: true } : {}),
   title: r.label,
   fallback: null,
   // Since when it works, waits on you, or since it finished.
@@ -611,6 +623,7 @@ const proxyRow = (s: ProxySession, tone: JobTone, at: number | null, icons: Map<
   tokens: s.tokens,
   durationMs: s.durationMs,
   account: s.account,
+  inTopics: s.inTopics,
   hubIcon: hubIconPath(icons, s.project),
   costUsd: s.costUsd,
   timeline: s.timeline,

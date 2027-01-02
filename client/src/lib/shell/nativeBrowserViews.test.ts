@@ -14,6 +14,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   NATIVE_VIEW_MOVE_TIMEOUT_MS,
+  NATIVE_VIEW_WINDOW_MOVE_TIMEOUT_MS,
+  carriedNativeViews,
+  carryNativeViews,
   beginNativeViewMove,
   beginNativeViewMovesToAnotherWindow,
   beginNativeViewOpen,
@@ -88,8 +91,11 @@ describe('nativeBrowserViews: a page another window is about to take', () => {
     // Let go while another window may take it: never adopted blind again.
     expect(isNativeViewOpened('w1')).toBe(false);
     expect(deferCloseToMove('w-never-opened', () => {})).toBe(false);
-    // Nobody took it in time: the parked close runs, as any move's does.
+    // The other window has a whole app to start: longer than a move in here.
     jest.advanceTimersByTime(NATIVE_VIEW_MOVE_TIMEOUT_MS);
+    expect(closed).toBe(0);
+    // Nobody took it in time: the parked close runs, as any move's does.
+    jest.advanceTimersByTime(NATIVE_VIEW_WINDOW_MOVE_TIMEOUT_MS - NATIVE_VIEW_MOVE_TIMEOUT_MS);
     expect(closed).toBe(1);
     forgetNativeView('w1');
   });
@@ -100,6 +106,19 @@ describe('nativeBrowserViews: a page another window is about to take', () => {
     await closeNativeView('w2', invoke, 'main');
     await closeNativeView('w3', invoke);
     expect(args).toEqual([{ id: 'w2', hostWindow: 'main' }, { id: 'w3' }]);
+  });
+});
+
+/** @covers WINDOW-06 */
+describe('nativeBrowserViews: a page left by a window that closed', () => {
+  test('is claimed until a pane opens it or its tab closes', () => {
+    carryNativeViews(['c1', 'c2']);
+    expect([...carriedNativeViews()]).toEqual(['c1', 'c2']);
+    settleNativeViewOpen(beginNativeViewOpen('c1'), () => Promise.resolve());
+    expect([...carriedNativeViews()]).toEqual(['c2']);
+    void closeNativeView('c2', () => Promise.resolve());
+    expect([...carriedNativeViews()]).toEqual([]);
+    forgetNativeView('c1');
   });
 });
 
@@ -222,7 +241,7 @@ describe('nativeBrowserViews: a reload hides the views it keeps', () => {
 
   test('the browser hook hides its views on pagehide', () => {
     const hook = readFileSync(join(import.meta.dir, '../../hooks/useTauriBrowser.ts'), 'utf8');
-    expect(hook).toContain('installHideOnPageExit(() => browserViewRefs.keys(), tauriInvoke);');
+    expect(hook).toContain('installHideOnPageExit(() => heldNativeViews(), tauriInvoke);');
     const views = readFileSync(join(import.meta.dir, 'nativeBrowserViews.ts'), 'utf8');
     expect(views).toContain("window.addEventListener('pagehide', () => hideNativeViewsOnPageExit(heldIds(), invoke));");
   });

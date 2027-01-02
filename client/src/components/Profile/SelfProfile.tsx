@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import '../../lib/i18n-settings-words';
 import { Globe2, ShieldCheck, UserPlus } from 'lucide-react';
 import { useT } from '@/hooks/useT';
-import { peopleApi, type PersonSummary } from '@/lib/api';
+import type { PersonSummary } from '@/lib/api';
 import { ProfileHeader, ProfileTopicsStats } from './ProfileHeader';
 import { ProfileDropdown } from './ProfileDropdown';
 import { PeopleList } from './PeopleList';
@@ -9,6 +9,8 @@ import { FriendsTab } from './FriendsTab';
 import { PrivacySection } from './PrivacySection';
 import { ProfileStatsSection } from '../Settings/ProfileStatsSection';
 import { DiscordSection } from '../Settings/DiscordSection';
+import { NotRead } from '../Shared/NotRead';
+import { useFollowList } from './useFollowList';
 import { useSelf } from './useSelf';
 
 /**
@@ -53,24 +55,11 @@ export function SelfProfile({ open, onOpen }: {
   onOpen: (panel: ProfilePanel) => void;
 }) {
   const t = useT();
-  const { me, directory, ready, update } = useSelf();
-  // The list carries the panel it belongs to: between one panel and the next
-  // the answer of the previous request must not be drawn under the new title.
-  const [listed, setListed] = useState<{ panel: ProfilePanel; people: PersonSummary[] } | null>(null);
-
+  const { me, directory, ready, error, reload, update } = useSelf();
   const meId = me?.id ?? null;
   const wanted = open === 'followers' || open === 'following' ? open : null;
 
-  useEffect(() => {
-    if (!meId || !wanted) return;
-    let canceled = false;
-    const request = wanted === 'followers' ? peopleApi.followers(meId) : peopleApi.following(meId);
-    request.then(
-      ({ people }) => { if (!canceled) setListed({ panel: wanted, people }); },
-      () => { if (!canceled) setListed({ panel: wanted, people: [] }); },
-    );
-    return () => { canceled = true; };
-  }, [meId, wanted]);
+  const follows = useFollowList(meId, wanted);
 
   // While the address book arrives the pane drew NOTHING: on a phone over
   // Tailscale, with the server busy, that was seconds of an empty page that
@@ -85,6 +74,13 @@ export function SelfProfile({ open, onOpen }: {
       </div>
     );
   }
+  if (error !== null) {
+    return (
+      <div data-testid="self-profile-error">
+        <NotRead source={{ state: 'failed', reread: reload }} title={t('profile.failed')} body={t('profile.failedWhy', { why: error })} testId="self-profile-again" />
+      </div>
+    );
+  }
   if (!me) {
     return (
       <p data-testid="self-profile-missing" className="text-prose text-app-text-muted">
@@ -96,7 +92,6 @@ export function SelfProfile({ open, onOpen }: {
   // A second click on the same trigger closes it: the counter is a toggle, like
   // every menu button in the app, and not a one way door.
   const toggle = (panel: ProfilePanel) => () => onOpen(open === panel ? null : panel);
-  const people = listed?.panel === wanted ? listed.people : null;
 
   // The directory minus you: a follow button pointing at yourself can only fail.
   const others: PersonSummary[] = directory
@@ -193,14 +188,16 @@ export function SelfProfile({ open, onOpen }: {
             {open === 'friends' && <FriendsTab />}
             {open === 'followers' && (
               <PeopleList
-                people={people ?? []}
+                people={follows.people}
+                source={follows.source}
                 emptyText={t('profile.followers.emptyFollowers')}
                 testId="list-followers"
               />
             )}
             {open === 'following' && (
               <PeopleList
-                people={people ?? []}
+                people={follows.people}
+                source={follows.source}
                 emptyText={t('profile.followers.emptyFollowing')}
                 testId="list-following"
               />

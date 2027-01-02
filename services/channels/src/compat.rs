@@ -235,6 +235,11 @@ fn message(home: &Path, argv: &[String]) -> i32 {
 
 #[allow(clippy::too_many_arguments)]
 async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, deliver: bool, channel: Option<&str>, to: Option<&str>, as_json: bool) -> i32 {
+    // no text, no turn: an empty message used to reach the owner's private chat. Both `agent` and `gateway call agent` pass here
+    if text.trim().is_empty() {
+        eprintln!("agent: testo vuoto, nessun turno avviato (serve --message, --message-file o params.message con del testo)");
+        return 2;
+    }
     // a key that is neither `agent:<id>:...` (no chat: goes to the main chat) nor a channel key is refused: it used to run silently in the owner's conversation
     if let Some(k) = sk {
         if !k.starts_with("agent:") && channel_session(sk).is_none() {
@@ -258,7 +263,7 @@ async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, de
         match resolve_session(home, &ch, &peer, thread.as_deref()) {
             Some(s) => {
                 // cambiano solo chi esegue e chi scrive: muro, invio esplicito e proprietario restano quelli della chat
-                meta = Meta { agent: agent.map_or(s.meta.agent.clone(), Into::into), sender_id: "cli".into(), sender_name: String::new(), media: vec![], authors: vec![], media_authors: vec![], msg_id: None, retry: 0, ..s.meta };
+                meta = Meta { agent: agent.map_or(s.meta.agent.clone(), Into::into), sender_id: "cli".into(), sender_name: String::new(), media: vec![], authors: vec![], media_authors: vec![], msg_id: None, retry: 0, person: false, ..s.meta };
                 if meta.agent.is_empty() {
                     meta.agent = "main".into();
                 }
@@ -298,8 +303,20 @@ async fn turn(home: &Path, text: &str, sk: Option<&str>, agent: Option<&str>, de
     }
 }
 
+const AGENT_USAGE: &str = "uso: agent (-m|--message T | --message-file F) [--session-key K] [--agent ID] [--channel C --to DEST] [--deliver] [--json]";
+const GATEWAY_USAGE: &str = "uso: gateway call agent --params '{\"message\": \"T\", \"sessionKey\": \"K\", \"agentId\": \"ID\", \"deliver\": true}'";
+
+/// `--help` / `-h` asks for the usage line: it must never start a turn.
+fn wants_help(o: &HashMap<String, String>, pos: &[String]) -> bool {
+    o.contains_key("help") || pos.iter().any(|a| a == "-h")
+}
+
 async fn agent(home: &Path, argv: &[String]) -> i32 {
-    let (mut o, _) = opts(argv, &["message", "message-file", "session-key", "agent", "channel", "to", "target", "timeout", "thinking", "reply-to", "reply-channel", "reply-account", "session-id"], &[("-m", "--message")]);
+    let (mut o, pos) = opts(argv, &["message", "message-file", "session-key", "agent", "channel", "to", "target", "timeout", "thinking", "reply-to", "reply-channel", "reply-account", "session-id"], &[("-m", "--message")]);
+    if wants_help(&o, &pos) {
+        println!("{AGENT_USAGE}");
+        return 0;
+    }
     if let Some(f) = o.get("message-file").cloned() {
         o.insert("message".into(), std::fs::read_to_string(engine::exp(&f)).unwrap_or_default());
     }
@@ -308,10 +325,15 @@ async fn agent(home: &Path, argv: &[String]) -> i32 {
 }
 
 async fn gateway(home: &Path, argv: &[String]) -> i32 {
+    // only the options are read: a "--help" inside --params is message text
+    let (o, pos) = opts(argv, &["params", "timeout"], &[]);
+    if wants_help(&o, &pos) {
+        println!("{GATEWAY_USAGE}");
+        return 0;
+    }
     if argv.len() < 2 || argv[0] != "call" || argv[1] != "agent" {
         return unsupported(&format!("gateway {}", argv.iter().take(2).cloned().collect::<Vec<_>>().join(" ")));
     }
-    let (o, _) = opts(&argv[2..], &["params", "timeout"], &[]);
     let p: Value = serde_json::from_str(o.get("params").map_or("{}", |s| s)).unwrap_or(Value::Null);
     turn(home, p["message"].as_str().unwrap_or(""), p["sessionKey"].as_str(), p["agentId"].as_str(), p["deliver"] == true, None, None, true).await
 }
@@ -389,14 +411,16 @@ fn guard_recurring(old: &Value, new: &Value, force: bool, name: &str) -> Result<
 }
 
 fn sub_out(home: &Path, args: &[&str]) -> (i32, String) {
-    Command::new(exe()).env("JARVIS_CHANNELS_HOME", home).args(args).output()
+    // stderr goes to the caller: without it a refused `cron list` looked like a list with no jobs
+    Command::new(exe()).env("JARVIS_CHANNELS_HOME", home).args(args).stderr(Stdio::inherit()).output()
         .map(|o| (o.status.code().unwrap_or(1), String::from_utf8_lossy(&o.stdout).into()))
         .unwrap_or((1, String::new()))
 }
 
 /// Commands on a job that may live in Topics. `Some(code)` when Topics handled it, `None` to go on with the file.
 /// A job in both (the file definition and its Topics clock) is acted on where the clock is: enable and disable
-/// toggle the clock (the definition stays paused), rm removes both, edit changes the clock's time and name.
+/// toggle the clock, rm removes both, edit changes the clock's time and name. A definition still active in the file runs
+/// too: disable pauses it with the clock, enable leaves the clock off, or the job would start twice.
 fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, String>, rest: &[String]) -> Option<i32> {
     use crate::topics_cron as tc;
     if !matches!(sub, "enable" | "disable" | "rm" | "remove" | "delete" | "edit" | "run" | "runs" | "get" | "show") {
@@ -430,8 +454,27 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
     };
     let target = clock.or(if file_id.is_none() { hits.first().copied() } else { None })?;
     let id = target["id"].as_str().unwrap_or("").to_string();
+    let runs_here = clock.is_some() && file.iter().any(|j| j["id"] == id.as_str() && j["paused"] != true);
+    let pause_here = || {
+        if !runs_here {
+            return Ok(());
+        }
+        jobs_rw(home, |js| {
+            let i = crate::cron::find_job(js, &id)?;
+            js[i]["paused"] = json!(true);
+            Ok(())
+        })
+    };
+    let already_on = || println!("già acceso qui: la copia in Topics resta com'è, o partirebbe due volte");
     match sub {
-        "enable" | "disable" => Some(tc::patch(&base, &id, &json!({"enabled": sub == "enable"})).map_or_else(|e| fail(e).unwrap(), |_| 0)),
+        "enable" if runs_here => {
+            already_on();
+            Some(0)
+        }
+        "enable" | "disable" => {
+            let paused = if sub == "disable" { pause_here() } else { Ok(()) };
+            Some(paused.and_then(|()| tc::patch(&base, &id, &json!({"enabled": sub == "enable"}))).map_or_else(|e| fail(e).unwrap(), |_| 0))
+        }
         "rm" | "remove" | "delete" => {
             if let Err(e) = tc::delete(&base, &id) {
                 return fail(e);
@@ -474,8 +517,13 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
             if let Some(n) = o.get("name") {
                 patch["name"] = json!(n);
             }
-            if o.contains_key("enable") || o.contains_key("disable") {
+            if o.contains_key("enable") && runs_here {
+                already_on();
+            } else if o.contains_key("enable") || o.contains_key("disable") {
                 patch["enabled"] = json!(o.contains_key("enable"));
+            }
+            if o.contains_key("disable") && let Err(e) = pause_here() {
+                return fail(e);
             }
             let (enable, disable) = (o.remove("enable"), o.remove("disable"));
             let _ = (enable, disable);

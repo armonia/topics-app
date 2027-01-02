@@ -8,7 +8,7 @@
  * edge and nothing ever passed behind them.
  *
  * MOBILE-SCREEN-01  chat: the transcript scrolls under the composer (a declared
- *                   overlay), the composer sits WHOLE above the buttons and works
+ *                   overlay), the composer sits WHOLE at the foot, with no buttons (MOBILE-CHROME-17)
  * MOBILE-SCREEN-02  board: the columns reach the glass, at the end the last card
  *                   sits above the composer, and the composer above the buttons
  * MOBILE-SCREEN-03  profile and dashboard: the scroller reaches the glass, at the
@@ -22,8 +22,8 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore } from "./helpers/
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -32,7 +32,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 const BAR = '[data-testid="mobile-chrome-bar"]';
 const SHOTS = process.env.LIST_SHOTS_DIR;
 const TAG = process.env.LIST_TAG ?? "x";
-const PROJECT_ID = projectIdForPath(`${canonicalTmpRoot()}/e2e-screens-under-${Date.now()}`);
+const PROJECT_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-screens-under-${Date.now()}`);
 
 let topicId = "";
 const taskIds: string[] = [];
@@ -46,6 +46,7 @@ test.beforeAll(async ({ request }) => {
     });
   }
   for (let i = 0; i < 14; i++) {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: `Task sotto la chrome ${i}`, status: "backlog" } });
     expect(res.ok()).toBe(true);
     taskIds.push(((await res.json()) as { id: string }).id);
@@ -96,22 +97,23 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${TAG}-${name}.png` });
 }
 
-test("MOBILE-SCREEN-01 — chat: il trascritto arriva al vetro, il composer sta sopra i tasti", async ({ page }) => {
+test("MOBILE-SCREEN-01 — chat: il trascritto arriva al vetro, il composer sta in fondo e i tasti non ci sono", async ({ page }) => {
   await open(page);
   await page.getByText(/Schermate sotto la chrome/).first().tap();
   await expect(page.getByTestId("chat-message-list")).toBeVisible({ timeout: 15_000 });
   await waitForLayoutSettled(page);
   const vh = page.viewportSize()!.height;
-  const bar = await barTop(page);
+  // In a chat the row of buttons is off (MOBILE-CHROME-17).
+  await expect(page.locator(BAR)).toHaveCount(0);
   const ta = (await rect(page, "textarea"))!;
   const list = (await rect(page, '[data-testid="chat-message-list"]'))!;
   const area = (await rect(page, '[data-testid="chat-input-area"]'))!;
-  console.log("CHAT", JSON.stringify({ vh, bar, ta, list, area }));
+  console.log("CHAT", JSON.stringify({ vh, ta, list, area }));
   await shot(page, "chat");
-  // The transcript runs down to the glass, under the buttons, like every list…
+  // The transcript runs down to the glass, like every list…
   expect(list.bottom).toBeGreaterThanOrEqual(vh - 1);
-  // …and the composer (and so the textarea) is whole above the row.
-  expect(ta.bottom).toBeLessThanOrEqual(bar);
+  // …and the composer (and so the textarea) is whole at the foot of the screen.
+  expect(ta.bottom).toBeLessThanOrEqual(vh);
   // At the end the last message sits above the textarea's top edge.
   const atEnd = await scrollToEnd(page, '[data-testid="chat-message-list"]', "[data-index]");
   console.log("CHAT-FONDO", JSON.stringify(atEnd));

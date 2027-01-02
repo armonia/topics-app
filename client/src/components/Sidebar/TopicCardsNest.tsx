@@ -1,19 +1,20 @@
-import { KanbanSquare } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { Kanban } from 'lucide-react';
+import { useLocale, useT } from '../../hooks/useT';
 import type { BoardTask } from '@/lib/board';
-import { openTaskInApp } from '@/lib/openTaskLink';
-import { PHASE_GLYPH, taskCardPhase } from '@/lib/taskCardState';
-import { STATUS_INK } from '../../lib/statusVisual';
-import { COLUMN_GAP, ROW_INSET, SIDEBAR_INDENT_STEP } from '@/lib/selectionStyles';
-import { cn } from '@/lib/utils';
-import { Button } from '../../ui/primitives/Button';
-import { TaskActionLoader } from '@/components/Layout/StreamingIndicator';
-import { StatusIcon } from '@/components/Board/atoms';
-import { cardsNestSignal } from './topicCards';
-import { RowCountChip } from './RowCountChip';
+import { buildTaskLink, openTaskInApp } from '@/lib/openTaskLink';
+import { openTopicInApp } from '@/lib/deepLinkEntry';
+import { cardFact, cardWaits } from '@/lib/cardFact';
+import { taskCardPhase } from '@/lib/taskCardState';
+import { WorkedMinutes } from '@/components/Board/WorkMeter';
+import { cardWork } from '@/lib/meterReading';
+import { NestedRow } from './NestedRow';
+import { RowLine } from './RowLine';
+import { RowEnd, RowSign } from './RowEnd';
+import { FACT_SIGNALS, fillsRow, signOf } from '@/lib/rowState';
 
 /** What the chip of a chat that opened cards says and does. */
 export interface TopicCardsChipState {
+  /** Its own and those of the chats nested under it. */
   cards: readonly BoardTask[];
   /** The chat is open: its children (sub-agents and cards) show under it. */
   open: boolean;
@@ -22,74 +23,74 @@ export interface TopicCardsChipState {
 }
 
 /**
- * The count of the open cards a chat opened, as a chip beside the chat's name
- * (asked on 17/12: "not under the tab but right inside the tab, as if it
- * were a sub-agent"). The chat stays ONE row: the chip is the same one
- * that counts its sub-agents (`RowCountChip`), and like it opens the chat's
- * children under the row. Its glyph takes the ink of the one signal of the
- * cards: working while one is worked, the wait ink while one waits for review
- * or in the queue.
+ * A card row opens the card on the board AND brings the focus to the chat that
+ * owns it (Attilio, 15/12: the tabs follow the cards). The chat goes last, so
+ * it is the tab left in front. The board drawer's own opening stays as it is:
+ * see board-card-vs-session.
  */
-export function TopicCardsChip({ state, onFill }: { state: TopicCardsChipState; onFill: boolean }) {
-  const tr = useT();
-  const { cards, open, onToggle } = state;
-  const signal = cardsNestSignal(cards);
-  const count = cards.length === 1 ? tr('sidebar.cards.one') : tr('sidebar.cards.many', { n: cards.length });
-  const signalWords = signal === 'working' ? tr('sidebar.cards.working')
-    : signal === 'review' ? tr('sidebar.cards.review')
-      : signal === 'todo' ? tr('sidebar.cards.waiting') : '';
-  return (
-    <RowCountChip
-      icon={KanbanSquare}
-      count={cards.length}
-      label={signalWords ? `${count} · ${signalWords}` : count}
-      ink={signal === 'working' ? STATUS_INK.working : signal ? STATUS_INK.wait : undefined}
-      signal={signal ?? undefined}
-      open={open}
-      onToggle={onToggle}
-      onFill={onFill}
-      testId="topic-cards-chip"
-    />
-  );
-}
+// Safety net: if the board never says it opened the card, the chat is asked anyway.
+const CHAT_FOCUS_FALLBACK_MS = 3000;
 
-// The design system's small ghost button, kept dense: regular weight like the
-// sub-agent rows, and 44 high under a finger.
-const NEST_BUTTON = 'pointer-coarse:h-11 !font-normal !justify-start min-w-0';
-// The ghost button's own side padding (`px-2` of size `sm`): taken off the indent
-// so its content starts in the column a plain row would.
-const BUTTON_PAD = 8;
+function openCardWithChat(taskId: string, topicId: string): void {
+  // The board holds the focus until it announces the card is open
+  // (`topics:task-opened`): asking for the chat before that, the board wins.
+  let done = false;
+  const focusChat = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('topics:task-opened', focusChat);
+    clearTimeout(timer);
+    // One tick later, after the listener that releases the board's focus intent.
+    setTimeout(() => openTopicInApp({ topicId }), 0);
+  };
+  const timer = setTimeout(focusChat, CHAT_FOCUS_FALLBACK_MS);
+  window.addEventListener('topics:task-opened', focusChat);
+  openTaskInApp({ taskId });
+}
 
 /**
  * The open cards a chat opened, under that chat's row once the chat is opened
  * (its chevron or one of its chips), one level deeper like its sub-agents. Each row opens its card on the
  * board.
  */
-export function TopicCardRows({ cards, depth }: { cards: readonly BoardTask[]; depth: number }) {
+export function TopicCardRows({ cards, depth, topicId }: { cards: readonly BoardTask[]; depth: number; topicId: string }) {
+  const tr = useT();
+  const locale = useLocale();
   return (
     <>
       {cards.map((c) => {
         const phase = taskCardPhase(c);
+        const waits = cardWaits(c, tr, locale);
+        const state = cardFact(c, waits);
+        // It asks while its agent is on it: the card's own word for a question that stops nobody.
+        const going = state === 'needs-you' && c.status !== 'review' && c.dispatchState === 'working';
+        const own = cardWork(c);
+        const work = c.status === 'in_progress' && own.state !== 'done' ? own : null;
         return (
-          // The row inset on both sides, like every child row: inside a
-          // project's card nothing reaches its edges.
-          <div
+          <NestedRow
             key={c.id}
+            icon={signOf(state, going) ?? Kanban}
+            iconInk={fillsRow(state) ? 'text-inherit' : signOf(state) ? FACT_SIGNALS[state].ink : undefined}
+            second={state === 'waiting' ? waits ?? undefined : undefined}
+            data-row-state={state}
+            name={c.text}
+            depth={depth}
+            onOpen={() => openCardWithChat(c.id, topicId)}
+            openLabel={tr('objectMenu.openTask')}
+            linkOf={() => buildTaskLink(c.id, c.text)}
             data-testid="topic-card-row"
             data-phase={phase}
-            title={c.text}
-            className="flex min-w-0"
-            style={{ marginInline: ROW_INSET, paddingLeft: depth * SIDEBAR_INDENT_STEP - BUTTON_PAD }}
-          >
-            <Button variant="ghost" size="sm" onClick={() => openTaskInApp({ taskId: c.id })} className={cn(NEST_BUTTON, 'flex-1 !shrink')}>
-              <span className="flex min-w-0 items-center" style={{ gap: COLUMN_GAP }}>
-                {phase === 'working'
-                  ? <TaskActionLoader taskId={c.id} size={12} className="flex-shrink-0" />
-                  : <span className="flex-shrink-0 inline-flex"><StatusIcon status={PHASE_GLYPH[phase]} className="h-3 w-3" /></span>}
-                <span className="truncate">{c.text}</span>
-              </span>
-            </Button>
-          </div>
+            under={state === 'working' && <RowLine work={work} leads={1} />}
+            // A card that waits says what for in place of the line, beside the name: this row has no second line of words.
+            beside={work?.held && <span data-testid="card-held" data-reason={work.held.reason} title={tr(`meter.why.${work.held.reason}`)} className="shrink-0 whitespace-nowrap text-mini text-app-text-secondary">{tr(`sidebar.cards.held.${work.held.reason}`)}</span>}
+            sign={<RowSign state={state} led going={going} atWork={Number(going)} label={state === 'needs-you' && phase === 'review' ? tr('sidebar.cards.review') : undefined} />}
+            end={<RowEnd
+              state={state}
+              since={state === 'needs-you' ? Date.parse(c.updatedAt) : null}
+              last={c.updatedAt}
+              time={work ? <WorkedMinutes work={work} /> : undefined}
+            />}
+          />
         );
       })}
     </>

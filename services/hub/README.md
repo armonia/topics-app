@@ -5,6 +5,10 @@ supervisor and a replaceable worker. It is a separate service, installed and
 updated by Topics. The release flow of the app never builds it
 (`tests/unit/release-flow-skips-modules.test.ts`).
 
+> **Do not install this copy over a hub that is already running without comparing the two first.** The sources here can
+> lag behind the ones a live hub was built from. On 21/12 a build of this folder was copied over a running service and
+> took away its newest fixes for 41 hours, among them the one that stops the proxy from retrying accounts already at 429.
+
 What it does:
 
 - **Account proxy** (`rust/hub-service/src/sb/`): a proxy in front of the model

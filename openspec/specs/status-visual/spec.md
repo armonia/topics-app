@@ -25,19 +25,21 @@ column colour and SHALL NOT express any state.
 - **THEN** "awaiting you" is amber with `CircleAlert`, "working" is sky blue and "failed" is red on every one of them
 - **AND** no state is drawn in rose
 
-### Requirement: STATUS-VISUAL-01a — Four states, one token per surface
+### Requirement: STATUS-VISUAL-01a — Five states, one token per surface
 
-The table SHALL hold exactly the four states `wait`, `working`, `danger` and `ok` in
-`STATUS_DOT`, `STATUS_INK`, `STATUS_CHIP` and `STATUS_ICON`. Each class of a token
-SHALL belong to its state's own family (amber, sky, red, emerald), each chip SHALL use
-the `-500/15` veil of that family, and `STATUS_ICON.wait` SHALL be `CircleAlert`.
+The table SHALL hold exactly the five states `wait`, `working`, `pending`, `danger` and
+`ok` in `STATUS_DOT`, `STATUS_INK`, `STATUS_CHIP` and `STATUS_ICON`. Each class of a token
+SHALL belong to its state's own family (amber, sky, indigo, red, emerald), each chip SHALL
+use the `-500/15` veil of that family, `STATUS_ICON.wait` SHALL be `CircleAlert` and
+`STATUS_ICON.pending` SHALL be `Hourglass` (it waits on something that is not the person:
+time passes by itself, BGVIS-10).
 `STATUS_ICON` SHALL be declared `as const satisfies Record<StatusTone, LucideIcon>`,
 so a misspelled key does not compile.
 
 #### Scenario: the table is complete and in its own families
 - **GIVEN** the exports of `lib/statusVisual.ts`
 - **WHEN** their keys and classes are read
-- **THEN** each table has the four states and each class names the state's family
+- **THEN** each table has the five states and each class names the state's family
 - **AND** no token contains rose or pink
 
 ### Requirement: STATUS-VISUAL-01b — Every token clears WCAG on the real grounds
@@ -74,13 +76,11 @@ source of `chromeSignals.ts` and `popoverStyles.ts` SHALL NOT spell those pairs 
 - **WHEN** their warning and danger exports are compared with the table
 - **THEN** they are the same strings, defined by reference to `STATUS_INK`
 
-### Requirement: STATUS-VISUAL-01e — "Awaiting you" is amber with CircleAlert
+### Requirement: STATUS-VISUAL-01e — "Awaiting you" is amber with the bell
 
-`DISPATCH_CHIP.needs_input` SHALL use `STATUS_CHIP.wait` and `STATUS_ICON.wait`. The
-Board card chip and the Processes session chip with key `board.card.awaitingYou` SHALL
-use `STATUS_CHIP.wait` and draw `STATUS_ICON.wait`. The lit count of the Board row in the
-sidebar SHALL draw `STATUS_ICON.wait` in `STATUS_INK.wait`. The sidebar `needs-you`
-section and the mobile waiting door SHALL use `STATUS_ICON.wait`.
+`STATUS_ICON.wait` SHALL be the bell of the one table (LAYOUT-51). `DISPATCH_CHIP.needs_input`, the Board card chip with
+key `board.card.awaitingYou`, the lit count of the Board row, and the sidebar `needs-you` section
+SHALL take amber and sign from that table; the mobile waiting door is a door and not a state, and SHALL keep `CircleAlert`; the Processes session chip SHALL use `STATUS_CHIP.wait` and `STATUS_ICON.wait`.
 
 #### Scenario: rose comes back on needs_input
 - **GIVEN** the `needs_input` entry of `DISPATCH_CHIP`

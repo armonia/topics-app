@@ -220,6 +220,11 @@ queste regole.
    lui: la sua sessione non ha un progetto, e lì `update_task` risponde
    `no_project`.
 
+   Uno script che chiede su una card e legge lui la risposta apre il blocco con
+   ```` ```question no-resume ````: né la domanda né i suoi bottoni spostano la
+   card o fanno ripartire il suo agente. Parole diverse dalle opzioni rimandano
+   la card come sempre.
+
 1-bis. **Una card in review si deve poter LEGGERE senza rileggere il diff.**
    Quando un turno viene tagliato prima che l'agente commenti (riavvio del
    server, watchdog, sessione morta) la card sale in `review` con un ramo
@@ -262,6 +267,22 @@ queste regole.
    tecnica). Le intestazioni sono fisse apposta: il server le cerca come testo
    esatto e, se ne manca una, lascia nel thread una nota di avviso (non rifiuta
    la review), cosi' l'agente la corregge alla consegna dopo.
+
+   **In vista c'è cosa cambia, il resto sta sotto «Dettagli».** La riga
+   **Cosa e perché** è l'unica che si legge subito: parole semplici, niente hash,
+   numeri di PR, comandi o nomi di file, e dentro anche il rischio che cambierebbe
+   la scelta. La scheda di una card in review o chiusa mostra quella riga,
+   l'anteprima e la domanda (senza una domanda, anche la **Decisione**, se c'è
+   qualcosa da decidere); la card sulla board solo la riga. La consegna intera e
+   le note fra agenti stanno sotto «Dettagli», chiuso: nel DB non si taglia niente
+   e i cancelli leggono le righe di prima. Un commento di un agente è una nota fra
+   agenti (verdetto, avanzamento, attesa) salvo che porti `options`, che lo dica
+   con `for_person: true` in `comment_task` (`forPerson` nella richiesta), o che
+   sia la prima risposta a ciò che una persona ha scritto. La marca è la colonna
+   `task_comments.agent_note`: non si deduce mai dal testo, e le righe scritte
+   prima restano in vista. Un verdetto che rimanda indietro la card si scrive
+   con `for_person: true`: uno che approva resta una nota. Con una domanda aperta
+   restano in vista anche rischio e decisione.
 
 4. **Anteprima = evidenza DUREVOLE, e il ramo si sceglie con un criterio
    misurabile.** Il testo della regola **non sta più scritto qui** (ed è in
@@ -443,8 +464,8 @@ queste regole.
    commento** (incidente 17-24/11: una card madre chiusa `done` con 11 figlie
    aperte mai collegate come subtask veri, una figlia archiviata "unita in" una
    card già archiviata, e i passi successivi che aspettavano una frase in un
-   commento invece di un legame strutturale — persi tutti). Il server tiene due
-   cancelli, entrambi con un codice proprio e una frase che dice cosa fare:
+   commento invece di un legame strutturale — persi tutti). Il server tiene tre
+   cancelli, ognuno con un codice proprio e una frase che dice cosa fare:
    - `open_subtasks` (409) — una card non va in `done` mentre ha sottotask
      diretti aperti (`parent_task_id`, non chiusi né archiviati).
    - `blocks_live_dependent` (409) — una card non-`done` non si archivia mentre
@@ -455,6 +476,13 @@ queste regole.
      o azzerando `blockedByTaskId` sulla card dipendente, o chiudendola prima.
      Una card già `done` si archivia comunque: i suoi dipendenti erano già
      sbloccati da quello, non dall'archiviazione.
+   - `archive_needs_owner_quote` (409) — un agente non archivia senza consegna una
+     card nata da una richiesta del proprietario se la nota non cita le sue parole.
+     La nota viaggia nella stessa `DELETE /api/boards/:projectId/tasks/:taskId`,
+     come corpo JSON `{"note": "..."}` o come `?note=`, e contiene fra «...» almeno
+     4 parole di fila di ciò che ha chiesto (il rifiuto ne propone un esempio). Se
+     l'archiviazione passa, la nota resta come commento sulla card. Vale anche per
+     la fusione (`POST .../merge`) e per «Archivia i sottotask», con `note` nel corpo.
 
 Regola di prodotto (non numerata: è una riga di kickoff, non una regola di consegna).
 Topics è un prodotto per chiunque: niente nomi, percorsi, IP, account o server di una
@@ -487,7 +515,7 @@ avere regole piu' vecchie.
 
    - **Tre classi, non due**, e la regola sta scritta una volta sola in
      `shared/task-labels.ts` (`deriveCloser`), applicata ai file dei commit
-     PROPRI del task (`server/services/own-commits.ts` — non `main...ramo`: un
+     PROPRI del task (`scripts/lib/git/own-commits.ts` — non `main...ramo`: un
      ramo che eredita il lavoro di un altro risponderebbe per conto suo):
      · **`visibile`** — tocca `client/src/**` fuori dai `*.test.*` ⇒ **la guarda
        un umano**. Basta UN file: una superficie che si vede si guarda, il peso
@@ -506,8 +534,9 @@ avere regole piu' vecchie.
      intero (`checksState === 'pass'`: tutti i comandi della board, non alcuni)
      la chiude il **conduttore**. `visibile` e `decisione` restano all'umano
      anche con la barra verde. «Nessun check» (`null`) non è un verde e non
-     autorizza nessuno. Il predicato è `whoCloses`, e la board lo disegna sulla
-     card in review.
+     autorizza nessuno. Il predicato è `whoCloses`, letto dall'atterraggio
+     automatico (`shared/land-stops.ts`): la board non lo rilegge, disegna il
+     campo `reviewPlace` che il server mette sulla card in review.
    - **Il conduttore adesso esegue (`server/services/auto-land.ts`).** Fino al
      08/11/2026 `conductor` era solo il disegno di un chip: 27 card in review, 2
      con la barra verde, e l'unica uscita era un gesto di Attilio. Dopo una
@@ -637,7 +666,8 @@ avere regole piu' vecchie.
      Restano fuori dall'attesa: un approve con `superseded` (non fonde niente), la card che
      ripara una CI rossa di main (`main-ci-red:…`, aspetterebbe se stessa), la modalità
      `before` (misura il commit di integrazione e atterra sul suo verde) e una board senza
-     righe CI. Le run chiuse con zero job sul commit della card vengono rilanciate da sole
+     righe CI. Un approve con `superseded` chiude anche le PR della card e cancella i suoi rami
+     su origin; con `keepBranch: true` chiude le PR e lascia i rami, anche all'archiviazione. Le run chiuse con zero job sul commit della card vengono rilanciate da sole
      (`services/ci-zero-job-rerun.ts`: una ogni 10 minuti, al massimo 6 per commit, contate
      sulla card così un riavvio non azzera il tetto); una run CON job, anche rossa, non si
      rilancia mai. Esaurito il tetto la card chiede a una persona. Quando main ha CONFERMATO il merge la card porta un segno
@@ -748,7 +778,7 @@ avere regole piu' vecchie.
   `human`, per il `agent:api` anonimo, per `done`, per NULL: una card senza chip
   resta alta com'era). Serve a una cosa: sapere chi deve chiuderla
   (`created_by_topic_id` resta il legame col topic).
-- **Conferma della card nata da una chat**: quando la card nasce dalla sessione di un progetto o dal coordinatore globale (`agent:session`, `agent:coordinator`) con una chat d'origine, quella chat riceve una riga d'assistente «È diventata una card: «titolo». [Apri la card](/task/<id>)» (`services/card-origin-notice.ts`). La riga non sveglia nessun turno. Il coordinatore la legge nel log attività (`category=board`, «card aperta da una chat»). L'avviso dopo 10 minuti in backlog è quello sotto, invariato.
+- **Conferma della card nata da una chat**: quando la card nasce dalla sessione di un progetto o dal coordinatore globale (`agent:session`, `agent:coordinator`) con una chat d'origine, quella chat riceve una riga d'assistente «È diventata una card: «titolo». [Apri la card](/task/<id>)» (`services/card-origin-notice.ts`). La riga non sveglia nessun turno. È una riga di servizio (marcatore `card-born`): nasce a turno aperto, quindi resta sotto il resoconto e chi legge l'ultima parola della chat la salta. Il coordinatore la legge nel log attività (`category=board`, «card aperta da una chat»). L'avviso dopo 10 minuti in backlog è quello sotto, invariato.
 - **`task:unowned`**: una card in backlog da oltre 10 minuti (`UNOWNED_BACKLOG_MS`)
   senza assegnatario, senza topic dell'agente, senza padre, senza bloccante e
   senza chip di dispatch, aperta da un agente o da una pianificazione (le card

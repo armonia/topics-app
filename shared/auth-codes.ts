@@ -77,6 +77,10 @@ export const CODICI_AUTH = [
   // ── I GRUPPI.
   /** Non sei `owner` né `admin` di questo gruppo. */
   'not_org_admin',
+  /** Giving or taking the `owner` role, deleting the group included, takes an `owner`. */
+  'not_org_owner',
+  /** Somebody else's name and email are the server owner's to change. */
+  'not_server_owner',
   /** Il gruppo di questa installazione non si cancella: è l'ancora di `/api/auth/me`. */
   'installation_org_undeletable',
   /** Toglierti dal tuo gruppo lascerebbe la macchina senza nessuno che la possiede. */
@@ -98,7 +102,7 @@ export const CODICI_AUTH = [
    *  togliergli l'accesso — quello è revocare il dispositivo. */
   'still_has_devices',
 
-  // ── LA LICENZA. Nascono in `server/lib/licenza.ts` e uscivano già come
+  // ── LA LICENZA. Nascono in `scripts/lib/licenza.ts` e uscivano già come
   //    codici: sono qui perché l'elenco è UNO, e perché il client li traduce
   //    con lo stesso meccanismo degli altri invece che con un `if` a parte.
   'plan_required',
@@ -110,6 +114,8 @@ export const CODICI_AUTH = [
 
   // ── L'APPAIAMENTO.
   'pairing_expired',
+  /** Denying a request that was already approved: the device exists. */
+  'pairing_already_approved',
   'too_many_requests',
   /** A pairing that hands this node's channel over, approved from anywhere but
    *  a session on this computer (MACHINE-01). */
@@ -127,6 +133,8 @@ export const CODICI_AUTH = [
   // porta unica, e un codice d'errore che la contiene lo fa scattare a vuoto.
   'unknown_subject_kind',
   'resource_id_required',
+  /** The card or the chat to share does not exist (any more). */
+  'unknown_resource',
   'subject_required',
   'bad_person_id',
 

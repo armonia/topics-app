@@ -72,7 +72,7 @@ fi
 # had been started under an interactive shell PATH that the plist no longer
 # reproduces. Resolve bun (+ Homebrew/local) explicitly so a restart is always
 # self-sufficient, regardless of the launchd environment.
-export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.bun/bin:/opt/homebrew/bin:/usr/local/bin:$PATH:$HOME/.cargo/bin"
 
 # ─── The server runs the Bun of .bun-version (2026-10-08) ──────────────────
 # CI, the release and the tests run the version pinned in .bun-version; this
@@ -129,6 +129,9 @@ source "$CODE_DIR/scripts/lib/server-env.sh"
 server_env_snapshot
 [ -f "$HOME/.topics-server-env" ] && source "$HOME/.topics-server-env"
 
+# The pid file below is how `bun run server:previous` knows a supervisor is running.
+ENGINE_HOME="${TOPICS_HOME:-$HOME/.topics}"
+
 # Optional: proxy for Claude Code sessions opened OUTSIDE Topics (the Claude
 # desktop app). `export TOPICS_EXTERNAL_PROXY_PORT=3350` in ~/.topics-server-env
 # turns it on; unset (the default) nothing listens. The listener lives INSIDE the
@@ -165,6 +168,7 @@ if [ "$WINNER" != "$$" ]; then
   echo "[start-prod] Lost race to PID $WINNER. Exiting."
   exit 0
 fi
+mkdir -p "$ENGINE_HOME" && echo $$ > "$ENGINE_HOME/server-engine-supervisor"
 
 # Clean up the lockfile + any child processes on exit so a future restart
 # isn't blocked by a stale PID. SIGTERM from launchd (`bootout`) lands here.
@@ -175,7 +179,6 @@ SERVER_PIDFILE="/tmp/topics-server.pid"
 # bypasses server.ts gracefulShutdown and orphans the PTY bridge + claude
 # children, the exact failure this script set out to avoid).
 SHUTTING_DOWN=0
-WATCH_SUPERVISOR_PID=""
 cleanup() {
   # Drop the traps FIRST so the `exit` below doesn't re-enter cleanup through
   # the EXIT trap, and flag the loop to stop.
@@ -185,8 +188,6 @@ cleanup() {
   # SIGTERM the server child so server.ts gracefulShutdown runs (clean bridge
   # disconnect) rather than the child being orphaned.
   [ -n "$SERVER_PID" ] && kill -TERM "$SERVER_PID" 2>/dev/null
-  [ -n "$WATCH_SUPERVISOR_PID" ] && kill -TERM "$WATCH_SUPERVISOR_PID" 2>/dev/null
-  [ -n "$WATCH_SUPERVISOR_PID" ] && wait "$WATCH_SUPERVISOR_PID" 2>/dev/null
   # Wait for the server to finish its graceful shutdown, bounded. Returning at once is wrong under systemd
   # with KillMode=process (deploy/permanent-node/topics-lossless.conf): the unit counts as stopped when THIS
   # process exits, the next instance starts beside the old server, and the final SIGKILL of the stop no
@@ -210,6 +211,26 @@ cleanup() {
   exit 0
 }
 trap cleanup EXIT INT TERM
+
+# systemd watchdog (deploy/primary/): the server pings from its event loop, and on
+# a stopped loop systemd sends SIGABRT to THIS process only (KillMode=process). A
+# frozen server cannot answer SIGTERM and still holds the daemon lock, so it is
+# killed here; the detached ai-bridge broker is another process and survives. The
+# unit restarts (Restart=always).
+on_watchdog() {
+  echo "[start-prod] watchdog: the server stopped pinging, killing pid $SERVER_PID"
+  [ -n "$SERVER_PID" ] && kill -KILL "$SERVER_PID" 2>/dev/null
+  SERVER_PID=""
+  exit 70
+}
+trap on_watchdog ABRT
+# Builds, migrations and backoff take longer than the running server's window:
+# wide while no server is up, narrowed again by the server once it is.
+widen_watchdog() {
+  [ -n "${NOTIFY_SOCKET:-}" ] && systemd-notify WATCHDOG_USEC=900000000 2>/dev/null
+  return 0
+}
+widen_watchdog
 
 # Reap watcher stragglers orphaned by a previously SIGKILL'd instance. `launchctl
 # kickstart -k` SIGKILLs this script, bypassing the EXIT trap above, so each
@@ -322,36 +343,6 @@ fi
 # (`bun --watch` is also rejected: it restarts via SIGKILL, bypassing
 # server.ts gracefulShutdown and orphaning the PTY bridge + claude children.)
 
-# ─── Server hot-reload (OPT-IN, GRACEFUL) — 2026-07-18 ─────────────────────
-# Default OFF → released/other installs stay byte-identical & STABLE. A dev
-# machine can `export TOPICS_SERVER_WATCH=1` in ~/.topics-server-env to get hot
-# reload done the SAFE way: on a server-source change we send SIGTERM to the
-# running server so server.ts gracefulShutdown runs (clean singleton-lock
-# release + bridge disconnect), and the restart loop below relaunches it — the
-# new process re-acquires the lock cleanly and the ai-bridge broker + PTY-bridge
-# sidecars reattach live chat/dispatch/terminal sessions (reload-resilience,
-# landed after the 2026-06-22 incident). This is deliberately NOT `bun --watch`
-# (SIGKILL → bypasses gracefulShutdown, races the lock) and NOT the old
-# fswatch-on-every-save (no debounce → pane flap): fswatch is debounced 2s so a
-# multi-file merge coalesces into ONE graceful reload. Only server/** + server.ts
-# and the shared/ files the server imports count (source-only; runtime writes go
-# to data/, ai-bridge/, /tmp, public/).
-# Un server piu' giovane di questa soglia sta ancora dentro l'init: la porta
-# HTTP non e' aperta, quindi non puo' rispondere a `restart-when-idle`.
-BIRTH_GRACE_S=25
-
-# RELEASE MODE (scripts/release.sh): the watcher stays, and skips every event while
-# release-run-dir.sh says the server runs a release (server-watch.sh asks per event), so the
-# switch and the way back need no restart of this supervisor.
-if [ "${TOPICS_SERVER_WATCH:-0}" = "1" ]; then
-  # The watcher has a separate supervisor because the server can stay healthy
-  # after either server-watch.sh or fswatch exits. The wrapper reports every
-  # exit and restarts with bounded backoff while this process remains alive.
-  # BUN: the reload gate of server-watch.sh builds the server with its own Bun.
-  BUN="$BUN" TOPICS_SERVER_WATCH_SCRIPT="$CODE_DIR/scripts/server-watch.sh" /bin/bash "$CODE_DIR/scripts/server-watch-supervisor.sh" "$APP_DIR" "$SERVER_PIDFILE" "$$" &
-  WATCH_SUPERVISOR_PID=$!
-fi
-
 # Restart-on-CRASH loop. An UNEXPECTED server exit drops us out of `wait` and we
 # relaunch after a delay; launchd KeepAlive=true is the outer backstop if
 # start-prod.sh itself dies. A SIGTERM to THIS script (launchd `bootout`, or the
@@ -382,6 +373,7 @@ BACKOFF_MAX=30      # tetto del backoff (secondi)
 _backoff_cur=0      # ritardo corrente; 0 = primo giro / nessun boot-failure recente
 
 while [ "$SHUTTING_DOWN" != 1 ]; do
+  widen_watchdog
   # LA CONFIGURAZIONE SI RILEGGE A OGNI AVVIO DEL SERVER, non solo la prima
   # volta. Il 16/09/2026 il proprietario ha aggiunto a ~/.topics-server-env le
   # variabili della posta e di Google; il `source` stava solo sopra questo loop,
@@ -390,19 +382,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # si aspetta che un ricarico basti: gli serviva invece un riavvio di launchd.
   # Una variabile TOLTA dal file non resta: server_env_restore riporta
   # l'ambiente a quello salvato prima del primo source.
-  # BUN OPTIONS ONLY WHILE THE FILE ASKS FOR THEM (2026-12-04). A
-  # `BUN_OPTIONS=--cpu-prof` written there for a profiling session and then
-  # removed stayed in this shell (see above) and every relaunch after it ran
-  # under the CPU profiler. The profiler keeps every sampled stack until the
-  # process exits, and a sampled closure keeps its whole scope: the server grew
-  # ~150-500 MB a minute, 28 GB after 2.5 h, swap full. So the server never
-  # inherits BUN_OPTIONS: it gets TOPICS_SERVER_BUN_OPTIONS, cleared here before
-  # each source, which therefore lives exactly as long as its line in the file.
-  # Restore first, then unset: the snapshot may itself carry
-  # TOPICS_SERVER_BUN_OPTIONS (inherited from launchd), and restoring after
-  # the unset would bring it back.
   server_env_restore
-  unset TOPICS_SERVER_BUN_OPTIONS
   if [ -f "$HOME/.topics-server-env" ]; then
     # shellcheck source=/dev/null
     source "$HOME/.topics-server-env" || echo "[start-prod] ~/.topics-server-env non si legge: tengo l'ambiente di prima"
@@ -422,7 +402,7 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # Release mode first (scripts/release-run-dir.sh): an immutable folder, built and checked
   # before `current` moved to it, with the state kept here in APP_DIR. The checkout is then
   # only the git source, and what is dirty or on another branch in it does not matter.
-  # TOPICS_STATE_ROOT is not a data instance (server/lib/data-dir.ts): sockets and secrets
+  # TOPICS_STATE_ROOT is not a data instance (scripts/lib/state/data-dir.ts): sockets and secrets
   # stay those of the server that ran from the checkout, so the live bridges are re-adopted.
   if _rel=$("$CODE_DIR/scripts/release-run-dir.sh"); then
     RUN_DIR="$_rel"
@@ -444,15 +424,31 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   fi
   # The fallback tree runs with the live state, never a copy of its own.
   [ "$RUN_DIR" != "$APP_DIR" ] && [ ${#RUN_ENV[@]} = 0 ] && RUN_ENV=(TOPICS_DATA_DIR="$APP_DIR" TOPICS_PUBLIC_DIR="$APP_DIR/public" TOPICS_LIVE_CHECKOUT="$APP_DIR")
-  _boot_t="$(date +%s)"
-  if [ -n "${TOPICS_SERVER_BUN_OPTIONS:-}" ]; then
-    echo "[start-prod] server with BUN_OPTIONS='${TOPICS_SERVER_BUN_OPTIONS}' (from ~/.topics-server-env)"
-    env "${RUN_ENV[@]}" BUN_OPTIONS="$TOPICS_SERVER_BUN_OPTIONS" "$BUN" run "$RUN_DIR/server.ts" &
-  else
-    env -u BUN_OPTIONS "${RUN_ENV[@]}" "$BUN" run "$RUN_DIR/server.ts" &
+  # The Rust turn host of the tree about to run. Built when missing or older than
+  # its sources, a no-op otherwise. Here and not above the loop because the tree can
+  # change between launches (release, fallback). A build that cannot happen is
+  # logged and the server starts anyway, on the older binary if there is one. A release builds
+  # in the target dir every release shares (as release-turn-host.ts does), so only
+  # its own crate compiles.
+  if [ -f "$RUN_DIR/scripts/ensure-turn-host.sh" ]; then
+    _turn_host_target=""
+    [ -n "$RUN_RELEASE" ] && _turn_host_target="$(dirname "$RUN_RELEASE")/.turn-host-target"
+    TOPICS_TURN_HOST_TARGET_DIR="$_turn_host_target" /bin/bash "$RUN_DIR/scripts/ensure-turn-host.sh" "$RUN_DIR" || echo "[start-prod] turn host not built: starting the server anyway"
   fi
+  _boot_t="$(date +%s)"
+  # The program of THIS tree, or the previous version's when it failed (server-way-back.ts).
+  if ! _said=$(env "${RUN_ENV[@]}" TOPICS_RUN_DIR="$RUN_DIR" "$BUN" "$CODE_DIR/scripts/server-engine.ts" program "$RUN_DIR"); then
+    echo "[start-prod] no server to start, asking again in ${TOPICS_ENGINE_HOLD_S:-30}s"
+    sleep "${TOPICS_ENGINE_HOLD_S:-30}"
+    continue
+  fi
+  IFS=$'\t' read -r ENGINE_KEY ENGINE_ROOT _program <<< "$_said"
+  # The argument is for `ps`: release.sh prune keeps a release a live command line names.
+  env -u BUN_OPTIONS "${RUN_ENV[@]}" TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$ENGINE_ROOT" "$_program" "$ENGINE_ROOT/" &
   SERVER_PID=$!
   echo "$SERVER_PID" > "$SERVER_PIDFILE"
+  # Healthy in time and for its first minute, or the previous program takes over.
+  (exec 9>&-; env "${RUN_ENV[@]}" TOPICS_RUN_DIR="$RUN_DIR" "$BUN" "$CODE_DIR/scripts/server-engine.ts" check --pid "$SERVER_PID" --key "$ENGINE_KEY" --root "$ENGINE_ROOT") &
   # The health check of a release lives HERE, on the real restart (release.sh switch only
   # moves `current` and asks for a restart, which may wait for the agents). A release that
   # does not answer healthz on its own commit within the boot window goes back to the
@@ -464,6 +460,8 @@ while [ "$SHUTTING_DOWN" != 1 ]; do
   # Re-check in case the SIGTERM raced in after `wait` returned but before the
   # trap set the flag — never relaunch once we're tearing down.
   [ "$SHUTTING_DOWN" = 1 ] && break
+  # Before the next launch chooses a program: an unasked end counts against this one.
+  env "${RUN_ENV[@]}" TOPICS_RUN_DIR="$RUN_DIR" "$BUN" "$CODE_DIR/scripts/server-engine.ts" exited --pid "$SERVER_PID" --key "$ENGINE_KEY" --code "$code"
 
   _exit_t="$(date +%s)"
   _lived=$(( _exit_t - _boot_t ))

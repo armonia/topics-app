@@ -27,6 +27,29 @@ export async function setProjectFamily(id: string, change: { parentId?: string |
   return body;
 }
 
+/** Sets the bridge chats of the project; an empty list leaves it with none. */
+export async function setProjectChannels(id: string, channelChats: string[]): Promise<Project> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    credentials: 'same-origin',
+    headers: { 'content-type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
+    body: JSON.stringify({ channelChats }),
+  });
+  const body = (await res.json().catch(() => null)) as (Project & { error?: string }) | null;
+  if (!res.ok || !body) throw new Error(body?.error ?? `HTTP ${res.status}`);
+  return body;
+}
+
+/** Marks the row archived (or live again). Its chats are `topicsApi.bulkArchive`. */
+export async function setProjectArchived(id: string, archived: boolean): Promise<void> {
+  const res = await apiFetch(`/api/projects/${encodeURIComponent(id)}/${archived ? 'archive' : 'restore'}`, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-Topics-Action-Origin': 'interface' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+}
+
 /** A project row as the pure family logic reads it. */
 export function toFamilyRow(p: Project): FamilyRow {
   return { id: p.id, path: p.path, name: p.name, archived: p.archived, parentId: p.parentId ?? null, mergeMode: p.mergeMode ?? 'accorpa' };

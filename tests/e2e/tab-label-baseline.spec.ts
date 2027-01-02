@@ -1,5 +1,6 @@
 /**
- * WHERE THE TEXT OF A TAB IS BORN, measured on the rendered element.
+ * WHERE THE TEXT OF A TAB IS BORN, and how tall the tab around it is, measured
+ * on the rendered element.
  *
  * The report this file answers: "some test tabs have the label not aligned
  * vertically" (28/08). A screenshot does not settle it and neither does a
@@ -21,7 +22,12 @@
  *     and softer than its neighbour. CHROME-04 already states this for the
  *     strip; this file extends it to the other faces of a tab (CHROME-05: the
  *     tile, the row, the tab are the same surface).
- *  2. cards of the same shape give the SAME number.
+ *  2. cards of the same shape give the SAME number. Since LAYOUT-43 (card
+ *     76c69af7) a row has two shapes: with a line under the name, and without.
+ *     Once the previews are loaded a chat with nothing to preview gives the
+ *     empty line back and its name takes the middle of the row, level with the
+ *     time at its right. Until then the line is reserved and counts as full,
+ *     so the name does not jump when the preview lands.
  *
  * THE CAUSE IT CAUGHT, so that nobody puts it back. `truncate-tight` used to
  * derive its line box from the font (`line-height: 1`), and the margin box of
@@ -30,11 +36,14 @@
  * from the top of its row, a terminal name at 8.5px against 9px for the browser
  * row next to it in the SAME list. The strip was already right, because there
  * the line height is DECLARED and even (`leading-5`, in `TAB_LABEL_TYPE`).
+ *
+ * @covers CHROME-03
  */
 import { test, expect, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTerminalSession, createTopic, deleteTerminalSession, deleteTopic, openBaselineChats, resetPaneStore } from "./helpers/api-fixtures";
 import { interceptWebSocket } from "./helpers/ws-helpers";
+import { attentionUpdated } from "./helpers/attention";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -81,10 +90,12 @@ interface Label {
   cardH: number;
   /** Top of the text's em box, from the top of its card. THE number. */
   birth: number;
+  /** Height of that em box: with `birth`, it says whether the name is centred. */
+  textH: number;
   lineHeight: string;
   /** Does the row carry a second line under the name, and does it SAY anything?
-   *  A block whose height is derived from its content puts the name at two
-   *  different heights in the two cases, which is the reported defect. */
+   *  An empty line and a full one must be the same height, or the name jumps
+   *  when the text lands, which is the reported defect. */
   second: "none" | "empty" | "full";
 }
 
@@ -115,6 +126,7 @@ async function labels(page: Page): Promise<Label[]> {
         text: text.textContent.trim().slice(0, 24),
         cardH: r3(cr.height),
         birth: r3(rr.top - cr.top),
+        textH: r3(rr.height),
         lineHeight: getComputedStyle(text as HTMLElement).lineHeight,
         second: !sibling ? "none" : (sibling.textContent ?? "").trim() ? "full" : "empty",
       };
@@ -136,11 +148,12 @@ async function labels(page: Page): Promise<Label[]> {
 
 /** Group by shape. A row with a subline under the name is not comparable with a
  *  single-line row, and a 28px tab is not comparable with a 34px row: what the
- *  comparison is after is the odd one out INSIDE one shape. */
+ *  comparison is after is the odd one out INSIDE one shape. An empty subline is
+ *  on purpose in the same group as a full one. */
 function byShape(all: Label[]): Map<string, Label[]> {
   const m = new Map<string, Label[]>();
   for (const l of all) {
-    const key = `${l.surface}@${l.cardH}`;
+    const key = `${l.surface}@${l.cardH}, ${l.second === "none" ? "one line" : "two lines"}`;
     m.set(key, [...(m.get(key) ?? []), l]);
   }
   return m;
@@ -180,13 +193,28 @@ test.describe("The label of a tab", () => {
     ).toBe(true);
   });
 
-  test("LABEL-2: in the column the name is born on a whole pixel, and not where the line below decides", async ({ page, request }) => {
+  test("LABEL-4: in the strip every tab is as tall as the others, whatever it holds", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHROME-03" });
+    await resetPaneStore(request, [...topics.map((t) => t.id), "browser:label-geo", `terminal:${terminalId}`]);
+    await openApp(page);
+    await expect
+      .poll(async () => page.locator('[data-pane-id] [data-testid="pane-tab-label"]').count(), { timeout: 30000 })
+      .toBeGreaterThanOrEqual(5);
+
+    const strip = (await labels(page)).filter((l) => l.surface === "strip");
+    expect(strip.length, "tabs measured").toBeGreaterThanOrEqual(5);
+    expect(
+      [...new Set(strip.map((l) => l.cardH))],
+      `tabs of different heights: ${strip.map((l) => `${l.text}=${l.cardH}`).join(", ")}`,
+    ).toHaveLength(1);
+  });
+
+  test("LABEL-2: in the column the name is born on a whole pixel, centred alone or at one height over a subline", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-04" });
     await resetPaneStore(request, topics.map((t) => t.id));
-    // The baseline chats, whose last message fills their subline: the rows
-    // with something to say. They used to show with no tab because of their
-    // unread messages; since notifications-redesign (ATTN-14) a chat with no
-    // tab is in the sidebar only while it is lit.
+    // The baseline chats, rows beside ours. They used to show with no tab
+    // because of their unread messages; since notifications-redesign (ATTN-14)
+    // a chat with no tab is in the sidebar only while it is lit.
     await openBaselineChats(request);
     const ws = await interceptWebSocket(page);
     await openApp(page);
@@ -197,18 +225,23 @@ test.describe("The label of a tab", () => {
       .poll(async () => page.locator('[data-row-name="chat"]').count(), { timeout: 15000 })
       .toBeGreaterThanOrEqual(4);
 
-    // ONE of the rows gets a subline that SAYS something; the other three
-    // keep the empty placeholder. If the height of the name+subline block were
-    // derived from its content instead of declared, the two cases would put the
-    // name at two different heights, and that is the reported defect.
+    // Both shapes on screen: a row with a subline that SAYS something, and rows
+    // whose name stands alone. Only a chat that asks, has news or failed gets the
+    // second line (LAYOUT-47): a working one and one at rest keep one line.
     ws.send({ type: "stream:start", sessionKey, topicId: topics[0]!.id, messageId: "label_geo" });
+    ws.send(attentionUpdated(`topic:${topics[1]!.id}`, { state: "needs-you", reason: "question", detail: "quale indirizzo metto?" }));
     await expect
-      .poll(async () => (await labels(page)).filter((l) => l.second === "full").length, { timeout: 10000 })
-      .toBeGreaterThanOrEqual(1);
+      .poll(async () => [...new Set((await labels(page)).filter((l) => l.surface === "row:chat").map((l) => l.second))].sort(), {
+        timeout: 10000,
+        message: "both shapes on screen, a full subline and a name alone, and no line left reserved",
+      })
+      .toEqual(["full", "none"]);
 
     const all = await labels(page);
-    const rows = all.filter((l) => l.surface === "row:chat");
-    expect(new Set(rows.map((l) => l.second)).size, "both cases on screen: a full subline and an empty one").toBe(2);
+    for (const l of all.filter((x) => x.surface === "row:chat" && x.second === "none")) {
+      const below = l.cardH - l.birth - l.textH;
+      expect(Math.abs(l.birth - below), `${l.text}: a name alone is not in the middle of its row, ${l.birth}px above and ${below}px below`).toBeLessThanOrEqual(1);
+    }
 
     for (const [shape, group] of byShape(all)) {
       const births = [...new Set(group.map((l) => l.birth))];

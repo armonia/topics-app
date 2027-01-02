@@ -69,7 +69,8 @@ test.beforeAll(async ({ request }) => {
   topicId = (await createTopic(request, `changed-all-${STAMP}`, { projectPath: PROJECT_PATH })).id;
 
   const created = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-    data: { text: 'consegna con molti file', status: 'review' },
+    // Not in review: there a card that waits for a person shows its question and no files (KANBAN-REVIEW-DECIDE-01).
+    data: { text: 'consegna con molti file', status: 'in_progress' },
   });
   taskId = ((await created.json()) as { id: string }).id;
   const delivered = await request.post(`${E2E_BASE}/api/test/tasks/${taskId}/delivery`, {
@@ -147,6 +148,6 @@ async function openProjectWindow(page: Page): Promise<void> {
 /** Add the board pane to the open project window. */
 async function openBoardPane(page: Page): Promise<void> {
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  const entry = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const entry = await openAddMenuItem(page, 'new-tab-create-kanban');
   await entry.click();
 }

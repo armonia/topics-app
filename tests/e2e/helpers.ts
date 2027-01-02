@@ -7,6 +7,7 @@
 import { expect, type Page } from "@playwright/test";
 import { seedTopicIntoSidebar, unarchiveTopic } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
+import { slackMs } from "../helpers/time-slack";
 
 const BASE_URL = E2E_BASE;
 
@@ -40,8 +41,9 @@ export async function goToApp(page: Page) {
   await page.goto("/");
   // Wait for sidebar navigation to appear
   // The app is up when its navigation is: the column, or on a phone the bottom
-  // row (a reload there brings back the Profile pane with the drawer closed).
-  await page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first().waitFor({ state: "visible", timeout: 15000 });
+  // row (a reload there brings back the Profile pane with the drawer closed), or
+  // in a chat, which has no row, the button that opens the column.
+  await page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first().waitFor({ state: "visible", timeout: 15000 });
 }
 
 /**
@@ -103,7 +105,7 @@ export async function ensureTopicVisible(page: Page, name: string | RegExp): Pro
           for (const id of ids) await seedTopicIntoSidebar(page.request, id).catch(() => {});
           return paneStoreContainsAll(page, ids);
         },
-        { timeout: 8000, intervals: [150, 250, 400, 600, 800] },
+        { timeout: slackMs(8000), intervals: [150, 250, 400, 600, 800] },
       )
       .toBe(true);
 
@@ -118,13 +120,13 @@ export async function ensureTopicVisible(page: Page, name: string | RegExp): Pro
     await sidebar.waitFor({ state: "visible", timeout: 15000 });
     const shown = await item
       .first()
-      .waitFor({ state: "visible", timeout: 6000 })
+      .waitFor({ state: "visible", timeout: slackMs(6000) })
       .then(() => true)
       .catch(() => false);
     if (shown) return;
   }
   // Exhausted retries — surface a clear, standard failure.
-  await item.first().waitFor({ state: "visible", timeout: 10000 });
+  await item.first().waitFor({ state: "visible", timeout: slackMs(10000) });
 }
 
 /** Open a specific chat topic by name */

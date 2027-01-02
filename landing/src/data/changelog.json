@@ -1,5 +1,641 @@
 [
   {
+    "version": "3.0.0",
+    "date": "2027-01-01",
+    "sections": {
+      "new": [
+        {
+          "text": "Topics 3.0: the server is all Rust, the sidebar says who waits for whom, an expanded tab has one bar, and on Windows agents ask before they run a command. On Windows the update closes the open Claude sessions",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "a page the app holds off screen opens the file asked for from the phone (#6724)",
+          "scope": "browser"
+        },
+        {
+          "text": "after a restart the answer being written is shown whole, and the row passing behind your name at the foot of the sidebar is no longer read through it",
+          "scope": null
+        },
+        {
+          "text": "a question that waits is no longer covered, «Bring back» puts the chat where it was, and the window no longer grows as the hours pass",
+          "scope": null
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.191",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a file opened from the phone shows in the Mac's pane instead of \"device not paired\" (#6673)",
+          "scope": "browser"
+        }
+      ],
+      "perf": [
+        {
+          "text": "the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)",
+          "scope": "ci"
+        },
+        {
+          "text": "stop filming the first attempt of every test (#6680)",
+          "scope": "e2e"
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.190",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "archiving a card with two quotes no longer fails (#6626)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.189",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "text": "an agent's pages are born muted, a window put back flies to its tab, and chats in line go on when the Mac is busy (#6576)",
+          "scope": "shell"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "one silent address of the relay no longer keeps the phone out (#6579)",
+          "scope": "relay"
+        },
+        {
+          "text": "the pictures of a version no longer freeze the window (#6602)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.188",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "messages that arrive together stay in line, a quick shutdown, the disk map on a busy Mac (#6567)",
+          "scope": "server,chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.187",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "text": "tabs as wide as their name, one automations panel, one dialog, keyboard answers, clearer Usage (one train) (#6513)",
+          "scope": "app,server"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "an open version is again as complete as the card of a task (#6569)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.186",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "folders wrapped at every level, one row height, a colour for a new folder (#6525)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.185",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "one silent address of Discord no longer delays every message by 76 s (#6532)",
+          "scope": "channels"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.183",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "two pieces of work never wait for each other without an end (#6439)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "a held message waits for a busy chat as long as it takes (#6449)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "seven small cures of the board, waits, previews and deliveries (#6453)",
+          "scope": "board"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [
+        {
+          "text": "paste a list of connections, archive a project with a warning, and the Rust server no longer stops on itself (#6388)",
+          "scope": "connections"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "one git counts every branch outside main (#6408)",
+          "scope": "board"
+        }
+      ],
+      "perf": [
+        {
+          "text": "three reads that held the server no longer walk whole tables (#6407)",
+          "scope": "db"
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "scope": "chat"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "text": "replies are short, plain and say what is up to the person (#6208)",
+          "scope": "context"
+        }
+      ],
+      "fixes": [],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.179",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "text": "the train of 28/12, the last cures of the Rust server, the palette and the new tab (#6260)",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "two false holds that stopped the cards of the Mac and of the cloud (#6184)",
+          "scope": "board"
+        },
+        {
+          "text": "a project closed long ago opens again, and stays open (#6170)",
+          "scope": "tabs"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.178",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
+          "scope": "worktrees"
+        },
+        {
+          "text": "a goal nudge that waited is dropped when its goal no longer runs (#6103)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "the transcript never goes back while commands run (#6063)",
+          "scope": "chat"
+        },
+        {
+          "text": "what the Rust server lacked on 27/12, in one tree (#6153)",
+          "scope": "server-on-rust"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.177",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "text": "an answer between chats stays after a reload, and the server says who wrote it (#6086)",
+          "scope": "server-on-rust"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "the owner's choice to do without the key holds, as with Bun (#6075)",
+          "scope": "server-on-rust"
+        },
+        {
+          "text": "the letter after ⌘T is in the new field, always (#6067)",
+          "scope": "newtab"
+        },
+        {
+          "text": "a folder created elsewhere shows up without a reload (#6084)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.176",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "text": "the Rust server on main, switched off (#6053)",
+          "scope": "server-on-rust"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "the on-screen keyboard never covers the field you type in (#6029)",
+          "scope": "mobile"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.175",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "text": "the subscription checkout asks for the person's signature (#5934)",
+          "scope": "billing"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "pages, clips and files show on a phone (#5902)",
+          "scope": "phone"
+        },
+        {
+          "text": "a card with no project opens no investigation (#5986)",
+          "scope": "self-check"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.174",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "two pull requests no longer meet on the lists every branch appends to (#5822)",
+          "scope": "ci"
+        },
+        {
+          "text": "a file grown past its baseline ceiling is red in its own PR (#5750)",
+          "scope": "gates"
+        },
+        {
+          "text": "a message to a child of a paused project is held, whoever sends it (#5921)",
+          "scope": "sub-agents"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.173",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the cloud's session limit keeps its measured cost and uses unused quota (#5806)",
+          "scope": "dispatch"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.172",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a chat moved while the page connects is no longer lost until a reload (#5795)",
+          "scope": "sidebar"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.171",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a refused delivery wakes the agent once per run (#5737)",
+          "scope": "board"
+        },
+        {
+          "text": "the cloud's session limit no longer pays for the Mac (#5777)",
+          "scope": "dispatch"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "scope": "projects"
+        },
+        {
+          "text": "a red version PR is re-run once, then closed (#5723)",
+          "scope": "release"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.169",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a redelivery replaces the CI shot of the earlier commit (#5687)",
+          "scope": "board"
+        },
+        {
+          "text": "Topics' own processes are never billed to one chat (#5714)",
+          "scope": "usage"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.168",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a site's camera and microphone requests ask first (#5629)",
+          "scope": "browser"
+        },
+        {
+          "text": "the reset between spec files drops the cached health list (#5663)",
+          "scope": "e2e"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.167",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "a service up for 10 minutes is not in a crash loop (#5628)",
+          "scope": "machine-health"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.166",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the cleanup lets go of a folder that only holds files our scripts write again (#5626)",
+          "scope": "worktrees"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.165",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [
+        {
+          "text": "Finished work folders that are already saved are cleaned up by themselves: the first round only tells you, then they go to the Trash",
+          "scope": "worktrees"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "a resumed chat gets its checkout back when its folder is occupied (#5530)",
+          "scope": "native-chat"
+        },
+        {
+          "text": "text not saved comes back even when a file is read twice at once (#5581)",
+          "scope": "files"
+        },
+        {
+          "text": "Esc cancels a tab drag however short the press (#5593)",
+          "scope": "windows"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.164",
+    "date": "2026-12-24",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the icons of a row carry its columns too (#5323)",
+          "scope": "tray"
+        },
+        {
+          "text": "a window reconnecting during a turn replay no longer shows its first pieces twice (#5331)",
+          "scope": null
+        },
+        {
+          "text": "a copy of the database never resends a mail cut mid-send (#5445)",
+          "scope": "quiet"
+        },
+        {
+          "text": "the translation helper ends with the server that started it (#5455)",
+          "scope": "chat"
+        },
+        {
+          "text": "the command guard reads more of the shell grammar (#5454)",
+          "scope": "security"
+        },
+        {
+          "text": "the Rust command guard reads the same shell grammar (#5470)",
+          "scope": "security"
+        },
+        {
+          "text": "keep WebKit from recording on a Mac unless asked and unlocked (#5465)",
+          "scope": "e2e"
+        },
+        {
+          "text": "wait for a bridge that is still starting (#5493)",
+          "scope": "terminal"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.163",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "the server inside the signed macOS app can start (#5147)",
+          "scope": "desktop"
+        },
+        {
+          "text": "an unchanged git status is not sent again because its commit got older (#5223)",
+          "scope": null
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.160",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [
+        {
+          "text": "unchanged file trees answer 304 and repeated git:status frames stop (#5136)",
+          "scope": null
+        },
+        {
+          "text": "do not recompute the sidebar, board counts and inbox on equal data (#5148)",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.153",
+    "date": "2026-12-21",
+    "sections": {
+      "new": [
+        {
+          "text": "coda dei check pesanti fuori dal Mac e peso misurato per card (#4778)",
+          "scope": "machines"
+        }
+      ],
+      "fixes": [
+        {
+          "text": "a job joining a work without an estimate reads the sibling's one (#4728)",
+          "scope": "channels"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
+    "version": "2.5.152",
+    "date": "2026-12-19",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "text": "una CLI disinstallata smette di risultare connessa (#3946)",
+          "scope": "provider"
+        },
+        {
+          "text": "a measure waiting for a slot is queued, not measuring (#4441)",
+          "scope": "node-meter"
+        },
+        {
+          "text": "a land-only delivery is no technical question to bounce (#4470)",
+          "scope": "review"
+        }
+      ],
+      "perf": []
+    }
+  },
+  {
     "version": "2.5.151",
     "date": "2026-12-17",
     "sections": {

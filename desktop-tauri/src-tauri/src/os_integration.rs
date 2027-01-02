@@ -952,6 +952,8 @@ pub(crate) fn refresh_hub_menu(app: &tauri::AppHandle) {
     if let Ok(mut g) = HUB_PROCS.lock() {
         *g = snap.procs.clone();
     }
+    // The heat signal is Topics' own, not the usage service's: asked to the daemon, drawn first.
+    let heat = tray_menu::heat_nodes(tray_menu::daemon_get("/api/machine/heat").as_deref());
     if let Ok(mut g) = HUB_MENU.lock() {
         // The graphic menu whenever the service answers; the text menu keeps the offline case.
         *g = if snap.service_up() {
@@ -962,6 +964,7 @@ pub(crate) fn refresh_hub_menu(app: &tauri::AppHandle) {
         } else {
             tray_menu::build_menu(&snap, prefs, now, ever)
         };
+        g.splice(0..0, heat);
     }
     rebuild_tray_menu(app);
 }
@@ -1019,17 +1022,9 @@ pub(crate) fn run_hub_action(app: &tauri::AppHandle, id: &str) {
                 }
             }
             tray_menu::Action::PrimarySwitch { machine, name, confirm } => {
-                let ok = app.dialog().message(confirm).title("Nodo principale").buttons(MessageDialogButtons::OkCancelCustom(format!("Passa a {name}"), "Annulla".into())).blocking_show();
-                if ok && !tray_menu::daemon_call("/__daemon/primary-switch", &serde_json::json!({ "machine": machine })) {
-                    app.dialog().message(format!("Il passaggio a {name} non è riuscito: il principale resta dov'è.")).title("Nodo principale").blocking_show();
-                }
+                crate::tray_primary_flow::hand_over(&app, &machine, &name, &confirm);
             }
-            tray_menu::Action::PrimaryClaim { confirm } => {
-                let ok = app.dialog().message(confirm).title("Nodo principale").buttons(MessageDialogButtons::OkCancelCustom("Prendi tu".into(), "Annulla".into())).blocking_show();
-                if ok && !tray_menu::daemon_call("/__daemon/primary-claim", &serde_json::json!({})) {
-                    app.dialog().message("Non è andata: il principale resta dov'è.").title("Nodo principale").blocking_show();
-                }
-            }
+            tray_menu::Action::PrimaryClaim => crate::tray_primary_flow::take_over(&app),
             tray_menu::Action::Switchboard { method, path, body } => {
                 let _ = tray_menu::http_send(&tray_menu::switchboard_base(), method, &path, body.as_ref());
             }

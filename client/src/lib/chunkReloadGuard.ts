@@ -1,5 +1,7 @@
-import { BUNDLE_STALE_EVENT } from './devBundleReload';
-import { apiFetch } from './shell/net';
+import { BUNDLE_STALE_EVENT, holdBundleReload } from './devBundleReload';
+import { exportsOf, importFresh } from './freshModule';
+import { trackRetry } from './slowLoad';
+import { subscribeLifecycle } from './wsFrameBus';
 
 /**
  * Chunk-load error guard — the reactive safety net beside devBundleReload's
@@ -37,8 +39,26 @@ export function isChunkLoadError(input: unknown): boolean {
 /** Why the reload prompt is up: a chunk of THIS window failed to load. */
 export const CHUNK_FAILURE_REASON = 'chunk';
 
+/**
+ * Ask the network again for every chunk this document asked for, before it
+ * reloads. In the app, WebKit still rejects, after a reload, the `import()` of
+ * a chunk that failed before it, and sends no request: «Ricarica» brought back
+ * a panel that stayed broken (measured in CI, Playwright WebKit). A plain
+ * `fetch` of the same URLs first cures it, and costs nothing for the chunks the
+ * HTTP cache already holds. The list is Vite's preload links: the failed chunk
+ * and its static imports are all there, and which of them failed is not
+ * something WebKit says.
+ */
+export async function refetchChunks(root: ParentNode = document): Promise<void> {
+  const links = [...root.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')];
+  await Promise.allSettled(
+    [...new Set(links.map((l) => l.href))].map((href) => fetch(href).then((r) => r.arrayBuffer())),
+  );
+}
+
 /** Raise the reload prompt for a chunk of this window that failed to load. */
 export function signalChunkFailure(): void {
+  holdBundleReload(refetchChunks);
   window.dispatchEvent(new CustomEvent(BUNDLE_STALE_EVENT, { detail: { reason: CHUNK_FAILURE_REASON } }));
 }
 
@@ -63,7 +83,9 @@ export const CHUNK_RECOVERED_EVENT = 'topics:chunk-recovered';
  */
 export function reportLoadFailure(error: unknown): boolean {
   if (isChunkLoadError(error)) {
-    signalChunkFailure();
+    // With no network the window is not on an old build: whatever needs the
+    // chunk says so itself, and tries again.
+    if (!isChunkUnreachable(error)) signalChunkFailure();
     return true;
   }
   console.error('[lazy] a chunk loaded but failed to evaluate', error);
@@ -78,59 +100,154 @@ export function reportLoadFailure(error: unknown): boolean {
  */
 export function findChunkHref(root: ParentNode, chunkName: string): string | null {
   for (const link of root.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
-    const file = new URL(link.href, 'http://x').pathname.split('/').pop() ?? '';
-    if (file.startsWith(`${chunkName}-`) && file.endsWith('.js')) return link.href;
+    if (isFileOf(chunkName, link.href)) return link.href;
   }
   return null;
+}
+
+function isFileOf(chunkName: string, url: string): boolean {
+  const file = new URL(url, 'http://x').pathname.split('/').pop() ?? '';
+  return file.startsWith(`${chunkName}-`) && file.endsWith('.js');
+}
+
+/** `findChunkHref`, or the address the browser itself asked for: Vite puts no link for a chunk that imports nothing. */
+function askedHref(chunkName: string): string | null {
+  return findChunkHref(document, chunkName) ?? performance.getEntriesByType('resource').find((e) => isFileOf(chunkName, e.name))?.name ?? null;
+}
+
+/**
+ * The stylesheet of a chunk, asked for again when it is what failed: the retry
+ * imports the script alone, and the terminal came back with no styles.
+ */
+function reloadStyles(cause: unknown): Promise<void> {
+  const href = /Unable to preload CSS for (\S+)/.exec((cause as Error).message)?.[1];
+  if (!href) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = `${href}?retry=${Date.now()}`;
+    link.onload = () => resolve();
+    link.onerror = () => { link.remove(); reject(new Error(`Unable to preload CSS for ${href}`)); };
+    document.head.appendChild(link);
+  });
 }
 
 /**
  * Import a chunk again after `cause` made the first import fail.
  *
- * WHY A NEW URL: WebKit (so the Tauri window too) remembers a failed module for
- * the life of the document. Measured 2026-09-29 in Playwright WebKit: after one
- * 404, a second `import()` of the same URL rejected at once with no request on
- * the wire, even with the file back. A chunk that failed once, during a server
- * restart or a network blip, stayed dead until a reload. The query string makes
- * it a different module for the loader; its own imports keep their URLs, so the
- * shared chunks are not duplicated. A failure that is not a chunk-load failure,
- * or a chunk with no known URL, rethrows `cause` untouched.
+ * UNDER A URL THAT WORKS: a browser remembers a failed module for the life of
+ * the document, and answers a second `import()` of the same URL with the same
+ * failure and no request on the wire. A chunk that failed once, during a server
+ * restart or a network blip, stayed dead until a reload; so did one whose
+ * SHARED file had failed. `importFresh` finds the files that still load and
+ * brings back the others. A failure that is not a chunk-load failure, or a
+ * chunk with no known URL, rethrows `cause` untouched.
  */
 export async function reimportChunk<M>(chunkName: string, cause: unknown): Promise<M> {
-  const href = isChunkLoadError(cause) ? findChunkHref(document, chunkName) : null;
+  const href = isChunkLoadError(cause) ? askedHref(chunkName) : null;
   if (!href) throw cause;
-  const url = new URL(href, window.location.href);
-  url.searchParams.set('retry', String(Date.now()));
-  const module = (await import(/* @vite-ignore */ url.href)) as M;
+  await reloadStyles(cause);
+  const module = exportsOf(await importFresh(new URL(href, window.location.href).href, isChunkLoadError), chunkName) as M;
   window.dispatchEvent(new CustomEvent(CHUNK_RECOVERED_EVENT));
   return module;
 }
 
 /**
- * How long a chunk that failed keeps being retried, in waits between tries:
- * ~15 s in all. Long enough to cover a server reload (shutdown + boot, a few
- * seconds on a loaded Mac), short enough that a chunk that is really gone
- * reaches its error boundary while someone is still looking.
+ * How long a chunk that failed keeps being retried, in waits between tries: at
+ * once, then ~15 s in all. Long enough to cover a server reload (shutdown +
+ * boot, a few seconds on a loaded Mac) and a phone passing from wifi to mobile
+ * data; the browser's `online` event cuts the wait in progress short.
  */
 const CHUNK_RETRY_DELAYS_MS = [250, 500, 1000, 2000, 4000, 8000];
 
+/** No try starts after this long. The service worker holds each request ~7 s
+ *  before it gives up (sw.js), which would stretch the waits past a minute. */
+const CHUNK_RETRY_BUDGET_MS = 20_000;
+
+/** What became of a chunk that did not load: the server says it does not exist,
+ *  the server has it, or nobody answers. */
+export type ChunkFate = 'gone' | 'here' | 'away';
+
+/** A probe that hangs is a network that is not there. */
+const PROBE_TIMEOUT_MS = 3_000;
+
 /**
- * True when the server answers HTTP at all, whatever the status. `/api/` is
- * outside the service worker (sw.js lets it through), so a thrown fetch means
- * the server itself is away, not a cached fallback. `apiFetch`, not `fetch`:
- * under Tauri a relative URL resolves against `tauri://localhost`.
+ * Ask for the failed chunk itself: the browser's error has the same text for a
+ * 404 and for a dropped connection, so the text cannot tell them apart. That
+ * the SERVER answers is not enough either: after `net::ERR_NETWORK_CHANGED` it
+ * answers at once and the chunk is there, and giving up on that answer put the
+ * error page up on 3 openings of 60.
+ *
+ * HEAD, not GET: nothing is downloaded, and the service worker, which holds a
+ * GET under `/assets/` for ~7 s, lets it through. A page in place of a script
+ * is a host that answers its shell for a file it does not have.
  */
-async function probeServer(): Promise<boolean> {
+export async function probeChunk(chunkName: string): Promise<ChunkFate> {
+  const href = askedHref(chunkName);
+  if (!href) return 'here';
   try {
-    await apiFetch('/api/version', { cache: 'no-store' });
-    return true;
+    const res = await fetch(href, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    if (res.status === 404 || res.status === 410 || res.headers.get('content-type')?.includes('text/html')) return 'gone';
+    // A tunnel or a proxy with nobody behind it.
+    return res.status >= 502 && res.status <= 504 ? 'away' : 'here';
   } catch {
-    return false;
+    return 'away';
   }
 }
 
 /**
- * `load`, plus the cure for a refresh that lands while the server restarts.
+ * Calls `back` when the network is there again: the browser says so, another part loaded, or the link with the server
+ * opened. The last one is the only sign of a server or a modem that was down with the wifi on, where the browser never
+ * went offline. Returns the stop.
+ */
+export function onNetworkBack(back: () => void): () => void {
+  const offLink = subscribeLifecycle((event) => { if (event === 'open') back(); });
+  window.addEventListener('online', back);
+  window.addEventListener(CHUNK_RECOVERED_EVENT, back);
+  return () => {
+    offLink();
+    window.removeEventListener('online', back);
+    window.removeEventListener(CHUNK_RECOVERED_EVENT, back);
+  };
+}
+
+/**
+ * Hears the network come back for as long as a chunk is being retried, tries included: a signal that came during the
+ * last try was lost, and the pane stayed on «No connection» with the network there.
+ */
+function watchNetwork() {
+  let back = false;
+  let wake = () => {};
+  const stop = onNetworkBack(() => { back = true; wake(); });
+  return {
+    /** Whether it came back since the last time this was asked. */
+    cameBack(): boolean {
+      const said = back;
+      back = false;
+      return said;
+    },
+    /** `ms`, or less if it comes back first. */
+    wait: (ms: number) => new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      wake = () => { clearTimeout(timer); resolve(); };
+    }),
+    stop,
+  };
+}
+
+/** The failures nobody answered for: the network, not an old build. */
+const unreachable = new WeakSet<object>();
+
+/** True for the failure of a chunk given up on because nobody answered. */
+export function isChunkUnreachable(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && unreachable.has(error);
+}
+
+/** Loads whose failure is being handled right now (`retryingChunk`). */
+let retrying = 0;
+
+/**
+ * `load`, plus the cure for a network that drops, changes or restarts under it.
  *
  * Measured 13/10 (`tests/e2e/terminal-refresh-survives.spec.ts`): the page came
  * back with its Claude Code tabs, but the terminal chunk had failed on the
@@ -141,10 +258,11 @@ async function probeServer(): Promise<boolean> {
  * its body, with no refresh. Once the plain import failed, every later call
  * goes straight to the fresh URL (see `modelListLazy.ts` for why).
  *
- * Waiting only makes sense while the server is away. When it answers and the
- * chunk still fails, the chunk is really gone (a rebuild under an open window):
- * the error goes to the pane's boundary at once instead of after ~15 s of
- * retries nobody can win.
+ * A chunk the server says it does not have (a rebuild under an open window)
+ * goes to the pane's boundary at once: no wait brings it back.
+ *
+ * One load at a time, and one module once it is in: each fresh URL is a module
+ * of its own, so two callers retrying apart would hold two copies of its state.
  */
 export function retryingChunk<M>(
   chunkName: string,
@@ -152,10 +270,11 @@ export function retryingChunk<M>(
   delays: readonly number[] = CHUNK_RETRY_DELAYS_MS,
   /** Test seam: Bun cannot produce WebKit's chunk-load failure on demand. */
   reimport: (chunkName: string, cause: unknown) => Promise<M> = reimportChunk,
-  serverAnswers: () => Promise<boolean> = probeServer,
+  probe: (chunkName: string) => Promise<ChunkFate> = probeChunk,
 ): () => Promise<M> {
   let firstFailure: unknown = null;
-  return async () => {
+  let current: Promise<M> | null = null;
+  const run = async (): Promise<M> => {
     if (firstFailure === null) {
       try {
         return await load();
@@ -164,18 +283,67 @@ export function retryingChunk<M>(
         firstFailure = error;
       }
     }
+    const network = watchNetwork();
+    const ended = trackRetry();
+    try {
+      return await retry(firstFailure, network);
+    } finally {
+      ended();
+      network.stop();
+    }
+  };
+  const retry = async (cause: unknown, network: ReturnType<typeof watchNetwork>): Promise<M> => {
+    let started = Date.now();
     for (let attempt = 0; ; attempt++) {
+      network.cameBack();
       try {
-        return await reimport(chunkName, firstFailure);
+        return await reimport(chunkName, cause);
       } catch (error) {
         // `reimportChunk` rethrows the cause itself when there is no URL to
         // retry (dev server): waiting would not change that.
-        if (error === firstFailure || !isChunkLoadError(error) || attempt >= delays.length) throw error;
-        if (await serverAnswers()) throw error;
-        await new Promise((r) => setTimeout(r, delays[attempt]));
+        if (error === cause || !isChunkLoadError(error)) throw error;
+        const fate = await probe(chunkName);
+        if (fate === 'gone') throw error;
+        if (network.cameBack()) {
+          attempt = -1;
+          started = Date.now();
+          continue;
+        }
+        if (attempt >= delays.length || Date.now() - started > CHUNK_RETRY_BUDGET_MS) {
+          if (fate === 'away') unreachable.add(error as object);
+          throw error;
+        }
+        await network.wait(delays[attempt]!);
       }
     }
   };
+  return () => {
+    if (!current) {
+      retrying += 1;
+      current = run().finally(() => { retrying -= 1; });
+      // A failure is forgotten: the next call tries again.
+      current.catch(() => { current = null; });
+    }
+    return current;
+  };
+}
+
+/**
+ * `retryingChunk` for a `React.lazy` of a NAMED export. The retry imports the
+ * chunk file itself, past whatever `load` does to the module, so the export is
+ * picked here: picked inside `load`, the retried path handed `lazy` a module
+ * with no `default` and the whole page fell with React error #306.
+ */
+export function retryingNamed<M, K extends keyof M>(
+  chunkName: string,
+  load: () => Promise<M>,
+  name: K,
+  delays?: readonly number[],
+  reimport?: (chunkName: string, cause: unknown) => Promise<M>,
+  probe?: (chunkName: string) => Promise<ChunkFate>,
+): () => Promise<{ default: M[K] }> {
+  const module = retryingChunk(chunkName, load, delays, reimport, probe);
+  return async () => ({ default: (await module())[name] });
 }
 
 export function initChunkReloadGuard(): () => void {
@@ -191,8 +359,12 @@ export function initChunkReloadGuard(): () => void {
   // and a reload prompt announcing an old build would be a false diagnosis
   // (measured 2026-09-29 in Playwright WebKit: a 200 chunk whose body throws
   // raised "this window is on an old build", 4 runs out of 4).
+  //
+  // AND SILENT WHILE A LOAD IS BEING RETRIED: Vite announces the first failure,
+  // and a reload prompt that comes and goes with a wifi change tells the person
+  // something false. If the retries fail, whoever asked for the chunk reports it.
   const onPreloadError = (event: Event) => {
-    if (isChunkLoadError((event as Event & { payload?: unknown }).payload)) signalStale();
+    if (retrying === 0 && isChunkLoadError((event as Event & { payload?: unknown }).payload)) signalStale();
   };
 
   // Belt: uncaught errors and unhandled rejections whose message matches a
@@ -202,7 +374,7 @@ export function initChunkReloadGuard(): () => void {
     if (isChunkLoadError(e.error ?? e.message)) signalStale();
   };
   const onRejection = (e: PromiseRejectionEvent) => {
-    if (isChunkLoadError(e.reason)) signalStale();
+    if (isChunkLoadError(e.reason) && !isChunkUnreachable(e.reason)) signalStale();
   };
 
   window.addEventListener('vite:preloadError', onPreloadError);

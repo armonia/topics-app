@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -43,7 +44,8 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    its panel exist only on the phone, and a desktop that still had them
     //    would have two doors again.
     const title = page.getByTestId("sidebar-topics-title");
-    await expect(title).toBeVisible();
+    // Attached: at the default 256 the row has no room for it (WINCTL-03).
+    await expect(title).toBeAttached();
     await expect(title).toHaveText("Topics");
     await expect(page.getByTestId("sidebar-topics-menu")).toHaveCount(0);
     await expect(page.getByTestId("sidebar-topics-menu-panel")).toHaveCount(0);
@@ -56,24 +58,18 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     }));
     expect(titleShape, `the title is ${JSON.stringify(titleShape)}`).toEqual({ tag: "span", buttons: 0, svgs: 0, dots: 0, haspopup: null });
 
-    // 3) THE DOT IS ON THE CARD, in the LOWER half of the column: measured,
-    //    not inferred. It moved with the door: it used to sit on the title
-    //    because the title was the only thing always on screen.
-    const lamp = page.getByTestId("connection-status");
-    await expect(lamp).toBeVisible();
-    await expect(card.getByTestId("connection-status")).toHaveCount(1);
+    // 3) THE CARD IS IN THE LOWER HALF OF THE COLUMN: measured, not inferred.
+    //    It carries no lamp (23/12): the figures are enough, and an alarm has
+    //    its own row right above.
     const where = await page.evaluate(() => {
-      const s = document.querySelector('[data-testid="connection-status"]')!.getBoundingClientRect();
       const c = document.querySelector('[data-testid="identity-me-profile"]')!.getBoundingClientRect();
       const col = document.querySelector('[aria-label="Topics sidebar"]')!.getBoundingClientRect();
-      return { lampY: Math.round(s.y), cardY: Math.round(c.y), halfway: Math.round(col.y + col.height / 2) };
+      return { cardY: Math.round(c.y), halfway: Math.round(col.y + col.height / 2) };
     });
-    expect(where.lampY, `the dot is at ${where.lampY}, the column's halfway at ${where.halfway}`).toBeGreaterThan(where.halfway);
     expect(where.cardY, `the card is at ${where.cardY}, the column's halfway at ${where.halfway}`).toBeGreaterThan(where.halfway);
+    await expect(page.getByTestId("connection-status")).toHaveCount(0);
 
-    // 4) IT DOES NOT SHOUT WHEN ALL IS WELL: no alarm declared, no pulse.
-    await expect(lamp).not.toHaveAttribute("data-alarm", "true");
-    await expect(lamp).not.toHaveClass(/animate-pulse/);
+    // 4) IT DOES NOT SHOUT WHEN ALL IS WELL.
     await expect(page.getByTestId("ws-connection-status")).toHaveCount(0);
   });
 
@@ -81,7 +77,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await goToApp(page);
     const card = page.getByTestId("identity-me-profile");
     await expect(card).toBeVisible({ timeout: 15_000 });
-    await card.click();
+    await pressUserCard(card);
 
     // ONE MENU, and the state is IN IT, as ROWS. Asked for on 31/08: the stats
     // had to look like the dropdowns above them, one fact per row.
@@ -101,23 +97,16 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     await expect(page.locator('[role="dialog"]')).toHaveCount(1);
   });
 
-  test("la card ha UNA spia sola, e non cambia misura al click", async ({ page }) => {
+  test("la card non ha spie, e non cambia misura al click", async ({ page }) => {
     await goToApp(page);
     const card = page.getByTestId("identity-me-profile");
     await expect(card).toBeVisible({ timeout: 15_000 });
 
-    // 1) ONE. Reported from the real UI: «I now see two dots in the trigger».
-    //    There were two because the alarm lamp had been added NEXT TO
-    //    `TopicsLoadDot`, which already did that job. Two dots 4px apart are not
-    //    two signals: they are one signal that looks broken. Small ROUND things
-    //    are counted, not testids, because the defect was precisely having two
-    //    different elements that look alike. The face is round too, but it is
-    //    14px, above the 12px a dot can be.
-    //    Since 18/12 the lamp is a laptop MARK (`data-load-dot`), not a dot: it
-    //    is counted by its handle, and the round-thing sweep must then find NO
-    //    dot at all. The sweep skips the inside of the card's icons: the strokes
-    //    of an SVG glyph are geometry, not a lamp anybody could mistake.
-    await expect(card.locator('[data-load-dot="true"]')).toHaveCount(1);
+    // 1) NO LAMP. A dot nobody can read was reported twice («I now see two dots
+    //    in the trigger», «the yellow dot is not clear»), and the laptop glyph
+    //    that took its place was asked to go on 23/12. Small ROUND things are
+    //    counted, not testids: the face is round too, but it is 14px, above the
+    //    12px a dot can be. The inside of the icons is geometry and is skipped.
     const round = await card.evaluate((el) =>
       Array.from(el.querySelectorAll("*")).filter((n) => {
         if (n.closest("svg")) return false;
@@ -139,7 +128,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    to 79.8px) because the dot was unmounted with the menu open. The
     //    card spans the column and keeps its size either way.
     const before = (await card.boundingBox())!;
-    await card.click();
+    await pressUserCard(card);
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
     const after = (await card.boundingBox())!;
     expect(Math.round(after.width), `width ${before.width} -> ${after.width}`).toBe(Math.round(before.width));
@@ -177,7 +166,7 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
     //    popover opens from a row inside that menu. Neither may leave the
     //    viewport: a panel against the ceiling or past the floor is the
     //    defect measured on 31/08 (a 226px panel landing at y=2).
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     // The menu is its own chunk (`profileMenuLazy.ts`): a human's hover warms
     // it before the click, Playwright's click hovers for zero milliseconds, so
     // on this path the menu mounts a frame later. `rect` reads the DOM in one
@@ -237,76 +226,62 @@ test.describe("Lo stato vive dietro la card dell'utente", () => {
   test("SIDEBAR-STATUS-01e: le stats sono righe, una per fatto, e si vede che si aprono", async ({ page }) => {
     // ONE FACT PER ROW, and it has to LOOK like the rows above it. The desktop
     // used to pack memory, CPU, version and a restart button into one 28px
-    // strip; history and settings, two items higher up in the same menu, were
+    // strip; the commands, higher up in the same menu, were
     // already full-width rows. Asserted on the geometry, not on class names:
     // each row spans the menu's width and starts where the others start, which
     // is what "one per row" means when you look at it.
     await goToApp(page);
-    await page.getByTestId("identity-me-profile").click();
+    await pressUserCard(page.getByTestId("identity-me-profile"));
     await expect(page.getByTestId("sidebar-system-menu")).toBeVisible({ timeout: 10_000 });
 
     const rows = await page.evaluate(() => {
       const ids = ["menu-system-status", "menu-version"];
-      const history = document.querySelector('[data-testid="topics-menu-history"]')!.getBoundingClientRect();
+      const history = document.querySelector('[data-testid="topics-menu-settings-row"]')!.getBoundingClientRect();
       return ids.map((id) => {
         const el = document.querySelector(`[data-testid="${id}"]`);
         if (!el) return { id, missing: true as const };
         const r = el.getBoundingClientRect();
         return { id, missing: false as const, left: Math.round(r.left), width: Math.round(r.width), top: Math.round(r.top) };
-      }).concat([{ id: "topics-menu-history", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
+      }).concat([{ id: "topics-menu-settings-row", missing: false as const, left: Math.round(history.left), width: Math.round(history.width), top: Math.round(history.top) }]);
     });
 
     const missing = rows.filter((r) => r.missing).map((r) => r.id);
     expect(missing, `rows missing from the menu: ${missing.join(", ")}`).toHaveLength(0);
     const present = rows as Array<{ id: string; left: number; width: number; top: number }>;
-    const history = present.find((r) => r.id === "topics-menu-history")!;
+    const history = present.find((r) => r.id === "topics-menu-settings-row")!;
     for (const row of present) {
       expect(row.left, `${row.id} starts at ${row.left}, history at ${history.left}`).toBe(history.left);
       expect(row.width, `${row.id} is ${row.width}px wide, history is ${history.width}px`).toBe(history.width);
     }
     // STACKED, not side by side: every row on its own line, in this order.
-    const stats = present.filter((r) => r.id !== "topics-menu-history");
+    const stats = present.filter((r) => r.id !== "topics-menu-settings-row");
     for (let i = 1; i < stats.length; i++) {
       expect(stats[i].top, `${stats[i].id} at ${stats[i].top} vs ${stats[i - 1].id} at ${stats[i - 1].top}`)
         .toBeGreaterThan(stats[i - 1].top);
     }
 
     // AND BELOW THE COMMANDS, which is the half nobody was asserting: the rect
-    // of «Cronologia» was read and then only its left and width were used, so
+    // of «Sidebar» was read and then only its left and width were used, so
     // moving the whole block above the commands left all six tests green. The
     // reading order is the requirement — above, the things that DO something;
     // below, the things that SAY — and a menu that opens with a report makes
     // you hunt for the commands underneath the report.
     for (const row of stats) {
-      expect(row.top, `${row.id} at ${row.top} must sit below «Cronologia» at ${history.top}`)
+      expect(row.top, `${row.id} at ${row.top} must sit below «Sidebar» at ${history.top}`)
         .toBeGreaterThan(history.top);
     }
   });
 
-  test("SIDEBAR-STATUS-01f: quando il collegamento cade, la spia lo DICHIARA", async ({ page }) => {
-    // THE ALARM IS THE REASON THE TWO DOTS BECAME ONE, and until now no test
-    // could see it lit: `data-alarm` was asserted once and in the NEGATIVE
-    // (all well), and `ws-connection-status` once and in the negative (after
-    // reconnecting). Two guards saying "it is not here now" do not prove it
-    // knows how to appear.
-    //
+  test("SIDEBAR-STATUS-01f: quando il collegamento cade, la riga lo dice senza aprire niente", async ({ page }) => {
     // The WS never connects: every attempt is closed in the client's face,
     // which is the state the requirement describes.
     await page.routeWebSocket(/\/ws/, (ws) => { ws.close(); });
     await goToApp(page);
 
-    const lamp = page.getByTestId("connection-status");
-    await expect(lamp).toBeVisible({ timeout: 20_000 });
-    // 1) THE DOT DECLARES IT, as an attribute: reading a hue back out of a
-    //    pixel means asserting the palette instead of the state. And it is
-    //    the dot ON THE CARD, with the menu closed: nobody opened anything.
-    await expect(lamp).toHaveAttribute("data-alarm", "true", { timeout: 20_000 });
-    await expect(lamp).toHaveClass(/animate-pulse/);
-    await expect(page.getByTestId("identity-me-profile").getByTestId("connection-status")).toHaveCount(1);
-    await expect(page.getByTestId("profile-menu")).toHaveCount(0);
-    // 2) AND THE ROW NAMES IT, at the foot of the column, without opening
-    //    anything — the scenario in openspec/specs/topics whose own title is
-    //    «l'allarme si legge senza aprire niente». allow-italian: quoted title.
+    // The row names it at the foot of the column, with the menu closed, and it
+    // is the one place that does.
     await expect(page.getByTestId("ws-connection-status")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("profile-menu")).toHaveCount(0);
+    await expect(page.getByTestId("connection-status")).toHaveCount(0);
   });
 });

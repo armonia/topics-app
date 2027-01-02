@@ -12,9 +12,12 @@
  * The card's button and its action are SIBLINGS: nothing interactive inside
  * anything interactive (A11Y-01).
  */
+import '../../lib/i18n-settings-words';
 import { useId } from 'react';
+import { Button } from '../../ui/primitives/Button';
 import { AlertCircle, ChevronLeft, ChevronRight, Plus, RefreshCw, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { Spinner } from '../Shared/Spinner';
 import { SEGNALE_ATTESA } from '../Sidebar/chromeSignals';
 import { ACTIVE_INK, STATUS_COLORS } from './providerFormat';
 import { cardFact, type CardAction, type ProviderCard } from './providersModel';
@@ -60,6 +63,8 @@ export interface ProvidersViewProps {
   onClose?: () => void;
   closeTestId?: string;
   busy: ReadonlySet<string>;
+  /** The state of the accounts is not known yet. */
+  loading: boolean;
   loadError: string | null;
   onRetryLoad: () => void;
   /** A saved default no provider answers to: say so, and offer to drop it. */
@@ -68,6 +73,8 @@ export interface ProvidersViewProps {
   onOpen: (card: ProviderCard) => void;
   onAction: (card: ProviderCard) => void;
   onAdd: (what: 'key' | 'endpoint' | 'program') => void;
+  /** The default session profile has its own level: a form of five rows would overflow this list. */
+  onOpenDefaults: () => void;
 }
 
 export function ProvidersView(props: ProvidersViewProps) {
@@ -101,6 +108,7 @@ export function ProvidersView(props: ProvidersViewProps) {
         )}
       </div>
       <div data-testid="providers-level-scroll" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1">
+        {props.loading && <div className="flex justify-center p-4"><Spinner size="sm" /></div>}
         {props.loadError && cards.length === 0 && (
           <div className="mb-1.5 flex items-center gap-2 px-1 text-compact text-red-600 dark:text-red-400">
             <AlertCircle size={12} className="shrink-0" aria-hidden="true" />
@@ -147,6 +155,16 @@ export function ProvidersView(props: ProvidersViewProps) {
             {tr(`ai.providers.add.${what}`)}
           </button>
         ))}
+        <Button
+          variant="ghost"
+          size="sm"
+          testId="providers-open-defaults"
+          className="ml-auto coarse:h-11"
+          trailing={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+          onClick={props.onOpenDefaults}
+        >
+          {tr('sessionDefaults.title')}
+        </Button>
       </div>
     </div>
   );

@@ -6,14 +6,16 @@
  * restarts anything: two views of the same machine, one with a restart button
  * the other lacks, was the mess this panel used to be.
  */
+import { ageText } from '../../../../shared/duration';
 import { useState, useEffect } from 'react';
-import { DollarSign, Layers, MessageSquare, RefreshCw } from 'lucide-react';
+import { Gauge, Layers, MessageSquare, RefreshCw } from 'lucide-react';
 import { useSystemStatus } from '../../hooks/useSystemStatus';
 import { useSystemHealth } from '../../hooks/useSystemHealth';
 import { usePaneStore } from '../../state/pane/store';
 import { startVisibleInterval } from '../../state/documentVisibility';
 import { useLocale, useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
+import '../../lib/i18n-surface-words';
 
 interface SystemStatusPanelProps {
   enabled?: boolean;
@@ -79,8 +81,8 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
               understated for as long as the row stays. */}
           {(status.server.unpricedModels?.length ?? 0) > 0 && (
             <StatusRow
-              icon={<DollarSign size={12} />}
-              label="Modelli senza prezzo"
+              icon={<Gauge size={12} />}
+              label={tr('systemHealth.unpricedModels')}
               value={`${status.server.unpricedModels!.length}`}
               detail={status.server.unpricedModels!.join(', ')}
               color="yellow"
@@ -104,7 +106,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
           {/* Topics archive size — a real feature stat, clearly labeled. */}
           <StatusRow
             icon={<MessageSquare size={12} />}
-            label="Archiviati"
+            label={tr('systemStatus.archived')}
             value={`${status.topics.totalCount - status.topics.activeCount}`}
             detail={`${status.topics.totalCount} totali`}
             color="green"
@@ -143,7 +145,7 @@ export function SystemStatusPanel({ enabled = true }: SystemStatusPanelProps) {
         >
           {refreshing || loading ? <Spinner size="sm" tone="current" /> : <RefreshCw size={12} />}
           {refreshing
-            ? 'Aggiorno…'
+            ? tr('systemStatus.refreshing')
             : lastRefreshedAt !== null
               ? `aggiornato ${formatAgo(lastRefreshedAt)}`
               : 'Aggiorna'}
@@ -181,11 +183,7 @@ function StatusRow({ icon, label, value, detail, color }: StatusRowProps) {
   );
 }
 
-function formatAgo(ms: number): string {
-  const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (seconds < 3) return 'ora';
-  if (seconds < 60) return `${seconds}s fa`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m fa`;
-  return `${Math.floor(minutes / 60)}h fa`;
+function formatAgo(at: number): string {
+  const age = Date.now() - at;
+  return age < 60_000 ? ageText(age, 'it') : `${ageText(age, 'it')} fa`;
 }

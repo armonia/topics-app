@@ -83,7 +83,7 @@ async function openProjectBoard(page: Page) {
     const expanded = await projectsSection.getAttribute("aria-expanded");
     if (expanded === "false") await projectsSection.click();
   }
-  const btn = projectRow(page, /topics-e2e-i18npanels/);
+  const btn = projectRow(page, /e2e-i18npanels/);
   await expect(btn).toBeVisible({ timeout: 10000 });
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
@@ -91,7 +91,7 @@ async function openProjectBoard(page: Page) {
   const alreadyOpen = page.getByTestId("kanban-board");
   if (await alreadyOpen.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false)) return;
 
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -238,7 +238,7 @@ test.describe("Board · i pannelli condizionali del task parlano inglese", () =>
     await expect(first).toContainText("Attempt 1");
     await expect(first).toContainText("2 files · +4 −2");
     await expect(second).toContainText("7 files · +91 −13");
-    await expect(drawer.getByRole("button", { name: "Pick this one" }).first()).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "Pick this" }).first()).toBeVisible();
     await first.getByRole("button", { name: "See the diff" }).click();
     await expect(first.getByRole("button", { name: "Close the diff" })).toBeVisible({ timeout: 10000 });
     await first.getByRole("button", { name: "Close the diff" }).click();

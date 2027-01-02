@@ -34,6 +34,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { blockedBy, waiterCount } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -270,11 +271,11 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     // altri. L'unico indizio era il numero davanti, e la spiegazione stava in
     // un tooltip, cioè in niente su un telefono.
     const blockingCard = page.locator(`[data-task-card="${bloccante.id}"]`);
-    await expect(blockingCard.getByTestId("card-waiting-on-this")).toHaveText(/1 la aspetta/);
+    await expect.poll(() => waiterCount(blockingCard)).toBe(1);
     const blockedCard = page.locator(`[data-task-card="${bloccata.id}"]`);
-    await expect(blockedCard.getByTestId("card-blocked-by")).toContainText(`aspetta: ${BLOCCANTE}`);
-    await expect(blockingCard.getByTestId("card-waiting-on-this")).not.toContainText("in attesa");
-    await expect(blockedCard.getByTestId("card-blocked-by")).not.toContainText("in attesa");
+    await expect(blockedBy(blockedCard)).toContainText(BLOCCANTE);
+    await expect(blockingCard).not.toContainText("in attesa di");
+    await expect(blockedBy(blockedCard)).not.toContainText("in attesa");
     await didascalia(page, "«1 la aspetta» ≠ «aspetta: …»  —  due versi, zero parole in comune");
     await beat(page, 2600);
 
@@ -347,25 +348,19 @@ test.describe("Il chip della coda porta la sua ragione", () => {
     const frozenCard = page.locator(`[data-task-card="${congelato.id}"]`);
     await expect(frozenCard).toBeVisible({ timeout: 10000 });
 
-    // A) la card ferma DICE perché, e col tono che significa «non riparte da sé».
-    await expect(chipOf(page, congelato.id)).toHaveAttribute("data-kind", "checklist_frozen", { timeout: 10000 });
-    await expect(chipOf(page, congelato.id)).toHaveAttribute("data-tone", "stalled");
-    await expect(chipOf(page, congelato.id)).toHaveText("ferma · 1 sottotask aperto");
+    // A) la card ferma DICE perché, e dal 28/12 lo dice come domanda: niente chip su una card che chiede
+    // (KANBAN-REVIEW-CARD-01), la frase è quella che il server le dà.
+    await expect(frozenCard.getByTestId("review-ask")).toHaveText("Restano passi aperti: la chiudi lo stesso?");
+    await expect(chipOf(page, congelato.id)).toHaveCount(0);
 
-    // B) la card che chiede tiene la sua mossa E dice quanti step ha sotto: i
-    // sottotask non compaiono in nessuna colonna (la board fetcha `rootsOnly`),
-    // quindi «serve te» da solo lasciava invisibile TUTTO il lavoro fermo —
-    // sette padri e ventuno card il 13/08. Il numero è la parte che si legge
-    // dalla colonna senza aprire il drawer; «ferma» resta fuori, perché la
-    // mossa da fare è sullo schermo e cancellarla sarebbe la bugia di prima.
+    // B) la card che chiede tiene la sua mossa: i due bottoni della domanda del sistema.
     const cardChiede = page.locator(`[data-task-card="${chiede.id}"]`);
     await expect(cardChiede).toBeVisible({ timeout: 10000 });
-    await expect(chipOf(page, chiede.id)).toHaveAttribute("data-kind", "children_parked", { timeout: 10000 });
-    await expect(chipOf(page, chiede.id)).toHaveText("serve te · 1 step fermo");
+    await expect(cardChiede.getByTestId("review-ask")).not.toBeEmpty();
     await expect(cardChiede.getByRole("button", { name: "Rimetti in coda i sottotask" })).toBeVisible();
     await expect(cardChiede.getByRole("button", { name: "Archivia i sottotask" })).toBeVisible();
 
-    await didascalia(page, "«ferma · 1 sottotask aperto» ≠ «serve te · 1 step fermo» — la domanda porta il suo numero");
+    await didascalia(page, "I passi aperti sono una domanda; chi già chiede tiene i suoi due bottoni");
     await beat(page, 2600);
 
     // Lo scatto delle due card insieme: è la prova che si legge senza il video.
@@ -476,7 +471,7 @@ test.describe("Il chip della coda porta la sua ragione", () => {
       swapUsedMB: Math.round(4.7 * 1024),
       swapTotalMB: 6 * 1024,
       swapGrowthMB: Math.round(1.2 * 1024),
-      freeMB: 110,
+      availMB: 110,
     });
     expect(reason).toMatch(/^Memoria sotto pressione \(swap\): /);
     expect(reason).toContain("4,7 GB su 6,0");

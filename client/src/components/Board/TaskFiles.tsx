@@ -10,6 +10,7 @@ import { useTaskSessionResolver } from '../../hooks/useTaskSession';
 import { UnifiedDiff } from './UnifiedDiff';
 import { formatReviewNotes } from './reviewNotes';
 import { attemptStat } from './format';
+import '../../lib/i18n-card-words';
 
 /**
  * The drawer's changes panel: what THIS card changed.
@@ -96,10 +97,11 @@ export function TaskChangesSection({ projectId, taskId, bump, onSent, focusPath 
 
   const review = useMemo(() => ({
     notes,
+    draftScope: taskId,
     onAddNote: (n: Omit<DiffNote, 'id'>) =>
       setNotes((cur) => [...cur, { ...n, id: `${Date.now().toString(36)}-${cur.length}` }]),
     onRemoveNote: (id: string) => setNotes((cur) => cur.filter((n) => n.id !== id)),
-  }), [notes]);
+  }), [notes, taskId]);
 
   // ONE comment for the whole review: on a task in review every comment does
   // reject-with-text and wakes the agent (server/routes/tasks.ts), so one note
@@ -207,11 +209,11 @@ export function TaskChangesSection({ projectId, taskId, bump, onSent, focusPath 
         open={open}
         anchorRef={triggerRef}
         onClose={() => setOpen(false)}
-        minWidth={520}
+        width="viewer"
         unmanagedFocus
         testId="task-changes-panel"
         ariaLabel={label}
-        className="w-[min(46rem,92vw)] max-h-[70vh] overflow-y-auto p-2"
+        className="max-h-[70vh] overflow-y-auto p-2"
       >
         <UnifiedDiff bundle={bundle} defaultOpenFirst review={review} focusPath={focusPath} source={diffSource} onStale={fetchDiff} />
         {notes.length > 0 && (

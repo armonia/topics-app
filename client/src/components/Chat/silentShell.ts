@@ -9,6 +9,31 @@
 // that nothing came out yet; for a command that opens with `sleep N`, also how
 // much of that wait is left.
 
+import { durationText } from '../../../../shared/duration';
+import type { HeldCommand } from '../../../../shared/held-command';
+
+/**
+ * What an open command row says in words when its output says nothing:
+ * `queued` behind the calls before it, `line` in the machine's line of heavy
+ * commands, `frozen` by the load, `silent` or `waiting` while it runs. `silent`
+ * is the native engine, which shows output as it is printed; of the others the
+ * row only knows that none has arrived.
+ */
+export type ShellPhase = 'queued' | 'line' | 'frozen' | 'silent' | 'waiting';
+
+export function shellPhaseOf(row: {
+  isQueued: boolean; isRunning: boolean; isWriting: boolean; hasOutput: boolean; toolName: string; held?: HeldCommand;
+}): ShellPhase | undefined {
+  // The command itself is what grows on screen (CHAT-TOOL-17).
+  if (row.isWriting) return undefined;
+  if (row.isQueued) return 'queued';
+  if (!row.isRunning) return undefined;
+  // Said under the output too: a tail that stands still looks like a stuck command.
+  if (row.held) return row.held.state === 'frozen' ? 'frozen' : 'line';
+  if (row.hasOutput) return undefined;
+  return row.toolName === 'bash' ? 'silent' : 'waiting';
+}
+
 const SLEEP_UNIT_MS: Record<string, number> = { '': 1000, s: 1000, m: 60_000, h: 3_600_000 };
 
 /**
@@ -17,6 +42,7 @@ const SLEEP_UNIT_MS: Record<string, number> = { '': 1000, s: 1000, m: 60_000, h:
  * `sleep 30; echo done` the wait is the command, in `make && sleep 5` it is not
  * where the time goes.
  */
+
 export function leadingSleepMs(command: string | undefined): number | undefined {
   if (!command) return undefined;
   const m = /^\s*sleep\s+(\d+(?:\.\d+)?)([smh]?)(?=\s*(?:$|;|&&|\|\||\n))/.exec(command);
@@ -25,12 +51,9 @@ export function leadingSleepMs(command: string | undefined): number | undefined 
   return Number.isFinite(ms) && ms > 0 ? ms : undefined;
 }
 
-/** The time left in whole seconds, rounded up, as a countdown reads: `18s`, `2m 05s`. */
+/** The time left in whole seconds, rounded up, as a countdown reads: `18 s`, `2 min 05 s`. */
 export function formatTimeLeft(ms: number): string {
-  const totalS = Math.max(0, Math.ceil(ms / 1000));
-  if (totalS < 60) return `${totalS}s`;
-  const m = Math.floor(totalS / 60);
-  return `${m}m ${String(totalS % 60).padStart(2, '0')}s`;
+  return durationText(Math.ceil(ms / 1000) * 1000, { seconds: true });
 }
 
 /** What is left of the opening `sleep` after `elapsedMs`; undefined when there is none, or it is over. */

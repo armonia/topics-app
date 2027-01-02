@@ -168,7 +168,7 @@ jobs:
   #
   # Four jobs wait for it: `prepare-e2e` and `e2e`, `process-groups` and `tauri`.
   # `unit`, `gates` and `check` do NOT: they always run, so the verdicts the
-  # board reads from them (UNIT_JOB, GATES_JOB in server/services/ci-evidence.ts)
+  # board reads from them (UNIT_JOB and GATES_JOB of the delivery check)
   # never depend on a path.
   #
   # NOT `on.pull_request.paths`. A workflow that a path filter keeps from starting
@@ -209,18 +209,25 @@ jobs:
       # newer tip's full run judges this tree and writes the verdict on this commit.
       proven: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'true' || steps.proof.outputs.proven }}
       superseded: ${{ steps.supersede.outputs.superseded }}
+      # The merge_group run that judged this commit: `living-doc` publishes the reports it left.
+      queue_run: ${{ steps.queue.outputs.run }}
       # true when the diff touches client/src or tests/e2e (ci-changes.ts SCREENS_TRIGGERS):
       # a pull request then runs `pr-screens`, the touched specs and their shots.
       screens: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.screens }}
+      # true when a pull request changes a Playwright pin in bun.lock (ci-changes.ts playwrightBumped):
+      # it then runs the whole e2e tier like the merge group (ci-impact.ts already plans the whole tier
+      # for bun.lock), instead of leaving the reds to the queue.
+      e2e_full: ${{ (steps.queue.outputs.proven == 'true' || steps.proof.outputs.proven == 'true' || steps.supersede.outputs.superseded == 'true') && 'false' || steps.scope.outputs.e2e_full }}
     steps:
       # Only the directories the script reads: it builds the import closure of what
       # the macOS and Windows legs execute (scripts/ci-changes.ts, osSensitiveFiles),
-      # and the test that guards the list checks that closure stays inside these five.
+      # and the test that guards the list checks that closure stays inside these six.
       # Cone mode also brings every file at the root (.bun-version, package.json).
       - uses: actions/checkout@v5
         with:
           sparse-checkout: |
             native
+            runtime
             scripts
             server
             shared
@@ -369,7 +376,7 @@ jobs:
 
   unit-shard:
     name: unit (${{ matrix.shard }})
-    timeout-minutes: 20
+    timeout-minutes: 40
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement, unit-scope]
     # ON A PULL REQUEST this job is skipped unless `unit-scope` says the diff is wide: `gates` runs its pull-request share (one job
@@ -403,18 +410,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      # Same three install steps as `gates`, for the same reasons written there.
-      # SETUP CACHE (critical path): node_modules by the hash of the lockfiles, shared by every
-      # job and run. The installs below still run and only verify.
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
 
       - name: Install server deps (root)
         run: bun install --frozen-lockfile --ignore-scripts
@@ -464,7 +459,9 @@ jobs:
       # the base on both events (a PR checks out its merge commit, whose first parent is the base).
       - name: Read the CI quarantine
         run: |
-          git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
+          # Only when HEAD^1 is missing: on a PR it would shorten the history fetched above, and a PR
+          # stacked on another branch then has no merge base with main (run 51261132663).
+          git rev-parse -q --verify HEAD^1 > /dev/null || git fetch --no-tags --depth=2 origin "${{ github.sha }}" || true
           git fetch --no-tags --depth=1 origin ci-state && git show FETCH_HEAD:quarantine.json > "$RUNNER_TEMP/quarantine.json" || echo '{"entries":[]}' > "$RUNNER_TEMP/quarantine.json"
           echo "TOPICS_QUARANTINE_FILE=$RUNNER_TEMP/quarantine.json" >> "$GITHUB_ENV"
           echo "TOPICS_QUARANTINE_EVENTS_OUT=$GITHUB_WORKSPACE/quarantine-events/unit-${{ matrix.shard }}.json" >> "$GITHUB_ENV"
@@ -477,6 +474,14 @@ jobs:
       # ON A PULL REQUEST ONLY THE TESTS THE DIFF REACHES (scripts/test-touched.ts: the
       # changed tests and every test importing what changed; config, lockfile and test
       # setup select the whole suite). The push to main and the nightly run all of it.
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
+        with:
+          test: ${{ matrix.shard == 0 && github.event_name != 'pull_request' }}
+
+      # The release smoke and the test server age test start the server program.
+      - uses: ./.github/actions/build-test-server
+
       - name: Unit + integration tests of the files this pull request touches
         if: ${{ github.event_name == 'pull_request' }}
         # --budget: fails past 10 minutes and names the slowest files
@@ -587,6 +592,26 @@ jobs:
           QUARANTINE_GIT_EMAIL: ${{ github.actor_id }}+${{ github.actor }}@users.noreply.github.com
         run: scripts/e2e-shadow-commit.sh e2e-shadow
 
+      # HOW LONG EACH SPEC TAKES IN THE QUEUE, for the plan of the next groups (GATE-46). The nightly runs
+      # more tests per file: one spec weighed 1548 s there and 397 s here, and held a whole piece alone.
+      # Only a run whose shards all ended: a stopped shard has no report, or half of one.
+      - name: Download the e2e reports (durations)
+        id: reports
+        if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.e2e.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: specflow-e2e-report-*
+          path: e2e-reports
+      - name: Record what each spec took in the queue
+        if: ${{ !cancelled() && steps.reports.outcome == 'success' }}
+        run: |
+          files=()
+          while IFS= read -r -d '' f; do files+=("$f"); done < <(find e2e-reports -name 'report-*.json' -print0)
+          if [ "${#files[@]}" -eq 0 ]; then echo "no e2e report in this run"; exit 0; fi
+          bash scripts/ci-state-file.sh get e2e-durations-queue.json scripts/e2e-durations-queue.json
+          bun run scripts/e2e-record-durations.ts --out scripts/e2e-durations-queue.json --smooth "${files[@]}"
+          bash scripts/ci-state-file.sh put e2e-durations-queue.json scripts/e2e-durations-queue.json "e2e durations of the merge queue (run ${{ github.run_id }})"
+
   # THE CAP HURTS: more than 10 entries, or one older than 14 days, and main is red. A card alone
   # gets ignored; a red main is what makes somebody repair the hidden reds.
   quarantine-cap:
@@ -664,7 +689,7 @@ jobs:
   # Process groups are a POSIX contract, so keep the focused real-process tests
   # on both supported CI operating systems instead of relying on Linux alone.
   #
-  # Skipped when nothing the four test files import has changed (a client-only
+  # Skipped when nothing the five test files import has changed (a client-only
   # or docs-only change). The board does not read this job by name.
   process-groups:
     # Every step keeps a 5 min ceiling (the job ran 0.7-1.3 min in 97 runs): a hung test fails fast.
@@ -683,60 +708,54 @@ jobs:
         os: ${{ fromJSON(github.event_name != 'push' && needs.changes.outputs.macos == 'false' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macos-latest
     # stays on GitHub (card e2e2c6c9: macOS and Windows are out of scope).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+    # The macOS leg runs on GitHub's Intel pool, free on a public repository: on 22/12 the arm64 pool
+    # (macos-latest, macos-15) left legs without a runner until GitHub cancelled them at 15 min, with
+    # none of our Macs running; probed at the same minute, Intel started in 4-7 s. Same macOS version.
+    # The matrix value stays `macos-latest`, so the check keeps its name.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || (matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os) }}
     steps:
       - uses: actions/checkout@v5
         timeout-minutes: 5
 
-      - name: Setup Bun
+      # GitHub's machines carry Rust, our own runners do not (the queue runs there).
+      # Asked by running it: a cargo without a toolchain is as good as none.
+      - name: Look for cargo
+        id: cargo
         timeout-minutes: 5
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if cargo --version; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
 
-      # A hung Node download must fail fast and retry, not eat the whole job (card 9379e85b).
-      - name: Setup Node (node-pty native bridge used by route imports)
-        id: setup-node
-        continue-on-error: true
-        timeout-minutes: 4
-        uses: actions/setup-node@v5
-        with:
-          node-version: 20
-
-      - name: Setup Node (node-pty native bridge used by route imports) (retry)
-        if: ${{ steps.setup-node.outcome == 'failure' }}
-        timeout-minutes: 4
-        uses: actions/setup-node@v5
-        with:
-          node-version: 20
-
-      - name: Install server deps
+      - name: Install Rust where it is missing
+        if: ${{ steps.cargo.outputs.found != 'true' }}
         timeout-minutes: 5
-        run: bun install --frozen-lockfile --ignore-scripts
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Rebuild node-pty
+      # macOS hides the environment of its own programs (`sleep`, `ssh`, `bash`): what a chat
+      # leaves running is found there by its process group, and only a Mac can say so.
+      # A debug build, in two steps: on a macOS runner the release one does not fit the
+      # 5 min of a step, and a single debug step took 4m39s (run 52032900076).
+      - name: Build the turn host dependencies
         timeout-minutes: 5
-        run: npm rebuild node-pty
-
-      - name: Restore executable bit on node-pty helpers
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          CARGO_TARGET_DIR=native/turn-host/target cargo build --locked --manifest-path native/turn-host/Cargo.toml -p reqwest -p tokio
+      - name: Build the turn host
         timeout-minutes: 5
-        run: bun run scripts/fix-node-pty-exec-bit.ts
-
-      - name: Process group registry tests
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          CARGO_TARGET_DIR=native/turn-host/target cargo build --locked --manifest-path native/turn-host/Cargo.toml
+      - name: Turn host, processes a chat leaves running
         timeout-minutes: 5
-        run: bun test server/lib/command-process-groups.test.ts --timeout 500000
-
-      - name: Command process tests
-        timeout-minutes: 5
-        run: bun test server/lib/command-process.test.ts --timeout 500000
-
-      - name: Card command route tests
-        timeout-minutes: 5
-        run: bun test server/routes/processes.command.test.ts --timeout 500000
-
-      - name: Card status process cleanup tests
-        timeout-minutes: 5
-        run: bun test server/routes/tasks.process-groups.test.ts --timeout 500000
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          CARGO_TARGET_DIR=native/turn-host/target cargo test --locked --manifest-path native/turn-host/Cargo.toml chat_process
 
   # EVERY MEASUREMENT THAT IS NOT THE UNIT SUITE, STARTED WITH THE UNIT JOBS.
   #
@@ -748,7 +767,7 @@ jobs:
   # (1.2-4.6). The unit verdict moved to the small `check` job below, which
   # keeps the job and step names the board reads.
   gates:
-    timeout-minutes: 25
+    timeout-minutes: 45
     # Only to skip a tree already judged (the `changes` job): ~15 s after the start.
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' }}
@@ -759,6 +778,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 2
+      - uses: ./.github/actions/build-test-server
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -780,22 +800,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      # The hash is computed by a step, not by the hash function of the expressions: in this job a step that reads files in
-      # its expressions must carry the measuring guard (ci-check-job-measures-everything.test.ts),
-      # and the preparation before `setup` must not. Same key as the other jobs.
-      - name: Hash the lockfiles
-        id: lockhash
-        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
 
       - name: Install server deps (root)
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
@@ -893,6 +897,8 @@ jobs:
         timeout-minutes: 15
         env:
           GOMAXPROCS: '4'
+          # At most 2 compilers at once: 5 together at ~1.5 GB each starved the runner slice.
+          PARALLEL_JOBS: '2'
         run: bun run typecheck
 
       # The ROOT `lint`, run from the repo root, and both halves of that matter.
@@ -943,12 +949,12 @@ jobs:
       #    con un file taggato male esce 1 elencando le tre violazioni. Il suo
       #    fratello sulle spec, `lint:openspec`, invece gira (sotto, dopo
       #    `check:spec-coverage`).
-      #  · `check:lockfile` — è la versione «una botta sola» per l'umano (root,
+      #  · `check lockfile` — è la versione «una botta sola» per l'umano (root,
       #    client, landing). In CI gli stessi tre lockfile sono già coperti dai
       #    due install qui sopra più il passo `landing/` dedicato, senza pagare
       #    un terzo `bun install` completo.
-      #  · `check:contrast`, `check:field`, `check:painted`, `check:landing`,
-      #    `check:copy` — girano su `landing/dist`, cioè su un sito GIÀ
+      #  · `check contrast`, `check field`, `check painted`, `check landing`,
+      #    `check copy` — girano su `landing/dist`, cioè su un sito GIÀ
       #    costruito che nessun workflow costruisce: vivono nel deploy manuale
       #    del sito, non nella CI dell'app.
       #
@@ -984,6 +990,19 @@ jobs:
       # (`scripts/english-words.txt`), which is why no install step is needed
       # and why the verdict is the same on every machine.
 
+      # Merge group: the shared budgets (bloat, bundle) judge the growth a PR brings against the commit the group
+      # sits on (it holds the groups ahead), not against main, or a PR behind a client PR inherits that PR's growth.
+      # The two variables reach every later step of the job; elsewhere they stay unset and origin/main applies.
+      - name: Judge the shared budgets against the merge group base
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          GROUP_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
+        run: |
+          if [ -z "$GROUP_BASE_SHA" ]; then echo "not a merge group: the budgets judge against origin/main"; exit 0; fi
+          git fetch --no-tags --depth=2 origin "$GROUP_BASE_SHA"
+          echo "BLOAT_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"
+          echo "BUNDLE_BASE_REF=$GROUP_BASE_SHA" >> "$GITHUB_ENV"
+
       - name: Static guard rails (any in 6 ratcheted files / NUL / unreferenced code (an import from a test counts as a use) / eslint-disable / test skip / long dash / bloat / UI language / E2E sleeps)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
@@ -1006,7 +1025,7 @@ jobs:
           # step runs main may already hold a NEWER merge, and diffing an older tree against it
           # reports the names that newer merge removed as "added" (bbff9377e, acd7ff8a4).
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            bun x -y @armonia-io/spec-flow@0.10.0 check-names --base HEAD^1
+            node_modules/.bin/spec-flow check-names --base HEAD^1
           else
             bun run check:names
           fi
@@ -1043,6 +1062,17 @@ jobs:
               node_modules/.bin/spec-flow check-design-system --changed ""
             fi
           fi
+
+      # spec-flow D28 (stack) and D29 (readable folders), warnings only: both exit 0 in "warn"
+      # mode, and continue-on-error covers the "could not measure" exit too. The two baselines hold
+      # the debt of 2026-12-28, so the output lists what got worse since then, plus the standing
+      # gaps of the Rust CI (clippy, cargo deny). About 7 seconds.
+      - name: Stack and folder warnings (spec-flow D28, D29)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          node_modules/.bin/spec-flow check-stack
+          node_modules/.bin/spec-flow check-structure
 
       # `check:spec-coverage` chiude la fila e misura il legame fra i requisiti di
       # `openspec/specs/` e i test che dicono di provarli. Non l'ha inventato:
@@ -1141,6 +1171,12 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bun run check:deadcode-blindspots
 
+      # THE ACCESS GATE IN RUST (native/gate, RUSTSRV-04), on the truth table the unit test
+      # was recorded on. It skips itself when neither the crate nor the table changed.
+      - name: Access gate in Rust, on its truth table
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: ./.github/actions/test-gate-crate
+
       # Il prefisso di una migration non è una scelta libera di chi scrive il
       # file. Col contatore due card in parallelo se lo prendevano uguale senza
       # potersene accorgere: il numero si sceglie alla NASCITA e si verifica
@@ -1206,6 +1242,26 @@ jobs:
           fi
           node_modules/.bin/spec-flow check-work-ref --base "$BASE"
 
+      # THE RUST TWIN (RUSTSRV-12). The Rust server answers and Bun is its fallback: a change to the
+      # production code of server/ with no .rs file is red, unless a commit says `Bun-only: <reason>`.
+      # Commit messages and the same range as `Req:` above. Delete once Bun is no longer the fallback.
+      - name: A change to the Bun server has its twin in Rust
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            git fetch --no-tags --unshallow origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" "$GITHUB_SHA" 2>/dev/null \
+              || git fetch --no-tags origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+            BASE="origin/$BASE_REF"
+          else
+            git fetch --no-tags --unshallow origin "$GITHUB_SHA" 2>/dev/null || git fetch --no-tags origin "$GROUP_BASE"
+            BASE="$GROUP_BASE"
+          fi
+          bun run check:rust-twin -- "$BASE"
+
       # Guards a real production contract: the dev-only pane mutation log must
       # never reach the shipped bundle. The script has existed since phase 30
       # and, like typecheck:e2e, had never been wired to a workflow — so the
@@ -1240,9 +1296,16 @@ jobs:
         # spunta finche' i runner restano rumorosi. Ora l'astensione lascia un
         # warning annotato sulla run: la pipeline prosegue, ma nessuno puo' leggere
         # quel verde come «le latenze sono a posto».
+        # The yardstick is the BASE COMMIT, served and measured next to HEAD on this same runner:
+        # the group base on merge_group, the first parent on a push (checkout depth 2). A recorded
+        # number judged the runner's CPU instead: 3.53 to 6.57 ms for one same route on 25-26/12.
+        env:
+          GROUP_BASE_SHA: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || '' }}
         run: |
+          base="${GROUP_BASE_SHA:-HEAD^1}"
+          git cat-file -e "$base^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$base"
           set +e
-          bun run check:route-latency
+          bun run check:route-latency -- --base="$base"
           rc=$?
           set -e
           # A self-hosted light node with no baseline of its own is compared against
@@ -1323,6 +1386,7 @@ jobs:
           name: route-latency-baseline-${{ runner.environment == 'self-hosted' && 'ci-light' || 'ci' }}
           path: scripts/route-latency-baseline.ci*.json
           if-no-files-found: ignore
+          retention-days: 3
 
       # CLICK -> INK: the milliseconds between the gesture and the first frame
       # that has PAINTED the answer, on the three most frequent gestures. The
@@ -1354,6 +1418,12 @@ jobs:
           bun run check:ink
           rc=$?
           set -e
+          # Binds only on the reference runner: on a shared self-hosted node a red is load
+          # noise (9 of 11 merge-group reds, 21-22/12). The PR job `ink-budget` stays blocking.
+          if [ "$rc" -eq 1 ] && [ "$RUNNER_ENVIRONMENT" = "self-hosted" ]; then
+            echo "::warning title=Click-to-ink oltre il budget su un runner non di riferimento::Il budget vincola solo sul runner GitHub-hosted (job ink-budget della PR). Rimisura a macchina ferma prima di crederci."
+            exit 0
+          fi
           if [ "$rc" -eq 2 ]; then
             echo "::warning title=Click-to-ink non misurato::Il banco non ha prodotto nessun numero su questo runner. Questo verde NON dice niente sulla latenza click-to-ink: la spec gira anche nel job E2E, guarda li' se l'app e' rotta."
             exit 0
@@ -1367,7 +1437,8 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name != 'pull_request' }}
         run: |
           if [ -f test-results/ink-latency.json ]; then
-            bunx spec-flow check-perf
+            # Same rule as check:ink above: annotate, never fail, on a self-hosted node.
+            if ! bunx spec-flow check-perf && [ "$RUNNER_ENVIRONMENT" != "self-hosted" ]; then exit 1; fi
           else
             echo "::warning title=check-perf non eseguito::check:ink non ha prodotto risultati su questo runner."
           fi
@@ -1393,14 +1464,15 @@ jobs:
       # of the change that caused it. If it ever needs to leave the PR path
       # entirely, its home is e2e-nightly.yml.
       #
-      # Note that until the baseline is recorded this step costs nothing at all:
-      # the script answers "never recorded" BEFORE spawning the bench.
+      # WHERE THE STEP LIVES NOW: the job `growth` below (steps "Long-session growth
+      # budget", Chromium and WebKit), which runs on push only. The choice is
+      # written: after the merge, never on the PR, for the ten-minute cost above.
   # THE PR SHARE OF THE UNIT TESTS, parallel to `gates` (card 9ef4b88e: verdict p50 <= 3 min).
   # They used to run in series with typecheck, lint and the static guard rails inside `gates`; now the jobs
   # prepare and measure at the same time, and the verdict waits for the longest of them. The CI script guards are `pr-guards`. Merge group and push never run it:
   # their unit shards and gates-2 judge the same things there.
   pr-unit:
-    timeout-minutes: 15
+    timeout-minutes: 40
     needs: [changes, light-placement]
     if: ${{ !cancelled() && needs.changes.outputs.proven != 'true' && github.event_name == 'pull_request' }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
@@ -1431,22 +1503,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      # The hash is computed by a step, not by the hash function of the expressions: in this job a step that reads files in
-      # its expressions must carry the measuring guard (ci-check-job-measures-everything.test.ts),
-      # and the preparation before `setup` must not. Same key as the other jobs.
-      - name: Hash the lockfiles
-        id: lockhash
-        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
 
       - name: Install server deps (root)
         # node-pty's postinstall runs under Bun, whose bundled undici lacks
@@ -1497,9 +1553,20 @@ jobs:
           done
           exit 1
 
+      - name: Prepare the Rust turn host
+        id: turn-host
+        if: ${{ github.event_name == 'pull_request' && steps.setup.outcome == 'success' }}
+        uses: ./.github/actions/prepare-turn-host
+        with:
+          test: "true"
+
+      # The release smoke and the test server age test start the server program.
+      - uses: ./.github/actions/build-test-server
+        if: ${{ github.event_name == 'pull_request' && steps.setup.outcome == 'success' }}
+
       - name: Unit + integration tests of the files this pull request touches
         id: pr-unit
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && github.event_name == 'pull_request' && steps.turn-host.outcome == 'success' }}
         run: |
           git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}" +main:refs/remotes/origin/main 2>/dev/null \
             || git fetch --no-tags origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" +main:refs/remotes/origin/main
@@ -1533,20 +1600,6 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # Same hash and key as `pr-unit`: a cache `gates` or `pr-unit` saved is restored here.
-      - name: Hash the lockfiles
-        id: lockhash
-        run: echo "h=$(cat bun.lock client/bun.lock .bun-version | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-gates-${{ runner.os }}-${{ runner.arch }}-${{ steps.lockhash.outputs.h }}
-
       # Root deps only (`yaml` and the test runner of light-placement.jobs.test.ts); no node-pty, no client.
       - name: Install server deps (root)
         run: bun install --frozen-lockfile --ignore-scripts
@@ -1579,6 +1632,7 @@ jobs:
           bash scripts/prep-lane.test.sh
           bash scripts/ci-cancel-superseded.test.sh
           python3 deploy/permanent-node/ci-governor.py --selftest
+          python3 deploy/cloud-node/test_node_pool.py
           bash scripts/ci-permanent-reserve.test.sh
           bash scripts/ci-rerun-starved.test.sh
           bash scripts/ci-stranded-booking.test.sh
@@ -1717,6 +1771,21 @@ jobs:
       - name: Governatore dei runner permanenti (ci-governor)
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: python3 deploy/permanent-node/ci-governor.py --selftest
+
+      # The permanent node's disk guard on offload copies. The failure it guards: a
+      # copy deleted under a live offload run because only the folder's date was read
+      # (10/12); the run's alive file (w/.vivi) must keep it. Dry run in a fake
+      # folder, nothing deleted; about 5 s.
+      - name: Guardiano del disco e copie offload vive (node-disk-guard-alive)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash deploy/permanent-node/test-node-disk-guard-alive.sh
+
+      # The watchdog of the permanent node, in the same Python as the Mac that runs it. The failure it
+      # guards: the folders of the Rust server not read as node code, red here and run by nobody while
+      # the node sat down for two hours (01/01/2027). Fake node, no network, about a minute.
+      - name: Guardiano del nodo permanente (node-pool)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: python3 deploy/cloud-node/test_node_pool.py
 
       # The booking of the permanent node's runners. The failure it guards: one
       # runner booked by two runs, so a shard queues behind another run. About 20 s.
@@ -1880,6 +1949,155 @@ jobs:
           fi
           exit "$rc"
 
+  # CLICK TO INK ON THE PULL REQUEST (card 37b02528, spec-flow D12). Until now the budget ran only after the
+  # merge (`gates`, push), so a slow gesture reached main before anything measured it. Here it blocks the PR:
+  # a bench that produces no number is RED (exit 2 is not forgiven), and so is a result file with fewer than
+  # 10 measured gestures. The INP of the engine source is judged in the same job, in WebKit.
+  ink-budget:
+    timeout-minutes: 60
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    # Always the reference runner: this is the blocking measure, never a shared light node.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/build-test-server
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Node
+        id: setup-node
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Setup Node (retry)
+        if: ${{ steps.setup-node.outcome == 'failure' }}
+        timeout-minutes: 4
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Install server deps (root)
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Rebuild node-pty (Linux)
+        run: npm rebuild node-pty
+
+      - name: Rimetti il bit +x sugli spawn-helper (il postinstall e' stato saltato)
+        run: bun run scripts/fix-node-pty-exec-bit.ts
+
+      - name: Install client deps
+        run: bun install --frozen-lockfile
+        working-directory: client
+
+      - name: Install Playwright browsers (Chromium and WebKit)
+        id: setup
+        uses: ./.github/actions/playwright-browsers
+        with:
+          browsers: chromium webkit
+
+      # The build died once on a loaded shared runner with no error (a killed process, the same bundle built
+      # fine on the previous run): one retry, a real compile error fails twice.
+      - name: Build client for the ink bench
+        run: bun run build:client || bun run build:client
+
+      # Exit 1 = over budget, exit 2 = nothing measured: BOTH stop the pull request.
+      - name: Click-to-ink budget (pull request, blocking)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bun run check:ink
+
+      - name: Click-to-ink budget (spec-flow check-perf)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          test -f test-results/ink-latency.json || { echo "::error title=check-perf::no test-results/ink-latency.json: the bench measured nothing"; exit 1; }
+          n=$(bun -e 'const r=JSON.parse(require("fs").readFileSync("test-results/ink-latency.json","utf8"));console.log(Object.keys(r.gestures??{}).length)')
+          echo "measured gestures: $n"
+          if [ "$n" -lt 10 ]; then
+            echo "::error title=check-perf::only $n gestures measured, at least 10 are required"
+            exit 1
+          fi
+          bunx spec-flow check-perf
+
+      # The engine source of INP. While its baseline is not recorded the run records it and hands it over as an
+      # artifact to commit (`scripts/inp-shell-baseline.json`); once recorded, a measure over budget is red.
+      - name: Interaction responsiveness budget (engine)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: |
+          if grep -A3 '"engine"' scripts/inp-shell-baseline.json | grep -q '"recorded": false'; then
+            bun run check:inp-shell -- --source=engine --update-baseline
+            echo "::warning title=INP engine baseline recorded::Commit scripts/inp-shell-baseline.json from the artifact: until then this run only records, it does not judge."
+          else
+            bun run check:inp-shell -- --source=engine
+          fi
+
+      - name: Upload the recorded INP baseline
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: inp-shell-baseline
+          path: scripts/inp-shell-baseline.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Upload the ink measurements
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ink-latency
+          path: test-results/ink-latency.json
+          if-no-files-found: ignore
+          retention-days: 3
+
+      # SMOOTHNESS AND REST COST ON THE PULL REQUEST (card d9569283). Scrolling a transcript, dragging on the board,
+      # absorbing a streamed answer and an idle chat were measured by benches nobody ran on a PR. Here each is a
+      # blocking step: exit 1 = over budget, exit 2 = nothing measured, and BOTH stop the pull request (a bench that
+      # measures nothing must not read as green). All four run even when one is red, so a run names every regression.
+      # Profile `ci`: budgets at the 60 Hz the runner paints at (`scripts/budgets/ci/`). The developer baselines are
+      # recorded at 120 Hz and exited 2 on every CI run, which is why these two gates had left the workflow.
+      - name: Frame and idle budgets (full speed)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          TOPICS_BUDGET_PROFILE: ci
+          # Busy ratio measured on this runner (run 50702959147): 1.73x; limit = measure x1.4. The cost ratio keeps its 1.5.
+          TOPICS_STREAM_BUSY_RATIO_MAX: "2.5"
+        run: |
+          rc=0
+          bun run check:scroll-fluidity || rc=1
+          bun run check:drag || rc=1
+          bun run scripts/bench/streaming.ts || rc=1
+          npx playwright test tests/e2e/idle-frame-budget.spec.ts --project=chromium --reporter=list || rc=1
+          exit "$rc"
+
+      # THE SAME BENCHES IN A FIXED QUOTA: one core and 2 GB shared by the browser and the test server, which is
+      # what a small user machine gives the app. A stall that stays under the budget at full speed (the work fits
+      # in the idle cores) goes over it here. The budgets of this profile live in `scripts/budgets/limited/`, measured
+      # on the runner under the quota; the CPU-at-rest ceiling loosens with TOPICS_BUDGET_PROFILE.
+      # The log of each command says which branch of in-quota.sh ran (systemd, sudo, taskset).
+      # With taskset only the CPU is squeezed; the 2 GB ceiling is NOT enforced.
+      - name: Frame and idle budgets (limited resources, 1 CPU and 2 GB)
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          TOPICS_BUDGET_PROFILE: limited
+          # One pinned core runs server, browser and test together: waits get 4x.
+          TOPICS_TEST_TIME_SLACK: "4"
+          # Under the quota (run 50702959147): busy 2.13x; limit = measure x1.4.
+          TOPICS_STREAM_BUSY_RATIO_MAX: "3"
+          # Cost ratio under the quota only: a clean build read 1.49x (run 51091580215), 1.20x (51100330982)
+          # and 1.41x (51106183877), too close to 1.5; the injected defect read 3.56x and 4.91x.
+          TOPICS_STREAM_COST_RATIO_MAX: "2"
+        run: |
+          rc=0
+          scripts/in-quota.sh bun run check:scroll-fluidity || rc=1
+          scripts/in-quota.sh bun run check:drag || rc=1
+          scripts/in-quota.sh bun run scripts/bench/streaming.ts || rc=1
+          scripts/in-quota.sh npx playwright test tests/e2e/idle-frame-budget.spec.ts --project=chromium --reporter=list || rc=1
+          exit "$rc"
+
   check:
     timeout-minutes: 30
     needs: [changes, unit, gates, pr-unit, pr-guards, gates-2]
@@ -1957,7 +2175,7 @@ jobs:
     needs: [changes, hcloud]
     # Not on a pull request: `changes` makes its plan. Merge group and push plan the
     # whole tier here, as always.
-    if: ${{ !cancelled() && needs.changes.result == 'success' && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') }}
     # No prep runner online: the run's booked Hetzner runners (`bundle`, permanent, they take a shard after it) before
     # GitHub, or the booked runners sit idle while this job queues there (11/12, run 48696908665).
     runs-on: ${{ needs.hcloud.outputs.attempt == format('{0}', github.run_attempt) && (fromJSON(needs.hcloud.outputs.placement || '{}').prep || fromJSON(needs.hcloud.outputs.placement || '{}').bundle) || 'ubuntu-24.04' }}
@@ -2031,6 +2249,7 @@ jobs:
         # the diff reaches (plus a fixed smoke and `playwright test --only-changed`), and
         # the plan holds only those. Whatever it cannot link, or whatever fails, leaves the
         # whole tier. The push to main always plans the whole tier.
+        # E2E_TIER=pr also leaves out the specs of scripts/e2e-quarantine.json (they run in e2e-nightly.yml).
         run: |
           only=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -2040,6 +2259,8 @@ jobs:
             fi
           fi
           bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
+          # What the same tier cost in the last merge groups: it wins over the nightly, which runs more tests per file.
+          bash scripts/ci-state-file.sh get e2e-durations-queue.json scripts/e2e-durations-queue.json
           if bun run scripts/e2e-plan-shards.ts 16 --out plan "${only[@]}"; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
             if [ "${#only[@]}" -gt 0 ]; then
@@ -2082,7 +2303,7 @@ jobs:
   #     using the PC, when it sees the job below running. It publishes PC_CI=1
   #     on the repository while it can take shards; with PC_CI=0 the job does
   #     not wait for it.
-  #  2. The permanent node topics-permanent-node (one Hetzner cx53 always on, 29.49 EUR a
+  #  2. The permanent node topics-permanent-node (one rented server always on, a flat
   #     month, shared with a Topics node that comes first): 4 persistent
   #     runners `permanent` and one `permanent-prep` (deploy/permanent-node/ci-runners.sh). A
   #     run books the idle ones by adding its own label to them
@@ -2266,7 +2487,11 @@ jobs:
           retention-days: 1
 
   e2e:
-    timeout-minutes: 25
+    # 25 was too close: shard 6 took 15 to 21 minutes of tests plus 3 of setup on the same code, by the
+    # speed of the GitHub machine it got. On 23/12 it was cut at 25:14 with nothing red (run 51459441895), and the
+    # whole merge group was thrown away with it. 40 was too close again on 30/12: 35 minutes in the group of
+    # #6638, and four shards cut a few tests from the end in the rehearsal of #6669 (run 52786495819).
+    timeout-minutes: 55
     # Per SHARD, from the map of the `hcloud` job (see the top of it): PC, permanent
     # node, or ubuntu-latest for a shard the map does not name. The map is only
     # good for the attempt that made it: "Re-run failed jobs" keeps the outputs of
@@ -2287,7 +2512,7 @@ jobs:
     # reaches main unmeasured. The board reads a pull request run whose e2e jobs are all
     # skipped, with `changes` green, as "e2e in the merge group" (E2E_DEFERRED_TO_QUEUE in
     # server/services/ci-evidence.ts), not as NOT MEASURED. scripts/ci-pr-jobs.test.ts.
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare-e2e.result == 'success' }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.e2e_full == 'true') && needs.prepare-e2e.result == 'success' }}
     # WHEN NOTHING THE SHARDS READ HAS CHANGED the matrix is the single job `e2e (0)`
     # and only its first step runs; every other step of this job carries
     # `needs.changes.outputs.e2e != 'false'`. It ends `success`, which is what the
@@ -2397,6 +2622,8 @@ jobs:
 
       - uses: actions/checkout@v5
         if: ${{ needs.changes.outputs.e2e != 'false' }}
+      - uses: ./.github/actions/build-test-server
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
 
       - name: Setup Bun
         if: ${{ needs.changes.outputs.e2e != 'false' }}
@@ -2420,18 +2647,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      # SETUP CACHE (critical path): node_modules by the hash of the lockfiles, shared by every
-      # job and run. The installs below still run and only verify.
-      - name: Restore node_modules
-        continue-on-error: true
-        if: ${{ needs.changes.outputs.e2e != 'false' }}
-        uses: actions/cache@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
 
       - name: Install server deps (root)
         if: ${{ needs.changes.outputs.e2e != 'false' }}
@@ -2542,9 +2757,8 @@ jobs:
       # The pull request's bundle cache (steps `bundle-key`, `bundle-cache`) went with the
       # pull request's e2e on 18/12/2026: the two references below now read empty on every
       # event, so BUNDLE_OUTCOME is the outcome of `bundle` and TOPICS_BUILD_SHA is empty,
-      # exactly what the merge group and push always got. The text stays as it was because
-      # the queue's drift gate (GATE-37) cannot declare this step's line again: it is
-      # already in .github/ci-queue-changes.txt on main. Drop them with the next declared change here.
+      # exactly what the merge group and push always got. Drop them with the next declared
+      # change to this step (.github/ci-queue-changes/).
       - name: Build client, and install Playwright browsers (Chromium + WebKit) meanwhile
         if: ${{ needs.changes.outputs.e2e != 'false' }}
         shell: bash scripts/e2e-stop-on-red.sh {0}
@@ -2574,6 +2788,10 @@ jobs:
             exit 1
           fi
           cat "$build_log"
+
+      - name: Prepare the Rust turn host
+        if: ${{ needs.changes.outputs.e2e != 'false' }}
+        uses: ./.github/actions/prepare-turn-host
 
       # global-setup.ts and server/browser-service.ts auto-discover a cached
       # Chromium only under macOS's `~/Library/Caches/ms-playwright` layout,
@@ -2680,6 +2898,8 @@ jobs:
           bun run check:e2e-touched --base="$GROUP_BASE"
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
+          E2E_PR_NUMBER: ${{ github.event.merge_group.head_ref }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
           E2E_STOP_TOKEN: ${{ github.token }}
 
@@ -2781,7 +3001,7 @@ jobs:
             test-results/countdown-shots/
             test-results/artifacts/*board-work-countdown*/video.webm
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
           overwrite: true
 
       - name: Upload board filter shots
@@ -2886,6 +3106,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v5
 
@@ -2909,15 +3130,6 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 20
-
-      - name: Restore node_modules
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            node_modules
-            client/node_modules
-          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'client/bun.lock', '.bun-version') }}
 
       # The same installs as an e2e shard (see there why --ignore-scripts, the rebuild and the +x bit).
       - name: Install deps
@@ -2962,6 +3174,9 @@ jobs:
           test -x "$bin"
           echo "path=$bin" >> "$GITHUB_OUTPUT"
 
+      - name: Prepare the Rust turn host
+        uses: ./.github/actions/prepare-turn-host
+
       # The pull request's diff against its base, as the PR `e2e (0)` did until 18/12/2026.
       # Exit 2 (no merge base) or 1 (a red spec) is a warning here, never the verdict.
       - name: E2E dei file toccati (pull request, per gli scatti)
@@ -2972,6 +3187,8 @@ jobs:
           git fetch --no-tags --unshallow origin "+refs/heads/${{ github.base_ref }}:refs/remotes/origin/${{ github.base_ref }}" "${{ github.sha }}"
           bun run check:e2e-touched --base="origin/${{ github.base_ref }}"
         env:
+          GH_TOKEN: ${{ github.token }}
+          E2E_PR_NUMBER: ${{ github.event.pull_request.number }}
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
 
       - name: Warn on a red touched spec
@@ -3033,6 +3250,7 @@ jobs:
     continue-on-error: true
     permissions:
       contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -3066,6 +3284,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload e2e-screens
+        id: upload
         if: ${{ steps.review.outputs.count != '0' }}
         uses: actions/upload-artifact@v4
         with:
@@ -3075,6 +3294,17 @@ jobs:
           retention-days: 7
           compression-level: 0
           overwrite: true
+
+      # Only on an all-green matrix: a re-run of a failed shard merges again, and
+      # needs the copies of the shards that passed.
+      - name: Delete the shard copies of the screens
+        if: ${{ needs.e2e.result == 'success' && steps.upload.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("e2e-screens-shard-")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
 
   # THE LIVING-DOC ON specflow.armonia.io, REPUBLISHED BY EVERY PUSH TO MAIN.
   #
@@ -3097,11 +3327,15 @@ jobs:
   # not exist there). The openspec lint, which can be fixed in the repo, is a
   # blocking step of `gates`; here it only guards what gets published.
   #
+  # A PUSH THE QUEUE ALREADY JUDGED RUNS NO TEST: the reports are those of the merge group
+  # that tested this same commit (`queue_run`). Without it the job skipped every push that
+  # came from the queue, that is nearly all of them, and the page stood still.
+  #
   # Two pushes close together publish in the order they FINISH: an older run
   # with slower shards can land after a newer one, until the next push.
   living-doc:
     needs: [changes, unit, e2e, light-placement]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.e2e != 'false' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure') }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (needs.changes.outputs.queue_run != '' || (needs.changes.outputs.e2e != 'false' && (needs.e2e.result == 'success' || needs.e2e.result == 'failure'))) }}
     runs-on: ${{ needs.light-placement.outputs.label != '' && needs.light-placement.outputs.label || 'ubuntu-24.04' }}
     timeout-minutes: 15
     # The job can be red (its own row says so) without turning the run red:
@@ -3145,6 +3379,8 @@ jobs:
           pattern: specflow-e2e-report-*
           path: specflow-reports
           merge-multiple: true
+          run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Download the unit JUnit
         uses: actions/download-artifact@v4
@@ -3152,6 +3388,8 @@ jobs:
         with:
           name: specflow-unit-junit
           path: test-results
+          run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Merge the shard reports
         run: |
@@ -3227,7 +3465,8 @@ jobs:
         os: ${{ fromJSON(needs.changes.outputs.tauri_systems || '["macos-latest","windows-latest","ubuntu-latest"]') }}
     # The ubuntu leg to a permanent-light runner when the pool is online; macOS and
     # Windows stay on GitHub (card e2e2c6c9: out of scope).
-    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || matrix.os }}
+    # macOS on the Intel pool, for the reason written at process-groups.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && needs.light-placement.outputs.label != '') && needs.light-placement.outputs.label || (matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -3284,15 +3523,27 @@ jobs:
       # their users have no sudo, and this step would turn the job red there.
       - name: Install Linux webview deps
         if: ${{ matrix.os == 'ubuntu-latest' && runner.environment == 'github-hosted' }}
+        timeout-minutes: 32
+        # On 25/12 this step hung up to the job's 45 minute ceiling (run 51725539654) and dropped the PR
+        # from the merge queue: each attempt is now cut off and tried once more.
+        # `sudo timeout`, not `timeout sudo`: the kill has to reach apt and dpkg, which run as root.
         run: |
           mkdir -p ~/apt-debs/partial
           sudo rm -f /var/lib/man-db/auto-update
           bash scripts/ci-apt-drop-microsoft.sh
-          sudo apt-get update
-          sudo apt-get install -y -o Dir::Cache::Archives="$HOME/apt-debs" \
-            libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev \
-            librsvg2-dev patchelf
+          for attempt in 1 2; do
+            if sudo timeout -k 30s 3m apt-get update &&
+              sudo timeout -k 30s 10m apt-get install -y -o Dir::Cache::Archives="$HOME/apt-debs" \
+                libwebkit2gtk-4.1-dev libgtk-3-dev \
+                libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libappindicator3-dev \
+                librsvg2-dev patchelf; then
+              break
+            fi
+            if [ "$attempt" = 2 ]; then exit 1; fi
+            echo "::warning::webview deps: attempt $attempt failed or timed out, retrying"
+            # A killed install leaves dpkg half-configured and every later apt-get refuses to run.
+            sudo timeout -k 30s 2m dpkg --configure -a || true
+          done
           sudo chown -R "$USER" ~/apt-debs
           rm -rf ~/apt-debs/partial ~/apt-debs/lock
 
@@ -3303,43 +3554,20 @@ jobs:
             desktop-tauri/src-tauri
             desktop-tauri/pty-bridge
             native
-          key: ${{ matrix.os }}
+          # READ ONLY (GATE-45). This job runs in the merge queue and never on main, and an entry saved
+          # by a merge group is readable by that group alone: every group compiled from zero and spent
+          # 2-4 more minutes saving 900 MB nobody could read. ci-cache-warm.yml writes the entry on main,
+          # with this same shared-key and these same workspaces (tests/unit/rust-cache.test.ts).
+          shared-key: tauri-${{ matrix.os }}
+          save-if: "false"
 
       - name: Build native addon
         shell: bash
         run: scripts/build-native-addon.sh
 
-      - name: Native git status parity
-        # Two files, and `bun test` without `--timeout` only raises the default
-        # for whichever one the preload is loading at that moment: the SECOND
-        # file (git-status.native.test.ts) stayed on bun's hardcoded 5000ms, and
-        # a slow Windows runner spawning real git processes for three repo
-        # shapes ran past it. Every other multi-file `bun test` in this repo
-        # already carries this flag (see tests/setup/bun-test-preload.ts); this
-        # step was the one outlier. Run 44988011790, windows-latest, 2026-11-22.
-        # `shell: bash` explicit: the default on windows-latest is pwsh, which
-        # does not expand `${VAR:-default}`.
-        shell: bash
-        run: bun test --timeout ${TOPICS_TEST_TIMEOUT_MS:-30000} native/parity.test.ts server/lib/git-status.native.test.ts
-
-      - name: Install Bun x64 compile runtime
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          npm install --prefix "$RUNNER_TEMP/bun-x64" --no-save --force "@oven/bun-darwin-x64@$(cat .bun-version)"
-          echo "BUN_DARWIN_X64_EXECUTABLE=$RUNNER_TEMP/bun-x64/node_modules/@oven/bun-darwin-x64/bin/bun" >> "$GITHUB_ENV"
-
-      - name: Build server sidecar
-        shell: bash
-        run: |
-          case "${{ runner.os }}" in
-            macOS) scripts/build-server-sidecar.sh macos; BIN=desktop-tauri/src-tauri/binaries/topics-server-universal-apple-darwin ;;
-            Windows) scripts/build-server-sidecar.sh windows; BIN=desktop-tauri/src-tauri/binaries/topics-server-x86_64-pc-windows-msvc.exe ;;
-            Linux) scripts/build-server-sidecar.sh linux; BIN=desktop-tauri/src-tauri/binaries/topics-server-x86_64-unknown-linux-gnu ;;
-          esac
-          mv native/topics_native.node native/topics_native.node.embedded-test
-          trap 'mv native/topics_native.node.embedded-test native/topics_native.node' EXIT
-          "$BIN" --native-selftest
+      # The disk scanner's own tests: the APFS clone folder runs on macOS, the listing by file id on Windows.
+      - name: Disk scanner tests
+        run: cargo test --release --locked --manifest-path native/disk/Cargo.toml
 
       # tauri-build validates that every externalBin resource EXISTS for the
       # host triple even under `cargo check` (it only reads their bytes in
@@ -3358,7 +3586,7 @@ jobs:
           ext=""
           case "$triple" in *windows*) ext=".exe" ;; esac
           mkdir -p binaries
-          for s in topics-server pty-bridge webrtc-bridge; do
+          for s in topics-server-rust topics-ai-bridge pty-bridge webrtc-bridge turn-host; do
             touch "binaries/$s-$triple$ext"
           done
 
@@ -3426,7 +3654,7 @@ jobs:
   # scripts/ci-supersede.test.ts fails when a new blocking job is missing here.
   inherit-verdict:
     name: inherited verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.result == 'success' && needs.changes.outputs.superseded != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -3463,7 +3691,7 @@ jobs:
   # `needs` lists EVERY blocking job: scripts/ci-supersede.test.ts fails when one is missing.
   verdict:
     name: verdict
-    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
+    needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

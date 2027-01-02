@@ -1,10 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "child_process";
 import { join } from "path";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_DATA_DIR } from "./helpers/test-server";
-import { openUserMenuLevel } from "./helpers/user-menu";
+import { openSettingsFromMenu } from "./helpers/user-menu";
+import { openProfileMenu } from "./helpers/open-perf-panel";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -43,14 +45,14 @@ test.describe.serial("Terminali vivi", () => {
     if (chatId) await deleteTopic(request, chatId);
   });
 
-  test("LIVETERM-01: «+» → Terminali vivi mostra il pane tmux, il suo schermo, e ci si scrive", async ({ page, request }) => {
+  test("LIVETERM-01: menu utente → Terminali vivi mostra il pane tmux, il suo schermo, e ci si scrive", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-01" });
     await resetPaneStore(request, [chatId!]);
     await goToApp(page);
 
-    // The «+» at the end of the tab bar, then its «live terminals» branch.
-    await page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first().click();
-    await page.getByTestId("pane-add-menu").getByTestId("live-terminals").click();
+    // The user menu, then its «live terminals» branch.
+    await openProfileMenu(page);
+    await page.getByTestId("live-terminals").click();
     const menu = page.getByTestId("live-terminals-list");
     await expect(menu).toBeVisible();
     const group = menu.getByTestId("live-terminals-group-tmux");
@@ -78,27 +80,25 @@ test.describe.serial("Terminali vivi", () => {
     test.info().annotations.push({ type: "spec", description: "LIVETERM-02" });
     await resetPaneStore(request, [chatId!]);
     await goToApp(page);
-    const plus = page.locator('[data-testid="pane-add-menu-trigger"][title="Add pane"]').first();
-    const branch = page.getByTestId("pane-add-menu").getByTestId("live-terminals");
+    const branch = page.getByTestId("live-terminals");
 
-    const level = await openUserMenuLevel(page, "view");
-    const toggle = level.getByTestId("topics-menu-live-terminals");
+    const level = await openSettingsFromMenu(page, "view");
+    const toggle = level.getByTestId("settings-liveTerminals");
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await plus.click();
-    await expect(page.getByTestId("pane-add-menu")).toBeVisible();
+    await openProfileMenu(page);
     await expect(branch).toHaveCount(0);
     await page.keyboard.press("Escape");
 
-    const again = await openUserMenuLevel(page, "view");
-    await again.getByTestId("topics-menu-live-terminals").click();
-    await expect(again.getByTestId("topics-menu-live-terminals")).toHaveAttribute("aria-checked", "true");
+    const again = await openSettingsFromMenu(page, "view");
+    await again.getByTestId("settings-liveTerminals").click();
+    await expect(again.getByTestId("settings-liveTerminals")).toHaveAttribute("aria-checked", "true");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await plus.click();
+    await openProfileMenu(page);
     await expect(branch).toBeVisible();
   });
 
@@ -109,13 +109,11 @@ test.describe.serial("Terminali vivi", () => {
     try {
       await resetPaneStore(request, [chatId!]);
       await goToApp(page);
+      await showPhoneBar(page);
       await page.getByTestId("mobile-chrome-profile").tap();
       const tools = page.getByTestId("profile-home-tools");
       await expect(tools).toBeVisible();
       await tools.getByTestId("sidebar-topics-menu").tap();
-      // On the phone the Topics items sit one floor down the sheet (A1).
-      const floor = page.getByTestId("user-menu-topics-entry");
-      if ((await floor.count()) > 0) await floor.tap();
       await page.getByTestId("live-terminals").tap();
       await expect(page.getByTestId("live-terminals-list").getByTestId(`live-terminals-row-tmux:${paneId}`)).toBeVisible({ timeout: 10_000 });
     } finally {

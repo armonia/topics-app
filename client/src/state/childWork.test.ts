@@ -3,7 +3,7 @@
  * @covers SUBAGENT-16
  */
 import { describe, expect, test } from 'bun:test';
-import { agentsAtWorkText, indexChildren, shownChildState } from './childWork';
+import { agentsAtWorkText, childLoaderState, indexChildren } from './childWork';
 import { agentsAtWorkBreakdown, agentsAtWorkUnder } from '../../../shared/live-work';
 import { t } from '../lib/i18n';
 import type { ChildAgentRow } from '../../../shared/live-work';
@@ -46,19 +46,14 @@ describe('agentsAtWorkUnder', () => {
   });
 });
 
-describe('shownChildState', () => {
-  test('a child that waits on agents at work is drawn at work', () => {
-    expect(shownChildState('awaiting', 3, [])).toBe('working');
-  });
-  test('a child that waits on a command of its own is drawn at work', () => {
-    expect(shownChildState('awaiting', 0, [{ kind: 'command' }])).toBe('working');
-  });
-  test('with nothing running it stays a clock: an owed result, a wake or a recurring cron is not work (18/11)', () => {
-    expect(shownChildState('awaiting', 0, [{ kind: 'subagent' }, { kind: 'wake' }, { kind: 'cron', recurring: true }])).toBe('awaiting');
+describe('childLoaderState', () => {
+  test('a child that waits on its own work is pending, whatever runs beneath it: its children work on their own rows', () => {
+    expect(childLoaderState('awaiting')).toBe('pending');
   });
   test('the other states pass through', () => {
-    expect(shownChildState('waiting', 2, [{ kind: 'command' }])).toBe('waiting');
-    expect(shownChildState('ended', 2, [])).toBe('ended');
+    expect(childLoaderState('working')).toBe('working');
+    expect(childLoaderState('waiting')).toBe('waiting');
+    expect(childLoaderState('ended')).toBe('ended');
   });
 });
 

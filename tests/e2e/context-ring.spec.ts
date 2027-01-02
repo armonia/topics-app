@@ -16,7 +16,7 @@ hermetic(test);
  * /api/context/live` — e verifichiamo tutto il resto per davvero: quale numero
  * disegna il ring, da quale sorgente dice di averlo preso, e cosa dice la
  * pastiglia d'avviso. La forma della risposta è quella prodotta da
- * `classifyContext` (server/usage/context-window.ts), coperta a sua volta dai
+ * `classifyContext` (scripts/lib/usage/context-window.ts), coperta a sua volta dai
  * suoi unit test.
  *
  * IL RIQUADRO NON C'È PIÙ, ed è il cambiamento che questo file pinna: l'avviso
@@ -220,8 +220,8 @@ test.describe.serial("Context ring — contesto reale + avviso accanto all'anell
     // I token, non la percentuale: «45%» a meno di metà finestra non spiega
     // niente, «450k» sì.
     await expect(notice).toHaveText("450k");
-    // La spiegazione intera sta nel tooltip, e dice COSTO, non capienza.
-    await expect(ring).toHaveAttribute("title", /costo per chiamata/);
+    // La spiegazione intera sta nel tooltip, e dice CONSUMO, non capienza.
+    await expect(ring).toHaveAttribute("title", /Ogni chiamata .* è un costo, non mancanza di spazio/);
     await expect(ring).not.toHaveAttribute("title", /quasi pieno/);
   });
 

@@ -21,7 +21,7 @@
  * Modulo puro: prende millisecondi, restituisce millisecondi e una frase. Chi lo
  * chiama tiene i cronometri (`MessageParts.tsx`).
  */
-import { formatDurationMs } from '../components/Chat/toolGrouping';
+import { durationText } from '../../../shared/duration';
 
 export interface TurnClockInput {
   /** Distanza dall'inizio del turno: il totale grezzo, attese comprese. */
@@ -59,13 +59,7 @@ export interface TurnClockView {
  * decimale è una misura vera, non un residuo del battito.
  */
 export function formatTurnElapsed(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const totalS = Math.floor(ms / 1000);
-  if (totalS < 60) return `${totalS}s`;
-  const totalM = Math.floor(totalS / 60);
-  if (totalM < 60) return `${totalM}m ${String(totalS % 60).padStart(2, '0')}s`;
-  const h = Math.floor(totalM / 60);
-  return `${h}h ${String(totalM % 60).padStart(2, '0')}m`;
+  return Number.isFinite(ms) && ms >= 0 ? durationText(ms, { seconds: true }) : '';
 }
 
 export function turnClock({ elapsedMs, waitedMs, waitingMs }: TurnClockInput): TurnClockView {
@@ -86,7 +80,7 @@ export function turnClock({ elapsedMs, waitedMs, waitingMs }: TurnClockInput): T
       primaryMs: workedMs,
       workedMs,
       totalWaitedMs,
-      title: `Ferma da ${formatDurationMs(open)} in attesa di te. Lavorato ${formatDurationMs(workedMs)}, turno aperto da ${formatDurationMs(total)}`,
+      title: `Ferma da ${formatTurnElapsed(open)} in attesa di te. Lavorato ${formatTurnElapsed(workedMs)}, turno aperto da ${formatTurnElapsed(total)}`,
     };
   }
   if (totalWaitedMs > 0) {
@@ -96,7 +90,7 @@ export function turnClock({ elapsedMs, waitedMs, waitingMs }: TurnClockInput): T
       totalWaitedMs,
       // Il totale non sparisce: sparisce dal numero grande, resta a portata di
       // puntatore. Chi cerca «quando l'ho mandato» lo trova ancora.
-      title: `Lavorato ${formatDurationMs(workedMs)} · turno aperto da ${formatDurationMs(total)}, di cui ${formatDurationMs(totalWaitedMs)} in attesa di te`,
+      title: `Lavorato ${formatTurnElapsed(workedMs)} · turno aperto da ${formatTurnElapsed(total)}, di cui ${formatTurnElapsed(totalWaitedMs)} in attesa di te`,
     };
   }
   // Nessuna attesa: il turno è quello che è sempre stato, e non serve spiegare

@@ -288,32 +288,32 @@
     "24/10, the native prompt-cache keep-alive (PR #437). server/providers/native/provider.ts 1022 -> 1162: +140 the",
     "ping every 4.5 minutes after a turn (keepCacheWarm, its checks when a late timer fires, the round request built",
     "once for the turn and the ping), measured at -45% of the cold cache writes on the log of 18-24/10. Recorded by",
-    "hand, this row only."
+    "hand, this row only.",
+    "",
+    "2026-12-28, words standard (I18N-06): `client/src/lib/i18n-en.ts` 4058 -> 4277. Design works and the standard's keys",
+    "meet main's folders and mentions in the English catalogue. Recorded by hand, this row only.",
+    "29/12: duplication recorded 654 -> 668, by hand. Two blocks are twins on purpose, 23 and 22 lines: the person's",
+    "words kept by a compaction (user_words.rs) and the question whether the Keychain is unlocked. One copy is the",
+    "server's, the other the turn-host's, a program of its own that links none of the server's crates."
   ],
   "tolerance_pct": 5,
   "max_lines": 800,
   "min_clone_lines": 20,
-  "duplicated_lines": 219,
-  "clone_groups": 9,
-  "max_over_files": 159,
+  "duplicated_lines": 597,
+  "clone_groups": 23,
+  "max_over_files": 144,
   "files": {
     "client/src/App.tsx": 1140,
-
-    "client/src/components/Board/Card.tsx": 2350,
-
+    "client/src/components/Board/Card.tsx": 2275,
     "client/src/components/Board/FloatingTaskComposer.tsx": {
       "lines": 908,
       "why": [
         "2026-10-30, overflow dispatch (card 6d60b323): 790 on main -> 808, +18 the \"this Mac only\" mark settable when the card is created (the composer's menu), next to the machine choice it qualifies."
       ]
     },
-
-    "client/src/components/Board/KanbanBoardPane.tsx": 1561,
-
+    "client/src/components/Board/KanbanBoardPane.tsx": 1348,
     "client/src/components/Board/TaskDetail.tsx": 1471,
-
     "client/src/components/Browser/RemoteBrowserPanel.tsx": 1379,
-
     "client/src/components/Chat/ChatInput.tsx": {
       "lines": 2089,
       "why": [
@@ -321,7 +321,6 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2085 measured. Main 1930 -> 1944 bought +14 (the /model completion, the pinned model handed to the chip, the ⌘⇧M door); this branch +141 on top (the grouped menu, /resume host, control doors, and the /model completion rows typed as menu rows)."
       ]
     },
-
     "client/src/components/Chat/ChatPane.tsx": {
       "lines": 1313,
       "why": [
@@ -329,549 +328,478 @@
         "2026-10-03, merged with main 5125e396b (tornata 3b): 2092 measured. Main 1969 -> 1986 bought +17 (⌘F: the find bar and the chat finder, the pinned model for the route); this branch +106 on top (the command card replaces the old banner, the commands listed above)."
       ]
     },
-
     "client/src/components/Chat/MessageList.tsx": 2525,
-
     "client/src/components/Layout/GroupLayout.tsx": 1890,
-
-    "client/src/components/Layout/PaneTabBar.tsx": 1718,
-
+    "client/src/components/Layout/PaneTabBar.tsx": 1839,
     "client/src/components/Layout/PanelGrid.tsx": 2944,
-
     "client/src/components/Layout/StandaloneChatGroup.tsx": 1277,
-
     "client/src/components/Layout/hooks/usePaneOrdering.ts": 820,
-
-    "client/src/components/Layout/hooks/useProjectLayout.ts": 2002,
-
+    "client/src/components/Layout/hooks/useProjectLayout.ts": 1577,
     "client/src/components/MessageContent.tsx": {
       "lines": 1263,
       "why": [
         "2026-10-03, commands-ui: +5 on main (1537), the command mark drawn only for a name a menu knows."
       ]
     },
-
     "client/src/components/Project/FileExplorer.tsx": 1724,
-
     "client/src/components/Project/GitChanges.tsx": 1859,
-
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
-
-    "client/src/components/Shared/CommandPalette.tsx": 1085,
-
-    "client/src/components/Shared/ModelSelector/ModelList.tsx": 811,
-
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
-
     "client/src/components/Sidebar/TopicTree.tsx": 3290,
-
     "client/src/components/Terminal/SingleTerminalPane.tsx": 1620,
-
     "client/src/hooks/useChat.ts": 1189,
-
-    "client/src/hooks/usePanelLifecycle.ts": 2894,
-
+    "client/src/hooks/usePanelLifecycle.ts": 3097,
     "client/src/hooks/useRemoteBrowser.ts": {
       "lines": 1683,
       "why": [
         "2026-10-15, D4a mirror in pieces: 1661 measured. Main grew 1535 -> 1655 since the record; this branch +6, a large mirror event joined from its pieces (NATIVE-HOST-05). The joining itself lives in lib/domEventJoiner.ts, not here."
       ]
     },
-
     "client/src/hooks/useTauriBrowser.ts": 2212,
-
-    "client/src/lib/board.ts": 1488,
-
+    "client/src/lib/board.ts": 1613,
     "client/src/lib/buildSidebarItems.test.ts": 1073,
-
-    "client/src/lib/buildSidebarItems.ts": 1067,
-
-    "client/src/lib/i18n-en.ts": {
-      "lines": 4055,
-      "why": [
-        "2026-12-20, refused cloud as a queue brake (card 987a542f): 3860 -> 4055 measured after merging main. Main alone grew it 3860 -> 4052 since the last record (other cards' strings); this branch +3: the «cloud refused until HH:MM» brake text. --update-baseline refuses on the other files main grew past 800 lines, so the entry is raised by hand, as in the earlier records.",
-        "2026-11-29, fuso-del-dispositivo (PR 1903): 3860 measured after merging main (3854 there, 2 lines under the 3856 ceiling). This branch +6: the Appearance «Time zone» row (label, aria, device option, hint) and the scheduled card's «Follows the user» / «Fixed zone» choice.",
-        "2026-10-15, first-run (D6a): 3024 measured. Main 2863 -> 2992 since the last record (scheduled cards and the merges before them); this branch +32 on top, the strings of the first-run screen and its provider box.",
-        "2026-10-03, commands-ui: +56 on main (2790), the English twin of the same keys.",
-        "2026-10-03, merged with main 5125e396b (tornata 3b): 2863 measured. Main 2790 -> 2806 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
-      ]
-    },
-
-    "client/src/lib/i18n-it.ts": {
-      "lines": 4240,
-      "why": [
-        "2026-11-29, merged with main (card be63c357): 4240 measured. +6 over the 4234 ceiling are the readable-view strings of this card.",
-        "2026-10-15, live-terminals-launchd: 3393 measured on main 703294a85. The last +12 (over the 3381 ceiling) are the liveTerminals.* strings of #331, the menu of the terminals live on the Mac; the other +161 came in under the ceiling through D5f, D6a and D6d. Recorded by hand, this row only.",
-        "2026-10-03, commands-ui: +56 on main (3147), the strings of the three menu groups, /resume, the command card, /fast /rename /export, the week bar, the pinned line and the board hint.",
-        "2026-10-03, merged with main 5125e396b (tornata 3b): 3220 measured. Main 3147 -> 3163 bought +16 (the model selector, find-in-page and command-run strings); this branch +57 on top (the same commands-ui keys)."
-      ]
-    },
-
-    "client/src/lib/selectionStyles.ts": 1171,
-
+    "client/src/lib/buildSidebarItems.ts": 1298,
     "client/src/lib/tabLink.test.ts": 1016,
-
     "client/src/lib/tabLink.ts": 1050,
-
     "client/src/state/pane/reducers/panes.test.ts": 1188,
-
     "client/src/state/pane/reducers/panes.ts": 891,
-
     "client/src/state/signals.ts": 1089,
-
     "client/src/types/index.ts": {
       "lines": 1696,
       "why": [
         "2026-10-04, notifications-redesign (client half): 1647 on main, +23 measured. The two attention frames in the WS union (attention:init, attention:updated) and PhaseTier split from AttentionTier, which now has three lit tiers (needs-you, error, done)."
       ]
     },
-
     "client/src/ui-gallery/app/Container.tsx": 858,
-
     "client/src/ui/fixtures/pontesempio-org/cards.ts": 1737,
-
     "client/src/ui/fixtures/pontesempio-org/knowledge.ts": 1114,
-
     "client/src/ui/fixtures/orbit-org/cards.ts": 1648,
-
     "client/src/ui/fixtures/orbit-org/knowledge.ts": 1045,
-
     "desktop-tauri/pty-bridge/src/bridge.rs": 1275,
-
-    "desktop-tauri/src-tauri/src/browser_panes.rs": 5608,
-
+    "desktop-tauri/src-tauri/src/browser_panes.rs": 2983,
     "desktop-tauri/src-tauri/src/os_integration.rs": 1031,
-
     "desktop-tauri/src-tauri/src/perf_metrics.rs": 1059,
-
     "desktop-tauri/src-tauri/src/sidecar_boot.rs": 3179,
-
-    "desktop-tauri/src-tauri/src/window_chrome.rs": 2150,
-
-    "playwright.config.ts": 879,
-
+    "desktop-tauri/src-tauri/src/window_chrome.rs": 2271,
+    "native/server-app/src/wire/chat_api/sessions/ports.rs": 1327,
+    "native/server-app/src/wire/chat_api/topics/ports.rs": 913,
+    "native/server-app/src/wire/chat_api/turn/intake.rs": 933,
+    "native/server-app/src/wire/chat_around/wakes.rs": 822,
+    "native/server-app/src/wire/claude_code.rs": 1356,
+    "native/server-app/src/wire/fleet/machines/routes.rs": 936,
+    "native/server-app/src/wire/fleet/processes/routes.rs": 843,
+    "native/server-app/src/wire/landing.rs": 1119,
+    "native/server-app/src/wire/providers.rs": 899,
+    "native/server-app/src/wire/review.rs": 2663,
+    "native/server-attention/src/attention/store.rs": 1400,
+    "native/server-browser/src/service.rs": 1960,
+    "native/server-chat-api/src/ports.rs": 1373,
+    "native/server-chat-around/src/ports.rs": 890,
+    "native/server-chat/src/checks/topics_check.rs": 850,
+    "native/server-chat/src/driver/resume.rs": 845,
+    "native/server-chat/src/resume/ripresa_boot.rs": 931,
+    "native/server-claude-code/src/engine/process.rs": 953,
+    "native/server-claude-code/src/engine/tests/harness.rs": 812,
+    "native/server-claude-code/src/session/tracker.rs": 1073,
+    "native/server-dispatcher/src/fake.rs": 1145,
+    "native/server-dispatcher/src/launch.rs": 847,
+    "native/server-dispatcher/src/overflow.rs": 831,
+    "native/server-files/src/git.rs": 1153,
+    "native/server-fleet/src/commands/mod.rs": 821,
+    "native/server-fleet/src/primary/switch.rs": 979,
+    "native/server-landing/bun-glob/src/matcher.rs": 5645,
+    "native/server-landing/src/bin/driver_auto_merge.rs": 850,
+    "native/server-landing/src/records/report_probe.rs": 1072,
+    "native/server-landing/src/testing/flow.rs": 865,
+    "native/server-native-agent/src/access/auth.rs": 901,
+    "native/server-native-agent/src/guard/rm.rs": 1141,
+    "native/server-native-agent/src/session/provider.rs": 1423,
+    "native/server-native-agent/src/shell/lexer.rs": 3217,
+    "native/server-native-agent/src/shell/parser.rs": 1134,
+    "native/server-native-agent/src/subagent/native.rs": 1432,
+    "native/server-native-agent/src/subagent/runtime.rs": 885,
+    "native/server-providers/src/codex/provider.rs": 881,
+    "native/server-relay/src/protocol.rs": 837,
+    "native/server-relay/src/proxy.rs": 836,
+    "native/server-remote-agents/src/bin/cloud_driver.rs": 899,
+    "native/server-remote-agents/src/cloud/node.rs": 1324,
+    "native/server-review/src/bin/driver_checks.rs": 861,
+    "native/server-review/src/ci/phase.rs": 858,
+    "native/server-shared/src/driver/g6.rs": 910,
+    "native/server-shared/src/shared/types.rs": 2142,
+    "native/server-subagents/src/routes.rs": 1064,
+    "native/server-system-around/src/bin/parity_integrations.rs": 1022,
+    "native/server-tasks-api/src/board.rs": 1553,
+    "native/server-tasks-api/src/routes.rs": 1408,
+    "native/server-tasks/src/api.rs": 928,
+    "native/server-tasks/src/service/mapping.rs": 953,
+    "native/server-voice-call/src/bin/driver.rs": 930,
+    "native/server-voice-call/src/call/events.rs": 831,
+    "native/server-worktrees/src/cleanup/runner.rs": 853,
+    "native/server-worktrees/tests/cleanup.rs": 1123,
+    "playwright.config.ts": 1019,
     "relay/ponte-ws.test.ts": 969,
-
     "relay/ponte.test.ts": 809,
-
     "relay/src/ponte.ts": 933,
-
-
-    "scripts/board-arms.ts": 1136,
-
     "scripts/board-baseline.ts": 1222,
-
-    "scripts/board-cases.ts": 1750,
-
     "scripts/board-doctor.test.ts": 1056,
-
     "scripts/board-doctor.ts": 1624,
-
-    "scripts/board-vs-chat.ts": 1959,
-
     "scripts/check-identifier-language.ts": 868,
-
     "scripts/check-route-latency.ts": 1069,
-
-    "scripts/check-route-shadowing.test.ts": {
-      "lines": 1398,
-      "why": [
-        "2026-10-25, main merged after #425 emptied KNOWN: 1435 -> 1385, the three bench tests that used its entry gone; then 1398, the script run on its own tree takes a KNOWN entry of its own and is judged with and without ROUTE_SHADOWING_ROOT, and row SW7 (a break ends the switch, not the block) for a mutant that lived; rows, no new helpers.",
-        "2026-10-24, the mutants of the fix measured against main: 1362 -> 1367, a catch that goes on after a try whose path test held, and calls with no check verb that name a method (the loop over the method names moves off allow, now a check verb); rows, no new helpers.",
-        "2026-10-24, the round-3 fix measured row by row against main: 1274 -> 1362, one row per corpus id where it was worse than main (a factory parameter, a helper's own parameter, a type or a method name taken for the request, a callback's router, a try that leaves through its catch, a refusal with !==, a clause that may throw, a check verb in snake case or allow/throw) and one per mutant of the changed code; rows, no new helpers.",
-        "2026-10-24, verifiers of the round-3 fix: 1052 -> 1274, their cases transcribed one row per id (a stored read of the method, null and false as false, field names and callback parameters, the calls that check and the ones that only pass the method, a sub-router passed on or not, while and for conditions) plus one parametrized test per check verb and per method name and the injections on BY_ID; rows, no new helpers.",
-        "2026-10-24, verifiers of the switch branch: 885 -> 1052, their cases transcribed one row per id (a case written as a block, a refusal or guard the gate cannot read, a tail past one, an alias of the method, a clause that cannot be shown to fall through, a function typed to answer a value) plus their whole realistic.ts router; one row per case, no new helpers.",
-        "2026-10-24, review follow-ups of PR #424: 757 -> 885, the reviewer's 27 cases (switch on the method before the literal and around it, fallthrough, defaults that serve or refuse, ternaries, opaque method tests) transcribed one test per id, the boolean helper H1, the stale filter read from the environment and the script run on its own tree without ROUTE_SHADOWING_ROOT; each case is one row of router lines, so the file grows by rows, not by code."
-      ]
-    },
-
-    "scripts/check-route-shadowing.ts": {
-      "lines": 1434,
-      "why": [
-        "2026-10-25, measured on the file after main was merged in: 1428 on the branch -> 1417, the KNOWN entry #425 removed on main (1006 there).",
-        "2026-10-24, the round-3 fix measured row by row against main: 1345 -> 1358, a parameter is the request only for the function it belongs to (not a factory around the router, not a helper inside what is read), types and method names are not reads, a try that leaves through its catch keeps its winner, a body that refuses with !== and a clause entered past a statement stay unknown as on main, and snake_case, allow and throw read as check verbs; the callback rule goes. Same walk, so it stays in this file.",
-        "2026-10-24, verifiers of the round-3 fix: 1184 -> 1345, mostly the comment that lists what stays unknown and what stays a finding at a known cost; in code, a stored read of the method followed through the name it was stored in, null and false read as false, a field name or a callback parameter not taken for the request, a check told from a call that only passes the method, a sub-router passed on only when its answer is the request's, and a while or for condition read like an if. Same walk, so it stays in this file.",
-        "2026-10-24, verifiers of the switch branch: 1017 -> 1184, a third flow value for a break inside the switch being followed (so a case written as a block, a labelled break or a closure in a falling clause are read as the language runs them), a mark on every outcome that depends on a read of the method the gate cannot evaluate (an alias, method.toUpperCase(), a set or a call handed the method, but not a sub-router handed the path) so an unknown refusal or guard before the winner never becomes a finding, the body's own tests read below the top, and a function typed to answer a boolean or a literal kept out as a predicate. Each is a rule of the same walk, so it stays in this file.",
-        "2026-10-24, route-shadowing-gate (PR #424): 505 on main -> 1017, the check inside one router (findInnerShadows): it follows one request per method through the router's code (pathname and method only when they are the request's parameters, every name looked up the way the language scopes it, the earlier condition evaluated on the literal path, any return, throw, break or continue as leaving, a switch whose every case leaves, a match bound through a ternary on the method, a gate with no path test as the reason a method is not served, the methods the literal's own ifs, case or body refuse or switch on). It shares the path helpers and KNOWN with the claims, so it stays in this file."
-      ]
-    },
-
-    "server/attention/store.ts": {
-      "lines": 1298,
-      "why": [
-        "2026-10-04, notifications-redesign: new, the ONE writer of subject_attention (design 2.2, checked by server/attention/boundary.test.ts). Its pure parts already live apart (compose.ts, background-tasks.ts, the words in push-triggers.ts); splitting the writer would open a second door on the table."
-      ]
-    },
-
-    "server/browser-service.ts": 2486,
-
-    "server/browser-tools-handler.ts": 813,
-
-    "server/context/assemble.test.ts": 1244,
-
-    "server/context/assemble.ts": 1140,
-
-    "server/lib/claude-session-state.test.ts": 963,
-
-    "server/lib/claude-session-state.ts": 1025,
-
-    "server/lib/claude-session-tracker.test.ts": 1266,
-
-    "server/lib/claude-session-tracker.ts": 1199,
-
-    "server/lib/native-subagents.ts": 1128,
-
-    "server/lib/ripresa-boot.test.ts": 937,
-
-    "server/lib/ripresa-boot.ts": 1252,
-
-    "server/lib/tab-resolver.ts": 1018,
-
-    "server/mcp/topics-mcp-server.test.ts": 2573,
-    "server/mcp/tool-catalog.ts": 803,
-
-    "server/providers/acp.ts": 917,
-
-    "server/providers/claude-code.ts": 3847,
-
-    "server/providers/codex.ts": 1347,
-
-    "server/providers/index.ts": {
-      "lines": 841,
-      "why": [
-        "2026-10-06, muse-provider: new offender at 803, the muse case in createProvider plus the detect+register init block."
-      ]
-    },
-
-    "server/providers/muse.ts": {
-      "lines": 1048,
-      "why": [
-        "2026-10-06, muse-provider: new file, the Muse chat provider as a deliberate CodexProvider mirror (one-shot exec + sid resume, JSONL mapping, abort, usage). The mirror is also the +113 duplicated lines / +5 clone groups recorded above."
-      ]
-    },
-
-    "server/providers/native/agent-loop.ts": 1370,
-
-    "server/providers/native/auth.ts": 891,
-
-    "server/providers/native/provider.ts": {
-      "lines": 1523,
-      "why": [
-        "2026-11-07, lossless-restart: +180, the native turn runs in its own process under the AI broker (detached-turn.ts, turn-host.ts). What stays here is the provider contract that process needs: stop() detaching instead of aborting, reattach(), hasLiveSession(), the Stop that reaches a re-adopted turn, and the turn spec built from the same per-turn reads as the in-process path. The journal, the host and the broker client live in their own files."
-      ]
-    },
-
-    "server/providers/native/tools.ts": {
-      "lines": 852,
-      "why": [
-        "2026-10-22, topics/gateway-token-secretref: +1 on main (800), the native bash tool spawns with agentBaseEnv(): with no env Bun hands the child the server's launch environment, secrets included."
-      ]
-    },
-
-    "server/providers/types.ts": {
-      "lines": 885,
-      "why": [
-        "2026-10-03, commands-ui: 800 on main -> 818, CommandAnswerPayload and StreamHandler.onCommandAnswer, the contract every provider shares."
-      ]
-    },
-
-    "server/routes/auth.ts": 1791,
-
-    "server/routes/browser-bridge.test.ts": {
-      "lines": 1854,
-      "why": [
-        "2026-10-12, op-opens-pane r1 (unrecorded, 1127 -> 1242): the six auto-open tests, the bridge opening before a pane-less page op. r2 1242 -> 1283 (+41): the task-topic no-announce case, the live-url-beats-persisted case, the 60 s retry-window case, and the getUrl/liveUrls harness seam. Recorded, not split: every case drives the same bridge harness through the helpers at the top of the file.",
-        "2026-10-24, 1306 -> 1436 (+130) from two fixes: #420 open-pane from a terminal answers 400 on a refused URL (four URL cases), #421 every 5xx of the bridge logs its reason (eval, open-pane and list-tabs cases, plus the harness options evalRejects and listContextsThrows). Recorded, not split: both drive the same bridge harness.",
-        "2026-10-24, #421 round 2, 1436 -> 1539 (+103): one test per warn point (import-chrome 502/500, the generic catch, the blank pane, the terminal branch), the silent cases (task tab, auto-open before a page op) and the one-line cut of the reason. Same harness, same describe.",
-        "2026-10-24, #429 follow-ups, 1632 on main (#429, unrecorded) -> 1723 (+91): a log line that never throws (list-tabs through the route, nine reasons on warnBridgeServerError), the error's name for a TypeError(\"\") on the generic and import-chrome catches, and the dispatchThrows harness option. Same harness, same describe.",
-        "2026-10-24, #429 follow-ups round 2, 1723 -> 1777 (+54): the 500 goes out on all four catches (list-tabs, generic, import-chrome, open-pane) whatever was thrown, as one table of four reasons, the open-pane TypeError(\"\") logging its name, and the name fallback for a null, undefined or throwing message. Same harness, same describe."
-      ]
-    },
-
-    "server/routes/chat-handler.ts": 811,
-
-    "server/routes/chat.outage-direct-answer.test.ts": 1159,
-
-    "server/routes/chat.ts": 1113,
-
-    "server/routes/e2e.ts": 1053,
-
-    "server/routes/files.ts": 1636,
-
-    "server/routes/nodes.ts": {
-      "lines": 833,
-      "why": [
-        "2026-11-19, node pairing scope (card d665f0ba): 800 on main -> 825, +25 only the device holding the node's channel creates runs, and each caller reads, bundles and cancels only the runs it created."
-      ]
-    },
-
-    "server/routes/outbound.test.ts": 1049,
-
-    "server/routes/tasks-guards.ts": 813,
-    "server/routes/tasks-board.ts": 1732,
-    "server/lib/primary-switch.ts": 806,
-    "server/routes/tasks-ci-phase.ts": {
-      "lines": 858,
-      "why": [
-        "2026-11-29, inherited red (card 01fa491e): crossed 800 with the wait for a red main shows too, instead of a bounce."
-      ]
-    },
-
-    "server/routes/tasks-land.ts": {
-      "lines": 1335,
-      "why": [
-        "2026-12-19, card 0f08a812 (LOOPLAG-01): +18 lines in sweepAutoLand/bounceTechnicalAsk (a yield to the event loop between cards, and a memo of review cards already read in full). The rest of the +118 is main's own growth over the old 1199 entry; --update-baseline refuses on files past 800 lines, so the entry is raised by hand.",
-        "2026-11-30, card 1cc597e2 realigned onto origin/main: the growth comes from card lands already on the local main, none from this card.",
-        "2026-11-26, scheduled review of technical cards (card fe59766e): 917 on main -> 1077, +160. The wiring of the clock-driven pass (due check, one pass at a time, the verdict applied as land or send-back), the CI-phase gate that lands only with the reviewer's line on the commit, and the agent's question kept until the send-back happens. The judgement itself lives in services/scheduled-review*.ts."
-      ]
-    },
-
-    "server/routes/tasks.test.ts": 2887,
-
-    "server/routes/tasks.ts": 1514,
-
-    "server/routes/terminal.ts": 1216,
-
-    "server/routes/topics.control.test.ts": 869,
-
-    "server/routes/topics.ts": 1380,
-
-    "server/services/app-settings.ts": 805,
-
-    "server/services/ci-evidence.test.ts": 967,
-
-    "server/services/ci-evidence.ts": 1364,
-
-    "server/services/dispatch-capacity.ts": 1248,
-
-    "server/services/external-proxy.ts": 926,
-
-    "server/services/preview-manager.test.ts": 982,
-
-    "server/services/preview-manager.ts": 1098,
-
-    "server/services/relay-client.ts": 1300,
-
-    "server/services/review-checks-brakes.test.ts": 1001,
-
-    "server/services/review-checks.ts": 1035,
-
-    "server/services/task-automerge.test.ts": 1103,
-
-    "server/services/task-automerge.ts": 2398,
-
-    "server/services/task-dispatcher-admission.test.ts": 812,
-
-    "server/services/task-dispatcher-held-resume-quiet.test.ts": 818,
-
-    "server/services/task-dispatcher-overflow.test.ts": {
-      "lines": 1631,
-      "why": [
-        "2026-11-22, card pinned at its machine's seats: 1556 on main -> 1578, +22 the two cases of a pinned card held in todo while its node is at its seats (no claim, no attempt spent) and started once a seat frees, on the file's own harness and fake machines.",
-        "2026-11-26, two cards landed together: 1586 -> 1715, +129. Card e4fe62e2 (+46): a waiting or closed run no longer holds a node seat. Card a06e82ad (+64): an empty run whose work is already on main is not put back in todo. Each one alone stayed under the ceiling; together they cross it.",
-        "2026-11-27, CI-red bounce cards (2c7a9d21 and its follow-up): 1715 -> 1891, +176, cases on the file's own harness for the bounce only while main is red."
-      ]
-    },
-
-    "server/services/task-dispatcher-remote-node.test.ts": {
-      "lines": 2086,
-      "why": [
-        "2026-12-10, a node delivery nobody concluded (card 63046057): 2034 on main -> 2076, +42 the cases for it reaching review without checks, going back to the agent on red checks and waiting longer on running ones, on the lane own fake node.",
-        "2026-11-29, a verdict that goes stale during the pre-review measure (card c6069b16): 1742 -> 1920, +178 the cases for a card moved by a person mid-measure, an unmeasured answer, the wall-clock ceiling and the shutdown mark, on the lane own fake node which a second file would have to copy.",
-        "2026-12-10, a delivery that is not on origin never reaches review (card 0078b437): 2034 on main -> 2044, +10 the node cases: publish check refused and throwing park the card.",
-        "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1651 -> 1742, +91 the three cases a `fetchMedia` answering `null` must land once without that attachment and never be retried, an exception retried up to NODE_MEDIA_RETRY_POLLS before giving up the same way, and a transient throw healing before the cap, on the lane's own fake node and clock.",
-        "2026-11-27, node attachments on the primary and delivery mainRef (card 990222b0): 1507 on main -> 1651, +144 (plus the 30 the file already picked up from the two red-bounce cards that landed in between, 03c40cd63e and d7ff626556) for a retry on a failed attachment fetch instead of marking it seen forever, previewImage read straight off the card, and the planted-branch mainRef wiring on its own test, on the lane's own fake node and clock, which a second file would have to copy.",
-        "2026-11-21, corsa vuota due volte di fila: 1497 on main -> 1507, +10 the second empty node run in a row stays on this machine for six hours instead of bouncing to a third node (f562cda4 ran 11 times in 35 minutes), on the lane's own fake node and clock.",
-        "2026-10-26, copia vecchia dopo un riavvio: 998 on main -> 1124, +126 the five cases of the stale mirror a node hands back after a server restart (retired and requeued, the slot freed, a cancel that fails keeps it, one that never works parks the card, a live run is never taken for it) on the lane's own fake node and clock, which a second file would have to copy.",
-        "2026-10-26, pc-nodo (PR #457): 750 on main -> 899, +149 the node-run hook's cases (green light, veto deferred like a silent node with no attempt burned, a runner that throws, the hook before the cancel of the old run, the payload) on the lane's own fake node and clock, which a second file would have to copy."
-      ]
-    },
-
-    "server/services/task-dispatcher-remote-node.ts": {
-      "lines": 2420,
-      "why": [
-        "2026-12-18, a node refusing to replace a blocking copy is not a silent node (card 2641a7b3): 2406 on main -> 2417, +11 the blocked_copy branch that sends the card to another machine with the blocker named.",
-        "2026-12-18, a node rerun keeps its pull request and origin branch (card 09047c0e): 2286 on the baseline -> 2409, +123 of which this card adds the delegated pre-node push and a failed push that requeues the card with the reason; the rest is main growth since the baseline.",
-        "2026-12-10, a delivery that is not on origin never reaches review (card 175d67c2): 2270 on main -> 2286, +16 the publish check in conclude() that parks the card with the reason.",
-        "2026-12-06, lossless restart (PR 2438): 1986 -> 2152, +166 a silent node keeps its run instead of a cancel and a rerun, a delivery cut in its measure resumes the measure, and the boot tells reattached runs apart from untouched cards.",
-        "2026-11-29, project pause (card 79ab687d): 1799 -> 1927, the pause gate and the held-for-pause hand-off on the node lane.",
-        "2026-11-29, stale verdict and shutdown mark for the pre-review measure (card c6069b16): 1935 -> 1974, +39 the card is re-read before the verdict applies, a wall-clock ceiling, the unmeasured answer kept apart from a green, and the measuring cards marked interrupted at shutdown.",
-        "2026-11-29, inherited red and node delivery (card 01fa491e): 1799 -> 1935, +136 the node delivery is measured against the same gates as a local one before it enters review, and a red that main shows too is held as a wait with its reason instead of bounced to the agent.",
-        "2026-11-27, `null` is absence, not a hiccup (card a16ec772): 1671 -> 1799, +128 `mirroredMedia` split into `missingPaths` (the node's own `null`, mirrored once with a note naming the gone attachment) and `retryPaths` (an exception, retried up to NODE_MEDIA_RETRY_POLLS and then mirrored the same way), with `mediaRetries` on the NodeSlot counting the latter per comment.",
-        "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 1527 on main -> 1662, +135 reattachOpenRun and the six reasons NOT to reattach: on boot, an in_progress card with a machineId and an open node_run_id is reattached with readRun and polled inside the node's slots instead of always being requeued, while a run the node no longer has, one it closed or parked, one whose card was archived over there, one handing back the delivery this card already carries or already sent back, a delegated authorization that no longer names this capability and machine, a node that never answers inside the timeout, and a card another path relaunched while readRun was in the air all still go back to the queue (or are left to that other path). Its tests live in task-dispatcher-remote-node-restart.test.ts, on the lane's shared bench.",
-        "2026-10-30, overflow dispatch (card 6d60b323): 939 on main -> 982, +43 a card's own branch carried to the node (pushed first, parked when it cannot reach origin) and a cloud account without an active environment parked with its cause instead of deferred as a silent node. The push lives in branch-on-origin.ts.",
-        "2026-10-26, pc-nodo (PR #457): 797 on main -> 831, +34 the node-run hook that wakes a sleeping node before any call to it (two optional NodeDeps fields, the call and its veto). The hook runner lives in server/services/lifecycle-hooks.ts; the lane stays whole in one file as its header says."
-      ]
-    },
-
-    "server/services/task-dispatcher.test.ts": 5166,
-
-    "server/services/tasks-service-types.ts": 882,
-
-    "server/services/tasks.delivery.test.ts": 1088,
-
-    "server/services/tasks.test.ts": 2865,
-
-    "server/services/tasks.ts": 910,
-
-
-    "server/services/tasks/status.ts": 1969,
-
-    "server/services/voice-call/call.test.ts": 816,
-
-    "server/services/worktree-gc.test.ts": 919,
-
-    "server/services/worktree-gc.ts": 871,
-
-    "server/utils.ts": 1459,
-
-    "shared/board-contract.ts": 803,
-
+    "scripts/lib/auth/auth.ts": 891,
+    "scripts/lib/relay-client.ts": 1300,
     "shared/board.test.ts": 1313,
-
     "shared/relay-protocol.ts": 1098,
-
     "shared/types.ts": 1740,
-
     "shared/ws-outbound.ts": {
       "lines": 1785,
       "why": [
         "2026-10-03, commands-ui: +15 on main (1600), the stream:command-answer frame schema."
       ]
     },
-
     "tests/e2e/board-drawer-scroll.spec.ts": 856,
-
     "tests/e2e/board.spec.ts": 1049,
-
     "tests/e2e/browser-tab-chrome.spec.ts": 1020,
-
     "tests/e2e/chat.spec.ts": 927,
-
     "tests/e2e/grid-split.spec.ts": 949,
-
     "tests/e2e/helpers/api-fixtures.ts": 986,
-
     "tests/e2e/layout-edge-cases.spec.ts": 967,
-
     "tests/e2e/pane-zoom.spec.ts": 1772,
-
     "tests/e2e/sidebar-pinned-tiles.spec.ts": 2774,
-
     "tests/e2e/sidebar-touch-audit.spec.ts": 898,
-
     "tests/e2e/sidebar.spec.ts": 1008,
-
     "tests/e2e/split-dnd-matrix.spec.ts": 1643,
-
     "tests/e2e/topic-browser-window.spec.ts": 1836,
-
-    "tests/integration/auth-routes.test.ts": 1734,
-
-    "tests/integration/nodes-routes.test.ts": {
-      "lines": 809,
-      "why": [
-        "2026-11-22, corsa sul nodo che sopravvive al riavvio (card 4a1a6d3d): 789 on main -> 809, +20 the GET of an archived run, plain and delegated, answers `archived` with the status still in_progress, which is what tells a restart on the origin side apart a run still going from a card archived over here. Its bench is one node checkout and one origin board booted in beforeAll, which a second file would boot again."
-      ]
-    },
-
-    "tests/integration/process-run-command.test.ts": 836,
-
-    "tests/unit/ws-outbound-schema.test.ts": 946
+    "tests/unit/ws-outbound-schema.test.ts": 946,
+    "native/server-claude-code/parity-provider.test.ts": 839,
+    "native/server-db/parity.test.ts": 814,
+    "native/server-relay/parity.test.ts": 1058,
+    "native/server-remote-agents/parity/cloud.ts": 1008,
+    "native/server-review/parity/evidence.test.ts": 878,
+    "native/server-shared/parity/g3.test.ts": 880,
+    "native/server-shared/parity/g4.test.ts": 965,
+    "native/server-shared/parity/g5.test.ts": 951,
+    "native/server-system-around/parity_housekeeping.test.ts": 990,
+    "native/server-system-around/parity_integrations.test.ts": 1580,
+    "native/server-system-around/parity_product.test.ts": 1544,
+    "native/server-system-around/parity_security.test.ts": 988
   },
-
   "exceptions": {
-    "scripts/ci-pr-jobs.test.ts": {
-      "why": "810 lines: the PR-light workflow assertions (card 978bcf9b) live next to the existing job-shape tests; they split out with the workflow checks.",
-      "expires": "2026-12-31"
+    "client/src/ui/fixtures/pontesempio-org/cards.ts": {
+      "why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.",
+      "expires": "2027-01-15"
     },
-    "shared/board-contract.ts": {
-      "why": "803 lines: the deferred-e2e evidence value (card 978bcf9b) on a file at the 800 limit; the contract splits by area when it is next touched.",
-      "expires": "2026-12-31"
+    "client/src/ui/fixtures/pontesempio-org/knowledge.ts": {
+      "why": "2026-12-31: a folder rename only, the file is unchanged; main still knows it by the old folder name. Splitting it is its own change.",
+      "expires": "2027-01-15"
     },
-    "server/services/app-settings.ts": {
-      "why": "805 lines: one more setting (finishedSessionPhrases, card 5a64817b) on a file already at the 800 limit; the column map moves out when it is next split.",
-      "expires": "2026-12-31"
+    "scripts/lib/auth/auth.ts": {
+      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
+      "expires": "2027-01-15"
     },
-    "server/routes/tasks-guards.ts": {
-      "why": "813 lines: the land/approve gate rereads the PR checks now (card 8a2fe7e4); the reread block moves out when this file is next split.",
-      "expires": "2026-12-31"
+    "scripts/lib/relay-client.ts": {
+      "why": "2026-12-31: moved unchanged out of the Bun server folder, which the step that removes the old server deletes; main still knows it by its old path. Splitting it is its own change.",
+      "expires": "2027-01-15"
     },
-    "server/mcp/tool-catalog.ts": {
-      "why": "803 lines: human_ask_class added to the two delivery tools (card dd73c56a); to split by tool family later.",
-      "expires": "2026-12-31"
+    "client/src/hooks/usePanelLifecycle.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
     },
-    "server/lib/primary-switch.ts": {
-      "why": "806 lines after the media working set (#2059); to split along sender and receiver when T18 touches it. Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/chat_api/sessions/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "server/routes/tasks-board.ts": {
-      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/chat_api/topics/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "server/routes/tasks-land.ts": {
-      "why": "Raised by card 1cc597e2 when it realigned onto origin/main: the growth comes from card lands already on the local main and not yet published, none from that card. Clears once the base ref catches up.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/chat_api/turn/intake.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "client/src/lib/i18n-it.ts": {
-      "why": "The Italian half of the readable tool views strings (card be63c357): 4033 -> 4240 across the merge with origin/main, +6 over main. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/chat_around/wakes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "server/services/tasks/status.ts": {
-      "why": "deferForWait parks a card on a mail wait's own deadline instead of the 24-hour cap (mail wait tracks E2, card 748359f4), plus the paused-by-project-limit queue reason (card 79ab687d): raised 1840 -> 1969 across the merge with origin/main and this card's commits; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+    "native/server-app/src/wire/claude_code.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "client/src/lib/i18n-en.ts": {
-      "why": "The English half of the time-zone strings (PR 1903) took it 3673 -> 3860 on main; readable tool views (card 7f91c9fd) add +6 strings for the Readable/Original switch and the model setting: 3860 -> 3866. --update-baseline refuses on files main grew past 800 lines, so the entry is raised by hand.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/fleet/machines/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "server/services/ci-evidence.test.ts": {
-      "why": "The deferred-e2e evidence cases (card 978bcf9b) sit with the other awaitCiEvidence cases: 821 -> 967.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/fleet/processes/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "server/services/ci-evidence.ts": {
-      "why": "A redelivery of the identical commit on a new branch now looks up and reuses the card's own open pull request instead of pushing and opening a draft (KANBAN-115, card 6e51d86e): 1090 -> 1215. Raised to 1364 by card 978bcf9b: a PR whose e2e jobs are all skipped reads as deferred to the merge group.",
-      "expires": "2026-12-31"
+    "native/server-app/src/wire/landing.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-    "server/services/task-automerge.ts": {
-      "why": "Land no longer refuses a checkout for any modified file, only an overlap with what the merge changes (card d6b0fdf4); the foreign-ancestry probe moved to a scratch worktree so it never resets a live checkout: raised 1765 -> 1895 across this card's commits. Raised again 1895 -> 2026 by card d0594aca: the manual-merge manifest repair must report back through onRealigned, or the foreign-commits gate recounts ahead against a stale total. The exception clears once this branch is in main and the base ref catches up. 2026 -> 2246 by the local-main lands card 1cc597e2 realigned with. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above. 2366 -> 2398 by card 2cca858b: a branch whose pull request is in the merge queue is neither realigned nor judged by a local gate, and one the queue threw out for a red of its own is neither realigned nor pushed, and the board never re-arms (the logic lives in card-pull-request.ts and merge-queue-ejection.ts, only the call sites and the two land codes stay here).",
-      "expires": "2026-12-22"
+    "native/server-app/src/wire/providers.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/services/task-dispatcher-remote-node.test.ts": {
-      "why": "Node attachments on the primary and delivery mainRef (card 990222b0): raised 1507 -> 1651 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+    "native/server-app/src/wire/review.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/services/task-dispatcher-remote-node.ts": {
-      "why": "An attachment the node answers `null` for (gone for good) was retried forever instead of mirrored without it (card a16ec772): raised 1671 -> 1799 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+    "native/server-attention/src/attention/store.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/routes/tasks-ci-phase.ts": {
-      "why": "Inherited red held as a wait with its own wait_reason instead of a bounce (card 01fa491e): crossed 800 lines in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+    "native/server-browser/src/service.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/routes/chat-handler.ts": {
-      "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
-      "expires": "2026-12-31"
+    "native/server-chat-api/src/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/providers/native/auth.ts": {
-      "why": "Entered main over the threshold before this gate could refuse it (card f3c5a186); to be split in its own card.",
-      "expires": "2026-12-31"
+    "native/server-chat-around/src/ports.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/services/preview-manager.ts": {
-      "why": "D20 visual proof wired into every exit branch (own evidence, placeholder/503, blank shot), not only the happy path (card 2acf8de5): raised 925 -> 1098 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+    "native/server-chat/src/checks/topics_check.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     },
-
-    "server/services/preview-manager.test.ts": {
-      "why": "New tests for the three D20 exit branches that used to skip the visual proof silently (card 2acf8de5): new offender at 982 in the same commit; the exception clears once this branch is in main and the base ref catches up. Renewed 16/12 to 22/12: expired on 15/12 with the file still over the line, and the expiry turned every open pull request red; the split stays with the card named above.",
-      "expires": "2026-12-22"
+    "native/server-chat/src/driver/resume.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-chat/src/resume/ripresa_boot.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-claude-code/parity-engine.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-claude-code/src/engine/process.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-claude-code/src/engine/tests/harness.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-claude-code/src/session/tracker.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-dispatcher/src/fake.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-dispatcher/src/launch.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-dispatcher/src/overflow.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-files/src/git.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-fleet/src/commands/mod.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-fleet/src/primary/switch.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-landing/bun-glob/src/matcher.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-landing/src/bin/driver_auto_merge.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-landing/src/records/report_probe.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-landing/src/testing/flow.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/access/auth.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/guard/rm.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/session/provider.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/shell/lexer.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/shell/parser.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/subagent/native.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-native-agent/src/subagent/runtime.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-providers/src/codex/provider.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-relay/src/protocol.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-relay/src/proxy.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-remote-agents/src/bin/cloud_driver.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-remote-agents/src/cloud/node.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-review/src/bin/driver_checks.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-review/src/ci/phase.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/src/driver/g6.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/src/shared/types.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-subagents/src/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_security.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/src/bin/parity_integrations.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-tasks-api/src/board.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-tasks-api/src/routes.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-tasks/src/api.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-tasks/src/service/mapping.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-voice-call/src/bin/driver.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-voice-call/src/call/events.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-worktrees/src/cleanup/runner.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-worktrees/tests/cleanup.rs": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "desktop-tauri/src-tauri/src/window_chrome.rs": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/components/Layout/PaneTabBar.tsx": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/lib/board.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "client/src/lib/buildSidebarItems.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "playwright.config.ts": {
+      "why": "2026-12-25: grown past its ceiling on main by pull requests already merged; the check does not run in CI, so it only refused later deliveries. Splitting it is its own change.",
+      "expires": "2027-01-15"
+    },
+    "native/server-claude-code/parity-provider.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-db/parity.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-relay/parity.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-remote-agents/parity/cloud.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-review/parity/evidence.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/parity/g3.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/parity/g4.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-shared/parity/g5.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_housekeeping.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_integrations.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-system-around/parity_product.test.ts": {
+      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
     }
   }
 }

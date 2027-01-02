@@ -6,6 +6,7 @@ name: Re-run jobs that never got a runner
 # verdict on the code and a re-run pressed by hand. This re-runs the failed jobs of such
 # a run, and only of such a run: scripts/ci-rerun-starved.sh reads GitHub's own
 # annotation, so a real red or a human cancel stays as it is.
+# The same script re-runs a job whose checkout hung until the job's time limit.
 #
 # On its own workflow, like ci-release-runners.yml: it is no check of the pull request.
 
@@ -13,7 +14,11 @@ on:
   workflow_run:
     # Every pull request workflow with a macOS job. Sidecar smoke was left out at first
     # and its smoke (macos-latest) stayed red from starvation on #2936, #2986, #2988.
-    workflows: [CI, Sidecar smoke]
+    # So was channels: its macos job kept main red on 24/12 (run 51461672084).
+    # So was the shell's own check: its one job is a Mac.
+    # Auto-bump is no pull request check, it ships the app: five times between 28 and 30
+    # December the Mac never came, and the version stayed a draft nobody received.
+    workflows: [CI, Sidecar smoke, channels, Tauri macOS check, Auto-bump]
     types: [completed]
 
 permissions:

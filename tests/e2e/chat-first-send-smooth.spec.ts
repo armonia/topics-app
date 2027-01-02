@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { goToApp, ensureTopicVisible } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
 import { EASE, MOTION } from "../../client/src/lib/motion";
 import { VIDEO_ON } from "./video-evidence";
@@ -107,7 +108,7 @@ async function installProbe(page: Page) {
 
     const WATCHED = new Set([
       "chat-scroll-container", "chat-input-area", "composer-card", "chat-message",
-      "chat-streaming-indicator", "background-work-line", "chat-skeleton", "chat-empty-state",
+      "chat-streaming-indicator", "chat-work-row", "chat-skeleton", "chat-empty-state",
     ]);
     let batchSeq = 0;
     const log = (op: "add" | "remove", root: Node, t: number, batch: number) => {
@@ -205,7 +206,7 @@ async function installProbe(page: Page) {
           bubble,
           bubbleContentY: bubble && scrollerEl && sr ? Math.round((bubble.y - sr.y + scrollerEl.scrollTop) * 10) / 10 : null,
           indicator: box(root?.querySelector('[data-testid="chat-streaming-indicator"]')),
-          bg: box(root?.querySelector('[data-testid="background-work-line"]')),
+          bg: box(root?.querySelector('[data-testid="chat-work-row"]')),
           skeleton: box(root?.querySelector('[data-testid="chat-skeleton"]')),
           empty: box(root?.querySelector('[data-testid="chat-empty-state"]')),
           assistant: box(assistantEl),
@@ -422,7 +423,7 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
     }
   }
   // Remounts of the pieces that are meant to live through the whole gesture.
-  for (const testId of ["chat-streaming-indicator", "background-work-line"]) {
+  for (const testId of ["chat-streaming-indicator", "chat-work-row"]) {
     const adds = mutations.filter((m) => m.testId === testId && m.op === "add");
     const removes = mutations.filter((m) => m.testId === testId && m.op === "remove");
     for (const r of removes) {
@@ -466,9 +467,8 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
   // The working line comes in with the row's entrance (a 6px rise under a
   // 200ms fade, `.message-appear`); from the frame it is fully drawn to the
   // first token it neither moves nor changes height. Its WIDTH follows its own
-  // text (the timer ticking, the phrase rotating, the token count that comes
-  // with the first event of the stream), and moves nothing: the line is
-  // left-aligned and nothing sits after it on the row.
+  // text and moves nothing: the line is left-aligned. It rides on the composer
+  // (CHAT-WORK-02), so it is judged against the card, which goes down once.
   const firstToken = frames.findIndex((f) => f.assistantHasText);
   if (firstToken < 0) out.push("loading: the first token never arrived");
   const waiting = frames.slice(0, firstToken < 0 ? frames.length : firstToken).map((f, i) => ({ f, i })).filter(({ f }) => f.indicator);
@@ -480,7 +480,8 @@ function analyse(frames: Frame[], mutations: Mutation[], draftTabId: string, t0:
     const a = drawn[k - 1]!.f.indicator!, b = drawn[k]!.f.indicator!;
     if (Math.abs(a.h - b.h) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator height ${a.h} -> ${b.h}`);
     if (Math.abs(a.x - b.x) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator moved ${(b.x - a.x).toFixed(1)}px sideways`);
-    if (Math.abs(a.y - b.y) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator moved ${(b.y - a.y).toFixed(1)}px`);
+    const cardMoved = (drawn[k]!.f.card?.y ?? 0) - (drawn[k - 1]!.f.card?.y ?? 0);
+    if (Math.abs(b.y - a.y - cardMoved) > TOL) out.push(`${at(drawn[k]!.i)} loading: indicator moved ${(b.y - a.y - cardMoved).toFixed(1)}px on the composer`);
   }
 
   // ── Pinned to the bottom ──────────────────────────────────────────────
@@ -713,13 +714,12 @@ test.describe("First send in a new topic", () => {
 
     // ⌘T: a new chat, the composer centred with the focus in it. Sampled
     // from here, the opening is part of the measure too.
-    await page.evaluate(() => {
+    await page.evaluate((sendBusyMs) => {
       const p = (window as unknown as { __firstSend: Probe }).__firstSend;
-      p.frames = []; p.mutations = []; p.running = true;
-    });
-    await page.evaluate((ms) => { (window as unknown as { __firstSend: Probe }).__firstSend.sendBusyMs = ms; }, sendBusyMs);
-    await page.keyboard.press("Meta+t");
-    const composer = page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+      Object.assign(p, { frames: [], mutations: [], running: true, sendBusyMs });
+    }, sendBusyMs);
+    await newEmptyChat(page);
+    const composer = page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer).toBeFocused({ timeout: 10_000 });
     const block = page.locator('[data-testid="chat-input-area"]').filter({ has: composer });
     await expect(block).toHaveAttribute("data-composer-centered", "true");
@@ -736,10 +736,11 @@ test.describe("First send in a new topic", () => {
       const f = (window as unknown as { __firstSend: Probe }).__firstSend.frames.slice(-20);
       return f.length === 20 && f.every((x) => x.card && Math.abs(x.card.y - f[0]!.card!.y) <= 0.5);
     });
-    const { sendAt, sendT } = await page.evaluate(() => ({
-      sendAt: (window as unknown as { __firstSend: Probe }).__firstSend.frames.length,
-      sendT: performance.now(),
-    }));
+    const { sendAt, sendT } = await page.evaluate(() => {
+      const p = (window as unknown as { __firstSend: Probe }).__firstSend;
+      p.enterAt = undefined; // not the Enter that made the chat in the new tab
+      return { sendAt: p.frames.length, sendT: performance.now() };
+    });
     await composer.press("Enter");
 
     // The reply has streamed to its end and the turn is over.
@@ -747,7 +748,7 @@ test.describe("First send in a new topic", () => {
     await expect(assistant).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('[data-testid="chat-streaming-indicator"]')).toHaveCount(0, { timeout: 15_000 });
     // …and the tab has its real name: the rename is part of the gesture.
-    await expect(page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^New Chat$/)).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('[data-testid="panel-tab-bar"]').first().getByText(/^Nuova chat$/)).toHaveCount(0, { timeout: 15_000 });
     // Sixty more frames at rest: whatever settles late is inside the window.
     const n = await page.evaluate(() => (window as unknown as { __firstSend: Probe }).__firstSend.frames.length);
     await page.waitForFunction((k) => (window as unknown as { __firstSend: Probe }).__firstSend.frames.length >= k + 60, n);

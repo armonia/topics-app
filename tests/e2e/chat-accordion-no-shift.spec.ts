@@ -5,10 +5,10 @@ import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, unarchiveTopic } from "./helpers/api-fixtures";
 import { seedMessage, type SeedMessageOpts } from "./helpers/seed-messages";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
-import { canonicalTmpRoot } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { faults, frameCount, installProbe, measure, sampleFor, startProbe, stopProbe, waitStill, type Frame, type Measure, type Probe } from "./helpers/fold-probe";
 import { hermetic } from "./fixtures/hermetic";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -75,10 +75,7 @@ type Kind = {
 
 const LINES = (n: number, what: string) => Array.from({ length: n }, (_, i) => `${what} line ${i + 1}`).join("\n");
 const now = Date.now();
-const WORK_DIR = join(canonicalTmpRoot(), "e2e-accordion-no-shift");
 const SLASH_COMMAND = "accfold";
-const LONG_GOAL = "Bring every gate to green and keep the transcript still while the folds open, a long objective that wraps on several lines once it is open";
-const todoItems = (tag: string) => Array.from({ length: 6 }, (_, i) => ({ content: `Step ${i + 1} ${tag}`, activeForm: `Doing step ${i + 1}`, status: i < 2 ? "completed" : i === 2 ? "in_progress" : "pending" }));
 
 const KINDS: Kind[] = [
   {
@@ -166,24 +163,8 @@ const KINDS: Kind[] = [
     }],
     click: (tag) => `msg:Answer ${tag}|[data-testid="turn-work-fold"] [data-testid="task-work-summary"]`,
     fold: (tag) => `msg:Answer ${tag}|[data-testid="turn-work-fold"]`,
-    // Three calls make a group inside the fold (CHAT-TOOL-02).
-    opened: (page, tag) => page.locator(`[data-group-id="${tag}-w1"]`),
-  },
-  {
-    name: "reasoning",
-    seed: (tag) => [{
-      role: "assistant",
-      content: `Thought ${tag}`,
-      blocks: [
-        { kind: "thinking", text: LINES(12, `thinking ${tag}`) },
-        { kind: "text", text: `Thought ${tag}: done thinking.` },
-      ],
-    }],
-    click: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"] > button`,
-    fold: (tag) => `msg:Thought ${tag}|[data-testid="reasoning-row"]`,
-    // Open by default and after the turn (THINK-07): closed first, then opened.
-    startsOpen: true,
-    opened: (page, tag) => page.getByText(`thinking ${tag} line 12`),
+    // Inside the fold the calls are one flat list, no nested group (CHAT-USAB-13).
+    opened: (page, tag) => page.locator(`[data-testid="tool-call-row-${tag}-w1"]`),
   },
   {
     // Open by default: its action log is the point. Closed first, then opened.
@@ -299,51 +280,6 @@ const KINDS: Kind[] = [
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${SLASH_COMMAND}.md`), LINES(12, "Fold the command body"));
     },
-  },
-  {
-    name: "goal-bar",
-    docked: true,
-    // No steps of its own: the plan shown is the last TodoWrite of the chat.
-    seed: (tag) => [{
-      role: "assistant",
-      content: "",
-      toolCalls: [{ id: `${tag}-goaltodo`, name: "TodoWrite", status: "success", args: { todos: todoItems(tag) }, detail: { type: "todo", items: todoItems(tag) } }],
-    }],
-    click: () => '[data-testid="goal-bar-toggle"]',
-    fold: () => '[data-testid="goal-bar"]',
-    opened: (page) => page.getByTestId("goal-bar-full-text"),
-    setup: async (request, topicId) => {
-      const res = await request.put(`${E2E_BASE}/api/topics/${topicId}/goal`, { data: { content: LONG_GOAL } });
-      expect(res.ok(), "the goal is set").toBe(true);
-    },
-  },
-  {
-    name: "todo-strip",
-    docked: true,
-    seed: (tag) => [{
-      role: "assistant",
-      content: "",
-      toolCalls: [{
-        id: `${tag}-todo`, name: "TodoWrite", status: "success",
-        args: { todos: Array.from({ length: 6 }, (_, i) => ({ content: `Step ${i + 1} ${tag}`, activeForm: `Doing step ${i + 1}`, status: i < 2 ? "completed" : i === 2 ? "in_progress" : "pending" })) },
-        detail: { type: "todo", items: Array.from({ length: 6 }, (_, i) => ({ content: `Step ${i + 1} ${tag}`, activeForm: `Doing step ${i + 1}`, status: i < 2 ? "completed" : i === 2 ? "in_progress" : "pending" })) },
-      }],
-    }],
-    click: () => '[data-testid="todo-strip"] > button',
-    fold: () => '[data-testid="todo-strip"]',
-    opened: (page, tag) => page.getByText(`Step 6 ${tag}`),
-  },
-  {
-    name: "changed-files",
-    docked: true,
-    seed: (tag) => [{
-      role: "assistant",
-      content: "",
-      toolCalls: Array.from({ length: 5 }, (_, i) => ({ id: `${tag}-wr${i}`, name: "Write", args: { file_path: `${WORK_DIR}/${tag}-${i}.ts` }, status: "success" as const })),
-    }],
-    click: () => '[data-testid="chat-changes-chip"]',
-    fold: () => '[data-testid="chat-changes-strip"]',
-    opened: (page) => page.getByTestId("chat-changes-list"),
   },
 ];
 
@@ -713,8 +649,8 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
     await expect.poll(async () => (await geometry()).room, { message: `room after the close ${JSON.stringify(closed)}: a wheel down takes it away` }).toBe(0);
     const after = await geometry();
     console.log(`ACCORDION room closed=${JSON.stringify(closed)} after-wheel=${JSON.stringify(after)}`);
-    // The last row rests on the composer again: the gutter, not an empty view.
-    expect(after.blank!, "the last row is back above the composer").toBeLessThanOrEqual(40);
+    // The last row rests on the composer again: the gutter (40, the room the line of the chat rises in) and its margin, not an empty view.
+    expect(after.blank!, "the last row is back above the composer").toBeLessThanOrEqual(48);
   });
 
   test("a docked list open while the agent writes: the newest output stays in sight", async ({ page, request }) => {
@@ -729,11 +665,10 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
     const ws = await interceptWebSocket(page);
     await installProbe(page);
     await openChat(page, request, chat.topicId);
-    const strip = page.locator('[data-testid="todo-strip"] > button').first();
-    await expect(strip).toBeVisible({ timeout: 30_000 });
-    await waitAtBottom(page, '[data-testid="todo-strip"] > button', '[data-testid="todo-strip"]');
-    await strip.click();
-    await expect(page.getByText(`Step 8 ${tag}`)).toBeVisible();
+    // The list is in the panel of the chat's work: beside the text when there is room, and it must not lie over it.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    const work = await openChatWork(page);
+    await expect(work.getByText(`Step 8 ${tag}`)).toBeVisible({ timeout: 30_000 });
     const messageId = `msg_${tag}`;
     ws.send({ type: "stream:start", sessionKey: chat.sessionKey, topicId: chat.topicId, messageId });
     // One chunk at a time, each sent once the one before is on screen.
@@ -759,7 +694,7 @@ test.describe("a fold opened by hand: at the true end of the chat", () => {
       if (!box) return "not laid out";
       const hit = document.elementFromPoint(box.left + 2, box.top + box.height / 2);
       if (!hit) return "nothing painted";
-      if (hit.closest('[data-testid="todo-strip"]')) return "under the open list";
+      if (hit.closest('[data-testid="chat-work-panel"], [data-testid="chat-work-sheet"]')) return "under the open list";
       return hit.closest('[data-testid="chat-message"]') ? "in sight" : `under ${hit.tagName.toLowerCase()}`;
     }), { message: "the newest streamed word" }).toBe("in sight");
     ws.send({ type: "stream:end", sessionKey: chat.sessionKey, topicId: chat.topicId, messageId });

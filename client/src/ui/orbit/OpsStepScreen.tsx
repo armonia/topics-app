@@ -5,7 +5,6 @@ import { Button } from '../primitives/Button';
 import { Card } from '../primitives/Card';
 import { Chip, FieldChip } from '../primitives/Chip';
 import { BackButton, PaneHeader } from '../shell/PaneHeader';
-import { FOCUS_RING } from '../shell/pressable';
 import type { CrumbModel } from '../types';
 import { StepMarker } from '../flows/FlowStep';
 import { ActorBadge } from './WorkParts';
@@ -20,7 +19,7 @@ function StepCardRow({ card, copy }: { card: StepCardModel; copy: UiCopy }) {
   const s = copy.orbitWork.flows.step;
   return (
     <li className="border-b border-app-border py-2.5 last:border-b-0">
-      <button type="button" onClick={card.onOpen} className={clsx('block w-full rounded-md text-left', FOCUS_RING)}>
+      <button type="button" onClick={card.onOpen} className={clsx('block w-full rounded-md text-left')}>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-prose font-semibold tabular-nums text-primary dark:text-primary-dark">{card.id}</span>
           <span className="min-w-0 text-prose font-medium text-app-text">{card.title}</span>
@@ -43,7 +42,7 @@ function StepCardRow({ card, copy }: { card: StepCardModel; copy: UiCopy }) {
 }
 
 /**
- * One step of a ORBIT flow as its own page: the steps of the flow on the left
+ * One step of a VERDEA flow as its own page: the steps of the flow on the left
  * (the current one selected), then who does it and what, what it reads and
  * produces, the state of «Da fare» a card here stands in, the cards here now (allow-italian: quotes the Italian interface)
  * and, for a step an agent does, who checks it next.
@@ -66,7 +65,6 @@ export function OpsStepScreen({ page, copy, phone, crumbs }: { page: StepPageMod
               'flex items-start gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors',
               phone ? 'w-55 shrink-0' : 'w-full',
               on ? 'border-primary bg-surface shadow-[0_0_0_3px_rgba(0,102,255,0.15)]' : 'border-app-border bg-surface hover:bg-app-hover',
-              FOCUS_RING,
             )}
           >
             <StepMarker size={22}>{n.marker}</StepMarker>
@@ -129,7 +127,7 @@ export function OpsStepScreen({ page, copy, phone, crumbs }: { page: StepPageMod
             {page.after && (
               <Card title={s.checkedAfter}>
                 {page.after.next ? (
-                  <button type="button" onClick={page.after.next.onOpen} className={clsx('flex flex-wrap items-center gap-2 rounded text-left', FOCUS_RING)}>
+                  <button type="button" onClick={page.after.next.onOpen} className={clsx('flex flex-wrap items-center gap-2 rounded text-left')}>
                     <ActorBadge actor={page.after.next.actor} />
                     <span className="text-app-text hover:underline">{page.after.next.step}</span>
                   </button>

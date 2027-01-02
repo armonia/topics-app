@@ -37,6 +37,19 @@ function outputDirWith(env: Record<string, string>): string {
   return out;
 }
 
+/** Like outputDirWith, plus the port test-server.ts picked itself ("" if it did not move). */
+function configWith(env: Record<string, string>): [string, string] {
+  const r = Bun.spawnSync(
+    ["bun", "-e", "const c = (await import('./playwright.config.ts')).default; console.log(JSON.stringify([c.outputDir, process.env.E2E_PORT_PICKED ?? '']))"],
+    { cwd: REPO_ROOT, env: { ...process.env, E2E_PORT: "", E2E_PORT_PICKED: "", TOPICS_E2E_LIST_ONLY: "1", ...env }, stdout: "pipe", stderr: "pipe" },
+  );
+  const out = r.stdout.toString().trim().split("\n").pop() ?? "";
+  if (r.exitCode !== 0 || !out) {
+    throw new Error(`config non leggibile (exit ${r.exitCode}): ${r.stderr.toString().slice(-400)}`);
+  }
+  return JSON.parse(out) as [string, string];
+}
+
 describe("cartella degli artefatti degli shard", () => {
   it("due shard con porte diverse ottengono cartelle diverse", () => {
     const a = outputDirWith({ E2E_PORT: "13910" });
@@ -51,7 +64,13 @@ describe("cartella degli artefatti degli shard", () => {
   it("senza identita' di shard resta la cartella storica", () => {
     // The counter-proof: whoever runs the suite normally must see nothing
     // different, or we would be curing a fault that does not exist there.
-    expect(outputDirWith({})).toBe("test-results/artifacts");
+    // "Normally" means 13334 is free. On a shared host (CI runners side by
+    // side) test-server.ts moves to a free port and exports it as E2E_PORT, and
+    // then that run is a shard of its own: the folder must follow the picked
+    // port, never the historical one another run is writing into.
+    const [dir, picked] = configWith({});
+    if (picked) expect(dir).toBe(`test-results/artifacts-${picked}`);
+    else expect(dir).toBe("test-results/artifacts");
   }, 60_000);
 
   it("e' lo script degli shard a dare quell'identita'", () => {

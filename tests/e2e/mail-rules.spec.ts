@@ -13,9 +13,10 @@ import { goToApp } from "./helpers";
 import { homedir } from "os";
 import { mkdirSync } from "fs";
 import { hermetic } from "./fixtures/hermetic";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 const SHOTS = `${homedir()}/.topics/media/mail-rules`;
 const MAILBOX = "posta@example.com";

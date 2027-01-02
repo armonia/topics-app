@@ -174,7 +174,7 @@ test("CODA-2: il binario quieto non si sposta fra riposo e passaggio del mouse",
   await openTopic(page, nomi[0]);
   const riga = rigaDi(page, nomi[0]);
   await expect(riga).toBeVisible();
-  const trail = riga.locator(".row-trail").first();
+  const trail = riga.locator(".row-end").first();
   await expect(trail).toBeAttached();
 
   // A riposo: il puntatore va lontano dalla colonna, e si aspetta che il layout
@@ -201,15 +201,16 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
   await expect(cmd).toBeVisible();
   const rk = await rett(cmd, "comando");
 
-  // Ogni figlio del binario quieto deve finire PRIMA del bordo destro del
-  // comando. È la definizione operativa di «sempre a fine tab».
-  const figli = riga.locator(".row-trail > *");
-  const n = await figli.count();
-  for (let i = 0; i < n; i++) {
-    const f = figli.nth(i);
-    if (!(await f.isVisible())) continue;
-    const rf = await rett(f, `segnale ${i}`);
-    expect(rf.x + rf.w, `il segnale ${i} sborda oltre il comando`).toBeLessThanOrEqual(rk.x + rk.w + EPS);
+  // Every signal of the quiet rail must end BEFORE the right edge of the command:
+  // the working definition of "always at the end of the tab". A `display: contents`
+  // wrapper (the time's, since OPENQ-11) draws no box, so its children are the signals.
+  const signals = await riga.locator(".row-end").evaluate((rail) => {
+    const boxed = (el: Element): Element[] => (getComputedStyle(el).display === "contents" ? [...el.children].flatMap(boxed) : [el]);
+    return [...rail.children].flatMap(boxed).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0).map((r) => r.right);
+  });
+  expect(signals.length, "the rail shows at least the time").toBeGreaterThan(0);
+  for (const [i, right] of signals.entries()) {
+    expect(right, `il segnale ${i} sborda oltre il comando`).toBeLessThanOrEqual(rk.x + rk.w + EPS);
   }
 });
 
@@ -228,10 +229,10 @@ test("CODA-3: il comando è l'ULTIMO — nessun segnale gli sta a destra", async
  * significherebbe provare la geometria attraverso tre sistemi che non c'entrano
  * (segnali, streaming, soglie di visto).
  * The number is pinned where it can really be checked instead:
- * `selectionStyles.test.ts` checks that `SECTION_CARD` mounts `ROW_H` (a
- * header is a row since 25/11: 34 with the mouse, iOS's 44 with the finger). */
+ * `selectionStyles.test.ts` checks that `SECTION_CARD` mounts `SECTION_H` (a
+ * header is a row since 25/11: 32 with the mouse, iOS's 44 with the finger). */
 
-test("CODA-6: una tessera fissata è alta ESATTAMENTE quanto una riga", async ({ page, request }) => {
+test("CODA-6: una tessera fissata in forma di riga è alta quanto un progetto, una chat ferma sta su una riga di testo", async ({ page, request }) => {
   // Due pixel fra card impilate nella stessa colonna — 36 contro 34 — che
   // venivano da un'invariante tutta della tessera. Si semina un fissato, o non
   // c'è niente da misurare.
@@ -242,13 +243,14 @@ test("CODA-6: una tessera fissata è alta ESATTAMENTE quanto una riga", async ({
 
   const tessera = page.locator('[data-testid="sidebar-pinned-section"] [role="treeitem"]').first();
   await expect(tessera, 'nessuna tessera fissata: il seme non ha preso').toBeVisible({ timeout: 15000 });
-  const riga = rigaDi(page, nomi[0]);
-  await expect(riga).toBeVisible();
+  await expect(rigaDi(page, nomi[0])).toBeVisible();
 
   await page.mouse.move(1200, 850);
   const rt = await settledRectangle(tessera, 'tessera fissata');
-  const rr = await settledRectangle(riga, 'riga');
-  expect(Math.abs(rt.h - rr.h), `tessera ${rt.h.toFixed(1)}px contro riga ${rr.h.toFixed(1)}px`).toBeLessThanOrEqual(EPS);
+  const rr = await settledRectangle(rigaDi(page, nomi[0]), 'riga di chat');
+  // LAYOUT-47: one height for every row of the column, a pinned tile included.
+  expect(rt.h, 'the height of a tile').toBeCloseTo(32, 0);
+  expect(rr.h, 'the height of a chat').toBeCloseTo(32, 0);
 });
 
 test("CODA-4: fra due card adiacenti della colonna passa COLUMN_GAP", async ({ page }) => {

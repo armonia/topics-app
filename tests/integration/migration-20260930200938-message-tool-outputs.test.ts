@@ -15,12 +15,11 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, readdirSyn
 import { tmpdir } from "os";
 import { join } from "path";
 import { PROJECT_ROOT } from "./helpers";
-import { initDatabase, closeDatabase } from "../../server/db";
+import { initDatabase, closeDatabase } from "../../scripts/lib/db/db";
 import { encodeCol, decodeCol } from "../../shared/message-blob";
-import { backfillToolOutputsTick, restoreFromStore } from "../../server/lib/tool-output-store";
 
 const NAME = "20260930200938-message-tool-outputs.sql";
-const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "server/db/migrations", NAME), "utf-8");
+const MIGRATION_SQL = readFileSync(join(PROJECT_ROOT, "runtime/db/migrations", NAME), "utf-8");
 
 let tmpRoot: string | null = null;
 let savedDataDir: string | undefined;
@@ -49,11 +48,11 @@ function dbBefore(): Database {
   savedDataDir = process.env.DATA_DIR;
   delete process.env.DATA_DIR;
   tmpRoot = mkdtempSync(join(tmpdir(), "tool-outputs-migration-"));
-  const migDir = join(tmpRoot, "server", "db", "migrations");
+  const migDir = join(tmpRoot, "runtime", "db", "migrations");
   mkdirSync(migDir, { recursive: true });
-  const realMigDir = join(PROJECT_ROOT, "server", "db", "migrations");
+  const realMigDir = join(PROJECT_ROOT, "runtime", "db", "migrations");
   for (const f of readdirSync(realMigDir)) {
-    if (f.endsWith(".sql") && f !== NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
+    if (f.endsWith(".sql") && f < NAME) writeFileSync(join(migDir, f), readFileSync(join(realMigDir, f), "utf-8"));
   }
   const db = initDatabase(tmpRoot);
   const insert = db.prepare("INSERT INTO messages (id, session_key, role, content, blocks, timestamp, sort_order) VALUES (?, 's', 'assistant', '', ?, '2026-09-01', ?)");
@@ -82,19 +81,4 @@ describe("migration 20260930200938: message_tool_outputs", () => {
     expect(db.query("SELECT after_id FROM message_tool_outputs_backfill").all()).toEqual([{ after_id: "m-2" }]);
   });
 
-  test("the backfill over the old rows moves their output, and every row reads back whole", () => {
-    const db = dbBefore();
-    db.run(MIGRATION_SQL);
-    while (!backfillToolOutputsTick(db, { maxRows: 1, maxMs: 1000 }).done) { /* one row per tick */ }
-    expect(count(db, "message_tool_outputs")).toBe(2);
-    for (const [id, blocks] of Object.entries(ROWS)) {
-      const raw = (db.query("SELECT blocks FROM messages WHERE id = ?").get(id) as { blocks: unknown }).blocks;
-      const parsed = JSON.parse(decodeCol(raw)!) as unknown[];
-      restoreFromStore(db, id, parsed);
-      expect(parsed).toEqual(blocks);
-    }
-    // The output of a row that left the table goes with it.
-    db.run("DELETE FROM messages WHERE id = 'm-1'");
-    expect(count(db, "message_tool_outputs")).toBe(1);
   });
-});

@@ -14,10 +14,10 @@
  * perché nessuno dei due deve guardare cosa hanno preso gli altri.
  *
  *   bun run migration:new notification-log
- *   → server/db/migrations/20260812050317-notification-log.sql
+ *   → runtime/db/migrations/20260812050317-notification-log.sql
  *
  * PERCHÉ SOLE CIFRE e non `20260812T0500-`: ogni lettore delle migration filtra
- * con `/^\d+-.+\.sql$/` e ordina con `parseInt` (server/db.ts, il manifest, il
+ * con `/^\d+-.+\.sql$/` e ordina con `parseInt` (scripts/lib/db/db.ts, il manifest, il
  * cancello). Con le sole cifre continuano tutti a funzionare senza toccarli, e
  * `20260812050317` > `101` quindi l'ordine legacy → nuove è giusto per
  * costruzione. Con una lettera in mezzo, un lettore che non avessimo trovato
@@ -29,7 +29,7 @@
  * I secondi ci sono perché una dispatch wave avvia sei agenti insieme: allo
  * stesso MINUTO ci si arriva davvero, allo stesso secondo no. E se ci si
  * arrivasse, `check:migrations` lo vede e il runner applica comunque entrambe in
- * ordine deterministico (server/db.ts).
+ * ordine deterministico (scripts/lib/db/db.ts).
  *
  * Le migration già numerate NON si toccano: sono applicate sui database vivi e
  * rinominarle le farebbe rieseguire. Le due ere convivono, ordinate dal numero.
@@ -76,7 +76,6 @@ export function template(stamp: string, slug: string): string {
     `-- che rende impossibile la collisione fra card in parallelo. Non rinominarlo.\n` +
     `--\n` +
     `-- Scrivi qui SOTTO cosa cambia e perché. Poi:\n` +
-    `--   bun run scripts/gen-migrations-manifest.ts   (se hai toccato il nome)\n` +
     `--   bun run check:migrations\n` +
     `\n`
   );
@@ -94,7 +93,7 @@ if (import.meta.main) {
   }
 
   const repoRoot = join(import.meta.dir, "..");
-  const dir = join(repoRoot, "server", "db", "migrations");
+  const dir = join(repoRoot, "runtime", "db", "migrations");
   if (!existsSync(dir)) {
     console.error(`✘ cartella migration assente: ${dir}`);
     process.exit(1);
@@ -109,18 +108,5 @@ if (import.meta.main) {
   }
   writeFileSync(path, template(stamp, slug));
 
-  // Il manifest embedded deve elencare anche questa, o il binario compilato
-  // parte con uno schema vecchio (CONTRIBUTING, "DB migrations"). Rigenerarlo
-  // qui è ciò che rende il passo impossibile da dimenticare.
-  const gen = Bun.spawnSync(["bun", "run", join(repoRoot, "scripts", "gen-migrations-manifest.ts")], {
-    cwd: repoRoot,
-    stdout: "inherit",
-    stderr: "inherit",
-  });
-  if (gen.exitCode !== 0) {
-    console.error(`✘ manifest non rigenerato: lancia \`bun run scripts/gen-migrations-manifest.ts\``);
-    process.exit(1);
-  }
-
-  console.log(`✓ server/db/migrations/${name}`);
+  console.log(`✓ runtime/db/migrations/${name}`);
 }

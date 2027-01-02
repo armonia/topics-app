@@ -6,6 +6,8 @@ import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/
 import { seedMessage } from "./helpers/seed-messages";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
+import { unfoldProfile } from "./helpers/profile-panel";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -213,7 +215,7 @@ test.describe.serial("Chat", () => {
     await openTestChat(page);
 
     // Il testo si prende la riga; sotto, la riga dei controlli: «+», i
-    // permessi, e in coda microfono e invio. La graffetta non è più un bottone
+    // permessi, e in coda un posto solo: il microfono, poi l'invio. La graffetta non è più un bottone
     // sciolto — sta nel «+», che è l'unico posto da cui si aggiunge qualcosa
     // alla conversazione. Il microfono sì: è la seconda strada per riempire il
     // campo, e sta dove il campo finisce di riempirsi.
@@ -226,12 +228,12 @@ test.describe.serial("Chat", () => {
     // di autonomia, e questo è il controllo che lo porta. C'erano due modi di
     // chiederlo — un flag di prompt in localStorage e questo, che passa
     // `--permission-mode plan` alla CLI — e solo il secondo veniva rispettato.
+    // The permission policy label shows only when the chat leaves the default.
     await expect(
       page.getByRole("button", { name: /Autonomia/ })
-    ).toBeVisible({ timeout: 5_000 });
-    await expect(
-      page.getByRole("button", { name: /Invia il messaggio/ })
-    ).toBeVisible({ timeout: 5_000 });
+    ).toHaveCount(0);
+    // One place for two gestures: Send comes with the first character.
+    await expect(page.getByRole("button", { name: /Invia il messaggio/ })).toHaveCount(0);
 
     // …e la graffetta è dentro il «+», con la sua scorciatoia.
     await addMenu.click();
@@ -367,7 +369,7 @@ test.describe("Chat — Rich Content Rendering", () => {
     // `.first()` per la STESSA ragione dichiarata tre righe sopra: i due diff
     // renderizzati (history mock + streamed send) portano due Apply, e senza
     // `.first()` lo strict mode fa esplodere il locator.
-    await expect(page.getByRole("button", { name: /Apply/ }).first()).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByRole("button", { name: /Applica/ }).first()).toBeVisible({ timeout: 5_000 });
   });
 });
 
@@ -639,11 +641,11 @@ test.describe.serial("Chat Input Features", () => {
     // Wait for the placeholder to change (indicates projectPath was received)
     await expect(textarea).toHaveAttribute(
       "placeholder",
-      /@ per citare un file/,
+      /@ per citare/,
       { timeout: 10_000 }
     );
 
-    // Type @ to trigger FileMentionMenu
+    // Type @ to trigger the @ menu
     await textarea.click();
     await textarea.fill("@");
 
@@ -652,7 +654,7 @@ test.describe.serial("Chat Input Features", () => {
     await expect(mentionMenu).toBeVisible({ timeout: 10_000 });
 
     // Assert menu contains at least one file suggestion button
-    const fileSuggestions = mentionMenu.locator("button[data-mention-idx]");
+    const fileSuggestions = mentionMenu.locator("[data-mention-idx]");
     await expect(fileSuggestions.first()).toBeVisible({ timeout: 5_000 });
     expect(await fileSuggestions.count()).toBeGreaterThan(0);
 
@@ -856,15 +858,16 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
       await goToApp(page);
       await openTopic(page, new RegExp(topic.name));
 
-      const trigger = page.getByTestId("chat-session-config");
-      await expect(trigger, "the composer offers a config control").toBeVisible({ timeout: 10_000 });
-      await trigger.click();
+      // The effort lives in the session profile panel (card 2e4d42e3).
+      const trigger = page.getByTestId("session-profile-pill");
+      await expect(modelDoor(page), "the composer offers a config control").toBeVisible({ timeout: 10_000 });
+      await clickModel(page);
 
-      const panel = page.getByTestId("chat-session-config-panel");
+      const panel = page.getByTestId("session-profile-panel");
       await expect(panel).toBeVisible({ timeout: 5_000 });
 
-      // L'effort e' la manopola che questa superficie serve davvero.
-      await expect(panel, "il pannello mostra i tier di effort").toContainText(/effort/i);
+      await unfoldProfile(page);
+      await expect(panel.getByTestId("session-profile-section-effort"), "il pannello mostra i tier di effort").toBeVisible();
 
       // L'autonomia NON sta più qui dentro: da quando decide davvero
       // `--permission-mode` è tornata in vista nel composer, sempre leggibile
@@ -894,34 +897,21 @@ test.describe("Conversation pack (CHAT-CONV)", () => {
     }
   });
 
-  test("CHAT-CONFIG: l'autonomia è SEMPRE in vista nel composer, e di base la chat agisce", async ({ page, request }) => {
-    // Il permesso che decide se un agente può toccare i tuoi file stava solo nel
-    // modale delle impostazioni, dietro un tasto destro su una tab. Ed era stato
-    // tolto da questa superficie quando non faceva niente: adesso fa, quindi
-    // torna dov'è la mano di chi scrive — e si legge SENZA aprire nulla, perché
-    // la differenza fra «fa e basta» e «prima chiede» non si scopre in un menu.
+  test("CHAT-CONFIG: the composer no longer carries the autonomy picker; a new chat acts by default", async ({ page, request }) => {
+    // The picker moved to topic settings and the Settings page; the composer only
+    // shows a label when the topic overrides the default policy.
     const topic = await createTopic(request, `E2E-Autonomy-${Date.now()}`);
     try {
       await goToApp(page);
       await openTopic(page, new RegExp(topic.name));
-
-      const picker = page.getByTestId("composer-autonomy");
-      await expect(picker, "il livello si legge dal composer, chiuso").toBeVisible({ timeout: 10_000 });
-      // Di base la chat AGISCE: un topic nuovo non nasce più bloccato in plan
-      // mode (migration 081 + l'insert che non scrive più 'ask' d'ufficio).
-      await expect(picker).toHaveAttribute("data-level", "auto-apply");
-      await expect(picker).toContainText("Agisce");
-
-      // Si cambia da qui, e il valore è quello vero del topic.
-      await picker.click();
-      await page.getByTestId("composer-autonomy-ask").click();
-      await expect(picker).toHaveAttribute("data-level", "ask");
+      await expect(page.getByTestId("composer-add-menu")).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("composer-autonomy")).toHaveCount(0);
       await expect
         .poll(async () => {
           const body = await (await request.get(`${E2E_BASE}/api/topics`)).json();
           return body?.topics?.[topic.id]?.autonomyLevel;
-        }, { message: "la scelta è persistita", timeout: 5_000 })
-        .toBe("ask");
+        }, { message: "a new topic acts by default", timeout: 5_000 })
+        .toBe("auto-apply");
     } finally {
       await deleteTopic(request, topic.id);
     }

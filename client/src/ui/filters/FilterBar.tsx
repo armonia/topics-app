@@ -1,4 +1,5 @@
 import { Fragment, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { BookmarkPlus, ListFilter, Plus, X } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
@@ -7,7 +8,6 @@ import { Count } from '../primitives/Chip';
 import { TextField } from '../primitives/Field';
 import { Popover } from '../primitives/Popover';
 import { FLOAT_SURFACE, LAYER_FLOAT, revealOnMount } from '../primitives/overlay';
-import { FOCUS_RING } from '../shell/pressable';
 import { FilterEditor, DROP, SHEET } from './FilterEditor';
 import { BAR_SIZE, FilterToken, type BarSize } from './FilterToken';
 import { plain, type FilterBarModel, type FilterSuggestion, type SavedFilterModel } from './model';
@@ -60,7 +60,7 @@ export function FilterBar({
         <button
           type="button"
           onClick={onClear}
-          className={clsx('inline-flex shrink-0 items-center whitespace-nowrap rounded-lg px-2 font-medium text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING, s.row)}
+          className={clsx('inline-flex shrink-0 items-center whitespace-nowrap rounded-lg px-2 font-medium text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', s.row)}
         >
           {c.clear}
         </button>
@@ -97,7 +97,7 @@ export function FilterBar({
             onClick={() => setAdding(!adding)}
             className={clsx(
               'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 font-medium text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
-              adding && 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]', FOCUS_RING, s.row,
+              adding && 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]', s.row,
             )}
           >
             <Plus size={s.icon} aria-hidden="true" />
@@ -178,8 +178,7 @@ function SavedPill({ filter, copy, size, onApply, onRemove }: {
         className={clsx(
           'inline-flex min-w-0 max-w-full items-center gap-1.5 whitespace-nowrap rounded-full bg-black/[0.05] px-3 font-medium text-app-text transition-shadow dark:bg-white/10',
           filter.active ? 'ring-2 ring-primary/70' : 'hover:ring-1 hover:ring-black/15 dark:hover:ring-white/20',
-          removable && 'group-focus-within:pr-6 group-hover:pr-6 coarse:pr-8',
-          FOCUS_RING, s.row,
+          removable && 'group-focus-within:pr-6 group-hover:pr-6 coarse:pr-8', s.row,
         )}
       >
         <span className="min-w-0 truncate">{filter.name}</span>
@@ -193,7 +192,6 @@ function SavedPill({ filter, copy, size, onApply, onRemove }: {
           onClick={() => onRemove(filter.id)}
           className={clsx(
             'absolute right-1 inline-flex h-4 w-4 items-center justify-center rounded-full text-app-text-tertiary opacity-0 transition-opacity hover:text-app-text focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 coarse:opacity-100',
-            FOCUS_RING,
           )}
         >
           <X size={10} aria-hidden="true" />
@@ -231,7 +229,7 @@ function SaveFilter({ copy, size, phone, onSave }: { copy: UiCopy; size: BarSize
         onClick={() => setOpen(!open)}
         className={clsx(
           'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 font-medium text-app-text-secondary transition-colors hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]',
-          open && 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]', FOCUS_RING, s.row,
+          open && 'bg-black/[0.05] text-app-text dark:bg-white/[0.08]', s.row,
         )}
       >
         <BookmarkPlus size={s.icon} aria-hidden="true" />
@@ -292,7 +290,7 @@ function SearchBox({ copy, size, phone, query, placeholder, onQuery, suggestions
       setDismissed(false);
       const step = e.key === 'ArrowDown' ? 1 : -1;
       setCursor(at < 0 ? (step === 1 ? 0 : suggestions.length - 1) : (at + step + suggestions.length) % suggestions.length);
-    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && !isComposingKey(e)) {
       e.preventDefault();
       if (at >= 0) pick(suggestions[at]);
       else setDismissed(true);
@@ -340,7 +338,7 @@ function SearchBox({ copy, size, phone, query, placeholder, onQuery, suggestions
         onKeyDown={onKeyDown}
         className={clsx(
           'w-full min-w-0 rounded-lg border border-app-border-input bg-surface pl-8 text-app-text placeholder:text-app-placeholder transition-colors hover:border-black/20 dark:hover:border-white/20',
-          query ? 'pr-7' : 'pr-2.5', FOCUS_RING, s.row,
+          query ? 'pr-7' : 'pr-2.5', s.row,
         )}
       />
       {query !== '' && (
@@ -352,7 +350,7 @@ function SearchBox({ copy, size, phone, query, placeholder, onQuery, suggestions
             onQuery('');
             input.current?.focus({ preventScroll: true });
           }}
-          className={clsx('absolute right-1 inline-flex h-5 w-5 items-center justify-center rounded-md text-app-text-tertiary hover:text-app-text', FOCUS_RING)}
+          className={clsx('absolute right-1 inline-flex h-5 w-5 items-center justify-center rounded-md text-app-text-tertiary hover:text-app-text')}
         >
           <X size={s.icon - 2} aria-hidden="true" />
         </button>

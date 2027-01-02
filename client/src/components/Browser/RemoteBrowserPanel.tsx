@@ -1,9 +1,11 @@
 import { createPortal } from 'react-dom';
-import { AlertTriangle, RotateCw, Boxes } from 'lucide-react';
+import { AlertTriangle, RotateCw, Boxes, X } from 'lucide-react';
+import { IconButton } from '../../ui/primitives/Button';
 import { lazy, Suspense } from 'react';
 import { useRemoteBrowser } from '../../hooks/useRemoteBrowser';
 import { useTauriBrowser } from '../../hooks/useTauriBrowser';
 import { useHostedFrame } from './useHostedFrame';
+import { toDeviceUrl } from '../../lib/browserNavUrl';
 import { stepHostedFrame } from './hostedIframe';
 import { isUrlFramable } from '../../hooks/useRemoteBrowser';
 import { useBrowserHistory } from '../../hooks/useBrowserHistory';
@@ -12,15 +14,17 @@ import { autoFollowsViewers, domHostAccepted, subscribeDomHostAccepted } from '.
 import { SelectElementOverlay } from './SelectElementOverlay';
 import { NativeBrowserPlaceholder } from './NativeBrowserPlaceholder';
 import { ParkedPane } from './ParkedPane';
-import { NewTabPage } from './NewTabPage';
+import { NewTab } from './NewTab';
+import type { NewTabSeat } from '../../lib/newTabLaunch';
 import { BrowserNoticeStrip } from './BrowserNoticeStrip';
-import { deadLoopbackNotice } from './navErrorMessage';
+import { deadLoopbackNotice, pageLimitText } from './navErrorMessage';
 import { BrowserPageWait } from './BrowserPageWait';
 import { isBlankPage } from '../../hooks/remoteNavState';
 import { useSeedPaneUrl } from './useSeedPaneUrl';
 import { ForgetSiteDialog } from './ForgetSiteDialog';
 import { siteHostOf, nativeSiteData, sharedSiteData } from '../../lib/browserForgetSite';
 import { recordSiteVisit, noteSiteMeta } from '../../state/browserSiteHistory';
+import { isPersonBrowserContext } from '../../state/pane/adapters/paneConfig';
 import { useBrowserDownloads } from '../../hooks/useBrowserDownloads';
 import type { DownloadsMenuProps } from './DownloadsMenu';
 import { PaneContextMenu } from './PaneContextMenu';
@@ -103,6 +107,12 @@ interface RemoteBrowserPanelProps {
   /** The project folder a new-tab note is written to (NEWTAB-ARC-04). Absent
    *  where the host has no project — there the note door stays shut. */
   projectPath?: string;
+  /** The tab this pane is, when it can become something else (NEWTAB-ARC-05).
+   *  Absent in a topic's own browser window, whose tabs are only pages. */
+  newTab?: NewTabSeat;
+  /** Show the server's own page only, never this device's <iframe> of the url:
+   *  a frame would be a second page, not the one the agent left. */
+  mirrorOnly?: boolean;
 }
 
 /**
@@ -142,7 +152,7 @@ function writeShareMode(contextId: string, mode: ShareMode): void {
   } catch { /* private mode / no storage — in-memory state still drives the switch */ }
 }
 
-export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, silenced }: RemoteBrowserPanelProps) {
+export function RemoteBrowserPanel({ mirrorOnly, contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible: isVisibleProp = true, onFocusPanel, topics, onSelfFocus, hasFocus, projectPath, newTab, silenced }: RemoteBrowserPanelProps) {
   /**
    * TWO QUESTIONS, NOT ONE (NATIVEPARK-02).
    *
@@ -241,6 +251,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
         shareMode={mode}
         onToggleShare={onToggleShare}
         projectPath={projectPath}
+        newTab={newTab}
         silenced={silenced}
       />
     );
@@ -267,6 +278,8 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
       shareMode={isTauri ? mode : undefined}
       onToggleShare={isTauri ? onToggleShare : undefined}
       projectPath={projectPath}
+      newTab={newTab}
+      mirrorOnly={mirrorOnly}
     />
   );
 }
@@ -286,7 +299,7 @@ export function RemoteBrowserPanel({ contextId, initialUrl, navigateUrl, onUrlCh
  * Every command is optional in the snapshot, so the sheet shows only what this
  * path actually wired and there are never dead buttons.
  */
-function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible = true, onFocusPanel, topics, onSelfFocus, hasFocus, shared, shareMode, onToggleShare, projectPath, silenced }: RemoteBrowserPanelProps) {
+function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, isVisible = true, onFocusPanel, topics, onSelfFocus, hasFocus, shared, shareMode, onToggleShare, projectPath, newTab, silenced }: RemoteBrowserPanelProps) {
   const tr = useT();
   const toast = useToast();
   const browser = useTauriBrowser(contextId, initialUrl, isVisible, onSelfFocus, hasFocus ?? isVisible, silenced);
@@ -387,7 +400,10 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   const storePaneUrl = useBrowserPaneUrl(`browser:${contextId}`);
   const knownPaneUrl = storePaneUrl ?? (isRealUrl(initialUrl) ? initialUrl : undefined);
   const urlPending = useUrlPending(knownPaneUrl, navigateUrl);
+  const [blankFocus, setBlankFocus] = useState(0);
+  const focusBlankPage = useCallback(() => setBlankFocus((n) => n + 1), []);
   const chromeBridge = useBrowserChromeBridge(contextId, {
+    focusBlankPage,
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -396,6 +412,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     loading: browser.loading,
     canGoBack: browser.canGoBack ?? true,
     canGoForward: browser.canGoForward ?? true,
+    historyKnown: browser.canGoBack !== undefined,
     consoleSummary: browser.consoleSummary,
     downloads: downloads.items.length,
     downloadsStarted: downloads.startedCount,
@@ -427,7 +444,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       pushHistory(browser.url);
       // E nello storico GLOBALE dei siti, che è un'altra cosa: quello sopra è
       // l'elenco di QUESTA pane, questo è la griglia della scheda nuova.
-      recordSiteVisit(browser.url);
+      recordSiteVisit(browser.url, undefined, isPersonBrowserContext(contextId) ? undefined : contextId);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire on url change only
   }, [browser.url, contextId]);
@@ -455,16 +472,15 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fire only when navigateUrl changes
   }, [navigateUrl]);
 
-  // Fresh/EMPTY pane → put the caret in the URL bar so the user can type
-  // immediately (audit 2026-07-11: opening a browser tab focused NOTHING —
-  // activeElement stayed on the "+" trigger). A pane with a page loaded keeps
-  // focus wherever the user put it. The 50ms defer lets the tab's sheet mount
-  // its input after first paint.
+  // An EMPTY pane → the caret in the new tab's field, so the user can type at
+  // once. The page takes it by itself when it mounts; this asks again for the
+  // moments below, when a native view took the keyboard after that. A pane
+  // with a page loaded keeps the focus wherever the user put it.
   //
   // BECOMING VISIBLE AGAIN IS NOT A GESTURE. Until card c4d48d3e this re-armed
   // on every visibility change, and a change of LAYOUT is one: leaving a pane
   // zoom hands the hidden panes their cells back, and ~50ms later an empty
-  // browser pane opened its own address sheet over whatever the user was
+  // browser pane took the keyboard from whatever the user was
   // doing next - eating the Esc meant for the zoom (the intermittent red of
   // `pane-zoom.spec.ts`, "si esce allo stesso modo nei due ambiti"). Armed
   // once per pane instead: hiding no longer re-arms, so the first time it
@@ -502,14 +518,15 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
     }
     if (!isVisible || urlBarAutoFocusedRef.current) return;
     urlBarAutoFocusedRef.current = true;
-    const t = setTimeout(() => focusUrlBar(), 50);
+    const t = setTimeout(() => setBlankFocus((n) => n + 1), 50);
     return () => clearTimeout(t);
-  }, [isVisible, browser.url, knownPaneUrl, browser.ready, focusUrlBar]);
+  }, [isVisible, browser.url, knownPaneUrl, browser.ready]);
 
   // Keyboard shortcuts (Chrome parity), mirroring the Electron native panel:
-  // Cmd+L focus url · Cmd+R reload · Cmd+[ back · Cmd+] forward ·
+  // Cmd+L focus url · Cmd+R reload ·
   // Cmd+(+/-/0) zoom. Cmd+F is not here: it opens the find bar of the FOCUSED
-  // pane from the global handler (BROWSER-FIND-02). Skip when typing in a
+  // pane from the global handler (BROWSER-FIND-02). Nor are Cmd+[ and Cmd+]:
+  // they go on to the previous tab when the page is out (`state/navTrail`). Skip when typing in a
   // text field: the sheet's own address field stops its keys before they get
   // here.
   useEffect(() => {
@@ -524,8 +541,6 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
       if (e.altKey && k === 'i') { e.preventDefault(); void browser.toggleDevTools(); }
       else if (!e.altKey && !e.shiftKey && k === 'l') { e.preventDefault(); focusUrlBar(); }
       else if (!e.altKey && !e.shiftKey && k === 'r') { e.preventDefault(); void browser.reload(); }
-      else if (!e.altKey && !e.shiftKey && e.key === '[') { e.preventDefault(); void browser.goBack(); }
-      else if (!e.altKey && !e.shiftKey && e.key === ']') { e.preventDefault(); void browser.goForward(); }
       else if (!e.shiftKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); void browser.setZoom(0.5); }
       else if (!e.shiftKey && e.key === '-') { e.preventDefault(); void browser.setZoom(-0.5); }
       else if (!e.shiftKey && e.key === '0') { e.preventDefault(); void browser.setZoom('reset'); }
@@ -540,6 +555,8 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
 
   return (
     <div className="flex flex-col h-full min-h-0" data-testid="browser-native-panel" data-browser-pane={contextId} data-find-pane={findPaneId}>
+      {/* Over a new tab the cell starts behind the bar: what sits on top of it starts at the bar's foot (CHROME-UNDER-01). */}
+      <div className="under-chrome-strips">
       <FindBar paneId={findPaneId} />
       {memoryReloadNotice && browser.url && browser.url !== 'about:blank' && (
         <div role="status" className="shrink-0 border-b border-app-border px-3 py-2 text-mini text-app-text-muted" data-testid="browser-memory-reloaded">
@@ -587,6 +604,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
           onDismiss={() => browser.clearNavError?.()}
         />
       )}
+      </div>
       {/* Parcheggiata = nessuna webview nativa da posizionare, quindi al posto
           del placeholder ci va la schermata che spiega perché. Montare
           entrambi vorrebbe dire una view bianca sopra il testo. */}
@@ -606,7 +624,7 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
         // la stessa ragione del parcheggio qui sopra. La view nativa nasce fuori
         // schermo (browser_open a x=-100000) e senza placeholder nessuno le
         // spinge un rettangolo: resta lì finché non si naviga davvero.
-        <NewTabPage onNavigate={(u) => { void browser.navigate(u); }} projectPath={projectPath} />
+        <NewTab onNavigate={(u) => { void browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
       ) : (
         <NativeBrowserPlaceholder browser={browser} isVisible={isVisible} />
       )}
@@ -642,12 +660,12 @@ function TauriBrowserPanelInner({ contextId, initialUrl, navigateUrl, onUrlChang
   );
 }
 
-function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, onFocusPanel, topics, isVisible = true, shared, shareMode, onToggleShare, projectPath }: RemoteBrowserPanelProps) {
+function RemoteBrowserPanelStreaming({ mirrorOnly, contextId, initialUrl, navigateUrl, onUrlChange, onTitleChange, onNavigateConsumed, onFocusPanel, topics, isVisible = true, shared, shareMode, onToggleShare, projectPath, newTab }: RemoteBrowserPanelProps) {
   // isVisible gates the screencast: only the visible pane streams frames (keeps
   // the single-WKWebView Tauri renderer's memory in check — see useRemoteBrowser).
   const tr = useT();
   const toast = useToast();
-  const browser = useRemoteBrowser(contextId, isVisible);
+  const browser = useRemoteBrowser(contextId, isVisible, navigateUrl ?? initialUrl);
   // A page the Mac hosts: laid out here at this pane's size, or the Mac's page at it (BROWSER-DOM-LAYOUT-01).
   // The shell's mirror cannot always be read, so it keeps the page's.
   const layout = useBrowserLayout();
@@ -739,7 +757,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
   const paneFramable = isRealUrl(browser.url) ? browser.framable : isUrlFramable(paneUrl);
   // Never under a native host: the page lives in the Mac's pane, and a frame
   // of the url here would be a second page, not that one.
-  const useIframe = !isTauri && !!paneUrl && !browser.agentActive && !browser.nativeHost && paneFramable;
+  const useIframe = !isTauri && !mirrorOnly && !!paneUrl && !browser.agentActive && !browser.nativeHost && paneFramable;
   // Same tab-is-the-chrome bridge as the Tauri branch. The shared pane has no
   // DevTools, no zoom and no device emulation, so it simply does not publish
   // those commands: the tab menu offers what exists. Its console is the server
@@ -766,7 +784,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     // frame knows: ‹/› undo those steps first, then move the server's history.
     back: () => { if (!(useIframe && stepHostedFrame(contextId, 'back'))) void browser.goBack(); },
     forward: () => { if (!(useIframe && stepHostedFrame(contextId, 'forward'))) void browser.goForward(); },
-    openExternal: () => { if (browser.url) openExternalOnce(browser.url); },
+    openExternal: () => { if (browser.url) openExternalOnce(toDeviceUrl(browser.url)); },
     backToSpawner: backToSpawner?.onBackToSpawner,
     returnToTopicWindow,
     toggleShare: onToggleShare,
@@ -792,7 +810,10 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     // in is a dead door, and the tab hides the glyph that would open it anyway.
     takeControl: browser.agentActive ? takeControlFromAgent : undefined,
   }), [browser, contextId, sharedCanForget, onToggleShare, backToSpawner, returnToTopicWindow, useIframe, takeControlFromAgent, layoutChoice]);
-  const chromeBridge = useBrowserChromeBridge(contextId, {
+  const [blankFocus, setBlankFocus] = useState(0);
+  const focusBlankPage = useCallback(() => setBlankFocus((n) => n + 1), []);
+  useBrowserChromeBridge(contextId, {
+    focusBlankPage,
     url: browser.url,
     // The store's url, which on a restored pane is already right while
     // `browser.url` is still `about:blank`. See `urlToShow` in the bridge.
@@ -802,6 +823,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     // session history); enabled while it has not said, as before.
     canGoBack: arrowEnabled(browser.canGoBack),
     canGoForward: arrowEnabled(browser.canGoForward),
+    historyKnown: !useIframe && browser.canGoBack !== undefined,
     // The server page's console: the tallies for the tab, the rows for the
     // sheet. The iframe branch shows this device's own page, whose console the
     // server does not see.
@@ -833,19 +855,6 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
     downloadsMenu: streamDownloads,
     commands: sharedCommands,
   });
-  const focusUrlBar = chromeBridge.focusAddress;
-
-  // Same fresh/empty-pane URL-bar autofocus as the Tauri branch — see the
-  // comment there. Wired through the toolbar's onRegisterFocus below.
-  const urlBarAutoFocusedRef = useRef(false);
-  useEffect(() => {
-    const empty = !isRealUrl(browser.url) && !isRealUrl(knownPaneUrl);
-    if (!empty) { urlBarAutoFocusedRef.current = false; return; }
-    if (!isVisible || urlBarAutoFocusedRef.current) return;
-    urlBarAutoFocusedRef.current = true;
-    const t = setTimeout(() => focusUrlBar(), 50);
-    return () => clearTimeout(t);
-  }, [isVisible, browser.url, knownPaneUrl, focusUrlBar]);
 
   const { deadLoopback, retryDeadLoopback, dismissDeadLoopback } = useSeedPaneUrl({
     contextId,
@@ -872,12 +881,15 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
   //   • a MANUAL switch back to video after an auto-fallback is respected (we
   //     don't yank the user back into DOM).
   const autoDomForUrlRef = useRef<string | null>(null);
+  // The url whose direct video was given up on, so the pane can say what it shows.
+  const [videoGaveUp, setVideoGaveUp] = useState<string | null>(null);
   useEffect(() => {
     if (!browser.webrtcError || browser.renderMode !== 'video') return;
     const url = browser.url;
     if (!url || url === 'about:blank') return;
     if (autoDomForUrlRef.current === url) return; // already auto-tried this page
     autoDomForUrlRef.current = url;
+    setVideoGaveUp(url);
     browser.setRenderMode('dom');
     // Fine-grained on the specific browser fields the auto-fallback watches;
     // the whole `browser` object would over-trigger the one-shot switch.
@@ -958,7 +970,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
       pushHistory(browser.url);
       // Gemello del ramo nativo: lo storico globale dei siti alimenta la
       // griglia della scheda nuova, qui senza icona (questo ramo non ne ha una).
-      recordSiteVisit(browser.url);
+      recordSiteVisit(browser.url, undefined, isPersonBrowserContext(contextId) ? undefined : contextId);
     }
   }, [browser.url]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1044,7 +1056,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
   // in a layer that never moves. Declared before the early return below so the
   // hook order is the same on every render.
   const frameSlotRef = useRef<HTMLDivElement>(null);
-  useHostedFrame(contextId, paneUrl, frameSlotRef, useIframe, isVisible);
+  useHostedFrame(contextId, toDeviceUrl(paneUrl), frameSlotRef, useIframe, isVisible);
 
   if (useIframe) {
     return (
@@ -1104,7 +1116,29 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
         }
         .animate-ripple { animation: ripple 0.5s ease-out forwards; }
       `}</style>
+      <div className="under-chrome-strips">
       <FindBar paneId={findPaneId} />
+      {/* Not the error strip: the page is there and works. */}
+      {browser.renderMode === 'dom' && videoGaveUp !== null && videoGaveUp === browser.url && (
+        <div role="status" className="flex shrink-0 items-center gap-2 border-b border-app-border py-1 pl-3 pr-1 text-mini text-app-text-muted" data-testid="browser-video-gave-up">
+          <span className="min-w-0 flex-1">{tr('browser.video.gaveUp')}</span>
+          <IconButton icon={X} label={tr('notice.dismiss')} className="coarse:h-11 coarse:w-11" onClick={() => setVideoGaveUp(null)} />
+        </div>
+      )}
+      {/* A pane opened on a local port nobody answers on: the new tab below is
+          still the right surface to type into, but on its own it was a silence,
+          as if the pane had never been asked to go anywhere. The strip names
+          the port and the time of the check. Same shape as the native path
+          (useTauriBrowser). */}
+      {deadLoopback && isBlankPage(browser.url) && (
+        <BrowserNoticeStrip
+          testId="browser-loopback-down"
+          {...deadLoopbackNotice(deadLoopback.url, deadLoopback.checkedAt, tr)}
+          action={{ label: tr('common.retry'), onClick: retryDeadLoopback }}
+          onDismiss={dismissDeadLoopback}
+        />
+      )}
+      </div>
 
       {/* Content — screenshot viewer. containerRef wires a debounced
           ResizeObserver → the server viewport tracks this element's real size
@@ -1114,19 +1148,22 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
         data-browser-page={contextId}
         className="flex-1 min-h-0 overflow-hidden relative bg-surface focus-within:ring-1 focus-within:ring-primary/30"
         tabIndex={0}
-        onKeyDown={browser.onKeyDown}
+        // Only a page takes the keys. On a blank pane they belong to the new
+        // tab's field, inside this element: relayed, every letter typed there
+        // was swallowed and sent to an empty page.
+        onKeyDown={isRealUrl(browser.url) ? browser.onKeyDown : undefined}
       >
         {/* Navigation error strip (BRW-REL-02) — a failed goto/launch used to
             be invisible (pane stayed on the previous page / infinite
             "Starting browser…"). Cleared by the next navigation. */}
         {browser.error && (
           <div
-            className="absolute top-0 inset-x-0 z-20 flex items-center gap-2 px-3 py-1.5 bg-red-500/10 border-b border-red-500/30 text-red-700 dark:text-red-300 text-compact"
+            className="absolute top-(--chat-gutter) inset-x-0 z-20 flex items-center gap-2 px-3 py-1.5 bg-red-500/10 border-b border-red-500/30 text-red-700 dark:text-red-300 text-compact"
             data-testid="browser-nav-error"
             role="alert"
           >
             <AlertTriangle size={13} className="flex-shrink-0" />
-            <span className="flex-1 min-w-0 truncate" title={browser.error}>{browser.error}</span>
+            <span className="flex-1 min-w-0">{pageLimitText(browser.error, tr)?.message ?? <span className="line-clamp-1">{browser.error}</span>}</span>
             {(browser.errorUrl || browser.url) && (
               <button
                 onClick={() => browser.navigate(browser.errorUrl || browser.url)}
@@ -1194,6 +1231,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
           >
             <div className="absolute inset-0 z-[5]" data-testid="browser-dom-cobrowse">
               <DomCoBrowse
+                contextId={contextId}
                 registerDomSink={browser.registerDomSink}
                 registerFocusSink={browser.registerFocusSink}
                 sendInput={browser.sendInput}
@@ -1223,7 +1261,9 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
             active) or a native <iframe> (framable URLs). Underneath: an error+Riprova
             if WebRTC couldn't be established, the empty-URL prompt, or a spinner while
             the shared session negotiates. */}
-        {browser.renderMode === 'video' && browser.webrtcError ? (
+        {/* Not on a blank pane: there is no page to stream, and the notice took
+            the new tab's field away from whoever was typing in it. */}
+        {browser.renderMode === 'video' && browser.webrtcError && (isRealUrl(browser.url) || urlPending) ? (
           <div className="flex items-center justify-center h-full" data-testid="browser-webrtc-error">
             <div className="text-center max-w-xs px-4">
               <AlertTriangle size={30} className="mx-auto mb-3 text-red-500" />
@@ -1260,20 +1300,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
           // lo spinner): la scheda nuova prende lo stesso rettangolo, o dentro
           // un genitore senza flex non avrebbe altezza.
           <div className="absolute inset-0 flex flex-col">
-            {/* A pane opened on a local port nobody answers on: the new tab
-                below is still the right surface to type into, but on its own it
-                was a silence — the pane looked like it had never been asked to
-                go anywhere. The strip names the port and the time of the check.
-                Same shape as the native path (useTauriBrowser). */}
-            {deadLoopback && (
-              <BrowserNoticeStrip
-                testId="browser-loopback-down"
-                {...deadLoopbackNotice(deadLoopback.url, deadLoopback.checkedAt, tr)}
-                action={{ label: tr('common.retry'), onClick: retryDeadLoopback }}
-                onDismiss={dismissDeadLoopback}
-              />
-            )}
-            <NewTabPage onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} />
+            <NewTab onNavigate={(u) => { browser.navigate(u); }} projectPath={projectPath} seat={newTab} active={isVisible} focusRequest={blankFocus} />
           </div>
         ) : (browser.webrtcActive || browser.renderMode === 'dom') ? null : (
           // DOM mode renders nothing HERE on purpose: DomCoBrowse above owns this
@@ -1281,7 +1308,7 @@ function RemoteBrowserPanelStreaming({ contextId, initialUrl, navigateUrl, onUrl
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
               <Spinner size={24} box={28} className="mx-auto mb-2" />
-              <p className="text-compact text-app-text-muted">{tr('browser.shared.starting')}</p>
+              <p className="text-compact text-app-text-muted">{tr(videoMode ? 'browser.video.connecting' : 'browser.shared.starting')}</p>
             </div>
           </div>
         )}

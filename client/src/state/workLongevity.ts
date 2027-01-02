@@ -15,6 +15,7 @@
  *
  * Pure + deterministic on (lastUpdate, now) so the thresholds are unit-tested.
  */
+import { ageText, durationText } from '../../../shared/duration';
 
 /** Below this the spinner stays bare — a just-updated turn needs no readout. */
 export const WORK_ELAPSED_AFTER_MS = 60_000; // 1 min since last update
@@ -49,16 +50,13 @@ export function deriveWorkLongevity(lastUpdate: number | undefined, now: number)
 }
 
 /**
- * Minute-granularity duration for the sidebar chip: "2m", "18m", "1h 02m". No
+ * Minute-granularity duration for the sidebar chip: "2 min", "18 min", "1 h 02". No
  * seconds on purpose — the readout only appears past WORK_ELAPSED_AFTER_MS and a
  * seconds-ticking label in the sidebar reads as noise (and would force a 1s tick).
  */
 export function formatElapsedCompact(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  const totalM = Math.floor(ms / 60_000);
-  if (totalM < 60) return `${Math.max(1, totalM)}m`;
-  const h = Math.floor(totalM / 60);
-  return `${h}h ${String(totalM % 60).padStart(2, '0')}m`;
+  return durationText(Math.max(60_000, ms));
 }
 
 /**
@@ -67,8 +65,7 @@ export function formatElapsedCompact(ms: number): string {
  * compact minutes of the other readouts.
  */
 export function formatRunningFor(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  return ms < 60_000 ? `${Math.floor(ms / 1000)}s` : formatElapsedCompact(ms);
+  return Number.isFinite(ms) && ms >= 0 ? durationText(ms) : '';
 }
 
 // ─── Quale tempo mostrare accanto allo stato ──────────────────────────────────
@@ -142,20 +139,17 @@ export function deriveSubjectTime(
 }
 
 /**
- * Durata col SECONDO quando conta e senza quando è rumore: "8s", "45s", "12m",
- * "1h 02m". Sotto il minuto i secondi sono l'informazione (un turno appena
- * partito), sopra no — e `formatElapsedCompact`, che parte da "1m", li perdeva
- * tutti mostrando "1m" a un turno di tre secondi.
+ * Durata col SECONDO quando conta e senza quando è rumore: "8 s", "45 s", "12 min",
+ * "1 h 02". Sotto il minuto i secondi sono l'informazione (un turno appena
+ * partito), sopra no — e `formatElapsedCompact`, che parte da "1 min", li perdeva
+ * tutti mostrando "1 min" a un turno di tre secondi.
  */
 export function formatElapsedShort(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '';
-  const s = Math.floor(ms / 1000);
-  if (s < 60) return `${s}s`;
-  return formatElapsedCompact(ms);
+  return formatRunningFor(ms);
 }
 
 /**
- * «now», «2m», «3h», «5d», «7mo» — il formato storico delle righe di sidebar.
+ * «now», «2 min», «3 h», «5 d», «7 mo» — il formato storico delle righe di sidebar.
  *
  * Sta qui e non accanto al componente che lo usa perche' un file che esporta un
  * componente E una funzione rompe il fast-refresh di Vite
@@ -166,16 +160,5 @@ export function formatElapsedShort(ms: number): string {
  * sottoscrizione: il numero si congelava al primo disegno.
  */
 export function formatRelative(at: number, now: number, locale: 'it' | 'en' = 'en'): string {
-  const it = locale === 'it';
-  const diffS = Math.floor((now - at) / 1000);
-  if (!Number.isFinite(diffS)) return '';
-  if (diffS < 60) return it ? 'ora' : 'now';
-  const diffM = Math.floor(diffS / 60);
-  if (diffM < 60) return `${diffM}m`;
-  const diffH = Math.floor(diffM / 60);
-  if (diffH < 24) return `${diffH}h`;
-  const diffD = Math.floor(diffH / 24);
-  if (diffD < 30) return it ? `${diffD}g` : `${diffD}d`;
-  const months = Math.floor(diffD / 30);
-  return it ? `${months} mes${months === 1 ? 'e' : 'i'}` : `${months}mo`;
+  return ageText(now - at, locale);
 }

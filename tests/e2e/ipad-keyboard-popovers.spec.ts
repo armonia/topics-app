@@ -44,6 +44,8 @@ interface Door {
   button: Locator;
   panel: Locator;
   open: () => Promise<void>;
+  /** A row that has to be in the panel before it is measured. */
+  lateRow?: Locator;
 }
 
 /**
@@ -76,12 +78,95 @@ function expectSameOffsets(down: Map<string, { x: number; y: number }>, up: Map<
 }
 
 /**
+ * The same keyboard with its real height: the visual viewport ends on its edge
+ * and the page is scrolled to `field`. Without the height, a menu that opens
+ * down lands on room the person does not have.
+ */
+async function realKeyboardUp(page: Page, field: Locator): Promise<void> {
+  const left = page.viewportSize()!.height - KEYBOARD;
+  const box = (await field.boundingBox())!;
+  const scroll = Math.round(box.y + box.height - left);
+  expect(scroll, "the keyboard covers the field, so Safari has to scroll").toBeGreaterThan(50);
+  await page.evaluate(({ by, height }) => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "height", { configurable: true, value: height });
+    Object.defineProperty(viewport, "offsetTop", { configurable: true, value: by });
+    document.body.style.transform = `translateY(${-by}px)`;
+    viewport.dispatchEvent(new Event("resize"));
+    window.dispatchEvent(new Event("scroll"));
+  }, { by: scroll, height: left });
+  await nextFrames(page, 3);
+}
+
+/** The keyboard of `realKeyboardUp` goes away: the visual viewport is the browser's own again. */
+async function realKeyboardDown(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const viewport = window.visualViewport!;
+    for (const name of ["height", "offsetTop"] as const) Reflect.deleteProperty(viewport, name);
+    document.body.style.transform = "";
+    viewport.dispatchEvent(new Event("resize"));
+    window.dispatchEvent(new Event("scroll"));
+  });
+  await nextFrames(page, 3);
+}
+
+/**
+ * A panel over ten frames in a row, read inside the page: from here two reads
+ * can skip a frame and miss a height that comes and goes. `styleWrites` counts the
+ * times its place or its ceiling was written, also twice within one frame.
+ */
+async function tenFrames(panel: Locator): Promise<{ heights: number[]; ceilings: string[]; styleWrites: number }> {
+  return panel.evaluate(async (el: HTMLElement) => {
+    const heights: number[] = [];
+    const ceilings: string[] = [];
+    let styleWrites = 0;
+    const observer = new MutationObserver((records) => { styleWrites += records.length; });
+    observer.observe(el, { attributes: true, attributeFilter: ["style"] });
+    for (let i = 0; i < 10; i++) {
+      await new Promise((next) => requestAnimationFrame(next));
+      heights.push(Math.round(el.getBoundingClientRect().height));
+      ceilings.push(el.style.maxHeight || "none");
+    }
+    observer.disconnect();
+    return { heights, ceilings, styleWrites };
+  });
+}
+
+/**
+ * Each door's panel hangs from its button, 4 to 6 px off its edge, level with it,
+ * and lies whole between the top of the screen and `bottom`, the last line seen.
+ */
+async function expectOnButton(page: Page, doors: Door[], bottom: number, when: string): Promise<void> {
+  for (const door of doors) {
+    await door.open();
+    await expect(door.panel, door.name).toBeVisible();
+    // The menu is judged with every row in it: one that arrives late made it taller, and it changed side.
+    if (door.lateRow) await expect(door.lateRow, `${door.name}: its late row`).toBeVisible();
+    await nextFrames(page, 2);
+    const [p, b] = await Promise.all([door.panel.boundingBox(), door.button.boundingBox()]);
+    const [panel, button] = [p!, b!];
+    const gap = Math.round(Math.max(button.y - (panel.y + panel.height), panel.y - (button.y + button.height)));
+    const said = `${door.name}, ${when}: panel ${Math.round(panel.y)}-${Math.round(panel.y + panel.height)}, button ${Math.round(button.y)}-${Math.round(button.y + button.height)}, seen 0-${bottom}`;
+    expect.soft(gap, `on its button, ${said}`).toBeGreaterThanOrEqual(4);
+    expect.soft(gap, `on its button, ${said}`).toBeLessThanOrEqual(6);
+    expect.soft(panel.y, `top in view, ${said}`).toBeGreaterThanOrEqual(0);
+    expect.soft(panel.y + panel.height, `bottom above the keyboard, ${said}`).toBeLessThanOrEqual(bottom);
+    await page.keyboard.press("Escape");
+    await expect(door.panel, door.name).toHaveCount(0);
+  }
+}
+
+/**
  * THE MENUS OPENED WHILE TYPING left the screen on an iPad (14/10): fixed at
  * their button's client rect, which already carries the keyboard's scroll, they
  * landed that much above it (422 px with the composer at the bottom).
  * `/permissions`, `/effort` and `/context` open them with the keyboard up by
  * construction. Three ways of placing, one each: the shared `Menu` (the «+»), a
- * hand-written `top` (autonomy), a `bottom` (the context inspector).
+ * hand-written `bottom` (the context inspector).
+ *
+ * Both have to stay on their button and in view. In an empty chat the composer
+ * is mid-screen, and the «+» menu (336 px) is taller than what the keyboard
+ * leaves above it (142): it is cut there and scrolls.
  *
  * @covers POPOVER-02
  */
@@ -96,13 +181,61 @@ test("on an iPad with the keyboard up, the composer's menus open on their button
 
     const door = (name: string, button: Locator, panel: Locator): Door => ({ name, button, panel, open: () => button.click() });
     const doors = [
-      door("«+» menu", page.getByTestId("composer-add-menu"), page.getByRole("menu")),
-      door("autonomy", page.getByTestId("composer-autonomy"), page.getByTestId("composer-autonomy-panel")),
+      { ...door("«+» menu", page.getByTestId("composer-add-menu"), page.getByRole("menu")), lateRow: page.getByTestId("composer-tools") },
       door("context inspector", page.getByTestId("chat-input-context-ring"), page.locator('[data-popover="context-inspector"]')),
     ];
-    const down = await offsets(page, doors);
-    await keyboardUp(page, page.getByTestId("composer-card"));
-    expectSameOffsets(down, await offsets(page, doors));
+    await expectOnButton(page, doors, page.viewportSize()!.height, "keyboard down");
+    await realKeyboardUp(page, page.getByTestId("composer-card"));
+    await expectOnButton(page, doors, page.viewportSize()!.height - KEYBOARD, "keyboard up");
+  } finally {
+    await deleteTopic(request, topic.id).catch(() => {});
+  }
+});
+
+/**
+ * THE BELL'S PANEL, open while the keyboard comes up. Its list gives way inside
+ * a panel that is cut, so the cut panel holds all its content: read from there,
+ * its natural height seemed to fit, the cut went, it grew back and was cut
+ * again, at every redraw and for ever.
+ *
+ * @covers POPOVER-02
+ */
+test("on an iPad with the keyboard up, the bell's panel is cut once and stays still, then is whole again", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const topic = await createTopic(request, `E2E-KBD-BELL-${Date.now()}`);
+  try {
+    for (let i = 0; i < 30; i++) {
+      const posted = await request.post(`${E2E_BASE}/api/notifications`, { data: { kind: "chat-message", title: `Sample row ${i}`, dedupeKey: `kbd-bell-${topic.id}-${i}` } });
+      expect(posted.ok()).toBe(true);
+    }
+    await goToApp(page);
+    await waitForTopicVisible(page, topic.id);
+    await page.locator(`[data-pane-id="${topic.id}"], [data-topic-id="${topic.id}"]`).first().click();
+    await expect(page.getByTestId("composer-card")).toBeVisible();
+
+    await page.getByTestId("inbox-button").click();
+    const panel = page.getByTestId("inbox-panel");
+    await panel.getByTestId("inbox-tab-history").click();
+    await expect(panel.getByTestId("inbox-history-row").nth(29)).toBeAttached({ timeout: 15_000 });
+    await nextFrames(page, 3);
+    const whole = await tenFrames(panel);
+    const seen = page.viewportSize()!.height - KEYBOARD;
+    expect(whole.heights[0], "the panel is taller than what the keyboard leaves, or nothing is proved").toBeGreaterThan(seen);
+    expect(whole.ceilings, "whole, it has no ceiling").toEqual(Array(10).fill("none"));
+
+    await realKeyboardUp(page, page.getByTestId("composer-card"));
+    const cut = await tenFrames(panel);
+    const box = (await panel.boundingBox())!;
+    test.info().annotations.push({ type: "measured", description: JSON.stringify({ whole, cut, box }) });
+    const said = JSON.stringify(cut);
+    expect.soft(cut.ceilings[0], `the keyboard cuts it, ${said}`).not.toBe("none");
+    expect.soft(cut.heights, `the same height for ten frames, ${said}`).toEqual(Array(10).fill(cut.heights[0]));
+    expect.soft(cut.styleWrites, `its ceiling never comes and goes, ${said}`).toBe(0);
+    expect.soft(box.y, "its top is in view").toBeGreaterThanOrEqual(0);
+    expect.soft(box.y + box.height, "its bottom is above the keyboard").toBeLessThanOrEqual(seen);
+
+    await realKeyboardDown(page);
+    expect.soft(await tenFrames(panel), "the keyboard gone, it is whole again").toEqual(whole);
   } finally {
     await deleteTopic(request, topic.id).catch(() => {});
   }

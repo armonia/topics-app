@@ -1,11 +1,12 @@
+import '../../lib/chatWorkWords';
+import '../../lib/i18n-board-words';
 import { contextTokens, costTokens, partsFromTask } from '../../../../shared/token-cost';
-import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { memo, useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { useDroppable } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { reviewEvidence } from '../../lib/reviewEvidence';
-import { AlarmClock, AlertTriangle, ArchiveRestore, ArrowRightLeft, CalendarClock, ChevronRight, CircleHelp, CircleSlash, ClipboardList, Clock, Copy, GitBranch, Link2, ListTree, Lock, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Square, Timer, Trash2, UserRound, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRightLeft, CalendarClock, CircleHelp, CircleSlash, Clock, GitBranch, Link2, MessageSquare, Plus, RotateCcw, Send, Server, ShieldCheck, Target, Timer, UserRound, X } from 'lucide-react';
 import { ChatMarkdown } from '../ChatMarkdown';
-import { ContextMenuPortal } from '../Shared/ContextMenuPortal';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useIsMergedHere } from './mergedBoards';
 import { useProjectFamilyLabel } from '../../lib/boardProjectsStore';
@@ -14,14 +15,12 @@ import { useToast } from '../Shared/Toast';
 import { questionToProse } from '../../../../shared/question-prose';
 import { isSettledParkedQuestion } from '../../../../shared/parked-question';
 import { Button } from '../../ui/primitives/Button';
-import { TextField } from '../../ui/primitives/Field';
-import { STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, subtaskWorkChip, systemDeliveryChip, waitingOnThisChip, whoCloses, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
+import { splitDeliverySummary, STATUS_GLYPH_PX, STATUS_LABEL, blockedByChip, boardApi, commentAuthorLabel, isAgentWorking, isProjectlessId, dueDateChip, scheduledChip, wakeChip, nothingDeliveredWins, parseQuestionBlock, reopenedChip, showsLandingDebt, systemDeliveryChip, waitingOnThisChip, type BoardSettings, type BoardTask, type TaskStatus, priorityAwaitingAgent } from '../../lib/board';
 import { columnSlice, COLUMN_PAGE } from '../../lib/boardOrder';
 import { deferredToFoot } from './deferredCards';
 import { splitReadyWaiting, readWaitingOpen, writeWaitingOpen } from './todoSplit';
 import { recallColumnPages, rememberColumnPages } from '../../lib/columnPages';
 import { cardCommentsFromRow, cardDetailNeed, isMachineVoice, selectCardComments, showsCardThread, type CardComments } from './cardComments';
-import { useConfirm } from '../../hooks/useConfirm';
 import { useLongPress, openContextMenuAt, type LongPressTarget } from '../../hooks/useLongPress';
 import { useLoadOnReach } from '../../hooks/useLoadOnReach';
 import { useMobile } from '../../hooks/useMobile';
@@ -30,48 +29,56 @@ import { reflowTransform } from './sortableReflow';
 import { MorphText } from '../Shared/MorphText';
 import { PreviewMedia } from './PreviewMedia';
 import type { DraftPreview } from './draftPreview';
-import { CompactQuestion } from './CompactQuestion';
 import { DraftCard } from './DraftCard';
 import { DeliveryFiles } from './DeliveryFiles';
 import { isDeliverySheetPath } from '../../../../shared/media-kind';
 import { TaskChoiceMenu, TaskChoiceRow } from './TaskChoiceRow';
 import { LandingNotice } from './LandingNotice';
-import { DispatchLoadGauge } from './DispatchLoadGauge';
+import { CardTurnLine } from './StepOwners';
+import { ReviewFace } from './ReviewFace';
+import { ReviewSections, type DecideWhenControl, type ElsewhereRowProps } from './ReviewSections';
+import { useStillAsking } from '../../state/cardDecisions';
+import { askedWhileWorking, reviewPlaceOf, reviewPlaceText, splitReview, splitWorking } from '../../lib/reviewPlace';
+import { OwedAnswers } from './AgentNow';
+import { WorkingParts } from './WorkingParts';
+import { DispatchLoadGauge, CheckQueueChip } from './DispatchLoadGauge';
 import { landingBand } from './landingBand';
 import { useLandingTicket } from './useLandingTicket';
 import { taskActionErrorMessage } from './taskActionError';
 import { cardProgressLine } from './cardProgressLine';
 import { choiceForText, reviewFaceExclude, reviewMenuExclude, taskChoices, usableQuestionOptions } from './taskChoices';
 import { taskChoiceState } from './taskChoices';
-import { checklistWindow } from './checklistWindow';
 import { showsStoppedChip } from './stoppedChip';
-import { taskActionWord } from './taskActionWords';
 import { useT, useLocale } from '../../hooks/useT';
 import { taskTriggerLine } from '../../lib/modelLabel';
 import { machineLabel, useMachines } from '../../state/machinesStore';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { EASE, MOTION } from '../../lib/motion';
-import { COLUMN_FRAME, COLUMN_FRAME_BARE, columnWidthClass, type BoardDensity } from './boardGeometry';
+import { COLUMN_FRAME, COLUMN_FRAME_BARE, COLUMN_WIDTH, columnWidthClass, type BoardDensity } from './boardGeometry';
 import { prefersReducedMotion } from '../../lib/reducedMotion';
-import { PRIORITY_DOT, PRIORITY_LABEL, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
-import { copyText } from '../../lib/clipboard';
+import { PRIORITY_DOT, priorityLabel, DISPATCH_CHIP, COMPACT_MD_CLS, COMMENTO_PIEGA_CHARS, RICHIESTA_PIEGA_CHARS, mediaPaneIdFor, type LiveUsage, type OpenTask } from './constants';
 import { canOpenTaskSession, shouldExplainMissingSession, type TaskSessionState } from '../../lib/taskSession';
-import { TaskCountdown } from './TaskCountdown';
-import { TaskContextChip } from './TaskContextChip';
-import { TaskChildrenChip } from './TaskChildrenChip';
-import type { EstimateBasis } from '../../../../shared/task-countdown';
+import { CardWork } from './CardWork';
+import { cardIsMetered, cardWork } from '../../lib/meterReading';
+import { WorkedTime } from './WorkedTime';
 import { useCardRenderer } from './useCardRenderer';
-import { fmtMs, fmtTok, fmtAttesa, fmtUsd, taskCopyText } from './format';
+import { useQuotaShare, useUsageText } from '../../state/quotaRate';
+import { fmtMs, fmtTok, fmtAttesa } from './format';
 import { UpdatedAgo } from './UpdatedAgo';
 import { StatusIcon, DispatchChip, QueueReasonChip, TaskIdChip, LabelChip } from './atoms';
 import { BrakeCardLine, BrakeColumnNote, useBrakeHeld } from './BrakeChip';
+import { HeatCardLine, useHeatHeld } from './HeatCardLine';
 import { LiveEffortChip, RETRY_NOW_MESSAGE, RetryWaitChip } from './CardLive';
-import { CardLiveWeightChip } from './CardLiveWeightChip';
 import { SessionPeek } from './SessionPeek';
+import { CardMenu, WithCardMenu, type CardMenuAnchor, type CardSnoozeDraft } from './CardMenu';
+import { CardSteps } from './CardSteps';
 import { createSessionPeekIntent } from './sessionPeekIntent';
 import { SwapIce } from '../Shared/SwapIce';
 import { SwapFreezeLabel } from '../Shared/SwapFreezeLabel';
+import { openChatWithQuestions, useQuestionsByChat } from '../../state/chatQuestions';
+import { QuestionsChip } from '../Sidebar/QuestionsChip';
 import { useSwapFreeze } from '../../state/swapFreeze';
+import { openUnattendedPage, usePagesInUse } from '../../state/unattendedPages';
 import { taskHasWork, uncommittedChipCount } from './chipKey';
 import { runInitiatorName } from './taskFilter';
 import { incompleteChip } from './createdByLabel';
@@ -80,9 +87,11 @@ import { OriginChipView } from './OriginChipView';
 import { ownerChip } from './ownerChip';
 import { useOwnerName } from '../../hooks/useOwnerName';
 import { channelChip } from './channelChip';
+import { CardChain } from './CardChain';
+import { useVersionOf } from './versionContext';
 import { ChannelChipView } from './ChannelChipView';
-import { POPOVER_DIVIDER, POPOVER_ITEM, POPOVER_ITEM_DANGER } from '../../lib/popoverStyles';
-import { STATUS_CHIP, STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_CHIP } from '../../lib/statusVisual';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { BoardCommandHint } from './BoardCommandHint';
 import { getProvidersSnapshotState, subscribeProvidersSnapshot } from '../../lib/providersSnapshotStore';
 import { cardRunsThroughTopics } from '../../lib/topicsRoutingGate';
@@ -90,6 +99,16 @@ import { useCardBoardSettings } from '../../hooks/useCardBoardSettings';
 import { readVirtualViewport, scrollParentOf } from '../../lib/boardVirtualViewport';
 import { SystemNoteFold } from './SystemNoteFold';
 import { VirtualizedCards } from './VirtualizedCards';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { useReplyDraft } from '../../hooks/useReplyDraft';
+import '../../lib/i18n-card-words';
+import { cardWaits } from '../../lib/cardFact';
+import { GlobeInUse } from '../Shared/GlobeInUse';
+import { FACT_SIGNALS, NEUTRAL_CHIP, signOf } from '../../lib/rowState';
+
+const Stopped = signOf('needs-you')!;
+const Waits = signOf('waiting')!;
 
 // ── Column ────────────────────────────────────────────────────────────────
 // The droppable SHELL, for the same reason as `Card` below: during a drag the
@@ -99,18 +118,27 @@ export function Column(props: ColumnProps) {
   // the plain columns, so on the default workflow nothing here changes.
   // In a project lane the column carries its lane in the id (`laneDropId`): one
   // droppable id per lane, or every lane but the first would be unreachable.
-  const { setNodeRef, isOver, active } = useDroppable({ id: props.dropId ?? props.columnId ?? props.status });
+  const { setNodeRef, isOver, active } = useDroppable({
+    id: props.dropId ?? props.columnId ?? props.status,
+    // A folded column opens under the carried card and moves the ones beside it: dnd-kit measures only what
+    // changed size, so every target is measured again (an empty list means all of them), or a drop would land by the old places.
+    resizeObserverConfig: props.foldEmpty ? MEASURE_EVERY_TARGET : undefined,
+  });
   return <ColumnBody {...props} setNodeRef={setNodeRef} isOver={isOver} dragging={active !== null} activeId={active ? String(active.id) : null} />;
 }
 
+const MEASURE_EVERY_TARGET = { updateMeasurementsFor: [], timeout: 0 };
+
 export type ColumnProps = {
+  /** With no card, draw only the head, one finger wide: the room goes to the columns that hold work. A card carried over it opens it. */
+  foldEmpty?: boolean;
   /** Present while the board shows «For you»: an empty column then offers the way to the whole board. */
   onShowAll?: () => void;
   status: TaskStatus; tasks: BoardTask[];
   /** The workflow column this is, when it is not the plain one of `status` (today only CI). */
   columnId?: string;
   /** Its header; absent = the status label. */
-  label?: string; onOpen: OpenTask; onCreate: (text: string) => void;
+  label?: string; onOpen: OpenTask; onCreate: (text: string) => void | Promise<boolean>;
   activeId?: string | null;
   canCreate: boolean; showProject: boolean; onRefetch: () => void;
   /** L'errore dell'ULTIMA azione fallita, con la card a cui appartiene: la
@@ -142,6 +170,12 @@ export type ColumnProps = {
   /** The card the floating composer is about to create HERE: drawn as a ghost
    *  at the top of the column while it is being written (see `DraftCard`). */
   draft?: DraftPreview;
+  /** Review only: «When do you want to decide?», where one project's setting answers it. */
+  decideWhen?: DecideWhenControl;
+  /** The questions waiting in the other columns: Review says how many, and leads there. */
+  elsewhere?: ElsewhereRowProps;
+  /** Drawn above the cards: the open goals, at the head of «In progress». */
+  lead?: ReactNode;
   /** Opens the board settings, where the cap actually is: the load gauge in the
    *  In progress header offers the door, it does not hold a second knob. */
   onOpenSettings?: () => void;
@@ -160,14 +194,17 @@ export type ColumnProps = {
   dropId?: string;
   /** The column sits in a project lane: the page scrolls, not the column, and it is not a carousel slide. */
   inLane?: boolean;
-  /** Done cards the capped read left on the server while the full read travels (`unloadedDone.ts`): counted as hidden. */
+  /** Done cards the capped read left on the server (`unloadedDone.ts`): counted as hidden. */
   unloaded?: number;
+  /** Asks the server for the next page of those cards. */
+  onLoadMore?: () => void;
 };
 
-const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0 }: ColumnProps & {
+const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: allTasks, onOpen, onCreate, canCreate, showProject, cardError, onCardError, onRefetch, onOpenTopic, paneBoardId, paneSettings, resolveSession, tasksById, projectPathById, liveById, awaitingHuman, justMoved, justCreated, archived = false, draft, onOpenSettings, layout = 'grid', viewKey, density = 'full', inLane = false, setNodeRef, isOver, dragging, activeId, onShowAll, unloaded = 0, lead, decideWhen, onLoadMore, elsewhere, foldEmpty = false }: ColumnProps & {
   setNodeRef: (element: HTMLElement | null) => void; isOver: boolean; dragging: boolean;
 }) {
   const tr = useT();
+  const toast = useToast();
   // Cards that cannot move yet (far wake, far schedule, open blocker) stay in the column, at the foot.
   const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
@@ -181,8 +218,13 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   const [waitingOpen, setWaitingOpen] = useState(() => readWaitingOpen(paneBoardId));
   const toggleWaiting = () => { const next = !waitingOpen; setWaitingOpen(next); writeWaitingOpen(paneBoardId, next); };
   const [adding, setAdding] = useState(false);
-  const [text, setText] = useState('');
-  const submit = () => { const v = text.trim(); if (v) { onCreate(v); } setText(''); setAdding(false); };
+  const [text, setText, clearText] = useTextDraft(`board-new:${paneBoardId ?? ''}:${columnId}`);
+  // The text leaves the draft only once the card exists: a failed create keeps it.
+  const submit = () => {
+    const v = text.trim();
+    if (v) void Promise.resolve(onCreate(v)).then((ok) => { if (ok !== false) clearText(v); });
+    setAdding(false);
+  };
   const todoIds = useMemo(() => (status === 'todo' ? tasks.map((t) => t.id) : []), [status, tasks]);
   // HOW MANY cards are drawn: the rule (Review and Done only) is `columnSlice`; here only the pages asked for.
   const colKey = columnId ?? status;
@@ -192,9 +234,20 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   useEffect(() => {
     if (viewKey !== undefined) rememberColumnPages(viewKey, colKey, shown);
   }, [viewKey, colKey, shown]);
-  const slice = useMemo(() => columnSlice(status, tasks, shown, unloaded), [status, tasks, shown, unloaded]);
+  // REVIEW IS IN TWO PARTS (KANBAN-REVIEW-PARTS-01), and only its own column: the CI phase and the archive stay one list.
+  // The pages are of the cards that ask; the rows of the others are short and all there.
+  const parts = useMemo(() => (colKey === 'review' && !archived ? splitReview(tasks) : null), [colKey, archived, tasks]);
+  const working = useMemo(() => (colKey === 'in_progress' && !archived ? splitWorking(tasks, awaitingHuman) : null), [colKey, archived, tasks, awaitingHuman]);
+  const paged = parts ? parts.yours : working ? working.yours : tasks;
+  const stillAsking = useStillAsking(paged);
+  const slice = useMemo(() => columnSlice(status, paged, shown, unloaded), [status, paged, shown, unloaded]);
+  // Past the rows on hand the next page comes from the server.
+  const showMore = () => {
+    if (unloaded > 0 && shown + COLUMN_PAGE > paged.length) onLoadMore?.();
+    setShown((n) => n + COLUMN_PAGE);
+  };
   // Infinite scroll: the next page comes as the column's tail comes into view, never while a card is carried.
-  const moreRef = useLoadOnReach(() => setShown((n) => n + COLUMN_PAGE), { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
+  const moreRef = useLoadOnReach(showMore, { more: slice.hidden > 0, loading: false, count: slice.rows.length, enabled: !dragging }, layout);
   // Stable identity across the board's 4s live-usage tick: SortableContext gets a
   // fresh array only when the task set actually changes, not every render. The
   // ids are the ones REGISTERED in dnd-kit: an id without a node is a target that
@@ -207,9 +260,9 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // SortableContext value, which re-renders every `useSortable` card under it
   // at identical props. Same ids in the same order = the same array.
   const virtualized = status === 'backlog' || status === 'todo' || status === 'in_progress';
-  const readyTasks = split ? split.ready : tasks;
+  const readyTasks = split ? split.ready : working ? working.moving : tasks;
   const waitingTasks = split && waitingOpen ? split.waiting : [];
-  const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;
+  const sortableRows = virtualized ? [...(working?.yours ?? []), ...readyTasks, ...waitingTasks] : slice.rows;
   const idsKey = sortableRows.map((t) => t.id).join('\n');
   const itemIds = useMemo(() => (idsKey ? idsKey.split('\n') : []), [idsKey]);
   const onVirtualScroll = useCallback((element: HTMLDivElement | null) => {
@@ -298,16 +351,51 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
   // The width lands in one pass and the columns it shifts glide there with a
   // transform (`slideLanes` in `useBoardMotion`).
   const reviewHasWork = isReview && (tasks.length > 0 || !!draft);
-  const widthCls = columnWidthClass(layout, isReview, reviewHasWork);
+  const empty = allTasks.length === 0 && !draft && !lead && unloaded === 0;
+  // Only the column the carried card is over opens: opening them all at the lift would move every target under the pointer.
+  const folded = foldEmpty && layout === 'grid' && !inLane && empty && !isOver && !adding;
+  const widthCls = folded ? COLUMN_WIDTH.folded : columnWidthClass(layout, isReview, reviewHasWork);
   // A section with no tasks and no draft in flight carries nothing to read in
   // a vertical list (unlike the grid, where an empty column is still a visible
   // drop target): skip it, so when only one status is populated the list is
   // truly ONE column, not five headers.
-  if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;
+  if (layout === 'list' && allTasks.length === 0 && !draft && !lead && !onShowAll) return null;
   // An empty column keeps its header and its box (same border width, so nothing
   // shifts) but paints no fill and no line, to lighten the board. While a card
   // is carried the frame comes back, so every column is visible as a target.
-  const bare = allTasks.length === 0 && !draft && !dragging;
+  const bare = allTasks.length === 0 && !draft && !lead && !dragging;
+  if (folded) return (
+    <div
+      ref={setNodeRef} data-testid={`kanban-column-${colKey}`} data-empty="true" data-folded="true"
+      title={tr('board.column.nothingForYou')}
+      className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} shrink-0 items-center gap-2 py-2 ${snapCls}`}
+    >
+      <StatusIcon status={status} />
+      <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 px-1.5 text-compact leading-4 text-app-text-secondary dark:bg-white/10">0</span>
+      {/* Reads downwards, like the name on the spine of a book. */}
+      <span className="whitespace-nowrap text-compact font-semibold uppercase leading-4 tracking-wide text-app-text-heading [writing-mode:vertical-rl]">{label ?? STATUS_LABEL[status]}</span>
+      {canCreate && (
+        <Button variant="ghost" size="compact" icon={Plus} label={tr('board.column.add')} title={tr('board.column.add')} onClick={() => setAdding(true)} className="coarse:h-11 coarse:min-w-11">{null}</Button>
+      )}
+    </div>
+  );
+  const moreButton = slice.hidden > 0 && (
+    <button
+      ref={moreRef}
+      onClick={showMore}
+      data-testid={`kanban-column-more-${status}`}
+      className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
+    >
+      {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
+    </button>
+  );
+  // A column that scrolls on its own: its cards go behind its head and on behind the bar.
+  const ownScroll = layout !== 'list' && !inLane;
+  const notes = <>
+      {status === 'in_progress' && !archived && <CheckQueueChip />}
+      {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
+      {status === 'todo' && !archived && <BrakeColumnNote todoIds={todoIds} />}
+  </>;
   return (
     <div
       ref={setNodeRef}
@@ -319,17 +407,17 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       // diceva «qui» in un colore che nessun'altra superficie usava.
       data-drop-active={isOver ? 'into' : undefined}
       data-lane-column={inLane || undefined}
-      data-empty={allTasks.length === 0 && !draft ? 'true' : undefined}
-      className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
+      data-empty={allTasks.length === 0 && !draft && !lead ? 'true' : undefined}
+      className={`${bare ? COLUMN_FRAME_BARE : COLUMN_FRAME} ${ownScroll ? 'under-chrome-column' : ''} ${widthCls} ${layout === 'list' ? '' : 'shrink-0'} ${layout === 'list' || inLane ? '' : snapCls}`}
     >
-      <div className="flex items-center justify-between px-3 py-2">
-        <span className="flex items-center gap-1.5 text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
+      <div className={`flex items-center justify-between px-3 ${ownScroll ? `h-9 shrink-0 ${bare ? 'relative z-2' : 'under-chrome-column-head'}` : 'py-2'}`}>
+        <span className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-compact leading-4 font-semibold uppercase tracking-wide text-app-text-heading">
           <StatusIcon status={status} />
           {label ?? STATUS_LABEL[status]}
         </span>
         {/* The column's TOTAL, closed cards left on the server included, not how many are drawn: paging Done
             must not shorten its history. The testid exists because here the two numbers could be confused. */}
-        <span className="flex items-center gap-1">
+        <span className="flex min-w-0 items-center gap-1">
           {/* THE DISPATCHER LOAD, and only here: this is the column those agents
               are working in, so it is the one place where "why is nothing
               starting?" gets asked. Beside the count, never instead of it. */}
@@ -337,14 +425,15 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           <span data-testid={`kanban-column-count-${colKey}`} className="rounded bg-black/5 dark:bg-white/10 px-1.5 text-compact leading-4 text-app-text-secondary">{tasks.length + unloaded}</span>
         </span>
       </div>
-      {/* HUBBR-20: how many of this column a provider's wall holds, and until when. */}
-      {status === 'todo' && !archived && <BrakeColumnNote todoIds={todoIds} />}
+      {!ownScroll && notes}
       {/* Bottom clearance lives on the scroll body (not the outer board padding)
           so the column FRAME reaches the bottom of the pane, while a full column's
           last card can still scroll clear of the floating "Descrivi un task" box.
           On a short column it is invisible slack below the already-empty area.
           How much is no longer a constant: see the note on the body below. */}
-      {/* scrollbar-standard keeps the app's standard thin hover scrollbar as the
+      {/* From 768 px the bar starts below the still head, and only the
+          ::-webkit-scrollbar can do that (`.under-chrome-scroll`). On a phone
+          scrollbar-standard keeps the app's standard thin hover scrollbar as the
           single indicator and zeroes the legacy ::-webkit-scrollbar, so the
           native bar no longer renders ON TOP of it (the "double bar" on hover). */}
       {/* `pt-1.5` = i 6px che il LAMPO di una card dipinge fuori dal suo bordo
@@ -366,22 +455,32 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
       <div
         ref={virtualized ? onVirtualScroll : undefined}
         data-testid={`kanban-column-body-${colKey}`}
-        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] scrollbar-standard'}
+        className={layout === 'list' ? 'space-y-2 px-2 pt-1.5' : inLane ? 'flex-1 space-y-2 px-2 pt-1.5 pb-2' : 'under-chrome-scroll flex-1 space-y-2 overflow-y-auto px-2 pt-1.5 pb-[max(var(--board-bottom-clear,9rem),calc(var(--mobile-band-own-h,0px)+1rem))] max-md:scrollbar-standard'}
       >
         {/* THE GHOST OF THE CARD BEING WRITTEN, in the column it will land in
             and at the top, where a new card lands. Outside the sortable list:
             it is not a card yet and nothing can drag it. */}
+        {ownScroll && notes}
+        {lead}
         {draft && <DraftCard draft={draft} />}
         {split && split.waiting.length > 0 && (
           <div data-testid="kanban-todo-ready-header" className="px-2 text-compact leading-4 font-semibold text-app-text-secondary">{tr('board.column.ready', { n: split.ready.length })}</div>
         )}
         <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
           {virtualized ? (
-            <VirtualizedCards
-              tasks={readyTasks}
-              activeId={activeId}
-              viewport={virtualViewport}
-              renderCard={renderCard}
+            <WorkingParts yours={working?.yours ?? []} yoursTotal={stillAsking} movingCount={readyTasks.length} renderCard={renderCard}>
+              <VirtualizedCards tasks={readyTasks} activeId={activeId} viewport={virtualViewport} renderCard={renderCard} />
+            </WorkingParts>
+          ) : parts && !(tasks.length === 0 && (onShowAll || inLane)) ? (
+            <ReviewSections
+              yours={slice.rows} yoursTotal={stillAsking} elsewhere={elsewhere} moving={parts.moving} renderCard={renderCard}
+              renderMenu={(t, row) => (
+                <WithCardMenu
+                  task={t} live={liveById.get(t.id)} archived={archived} sessionState={resolveSession?.(t.assignedTopicId) ?? 'unknown'}
+                  onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => { if (message) toast.error(message); }}
+                >{row}</WithCardMenu>
+              )}
+              onOpen={onOpen} decideWhen={decideWhen} yoursFoot={moreButton}
             />
           ) : slice.rows.map((t) => renderCard(t))}
           {split && split.waiting.length > 0 && (
@@ -394,7 +493,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
                 testId="kanban-todo-waiting-toggle"
                 className="w-full justify-start font-semibold"
               >
-                <ChevronRight className={`h-3.5 w-3.5 transition-transform ${waitingOpen ? 'rotate-90' : ''}`} aria-hidden />
+                <FoldArrow open={waitingOpen} />
                 {tr('board.column.waiting', { n: split.waiting.length })}
               </Button>
               {waitingOpen && <div data-testid="kanban-todo-waiting" className="space-y-2">{split.waiting.map((t) => renderCard(t))}</div>}
@@ -404,16 +503,7 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
         {/* La coda della colonna: quante card ci sono ancora e il gesto per
             tirarne su un'altra pagina. Si dice il numero perché una colonna
             tagliata in silenzio è una colonna che sembra vuota di storia. */}
-        {slice.hidden > 0 && (
-          <button
-            ref={moreRef}
-            onClick={() => setShown((n) => n + COLUMN_PAGE)}
-            data-testid={`kanban-column-more-${status}`}
-            className="flex w-full items-center justify-center gap-1 rounded-md border border-app-border px-2 py-1.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            {tr('board.column.showMore', { n: Math.min(slice.hidden, COLUMN_PAGE), left: slice.hidden })}
-          </button>
-        )}
+        {!parts && moreButton}
         {tasks.length === 0 && onShowAll && !archived && !draft && (
           <div data-testid={`kanban-column-for-you-empty-${colKey}`} className="flex flex-col items-start gap-1 px-1 py-2 text-compact leading-4 text-app-text-secondary">
             <span>{tr('board.column.nothingForYou')}</span>
@@ -421,14 +511,14 @@ const ColumnBody = memo(function ColumnBody({ status, columnId, label, tasks: al
           </div>
         )}
         {!canCreate ? null : adding ? (
-          <div className="rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
+          <div className="focus-box rounded-md border border-app-border bg-black/5 dark:bg-white/5 p-2">
             <textarea
               autoFocus value={text} onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { setText(''); setAdding(false); } }}
-              className="w-full resize-none bg-transparent text-body-lg leading-5 text-app-text outline-none" rows={2} placeholder={tr('board.column.newTaskPlaceholder')}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } if (e.key === 'Escape') { clearText(); setAdding(false); } }}
+              className="w-full resize-none bg-transparent text-body-lg leading-5 text-app-text" rows={2} placeholder={tr('board.column.newTaskPlaceholder')}
             />
             <div className="mt-1 flex justify-end gap-1">
-              <button onClick={() => { setText(''); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
+              <button onClick={() => { clearText(); setAdding(false); }} className="rounded px-2 py-0.5 text-compact leading-4 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10">{tr('board.column.cancel')}</button>
               <button onClick={submit} className="rounded bg-emerald-500/80 px-2 py-0.5 text-compact leading-4 text-white hover:bg-emerald-500">{tr('board.column.add')}</button>
             </div>
           </div>
@@ -520,7 +610,6 @@ type CardDragProps = {
 
 type CardProps = {
   /** Estimate learned from the project's closed cards; null = none. */
-  estimate?: EstimateBasis | null;
   task: BoardTask; onOpen: OpenTask; showProject: boolean;
   /** The card cannot be picked up (the merged column: no status to move between); a click still opens it. */
   dragDisabled?: boolean;
@@ -566,13 +655,15 @@ type CardProps = {
   density?: BoardDensity;
 };
 
-const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showProject: showProjectOwn, error, onError, onRefetch, onOpenTopic, sessionState = 'unknown', parentTitle, projectPath, live, awaiting, justMovedTo, justCreated, archived = false, density = 'full', paneBoardId: _paneBoardId, paneSettings: _paneSettings, setNodeRef, dragDisabled = false, dragAttributes: attributes, dragListeners: listeners, isDragging, dragTransform, dragTransition: transition, boardTopicsRoutingDefault }: CardProps & CardDragProps & { boardTopicsRoutingDefault: boolean | null }) {
+const CardBody = memo(function CardBody({ task, onOpen, showProject: showProjectOwn, error, onError, onRefetch, onOpenTopic, sessionState = 'unknown', parentTitle, projectPath, live, awaiting, justMovedTo, justCreated, archived = false, density = 'full', paneBoardId: _paneBoardId, paneSettings: _paneSettings, setNodeRef, dragDisabled = false, dragAttributes: attributes, dragListeners: listeners, isDragging, dragTransform, dragTransition: transition, boardTopicsRoutingDefault }: CardProps & CardDragProps & { boardTopicsRoutingDefault: boolean | null }) {
   // MSEL-01: subscribed, so a snapshot that lands after the first paint adds
   // «· via Topics»; the boolean re-renders the card only when it flips.
   const getRunsThroughTopics = () => cardRunsThroughTopics(task, getProvidersSnapshotState().snapshot, boardTopicsRoutingDefault);
   const runsThroughTopics = useSyncExternalStore(subscribeProvidersSnapshot, getRunsThroughTopics, getRunsThroughTopics);
   // HUBBR-20: a Todo card a provider's wall holds says who holds it, in place of the queue's chip.
   const brakeHeld = useBrakeHeld(task.id) && task.status === 'todo';
+  // A card waiting for the computer to cool says so, with «Resume now», in place of the same chip.
+  const heatHeld = useHeatHeld(task);
   // The chip's model in the one closed format, «label · who» (model selector
   // revision §3.8): a string, so the card re-renders only when it changes.
   const tm = useT();
@@ -599,7 +690,9 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // executes.
   const [thread, setThread] = useState<CardComments | null>(null);
   const [children, setChildren] = useState<BoardTask[]>([]);
-  const [freeText, setFreeText] = useState('');
+  const [freeText, setFreeText] = useReplyDraft(task.id);
+  const [replying, setReplying] = useState(false);
+  const clearReply = () => { setFreeText(''); setReplying(false); };
   const [busy, setBusy] = useState(false);
   // Il commento libero è l'ULTIMA opzione, non l'unica: «Rifai così…» ci porta
   // il cursore invece di agire (è l'unica scelta che senza una riga non dice
@@ -607,10 +700,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const freeTextRef = useRef<HTMLInputElement>(null);
   // Right-click menu (archive/select live here now — NOT as a trash icon that
   // crowds the card header). Cursor-positioned, portaled, viewport-clamped.
-  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; includePeek?: boolean } | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<CardMenuAnchor | null>(null);
   // «Rimanda a»: the context menu closes into this tiny prompt, same portal,
   // anchored at the point the menu itself opened at.
-  const [snoozeAt, setSnoozeAt] = useState<{ x: number; y: number; value: string } | null>(null);
+  const [snoozeAt, setSnoozeAt] = useState<CardSnoozeDraft | null>(null);
   const [sessionPeekOpen, setSessionPeekOpen] = useState(false);
   const [peekIntent] = useState(() => createSessionPeekIntent(() => setSessionPeekOpen(true)));
   const cardElementRef = useRef<HTMLDivElement | null>(null);
@@ -620,7 +713,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // un secondo. NB: la board monta un `DndContext` con `TouchSensor` a 200ms
   // (KanbanBoardPane), quindi qui i due gesti convivono: vedi
   // `onCardTouchStart`, che e' il punto in cui si spartiscono il dito.
-  const { isTouch } = useMobile();
+  const { isTouch, isMobile, hasHover } = useMobile();
   const cardLongPress = useLongPress((target) => {
     if (task.assignedTopicId) {
       releaseTouchDrag(target.touched);
@@ -633,8 +726,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
     peekIntent.cancel();
     setSessionPeekOpen(false);
   }, [peekIntent]);
-  // The session can reach the card while the pointer already rests on it (`sessionPeekIntent.ts`).
-  useEffect(() => { peekIntent.sessionChanged(!!task.assignedTopicId); }, [peekIntent, task.assignedTopicId]);
   useEffect(() => () => peekIntent.leave(), [peekIntent]);
   // Stable, so dnd-kit does not see the node unregistered and registered again on every render.
   const setCardRef = useCallback((node: HTMLDivElement | null) => { cardElementRef.current = node; setNodeRef(node); }, [setNodeRef]);
@@ -663,8 +754,11 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
     dragTouchStart?.(e);
     cardLongPress.handlers.onTouchStart(e);
   }, [dragTouchStart, cardLongPress.handlers]);
-  const confirm = useConfirm();
   const tr = useT();
+  const usageText = useUsageText();
+  // The bare share: with its «sett.» the band wrapped to a second line on a phone. The tooltip says of what.
+  const quotaOf = useQuotaShare();
+  const cardUsage = task.agentCostCents > 0 ? quotaOf(task.agentCostCents / 100) : '';
   const toast = useToast();
   const personName = useOwnerName();
   // Numeri e date della card seguono la lingua scelta, non una fissata a mano.
@@ -673,14 +767,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // a board of local cards would otherwise hold one subscription each for an
   // answer none of them reads.
   const machines = useMachines(!!task.machineId);
-  // The context menu offers two of the same actions as the button row (stop,
-  // archive): the words come from the same table, or the card goes back to
-  // calling them two different things depending on where you press.
-  const stopWord = taskActionWord('stop', tr);
-  const dropWord = taskActionWord('drop', tr);
-  // Stessa tavola dell'«Archivia» che sostituisce: una porta e il suo ritorno
-  // non possono chiamarsi in due sistemi diversi.
-  const restoreWord = taskActionWord('restore', tr);
   // Lo stallo dei sottotask parcheggiati È una domanda, e la fa il SISTEMA: la
   // card può non avere nessun topic legato (il padre era stato rilasciato prima
   // di finire fermo). Senza quel ramo la domanda arrivava in review muta — con
@@ -694,7 +780,18 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
    */
   const swapFreeze = useSwapFreeze({ topicId: task.assignedTopicId, taskId: task.id });
   const showsQuestion = showsCardThread(task);
-  const need = cardDetailNeed(task);
+  // In review the server says whose the card is and what it asks: nothing here decides it again.
+  const place = reviewPlaceOf(task);
+  const goesOn = place?.section === 'moving';
+  const asked = place?.section === 'you' ? stripMarkdown(reviewPlaceText(place, tr)) : askedWhileWorking(task);
+  // A card that asks is enough by itself, and the preview of its session would cover the answers of the card beside it.
+  const peeks = !!task.assignedTopicId && asked === null;
+  // The session can reach the card under the pointer (`sessionPeekIntent.ts`); an answer just given opens nothing over its receipt.
+  useEffect(() => { peekIntent.sessionChanged(!!task.assignedTopicId); }, [peekIntent, task.assignedTopicId]);
+  useEffect(() => { if (!peeks) closeSessionPeek(); }, [peeks, closeSessionPeek]);
+  // A card that asks draws no steps: they are in its own page, so its children are not fetched.
+  const fullNeed = cardDetailNeed(task);
+  const need = asked !== null && fullNeed === 'children' ? 'none' : fullNeed;
   useEffect(() => {
     if (need === 'none') { setThread(null); setChildren([]); return; }
     let alive = true;
@@ -715,42 +812,12 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
       })
       .catch(() => { if (alive) { setThread(null); setChildren([]); } });
     return () => { alive = false; };
-    // Re-check when the task changes (a re-kick bumps updatedAt).
-  }, [need, task.projectId, task.id, task.updatedAt]);
+    // Re-check when the task changes (a re-kick bumps updatedAt). A step that is
+    // born or closes does not touch its parent's updatedAt: the counts say it.
+  }, [need, task.projectId, task.id, task.updatedAt, task.subtaskCount, task.subtaskDoneCount]);
   // Il testo del corpo: l'anteprima della lista, o la descrizione intera quando
   // a rispondere è un server che l'anteprima non la manda.
   const descriptionText = task.descriptionPreview ?? task.description;
-  // «Copia» vuole la descrizione INTERA, che la lista non porta più. Si chiede
-  // quando il menu si APRE, non al click: `navigator.clipboard.writeText` deve
-  // girare nello stesso task del gesto (in WebKit un `await` in mezzo perde il
-  // permesso), quindi al momento del click il testo dev'essere già qui.
-  const [fullDescription, setFullDescription] = useState<string | null | undefined>(undefined);
-  // Si chiede ogni volta che c'è un'anteprima senza il testo dietro, anche
-  // quando l'anteprima è già tutta la descrizione: dedurlo dalla lunghezza
-  // vorrebbe dire scrivere qui il numero di caratteri del taglio del server, e
-  // il giorno che quel numero cambia si copierebbe un testo tagliato senza che
-  // niente lo dica. Una richiesta in più su un tasto destro non si sente.
-  const wantsFullDescription = task.description === null && !!task.descriptionPreview;
-  useEffect(() => {
-    if (!ctxMenu || !wantsFullDescription || fullDescription !== undefined) return;
-    let alive = true;
-    boardApi.get(task.projectId, task.id)
-      .then(({ task: full }) => { if (alive) setFullDescription(full.description); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [ctxMenu, wantsFullDescription, fullDescription, task.projectId, task.id]);
-  const copyTask = async (): Promise<void> => {
-    const description = task.description ?? fullDescription;
-    if (wantsFullDescription && description === undefined) {
-      toast.error(tr('browser.menu.copyFailed'));
-      return;
-    }
-    if (await copyText(taskCopyText({ text: task.text, description: description ?? null }))) {
-      toast.success(tr('board.task.copyTextDone'));
-    } else {
-      toast.error(tr('browser.menu.copyFailed'));
-    }
-  };
   // La riga della lista comanda; il fetch è la ricaduta per un server vecchio.
   const rowThread = useMemo(() => cardCommentsFromRow(task), [task]);
   const lastComment = rowThread?.latest ?? thread?.latest ?? null;
@@ -758,18 +825,24 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const notesOfMachine = lastComment ? isMachineVoice(lastComment) : false;
   /** The agent's last word: the body's word when the last one is a machine's. */
   const agentWord = rowThread?.agentWord ?? thread?.agentWord ?? null;
-  const bodyWord = notesOfMachine ? agentWord : lastComment;
+  const lastWord = notesOfMachine ? agentWord : lastComment;
+  // A delivery with its five fields shows on the card only what changes: the rest is in the drawer, under «Details».
+  const delivered = lastWord?.kind === 'delivery' ? splitDeliverySummary(lastWord.content) : null;
+  const bodyWord = lastWord && delivered ? { ...lastWord, content: delivered.change } : lastWord;
   // Riga di avanzamento per una card in lavorazione: l'ultimo passo del tool,
   // o la prima riga dell'agente. Una sola riga, mai il testo intero. Una nota
   // della macchina non diventa mai la riga: va sotto «mostra».
   const progressLine = cardProgressLine({
-    lastTool: live?.lastTool, retry: live?.retry, working: task.dispatchState === 'working',
+    tr, lastTool: live?.lastTool, retry: live?.retry, working: task.dispatchState === 'working',
     showsQuestion, bodyText: bodyWord?.content,
   });
   // THE MEASURE BAND is drawn in progress (live) or whenever the turn has a
   // model or a time. «ora» lives inside it then, and alone on the foot otherwise.
+  const metered = cardIsMetered(task);
   const measureShown = (!!live && !live.retry && task.dispatchState === 'working')
-    || !!(task.model || task.agentMs > 0 || task.agentTokens > 0);
+    || !!(task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0);
+  // On a phone the time closes the chips' row: alone at the foot it was a fifth row, and one card fewer on the screen.
+  const agoUp = isMobile && density === 'full' && !measureShown;
   const updatedAgo = (tone: string) => (
     <span
       className={`shrink-0 whitespace-nowrap text-compact leading-4 md:text-mini ${tone}`}
@@ -805,10 +878,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // precedente quando se ne tenta una nuova, altrimenti il messaggio del click
   // di prima resterebbe lì a raccontare un fallimento già superato.
   const fail = (e: unknown, fallback: string) => onError(task.id, taskActionErrorMessage(e, tr, fallback));
-  // Il ripiego, quando il server non manda una frase, nomina l'azione con la
-  // PAROLA della tabella condivisa: dire «Approva non è riuscito» sotto un
-  // bottone che si chiama «Va bene» rimetterebbe due nomi sulla stessa porta.
-  const failedWord = (id: Parameters<typeof taskActionWord>[0]) => tr('board.card.actionFailed', { action: taskActionWord(id, tr).label });
   const clearError = () => onError(task.id, null);
   // Le scelte (`TaskChoiceRow`) passano di qui per la stessa ragione: il loro
   // messaggio arriva già con l'etichetta della voce premuta, e va tradotto e
@@ -817,7 +886,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // Il campo si svuota anche qui: da quando «Rimanda indietro» porta con sé il
   // testo, lasciarlo nella casella dopo un esito buono lo farebbe sembrare mai
   // partito — e al secondo click ripartirebbe due volte.
-  const choiceDone = () => { clearError(); setFreeText(''); onRefetch(); };
+  const choiceDone = (sentReply?: boolean) => { clearError(); if (sentReply) clearReply(); onRefetch(); };
   /**
    * THE LANDING RECEIPT, which this card used to throw away.
    *
@@ -831,17 +900,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const { landing, setLanding } = useLandingTicket(task.projectId, task.id, onRefetch);
   const landingBanda = landingBand(landing);
 
-  // Route mutations by the task's own projectId (works in the global board too).
-  const review = async (decision: 'approve' | 'reject', comment?: string) => {
-    if (busy) return;
-    setBusy(true); clearError();
-    try { await boardApi.review(task.projectId, task.id, decision, comment); setThread(null); setFreeText(''); onRefetch(); }
-    catch (e) { fail(e, failedWord(decision === 'approve' ? 'accept' : 'send-back')); }
-    finally { setBusy(false); }
-  };
-  // Answering a question re-kicks the same agent tab (server routes reject →
-  // dispatcher.resume), so the answer is a reject carrying the human's choice.
-  const answer = (text: string) => review('reject', text);
   /**
    * ENTER IN THE FIELD = A BUTTON FROM THE ROW ABOVE, carrying what you wrote.
    *
@@ -898,69 +956,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         else if (prima.id === 'unblock') await boardApi.update(task.projectId, task.id, { blockedByTaskId: null, status: 'todo' });
         else if (prima.id === 'stop') await boardApi.stop(task.projectId, task.id);
       }
-      setThread(null); setFreeText(''); onRefetch();
+      setThread(null); clearReply(); onRefetch();
     } catch (e) {
       fail(e, tr('board.card.actionFailed', { action: prima.label }));
     } finally { setBusy(false); }
-  };
-  const archive = async () => {
-    // Archiviare un task con l'agent al lavoro gli taglia il turno (il server lo
-    // stacca prima di archiviare, altrimenti resterebbe a girare per nessuno).
-    // Il turno non torna indietro, quindi si chiede — ma solo quando c'è
-    // davvero un agent da fermare: su una card ferma la domanda sarebbe rumore.
-    if (isAgentWorking(task.dispatchState)) {
-      const ok = await confirm({
-        title: tr('board.card.archiveRunning'),
-        confirmLabel: tr('board.card.archiveRunningConfirm'),
-        body: <p>{tr('board.card.archiveRunningBody')}</p>,
-      });
-      if (!ok) return;
-    }
-    clearError();
-    try { await boardApi.archive(task.projectId, task.id); onRefetch(); }
-    catch (e) { fail(e, failedWord('drop')); }
-  };
-  // Il ritorno dall'archivio. Niente conferma: è il gesto che RIMETTE una card
-  // dove stava, e chi si pente riarchivia con lo stesso menu.
-  const restore = async () => {
-    try { await boardApi.restore(task.projectId, task.id); onRefetch(); }
-    catch (e) { fail(e, failedWord('restore')); }
-  };
-  // «Rimanda a»: parks the card in backlog with a date. The server sends it
-  // back to todo on its own once it passes (card 975aba21) — the same thing an
-  // external script used to do by hand, outside Topics.
-  // Default proposal for the picker: tomorrow at 09:00, local time.
-  const defaultSnoozeValue = () => {
-    const d = new Date(Date.now() + 24 * 3600 * 1000);
-    d.setHours(9, 0, 0, 0);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
-  const snoozeFailed = tr('board.card.actionFailed', { action: tr('board.task.snooze') });
-  const snooze = async (at: string) => {
-    const iso = new Date(at).toISOString();
-    clearError();
-    try { await boardApi.update(task.projectId, task.id, { status: 'backlog', wakeAt: iso }); onRefetch(); }
-    catch (e) { fail(e, snoozeFailed); }
-  };
-  const cancelSnooze = async () => {
-    clearError();
-    try { await boardApi.update(task.projectId, task.id, { wakeAt: null }); onRefetch(); }
-    catch (e) { fail(e, snoozeFailed); }
-  };
-  // «Aspetta» senza buttare via: interrompe il turno e basta. Prima l'unica
-  // voce del menu era «Archivia», che su un task vivo chiede «Archivia e
-  // ferma» — un gesto solo per due intenzioni, con quella distruttiva
-  // obbligatoria per chi voleva solo guardare. Stesso endpoint del bottone nel
-  // drawer, quindi stesso esito: il task viene PARCHEGGIATO in Backlog (chip
-  // «fermato», non «fallito») e non riparte da solo — chi ferma vuole vedere
-  // dove stava andando, non farlo ripartire mentre guarda.
-  const stop = async () => {
-    if (busy) return;
-    setBusy(true); clearError();
-    try { await boardApi.stop(task.projectId, task.id); onRefetch(); }
-    catch (e) { fail(e, failedWord('stop')); }
-    finally { setBusy(false); }
   };
   // Steer a WORKING agent: a comment on an in_progress task is buffered by the
   // dispatcher and handed over at the next turn (Claude-Code style). Same
@@ -969,7 +968,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
     const v = text.trim();
     if (busy || !v) return;
     setBusy(true); clearError();
-    try { await boardApi.comment(task.projectId, task.id, v, { quiet: opts?.quiet }); setFreeText(''); onRefetch(); }
+    try { await boardApi.comment(task.projectId, task.id, v, { quiet: opts?.quiet }); clearReply(); onRefetch(); }
     catch (e) { fail(e, tr('board.card.messageNotSent')); }
     finally { setBusy(false); }
   };
@@ -979,6 +978,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // A card of a project merged into this board (accorpa) says which project it is.
   const mergedHere = useIsMergedHere(task.projectId);
   const showProject = showProjectOwn || mergedHere;
+  const version = useVersionOf(task.id);
   const unassigned = isProjectlessId(task.projectId);
   // «Sito Armonia · Nuvola»: a project merged (accorpa) under another says
   // both whose it is and where the agent actually works, not just the raw id.
@@ -994,6 +994,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // Il gesto e la SCHEDA sono due cose diverse (il click nudo sulla card apre la
   // scheda), quindi qui si offre solo ciò che esiste davvero: la sessione viva
   // si apre, la sessione finita si DICE e non si apre. Vedi `lib/taskSession.ts`.
+  // The questions of the card's own agent, answered in its chat.
+  const asks = useQuestionsByChat().has(task.assignedTopicId ?? '');
   const canOpenSession = !!onOpenTopic && canOpenTaskSession(sessionState);
   // Le due domande, una volta sola: quanto e' COSTATO (il chip) e quanto
   // CONTESTO e' passato (il tooltip). La regola sta in `shared/token-cost.ts`.
@@ -1010,16 +1012,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const compact = density !== 'full';
   const titleOnly = density === 'title';
   const showPriority = !priorityAwaitingAgent(task) && task.priority !== 2;
-  // THE CHECKLIST IS THE SAME IN EVERY COLUMN. It used to open only in review
-  // and the other columns got a `3/7` chip instead: the same card changed
-  // shape as it crossed a boundary, which is exactly what this card is being
-  // straightened out for. The steps are what a task IS, in todo as much as in
-  // review. The fallback chip stays for the card whose children the list has
-  // not handed over yet.
-  const checklist = children;
-  // Which five, and how many stay folded: `checklistWindow` keeps the step
-  // that has something to say instead of the step that happens to be first.
-  const { shown: checklistShown, hidden: checklistHidden } = checklistWindow(checklist);
   // "done" that never reached main — the 19/07 loss, made visible. Il predicato
   // sta in `shared/board`: la stessa pastiglia la disegnano la banda del drawer e
   // il contatore accanto a «Pubblica», e le tre copie divergevano.
@@ -1049,6 +1041,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // it changed what the card said without any fact changing.
   const checksGreen = task.checksState === 'pass';
   const checksRunning = task.checksState === 'running';
+  /** The check under way now, by name (KANBAN-CHECKLIVE-01). */
+  const checkUnderWay = task.checksProgress?.steps?.find((s) => s.state === 'running' || s.state === 'queued' || s.state === 'frozen')?.name;
   // Un solo predicato per il chip e per la riga che lo contiene: due copie
   // dello stesso «questo chip c'è» sono precisamente il modo in cui la riga
   // finisce per non montarsi mentre il chip crede di esserci.
@@ -1118,12 +1112,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // l'istante in cui la card e' ENTRATA in review, quindi risponde davvero.
   // Muto sotto l'ora: una richiesta appena arrivata non sta aspettando.
   const attesa = task.status === 'review' ? fmtAttesa(task.reviewAt) : null;
-  // «Chiude il direttore»: oggi si monta solo con almeno un'etichetta, quindi
-  // `task.labels.length` nell'OR lo copre PER CASO. Il giorno che `whoCloses`
-  // rispondesse `conductor` senza etichette, quel chip sparirebbe in silenzio.
-  // Dichiararlo qui costa una riga e toglie una dipendenza fortunata.
-  const conductorCloses = task.status === 'review'
-    && whoCloses(task.labels.map((l) => l.label), task.checksState) === 'conductor';
   // Solo in Review: lì la domanda è "cosa guardo?", e la risposta cambia se
   // nessun agent ha detto "fatto". Su una card done sarebbe archeologia (il
   // drawer la conserva comunque). La regola sta in `lib/board.ts` come le altre
@@ -1132,7 +1120,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // Il legame, non la lista: il chip nasce da `blockedByTaskId` + il bloccante
   // risolto dal server, così vale anche quando il bloccante non è fra i task
   // fetchati (sottotask, altro progetto, archiviato).
-  const blockedChip = blockedByChip(task, tr);
+  const blockedChip = task.blockers?.length ? null : blockedByChip(task, tr);
+  const waits = cardWaits(task, tr, locale);
   // «Riaperta»: la card ERA in Done e non c'è più. Il fatto vive sulla card
   // (l'API lo dice), non solo nel thread — dalla colonna si vedeva solo il buco.
   const reopened = reopenedChip(task, tr, locale);
@@ -1164,7 +1153,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   // dipendente che è un sottotask o sta in un altro progetto non è fra le card,
   // ma aspetta lo stesso. Le due frasi non condividono una parola: vedi il
   // blocco «i due versi dell'attesa» in lib/board.ts.
-  const waitingOnThis = waitingOnThisChip(task, tr);
+  const waitingOnThis = task.blocking?.length ? null : waitingOnThisChip(task, tr);
   const runInitiator = runInitiatorName(task);
   // WHOSE work the card is (the person, the board, an agent, a chat, a schedule): the same rule as the filter bar.
   const owner = ownerChip(task, tr, personName);
@@ -1185,11 +1174,14 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
   const dueChip = dueDateChip(task, tr, Date.now(), locale);
   const plannedChip = scheduledChip(task, tr, locale);
   const wakeChipValue = wakeChip(task, tr, locale);
-  const hasMetaRow = !compact && !!(channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || conductorCloses || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
+  const pageInUse = usePagesInUse({ taskIds: [task.id] })[0];
+  const hasMetaRow = !compact && !!(pageInUse || channel || owner || incomplete || blockedChip || reopened || waitingOnThis || task.parentTaskId || task.userCommentCount > 0 || task.planFirst || task.assignedTo || dueChip || plannedChip || wakeChipValue || task.lastActorPersonName || runInitiator || task.runComputerName || asks || notLanded || checksRed || checksUnknown || checksGreen || checksRunning || systemDelivered || deliveryStat !== null || attesa || lavoroInPlace || spostataAMano || senzaConsegna || senzaCommit || task.labels.length);
 
   return (
     <div
       {...attributes} {...listeners}
+      // A card that asks is not one button: it holds the answers, and Enter on it gives the recommended one (`useAnswerKeys`).
+      {...(asked !== null ? { role: 'group', 'aria-label': task.text } : {})}
       data-task-card={task.id}
       style={{ transform: dragTransform, transition }}
       onClick={(event) => {
@@ -1197,10 +1189,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         onOpen(task.id);
       }}
       ref={setCardRef}
-      onMouseEnter={() => peekIntent.enter(!!task.assignedTopicId)}
+      onMouseEnter={() => { if (hasHover) peekIntent.enter(peeks); }}
       onMouseLeave={() => { peekIntent.leave(); setSessionPeekOpen(false); }}
       // Keyboard focus only: a mouse press focuses too, and the click that follows opens the session.
-      onFocusCapture={(event) => { if (task.assignedTopicId && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}
+      onFocusCapture={(event) => { if (peeks && (event.target as HTMLElement).matches(':focus-visible')) setSessionPeekOpen(true); }}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) closeSessionPeek();
       }}
@@ -1250,7 +1242,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           lifts every other child one layer, so the text stays above it and
           readable (and the texture grows no crystals over its boxes: SwapIce). */}
       <SwapIce freeze={swapFreeze} size="card" />
-      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen} live={live} anchor={cardElementRef.current} />}
+      {task.assignedTopicId && <SessionPeek taskId={task.id} open={sessionPeekOpen && peeks} live={live} anchorRef={cardElementRef} />}
 
       {/* Eyebrow: WHICH project this card belongs to, and the door to its
           session. Nothing else.
@@ -1260,6 +1252,22 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           measure on top, content in the middle, chips at the bottom. The turn
           now has a FOOT of its own (state, model, git, last update), the same
           in every state, and this row is back to saying one thing. */}
+      {asked !== null ? (
+        <ReviewFace
+          project={showProject && !unassigned && (
+            <>
+              {projectPath && <ProjectFavicon path={projectPath} size={12} className="shrink-0" />}
+              <ProjectFamilyLabelText label={projectLabel} className="min-w-0 truncate" />
+            </>
+          )}
+          task={task} title={<MorphText text={task.text} />} locale={locale}
+          asked={asked} change={delivered?.change ?? null} comment={questionComment} usable={replyOptions}
+          buttons={titleOnly ? 'none' : compact ? 'asked' : 'all'} replying={replying} onReplying={setReplying}
+          hint={<BoardCommandHint text={freeText} onOpenSession={canOpenSession ? () => onOpenTopic!(task.assignedTopicId!) : undefined} />}
+          onDone={() => { clearError(); onRefetch(); }} onError={(message) => onError(task.id, message)} onLanding={setLanding}
+          menuOpen={ctxMenu !== null} onMenu={(at) => { closeSessionPeek(); setCtxMenu(at); }}
+        />
+      ) : <>
       {showTopRow && (
         <div className="mb-1 flex flex-wrap items-center justify-end gap-1.5">
           <div className="flex min-w-0 flex-1 items-center gap-1 text-compact leading-4 md:text-mini text-app-text-secondary">
@@ -1384,13 +1392,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         <span className="mr-1.5 inline-flex h-[1.375em] shrink-0 items-center gap-1.5 align-top">
           {showPriority && (
             <span
-              title={tr('board.card.priorityTitle', { label: PRIORITY_LABEL[task.priority] ?? task.priority })}
+              title={tr('board.card.priorityTitle', { label: priorityLabel(tr, task.priority) ?? task.priority })}
               className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${
                 task.priority >= 3 ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300' : 'bg-black/5 dark:bg-white/10 text-app-text-secondary'
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${PRIORITY_DOT[task.priority] ?? PRIORITY_DOT[2]}`} />
-              {PRIORITY_LABEL[task.priority] ?? task.priority}
+              {priorityLabel(tr, task.priority) ?? task.priority}
             </span>
           )}
           <TaskIdChip id={task.id} />
@@ -1404,6 +1412,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             aggiunge un solo nodo al DOM. */}
         <MorphText text={task.text} />
       </span>
+      {/* A card that goes on by itself is a whole one in the views without a Review column: it says where it has got to. */}
+      {place && goesOn && <p data-testid="review-at" className="mt-1 break-words text-compact leading-4 text-app-text-secondary">{reviewPlaceText(place, tr)}</p>}
       {/* Relational chips (blocker / parent / thread / plan / assignee): the
           row renders only when at least one is present.
 
@@ -1414,6 +1424,16 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           the same in every state. */}
       {hasMetaRow && (
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          {pageInUse && (
+            <button
+              type="button"
+              data-testid="card-page-in-use"
+              title={tr('sidebar.backgroundPages.tip', { sites: pageInUse.site })}
+              onClick={(e) => { e.stopPropagation(); void openUnattendedPage(pageInUse); }}
+              className="tap-expand-y flex min-w-0 max-w-44 items-center gap-1 rounded bg-app-inset px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-secondary hover:bg-app-hover"
+            ><GlobeInUse size={12} /> <span className="min-w-0 truncate">{tr('chat.now.usesSite', { site: pageInUse.site })}</span></button>
+          )}
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {/* PRIMO della riga, e non per gravità: è l'unico chip che cambia la
               DECISIONE. Gli altri dicono in che rapporti sta la card (aspetta,
               la aspettano, ha un padre); questo dice che sotto può non esserci
@@ -1424,28 +1444,28 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <span
               data-testid="card-system-delivered"
               title={systemDelivered.title}
-              className="flex items-center gap-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><CircleSlash className="h-3 w-3 shrink-0" /> {systemDelivered.label}</span>
           )}
           {!titleOnly && blockedChip && (
             <span
               data-testid="card-blocked-by"
               title={blockedChip.title}
-              className="flex max-w-44 items-center gap-1 truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
-            ><Lock className="h-3 w-3 shrink-0" /> <span className="truncate">{blockedChip.label}</span></span>
+              className={`flex max-w-44 items-center gap-1 truncate rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
+            ><Waits className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{waits ?? blockedChip.label}</span></span>
           )}
           {reopened && (
             <span
               data-testid="card-reopened"
               title={reopened.title}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><RotateCcw className="h-3 w-3 shrink-0" /> {reopened.label}</span>
           )}
           {waitingOnThis && (
             <span
               data-testid="card-waiting-on-this"
               title={waitingOnThis.title}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><Link2 className="h-3 w-3 shrink-0" /> {waitingOnThis.label}</span>
           )}
           {task.parentTaskId && (
@@ -1503,7 +1523,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <span
               data-testid="card-uncommitted"
               title={tr('board.card.uncommittedTitle')}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><CircleSlash className="h-3 w-3 shrink-0" /> {uncommittedCount > 0
               ? tr('board.card.uncommittedFiles', { n: uncommittedCount })
               : tr('board.card.uncommitted')}</span>
@@ -1512,7 +1532,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <span
               data-testid="card-nothing-delivered"
               title={tr('board.card.nothingDeliveredTitle')}
-              className="flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
+              className={`flex items-center gap-1 rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
             ><CircleSlash className="h-3 w-3 shrink-0" /> {tr('board.card.nothingDelivered')}</span>
           )}
           {lavoroInPlace && (
@@ -1555,10 +1575,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
                     done: task.checksProgress.done, total: task.checksProgress.total,
                   })
                 : tr('board.card.checksRunningTitle')}
-              className="flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-muted"
+              data-loader-state="pending"
+              // Checks running are a wait on something that is not you: the
+              // pending tone and loader (`loaderState.ts`), not a grey timer.
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${STATUS_CHIP.pending}`}
             >
-              <Timer className="h-3 w-3 shrink-0" />
-              {/* A CHE PUNTO E', non solo «in corso». Segnalato: «vedo che c'e'
+              <SparkLoader size={12} state="pending" className="shrink-0" />
+              {/* A CHE PUNTO E' non solo «in corso». Segnalato: «vedo che c'e'
                   qualcosa in corso, ma se c'e' qualcosa in corso dovrebbe
                   esserci un progress». Il dato c'era gia' — `runReviewChecks`
                   espone `onProgress` e i comandi girano uno per uno — e non lo
@@ -1571,6 +1594,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
                     done: task.checksProgress.done, total: task.checksProgress.total,
                   })
                 : tr('board.card.checksRunning')}
+              {checkUnderWay && <span data-testid="checks-under-way" className="max-w-36 truncate">· {checkUnderWay}</span>}
               {task.checksProgress && (
                 // La barra: due numeri si leggono, una barra si coglie senza
                 // leggere. Larghezza fissa perche' in una riga di chip un
@@ -1602,7 +1626,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <span
               data-testid="card-checks-unknown"
               title={tr('board.card.checksUnknownTitle')}
-              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${STATUS_CHIP.wait}`}
+              className={`flex items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${NEUTRAL_CHIP}`}
             ><CircleHelp className="h-3 w-3 shrink-0" /> {tr('board.card.checksUnknown')}</span>
           )}
           {checksRed && (
@@ -1624,15 +1648,15 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
               className="flex items-center gap-1 rounded bg-sky-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-sky-800 dark:text-sky-300"
             ><AlarmClock className="h-3 w-3 shrink-0" /> {plannedChip.label}</span>
           )}
-          {/* When the conductor closes the card, the assignee is only a name on
+          {/* When the card goes on by itself, the assignee is only a name on
               it: say so in the chip itself (visible on touch), not in a tooltip. */}
           {task.assignedTo && (
             <span
               data-testid="card-assignee"
-              data-closes={conductorCloses ? 'conductor' : undefined}
-              title={tr(conductorCloses ? 'board.card.assigneeNameOnlyTitle' : 'board.card.assigneeTitle', { name: task.assignedTo })}
-              className={`rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini ${conductorCloses ? 'text-app-text-muted' : 'text-app-text-heading'}`}
-            >@{task.assignedTo}{conductorCloses ? ` · ${tr('board.card.assigneeNameOnly')}` : ''}</span>
+              data-closes={goesOn ? 'conductor' : undefined}
+              title={tr(goesOn ? 'board.card.assigneeNameOnlyTitle' : 'board.card.assigneeTitle', { name: task.assignedTo })}
+              className={`rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini ${goesOn ? 'text-app-text-muted' : 'text-app-text-heading'}`}
+            >@{task.assignedTo}{goesOn ? ` · ${tr('board.card.assigneeNameOnly')}` : ''}</span>
           )}
           {dueChip && (
             <span
@@ -1679,16 +1703,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           {/* Le etichette in coda alla riga: quelle di visibilità dicono CHI
               CHIUDE la card, le altre servono a leggere la board. */}
           {task.labels.map((l) => <LabelChip key={l.label} label={l.label} source={l.source} />)}
-          {/* La CONSEGUENZA, detta dove si decide: una card invisibile con la
-              barra verde per intero non aspetta Attilio. Solo in review — nelle
-              altre colonne non c'è ancora niente da chiudere. */}
-          {conductorCloses && (
-            <span
-              data-testid="card-conductor-closes"
-              title={tr('board.card.conductorClosesTitle')}
-              className="flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-emerald-800 dark:text-emerald-300"
-            ><ShieldCheck className="h-3 w-3 shrink-0" /> {tr('board.card.conductorCloses')}</span>
-          )}
           {/* I FILE MODIFICATI NON SONO PIU' UN CHIP QUI.
               Stavano in fondo a questa riga, e la posizione era gia' il
               risultato di una correzione — «per i file modificati li potremmo
@@ -1713,16 +1727,19 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           {choiceState === 'blocked' && (
             <TaskChoiceMenu
               task={task} disabled={busy} onDone={choiceDone} onError={choiceFailed}
-              ariaLabel={tr('board.card.blockedActions')}
+              ariaLabel={tr('board.card.blockedActions')} className="ml-auto"
             />
           )}
+          {agoUp && updatedAgo('ml-auto text-app-text-muted')}
         </div>
       )}
+      {!titleOnly && !place && <CardTurnLine task={task} locale={locale} />}
       {/* COMPACT: of the whole band only the live facts stay, the ones that say
           the card cannot move (blocker) or that a person is awaited (review age).
           After the band in the source, so the band's chips keep their order. */}
-      {compact && (channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
+      {compact && (asks || channel || ownerNamed || (!titleOnly && (blockedChip || attesa || plannedChip))) && (
         <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="card-compact-chips">
+          {asks && <QuestionsChip topicIds={[task.assignedTopicId!]} ownId={task.assignedTopicId!} onOpen={openChatWithQuestions} />}
           {ownerNamed && <OriginChipView chip={owner} notify={toast.error} />}
           {channel && <ChannelChipView chip={channel} notify={toast.error} />}
           {!titleOnly && plannedChip && (
@@ -1736,8 +1753,8 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <span
               data-testid="card-blocked-by"
               title={blockedChip.title}
-              className="flex max-w-44 items-center gap-1 truncate rounded bg-amber-500/15 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-amber-800 dark:text-amber-300"
-            ><Lock className="h-3 w-3 shrink-0" /> <span className="truncate">{blockedChip.label}</span></span>
+              className={`flex max-w-44 items-center gap-1 truncate rounded ${NEUTRAL_CHIP} px-1.5 py-0.5 text-compact leading-4 md:text-mini`}
+            ><Waits className="h-3 w-3 shrink-0" aria-hidden="true" /> <span className="truncate">{waits ?? blockedChip.label}</span></span>
           )}
           {attesa && (
             <span
@@ -1748,81 +1765,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           )}
         </div>
       )}
-      {/* COMPACT: a question with quick replies shows both (`CompactQuestion`). */}
-      {compact && !titleOnly && task.status === 'review' && pending && (
-        <CompactQuestion question={pending.question} options={replyOptions} busy={busy} onAnswer={answer} />
+      {version && (
+        <span data-testid="card-version" title={version} className="mt-1.5 flex min-w-0 items-center gap-1 text-compact leading-4 text-app-text-muted md:text-mini">
+          <Target className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="truncate">{version}</span>
+        </span>
       )}
-      {/* The checklist: the steps, in EVERY column and not only in review.
-          Max 5 rows, the rest behind "Vedi tutti" (opens the drawer tree) —
-          and WHICH five is not positional: see `checklistWindow.ts`.
-          The compact done/total chip stays as the fallback for a card whose
-          children have not arrived yet.
-          It sits between the chips and the description: the chips say how the
-          card stands, the steps what it holds, the description what it asks. */}
-      {/* Steps waiting on a person, at any depth (`subtaskReviewCount`, from
-          the server): the columns hold roots only, so a parent sitting in
-          backlog is where a step in review says it. */}
-      {!compact && (task.subtaskReviewCount ?? 0) > 0 && (
-        <div className="mt-1">
-          <span
-            data-testid="card-subtasks-to-approve"
-            title={tr('board.card.subtasksToApproveTitle', { n: task.subtaskReviewCount ?? 0 })}
-            className="inline-flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
-          ><ListTree className="h-3 w-3 shrink-0" aria-hidden />{tr('board.card.subtasksToApprove', { n: task.subtaskReviewCount ?? 0 })}</span>
-        </div>
-      )}
-      {compact ? null : checklist.length > 0 ? (
-        <div className="mt-1 space-y-0.5" onClick={(e) => e.stopPropagation()}>
-          {checklistShown.map((s) => {
-            // L'unico posto in cui un sottotask si vede sulla BOARD: le colonne
-            // mostrano solo le radici (`rootsOnly`), la checklist si apre sulla
-            // card in Review. Ed è il momento giusto per dirlo — è lì che si
-            // decide se approvare, e uno step «in corso» che non sta lavorando
-            // nessuno è esattamente ciò che tiene aperto il task.
-            const work = subtaskWorkChip(s, tr);
-            return (
-            <button
-              key={s.id}
-              onClick={() => onOpen(s.id)}
-              title={tr('board.card.openSubtaskTitle', { status: STATUS_LABEL[s.status] })}
-              className="flex w-full items-center gap-1.5 rounded px-0.5 text-left hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <StatusIcon status={s.status} />
-              <span className={`min-w-0 flex-1 truncate text-compact leading-4 ${s.status === 'done' ? 'text-app-text-muted line-through' : 'text-app-text-heading'}`}>{s.text}</span>
-              {work && (work.kind === 'unattended' ? (
-                <span
-                  data-testid={`card-subtask-work-${s.id}`}
-                  data-kind="unattended"
-                  title={work.title}
-                  className={`flex shrink-0 items-center gap-1 rounded px-1 py-0.5 text-mini ${STATUS_CHIP.danger}`}
-                ><AlertTriangle className="h-2.5 w-2.5 shrink-0" /> {work.label}</span>
-              ) : (
-                <span
-                  data-testid={`card-subtask-work-${s.id}`}
-                  data-kind="parent-turn"
-                  title={work.title}
-                  className="flex shrink-0 text-app-text-muted"
-                ><UserRound className="h-2.5 w-2.5" /></span>
-              ))}
-            </button>
-            );
-          })}
-          {checklistHidden > 0 && (
-            <button
-              onClick={() => onOpen(task.id)}
-              title={tr('board.card.fullChecklistTitle')}
-              className="px-0.5 text-compact leading-4 md:text-mini text-app-text-secondary hover:text-app-text"
-            >+{checklistHidden}… {tr('board.card.seeAll')}</button>
-          )}
-        </div>
-      ) : task.subtaskCount > 0 ? (
-        <div className="mt-1">
-          <span
-            title={tr('board.card.subtasksDone', { done: task.subtaskDoneCount, total: task.subtaskCount })}
-            className="inline-flex items-center gap-1 rounded bg-black/5 dark:bg-white/10 px-1.5 py-0.5 text-compact leading-4 md:text-mini text-app-text-heading"
-          ><ListTree className="h-3 w-3 shrink-0" aria-hidden />{task.subtaskDoneCount}/{task.subtaskCount}</span>
-        </div>
-      ) : null}
+      {!titleOnly && <CardChain task={task} onOpen={onOpen} wait={!place} />}
+      {!compact && <CardSteps task={task} steps={children} onOpen={onOpen} />}
       {/* Description preview — plain text, clamped (the full markdown lives in
           the drawer). The update time closes the body — but on a REVIEW card the
           review block below owns the tail, and prints the date itself after the
@@ -1999,13 +1948,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <p
               data-testid="card-progress-line"
               className="truncate text-compact leading-snug text-app-text-heading"
-              title={progressLine}
             >{progressLine}</p>
           )}
           {/* La nota della macchina non sta mai da sola nel corpo: è ripiegata. */}
           {showsQuestion && notesOfMachine && lastComment && <SystemNoteFold note={lastComment} />}
         </div>
       )}
+      {!compact && <OwedAnswers task={task} className="mt-2" />}
       {/* THE CARD'S FOOT: what is happening to the turn, and what it has cost
           so far. The same place in every column.
           ═══════════════════════════════════════════════════════════════════
@@ -2018,7 +1967,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           controls: the card reads top down (name, how it stands, what it asks)
           and closes with the measure of whoever is working it. The row is
           always there, because the last update always is: no state hides it. */}
-      <div className={`${titleOnly ? 'hidden' : compact ? 'mt-1' : 'mt-1.5'} flex flex-wrap items-center gap-1.5`} data-testid="card-foot">
+      <div className={`${titleOnly ? 'hidden' : compact ? 'mt-1' : 'mt-1.5'} flex flex-wrap items-center gap-1.5 empty:hidden`} data-testid="card-foot">
         {/* The live chip's pulse dot already says "working": while it ticks,
             the 'al lavoro' state chip is redundant — one chip, not two. */}
         {awaiting ? (
@@ -2026,12 +1975,14 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           // «al lavoro», e mostrarlo come tale e' la bugia che questo chip
           // esiste per togliere.
           <span
-            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-mini font-medium ${STATUS_CHIP.wait}`}
+            className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-mini font-medium ${FACT_SIGNALS['needs-you'].chip}`}
             // Per RISPONDERE serve la sessione, non la scheda: il testo diceva
             // «il tab del task», che è l'altra superficie e non ha un campo
             // dove rispondere a un turno vivo.
             title={tr('board.task.awaitingYouTitle')}
-          ><STATUS_ICON.wait className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
+          ><Stopped className="h-3 w-3 shrink-0" aria-hidden="true" />{tr('board.card.awaitingYou')}</span>
+        ) : heatHeld ? (
+          <HeatCardLine card={task} />
         ) : (live && task.dispatchState === 'working') ? null : brakeHeld ? (
           <BrakeCardLine taskId={task.id} />
         ) : task.queueReason ? (
@@ -2039,7 +1990,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           // scritta dal server. Vince sul chip di stato («in coda», «in
           // attesa»): sono la stessa informazione, ma quella è una parola
           // sola e uguale per sei motivi diversi.
-          <QueueReasonChip reason={task.queueReason} />
+          <QueueReasonChip reason={task.queueReason} stateSaid={metered && cardWork(task).state === 'still'} />
+        ) : (metered && choiceState === 'parked' && task.dispatchState === 'failed' && task.dispatchError) ? (
+          // The meter says it failed and the reason is printed under it: the same word a third time told nothing.
+          null
         ) : (task.dispatchState && DISPATCH_CHIP[task.dispatchState]) ? (
           <DispatchChip state={task.dispatchState} error={task.dispatchError} deliveredBy={task.deliveredBy} hasWork={taskHasWork(task)} />
         ) : showsStoppedChip(task) ? (
@@ -2071,7 +2025,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             still closes the row, on the right. */}
         {live && !live.retry && task.dispatchState === 'working' ? (
           <LiveEffortChip usage={live} label={measureLine} trailing={updatedAgo('')} taskId={task.id} />
-        ) : (task.model || task.agentMs > 0 || task.agentTokens > 0) ? (
+        ) : (task.model || task.agentMs > 0 || !!task.workSince || task.agentTokens > 0) ? (
           // The model always lives here, in the time/effort chip — never as a
           // second standalone chip. Before the agent has logged any time we
           // show just the model; once it runs we prepend it to the timer effort,
@@ -2089,7 +2043,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
               ? tr('board.card.effortTitle', {
                 work: fmtMs(task.agentMs),
                 cost: costo ? tr('board.card.effortCost', { cost: costo.toLocaleString(locale) }) : '',
-                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usd: fmtUsd(task.agentCostCents, locale) }) : '',
+                spent: task.agentCostCents > 0 ? tr('board.card.effortSpent', { usage: usageText({ listCents: task.agentCostCents, tokens: costo }) }) : '',
                 cache: task.agentCacheReadTokens > 0
                   ? tr('board.card.effortCache', { context: fmtTok(contesto), cache: fmtTok(task.agentCacheReadTokens) })
                   : '',
@@ -2098,17 +2052,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
               : tr('board.card.modelTitle', { model: modelLine })}
             data-testid="card-measure"
             className="flex w-full min-w-0 max-w-full flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-lg bg-black/[0.12] px-2.5 py-1.5 text-compact leading-4 md:text-mini text-app-text-secondary dark:bg-white/[0.16] tabular-nums"
-          ><span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
-              cost-weighted volume, this is what it came to. Right side: never wrapped, never cut. The
-              last update closes the band too: «ora» on a line of its own under it was a second row. */}<span className="flex shrink-0 items-center gap-2 whitespace-nowrap"><span className="inline-flex items-center gap-1">{(task.agentMs > 0 || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden />{fmtMs(task.agentMs)}{costo > 0 && ` · ${fmtTok(costo)}`}</>}{task.agentCostCents > 0 && <span data-testid="card-spend"> · {fmtUsd(task.agentCostCents, locale)}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
+          ><span className="min-w-32 flex-1 break-words">{measureLine}</span>{/* THE DOLLARS, when the card has a priced spend: the token figure is the
+              cost-weighted volume, this is what it came to. Right side: never cut. The
+              last update closes the band too: «ora» on a line of its own under it was a second row. Where the figures and
+              a whole date are wider than the card, the date goes under them. */}<span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap"><span className="inline-flex min-w-0 flex-wrap items-center gap-x-1">{!metered && (task.agentMs > 0 || !!task.workSince || costo > 0) && <><Timer size={STATUS_GLYPH_PX} className="shrink-0" aria-hidden /><WorkedTime card={task} />{costo > 0 && ' · '}</>}{costo > 0 && fmtTok(costo)}{cardUsage && <span data-testid="card-spend"> · {cardUsage}</span>}</span>{task.status !== 'in_progress' && updatedAgo('')}</span></span>
         ) : null}
-        {/* THE COUNTDOWN AND THE WEIGHT, on a row of their own under the effort chip: inside it they squeezed the
-            description block to one letter per line and ran past the card's edge. Wraps, never overflows. */}
-        {task.status === 'in_progress' && (
-          <div data-testid="card-work-row" className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-compact leading-4 md:text-mini">
-            {task.status === 'in_progress' && task.assignedTopicId && <TaskChildrenChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <TaskContextChip assignedTopicId={task.assignedTopicId} />}{task.status === 'in_progress' && <CardLiveWeightChip taskId={task.id} />}{task.status === 'in_progress' && <TaskCountdown basis={estimate} elapsedMs={task.agentMs} stepsDone={task.subtaskDoneCount} stepsTotal={task.subtaskCount} />}
-          </div>
-        )}
+        {/* TIME AGAINST ESTIMATE: the one place the card says how long, so the band above keeps model and tokens. */}
+        <CardWork task={task} />
         {/* WHICH MACHINE it runs on, next to the model it runs with. Only when
             a node is named: an absent one means "here", and saying that on
             every card would be noise on all of them to inform one. */}
@@ -2139,11 +2089,12 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         {/* The last update closes the row, on the right: it is the weakest of
             the four measures and does not belong among the others. With a
             measure band it sits inside the band instead (above). */}
-        {!measureShown && updatedAgo('ml-auto text-app-text-muted')}
+        {!measureShown && !agoUp && updatedAgo('ml-auto text-app-text-muted')}
       </div>
       {/* The tool the session is running is NOT drawn again here: the progress
           line under the title already says `name · input`. Drawing it twice
           put «Bash · bun run test:unit» on the card two times. */}
+      </>}
       {/* WHAT THE FROST MEANS, in words: which command, how much it held, and
           that it comes back by itself. A texture alone would only say that
           something is wrong with this card. */}
@@ -2151,13 +2102,12 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
       {/* "Needs you" with no recorded reason: say in words what we DO know (the
           agent asked for a person) without inventing the question,
           which lives in the thread. The card is the button that opens it. */}
-      {task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && (
+      {asked === null && task.status === 'review' && task.dispatchState === 'needs_input' && !task.dispatchError && !task.humanAsk && (
         <p
           data-testid="card-needs-input-why"
-          data-source={task.humanAsk ? 'human-ask' : 'generic'}
           className="mt-1 line-clamp-3 break-words text-compact md:text-mini leading-snug text-app-text-muted"
         >
-          {task.humanAsk ? task.humanAsk : tr('board.card.needsInputWhy')}
+          {tr('board.card.needsInputWhy')}
         </p>
       )}
       {/* SET ASIDE, AND WHY. A parked card (failed, blocked, stopped, waited
@@ -2172,7 +2122,6 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
             <p
               data-testid="card-dispatch-error"
               className={`${compact ? 'line-clamp-1' : 'line-clamp-3'} break-words text-compact md:text-mini leading-snug text-app-text-muted`}
-              title={task.dispatchError}
             >{task.dispatchError}</p>
           )}
           {!compact && (
@@ -2183,8 +2132,9 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
         </div>
       )}
       {/* Steer a WORKING agent right from the card ("anche da kanban"): the
-          message is buffered and handed to the agent at the next turn. */}
-      {!compact && agentBusy && (
+          message is buffered and handed to the agent at the next turn. Not on a
+          card that asks: «Other» is its field, and two would ask twice. */}
+      {!compact && agentBusy && asked === null && (
         <div className="mt-2" onClick={(e) => e.stopPropagation()}>
           {/* UNA riga sola. «Ferma» e «Consegna quello che hai» stavano qui
               sopra come due bottoni pieni: azioni rare, disegnate col peso di
@@ -2203,7 +2153,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
               onChange={(e) => setFreeText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && freeText.trim()) { e.preventDefault(); steer(freeText); } }}
               placeholder={tr('board.card.steerPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
+              className="min-w-0 flex-1 rounded-md bg-app-inset px-2.5 py-1.5 text-compact leading-4 text-app-text placeholder:text-app-placeholder coarse:min-h-11"
             />
             <button
               disabled={busy || !freeText.trim()} onClick={() => steer(freeText)}
@@ -2220,21 +2170,10 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
       {/* The review's EXITS: the choices, and the field that says why. They
           sit below the card's foot because they are CONTROLS, and controls
           come after everything you read in order to decide. */}
-      {!compact && task.status === 'review' && (
+      {asked === null && !compact && task.status === 'review' && (
         <div className="mt-2 space-y-1.5">
           {pending && !questionIsLatest && (
             <p data-testid="card-pending-question" className="mt-2 break-words text-compact leading-snug text-app-text">{stripMarkdown(pending.question)}</p>
-          )}
-          {replyOptions.length > 0 && (
-            <div className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
-              {replyOptions.map((opt, i) => (
-                <button
-                  key={i} disabled={busy}
-                  onClick={() => answer(opt)}
-                  className="rounded-md bg-black/5 dark:bg-white/10 px-2.5 py-1.5 text-compact leading-4 text-app-text hover:bg-black/10 dark:hover:bg-white/20 disabled:opacity-50"
-                >{opt}</button>
-              ))}
-            </div>
           )}
           {/* Le scelte della card: ci sono SEMPRE, anche quando l'agente non ha
               proposto niente. Nascono dallo stato (ramo consegnato o no), e sono
@@ -2286,7 +2225,7 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
               // «Rimanda indietro» ma «Rimandalo avanti», e un placeholder che
               // nomina un bottone inesistente e' peggio di uno generico.
               placeholder={tr('board.card.commentPlaceholder')}
-              className="min-w-0 flex-1 rounded-md bg-black/30 px-2.5 py-1.5 text-compact leading-4 text-app-text outline-none placeholder:text-app-placeholder coarse:min-h-11"
+              className="min-w-0 flex-1 rounded-md bg-app-inset px-2.5 py-1.5 text-compact leading-4 text-app-text placeholder:text-app-placeholder coarse:min-h-11"
             />
             {/* L'INVIO SI VEDE. È la stessa azione del primo bottone qui sopra,
                 con dentro la frase appena scritta: stessa icona, e il tooltip
@@ -2352,117 +2291,13 @@ const CardBody = memo(function CardBody({ estimate = null, task, onOpen, showPro
           ><X className="h-3 w-3" /></button>
         </div>
       )}
-      {ctxMenu && (
-        <ContextMenuPortal open x={ctxMenu.x} y={ctxMenu.y} onClose={() => setCtxMenu(null)}>
-          {ctxMenu.includePeek && task.assignedTopicId && <SessionPeek taskId={task.id} open live={live} layout="menu" />}
-          <button
-            role="menuitem"
-            onClick={(e) => { e.stopPropagation(); setCtxMenu(null); onOpen(task.id); }}
-            className={POPOVER_ITEM}
-            // «Apri» da solo non diceva QUALE delle due superfici: questa è la
-            // scheda, l'altra voce qui sotto è la sessione.
-            title={tr('board.task.openCardTitle')}
-          ><ClipboardList className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.openCard')}</button>
-          {/* Stesso testo che copia il bottone del drawer (`taskCopyText`):
-              titolo + descrizione. Qui è a portata di tasto destro perché il
-              gesto — «prendo questo task e lo incollo altrove» — parte quasi
-              sempre dalla card, senza aprire niente. */}
-          <button
-            role="menuitem"
-            onClick={(e) => { e.stopPropagation(); setCtxMenu(null); void copyTask(); }}
-            className={POPOVER_ITEM}
-          ><Copy className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.card.copyTask')}</button>
-          {canOpenSession && (
-            <button
-              role="menuitem"
-              onClick={(e) => { e.stopPropagation(); setCtxMenu(null); onOpenTopic!(task.assignedTopicId!); }}
-              className={POPOVER_ITEM}
-              title={tr('board.task.openSessionTitle')}
-            ><MessageSquare className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.openSession')}</button>
-          )}
-          {sessionEnded && (
-            <span
-              className={`${POPOVER_ITEM} cursor-default text-app-text-faint`}
-              title={tr('board.task.sessionGoneTitle')}
-            ><MessageSquare className="h-3.5 w-3.5" /> {tr('board.task.sessionGone')}</span>
-          )}
-          {/* Solo quando c'è davvero un turno da tagliare: su una card ferma la
-              voce sarebbe un bottone che risponde 409. `agentBusy` è la stessa
-              domanda che accende il bottone «Ferma» del drawer, così le due
-              superfici compaiono e spariscono insieme. */}
-          {agentBusy && (
-            <>
-              <div className={POPOVER_DIVIDER} />
-              <button
-                role="menuitem"
-                disabled={busy}
-                onClick={(e) => { e.stopPropagation(); setCtxMenu(null); stop(); }}
-                title={stopWord.title}
-                className={POPOVER_ITEM}
-              ><Square className={`h-3.5 w-3.5 fill-current ${STATUS_INK.danger}`} /> {stopWord.label}</button>
-            </>
-          )}
-          {!archived && task.status !== 'done' && (
-            <>
-              <div className={POPOVER_DIVIDER} />
-              <button
-                role="menuitem"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const at = { x: ctxMenu.x, y: ctxMenu.y, value: defaultSnoozeValue() };
-                  setCtxMenu(null);
-                  setSnoozeAt(at);
-                }}
-                title={tr('board.task.snoozeTitle')}
-                className={POPOVER_ITEM}
-              ><AlarmClock className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.snooze')}</button>
-              {task.wakeAt && (
-                <button
-                  role="menuitem"
-                  onClick={(e) => { e.stopPropagation(); setCtxMenu(null); void cancelSnooze(); }}
-                  className={POPOVER_ITEM}
-                ><X className="h-3.5 w-3.5 text-app-text-secondary" /> {tr('board.task.snoozeCancel')}</button>
-              )}
-            </>
-          )}
-          <div className={POPOVER_DIVIDER} />
-          {archived ? (
-            <button
-              role="menuitem"
-              onClick={(e) => { e.stopPropagation(); setCtxMenu(null); restore(); }}
-              title={restoreWord.title}
-              className={POPOVER_ITEM}
-            ><ArchiveRestore className="h-3.5 w-3.5 text-app-text-secondary" /> {restoreWord.label}</button>
-          ) : (
-            <button
-              role="menuitem"
-              onClick={(e) => { e.stopPropagation(); setCtxMenu(null); archive(); }}
-              title={dropWord.title}
-              className={POPOVER_ITEM_DANGER}
-            ><Trash2 className="h-3.5 w-3.5" /> {dropWord.label}</button>
-          )}
-        </ContextMenuPortal>
-      )}
-      {snoozeAt && (
-        <ContextMenuPortal open x={snoozeAt.x} y={snoozeAt.y} onClose={() => setSnoozeAt(null)} minWidth={220}>
-          <form
-            className="flex flex-col gap-2 p-2"
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={(e) => { e.preventDefault(); setSnoozeAt(null); void snooze(snoozeAt.value); }}
-          >
-            <TextField
-              type="datetime-local"
-              label={tr('board.task.snoozePrompt')}
-              autoFocus
-              value={snoozeAt.value}
-              onChange={(value) => setSnoozeAt({ ...snoozeAt, value })}
-              onEnter={() => { const v = snoozeAt.value; if (v) { setSnoozeAt(null); void snooze(v); } }}
-            />
-            <Button variant="primary" onClick={snoozeAt.value ? () => { const v = snoozeAt.value; setSnoozeAt(null); void snooze(v); } : false}>
-              {tr('board.task.snooze')}
-            </Button>
-          </form>
-        </ContextMenuPortal>
+      {(ctxMenu || snoozeAt) && (
+        <CardMenu
+          task={task} live={live} archived={archived} sessionState={sessionState}
+          menu={ctxMenu} setMenu={setCtxMenu} snoozeDraft={snoozeAt} setSnoozeDraft={setSnoozeAt}
+          onOpen={onOpen} onOpenTopic={onOpenTopic} onRefetch={onRefetch} onError={(message) => onError(task.id, message)}
+          review={asked === null ? undefined : { onFace: !compact && replyOptions.length === 0, onCorrect: () => setReplying(true), onLanding: setLanding }}
+        />
       )}
     </div>
   );

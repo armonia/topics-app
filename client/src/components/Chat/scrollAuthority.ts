@@ -170,7 +170,14 @@ export type ScrollEvent =
    * Anchoring is left alone: whether the reader is still at the bottom is a
    * question of geometry, and the list answers it after the body has settled.
    */
-  | { type: 'disclosure-toggled' };
+  | { type: 'disclosure-toggled' }
+  /**
+   * The reader asked for a message (the palette, a find result, one of their
+   * own prompts): the view is theirs until they come back to the true bottom.
+   * Without it the jump was protected for its two seconds of grace only, and
+   * the next token of a running answer took the view back down.
+   */
+  | { type: 'jumped' };
 
 export interface ScrollDecision {
   state: ScrollAuthorityState;
@@ -344,6 +351,9 @@ export function reduceScroll(
 
     case 'disclosure-toggled':
       return { state: hold(state), pin: false };
+
+    case 'jumped':
+      return detach(hold(state));
 
     default: {
       // Esaustività a compile-time: un evento nuovo senza transizione non compila.

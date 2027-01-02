@@ -15,13 +15,7 @@ on:
       - "spec-flow.completeness.json"
       - "spec-flow.mutation-baseline.json"
       - "stryker.config.mjs"
-      - "server/services/landing-verdict*.ts"
-      - "server/services/landing-files*.ts"
-      - "server/services/dispatch-card-price*.ts"
-      - "server/services/dispatch-card-weight*.ts"
-      - "server/services/dispatch-topic-identity*.ts"
-      - "server/providers/native/permissions*.ts"
-      - "server/providers/native/rm-guard*.ts"
+      - "scripts/lib/git/landing-verdict*.ts"
 
 concurrency:
   group: mutation-${{ github.ref }}
@@ -44,7 +38,7 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: Setup Node (node-pty native bridge used by server tests)
+      - name: Setup Node (node-pty native bridge used by the tests)
         uses: actions/setup-node@v5
         with:
           node-version: 20
@@ -84,4 +78,4 @@ jobs:
         with:
           name: mutation-report
           path: reports/mutation/
-          retention-days: 14
+          retention-days: 3

@@ -8,7 +8,7 @@
  * catena si ferma e il server muore prima di ascoltare:
  *
  *     SQLiteError: no such column: granted_by
- *       at runMigrations (server/db.ts)
+ *       at runMigrations (scripts/lib/db/db.ts)
  *
  * Nessun test lo prendeva, ed è la parte che conta: l'intera suite parte da
  * stub DDL scritti a mano o da un database già migrato. Nessuno faceva la cosa
@@ -23,7 +23,7 @@
  */
 import { describe, it, expect } from "bun:test";
 import { Database } from "bun:sqlite";
-import { EMBEDDED_MIGRATIONS } from "../../server/db/migrations-embedded";
+import { EMBEDDED_MIGRATIONS } from "../../scripts/lib/db/migrations-embedded";
 
 describe("un'installazione nuova si avvia", () => {
   it("la catena delle migration gira dal nulla, in ordine", () => {

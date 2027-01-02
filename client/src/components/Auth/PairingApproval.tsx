@@ -1,3 +1,4 @@
+import { Select } from '../Shared/Select';
 import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Monitor, Smartphone, ShieldAlert } from 'lucide-react';
@@ -59,6 +60,8 @@ export function PairingApproval() {
   const [richieste, setRichieste] = useState<Richiesta[]>([]);
   const [people, setPeople] = useState<PairingPerson[]>([]);
   const [inCorso, setInCorso] = useState<string | null>(null);
+  /** The request whose approval did not go through: its card stays and says so. */
+  const [failedId, setFailedId] = useState<string | null>(null);
   /** Chi sta scrivendo il nome di un'altra persona, e cosa ha scritto. */
   const [altrui, setAltrui] = useState<{ id: string; personId: string; create: boolean; name: string } | null>(null);
   // A machine takeover is approved only from a LOCAL human session (the
@@ -83,9 +86,12 @@ export function PairingApproval() {
       .catch(() => setPeople([]));
 
     const onRequested = (e: Event) => {
-      const d = (e as CustomEvent).detail as Richiesta & { purpose?: string };
-      if (d.purpose === 'delegated-node') return;
-      setRichieste((prev) => (prev.some((r) => r.id === d.id) ? prev : [...prev, d]));
+      // The frame names the request `requestId`, the pending list names it `id`.
+      // Read as if they were the same shape, a card that arrived live had no id:
+      // its approval went out empty, came back 404, and the device kept waiting.
+      const { requestId, purpose, ...rest } = (e as CustomEvent).detail as Omit<Richiesta, 'id'> & { requestId: string; purpose?: string };
+      if (purpose === 'delegated-node') return;
+      setRichieste((prev) => (prev.some((r) => r.id === requestId) ? prev : [...prev, { ...rest, id: requestId }]));
     };
     const onResolved = (e: Event) => {
       const d = (e as CustomEvent).detail as { requestId: string };
@@ -120,6 +126,7 @@ export function PairingApproval() {
     chi?: PairingIdentity,
   ) => {
     setInCorso(id);
+    setFailedId(null);
     try {
       // Si manda DI CHI È, non che ruolo ha: il ruolo discende dall'essere
       // proprietari dell'installazione, e chiederlo a parte inviterebbe a
@@ -127,13 +134,19 @@ export function PairingApproval() {
       // dispositivo attribuito a un estraneo, e allora quale delle due frasi
       // sarebbe quella vera?
       const corpo = !approva || !chi ? { requestId: id } : pairingApprovalBody(id, chi);
-      await apiFetch(`/api/auth/pair/${approva ? 'approve' : 'deny'}`, {
+      const res = await apiFetch(`/api/auth/pair/${approva ? 'approve' : 'deny'}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(corpo),
       });
+      // A refused approval must not look like a successful one: removing the
+      // card here is what made a failed pairing read as done. A refused denial
+      // has nothing left to deny, so that card goes.
+      if (approva && !res.ok) { setFailedId(id); return; }
       setRichieste((prev) => prev.filter((r) => r.id !== id));
+    } catch {
+      setFailedId(id);
     } finally {
       setInCorso(null);
     }
@@ -162,8 +175,8 @@ export function PairingApproval() {
                 r.from === 'internet' ? 'text-amber-600 dark:text-amber-500' : 'text-app-text-muted'
               }`}
             >
-              {r.from && r.from !== 'ignota' ? tr(`pair.origin.${r.from}`) : null}
-              {r.from && r.from !== 'ignota' && r.ip ? ' · ' : null}
+              {r.from ? tr(`pair.origin.${r.from}`) : null}
+              {r.from && r.ip ? ' · ' : null}
               {r.ip ? r.ip.replace(/^::ffff:/, '') : null}
             </div>
           )}
@@ -191,6 +204,11 @@ export function PairingApproval() {
           <p className="mt-2 text-mini leading-snug text-app-text-secondary">
             {tr('pair.verifyCode')}
           </p>
+          {failedId === r.id && (
+            <p role="alert" data-testid="pair-approve-failed" className="mt-2 text-mini leading-snug text-red-600 dark:text-red-400">
+              {tr('pair.approveFailed')}
+            </p>
+          )}
 
           {/* La domanda è «di chi è», e ha DUE risposte distinte invece di un
               interruttore: la differenza fra il proprio telefono e quello di un
@@ -259,18 +277,17 @@ export function PairingApproval() {
                       onKeyDown={(event) => { if (event.key === 'Escape') setAltrui(null); }}
                       placeholder={tr('pair.newPersonName')}
                       aria-label={tr('pair.personName')}
-                      className="w-full rounded-lg border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-primary"
+                      className="w-full rounded-lg border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text"
                     />
                   ) : (
-                    <select
+                    <Select
                       autoFocus
                       value={altrui.personId}
-                      onChange={(event) => setAltrui({ ...altrui, personId: event.target.value })}
-                      aria-label={tr('pair.choosePerson')}
-                      className="w-full rounded-lg border border-app-border bg-app-bg px-2 py-1.5 text-compact text-app-text outline-none focus:border-primary"
-                    >
-                      {people.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}
-                    </select>
+                      onChange={(personId) => setAltrui({ ...altrui, personId })}
+                      ariaLabel={tr('pair.choosePerson')}
+                      className="w-full"
+                      options={people.map((person) => ({ value: person.id, label: person.name }))}
+                    />
                   )}
                   <div className="flex flex-wrap justify-between gap-1.5">
                     <button

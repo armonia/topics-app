@@ -1,77 +1,88 @@
 import { describe, expect, test } from 'bun:test';
-import { boardTabCounts, SUMMARY_STATUSES } from './boardTabCounts';
+import { taskWaitsOnPerson } from '../components/Board/boardLanes';
+import { boardWaitGroups, boardWorkCounts, cardStanding } from './boardTabCounts';
 import type { BoardTask, TaskStatus } from './board';
 
-/** Solo i due campi che la funzione legge: un finto completo sarebbe trenta
- *
- * @covers KANBAN-06
- *  righe di rumore che non partecipano a nessuna asserzione. */
-function task(projectId: string, status: TaskStatus): BoardTask {
-  return { projectId, status, ...(status === 'review' ? { waitOnPerson: { reason: 'review' } } : {}) } as BoardTask;
+/**
+ * @covers KANBAN-06, KANBAN-108, ATTN-16
+ */
+/** A card with the fields the work counts read: status, dispatch, checks, land, the person. */
+const waits = (reason: string) => ({ reason }) as BoardTask['waitOnPerson'];
+
+function card(status: TaskStatus, over: Partial<BoardTask> = {}, projectId = 'p'): BoardTask {
+  return { projectId, status, dispatchState: null, checksState: null, ...over } as BoardTask;
 }
 
-const TASKS: BoardTask[] = [
-  task('topics-a1b2', 'review'),
-  task('topics-a1b2', 'review'),
-  task('topics-a1b2', 'in_progress'),
-  task('topics-a1b2', 'backlog'),
-  task('topics-a1b2', 'done'),
-  task('quadra-c3d4', 'review'),
-  task('quadra-c3d4', 'todo'),
-];
-
-describe('boardTabCounts', () => {
-  test('a parent board with merged projects (accorpa) counts the family, not the others', () => {
-    expect(boardTabCounts(TASKS, ['topics-a1b2', 'quadra-c3d4'])).toEqual([{ status: 'review', n: 3 }, { status: 'in_progress', n: 1 }]);
-    expect(boardTabCounts(TASKS, ['quadra-c3d4'])).toEqual([{ status: 'review', n: 1 }]);
-    expect(boardTabCounts(TASKS, 'quadra-c3d4')).toEqual([{ status: 'review', n: 1 }]);
+describe('cardStanding: it waits for you, an agent is on it, it waits on something else, or none (BGVIS-10)', () => {
+  test('an agent on it now, in progress or already started from Todo, is work', () => {
+    for (const state of ['working', 'starting'] as const) expect(cardStanding(card('in_progress', { dispatchState: state }))).toBe('working');
+    expect(cardStanding(card('in_progress', { dispatchState: 'working', checksState: 'running' }))).toBe('working');
   });
 
-  test('conta gli stati riassunti su tutti i progetti', () => {
-    expect(boardTabCounts(TASKS)).toEqual([
-      { status: 'review', n: 3 },
-      { status: 'in_progress', n: 1 },
-    ]);
+  test('a card that waits for the person is one of theirs, with its agent on it too, and in no other number', () => {
+    expect(cardStanding(card('in_progress', { dispatchState: 'working', waitOnPerson: waits('question') }))).toBe('needsYou');
+    expect(cardStanding(card('review', { waitOnPerson: waits('review'), checksState: 'running' }))).toBe('needsYou');
+    // Outside Review: a question in the backlog, a card given up.
+    expect(cardStanding(card('backlog', { waitOnPerson: waits('waits') }))).toBe('needsYou');
+    expect(cardStanding(card('todo', { waitOnPerson: waits('human_ask'), dispatchState: 'waiting' }))).toBe('needsYou');
   });
 
-  test('review viene prima di in corso: è l\'ordine in cui si rinuncia', () => {
-    expect(boardTabCounts(TASKS).map((c) => c.status)).toEqual([...SUMMARY_STATUSES]);
+  test('its agent stopped on a permission or a question is theirs too; stopped by the load of the machine it is not', () => {
+    const held = (reason: 'permission' | 'question' | 'load') => card('in_progress', { dispatchState: 'working', workHeld: { since: '2026-12-31T10:00:00Z', reason } });
+    expect((['permission', 'question', 'load'] as const).map((r) => cardStanding(held(r)))).toEqual(['needsYou', 'needsYou', 'working']);
+    expect(boardWorkCounts([held('permission'), held('load')], 'p')).toEqual([{ kind: 'needsYou', n: 1 }, { kind: 'working', n: 1 }]);
   });
 
-  test('la coda e il lavoro chiuso non si contano', () => {
-    // backlog, todo e done ci sono in `TASKS` e non compaiono da nessuna parte:
-    // la somma dei conteggi è solo review + in_progress.
-    const somma = boardTabCounts(TASKS).reduce((s, c) => s + c.n, 0);
-    expect(somma).toBe(4);
+  test('a closed or archived card is nobody\'s, whatever it still says', () => {
+    expect(cardStanding(card('done', { waitOnPerson: waits('review') }))).toBeNull();
+    expect(cardStanding(card('review', { waitOnPerson: waits('review'), archived: true }))).toBeNull();
   });
 
-  test('con un progetto conta SOLO i suoi', () => {
-    expect(boardTabCounts(TASKS, 'quadra-c3d4')).toEqual([{ status: 'review', n: 1 }]);
+  test('a queue is not work: in Todo or in progress, with no agent on it', () => {
+    for (const status of ['todo', 'in_progress'] as const) expect(cardStanding(card(status, { dispatchState: 'queued' }))).toBeNull();
+    expect(cardStanding(card('in_progress'))).toBeNull();
+    expect(cardStanding(card('backlog'))).toBeNull();
   });
 
-  test('gli zeri non si disegnano: niente riga per uno stato vuoto', () => {
-    expect(boardTabCounts([task('x-1', 'in_progress')])).toEqual([{ status: 'in_progress', n: 1 }]);
+  test('deferred on a condition, or past its agent and waiting on its checks: pending', () => {
+    expect(cardStanding(card('todo', { dispatchState: 'waiting' }))).toBe('pending');
+    expect(cardStanding(card('in_progress', { checksState: 'running' }))).toBe('pending');
+    // The CI phase: in review, not waiting on a person.
+    expect(cardStanding(card('review', { checksState: 'running', reviewPlace: { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true } }))).toBe('pending');
+  });
+});
+
+describe('boardWorkCounts: the numbers of the tile, the tab and the board are one', () => {
+  const tasks = [
+    card('in_progress', { dispatchState: 'working' }, 'a'),
+    card('in_progress', { dispatchState: 'working' }, 'b'),
+    card('in_progress', { dispatchState: 'working', waitOnPerson: waits('question') }, 'b'),
+    card('in_progress', { checksState: 'running' }, 'a'),
+    card('todo', { dispatchState: 'waiting' }, 'b'),
+    card('todo', {}, 'a'),
+    card('review', { waitOnPerson: waits('review') }, 'a'),
+    card('backlog', { waitOnPerson: waits('parked') }, 'a'),
+    card('done', { waitOnPerson: waits('review') }, 'a'),
+  ];
+  const standing = (kind: string) => tasks.filter((t) => cardStanding(t) === kind).length;
+
+  test('needs you first, then working, then pending; the amber and the blue are how each card stands, the amber is the filter\'s too', () => {
+    expect(boardWorkCounts(tasks, null)).toEqual([{ kind: 'needsYou', n: 3 }, { kind: 'working', n: 2 }, { kind: 'pending', n: 2 }]);
+    expect([standing('needsYou'), standing('working')]).toEqual([3, 2]);
+    expect(tasks.filter((t) => t.status !== 'done' && taskWaitsOnPerson(t)).length).toBe(3);
   });
 
-  test('niente da dire = lista vuota (la tab resta com\'era)', () => {
-    expect(boardTabCounts([task('x-1', 'backlog')])).toEqual([]);
-    expect(boardTabCounts([])).toEqual([]);
-    expect(boardTabCounts(null)).toEqual([]);
-    expect(boardTabCounts(undefined)).toEqual([]);
+  test('one board, or a family of boards', () => {
+    expect(boardWorkCounts(tasks, 'b')).toEqual([{ kind: 'needsYou', n: 1 }, { kind: 'working', n: 1 }, { kind: 'pending', n: 1 }]);
+    expect(boardWorkCounts(tasks, ['a', 'b'])).toEqual(boardWorkCounts(tasks, null));
   });
 
-  test('un progetto senza task non eredita i numeri degli altri', () => {
-    // Il caso che conta davvero: la tab di progetto NON deve mai mostrare il
-    // totale globale quando la sua board è vuota.
-    expect(boardTabCounts(TASKS, 'nessuno-z9')).toEqual([]);
+  test('the tooltip says what the number is made of', () => {
+    expect(boardWaitGroups(tasks.map((t, i) => ({ ...t, id: `${i}`, text: `card ${i}` })), null).map((g) => [g.status, g.count])).toEqual([['review', 1], ['parked', 1], ['question', 1]]);
   });
 
-  test('review counts what waits on a PERSON, steps included: a parent in backlog says its steps', () => {
-    const tasks = [
-      { projectId: 'p', status: 'review', waitOnPerson: { reason: 'review' } } as BoardTask,
-      { projectId: 'p', status: 'review', stage: 'ci' } as BoardTask,
-      { projectId: 'p', status: 'backlog', subtaskReviewCount: 3 } as BoardTask,
-    ];
-    expect(boardTabCounts(tasks)).toEqual([{ status: 'review', n: 4 }]);
+  test('a board with nothing open shows nothing', () => {
+    expect(boardWorkCounts([card('todo'), card('done')], null)).toEqual([]);
+    expect(boardWorkCounts(null, null)).toEqual([]);
   });
 });

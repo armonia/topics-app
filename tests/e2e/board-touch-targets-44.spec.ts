@@ -13,21 +13,22 @@ import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { auditSurface } from "./helpers/usability-audit";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
 test.use({ hasTouch: true, isMobile: true });
 
 const STAMP = `tt${Date.now().toString(36)}`;
-const PROJECT_ID = projectIdForPath(`${canonicalTmpRoot()}/e2e-board-targets-${STAMP}`);
+const PROJECT_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-targets-${STAMP}`);
 const MIN_TAP = 44;
 const taskIds: string[] = [];
 
 test.beforeAll(async ({ request }) => {
   for (const [text, status] of [[`${STAMP} backlog`, "backlog"], [`${STAMP} todo`, "todo"]]) {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text, status, priority: 2, description: "Touch target audit." } });
     expect(res.ok(), await res.text()).toBe(true);
     taskIds.push(((await res.json()) as { id: string }).id);
@@ -43,7 +44,8 @@ test.afterAll(async ({ request }) => {
 async function openBoard(page: Page) {
   await page.goto(E2E_BASE);
   const door = page.locator('[data-testid="mobile-chrome-board"]');
-  if (await door.isVisible({ timeout: 5000 }).catch(() => false)) await door.tap();
+  // `isVisible` answers at once, whatever its timeout: before the app has mounted it said «no door» on a phone.
+  if (await door.waitFor({ state: "visible", timeout: 5000 }).then(() => true, () => false)) await door.tap();
   else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => page.locator("[data-task-card]").count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(2);

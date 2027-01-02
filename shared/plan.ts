@@ -7,7 +7,6 @@ import type { TaskStatus } from "./board";
 export type PlanSignal = "duplicate" | "delivered_but_open" | "no_owner" | "stale";
 /** `topic` is a Topics session (chat), the one the card ran in or came from. */
 export type PlanSourceKind = "topic" | "pr" | "branch" | "commit" | "check" | "cron" | "other";
-export const PLAN_SOURCE_KINDS: readonly PlanSourceKind[] = ["topic", "pr", "branch", "commit", "check", "cron", "other"];
 
 export interface PlanSource {
   /** Row id in plan_sources; absent for implicit sources. */
@@ -51,6 +50,18 @@ export interface PlanCard {
 export type PlanActivityState = "working" | "review" | "todo" | "stale" | "done" | "empty";
 export interface PlanActivity { state: PlanActivityState; count: number }
 
+/** A comment on a version (project + title): `GET|POST /api/plan/comments`. */
+export interface PlanComment {
+  id: string;
+  projectId: string;
+  /** The signature, as on a card's thread: `user`, or `agent:<id>`. */
+  author: string;
+  content: string;
+  /** Absolute paths of the attachments. */
+  media: string[];
+  createdAt: string;
+}
+
 export interface PlanCounts { total: number; done: number; byStatus: Record<string, number> }
 export interface PlanProgress extends PlanCounts { ratio: number }
 
@@ -87,3 +98,37 @@ export interface PlanProject {
   unplaced: { progress: PlanProgress; tasks: PlanCard[] };
 }
 export interface PlanTree { projects: PlanProject[]; includeDone: boolean }
+
+/**
+ * The plan as the board's goal cards read it: areas, milestones and their
+ * cards, nothing else. A card that is done, or in a milestone no longer open,
+ * keeps only its id and status (enough to leave it out of a column and to group
+ * by area). `openOnly` drops the closed milestones and the
+ * cards of no goal too: the local cache.
+ */
+export function goalsView(tree: PlanTree, openOnly = false): PlanTree {
+  const stub = (c: PlanCard): PlanCard => ({ id: c.id, status: c.status, signals: [], ...(c.children ? { children: c.children.map(stub) } : {}) }) as unknown as PlanCard;
+  const slim = (c: PlanCard): PlanCard => {
+    if (c.status === "done") return stub(c);
+    return {
+      id: c.id, text: c.text.slice(0, 200), status: c.status, projectId: c.projectId,
+      signals: c.signals, ...(c.duplicateOf ? { duplicateOf: c.duplicateOf } : {}),
+      ...(c.children ? { children: c.children.map(slim) } : {}),
+    } as PlanCard;
+  };
+  return {
+    ...tree,
+    projects: tree.projects.map((p) => ({
+      projectId: p.projectId, name: p.name,
+      // The open cards of no goal: the panel offers them to a group. Not worth keeping.
+      unplaced: { tasks: openOnly ? [] : p.unplaced.tasks.filter((c) => c.status !== "done").map(slim) },
+      areas: p.areas.map((a) => ({
+        id: a.id, projectId: a.projectId, name: a.name, position: a.position,
+        milestones: a.milestones.filter((m) => !openOnly || m.status === "open").map((m) => ({
+          id: m.id, areaId: m.areaId, title: m.title, status: m.status, targetDate: m.targetDate, progress: m.progress,
+          tasks: m.tasks.map(m.status === "open" ? slim : stub),
+        })),
+      })),
+    }) as unknown as PlanProject),
+  };
+}

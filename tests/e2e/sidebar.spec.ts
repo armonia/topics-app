@@ -179,7 +179,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     // ci sarebbe la loro.
     await projectRow.click();
     await expect(
-      page.getByRole("button", { name: `Collapse ${projectName}` }),
+      page.getByRole("button", { name: `Comprimi ${projectName}` }),
       "il click sul nome apre l'accordion",
     ).toBeVisible({ timeout: 10000 });
 
@@ -188,7 +188,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     //    non è una riga, e il pannello del progetto dice la stessa identica
     //    cosa. Le due superfici sono d'accordo: è QUESTO che il vecchio test
     //    leggeva come un buco.
-    const emptyProject = page.getByText("No chats open", { exact: true });
+    const emptyProject = page.getByText("Nessuna chat aperta", { exact: true });
     await expect(emptyProject).toBeVisible({ timeout: 10000 });
     await expect(
       page.getByRole("treeitem", { name: "E2E-AccordionClosed" }),
@@ -201,7 +201,7 @@ test.describe("Sidebar — Unified Timeline", () => {
       (r) => r.url().endsWith("/api/topics") && r.request().method() === "POST",
     );
     await emptyProject
-      .locator("xpath=following-sibling::button[normalize-space()='New Chat']")
+      .locator("xpath=following-sibling::button[normalize-space()='Nuova chat']")
       .click();
     const openedId = ((await (await created1).json()) as { id: string }).id;
     created.topics.push(openedId);
@@ -221,21 +221,16 @@ test.describe("Sidebar — Unified Timeline", () => {
     const remoteRow = page.getByRole("treeitem", { name: "E2E-AccordionRemote" });
     await expect(remoteRow).toBeVisible({ timeout: 15000 });
 
-    // 4. Il chevron CHIUDE l'accordion: sparisce ciò che non è la chat attiva.
-    //    La chat attiva resta appesa sotto la riga del progetto anche da chiuso
-    //    — è il ramo «Pinned active topic when collapsed» di TopicTree, e non
-    //    dipende dall'accordion: senza questa asserzione «chiuso» e «aperto»
-    //    sarebbero indistinguibili per la riga che stai guardando.
-    await page.getByRole("button", { name: `Collapse ${projectName}` }).click();
+    // 4. The chevron SHUTS the accordion, and nothing is left under it, the chat in front included: until 31/12 that one
+    //    stayed hung under the shut project, which then did not read as shut. Where it is, the project's row says: it is
+    //    the one in front.
+    await page.getByRole("button", { name: `Comprimi ${projectName}` }).click();
     await expect(remoteRow).toBeHidden({ timeout: 10000 });
-    await expect(
-      openedRow,
-      "la chat ATTIVA del progetto resta visibile anche ad accordion chiuso",
-    ).toBeVisible();
-    await expect(openedRow).toHaveAttribute("aria-selected", "true");
+    await expect(openedRow, "a shut project leaves nothing under it").toBeHidden();
+    await expect(page.locator(".row-card", { has: projectRow }), "the shut project is the row in front").toHaveAttribute("data-front", "true");
 
     // 5. E lo RIAPRE: torna l'elenco completo.
-    await page.getByRole("button", { name: `Expand ${projectName}` }).click();
+    await page.getByRole("button", { name: `Espandi ${projectName}` }).click();
     await expect(remoteRow).toBeVisible({ timeout: 10000 });
     await expect(openedRow).toBeVisible();
   });
@@ -286,8 +281,8 @@ test.describe("Sidebar — Unified Timeline", () => {
     await expect(page.getByRole("button", { name: "Vista per tipo" })).toHaveCount(0);
 
     // Timeline to by-state.
-    const timelineToggle = page.getByTestId("topics-menu-view-mode-timeline");
-    const stateToggle = page.getByTestId("topics-menu-view-mode-state");
+    const timelineToggle = page.getByTestId("settings-order-timeline");
+    const stateToggle = page.getByTestId("settings-order-state");
     await expect(stateToggle).toBeVisible({ timeout: 5000 });
     await expect(timelineToggle).toHaveAttribute("aria-checked", "true");
     await stateToggle.click();
@@ -353,7 +348,7 @@ test.describe("Sidebar — Unified Timeline", () => {
     // that flips showArchived on each click; the menu stays open, so the same
     // locator toggles both ways.
     await openColumnViewMenu(page);
-    const archiveToggle = page.getByTestId("topics-menu-archived");
+    const archiveToggle = page.getByTestId("settings-archived");
     await expect(archiveToggle).toBeVisible({ timeout: 3000 });
 
     // Reveal archived items
@@ -375,22 +370,22 @@ test.describe("Sidebar — Unified Timeline", () => {
   }) => {
     await goToApp(page);
 
-    // Search launcher lives in the header (opens the ⌘K command palette).
-    await expect(
-      page.getByRole("button", { name: /open the command palette/ })
-    ).toBeVisible({ timeout: 5000 });
+    // Back, forward and the «+», which opens the field that searches too.
+    for (const id of ["nav-back", "nav-forward", "new-tab-button"]) {
+      await expect(page.locator(".sidebar-header").getByTestId(id)).toBeVisible({ timeout: 5000 });
+    }
 
     // View-mode + archive toggles live in the menu under the user card (the
     // one door of the chrome since card 022db87b; on the phone the same rows
     // hang off the title button, and `openProfileMenu` picks).
     await openColumnViewMenu(page);
-    await expect(page.getByTestId("topics-menu-archived")).toBeVisible({ timeout: 3000 });
+    await expect(page.getByTestId("settings-archived")).toBeVisible({ timeout: 3000 });
     // The order is a segment of two: timeline and by state (the «by type»
     // mode was removed on 06/08), with the active one checked.
-    const viewToggle = page.getByTestId("topics-menu-view-mode");
+    const viewToggle = page.getByTestId("settings-order");
     await expect(viewToggle).toBeVisible({ timeout: 3000 });
     await expect(viewToggle.getByRole("radio")).toHaveCount(2);
-    await expect(page.getByTestId("topics-menu-view-mode-timeline")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("settings-order-timeline")).toHaveAttribute("aria-checked", "true");
   });
 
   // AC-1: Clicking a topic in timeline still switches panel
@@ -495,8 +490,8 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     const row = page.getByRole("treeitem", { name: new RegExp(name) });
     await expect(row).toBeVisible({ timeout: 10000 });
 
-    // Pin via the topic context menu ("Fissa"). exact: true — "Fissa" is a
-    // substring of "Rimuovi dai Fissati".
+    // Pin via the topic context menu ("Fissa"). exact: true, so no longer
+    // label that contains the word can match.
     await row.click({ button: "right" });
     const menu = page.getByRole("menu");
     await menu.waitFor({ state: "visible" });
@@ -547,7 +542,7 @@ test.describe("Sidebar — Fissati (pinning)", () => {
     await closedTile.click({ button: "right" });
     const menuUnpin = page.getByRole("menu");
     await menuUnpin.waitFor({ state: "visible" });
-    await menuUnpin.getByRole("menuitem", { name: "Rimuovi dai Fissati" }).click();
+    await menuUnpin.getByRole("menuitem", { name: "Togli pin" }).click();
     await expectServerPin(request, t.id, false);
     await expect(pinnedSection.getByRole("treeitem", { name: new RegExp(name) })).toHaveCount(0, { timeout: 10000 });
   });
@@ -960,13 +955,12 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
         };
       };
       return {
-        piu: read(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: read(side.querySelector('button[aria-label^="Search"]')),
+        piu: read(side.querySelector('[data-testid="new-tab-button"]')),
       };
     });
 
     for (const [name, m] of Object.entries(readings)) {
-      // A named failure, never a skip: at this width both commands carry their
+      // A named failure, never a skip: at this width the command carries its
       // shortcut, so anything that is not a pair of numbers is the regression.
       if ("problem" in m) throw new Error(`${name}: ${m.problem}`);
       expect(
@@ -991,18 +985,22 @@ test.describe("Sidebar — i due comandi in testa alla colonna", () => {
    */
   test("SIDEBAR-CMD-02: i comandi hanno la stessa curva delle righe della lista", async ({ page }) => {
     await goToApp(page);
+    // The curve is read off a row: the column can still be loading its own.
+    await expect(page.locator('[aria-label="Topics sidebar"] [role="treeitem"]').first()).toBeVisible({ timeout: 15_000 });
     const raggi = await page.evaluate(() => {
       const side = document.querySelector('[aria-label="Topics sidebar"]')!;
       const r = (el: Element | null) => (el ? parseFloat(getComputedStyle(el).borderTopLeftRadius) : -1);
       const riga = side.querySelector('[role="treeitem"]');
       return {
-        piu: r(side.querySelector('[data-testid="pane-add-menu-trigger"]')),
-        cerca: r(side.querySelector('button[aria-label^="Search"]')),
+        piu: r(side.querySelector('[data-testid="new-tab-button"]')),
+        indietro: r(side.querySelector('[data-testid="nav-back"]')),
+        avanti: r(side.querySelector('[data-testid="nav-forward"]')),
         riga: r(riga),
       };
     });
     expect(raggi.riga, "nessuna riga nella lista da cui prendere la curva").toBeGreaterThan(0);
     expect(raggi.piu, `il «+» ha raggio ${raggi.piu}, le righe ${raggi.riga}`).toBe(raggi.riga);
-    expect(raggi.cerca, `il cerca ha raggio ${raggi.cerca}, le righe ${raggi.riga}`).toBe(raggi.riga);
+    expect(raggi.indietro, `«indietro» ha raggio ${raggi.indietro}, le righe ${raggi.riga}`).toBe(raggi.riga);
+    expect(raggi.avanti, `«avanti» ha raggio ${raggi.avanti}, le righe ${raggi.riga}`).toBe(raggi.riga);
   });
 });

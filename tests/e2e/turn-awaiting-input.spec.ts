@@ -24,6 +24,7 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -54,9 +55,11 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("dice «in attesa della tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
+  test("dice «Aspetta la tua risposta», non una frase di lavoro in corso", async ({ page, chatPage }) => {
 
     test.info().annotations.push({ type: "spec", description: "CHAT-WAIT-01" });
+    // The bench's server never opened this turn: without its word the window takes it for over.
+    await page.route("**/api/topics/streaming", (r) => r.fulfill({ json: { sessions: [{ topicId, sessionKey, state: "streaming" }] } }));
     const ws = await interceptWebSocket(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -92,7 +95,8 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       type: "stream:tool_call",
       sessionKey,
       topicId,
-      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running" },
+      // The server stamps every call: asked four seconds into the turn.
+      toolCall: { id: toolCallId, name: "mcp__topics__ask_user_question", args: {}, status: "running", startedAt: Date.now() + 4_000 },
     });
     ws.send({
       type: "stream:tool_user_input_required",
@@ -108,7 +112,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     });
 
     await expect(strip).toHaveAttribute("data-waiting", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("turn-phrase").first()).toHaveText("in attesa della tua risposta");
+    await expect(page.getByTestId("turn-phrase").first()).toHaveText("Aspetta la tua risposta");
     // Accanto alla frase d'attesa NON resta nessun numero: anche fermo, un
     // cronometro lì si legge come il tempo che stai facendo perdere, e la
     // domanda diventa un conto alla rovescia. L'umano l'ha detto quattro volte.
@@ -118,7 +122,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // millisecondo nuovo è attesa, e l'attesa si sottrae.
     const durata = page.getByTestId("message-duration").last();
     await expect(durata).toBeVisible({ timeout: 10_000 });
-    await expect(durata).toHaveAttribute("title", /in attesa di te/);
+    await expect(durata).toHaveAttribute("title", /il tempo della tua risposta non conta/);
     const primaLettura = await durata.textContent();
     await page.waitForTimeout(2_200);
     expect(await durata.textContent()).toBe(primaLettura);
@@ -135,7 +139,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       result: "ok",
     });
     await expect(strip).not.toHaveAttribute("data-waiting", "true", { timeout: 10_000 });
-    await expect(page.getByTestId("turn-phrase").first()).not.toHaveText("in attesa della tua risposta");
+    await expect(page.getByTestId("turn-phrase").first()).not.toHaveText("Aspetta la tua risposta");
     // A domanda chiusa il cronometro TORNA in riga, e conta il LAVORO con
     // l'attesa sottratta: il tempo che ci ha messo l'umano non diventa merito
     // o colpa dell'agente.
@@ -174,7 +178,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       calls: 7,
       promptTokens: 1_000_000,
       completionTokens: 12_000,
-      costCents: 42,
+      costCents: 42, quotaPct: 0.42,
       cacheReadTokens: 900_000,
       cacheCreationTokens: 40_000,
       cacheCreation1hTokens: 0,
@@ -206,29 +210,24 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       },
     });
 
-    // La domanda parcheggia il turno ⇒ compare la striscia di chiusura, con la
-    // stessa contabilità di un messaggio finito: totale, quanto era rilettura,
-    // quanto nuovo, e il costo.
+    // The question parks the turn: its closing row appears, one line like a finished message's.
+    // At rest the duration and the consumption as a share of the week, never dollars.
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    // Il totale è QUANTO È COSTATO, non quanti token sono passati:
-    // `shared/token-cost.ts` pesa la rilettura di cache 0,1, ed è la stessa
-    // definizione della card e del grafico. Da 1.000.000 letti di cui 900.000
-    // riletti e 40.000 scritti, più 12.000 di output:
-    // (1.000.000 − 900.000) + 12.000 + 0,1 × 900.000 = 202.000 → `202k`.
-    await expect(footer).toContainText("202k tokens");
-    // Le due quote in chiaro, coi loro numeri: sommano al letto (900k + 100k) e
-    // sono la ragione per cui il totale sopra non è un milione.
-    const split = page.getByTestId("message-token-split").last();
-    await expect(split).toContainText("900k da cache");
-    await expect(split).toContainText("100k nuovi");
-    await expect(footer).toContainText("$0.42");
+    await expect(footer.getByTestId("message-usage")).toHaveText("≈0,42% sett.");
+    await expect(footer).not.toContainText("$");
+    // The account of the figures is one click away: 900k of the 1M read came from the cache.
+    await footer.getByTestId("message-figures").click();
+    const detail = page.getByTestId("message-meta-detail");
+    await expect(detail).toContainText(/Riletti dalla cache\s*900[.,]?000/);
+    await expect(detail).toContainText(/Token prodotti\s*12[.,]?000/);
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
     // E i numeri NON sono più anche in riga: detti due volte sarebbero rumore.
     await expect(inlineUsage).toHaveCount(0);
 
     // Evidenza durevole: la riga d'attesa E la striscia di chiusura sotto,
     // nella stessa immagine — è il confronto che la lamentela chiedeva.
     await page.getByTestId("chat-streaming-indicator").first()
-      .locator("xpath=..")
       .screenshot({ path: "test-results/turno-in-attesa-chiusura.png" });
 
     // Arriva la risposta ⇒ il turno riparte: la chiusura sparisce e i numeri
@@ -241,14 +240,14 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // scriverli tutti a scatola chiusa azzerava i campi mancanti, e la striscia
     // di fine turno spariva del tutto (nessuna durata, nessun token, nessun
     // prezzo → il footer non disegna niente). Qui arriva un frame con i soli
-    // token letti: il costo e lo scorporo di prima devono sopravvivere.
+    // token letti: la quota e lo scorporo di prima devono sopravvivere.
     ws.send({ type: "stream:usage", sessionKey, topicId, calls: 8, promptTokens: 1_100_000 });
-    await expect(inlineUsage.first()).toContainText("$0.42");
+    await expect(page.getByTestId("turn-consumption").first()).toHaveText("≈0,42% sett.");
 
     // E a turno FINITO la striscia di chiusura c'è, coi numeri.
     ws.send({ type: "stream:end", sessionKey, topicId, messageId: "msg_awaiting_footer_e2e" });
     await expect(footer).toBeVisible({ timeout: 10_000 });
-    await expect(footer).toContainText("$0.42");
+    await expect(footer).toContainText("≈0,42% sett.");
   });
 
   test("@covers CHAT-WAIT-01 a 390 il conto del turno in attesa non copre la barra dell'obiettivo", async ({ page, request, chatPage }) => {
@@ -288,14 +287,14 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
       schema: { kind: "questions", questions: [{ question: "Quale strada?", header: "Strada", options: [{ label: "A" }, { label: "B" }], multiSelect: false }] },
     });
 
-    const split = page.getByTestId("message-token-split").last();
+    const split = page.getByTestId("message-usage").last();
     await expect(split).toBeVisible({ timeout: 10_000 });
-    const bar = page.getByTestId("goal-bar");
+    const bar = page.locator(WORK_LINE);
     await expect(bar).toBeVisible({ timeout: 10_000 });
     await split.scrollIntoViewIfNeeded();
     // The box of EVERY piece of the strip, not only the breakdown: the whole
     // strip must stay clear of the goal.
-    const footer = page.getByTestId("message-meta-footer").last();
+    const footer = page.getByTestId("message-meta-row").last();
     const f = (await footer.boundingBox())!;
     const s = (await split.boundingBox())!;
     const b = (await bar.boundingBox())!;
@@ -321,6 +320,9 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // mostrare l'onda del turno che macina. Chi non ha la chat davanti — cioè
     // il caso in cui la domanda serve DAVVERO — non aveva modo di sapere che
     // la palla era sua.
+    // The bench's server never opened this turn: without its word the window takes it for over.
+    let turn: "streaming" | "waiting" = "streaming";
+    await page.route("**/api/topics/streaming", (r) => r.fulfill({ json: { sessions: [{ topicId, sessionKey, state: turn }] } }));
     const ws = await interceptWebSocket(page);
     await goToApp(page);
     await page.keyboard.press("Escape");
@@ -344,6 +346,7 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     await expect(waiting).toHaveCount(0);
 
     const toolCallId = "toolu_ask_signal_e2e";
+    turn = "waiting";
     ws.send({
       type: "stream:tool_call",
       sessionKey,
@@ -370,9 +373,10 @@ test.describe("Striscia di attività · turno in attesa di risposta", () => {
     // mentre l'altra dice il vero — che è peggio di mentire e basta.
     await expect(waiting.first()).toBeVisible({ timeout: 10_000 });
     await expect(working).toHaveCount(0);
-    await expect(waiting.first()).toHaveAttribute("title", /in attesa di una tua risposta/);
+    await expect(waiting.first()).toHaveAttribute("title", /in attesa (di una|della) tua risposta/i);
 
     // A domanda chiusa si torna a lavorare, e con essa l'onda.
+    turn = "streaming";
     ws.send({
       type: "stream:tool_result",
       sessionKey,

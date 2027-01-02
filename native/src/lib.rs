@@ -1,34 +1,41 @@
 use std::{collections::BTreeMap, path::Path};
 
+#[cfg(feature = "addon")]
 use napi::bindgen_prelude::AsyncTask;
+#[cfg(feature = "addon")]
 use napi::Task;
+#[cfg(feature = "addon")]
 use napi_derive::napi;
 use gix::bstr::ByteSlice;
 
+#[cfg(feature = "addon")]
+mod disk;
 mod file_tree;
 
-pub use file_tree::{walk_file_tree, FileNode, FileTreeTask};
+pub use file_tree::{compute_file_tree, is_protected, FileNode};
+#[cfg(feature = "addon")]
+pub use file_tree::{walk_file_tree, FileTreeTask};
 
-#[napi]
+#[cfg_attr(feature = "addon", napi)]
 pub fn native_version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
-#[napi(js_name = "gitHeadCommitId")]
+#[cfg_attr(feature = "addon", napi(js_name = "gitHeadCommitId"))]
 pub fn git_head_commit_id(repo_path: String) -> Option<String> {
     let repo = gix::discover(repo_path).ok()?;
     let commit = repo.head_commit().ok()?;
     Some(commit.id().to_string())
 }
 
-#[napi(object)]
+#[cfg_attr(feature = "addon", napi(object))]
 pub struct GitStatusEntry {
     pub path: String,
     pub status: String,
     pub orig_path: Option<String>,
 }
 
-#[napi(object)]
+#[cfg_attr(feature = "addon", napi(object))]
 pub struct LastCommit {
     pub short: String,
     pub hash: String,
@@ -37,7 +44,7 @@ pub struct LastCommit {
     pub time: i64,
 }
 
-#[napi(object)]
+#[cfg_attr(feature = "addon", napi(object))]
 pub struct GitStatus {
     pub root: String,
     pub branch: Option<String>,
@@ -47,10 +54,12 @@ pub struct GitStatus {
     pub last_commit: Option<LastCommit>,
 }
 
+#[cfg(feature = "addon")]
 pub struct GitStatusTask {
     repo_path: String,
 }
 
+#[cfg(feature = "addon")]
 impl Task for GitStatusTask {
     type Output = Option<GitStatus>;
     type JsValue = Option<GitStatus>;
@@ -64,12 +73,13 @@ impl Task for GitStatusTask {
     }
 }
 
+#[cfg(feature = "addon")]
 #[napi]
 pub fn git_status(repo_path: String) -> AsyncTask<GitStatusTask> {
     AsyncTask::new(GitStatusTask { repo_path })
 }
 
-#[napi(object)]
+#[cfg_attr(feature = "addon", napi(object))]
 pub struct GitNumstatEntry {
     pub path: String,
     pub added: u32,
@@ -77,18 +87,20 @@ pub struct GitNumstatEntry {
     pub binary: bool,
 }
 
-#[napi(object)]
+#[cfg_attr(feature = "addon", napi(object))]
 pub struct GitNumstat {
     pub staged: Vec<GitNumstatEntry>,
     pub unstaged: Vec<GitNumstatEntry>,
     pub unsupported: Vec<String>,
 }
 
+#[cfg(feature = "addon")]
 pub struct GitNumstatTask {
     repo_path: String,
     entries: Vec<GitStatusEntry>,
 }
 
+#[cfg(feature = "addon")]
 impl Task for GitNumstatTask {
     type Output = GitNumstat;
     type JsValue = GitNumstat;
@@ -102,6 +114,7 @@ impl Task for GitNumstatTask {
     }
 }
 
+#[cfg(feature = "addon")]
 #[napi]
 pub fn git_numstat(repo_path: String, entries: Vec<GitStatusEntry>) -> AsyncTask<GitNumstatTask> {
     AsyncTask::new(GitNumstatTask { repo_path, entries })
@@ -113,7 +126,7 @@ struct BlobEntry {
     mode: gix::object::tree::EntryKind,
 }
 
-fn compute_git_numstat(repo_path: &str, entries: &[GitStatusEntry]) -> Result<GitNumstat, Box<dyn std::error::Error + Send + Sync>> {
+pub fn compute_git_numstat(repo_path: &str, entries: &[GitStatusEntry]) -> Result<GitNumstat, Box<dyn std::error::Error + Send + Sync>> {
     let repo = gix::discover(repo_path)?;
     let worktree = repo.workdir().ok_or("repository has no working tree")?.to_path_buf();
     let index = repo.index_or_empty()?;
@@ -232,7 +245,7 @@ fn diff_numstat(
     }
 }
 
-fn compute_git_status(repo_path: &str) -> Result<Option<GitStatus>, Box<dyn std::error::Error + Send + Sync>> {
+pub fn compute_git_status(repo_path: &str) -> Result<Option<GitStatus>, Box<dyn std::error::Error + Send + Sync>> {
     let repo = match gix::discover(repo_path) {
         Ok(repo) => repo,
         Err(err) if err.is_not_found() => return Ok(None),
@@ -380,6 +393,43 @@ fn compute_git_status(repo_path: &str) -> Result<Option<GitStatus>, Box<dyn std:
     };
 
     Ok(Some(GitStatus { root, branch, ahead, behind, entries, last_commit }))
+}
+
+/// For each path, how many of its last components to take off to reach what git ignores
+/// whole: the path itself (0) or a folder above it with nothing tracked inside. `None`:
+/// the status of the repository may tell something about it.
+pub fn ignored_by_git(repo_path: &str, paths: &[&Path]) -> Result<Vec<Option<usize>>, Box<dyn std::error::Error + Send + Sync>> {
+    let repo = gix::discover(repo_path)?;
+    let worktree = repo.worktree().ok_or("repository has no working tree")?;
+    let root = std::fs::canonicalize(worktree.base())?;
+    let asked_root = std::fs::canonicalize(repo_path)?;
+    let index = worktree.index()?;
+    let mut excludes = worktree.excludes(None)?;
+    let mut look = |path: &Path| -> Option<usize> {
+        // Named from the real folder, or from the one the caller knows.
+        let real = path.strip_prefix(repo_path).map_or_else(|_| path.to_path_buf(), |below| asked_root.join(below));
+        let below = real.strip_prefix(&root).ok()?;
+        let count = below.components().count();
+        let mut at = std::path::PathBuf::new();
+        for (i, part) in below.components().enumerate() {
+            at.push(part);
+            let folder = i + 1 < count || std::fs::symlink_metadata(&real).is_ok_and(|m| m.is_dir());
+            let mode = if folder { gix::index::entry::Mode::DIR } else { gix::index::entry::Mode::FILE };
+            if !excludes.at_path(&at, Some(mode)).ok()?.is_excluded() {
+                continue;
+            }
+            let mut name = at.to_str()?.replace('\\', "/");
+            let tracked = index.entry_by_path(name.as_str().into()).is_some() || {
+                name.push('/');
+                index.prefixed_entries(name.as_str().into()).is_some_and(|found| !found.is_empty())
+            };
+            if !tracked {
+                return Some(count - i - 1);
+            }
+        }
+        None
+    };
+    Ok(paths.iter().map(|path| look(path)).collect())
 }
 
 fn path_string(path: &gix::bstr::BStr) -> String {

@@ -45,6 +45,13 @@ export default defineConfig([
       // Empty catch blocks are an intentional, pervasive pattern here
       // (best-effort cleanup paths that deliberately swallow errors).
       'no-empty': ['error', { allowEmptyCatch: true }],
+      // The Enter that confirms a composition (Japanese, Chinese, dead keys)
+      // reaches WebKit with `isComposing` already false: read alone, it sends
+      // or runs what was still being written.
+      'no-restricted-syntax': ['error', {
+        selector: "MemberExpression[property.name='isComposing']",
+        message: 'Use isComposingKey(e) from lib/isComposingKey: WebKit clears isComposing before the Enter that confirms it.',
+      }],
 
       // react-hooks v6 `recommended` enables the React Compiler readiness
       // rules. This project does NOT use the React Compiler (no
@@ -68,11 +75,11 @@ export default defineConfig([
     },
   },
   {
-    // The server side: server/, shared/ and server.ts, linted from the repo
+    // The runtime side: runtime/, shared/ and scripts/lib, linted from the repo
     // root by `bun run lint:server` (scripts/lint.ts), which passes this file
     // with --config, so these globs are relative to the root. The client's own
     // `eslint .` runs inside client/ and never matches them.
-    files: ['server/**/*.ts', 'shared/**/*.ts', 'server.ts'],
+    files: ['runtime/**/*.ts', 'shared/**/*.ts', 'scripts/lib/**/*.ts'],
     languageOptions: {
       globals: { ...globals.node },
     },
@@ -87,5 +94,10 @@ export default defineConfig([
       // down it throws in the temporal dead zone on the path that runs first.
       'prefer-const': ['error', { ignoreReadBeforeAssign: true }],
     },
+  },
+  {
+    // The one place that reads it.
+    files: ['src/lib/isComposingKey.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 ])

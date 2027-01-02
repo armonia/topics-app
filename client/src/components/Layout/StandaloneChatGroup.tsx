@@ -1,25 +1,32 @@
-import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { UNNAMED_CHAT } from '../../../../shared/chat-name';
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect, lazy, Suspense, type RefObject } from 'react';
+import { NavArrow, NavArrows } from '../Shared/NavArrows';
+import { InboxCount, useInboxBadge } from '../Sidebar/Inbox';
+import { useChatInFront } from '../../state/chatInFront';
 import { useT } from '../../hooks/useT';
 import { Search } from 'lucide-react';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, PanelTab, CompactionMarker } from '../../types';
+import type { GestureOptions } from '../../lib/shell/personGesture';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
-import { TabSheet, TAB_SHEET_ANCHOR_ATTR } from '../Shared/TabSheet';
-import { PaneAddMenu } from '../Shared/PaneAddMenu';
-import { openTabSheet } from '../../state/tabSheet';
-import { openContextMenuAt, useLongPress } from '../../hooks/useLongPress';
+import { PhoneProjectCrumb, PhoneTitle } from './PhoneTitle';
 import { ChatPanel } from './ChatPanel';
-import { TopicColorDot } from '../Shared/TopicColorDot';
 import { LazyPane } from './LazyPane';
+import { useShallow } from 'zustand/react/shallow';
+import { usePaneStore } from '../../state/pane/store';
+import { ProjectToolPane } from './ProjectToolPane';
+import { ReattachButton } from './ReattachButton';
+import { isStrayProjectPane } from '../../lib/projectPanes';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadAutomations, loadAgents, loadSystem, loadAccountQuotas, loadFeatures, loadDashboard, loadMachineProcesses, loadProfile, loadTerminal } from '../../state/pane/panePreload';
+import { loadBoard, loadAgents, loadChannel, loadSystem, loadAccountQuotas, loadFeatures, loadHomeFile, loadHomeFiles, loadDashboard, loadMachineProcesses, loadProfile, loadSettings, loadTerminal } from '../../state/pane/panePreload';
 import { SidebarToggleButton } from '../Shared/SidebarToggleButton';
-import { AutomationsPhoneBell, AutomationsPhoneGlyph } from '../Sidebar/AutomationsRow';
+import { AgentsPhoneBell, AgentsPhoneGlyph } from '../Sidebar/AgentsRow';
 import { DND_TYPES, STANDALONE_SCOPE, dragMatchesScope } from '../../lib/dndTypes';
-import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS, TITLE_LABEL } from '../../lib/selectionStyles';
+import { CHROME_BAR, CHROME_BAR_H_VAR, CHROME_BAR_PHONE, CHROME_BAR_PHONE_STYLE, CHROME_BAR_SIDE, CHROME_BAR_SIDE_STYLE, CHROME_ROW_ACTION_RESERVE_LEFT, CHROME_ROW_TAB_RESERVE_LEFT, ROW_ACTION_BOX, ROW_INSET, STRIP_TOGGLE_SURFACE, TAB_GAP_CLASS } from '../../lib/selectionStyles';
 import { CONTENT_CHROME_INSET_PROPERTY } from '../../lib/shell/windowControlsGeometry';
 import { isUtilityPanelId, parseUtilityPanelType } from './UtilityPanel';
+import { utilityPanelName, utilityPanelSubject } from '../../state/pane/adapters/utilityPanelId';
 import {
   PANE_CONFIG,
   getAddableTypesForScope,
@@ -33,13 +40,13 @@ import {
   pinKeyFromPaneId,
 } from '../../state/pane/adapters';
 import { persistBrowserPaneUrl, persistBrowserPaneTitle, setBrowserPaneUserTitle, useBrowserPaneFacts } from '../../state/pane/browserPaneUrl';
-import { browserTabLabel } from '../../lib/browserTabLabel';
 import { TERMINAL_AGENT_LABELS, normalizeTerminalAgent } from '../../lib/terminalAgents';
 import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { useClaudeSkipPermissions } from '../../hooks/useClaudePrefs';
 import { orchestratorSessionsApi } from '../../lib/api';
 import { ProjectWindowPane } from './ProjectWindow';
-import { getProjectName, hashToColor } from './projectColors';
+import { hashToColor } from './projectColors';
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
 import { usePaneOrdering } from './hooks/usePaneOrdering';
 import { useActivePaneState } from './hooks/useActivePaneState';
 import { usePaneResidency } from './hooks/usePaneResidency';
@@ -53,10 +60,12 @@ import { FindPaneContext, openFind, useHasFinder } from '../../state/findRegistr
 import { PaneKeepAlive } from './PaneKeepAlive';
 import { PaneEventLevel, StagedPane } from './PaneStage';
 import type { ZoomScope } from './zoomScope';
+import { TitleCommandsSlot } from './titleCommandsSlot';
 import { CellHeaderCommands } from './CellHeader';
 import { FOCUSED_CELL_EDGE } from './cellTitleDrag';
 import { paneShellOrder } from './paneShellOrder';
 import { conversationViewKey } from '../../state/composerHandoff';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { DRAG_REGION, NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { isTauri } from '../../lib/shell';
 import { currentWindowLabel } from '../../lib/shell/tauri';
@@ -64,6 +73,7 @@ import type { SendMessageOptions } from '@/hooks/useChat';
 import { SubjectInFront, useSeenFocusedPane } from '../../state/paneSeen';
 import { topicSubject } from '../../../../shared/attention';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { BrowserPanel } from '../Browser/BrowserPanel';
 
 // `lazyWarm`, not `lazy`, for the pane bodies: their chunks are asked for at
 // boot from the local pane-store snapshot (`state/pane/panePreload`), and a
@@ -76,7 +86,6 @@ const NO_PANE_TYPES: never[] = [];
 /** One tab alone has nowhere to move to. */
 const noReorder = () => {};
 
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
 
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
@@ -90,11 +99,14 @@ const KanbanBoardPane = lazyWarm(loadBoard, (m) => m.KanbanBoardPane);
 const ProfilePane = lazyWarm(loadProfile, (m) => m.ProfilePane);
 const MachineProcessesPane = lazyWarm(loadMachineProcesses, (m) => m.MachineProcessesPane);
 const AccountQuotasPane = lazyWarm(loadAccountQuotas, (m) => m.AccountQuotasPane);
-const AutomationsPane = lazyWarm(loadAutomations, (m) => m.AutomationsPane);
 const AgentsPane = lazyWarm(loadAgents, (m) => m.AgentsPane);
+const ChannelPane = lazyWarm(loadChannel, (m) => m.ChannelPane);
+const AUTOMATIONS_PLACE = { view: 'automations' } as const;
 const SystemPane = lazyWarm(loadSystem, (m) => m.SystemPane);
+const SettingsPane = lazyWarm(loadSettings, (m) => m.SettingsPane);
 const FeaturesPane = lazyWarm(loadFeatures, (m) => m.FeaturesPane);
-
+const HomeFilesPane = lazyWarm(loadHomeFiles, (m) => m.HomeFilesPane);
+const HomeFilePane = lazyWarm(loadHomeFile, (m) => m.HomeFilePane);
 
 interface StandaloneChatGroupProps {
   topicIds: string[];
@@ -119,7 +131,7 @@ interface StandaloneChatGroupProps {
   chatError: Record<string, string | null>;
   sendWS: (msg: WSMessage) => void;
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
-  onUpdateTopic: (id: string, data: UpdateTopicRequest) => Promise<Topic | null>;
+  onUpdateTopic: (id: string, data: UpdateTopicRequest, options?: GestureOptions) => Promise<Topic | null>;
   onToggleSidebar?: () => void;
   /**
    * IL TELEFONO NON DISEGNA LA STRISCIA DELLE TAB.
@@ -162,7 +174,7 @@ interface StandaloneChatGroupProps {
   pendingProjectPane?: { projectPath: string; type: import('../../types').PaneType; terminalSessionId?: string; terminalType?: TerminalAgentType; nearPaneId?: string } | null;
   onPendingProjectPaneConsumed?: () => void;
   // Create new chat in a project (optional groupId = the tab bar clicked)
-  onNewChatInProject?: (projectPath: string, groupId?: string) => void;
+  onNewChatInProject?: (projectPath: string, groupId?: string, opts?: { companion?: boolean }) => void;
   // Pending focus for project tabs (navigate to a topic inside a project)
   pendingProjectFocus?: { projectPath: string; topicId: string; targetGroupId?: string; preview?: boolean } | null;
   onPendingProjectFocusConsumed?: () => void;
@@ -240,6 +252,42 @@ interface StandaloneChatGroupProps {
   isZoomed?: boolean;
 }
 
+type SendMessage = StandaloneChatGroupProps['sendMessage'];
+
+/** A draft has no topic on the server to update yet. */
+const ignoreTopicUpdate = async (): Promise<null> => null;
+
+/**
+ * One stable `sendMessage` per pane. Built at module level because a closure
+ * born inside the component shares its render's context, which holds the whole
+ * `topics` map: the chat's memoized callbacks then retained one old map each.
+ */
+function createPaneSenders(latest: RefObject<{
+  pinnedIds: ReadonlySet<string>;
+  pin: (paneId: string) => void;
+  promoteDraft: StandaloneChatGroupProps['promoteDraft'];
+  sendMessage: SendMessage;
+}>): (paneId: string) => SendMessage {
+  const senders = new Map<string, SendMessage>();
+  return (paneId) => {
+    let send = senders.get(paneId);
+    if (!send) {
+      send = async (sk, content, options) => {
+        const { pinnedIds, pin, promoteDraft, sendMessage } = latest.current;
+        if (isDraftPaneId(paneId)) {
+          await promoteDraft?.(paneId, content, options);
+          return true;
+        }
+        // Writing in a preview pane keeps it.
+        if (!pinnedIds.has(paneId)) pin(paneId);
+        return sendMessage(sk, content, options);
+      };
+      senders.set(paneId, send);
+    }
+    return send;
+  };
+}
+
 export function StandaloneChatGroup({
   topicIds, focusedPanelId,
   onFocusPanel, onClosePanel, onClosePanelImmediate,
@@ -299,6 +347,8 @@ export function StandaloneChatGroup({
     onBrowserNavigateUrl: setBrowserNavigateUrl,
   });
   const { validatedOrderedIds, effectivePinnedIds, activePaneId } = ordering.derived;
+  const sendRef = useRefMirror({ pinnedIds: effectivePinnedIds, pin: ordering.ops.pin, promoteDraft, sendMessage });
+  const [senderFor] = useState(() => createPaneSenders(sendRef));
   // No pane focused (a new device, after a drop): the tab bar below still draws
   // this group's active tab as focused, so that pane is the one in front and
   // gets the seen dwell (App's `useSeenFocusedPane` has no focus to read). A
@@ -353,9 +403,18 @@ export function StandaloneChatGroup({
   const browserPaneIds = useMemo(() => validatedOrderedIds.filter(isBrowserPaneId), [validatedOrderedIds]);
   const browserFacts = useBrowserPaneFacts(browserPaneIds);
 
+  // A project's own tabs that live in this window (WINDOW-06).
+  const toolPanes = usePaneStore(useShallow((s) => validatedOrderedIds.map((id) => {
+    const p = s.panes[id];
+    return isStrayProjectPane(p) && p.type !== 'browser' && p.type !== 'terminal' ? p : null;
+  })));
+
+  const projectNames = useProjectNames();
+
   // Build Pane[] for PaneTabBar (mix of chat topics, utility panes, project panes, browser panes, and terminal panes)
-  const panes: Pane[] = useMemo(() =>
-    validatedOrderedIds.map(id => {
+  const panes: Pane[] = useMemo(() => {
+    void projectNames;
+    return validatedOrderedIds.map(id => {
       const isPreview = !effectivePinnedIds.has(id);
       if (isBrowserPaneId(id)) {
         const facts = browserFacts.get(id);
@@ -391,7 +450,7 @@ export function StandaloneChatGroup({
           // rollup badge) — they'd only render on the sidebar, which uses the
           // raw path. Set it so the project TAB matches the row.
           projectPath,
-          title: getProjectName(projectPath),
+          title: getProjectLabel(projectPath),
           preview: false, // project panes are always pinned
           color: hashToColor(projectPath),
         };
@@ -403,15 +462,19 @@ export function StandaloneChatGroup({
         return {
           id,
           type: paneType,
-          title: config?.label || 'Panel',
+          title: utilityPanelName(id, config?.label || 'Panel'),
           preview: isPreview,
         };
       }
+      const tool = toolPanes[validatedOrderedIds.indexOf(id)];
+      if (tool) return { ...tool, title: tool.title || PANE_CONFIG[tool.type]?.label || '', preview: false };
       if (isDraftPaneId(id)) {
         return {
           id,
           type: 'chat' as PaneType,
-          title: 'New Chat',
+          // Born of a new tab it keeps that tab's key, which its topic takes too.
+          stableKey: conversationViewKey(id),
+          title: UNNAMED_CHAT,
           preview: false,
         };
       }
@@ -426,25 +489,15 @@ export function StandaloneChatGroup({
         // One placeholder for an as-yet-unnamed chat everywhere ("New Chat" —
         // the server's own default topic name), so a loading/draft tab never
         // flips between "Chat" and "New Chat" across surfaces.
-        title: topics[id]?.name || 'New Chat',
+        title: topics[id]?.name || UNNAMED_CHAT,
         preview: isPreview,
       };
-    }), [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts]);
+    });
+  }, [validatedOrderedIds, topics, effectivePinnedIds, terminalLabels, browserFacts, toolPanes, projectNames]);
 
-  // Il nome della superficie davanti — lo legge la riga del telefono (vedi la
-  // prop `mobile`). Viene dalla STESSA lista da cui nascono le tab, così il
-  // nome in cima e quello nella colonna non possono divergere: sono la stessa
-  // stringa passata per due strade.
   const surfaceInFront = panes.find((p) => p.id === activePaneId);
-  // The Automations view carries its glyph and the bell in the phone's header (HUBBR-14).
-  const automationsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && parseUtilityPanelType(activePaneId) === 'automations';
-  // A browser pane's `title` is now the RAW page title, so the same rule the
-  // tab applies has to be applied here too, or the phone's header would go
-  // blank on a page that declares no title.
-  const titleSurface = (surfaceInFront?.type === 'browser'
-    ? browserTabLabel({ title: surfaceInFront.title, titleSource: surfaceInFront.titleSource, url: surfaceInFront.url })
-    : surfaceInFront?.title) ?? '';
-
+  // The Agents page carries its glyph and the bell in the phone's header (HUBBR-14).
+  const agentsInFront = !!activePaneId && isUtilityPanelId(activePaneId) && ['agents', 'automations'].includes(parseUtilityPanelType(activePaneId) ?? '');
   // Build tab notification badge map from context. Project tabs inherit their
   // children's badges via the central rollup (getProjectBadgeCount); other
   // panes use their own badge.
@@ -542,13 +595,6 @@ export function StandaloneChatGroup({
     return () => window.removeEventListener('close-focused-pane', handler);
   }, []);
 
-  // THE PHONE'S DOOR TO THE TAB'S COMMANDS (TABSHEET-04, model-selector
-  // AC-39). Under 768px the name of the surface replaces the tab strip, and
-  // the strip's sheet went with it. Holding the name (or a right click on it)
-  // opens the sheet of the surface in front, as a sheet from the bottom: the
-  // same commands as its tab, the chat settings included, minus the layout.
-  const titleLongPress = useLongPress(openContextMenuAt, { enabled: mobile });
-  const titleSheetKey = surfaceInFront ? `title:${surfaceInFront.id}` : null;
   // Inside a split the title of a cell with the tabs at the side says which
   // cell has the focus and drags like the tab in front (SPLIT-03): the grid
   // hands `onResetLayout` only while it is split.
@@ -564,11 +610,14 @@ export function StandaloneChatGroup({
   // commands sit on the title row.
   const projectInTitle = (mobile || !tabStrip) && !!surfaceInFront && isProjectPaneId(surfaceInFront.id);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
-  // Inside the project, a browser in front puts ITS tab on this row in place of
-  // the project's (25/11: the browser's tab was nowhere): the window draws it
-  // into `titleTabSlot` and says so through `setProjectTitleTaken`.
+  const [pageCommandsSlot, setPageCommandsSlot] = useState<HTMLDivElement | null>(null);
+  // Inside the project the pane in front puts ITS tab on this row, and the
+  // project's becomes the level before it (LAYOUT-TITLE-02): the window draws
+  // it into `titleTabSlot` and says so through `setProjectTitleTaken`.
   const [titleTabSlot, setTitleTabSlot] = useState<HTMLDivElement | null>(null);
   const [projectTitleTaken, setProjectTitleTaken] = useState(false);
+  // No focused panel still means this one: it is what the person has in front.
+  const groupFocused = !focusedPanelId || validatedOrderedIds.includes(focusedPanelId);
   const cellLit = inSplit && !!focusedPanelId && validatedOrderedIds.includes(focusedPanelId);
   // The room under the traffic lights, on the toggle cell only (the header below says why).
   const lightsInset = onToggleSidebar ? { paddingLeft: `var(${CONTENT_CHROME_INSET_PROPERTY}, 0px)` } : undefined;
@@ -765,7 +814,7 @@ export function StandaloneChatGroup({
   // Split-cell "+ New Chat": app-level creation appends the draft to the MAIN
   // standalone pool, so when this group is a solo cell re-target the fresh
   // draft into the cell, the same routing as terminals/browsers in
-  // usePaneLifecycle.handleAddPane. Shared by the strip's "+" and the title's.
+  // usePaneLifecycle.handleAddPane. For the strip's "+".
   const newChatInCell = onNewChat ? () => {
     const res = onNewChat();
     const targetPrimary = primaryFromSoloCellKey(gridItemKey);
@@ -787,6 +836,8 @@ export function StandaloneChatGroup({
   const renderTabBar = (title: boolean) => (
     <PaneTabBar
       asTitle={title}
+      crumb={title && projectInTitle && projectTitleTaken}
+      peers={panes}
       className={title ? 'flex-initial min-w-0 app-drag-region' : 'flex-1 py-1 pr-0 min-w-0 app-drag-region'}
       panes={title && surfaceInFront ? [surfaceInFront] : panes}
       activePaneId={activePaneId}
@@ -795,7 +846,7 @@ export function StandaloneChatGroup({
       // clicchi. Trattarlo come «non a fuoco» diceva che non stai guardando
       // niente — e da quel giudizio dipende sia il rilievo della tab attiva sia
       // la soppressione del suo badge.
-      groupIsFocused={!focusedPanelId || validatedOrderedIds.includes(focusedPanelId)}
+      groupIsFocused={groupFocused}
       onActivate={(paneId) => {
         onFocusPanel(paneId);
       }}
@@ -803,7 +854,6 @@ export function StandaloneChatGroup({
       onCloseImmediate={onClosePanelImmediate}
       onAddPane={handleAddPane}
       availableTypes={title ? NO_PANE_TYPES : availableTypes}
-      addMenuScope="standalone"
       groupId={gridItemKey}
       // Every top-level group (the main standalone group and any solo split
       // cells) shares the standalone scope, so tabs reorder/merge freely among
@@ -888,7 +938,7 @@ export function StandaloneChatGroup({
           {/* An island on the window's ground with the tabs at the side, as in a
               project (`BrowserIsland`); a split cell keeps its own card. */}
           <BrowserIsland on={!mobile && !tabStrip && !inSplit}>
-          <RemoteBrowserPanel
+          <BrowserPanel
             contextId={ctx}
             // Restore the tab to its last page after a window restart (the
             // browser analogue of a chat tab restoring its conversation).
@@ -920,7 +970,8 @@ export function StandaloneChatGroup({
             hasFocus={isPaneActive && (!focusedPanelId || focusedPanelId === paneId)}
             // A chat-driven pane's context IS its topic: a new-tab note lands
             // in that topic's folder, when it has one (NEWTAB-ARC-04).
-            projectPath={topics[ctx]?.projectPath}
+            projectPath={topics[ctx]?.projectPath ?? usePaneStore.getState().panes[paneId]?.projectPath}
+            newTab={{ paneId }}
           />
           </BrowserIsland>
         </LazyPane>
@@ -965,8 +1016,9 @@ export function StandaloneChatGroup({
           pendingTerminalSessionId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalSessionId : undefined}
           pendingTerminalType={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.terminalType : undefined}
           pendingNearPaneId={pendingProjectPane && pendingProjectPane.projectPath === projectPath ? pendingProjectPane.nearPaneId : undefined}
+          pendingPaneRequest={pendingProjectPane}
           onPendingPaneConsumed={onPendingProjectPaneConsumed}
-          onNewChat={onNewChatInProject ? (groupId?: string) => onNewChatInProject(projectPath, groupId) : undefined}
+          onNewChat={onNewChatInProject ? (groupId?: string, opts?: { companion?: boolean }) => onNewChatInProject(projectPath, groupId, opts) : undefined}
           // Il pin della sidebar scende fin qui: dentro il progetto il menu
           // di una tab può così offrire «Fissa il progetto» e «Fissa questa
           // tab». Senza, `PaneTabBar` nasconde la voce e col dito non resta
@@ -1002,12 +1054,20 @@ export function StandaloneChatGroup({
           {utilityType === 'profile' && <ProfilePane />}
           {utilityType === 'processes' && <MachineProcessesPane />}
           {utilityType === 'accounts' && <AccountQuotasPane />}
-          {utilityType === 'automations' && <AutomationsPane />}
+          {/* A tab saved when Automations was a page of its own. */}
+          {utilityType === 'automations' && <AgentsPane start={AUTOMATIONS_PLACE} />}
           {utilityType === 'agents' && <AgentsPane />}
+          {utilityType === 'channel' && <ChannelPane />}
           {utilityType === 'system-page' && <SystemPane />}
+          {utilityType === 'settings' && <SettingsPane />}
           {utilityType === 'features' && <FeaturesPane />}
+          {utilityType === 'home-files' && <HomeFilesPane />}
+          {utilityType === 'home-file' && <HomeFilePane path={utilityPanelSubject(paneId) ?? ''} />}
         </LazyPane>
       );
+    }
+    if (isStrayProjectPane(pane)) {
+      return <ProjectToolPane pane={pane} projectPath={pane.projectPath} onWSMessage={onWSMessage} loadHistory={loadHistory} onOpenTopic={openTopicFromBoard} />;
     }
     // Chat (real or draft).
     const topic = topics[paneId] || draftTopics[paneId];
@@ -1018,20 +1078,6 @@ export function StandaloneChatGroup({
     // close this tab or switch away. Mirrors ProjectWindow's chat fallback.
     if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">{tr('topic.notFound')}</div>;
     const isDraft = isDraftPaneId(paneId);
-    const isPinned = effectivePinnedIds.has(paneId);
-    const wrappedSendMessage = isDraft
-      ? async (_sk: string, content: string, options?: SendMessageOptions) => {
-          if (promoteDraft) {
-            await promoteDraft(paneId, content, options);
-          }
-          return true;
-        }
-      : !isPinned
-        ? async (sk: string, content: string, options?: SendMessageOptions) => {
-            ordering.ops.pin(paneId);
-            return sendMessage(sk, content, options);
-          }
-        : sendMessage;
     return (
       <ChatPanel
         topic={topic}
@@ -1043,7 +1089,7 @@ export function StandaloneChatGroup({
         isSessionStreaming={isSessionStreaming}
         wasSessionStopped={wasSessionStopped}
         stopSession={stopSession}
-        sendMessage={wrappedSendMessage}
+        sendMessage={senderFor(paneId)}
         editMessage={editMessage}
         regenerateMessage={regenerateMessage}
         deleteMessage={deleteMessage}
@@ -1052,7 +1098,7 @@ export function StandaloneChatGroup({
         chatError={chatError}
         sendWS={sendWS}
         onWSMessage={onWSMessage}
-        onUpdateTopic={isDraft ? async () => null : onUpdateTopic}
+        onUpdateTopic={isDraft ? ignoreTopicUpdate : onUpdateTopic}
         initialTab={panelInitialTab?.[paneId]}
         onInitialTabConsumed={onPanelInitialTabConsumed ? () => onPanelInitialTabConsumed(paneId) : undefined}
       />
@@ -1084,7 +1130,7 @@ export function StandaloneChatGroup({
         // gestore accetta: vedi `handleStandaloneDragOver`.
         data-drop-active={panelDragOver ? 'into' : undefined}
         className="relative flex flex-col flex-1 min-h-0 min-w-0 overflow-hidden transition-shadow"
-        style={titleRow ? CHROME_BAR_SIDE_STYLE : CHROME_BAR_H_VAR}
+        style={titleRow ? CHROME_BAR_SIDE_STYLE : mobile ? CHROME_BAR_PHONE_STYLE : CHROME_BAR_H_VAR}
         onMouseDownCapture={cardHandlers.onMouseDownCapture}
         onDragOver={cardHandlers.onDragOver}
         onDragLeave={cardHandlers.onDragLeave}
@@ -1107,66 +1153,43 @@ export function StandaloneChatGroup({
             (index.css) eases the padding on the same 200ms as the slide, which
             is what keeps the strip clear of the lights on every frame. */}
         <div
-          className={`${titleRow ? CHROME_BAR_SIDE : CHROME_BAR} pr-0 select-none app-drag-region ${onToggleSidebar ? 'content-chrome-inset' : ''}`}
+          className={`${titleRow ? CHROME_BAR_SIDE : mobile ? CHROME_BAR_PHONE : CHROME_BAR} pr-0 select-none app-drag-region ${onToggleSidebar ? 'content-chrome-inset' : ''}`}
           style={cellLit ? { ...lightsInset, ...FOCUSED_CELL_EDGE } : lightsInset}
           data-cell-lit={inSplit ? String(cellLit) : undefined}
           {...DRAG_REGION}
         >
           {mobile ? (
-            // The surface's name instead of the strip. Same type as the tab
-            // that was here (`TAB_LABEL`) and the same reserve on the left the
-            // strip kept clear of the command: the row empties, it does not
-            // move. It does not activate, close or drag (the list switches
-            // surfaces); held on a chat it opens the menu with the chat settings.
-            <div
-              data-testid="mobile-pane-title"
-              {...titleLongPress.handlers}
-              {...{ [TAB_SHEET_ANCHOR_ATTR]: '' }}
-              tabIndex={-1}
-              onContextMenu={(event) => {
-                if (!titleSheetKey || !(event.currentTarget as Node).contains(event.target as Node)) return;
-                event.preventDefault();
-                openTabSheet(titleSheetKey, 'commands');
-              }}
-              className={`flex-1 flex items-center min-w-0 overflow-hidden outline-none ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
-            >
-              {/* The open chat's chosen colour, before its name: the phone
-                  has no tab strip and its list is a drawer, so without this
-                  the colour the person picked shows nowhere on the screen
-                  they read the chat on (TOPIC-02). A default draws nothing. */}
-              {surfaceInFront?.type === 'chat' && surfaceInFront.topicId && (
-                <TopicColorDot color={topics[surfaceInFront.topicId]?.color} className="mr-2" />
-              )}
-              {automationsInFront && <AutomationsPhoneGlyph />}
-              <span data-testid="mobile-pane-title-text" className={`min-w-0 ${TITLE_LABEL}`}>{titleSurface}</span>
-              {/* The phone's find and bell: on a desktop ⌘F and the view's own
-                  bell are already there. */}
-              <MobileFindButton paneId={activePaneId} />
-              {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
-              {automationsInFront && <AutomationsPhoneBell />}
-              {surfaceInFront && titleSheetKey && (
-                <TabSheet
-                  sheetKey={titleSheetKey}
-                  // The browser's own requests (⌘L, the dots) are answered by
-                  // another surface on the phone.
-                  listenToPane={false}
-                  target={{
-                    pane: surfaceInFront,
-                    label: titleSurface,
-                    surface: 'title',
-                    focused: true,
-                    actions: {
-                      panes, activePaneId, onActivate: onFocusPanel,
-                      onClose: handleClosePane, onCloseImmediate: onClosePanelImmediate,
-                      onCloseOthers: handleCloseOthers,
-                      onSettings: handleSettings, onStopStreaming: handleStopStreaming,
-                      onRenameChat: renameChat, onRenameBrowser: renameBrowser,
-                      onToggleFissato, isFissato,
-                      nonClosablePaneIds: pinnedTabIds,
-                    },
+            // The surface's name instead of the strip, with the same reserve on
+            // the left the strip kept clear of the command: the row empties, it
+            // does not move. Inside a project the name is the pane's, and the
+            // project stands before it (LAYOUT-TITLE-02).
+            <div data-testid="phone-title-row" data-phone-title-row="" className={`flex-1 flex items-center min-w-0 self-stretch overflow-hidden ${onToggleSidebar ? `${CHROME_ROW_ACTION_RESERVE_LEFT} max-md:pl-14 column-toggle-room` : 'pl-1.5'}`}>
+              <span className="-ml-1.5 mr-0.5 flex flex-shrink-0">
+                <NavArrow way="back" />
+              </span>
+              {projectInTitle && projectTitleTaken && <PhoneProjectCrumb projectPath={getProjectPathFromPaneId(surfaceInFront.id) ?? ''} />}
+              {projectInTitle && <div ref={setTitleTabSlot} className="flex flex-1 items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}
+              {surfaceInFront && !(projectInTitle && projectTitleTaken) && (
+                <PhoneTitle
+                  pane={surfaceInFront}
+                  leading={agentsInFront && <AgentsPhoneGlyph />}
+                  actions={{
+                    panes, activePaneId, onActivate: onFocusPanel,
+                    onClose: handleClosePane, onCloseImmediate: onClosePanelImmediate,
+                    onCloseOthers: handleCloseOthers,
+                    onSettings: handleSettings, onStopStreaming: handleStopStreaming,
+                    onRenameChat: renameChat, onRenameBrowser: renameBrowser,
+                    onToggleFissato, isFissato,
+                    nonClosablePaneIds: pinnedTabIds,
                   }}
                 />
               )}
+              {/* The phone's find and bell: on a desktop ⌘F and the view's own
+                  bell are already there. */}
+              <MobileFindButton paneId={activePaneId} />
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden app-no-drag" data-testid="title-page-commands" />
+              {projectInTitle && <div ref={setTitleSlot} className="ml-auto flex items-center flex-shrink-0 mr-1.5 empty:hidden app-no-drag" data-testid="title-project-tools" />}
+              {agentsInFront && <AgentsPhoneBell />}
             </div>
           ) : !tabStrip ? (
             // Tabs at the side: the real tab of the surface in front, alone, is
@@ -1175,33 +1198,30 @@ export function StandaloneChatGroup({
             // badges hang inside it and are not cut (25/11).
             <div
               data-testid="cell-title-row"
-              className={`flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
+              data-command-row="title"
+              className={`@container/title flex-1 flex items-center min-w-0 self-stretch ${onToggleSidebar ? `${CHROME_ROW_TAB_RESERVE_LEFT} column-toggle-room` : 'pl-1.5'}`}
             >
-              {surfaceInFront && !(projectInTitle && projectTitleTaken) && renderTabBar(true)}
-              {projectInTitle && <div ref={setTitleTabSlot} className="flex items-center min-w-0 empty:hidden" data-testid="title-inner-tab" />}
-              {/* The strip's "+", kept where the strip went: it adds INTO this
-                  cell, which the header's "+" cannot. */}
-              {(inSplit || projectInTitle || newChatInCell || availableTypes.length > 0) && (
-                <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
-                  {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
-                  {inSplit && activePaneId && (
-                    <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
-                  )}
-                  {/* No "+" on a project's title: its row in the column adds into it (25/11). */}
-                  {!projectInTitle && (newChatInCell || availableTypes.length > 0) && <PaneAddMenu
-                    scope="standalone"
-                    onNewChat={newChatInCell}
-                    onAddPane={handleAddPane}
-                    availableTypes={availableTypes}
-                    noElectronDrag
-                    triggerVariant="tab"
-                  />}
-                </div>
-              )}
+              {surfaceInFront && renderTabBar(true)}
+              {projectInTitle && <div ref={setTitleTabSlot} className={`flex items-center min-w-0 empty:hidden ${groupFocused ? 'text-app-text' : 'text-app-text-secondary'}`} data-testid="title-inner-tab" />}
+              {/* No "+" here, split or not: with the tabs at the side the only
+                  one is at the top of the column (PLUS-01). */}
+              <div className={`ml-auto mr-1.5 flex items-center ${TAB_GAP_CLASS} flex-shrink-0 app-no-drag`} {...NO_DRAG_REGION}>
+                {/* The commands of the page in front (`TitleCommands`, `PaneCommands`), a project's inner one included. */}
+                <div ref={setPageCommandsSlot} className={`${projectInTitle ? 'mr-1.5 ' : ''}flex items-center gap-2 empty:hidden`} data-testid="title-page-commands" />
+                {projectInTitle && <div ref={setTitleSlot} className="flex items-center empty:hidden" data-testid="title-project-tools" />}
+                {inSplit && activePaneId && (
+                  <CellHeaderCommands paneId={activePaneId} canZoom={canZoom} isZoomed={isZoomed} onToggleZoom={onToggleZoom} onReattach={handleUnsolo} />
+                )}
+              </div>
             </div>
           ) : (
-            <div className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>{renderTabBar(false)}</div>
+            <div data-command-row="strip" className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>
+              {renderTabBar(false)}
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden" data-testid="title-page-commands" />
+            </div>
           )}
+          {/* The window's way back, at its top right (mock-up 3-6). */}
+          {(!inSplit || onToggleSidebar) && <ReattachButton paneId={activePaneId} />}
           {onToggleSidebar && (
             // Shown only while the column is away (`.column-toggle`): with the
             // column open it sits in the sidebar header, before the bell.
@@ -1212,11 +1232,16 @@ export function StandaloneChatGroup({
             // own inset (ROW_INSET, the number behind CHROME_ROW_ACTION_INSET_LEFT)
             // plus the same variable, with the same transition.
             <div
-              className="column-toggle content-chrome-inset absolute top-1/2 -translate-y-1/2 flex items-center app-no-drag z-10"
+              className="column-toggle content-chrome-inset absolute top-1/2 max-md:top-[calc(50%+var(--sat)/2)] -translate-y-1/2 flex items-center app-no-drag z-10"
               style={{ left: `calc(${ROW_INSET}px + var(${CONTENT_CHROME_INSET_PROPERTY}, 0px))` }}
               {...NO_DRAG_REGION}
             >
-              <SidebarToggleButton onClick={onToggleSidebar} size={titleRow ? 'tab' : 'action'} testId="sidebar-reopen" surface={STRIP_TOGGLE_SURFACE} />
+              {mobile
+                ? <PhoneColumnToggle paneId={activePaneId} onClick={onToggleSidebar} />
+                : <SidebarToggleButton onClick={onToggleSidebar} size={titleRow ? 'tab' : 'action'} testId="sidebar-reopen" surface={STRIP_TOGGLE_SURFACE} />}
+              {/* The arrows left with the column, and a torn-off window starts
+                  without it (NAV-TRAIL-02). The phone has back in its title. */}
+              <div className="max-md:hidden" style={{ marginLeft: ROW_INSET }}><NavArrows size={titleRow ? 'tab' : 'action'} /></div>
             </div>
           )}
         </div>
@@ -1256,16 +1281,18 @@ export function StandaloneChatGroup({
               const isPaneActive = pane.id === activePaneId;
               return (
                 <StagedPane key={stableKeyOf(pane)} paneKey={stableKeyOf(pane)}>
+                  <TitleCommandsSlot.Provider value={pageCommandsSlot}>
                   <PaneAliveContext.Provider value={surfaceAlive && hasBox}>
                     <PaneKeepAlive
                       paneKey={stableKeyOf(pane)}
                       findPaneId={pane.id}
                       isVisible={isPaneActive}
-                      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${paneCellBg(pane.type)} ${paneCellTopInset(pane.type)}`}
+                      className={`flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden ${paneCellBg(pane.type)} ${paneCellTopInset(pane.type, titleRow || mobile)}`}
                     >
                       {renderPaneBody(pane, isPaneActive)}
                     </PaneKeepAlive>
                   </PaneAliveContext.Provider>
+                  </TitleCommandsSlot.Provider>
                 </StagedPane>
               );
             })
@@ -1279,11 +1306,34 @@ export function StandaloneChatGroup({
             topic={settingsTopic}
             isOpen={!!settingsTopicId}
             onClose={() => setSettingsTopicId(null)}
-            onUpdate={onUpdateTopic}
+            onUpdate={(id, data) => onUpdateTopic(id, data, { personGesture: true })}
           />
         </Suspense>
       )}
     </>
+  );
+}
+
+/**
+ * The phone's way back to the list. In a chat the bottom row is off
+ * (MOBILE-CHROME-17) and with it the numbers of who waits: this button carries
+ * the bell's own, in its name too. Everywhere else the row says it, and a
+ * second copy up here would be the same fact twice.
+ */
+function PhoneColumnToggle({ paneId, onClick }: { paneId: string | null | undefined; onClick: () => void }) {
+  const tr = useT();
+  const inChat = useChatInFront(paneId);
+  const { badge, label } = useInboxBadge();
+  const told = inChat && badge.count > 0;
+  return (
+    <SidebarToggleButton
+      onClick={onClick}
+      size="action"
+      testId="sidebar-reopen"
+      surface={STRIP_TOGGLE_SURFACE}
+      accessibleName={told ? `${tr('names.toggleColumn')}, ${label}` : undefined}
+      badge={told && <InboxCount isMobile testId="sidebar-reopen-count" />}
+    />
   );
 }
 

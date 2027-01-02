@@ -4,17 +4,19 @@ import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { PoliteKeyboardSensor, PoliteMouseSensor, PoliteTouchSensor } from './dndSensors';
 import { useT } from '../../hooks/useT';
 import {
-  boardApi, isProjectlessId, STATUS_LABEL, columnOfTask, type BoardTask,
+  boardApi, isProjectlessId, STATUS_LABEL, type BoardTask,
 } from '../../lib/board';
+import { columnOfCard } from '../../lib/reviewPlace';
 import { groupByStatus, planDrop, type DropPlan, type OrderScope } from '../../lib/boardOrder';
 import { resolveProjectRefs, type useBoardProjectLabels } from '../../lib/boardProjectsStore';
 import type { useBoardFeed } from '../../hooks/useBoardFeed';
 import { columnIdOfDropTarget, dropsOnOtherProject } from './boardLanes';
 import { laneProjectOf, projectOfPath, type GroupKey } from './boardGrouping';
-import { PRIORITY_LABEL } from './constants';
+import { priorityLabel } from './constants';
 import { taskActionErrorMessage } from './taskActionError';
 import type { useBoardMotion } from './useBoardMotion';
 import type { useRowSnapHold } from './useRowSnapHold';
+import '../../lib/i18n-card-words';
 
 /** Identity stable for "no write in flight": a fresh Map on every render
  *  would redo the memo that overlays the patches, and with it every column. */
@@ -37,7 +39,7 @@ type BoardFeed = ReturnType<typeof useBoardFeed>;
 interface BoardDragArgs {
   tasks: readonly BoardTask[];
   byStatus: Parameters<typeof planDrop>[0]['byStatus'];
-  boardColumns: Parameters<typeof columnOfTask>[0];
+  boardColumns: Parameters<typeof columnOfCard>[0];
   /** The grouping levels in force: a drop across projects is refused when one of them is the project. */
   groupLevels: readonly GroupKey[];
   /** Child board id to parent board id (accorpa): cards of a merged family share one lane, so a drop between them is not «another project». */
@@ -186,7 +188,7 @@ export function useBoardDrag({
     const overRaw = e.over ? columnIdOfDropTarget(String(e.over.id)) : null;
     const overColumn = overRaw ? boardColumns.find((c) => c.id === overRaw) : undefined;
     const overCard = !overColumn && overRaw ? tasks.find((t) => t.id === overRaw) : undefined;
-    const targetColumn = overColumn ?? (overCard ? columnOfTask(boardColumns, overCard) : null);
+    const targetColumn = overColumn ?? (overCard ? columnOfCard(boardColumns, overCard) : null);
     const plan = planDrop({
       task,
       overId: overColumn ? overColumn.base : overRaw,
@@ -209,7 +211,7 @@ export function useBoardDrag({
     // redirected drop goes where the redirect sends it, with no stage.
     if (plan && targetColumn && !plan.redirectedFrom) {
       const landsIn = plan.patch.status ?? task.status;
-      const fromColumn = columnOfTask(boardColumns, task);
+      const fromColumn = columnOfCard(boardColumns, task);
       if (landsIn === targetColumn.base && fromColumn?.id !== targetColumn.id) {
         plan.patch = { ...plan.patch, status: targetColumn.base, stage: targetColumn.id === targetColumn.base ? null : targetColumn.id };
       }
@@ -234,6 +236,7 @@ export function useDragPreview(
   mode: 'project' | 'all',
   projectIndex: ReturnType<typeof useBoardProjectLabels>,
 ) {
+  const tr = useT();
   return useMemo(() => {
     if (!activeTask) return null;
     // The project ONLY where it tells something apart. On a project board it
@@ -256,9 +259,9 @@ export function useDragPreview(
     // `filter(Boolean)` covers an out-of-range priority, which has no entry in
     // the names map and would leave a badge without text.
     const badges = [
-      PRIORITY_LABEL[activeTask.priority],
+      priorityLabel(tr, activeTask.priority),
       ...activeTask.labels.map((l) => l.label),
     ].filter(Boolean).slice(0, 3);
     return { subtitle, badges };
-  }, [activeTask, mode, projectIndex]);
+  }, [activeTask, mode, projectIndex, tr]);
 }

@@ -38,11 +38,10 @@ import { resolve } from "path";
 // excluded; cleaning their pre-existing `any`s is an orthogonal sweep.
 const TRACKED_FILES = [
   // Slice 2 — ProviderSnapshotManager
-  "server/providers/snapshot-manager.ts",
 
   // Slice 4 — snapshot hook + picker rewrite
   "client/src/hooks/useProvidersSnapshot.ts",
-  "client/src/components/Chat/ProviderModelPicker.tsx",
+  "client/src/components/Chat/SessionProfilePill.tsx",
 
   // Slice 7 — tool-call UI rewrite (new files)
   "client/src/components/Chat/ToolCallRow.tsx",

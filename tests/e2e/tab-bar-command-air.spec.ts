@@ -51,10 +51,17 @@ const ROW_INSET = 6;
 const BOX_MOUSE = 28;
 const BOX_FINGER = 36;
 
+/** The phone's back arrow stands beside the column's command: a 44 finger box of its own
+ *  (`TAB_BUTTON`), from 50, and the name 2 after it (`StandaloneChatGroup`, `pl-14 -ml-1.5 mr-0.5`). */
+const BACK = { left: 50, box: 44, gap: 2 };
+
 /** La riserva che un capo della riga si tiene per il suo comando:
  *  bordo + box + bordo. È `CHROME_ROW_ACTION_RESERVE_LEFT` (`pl-[48px]
  *  md:pl-[40px]`) e la riserva derivata a destra, dette in numeri. */
 const riserva = (box: number) => ROW_INSET + box + ROW_INSET;
+/** Back and forward stand beside the command that reopens the column (NAV-TRAIL-02):
+ *  two of 28 that touch, and the step after them. */
+const ARROWS = 2 * 28 + ROW_INSET;
 
 const ids: string[] = [];
 const nomi: string[] = [];
@@ -92,7 +99,7 @@ interface Riga {
   /** La striscia delle tab, quando c'è. */
   strip: { pl: number; pr: number } | null;
   /** Il blocco col nome della superficie, che sotto i 768 prende il suo posto. */
-  titolo: { pl: number; daSx: number } | null;
+  titolo: { daSx: number } | null;
   tabs: { h: number; sopra: number; sotto: number }[];
   comandi: Comando[];
 }
@@ -127,10 +134,7 @@ async function readRow(page: Page): Promise<Riga> {
         : null,
       titolo:
         titleEl && rt
-          ? {
-              pl: parseFloat(getComputedStyle(titleEl).paddingLeft),
-              daSx: arrotonda(rt.left - rb.left),
-            }
+          ? { daSx: arrotonda(rt.left - rb.left) }
           : null,
       tabs: Array.from(barra.querySelectorAll("[data-pane-id]")).map((el) => {
         const r = el.getBoundingClientRect();
@@ -257,11 +261,16 @@ test.describe("Barra delle tab a 1280px", () => {
     // With the column open its toggle is in the sidebar header (25/11): the
     // left end of the row has no command, and keeps only its inset.
     expect(m.strip?.pl, "left end, column open: the inset alone").toBe(ROW_INSET);
-    // With the column away the toggle is back, and its reserve with it.
+    // With the column away the toggle is back with the two arrows, and their reserve with them.
     await page.getByTestId("sidebar-collapse").click();
     await expect
-      .poll(async () => (await readRow(page)).strip?.pl, { message: "left reserve, column away (its toggle)" })
-      .toBe(riserva(BOX_MOUSE));
+      .poll(async () => (await readRow(page)).strip?.pl, { message: "left reserve, column away (its toggle and the arrows)" })
+      .toBe(riserva(BOX_MOUSE) + ARROWS);
+    // A reserve with nothing in it would be a hole: the last of the three ends where the step begins.
+    const before = (await readRow(page)).comandi.filter((c) => c.daSx < c.daDx).sort((a, b) => a.daSx - b.daSx);
+    expect(before.map((c) => c.w), "the toggle and the two arrows").toEqual([BOX_MOUSE, 28, 28]);
+    const last = before.at(-1)!;
+    expect(last.daSx + last.w + ROW_INSET, "the step between the arrows and the first tab").toBe(riserva(BOX_MOUSE) + ARROWS);
   });
 
   test("ARIA-4: a inizio scroll la prima tab non tocca il comando", async ({ page }) => {
@@ -283,7 +292,7 @@ test.describe("Barra delle tab a 1280px", () => {
     // header), the first tab sits at the row's inset.
     expect(await firstTabFromEdge(), "edge → first tab, column open").toBe(ROW_INSET);
     await page.getByTestId("sidebar-collapse").click();
-    await expect.poll(firstTabFromEdge, { message: "edge → first tab, column away" }).toBe(riserva(BOX_MOUSE));
+    await expect.poll(firstTabFromEdge, { message: "edge → first tab, column away" }).toBe(riserva(BOX_MOUSE) + ARROWS);
   });
 });
 
@@ -308,34 +317,30 @@ test.describe("La riga della superficie a 390px", () => {
 
   test("ARIA-TEL-2: every command in the row has the FINGER box and the same breathing", async () => {
     // The «+» is not here (its twin is in the bottom row). What is left is the
-    // command that reopens the column, at the left end, and, for a pane with a
-    // finder, «Cerca» at the right end (FIND-04): the chat in front has one.
-    // Both take the finger box, and the vertical air stays derived:
-    // (row height - box) / 2. Each sits ROW_INSET from its own edge.
-    expect(m.comandi.length, "comandi nella riga").toBe(2);
+    // command that reopens the column, at the left end, the back arrow beside
+    // it, and, for a pane with a finder, «Cerca» at the right end (FIND-04): the
+    // chat in front has one. The two ends take the finger box, and the vertical
+    // air stays derived: (row height - box) / 2. Each sits ROW_INSET from its edge.
+    expect(m.comandi.length, "comandi nella riga").toBe(3);
+    const back = m.comandi.find((c) => c.titolo.startsWith("Indietro"));
+    expect(back, "the back arrow").toMatchObject({ w: BACK.box, h: BACK.box, daSx: BACK.left });
+    expect(back!.sopra, "the arrow is centred in the row").toBe(back!.sotto);
+    const ends = m.comandi.filter((c) => c !== back);
     const expected = (m.barra.h - BOX_FINGER) / 2;
-    for (const c of m.comandi) {
+    for (const c of ends) {
       expect(c.w, `larghezza di «${c.titolo}»`).toBe(BOX_FINGER);
       expect(c.h, `altezza di «${c.titolo}»`).toBe(BOX_FINGER);
       expect(c.sopra, `aria sopra «${c.titolo}»`).toBe(expected);
       expect(c.sotto, `aria sotto «${c.titolo}»`).toBe(expected);
     }
-    const [leftEnd, rightEnd] = [...m.comandi].sort((a, b) => a.daSx - b.daSx);
+    const [leftEnd, rightEnd] = [...ends].sort((a, b) => a.daSx - b.daSx);
     expect(leftEnd.daSx, `«${leftEnd.titolo}» dal bordo sinistro`).toBe(ROW_INSET);
     expect(rightEnd.daDx, `«${rightEnd.titolo}» dal bordo destro`).toBe(ROW_INSET);
   });
 
   test("ARIA-TEL-3: la riga si svuota ma non si sposta", async () => {
-    // Il nome parte dove partiva la striscia: stessa riserva, bordo + box +
-    // bordo. È il contratto scritto accanto al ramo mobile di
-    // `StandaloneChatGroup` — togliere le tab non doveva spostare niente.
+    // The name starts right after the back arrow.
     expect(m.titolo, "manca il nome della superficie").not.toBeNull();
-    expect(m.titolo?.pl, "riserva a sinistra (riapri colonna)").toBe(riserva(BOX_FINGER));
-    // E il testo comincia DOPO il comando, non sotto: la riserva è un padding,
-    // quindi il blocco parte a filo bordo e a contare è dove finisce l'incasso.
-    const startText = (m.titolo?.daSx ?? 0) + (m.titolo?.pl ?? 0);
-    expect(startText, "bordo → prima lettera del nome").toBeGreaterThanOrEqual(
-      ROW_INSET + BOX_FINGER,
-    );
+    expect(m.titolo?.daSx, "bordo → prima lettera del nome").toBe(BACK.left + BACK.box + BACK.gap);
   });
 });

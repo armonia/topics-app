@@ -1,5 +1,5 @@
 /**
- * The status table: four states, one token per surface, every token over its
+ * The status table: five states, one token per surface, every token over its
  * WCAG threshold on the real app grounds, and the numbers in the module's
  * docblock recomputed here from the Tailwind theme instead of trusted.
  *
@@ -13,13 +13,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CircleAlert } from 'lucide-react';
+import { BellRing, Hourglass } from 'lucide-react';
 import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK, type StatusTone } from './statusVisual';
 import { DANGER_TEXT, WARNING_TEXT } from './popoverStyles';
-import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_GUASTO, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
+import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
 
-const TONES: readonly StatusTone[] = ['wait', 'working', 'danger', 'ok'];
-const FAMILY: Record<StatusTone, string> = { wait: 'amber', working: 'sky', danger: 'red', ok: 'emerald' };
+const TONES: readonly StatusTone[] = ['wait', 'working', 'pending', 'danger', 'ok'];
+const FAMILY: Record<StatusTone, string> = { wait: 'amber', working: 'sky', pending: 'indigo', danger: 'red', ok: 'emerald' };
 
 // A typo'd key must not compile: the `satisfies` keeps the literal keys.
 // @ts-expect-error `waitt` is not a status
@@ -140,7 +140,7 @@ function documented(): Map<string, string[]> {
 }
 
 describe('statusVisual', () => {
-  test('STATUS-VISUAL-01a: four states, one token per surface, each in its own colour family', () => {
+  test('STATUS-VISUAL-01a: five states, one token per surface, each in its own colour family', () => {
     for (const table of [STATUS_DOT, STATUS_INK, STATUS_CHIP, STATUS_ICON]) {
       expect(Object.keys(table).sort()).toEqual([...TONES].sort());
     }
@@ -154,7 +154,9 @@ describe('statusVisual', () => {
     // Rose is the Review column, never a state.
     expect(JSON.stringify([STATUS_DOT, STATUS_INK, STATUS_CHIP])).not.toMatch(/rose|pink/);
     // "Awaiting you" is a turn stopped on you, not time passing.
-    expect(STATUS_ICON.wait).toBe(CircleAlert);
+    expect(STATUS_ICON.wait).toBe(BellRing);
+    // "Waiting on something that is not you" is time passing: the hourglass.
+    expect(STATUS_ICON.pending).toBe(Hourglass);
     expect(new Set(Object.values(STATUS_ICON)).size).toBe(TONES.length);
   });
 
@@ -191,7 +193,6 @@ describe('statusVisual', () => {
   test('STATUS-VISUAL-01d: the chrome signals and the popover inks are the same tokens, not copies', () => {
     expect(SEGNALE_ATTESA).toBe(STATUS_INK.wait);
     expect(WARNING_TEXT).toBe(STATUS_INK.wait);
-    expect(SEGNALE_GUASTO).toBe(STATUS_INK.danger);
     expect(DANGER_TEXT).toBe(STATUS_INK.danger);
     expect(SEGNALE_OK).toBe(STATUS_INK.ok);
     expect(PALLINO_OK).toBe(STATUS_DOT.ok);

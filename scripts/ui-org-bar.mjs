@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 /**
- * scripts/ui-org-bar.mjs - the whole bar of the two demos (ORBIT and the
+ * scripts/ui-org-bar.mjs - the whole bar of the two demos (VERDEA and the
  * Consorzio di Pontesempio) in one command, the same every time: static gates, the
  * two word/native gates with a mutation that must turn each of them red, then
- * the browser suites on both entries, one browser at a time. It was
- * `ui-orbit-bar.mjs`, which now forwards here.
+ * the browser suites on both entries, one browser at a time.
  *
  * WHY. Attilio (08/11) asked for a bar with numbers, not a list of claims; on
  * 09/11 the preview became two demos on the same screens, and the nine points

@@ -139,17 +139,15 @@ describe("live-checkout-check.sh", () => {
     expect(r.log).toContain("marcatore topics.production mancante");
   });
 
-  test("start-prod.sh and the watcher are production callers, and start-prod never ignores a failed marker write", () => {
+  test("start-prod.sh is a production caller, and start-prod never ignores a failed marker write", () => {
     expect(START_PROD).toContain("export TOPICS_PRODUCTION_CHECK=1");
     expect(START_PROD).toMatch(/! git config topics\.production true/);
     expect(START_PROD).toContain('pwd -P)"');
-    const watch = readFileSync(join(import.meta.dir, "server-watch.sh"), "utf8");
-    expect(watch).toContain('TOPICS_PRODUCTION_CHECK=1 "$APP_DIR/scripts/server-reload-gate.sh"');
   });
 
-  test("start-prod.sh asks it before every launch of the server, not only the hot reload", () => {
+  test("start-prod.sh asks it before every launch of the server, not only once", () => {
     const loop = START_PROD.indexOf("scripts/live-checkout-check.sh");
-    const spawn = START_PROD.indexOf('"$BUN" run "$RUN_DIR/server.ts" &');
+    const spawn = START_PROD.indexOf('"$_program" "$ENGINE_ROOT/" &');
     expect(loop).toBeGreaterThan(0);
     expect(spawn).toBeGreaterThan(loop);
   });
@@ -185,12 +183,9 @@ describe("live-checkout-check.sh", () => {
     expect(lines()).toBe(2);
   });
 
-  test("in fallback mode the live checkout stays the production root (native guard, isolation, periodic alarm)", () => {
+  test("in fallback mode the live checkout stays the production root (periodic alarm)", () => {
     const dir = live();
-    const guard = join(import.meta.dir, "..", "server", "lib", "live-checkout-branch-guard.ts");
-    const r = Bun.spawnSync(["bun", "-e", `import { PRODUCTION_CHECKOUT_ROOT } from ${JSON.stringify(guard)}; console.log(PRODUCTION_CHECKOUT_ROOT)`], { env: gitEnv({ TOPICS_LIVE_CHECKOUT: dir }) });
-    expect(r.stdout.toString().trim()).toBe(dir);
-    // And that root, off main, is refused with the alarm.
+    // The live checkout off main is refused with the alarm.
     git(dir, "switch", "-q", "topics/card");
     const c = check(dir);
     expect(c.code).toBe(1);

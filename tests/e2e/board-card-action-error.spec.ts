@@ -98,7 +98,7 @@ async function openProjectBoard(page: Page) {
   const alreadyOpen = page.getByTestId("kanban-board");
   if (await alreadyOpen.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false)) return;
 
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }
@@ -184,7 +184,7 @@ test.describe("Board · l'errore di un'azione sta sulla card che l'ha presa", ()
         // aperto, e nessun errore addosso.
         await expect(page.getByTestId("kanban-column-body-review").locator(`[data-task-card="${padreId}"]`))
           .toBeVisible({ timeout: 10000 });
-        await expect(card).toContainText(FIGLIO);
+        await expect(card.getByTestId("review-ask")).toHaveText("Restano passi aperti: la chiudi lo stesso?");
         await expect(card.getByTestId("card-action-error")).toHaveCount(0);
         await didascalia(page, "Card in review, un sottotask ancora aperto");
         await beat(page, 1400);

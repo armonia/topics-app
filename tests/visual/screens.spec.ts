@@ -4,10 +4,10 @@
  * Each state is opened with fixed data and a frozen clock, checked against the
  * invariants that hold on every screen (./invariants.ts), then compared with
  * its baseline png. A deliberate change (an icon that moves) is closed by
- * regenerating the baselines, `bun run test:visual:update` or the PR label
- * named in .github/workflows/visual.yml, without touching this file. An
- * accidental one (8px of margin nobody asked for) is red, with the diff
- * attached to the PR.
+ * declaring the screen in tests/visual/expected/<branch>.txt, without touching
+ * this file and without committing a png: main rewrites them after the merge
+ * (.github/workflows/visual.yml). An accidental one (8px of margin nobody asked
+ * for) is red, with the diff attached to the PR.
  *
  * Runs ONLY in the pinned Playwright image (.github/workflows/visual.yml):
  * pixels from another machine are another font stack, and a baseline made on
@@ -90,12 +90,14 @@ async function settle(page: Page, shape: ScreenShape = IPHONE) {
  * The picture starts only when the page is still. toHaveScreenshot stops CSS
  * animations, but not what moves through JS (a sheet pushed by a spring or rAF):
  * Still = no running animation and every box in the same place for 2 frames.
+ * One driven by the scroll (MENU-05) always reads "running" but moves only with
+ * the scroll: it is not waited for.
  */
 async function waitStill(page: Page) {
   await page.waitForFunction(
     () => {
       const w = window as unknown as { __still?: { sig: string; frames: number } };
-      const running = document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity);
+      const running = document.getAnimations().some((a) => a.playState === "running" && a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity);
       const sig = Array.from(document.querySelectorAll("body *"), (el) => {
         const r = el.getBoundingClientRect();
         return `${r.x | 0},${r.y | 0},${r.width | 0},${r.height | 0}`;
@@ -114,7 +116,8 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // A screen still loading is not the screen: no skeleton, no «Carico…» (the
   // profile baseline was once a skeleton, and its next run was red for it).
   await expect(page.locator('[data-testid*="skeleton"]')).toHaveCount(0);
-  await expect(page.getByText(/^Carico\b/)).toHaveCount(0);
+  // The machine's load on the phone's profile starts with the same word, and is not a wait.
+  await expect(page.getByText(/^Carico\b(?! del Mac\b)/)).toHaveCount(0);
   // Where the chat pane is on screen (the desktop home restores it), its rows,
   // not its skeleton: a skeleton mounted after the check above became a baseline.
   if (await page.getByTestId("chat-input-area").first().isVisible()) {
@@ -185,11 +188,7 @@ test("MOBILE-CHROME-03 home on a square screen", async ({ page }) => {
 
 test("chat", async ({ page }) => {
   await page.goto(`${E2E_BASE}/tab/chat/${chatId}`);
-  // On the phone the address may land on the list with the chat behind it (the
-  // baseline once was the home): open it the way a finger does, from its row.
-  if (isPhone() && !(await page.getByTestId("chat-input-area").first().isVisible())) {
-    await page.getByText(TOPICS[0]).first().tap();
-  }
+  // On the phone too the address opens the chat itself, not the list in front of it.
   await expect(page.getByTestId("chat-input-area").first()).toBeVisible();
   await expect(page.getByText("Prepara il preventivo")).toBeVisible();
   await settle(page);

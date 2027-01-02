@@ -11,8 +11,9 @@ hermetic(test);
 
 /**
  * A `spawn_agent` call and the results its children report, as the chat draws
- * them (SUBAGENT-16): the call is the sub-agent card, not the generic MCP one,
- * and each result is a card with its status, never the person's bubble.
+ * them (SUBAGENT-16): the call is a message to the child, not the generic MCP
+ * row, and each result a message from it with how it ended, never the person's
+ * bubble.
  *
  * The rows are seeded as the server writes them: the call under its
  * `mcp__topics__` name with the answer the route gives, and one wake row with
@@ -100,57 +101,37 @@ test.describe.serial("La card del sotto-agente", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("ogni esito è una card col suo stato, e la chiamata è la card del sotto-agente", async ({ page }) => {
+  test("ogni esito è un messaggio del figlio col suo stato, e la chiamata un messaggio al figlio", async ({ page }) => {
     await goToApp(page);
     await openTopic(page, topicName);
 
-    // The wake row: three cards, three statuses, no bubble of the person.
-    const row = page.getByTestId("subagent-result-row");
-    await expect(row).toBeVisible();
-    const cards = row.getByTestId("subagent-result-card");
-    await expect(cards).toHaveCount(3);
-    await expect(row.locator(`[data-agent-id="${DONE_ID}"]`)).toHaveAttribute("data-status", "completed");
-    await expect(row.locator(`[data-agent-id="${DONE_ID}"]`)).toContainText("Report: 3 files");
-    await expect(row.locator(`[data-agent-id="${LOST_PROMPT_ID}"]`)).toHaveAttribute("data-status", "undelivered");
-    const stopped = row.locator(`[data-agent-id="${STOPPED_ID}"]`);
-    await expect(stopped).toHaveAttribute("data-status", "stopped");
-    await expect(stopped).toContainText("Sto mappando dove il tool_result finisce");
+    // The wake row: three children, three endings, no bubble of the person.
+    const result = (id: string) => page.locator(`[data-testid="session-message"][data-what="result"][data-direction="from"][data-agent-id="${id}"]`).last();
+    await expect(result(DONE_ID)).toContainText("Report: 3 files");
+    await expect(result(DONE_ID)).toContainText("Sonnet 5.5");
+    await expect(result(LOST_PROMPT_ID).getByTestId("session-message-status")).toHaveAttribute("data-tone", "wait");
+    await expect(result(STOPPED_ID).getByTestId("session-message-status")).toHaveAttribute("data-tone", "muted");
+    await expect(result(STOPPED_ID)).toContainText("Sto mappando dove il tool_result finisce");
     await expect(page.locator('[data-testid="chat-message"][data-role="user"]').filter({ hasText: "subagent-result" })).toHaveCount(0);
 
-    // The call whose prompt never arrived: the sub-agent card, with that state.
-    const call = page.getByTestId("tool-call-row-spawn-undelivered");
-    await expect(call).toBeVisible();
-    // A sub-agent row shows no command name (CHAT-TOOL-14): the card below says who.
-    // A sub-agent row is open by default, and its first click CLOSES it
-    // (CHAT-FOLD-01: what is shown flips, not the stored click). No click.
-    await expect(call.locator("button").first()).toHaveAttribute("aria-expanded", "true");
-    const card = call.getByTestId("spawn-agent-card");
-    await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute("data-agent-id", LOST_PROMPT_ID);
-    // The name is said once, by the row; the card under it does not repeat it.
-    await expect(call).toContainText("dnd-audit");
-    await expect(card.getByTestId("spawn-agent-name")).toHaveCount(0);
-    await expect(card.getByTestId("subagent-result-card")).toHaveAttribute("data-status", "undelivered");
-    // Not the generic MCP card.
+    // The call whose prompt never arrived says that, not «finished».
+    const lost = page.locator('[data-entry="call:spawn-undelivered"]');
+    await expect(lost).toHaveAttribute("data-direction", "to");
+    await expect(lost).toContainText("dnd-audit");
+    await expect(lost).toContainText("Find the call sites of deliverExit.");
+    await expect(lost.getByTestId("session-message-status")).toHaveAttribute("data-tone", "wait");
     await expect(page.getByText("topics · spawn_agent")).toHaveCount(0);
 
     // The finished one shows the model the child really ran.
-    const done = page.getByTestId("tool-call-row-spawn-done");
-    await expect(done.locator("button").first()).toHaveAttribute("aria-expanded", "true");
-    await expect(done.getByTestId("spawn-agent-card")).toHaveAttribute("data-state", "finished");
-    await expect(done.getByTestId("subagent-model").first()).toHaveText("claude-sonnet-5-5");
+    const done = page.locator('[data-entry="call:spawn-done"]');
+    await expect(done.getByTestId("session-message-status")).toHaveAttribute("data-tone", "ok");
+    await expect(done.getByTestId("session-message-facts")).toContainText("Sonnet 5.5");
   });
 
   test("una chiamata in primo piano mostra l'esito che ha restituito", async ({ page }) => {
     await goToApp(page);
     await openTopic(page, topicName);
-    const call = page.getByTestId("tool-call-row-spawn-foreground");
-    await expect(call).toBeVisible();
-    await expect(call.locator("button").first()).toHaveAttribute("aria-expanded", "true");
-    const card = call.getByTestId("spawn-agent-card");
-    await expect(card).toHaveAttribute("data-state", "finished");
-    const result = card.getByTestId("subagent-result-card");
-    await expect(result).toHaveAttribute("data-status", "completed");
-    await expect(result).toContainText("Report: 3 files call deliverExit");
+    await expect(page.locator('[data-entry="call:spawn-foreground"]').getByTestId("session-message-status")).toHaveAttribute("data-tone", "ok");
+    await expect(page.locator(`[data-testid="session-message"][data-what="result"][data-agent-id="${FOREGROUND_ID}"]`)).toContainText("Report: 3 files call deliverExit");
   });
 });

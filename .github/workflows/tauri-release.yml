@@ -24,6 +24,16 @@ name: Release (Tauri)
 #   • `scripts/ship.sh` (or a hand-pushed `tauri-vX.Y.Z` tag) — one-off release.
 #   • workflow_dispatch — manual (re-)run from the Actions tab.
 #
+# `draft_version` (dispatch only) is a TRIAL BUILD of a version main does not have
+# yet: the signed packages and latest.json of the chosen commit, in the draft
+# `tauri-v<version>`, for update-trial.yml. It never publishes, whatever `publish`
+# says, tags nothing and changes no branch:
+#   gh workflow run tauri-release.yml --ref <branch of this file> \
+#     -f draft_version=3.0.0 -f ref=<commit>
+# The draft it makes carries a marker: a new trial of that version replaces it,
+# and so does the real release, which must not ship a trial's packages. NEVER
+# publish that draft by hand: it is a prerelease, named as a trial.
+#
 # `publish: false` (dispatch / workflow_call) holds the release back: the publish
 # job still builds latest.json and checks the assets but skips the final step that
 # flips the draft, so the release stays a draft with every asset and latest.json, and
@@ -47,6 +57,10 @@ on:
         required: false
         type: boolean
         default: true
+      draft_version:
+        description: 'TRIAL BUILD: version X.Y.Z to build into a draft, never published (blank = a normal release)'
+        required: false
+        default: ''
   workflow_call:
     inputs:
       ref:
@@ -66,6 +80,21 @@ on:
 permissions:
   contents: write # GITHUB_TOKEN creates + publishes the GitHub Release
 
+# One run per version at a time: latest.json is uploaded by TAG, so two runs of the
+# same one would write into each other's release.
+concurrency:
+  group: tauri-release-${{ inputs.draft_version && format('tauri-v{0}', inputs.draft_version) || inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  # Empty on a tag push and on workflow_call, which have no such input.
+  DRAFT_VERSION: ${{ inputs.draft_version }}
+  # A trial build is always tauri-v<its version>. Otherwise: explicit on
+  # workflow_call (github.ref_name is "main" there), the ref name on a tag push.
+  RELEASE_TAG: ${{ inputs.draft_version && format('tauri-v{0}', inputs.draft_version) || inputs.tag || github.ref_name }}
+  # In the body of a trial's draft, and nowhere else.
+  TRIAL_MARKER: '<!-- topics-trial-build: never publish -->'
+
 jobs:
   # Create (or reuse) the single draft release for this version and export its id.
   # Uses `gh api` — proven to work with the run's contents:write token — instead of
@@ -76,15 +105,44 @@ jobs:
       contents: write
     outputs:
       release_id: ${{ steps.mk.outputs.release_id }}
+      sha: ${{ steps.resolve.outputs.sha }}
     steps:
+      # checkout fetches at depth 1 and cannot find an abbreviated SHA (a dispatch
+      # with a 9-character ref failed that way on 22/12), so every job gets the
+      # full commit SHA resolved here.
+      - name: Resolve the ref to a full commit SHA
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          sha="$GITHUB_SHA"
+          if [ -n "$REF" ]; then
+            if ! sha="$(gh api "repos/$REPO/commits/$REF" --jq .sha)"; then
+              echo "::error::ref '$REF' does not resolve to a commit"
+              exit 1
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check release tag matches the selected build version
         uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ steps.resolve.outputs.sha }}
+
+      # The commit keeps its own version: the trial's is set on the runner only.
+      - name: Give the trial build its version
+        if: ${{ env.DRAFT_VERSION != '' }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$DRAFT_VERSION" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "draft_version must be X.Y.Z, not '$DRAFT_VERSION'" >&2; exit 1; }
+          bash scripts/bump-version.sh "$DRAFT_VERSION"
 
       - name: Reject a tag that does not match tauri.conf.json
         env:
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           set -euo pipefail
           case "$TAG" in
@@ -102,14 +160,14 @@ jobs:
       # when the release is published. Publishing by hand later would then create a
       # NEW tag, and a tauri-v* tag push re-fires this workflow, which would make a
       # second draft. So the tag is made now, through git/refs with GITHUB_TOKEN,
-      # whose pushes never start another workflow. HEAD is the checked-out commit
-      # (inputs.ref may be a branch name, and git/refs needs a SHA).
+      # whose pushes never start another workflow. HEAD is the checked-out commit,
+      # the resolved SHA that git/refs needs.
       - name: Create the tag now (publish=false only)
-        if: ${{ format('{0}', inputs.publish) == 'false' }}
+        if: ${{ env.DRAFT_VERSION == '' && format('{0}', inputs.publish) == 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           set -euo pipefail
           sha="$(git rev-parse HEAD)"
@@ -129,21 +187,52 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          # tag: explicit on workflow_call (github.ref_name is "main" there); the
-          # ref name on a tag push / dispatch. commitish: the exact commit to tag
-          # (the bumped commit on workflow_call; the tag's own commit otherwise).
-          TAG: ${{ inputs.tag || github.ref_name }}
-          COMMITISH: ${{ inputs.ref || github.sha }}
+          # commitish: the exact commit to tag (the bumped commit on
+          # workflow_call; the tag's own commit otherwise).
+          TAG: ${{ env.RELEASE_TAG }}
+          COMMITISH: ${{ steps.resolve.outputs.sha }}
         run: |
           set -euo pipefail
-          id="$(gh api "repos/$REPO/releases" \
-                 --jq "map(select(.tag_name==\"$TAG\")) | .[0].id // empty")"
+          found="$(gh api "repos/$REPO/releases?per_page=100" \
+                     --jq "map(select(.tag_name==\"$TAG\")) | .[0] // empty")"
+          id="" draft="" trial=""
+          if [ -n "$found" ]; then
+            id="$(jq -r .id <<<"$found")"
+            draft="$(jq -r .draft <<<"$found")"
+            trial="$(jq -r --arg m "$TRIAL_MARKER" '(.body // "") | contains($m)' <<<"$found")"
+          fi
+          if [ -n "$DRAFT_VERSION" ]; then
+            # A trial touches nothing it did not make itself.
+            if [ -n "$id" ] && { [ "$draft" != true ] || [ "$trial" != true ]; }; then
+              echo "::error::$TAG already has a release that is not a trial draft: a trial build leaves it alone"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+              echo "::error::the tag $TAG already exists: that version is taken"
+              exit 1
+            fi
+          fi
+          # A trial draft is replaced, never reused: its packages and the commit
+          # it would tag are of another build.
+          if [ "$trial" = true ] && [ "$draft" = true ]; then
+            gh api -X DELETE "repos/$REPO/releases/$id"
+            echo "Removed the trial draft $id of $TAG"
+            id=""
+          fi
           if [ -z "$id" ]; then
+            # A trial is a prerelease: published by hand by mistake it still does not
+            # become "latest", which is what the updater reads. And it says so in sight.
+            body="" name="Topics ${TAG#tauri-}" pre=false
+            if [ -n "$DRAFT_VERSION" ]; then
+              body="$TRIAL_MARKER **Trial build. Do not publish this draft.**"
+              name="$name (trial, do not publish)" pre=true
+            fi
             id="$(gh api -X POST "repos/$REPO/releases" \
                     -f tag_name="$TAG" \
                     -f target_commitish="$COMMITISH" \
-                    -f name="Topics ${TAG#tauri-}" \
-                    -F draft=true -F prerelease=false --jq .id)"
+                    -f name="$name" \
+                    -f body="$body" \
+                    -F draft=true -F prerelease="$pre" --jq .id)"
             echo "Created draft release $id for $TAG @ $COMMITISH"
           else
             echo "Reusing existing draft release $id for $TAG"
@@ -162,20 +251,27 @@ jobs:
           - { os: macos-15, args: '--target universal-apple-darwin' }
           - { os: windows-latest, args: '' }
           # deb + rpm only: AppImage bundling runs linuxdeploy, which fails
-          # opaquely on the ~100MB bun server sidecar even with NO_STRIP
+          # opaquely on a large server sidecar even with NO_STRIP
           # (takes 2 and 3 of tauri-v2.1.0). deb+rpm don't use linuxdeploy.
-          - { os: ubuntu-latest, args: '--bundles deb,rpm' }
+          # An OLD Ubuntu on purpose: a binary asks for the glibc of the machine
+          # that linked it. Built on 26.04 the app asked for 2.43 and did not start
+          # on 24.04 (RELEASE-13). GitHub retires this image on 2027-04-17, with
+          # brownouts from 2027-03-23: move to ubuntu-24.04, the ceiling, by then.
+          - { os: ubuntu-22.04, args: '--bundles deb,rpm' }
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     steps:
-      # workflow_call passes the bumped commit SHA; a tag push resolves the tag;
-      # dispatch uses its (optional) input or the selected ref. inputs.* is the
-      # trusted output of auto-bump (git rev-parse) or a manual dispatch — never
-      # external/untrusted content, so it's safe in ref:.
+      # The commit create-release resolved: the bumped commit on workflow_call, the
+      # tag's commit on a tag push, the optional input or selected ref on dispatch.
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.create-release.outputs.sha }}
+
+      - name: Give the trial build its version
+        if: ${{ env.DRAFT_VERSION != '' }}
+        shell: bash
+        run: bash scripts/bump-version.sh "$DRAFT_VERSION"
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -195,6 +291,11 @@ jobs:
             desktop-tauri/src-tauri
             desktop-tauri/pty-bridge
             desktop-tauri/webrtc-bridge
+            native/turn-host
+            server-rs
+            native/server-claude-code
+          # target/ holds build scripts linked against the image's glibc.
+          key: ${{ matrix.os }}
 
       - name: Linux WebKitGTK + tray build deps
         if: runner.os == 'Linux'
@@ -203,15 +304,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - name: Install server deps (for the sidecar compile)
+      - name: Install dependencies (client build)
         run: bun install --frozen-lockfile
 
-      # Compile the Bun server into a self-contained sidecar binary named with the
-      # Rust target triple Tauri's externalBin expects. WITHOUT this the installed
-      # app serves the UI but has no data server on a virgin machine (blank
-      # "connecting"). macOS builds a UNIVERSAL sidecar (arm64+x86_64 via lipo) to
-      # match the universal .app. See scripts/build-server-sidecar.sh + PORTING-PLAN
-      # W-A. The script also regenerates the embedded-migrations manifest first.
+      # Compile the Rust server and the daemon of its chats into sidecar binaries
+      # named with the Rust target triple Tauri's externalBin expects. WITHOUT this
+      # the installed app serves the UI but has no data server on a virgin machine
+      # (blank "connecting"). macOS builds them UNIVERSAL (arm64+x86_64 via lipo) to
+      # match the universal .app. See scripts/build-server-sidecar.sh.
       - name: Build server sidecar (macOS universal)
         if: runner.os == 'macOS'
         run: ./scripts/build-server-sidecar.sh macos
@@ -272,7 +372,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: desktop-tauri/src-tauri/binaries/webrtc-bridge-*
-          key: webrtc-bridge-${{ runner.os }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('desktop-tauri/webrtc-bridge/src/**', 'desktop-tauri/webrtc-bridge/Cargo.toml', 'desktop-tauri/webrtc-bridge/Cargo.lock', 'scripts/build-webrtc-bridge.sh') }}
+          key: webrtc-bridge-${{ runner.os }}-${{ matrix.os }}-${{ steps.rustc.outputs.version }}-${{ hashFiles('desktop-tauri/webrtc-bridge/src/**', 'desktop-tauri/webrtc-bridge/Cargo.toml', 'desktop-tauri/webrtc-bridge/Cargo.lock', 'scripts/build-webrtc-bridge.sh') }}
       - name: Build WebRTC bridge sidecar (macOS universal)
         if: runner.os == 'macOS' && steps.webrtc-bridge-cache.outputs.cache-hit != 'true'
         run: ./scripts/build-webrtc-bridge.sh macos
@@ -283,6 +383,23 @@ jobs:
       - name: Build WebRTC bridge sidecar (Linux)
         if: runner.os == 'Linux' && steps.webrtc-bridge-cache.outputs.cache-hit != 'true'
         run: ./scripts/build-webrtc-bridge.sh linux
+
+      # Build the Rust turn host sidecar (binaries/turn-host-<triple>). Native turns
+      # run only in this binary, and an installed app has no source tree to build it
+      # from: the compiled server finds it beside its own executable
+      # (turn-host-binary.ts turnHostBinary). WITHOUT it every native turn fails in the
+      # chat. See scripts/build-turn-host-sidecar.sh. Must run BEFORE tauri build so the
+      # externalBin (tauri.conf.json) resolves.
+      - name: Build turn host sidecar (macOS universal)
+        if: runner.os == 'macOS'
+        run: ./scripts/build-turn-host-sidecar.sh macos
+      - name: Build turn host sidecar (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: ./scripts/build-turn-host-sidecar.sh windows
+      - name: Build turn host sidecar (Linux)
+        if: runner.os == 'Linux'
+        run: ./scripts/build-turn-host-sidecar.sh linux
 
       - name: Build client (Vite → public/, the Tauri frontendDist)
         working-directory: client
@@ -427,10 +544,9 @@ jobs:
           # unsigned, non-auto-updating (but runnable) build.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # linuxdeploy strips every binary in the AppDir by default and chokes on
-          # the bun-compiled server sidecar ("failed to run linuxdeploy", tauri-v2.1.0
-          # take-2). Bun single-file executables embed their JS payload past the ELF
-          # sections and don't survive strip anyway. Linux-only effect.
+          # linuxdeploy strips every binary in the AppDir by default and failed on the
+          # server sidecar of the time ("failed to run linuxdeploy", tauri-v2.1.0
+          # take-2). Linux-only effect.
           NO_STRIP: true
           # macOS code signing — le variabili le esporta il passo «Prepara la
           # firma macOS» qui sopra, e SOLO se un certificato c'è davvero.
@@ -457,11 +573,17 @@ jobs:
           # all three builds, from the release assets and their real signatures.
           # This prevents concurrent release-asset replacement.
           releaseId: ${{ needs.create-release.outputs.release_id }}
-          tagName: ${{ inputs.tag || github.ref_name }}
+          tagName: ${{ env.RELEASE_TAG }}
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: false
           args: ${{ matrix.args }}
+
+      # Every program inside the built .deb (the .rpm carries the same ones). A red
+      # leg leaves the release a draft: `publish` flips it only when every build passed.
+      - name: The Linux packages start on glibc 2.39
+        if: runner.os == 'Linux'
+        run: bun scripts/check-linux-glibc.ts 2.39 desktop-tauri/src-tauri/target/release/bundle/deb/*.deb
 
   # Porta la draft in pubblicata. IL CANCELLO SONO GLI ASSET, non l'exit code
   # dei build.
@@ -489,6 +611,17 @@ jobs:
   # partirebbe proprio quando un build e' rosso, che e' precisamente il caso da
   # recuperare. `create-release` deve invece essere riuscito davvero — senza la
   # sua `release_id` non c'e' niente da misurare ne' da pubblicare.
+
+      # The signed app must still run its own server: the hardened runtime denied it the JIT,
+      # and releases shipped that way because nothing ever launched the packaged binary.
+      - name: The packaged server answers (signed macOS bundle)
+        if: runner.os == 'macOS'
+        run: |
+          server="$PWD/desktop-tauri/src-tauri/target/universal-apple-darwin/release/bundle/macos/Topics.app/Contents/MacOS/topics-server-rust"
+          codesign -dv "$server" 2>&1 | grep -E 'flags=|Signature=' || true
+          SMOKE_BIN="$server" SMOKE_TRIES=240 ./scripts/build-server-sidecar.sh smoke
+
+
   publish:
     needs: [create-release, build]
     # The job always runs: with publish=false it still composes latest.json,
@@ -501,7 +634,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ needs.create-release.outputs.sha }}
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -525,7 +658,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ID: ${{ needs.create-release.outputs.release_id }}
-          TAG: ${{ inputs.tag || github.ref_name }}
+          TAG: ${{ env.RELEASE_TAG }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/signatures"
@@ -567,12 +700,31 @@ jobs:
 
       # `format` and not `inputs.publish != false`: on a tag push `inputs` is empty
       # and null == false in an expression, which would skip the publish there.
+      # Two locks keep a trial build a draft: this step is skipped, and refuses by
+      # itself, a trial draft found under this id included.
       - name: Publish the release
-        if: ${{ format('{0}', inputs.publish) != 'false' }}
+        if: ${{ format('{0}', inputs.draft_version) == '' && format('{0}', inputs.publish) != 'false' && needs.build.result == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           ID: ${{ needs.create-release.outputs.release_id }}
         run: |
           set -euo pipefail
+          [ -z "$DRAFT_VERSION" ] || { echo "::error::a trial build is never published" >&2; exit 1; }
+          body="$(gh api "repos/$REPO/releases/$ID" --jq '.body // ""')"
+          case "$body" in
+            *"$TRIAL_MARKER"*) echo "::error::release $ID is a trial draft: it is never published" >&2; exit 1 ;;
+          esac
           gh api -X PATCH "repos/$REPO/releases/$ID" -F draft=false -f make_latest=true --jq '.html_url'
+
+      - name: The trial build is still a draft
+        if: ${{ env.DRAFT_VERSION != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          [ "$(gh api "repos/$REPO/releases/$ID" --jq .draft)" = true ] || { echo "::error::release $ID is public" >&2; exit 1; }
+          echo "Draft $RELEASE_TAG is ready. Try the update to it with:"
+          echo "  gh workflow run update-trial.yml --ref <branch> -f to=$RELEASE_TAG"

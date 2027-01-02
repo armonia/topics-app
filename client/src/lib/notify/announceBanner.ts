@@ -17,6 +17,7 @@
 import type { AttentionAnnounce } from '../../../../shared/attention';
 import { taskIdOfSubject, topicIdOfSubject } from '../../../../shared/attention';
 import type { NotifyAction } from '../../../../shared/notify-actions';
+import { DEFAULT_NOTICE_SOUND, type NoticeDeviceChannel, type NoticeRoute, type NoticeSound } from '../../../../shared/notice-routing';
 import type { NotifyTarget } from './notifyTarget';
 
 export interface AnnounceSettings {
@@ -26,6 +27,8 @@ export interface AnnounceSettings {
   notifyEvenWhenFocused: boolean;
   /** This device has a live push subscription: the push speaks for what it covers. */
   pushSubscribed: boolean;
+  /** Which channel this device is. */
+  device: NoticeDeviceChannel;
 }
 
 export interface AnnounceBanner {
@@ -37,6 +40,8 @@ export interface AnnounceBanner {
   tag: string;
   target: NotifyTarget | null;
   actions?: NotifyAction[];
+  /** Null: this one is silent. */
+  sound: NoticeSound | null;
 }
 
 /** The highest epoch already announced (or seen at init) per subject, in this window. */
@@ -106,12 +111,16 @@ export function announceBannerOf(raw: unknown, settings: AnnounceSettings, ledge
   const bornSeen = frame.bornSeen === true;
   if (bornSeen && !settings.notifyEvenWhenFocused) return null;
   if (settings.pushSubscribed && !bornSeen) return null;
+  // Only an explicit no stops it: a route that is missing or incomplete lets the notice through.
+  const route = announce.route as Partial<NoticeRoute> | undefined;
+  if (route?.[settings.device] === false) return null;
   return {
     claimKey: `${subject}#${row.epoch}`,
     title: announce.title,
     body: announce.body,
     tag: announce.tag || subject,
     target: announceTarget(subject),
+    sound: route?.sound === undefined ? DEFAULT_NOTICE_SOUND : route.sound,
     ...(announce.actions?.length ? { actions: announce.actions } : {}),
   };
 }

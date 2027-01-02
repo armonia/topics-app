@@ -22,9 +22,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { mismatchedPrecompressedSiblings, missingBundleAssets } from "../server/lib/client-bundle";
-import { isInsideDir } from "../server/lib/path-containment";
-import { realPathForNewEntry } from "../server/lib/real-path";
+import { mismatchedPrecompressedSiblings, missingBundleAssets } from "./lib/bundle/client-bundle";
+import { isInsideDir } from "./lib/bundle/path-containment";
+import { realPathForNewEntry } from "./lib/bundle/real-path";
 import { publishBundle } from "./build-client-publish";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
@@ -37,9 +37,18 @@ function fail(msg: string): never {
   process.exit(1);
 }
 
+/**
+ * A process killed from outside (SIGKILL: the memory ceiling of a CI slice) has no exit status. Reported
+ * as "exit 1" it read like a broken build (merge group of #5344, 24/12: vite died while rendering, no
+ * error printed, and the group went red). It says so, and gets one more try.
+ */
 function run(cmd: string[], cwd: string): number {
-  const r = spawnSync(cmd[0], cmd.slice(1), { cwd, stdio: "inherit", env: process.env });
-  return r.status ?? 1;
+  for (let attempt = 1; ; attempt++) {
+    const r = spawnSync(cmd[0], cmd.slice(1), { cwd, stdio: "inherit", env: process.env });
+    if (r.status !== null) return r.status;
+    console.error(`! ${cmd.slice(1, 3).join(" ")} was killed (${r.signal ?? r.error?.message ?? "no status"}), attempt ${attempt} of 2`);
+    if (r.signal !== "SIGKILL" || attempt === 2) return 1;
+  }
 }
 
 function buildInto(outDir: string): void {

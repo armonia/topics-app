@@ -37,9 +37,10 @@ import { mkdirSync, writeFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 import { E2E_BASE } from "./helpers/test-server";
+import { boardCommand } from "./helpers/board-sheet";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -47,8 +48,8 @@ const BASE = E2E_BASE;
 const STAMP = Date.now();
 const PATH_A = `${canonicalTmpRoot()}/e2e-edges-alfa-${STAMP}`;
 const PATH_B = `${canonicalTmpRoot()}/e2e-edges-zeta-${STAMP}`;
-const ID_A = boardIdForPath(PATH_A);
-const ID_B = boardIdForPath(PATH_B);
+const ID_A = boardIdFor(PATH_A);
+const ID_B = boardIdFor(PATH_B);
 const MEDIA_DIR = join(homedir(), ".topics", "media", "board-tabella");
 const STAGE = process.env.SCROLL_EDGES_STAGE === "before" ? "before" : "after";
 const STATUSES = ["backlog", "todo", "in_progress", "review", "done"] as const;
@@ -65,6 +66,7 @@ const firstTodo: Record<string, string> = {};
 
 async function createTask(request: Req, board: string, text: string, status: string) {
   // Born in Todo (the API refuses a card created straight into Done), then moved to where the case needs it.
+  await ensureBoardProject(request, board);
   const res = await request.post(`${BASE}/api/boards/${board}/tasks`, { data: { text, status: "todo" } });
   expect(res.ok(), `POST ${text}`).toBe(true);
   const { id } = (await res.json()) as { id: string };
@@ -83,14 +85,14 @@ async function openBoard(page: Page) {
     // Keep the config's preset and showDone: only the per-board view choices start clean.
     for (const k of Object.keys(localStorage)) if (viewKeys.some((v) => k === v || k.startsWith(`${v}:`))) localStorage.removeItem(k);
   });
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
   await expect(page.locator(`[data-task-card="${firstTodo[ID_A]}"]`)).toBeVisible({ timeout: 15000 });
 }
 
 async function groupByProject(page: Page) {
-  await page.getByTestId("board-group-by").click();
+  await (await boardCommand(page, "board-group-by")).click();
   await page.getByRole("option", { name: "Progetto", exact: true }).click();
   await expect(page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`)).toBeVisible();
 }

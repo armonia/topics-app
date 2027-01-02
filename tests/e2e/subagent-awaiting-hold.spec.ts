@@ -35,6 +35,7 @@ import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_BASE, E2E_DATA_DIR, E2E_HOME, daemonAuthHeaders } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
+import { openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -119,6 +120,7 @@ test("with the provider held, a finished child is not working and its result is 
     const doneId = await spawnNativeChild(request, sessionKey, DONE_NAME, "SCEN:kiddone report at once");
     agents.push(doneId);
 
+    await openChatWork(page);
     const strip = page.getByTestId("subagents-strip");
     const waitingRow = strip.locator(`[data-testid="subagent-row"][data-subagent-id="${waitingId}"]`);
 
@@ -126,7 +128,7 @@ test("with the provider held, a finished child is not working and its result is 
     //    is still in force: the card written ahead of the turn, not the late line that says it was
     //    shown (`data-shown`). A child whose card is in the chat is told there, once, and leaves the
     //    strip (`told` in `SubAgentsStrip`): what is checked is that no row of it says `working`.
-    const resultCard = page.locator(`[data-testid="subagent-result-row"]:not([data-shown]) [data-testid="subagent-result-card"][data-agent-id="${doneId}"]`);
+    const resultCard = page.locator(`[data-testid="session-message"][data-what="result"][data-agent-id="${doneId}"]`);
     await expect(resultCard).toBeVisible({ timeout: 30_000 });
     await expect(resultCard).toContainText(DONE_REPORT);
     await expect(notice, "the hold is still in force when the card shows").toBeVisible();
@@ -144,10 +146,10 @@ test("with the provider held, a finished child is not working and its result is 
     const staged = await request.post(`${E2E_BASE}/api/test/subagent-phase`, { data: { id: waitingId, phase: "waiting-results" } });
     expect(staged.ok(), await staged.text()).toBe(true);
     await expect(waitingRow).toHaveAttribute("data-state", "awaiting", { timeout: 15_000 });
-    // The clock, no loader: nothing of its own runs.
-    await expect(waitingRow.locator("svg.lucide-clock")).toHaveCount(1);
-    // The loader is a canvas (`SparkLoader`): the row of a child at work has one, this has none.
-    await expect(waitingRow.locator("canvas")).toHaveCount(0);
+    // The pending loader (the slow indigo orbit), not a grey clock: it waits on its own work.
+    await expect(waitingRow).toHaveAttribute("data-loader-state", "pending");
+    await expect(waitingRow.locator("svg.lucide-clock")).toHaveCount(0);
+    await expect(waitingRow.locator("canvas")).toHaveCount(1);
     // The ended row keeps its mark, and both rows are on screen together.
     await expect(strip.getByTestId("subagent-row")).toHaveCount(2);
     await expect(endedRow).toHaveAttribute("data-state", "ended");

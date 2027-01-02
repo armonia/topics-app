@@ -1,9 +1,9 @@
 /**
- * One ORBIT flow (orbit-flow, `/flussi/:flow`): the one drawing of a flow (`FlowCanvas`) with the
+ * One VERDEA flow (orbit-flow, `/flussi/:flow`): the one drawing of a flow (`FlowCanvas`) with the
  * live cards at each step, the way to the list of cards with the flow on the filter, the pause (needs
  * `edit:structure`) and the try on yesterday's cases (needs `run:tests`, a
  * job with progress whose result stays on the page). Where the flow splits by case (the reports
- * of ORBIT, the PEC of the Consorzio) the lanes stand side by side inside the drawing and the
+ * of VERDEA, the PEC of the Consorzio) the lanes stand side by side inside the drawing and the
  * cards at the split step go to the lane they belong to.
  */
 import type { ReactNode } from 'react';
@@ -14,7 +14,6 @@ import { OpsFlowScreen } from '../../../../ui/orbit/OpsFlowScreen';
 import { ActorBadge, CardLink } from '../../../../ui/orbit/WorkParts';
 import { Chip } from '../../../../ui/primitives/Chip';
 import { KeyValue, PanelHeading, PanelSection, SidePanel } from '../../../../ui/primitives/Panel';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { CanvasNode } from '../../../../ui/flows/model';
 import type { OpsFlow, OrbitCard } from '../../../../ui/fixtures/orbit-org/types';
 import { agentById, personaById, world } from '../../world';
@@ -75,7 +74,7 @@ function SideRows({ flow, ctx }: { flow: OpsFlow; ctx: ScreenCtx }) {
                 type="button"
                 onClick={() => openDaFare(ctx, { view: 'kanban', flow: flow.id, stage: s.id })}
                 data-tip={`${side.stagesOpen} · ${s.label}`}
-                className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-1 text-left text-prose hover:bg-app-hover', FOCUS_RING)}
+                className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 py-1 text-left text-prose hover:bg-app-hover')}
               >
                 <span className="min-w-0 flex-1 text-app-text">{s.label}</span>
                 <span className="tabular-nums font-semibold text-app-text">{summary.counts[s.id]}</span>
@@ -104,7 +103,7 @@ function SideRows({ flow, ctx }: { flow: OpsFlow; ctx: ScreenCtx }) {
                     <button
                       type="button"
                       onClick={() => card && ctx.go(SP.card(card.id))}
-                      className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-md px-2 py-1 text-left hover:bg-app-hover', FOCUS_RING)}
+                      className={clsx('-mx-2 flex w-[calc(100%+1rem)] items-start gap-2 rounded-md px-2 py-1 text-left hover:bg-app-hover')}
                     >
                       <span className="shrink-0 text-prose font-semibold tabular-nums text-primary dark:text-primary-dark">{c.card}</span>
                       <span className="min-w-0 flex-1 text-compact leading-5 text-app-text-secondary">
@@ -150,7 +149,7 @@ export function FlowPlace({ ctx, id }: { ctx: ScreenCtx; id: string }) {
           <button
             type="button"
             onClick={() => openDaFare(ctx, { view: 'kanban', flow: flow.id, stage })}
-            className={clsx('h-6 rounded-md px-1.5 text-mini text-primary hover:underline dark:text-primary-dark', FOCUS_RING)}
+            className={clsx('h-6 rounded-md px-1.5 text-mini text-primary hover:underline dark:text-primary-dark')}
           >
             {f.more(here.length - CARDS_PER_STEP)}
           </button>

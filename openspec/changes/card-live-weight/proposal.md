@@ -7,7 +7,7 @@
 
 ## Cosa cambia
 - **Peso vivo per card** (`server/lib/card-live-weight.ts`): sul battito da 10 s del dispatcher, dalla stessa tabella dei processi che il battito già legge, memoria e CPU della sessione di ogni card (agente, MCP, shell, quota del server) e il disco dai contatori per pid. Ora e picco. Il costo della misura si cronometra a ogni lettura e si espone.
-- **Ammissione sulla misura** (`dispatch-card-price.ts`): una card letta almeno 3 volte nei due minuti riserva max(picco − ora, picco dei suoi check; senza misura il pavimento di 4 GB). Ciò che tiene ora è già fuori dalla memoria disponibile del kernel. Una card mai letta (il primo battito) tiene il prezzo di prima. Il voto del metro per board usa anche il picco vivo, così il prezzo della card nuova scende a misura.
+- **Ammissione sulla misura** (`dispatch-card-price.ts`): una card letta almeno 3 volte nei due minuti riserva max(picco − ora, picco dei suoi check; senza misura il pavimento di 4 GB, o il solo agente se la board non dichiara check locali). Ciò che tiene ora è già fuori dalla memoria disponibile del kernel. Una card mai letta (il primo battito) tiene il prezzo di prima. Il voto del metro per board usa anche il picco vivo, così il prezzo della card nuova scende a misura.
 - **Board**: chip «1,6 GB · 2,3% CPU» (sessione più albero dei check) sulla riga di ogni card in corso (picco e disco nel tooltip), e nei dettagli del carico la somma delle card in volo con il costo della misura.
 
 ## Barra

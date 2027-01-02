@@ -486,6 +486,11 @@ Il tool dichiara `{ ...MODIFICA, destructiveHint: true, openWorldHint: true }`
 nega come ogni tool non di sola lettura, e il test «ogni tool dichiara se è di
 sola lettura» lo copre senza modifiche.
 
+A `pre-tool` hook on `run_command` SHALL receive in `tool_input` both `command`
+and `description`, the name the caller gave the command, and `description` SHALL
+be the empty string when none was given, so that a hook can require a name. The
+Bun route and the Rust route SHALL send the same payload.
+
 #### Scenario: il comando parte e diventa una riga
 - **GIVEN** una topic legata a un progetto
 - **WHEN** l'agente chiama `run_command` con `zsh -c 'echo tick 1; sleep 1; echo tick 2'`
@@ -521,6 +526,12 @@ sola lettura» lo copre senza modifiche.
 - **GIVEN** la sessione del coordinatore globale della board
 - **WHEN** chiama `run_command`
 - **THEN** la route risponde 403 `orchestrator_topic_invariant`, come per gli script
+
+#### Scenario: the pre-tool hook sees the name of the command
+- **GIVEN** a `pre-tool` hook on `run_command`
+- **WHEN** the agent calls `run_command` with a `description`, and then without one
+- **THEN** the hook reads that text in `tool_input.description` the first time
+- **AND** an empty string the second time
 
 ### Requirement: CMDRUN-02 — Il pannello Processi mostra il comando con log dal vivo, stato, Stop ed esito
 
@@ -582,7 +593,7 @@ perché il comando lo tiene aperto in append e continua a scriverci in fondo.
 #### Scenario: un comando verboso non riempie il disco
 - **GIVEN** un comando che stampa 3 MB e resta acceso
 - **WHEN** il server ha letto quell'output
-- **THEN** il suo file di log non supera 500 KB
+- **THEN** il suo file di log non supera 1 MB
 - **AND** all'uscita finisce ancora con le ultime righe stampate
 
 #### Scenario: nessun file d'uscita
@@ -611,11 +622,15 @@ output, dichiarate dato non fidato come in `read_process_output`.
 - **Una volta sola:** consegnato = esiste nella sessione una riga con il blocco
   `process-exit` di quel `processId`. Si controlla prima di spedire, e al boot
   per ogni comando finito con `wake` e senza quella riga.
+- **Insieme:** i comandi della stessa topic finiti mentre non la si poteva
+  avvisare partono in un messaggio solo, con un blocco `process-exit` per
+  ciascuno.
 
 Niente sveglia quando: `wake: false`; la topic è cancellata, o archiviata e
 nessuna card in corso la possiede (l'esito resta nel pannello: la topic di un
 agente della board nasce archiviata e riceve la sveglia finché la sua card è in
-corso, la stessa regola delle sveglie del CLI in `server/lib/wake-adoption.ts`); il comando è stato fermato da Stop nel pannello o da
+corso, o la chat ha lanciato il comando dopo che una persona l'aveva
+archiviata: la stessa regola delle sveglie del CLI in `server/lib/wake-adoption.ts`); il comando è stato fermato da Stop nel pannello o da
 `stop_process`; un `wait_for_process` della stessa sessione era aperto su quel
 processo quando è uscito (`watchesForProcess`, `server/lib/process-wait.ts:191`),
 perché quel turno l'esito l'ha già. Lo stesso quando il comando esce senza
@@ -685,6 +700,12 @@ dispatcher qui sopra è la rete per l'agente che chiude il turno lo stesso.
 - **WHEN** esce
 - **THEN** la topic riceve una sola riga marcata `process-exit` che contiene `exit 3` e `tick 2`
 - **AND** parte un turno dell'agente su quella riga
+
+#### Scenario: la sveglia aspetta il rinvio dopo un guasto, anche in una chat archiviata ma viva
+- **GIVEN** una chat archiviata da una persona che dopo vi ha scritto, con il turno che ha lanciato il comando tagliato da un guasto di rete
+- **WHEN** il comando esce
+- **THEN** la sveglia aspetta che la ripresa abbia rimandato il messaggio della persona
+- **AND** se l'archiviazione è arrivata dopo quel messaggio nessun rinvio è dovuto, e la sveglia non lo aspetta
 
 #### Scenario: un turno in volo non perde la sveglia
 - **GIVEN** un turno in corso sulla topic quando il comando esce

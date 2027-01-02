@@ -218,6 +218,19 @@ concordano non sono rumore.
 Una linea di partenza ILLEGGIBILE SHALL essere DENUNCIATA, non saltata, e un
 numero scritto come testo NON SHALL spegnere in silenzio la voce che descrive.
 
+Il banco delle rotte SHALL, quando ha il commit di base, servirlo e misurarlo
+nello stesso giro di HEAD sulla stessa macchina: la linea di partenza è quella.
+Una rotta passa con due coppie di server nuovi in regola ed è rossa con tre coppie
+lente, così una sola coppia disturbata non decide né in un senso né nell'altro.
+
+#### Scenario: lo stesso commit su runner di velocità diverse
+- **GIVEN** un runner più lento di quello su cui è stata registrata la cifra
+- **THEN** il confronto con la base SHALL dare lo stesso esito
+
+#### Scenario: un rallentamento nella rotta
+- **GIVEN** un ritardo finto nel solo HEAD
+- **THEN** SHALL essere rosso
+
 #### Scenario: una macchina più lenta della linea di partenza
 - **GIVEN** una cadenza troppo bassa per il budget
 - **THEN** SHALL essere dichiarato non misurabile
@@ -788,33 +801,6 @@ suite.
 - **GIVEN** un percorso esplicito
 - **THEN** SHALL essere eseguito solo quello
 
-### Requirement: GATE-17 — L'ordine dei router è una tabella, e due router che rivendicano la stessa rotta si vedono ROSSI
-
-Le richieste `/api/*` SHALL passare dai router nell'ordine di UNA tabella
-esplicita (`API_ROUTER_ORDER`, `server/route-table.ts`): il primo che risponde
-vince, chi restituisce null lascia passare la richiesta al successivo, un router
-che esiste solo sotto una condizione SHALL tenere il suo posto e dichiarare la
-condizione. Prima l'ordine esisteva solo come catena di 45 `||` dentro `fetch`,
-e nessuno poteva leggerlo né fissarlo.
-
-L'ordine SHALL essere fissato da un test con la lista d'oro dei nomi: cambiarlo
-è un cambio di precedenza, e si fa apposta, mai come effetto collaterale.
-
-Un cancello (`check:route-shadowing`) SHALL leggere i predicati di percorso dei
-router veri e uscire NON-ZERO quando un router più avanti rivendica un metodo e
-un percorso che uno più indietro rivendica già, nominando i due file con la
-riga. Una sovrapposizione esaminata e voluta SHALL stare in una lista scritta
-con il motivo, e una voce della lista che non trova più niente SHALL essere
-rossa. Il cancello NON SHALL cambiare la precedenza: riporta.
-
-#### Scenario: due router sulla stessa rotta
-- **GIVEN** un router che rivendica `GET /api/x` dopo un altro che la rivendica già
-- **THEN** il cancello SHALL uscire 1, nominando entrambi i file
-
-#### Scenario: l'ordine cambiato per sbaglio
-- **GIVEN** due router scambiati di posto nella tabella
-- **THEN** il test della lista d'oro SHALL fallire
-
 ### Requirement: GATE-18 — La sincronizzazione col PC Windows toglie solo cio' che ha spedito
 
 `tools/topwin sync` SHALL togliere dalla copia sul PC solo i file che una sync
@@ -1077,7 +1063,7 @@ il commit precedente di main ha un push run di `ci.yml` concluso `success`.
 Il gateway esterno di agenti è spento dal 03/11/2026 e Topics ne ha tolto ogni
 pezzo. Il suo nome SHALL comparire solo nei registri dell'elenco chiuso
 (changelog, change archiviate, risultati dei banchi, migrazioni già applicate,
-la vecchia radice dati in `server/lib/data-dir.ts`). Un file fuori elenco che lo
+la vecchia radice dati in `scripts/lib/state/data-dir.ts`). Un file fuori elenco che lo
 riporta SHALL far fallire il cancello, indicando il file.
 
 #### Scenario: La parola rimessa in un file qualunque
@@ -1363,8 +1349,14 @@ con `verdict` verde in ogni tentativo; in quel caso `ci.yml` salta proof e super
 provato. Un `verdict` rosso in un tentativo, una run su un altro SHA o un errore dell'API SHALL dare
 `proven=false` e la suite piena.
 
+Quando il commit e' provato, `queue-proof` SHALL dire anche quale run lo ha provato, e il job `living-doc` del push
+SHALL pubblicare su spec-flow i report di quella run: main non lancia test, e senza di essi la pagina resta ferma.
+
 #### Scenario: gruppo verde sullo stesso SHA
 - **THEN** il commit e' provato e main non rifà la suite
+
+#### Scenario: la pagina di spec-flow su un commit gia' provato dalla coda
+- **THEN** `living-doc` parte sul push e scarica i report dalla run del gruppo di merge
 
 #### Scenario: un tentativo rosso, un altro verde
 - **THEN** non e' provato
@@ -1515,7 +1507,34 @@ scartato NON SHALL essere rilanciati.
 #### Scenario: un rosso vero accanto all'affamato
 - **THEN** nessun rilancio
 
+I job che riassumono i loro `needs` (`verdict`, `check`, `unit`) e finiscono in `failure` NON SHALL contare
+come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
+
+#### Scenario: `changes` mai preso e `verdict` rosso di conseguenza
+- **THEN** la run SHALL essere rilanciata
+
 #### Scenario: un gruppo della merge queue affamato
+- **THEN** nessun rilancio
+
+Vale anche per il rilascio dell'app (`Auto-bump`): senza un Mac la versione resta in bozza e nessuno la riceve. Lì
+il giro successivo è sempre più nuovo e non pubblica niente, quindi NON SHALL contare come superamento. Un rilascio
+più nuovo già partito sì: ripubblicare il vecchio lo renderebbe l'ultimo per tutti.
+
+#### Scenario: il Mac del rilascio non arriva mai
+- **THEN** il rilascio SHALL essere rilanciato, se nessun rilascio più nuovo è partito
+
+Un job annullato con l'annotazione «exceeded the maximum execution time» SHALL contare come affamato quando
+l'unico passo annullato o fallito è `actions/checkout`: non ha giudicato niente. Una scadenza in un altro passo e
+un annullamento a mano restano rossi. Il 26/12 `unit-scope` (301 s) e `changes` (605 s) restarono fermi sul
+checkout fino al tempo massimo (run 51994720409, 51985586746).
+
+#### Scenario: il checkout scaduto
+- **THEN** la run SHALL essere rilanciata
+
+#### Scenario: la scadenza dentro i test
+- **THEN** nessun rilancio
+
+#### Scenario: il checkout annullato a mano
 - **THEN** nessun rilancio
 
 ### Requirement: GATE-40 — Un repo apt esterno giù non fa cadere un job
@@ -1539,6 +1558,17 @@ due gruppi della merge queue (#4327, #4218): la PR uscì dalla coda e i gruppi d
 #### Scenario: un passo setup-node senza tempo massimo o senza secondo tentativo
 - **THEN** `scripts/ci-setup-node-retry.test.ts` SHALL essere rosso
 
+Lo stesso vale per le dipendenze webview Linux del job `tauri`: il passo `Install Linux webview deps` SHALL avere
+un `timeout-minutes` sotto quello del job, SHALL interrompere ogni `apt-get` con `sudo timeout` e SHALL ritentare
+una volta, dopo `dpkg --configure -a`. Il 25/12 il passo restò appeso fino al tetto di 45 minuti del job (run
+51725539654): la PR #5599 uscì dalla merge queue e ripartì da capo.
+
+#### Scenario: l'installazione appesa al primo tentativo
+- **THEN** il secondo tentativo SHALL partire e il passo può passare
+
+#### Scenario: l'installazione appesa due volte
+- **THEN** il passo SHALL essere rosso
+
 ### Requirement: GATE-36 — Un push del bot non cambia la base della merge queue
 
 I dati che la CI misura e che non sono codice (le durate degli shard e2e, la baseline della mutation) SHALL vivere sul
@@ -1559,9 +1589,23 @@ dati SHALL prenderli da `ci-state` e ripiegare sulla copia nel checkout quando i
 - **WHEN** `ci-state` non esiste
 - **THEN** la lettura SHALL lasciare la copia nel checkout e la scrittura SHALL creare il ramo
 
+#### Scenario: script lanciato a mano
+- **WHEN** `ci-state-file.sh`, `ci-quarantine-commit.sh` o `e2e-shadow-commit.sh` girano fuori dalla CI su un clone intero
+- **THEN** il clone SHALL restare intero: `--depth=1` si usa solo in CI, dove il clone è già corto
+
 #### Scenario: il bump spinge solo a coda vuota
 - **WHEN** `auto-bump.yml` sta per spingere il bump
 - **THEN** con gruppi nella merge queue di `main` `scripts/bot-push-main.sh` SHALL non spingere e uscire 4 (il tick dopo riprova, il job resta verde); a coda vuota SHALL spingere; con la coda illeggibile SHALL uscire 1 con un `::error::`, senza spingere. Non SHALL aspettare: la coda si svuota quando l'ultimo gruppo entra in `main`, e un push dopo l'attesa sarebbe comunque rifiutato
+
+#### Scenario: coda sempre occupata
+- **GIVEN** la CI della punta di `main` verde e la merge queue sempre a 1-3 gruppi (21/12/2026: quattro verdi in cinque ore, mai coda vuota, nessuna versione)
+- **WHEN** `auto-bump.yml` ha un bump da pubblicare
+- **THEN** `scripts/bot-push-main.sh` con `BOT_PUSH_ENQUEUE=1` SHALL aprire una PR `release-bump/<versione>` e metterla nella coda come una PR qualunque, senza nessun push su `main`, e SHALL aspettarne l'unione (tetto `BOT_PUSH_ENQUEUE_TIMEOUT_MIN`, 120) e scrivere il commit di unione in `BOT_PUSH_RESULT_FILE`, che e' quello che la release costruisce. Scaduto il tetto o PR uscita dalla coda SHALL uscire 4 (il tick dopo riprende la stessa PR o ricomincia). La PR SHALL essere aperta con un token i cui eventi avviano la CI (`RELEASE_BUMP_TOKEN`, in tampone `RUNNER_ADMIN_TOKEN`; senza nessuno dei due vale la vecchia regola, coda occupata = tick dopo) e, se entro 15 minuti non ha il check `verdict` o, con la voce in coda in attesa dei controlli (`AWAITING_CHECKS`: il tempo di attesa del turno non conta), il suo gruppo non ha una run `merge_group` entro altri 15 minuti, SHALL essere tolta dalla coda, chiusa, con exit 4 (mai una coda ferma per il bump). Lo stato della voce SHALL essere letto via GraphQL; una lettura fallita (voce o run) SHALL finire nel log e NON SHALL far ritirare la PR. Con la coda illeggibile SHALL restare rosso (exit 1)
+
+#### Scenario: PR di versione con la CI rossa
+- **GIVEN** la PR `release-bump/<versione>` aperta e la run di `ci.yml` sul suo commit conclusa rossa (25/12/2026: un download scaduto, nessuna versione per ore)
+- **WHEN** `scripts/bot-push-main.sh` la sta aspettando
+- **THEN** SHALL rilanciare i job falliti una volta sola (`run_attempt` 1); se e' rossa di nuovo, o il rilancio e' rifiutato (al token serve `actions: write`), SHALL chiudere la PR, cancellare il ramo e uscire 4, senza aspettare la scadenza: il tick dopo la rifa'
 
 #### Scenario: l'ultimo gruppo della coda fallisce
 - **GIVEN** il bump in attesa di una coda vuota e un solo gruppo nella merge queue
@@ -1581,8 +1625,10 @@ aspettano il piu' lento dei due e non la loro somma. I test unit dei file toccat
 (`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
-stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in
-`.github/ci-queue-changes.txt`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
+stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in un file `.txt` suo sotto
+`.github/ci-queue-changes/`: la dichiarazione sta nel diff, cosi' la review vede che il cancello cambia di proposito.
+Un file per modifica, mai un elenco unico: GitHub non applica `merge=union` e due PR che aggiungevano righe allo stesso
+file finivano in conflitto.
 Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lasciata da una PR vecchia non dichiara niente.
 Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
@@ -1603,7 +1649,7 @@ Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenz
 - **THEN** il test SHALL passare senza che il ramo unisca main
 
 #### Scenario: una PR che cambia la coda di proposito
-- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in `.github/ci-queue-changes.txt`
+- **GIVEN** una PR che cambia un passo di `merge_group` e scrive la riga della differenza in un file nuovo sotto `.github/ci-queue-changes/`
 - **THEN** il test SHALL passare, e la stessa PR senza la riga SHALL restare rossa
 
 > Test: `scripts/ci-queue-changes.test.ts` (la dichiarazione) e `scripts/ci-pr-jobs.test.ts` (il confronto con la base su `origin/main`).
@@ -1667,3 +1713,14 @@ Per 48 ore la CI SHALL solo registrare, per ogni test e2e che fallisce e poi pas
 #### Scenario: in ombra nessun esito cambia
 - **WHEN** `record` legge rapporti con test rossi, flaky o illeggibili
 - **THEN** esce 0 e non scrive `quarantine.json`
+
+### Requirement: QG-E2E-QUARANTINE-01 - La quarantena e2e ha una scadenza e fuori dalla coda le spec girano di notte
+Un elenco versionato (`scripts/e2e-quarantine.json`) SHALL nominare, per ogni spec in quarantena, il file, il motivo, la card di cura e la data di scadenza (7 giorni). Le spec in elenco SHALL NOT girare nel livello e2e che blocca la merge queue (piano, `testIgnore` e `check:e2e-touched`), e SHALL girare sempre in `e2e-nightly.yml`, dove il loro esito è registrato. Passata la scadenza il controllo `check:e2e-quarantine`, nei gates, SHALL uscire 1 finché la spec non esce dall'elenco o non è rinnovata con un motivo.
+
+#### Scenario: una spec in elenco
+- **WHEN** una spec è nell'elenco
+- **THEN** manca dal comando e2e della coda ed è nel comando di `e2e-nightly.yml`
+
+#### Scenario: scadenza passata
+- **WHEN** la scadenza di una spec in elenco è prima di oggi
+- **THEN** `check:e2e-quarantine` esce 1 e nomina la spec

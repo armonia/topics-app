@@ -6,12 +6,13 @@
  * per-call <ToolCallRow>. Kept free of React so it unit-tests under bun:test.
  */
 
+import { durationText } from '../../../../shared/duration';
 import type { ToolCall } from '../../types';
 import { resolveToolDetail, buildToolDisplayLabel } from './toolDetail';
-import { formatTokens as sharedFormatTokens } from '../../lib/formatTokens';
 import { isAwaitingHuman } from '../../../../shared/types';
 import { coalesceBrowserOpens, type BrowserMarker } from './browserOpens';
 import { viewOf, type ViewOpen } from './viewOpens';
+import { isSessionSend } from './sessionMessageEntry';
 
 /** Runs shorter than this render as plain per-call rows (no group chrome). */
 export const GROUP_MIN = 3;
@@ -22,7 +23,9 @@ export type ToolGroupSegment =
   /** A page the agent opened (CHAT-BROWSER-01): drawn as a marker, never folded. */
   | { kind: 'browser'; marker: BrowserMarker }
   /** A generative view (GENUI-01): drawn as a block, never folded. */
-  | { kind: 'view'; tool: ToolCall; view: ViewOpen };
+  | { kind: 'view'; tool: ToolCall; view: ViewOpen }
+  /** Messages to other sessions, in order (CHAT-AGENTMSG-03): drawn as messages, never folded. */
+  | { kind: 'sent'; tools: ToolCall[] };
 
 /**
  * Calls that must NEVER fold into an aggregate:
@@ -71,6 +74,12 @@ export function partitionToolGroup(tools: ToolCall[]): ToolGroupSegment[] {
     const view = viewOf(tc);
     if (view) {
       segments.push({ kind: 'view', tool: tc, view });
+      continue;
+    }
+    if (isSessionSend(tc)) {
+      const before = segments[segments.length - 1];
+      if (before?.kind === 'sent') before.tools.push(tc);
+      else segments.push({ kind: 'sent', tools: [tc] });
       continue;
     }
     if (isSoloTool(tc)) {
@@ -185,39 +194,28 @@ export function isWhollyFailed(summary: Pick<ToolGroupSummary, 'errors' | 'total
   return summary.total > 0 && summary.errors === summary.total;
 }
 
-/** Costo in centesimi → stringa breve per la riga del tool: `$0.0012` sotto un
- *  dollaro (quattro decimali, un'azione costa poco), `$1.20` sopra. Torna ''
- *  per zero/non-finito così il chiamante può ometterlo. */
-export function formatCostCents(cents: number): string {
-  if (!Number.isFinite(cents) || cents <= 0) return '';
-  const usd = cents / 100;
-  return usd >= 1 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(4)}`;
-}
-
-/** Token → stringa compatta: `1.2k`, `340`, `1.5M`. Il fallback quando il
- *  prezzo del modello non è noto. */
-export function formatTokensCompact(tokens: number): string {
-  // Variante compatta: il vuoto (non "0") quando non c'e' niente da mostrare,
-  // e un decimale solo sotto i 10k. Il resto — incluso il confine con i
-  // milioni, che qui stampava "1000k" a 999.600 — e' lib/formatTokens.
-  if (!Number.isFinite(tokens) || tokens <= 0) return '';
-  return sharedFormatTokens(tokens, { decimals: tokens < 10_000 ? 1 : 0, millionDecimals: 1 });
-}
-
 /** "Read ×5 · Edit ×3" — the counts joined for the summary header. */
-export function formatToolCounts(counts: ToolGroupSummary['counts']): string {
-  return counts.map((c) => (c.count > 1 ? `${c.name} ×${c.count}` : c.name)).join(' · ');
+const TRANSLATED_TOOL_NAMES = new Set(['Shell', 'Sub-agent', 'Read', 'Edit', 'Write', 'Todo', 'Search', 'Fetch', 'Plan', 'Background', 'Wait', 'AskUserQuestion']);
+
+/** The row name in the interface language; names without a catalogue entry stay as the tool calls them. */
+export function toolNameLabel(name: string, tr: (key: string) => string): string {
+  return TRANSLATED_TOOL_NAMES.has(name) ? tr(`chat.tool.name.${name}`) : name;
 }
 
-/** Human duration: "0.8s" under 10s, "41s" under a minute, "1m 05s" under an
- *  hour, "1h 02m" above (seconds dropped at the hour scale). */
-export function formatDurationMs(ms: number): string {
+export function formatToolCounts(counts: ToolGroupSummary['counts'], tr?: (key: string) => string): string {
+  return counts
+    .map((c) => {
+      const name = tr ? toolNameLabel(c.name, tr) : c.name;
+      return c.count > 1 ? `${name} ×${c.count}` : name;
+    })
+    .join(' · ');
+}
+
+/** Human duration: "0.8 s" under ten seconds, "41 s" under a minute, "1 min 05 s" under an
+ *  hour, "1 h 02" above (seconds dropped at the hour scale). */
+export function formatDurationMs(ms: number, locale: string = 'en'): string {
   if (!Number.isFinite(ms) || ms < 0) return '';
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
-  const totalS = Math.round(ms / 1000);
-  if (totalS < 60) return `${totalS}s`;
-  const totalM = Math.floor(totalS / 60);
-  if (totalM < 60) return `${totalM}m ${String(totalS % 60).padStart(2, '0')}s`;
-  const h = Math.floor(totalM / 60);
-  return `${h}h ${String(totalM % 60).padStart(2, '0')}m`;
+  // The decimal separator follows the interface language: «0,9 s» in Italian (CHAT-USAB-10).
+  if (ms < 10_000) return `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(ms / 1000)} s`;
+  return durationText(ms, { seconds: true, round: true });
 }

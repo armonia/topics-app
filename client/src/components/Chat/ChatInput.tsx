@@ -1,17 +1,31 @@
+import '../../lib/slashWords';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useId, useMemo, lazy, Suspense } from 'react';
+import { ChatErrorLine } from './ChatErrorLine';
+import { useServerUnreachable } from '../../lib/connectionProgress';
+import { chatLabel } from '../../lib/chatLabel';
+import { isComposingKey } from '../../lib/isComposingKey';
+import { answerFromComposer } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
 import { createPortal } from 'react-dom';
-import { X, Paperclip, Mic, MicOff, Volume2, VolumeX, Send, Square, MessageSquare, Phone, PhoneOff, Plus, Zap, Download, RotateCw, SquareSlash } from 'lucide-react';
-import { decideComposerAction } from './composerAction';
-import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from './composerStyles';
+import { X, Paperclip, MicOff, Volume2, VolumeX, Square, MessageSquare, Phone, PhoneOff, Plus, Download, RotateCw, SquareSlash, Maximize2, Minimize2, Check, ChevronRight, Cpu, Gauge, ShieldCheck, Zap, type LucideIcon } from 'lucide-react';
+import { RowButton } from '../../ui/primitives/Button';
+import { PERMISSION_POLICY_CHOICES, policyBlurbKey, policyLabelKey, topicOverridesPolicy } from '../../lib/permissionPolicy';
+import { readableAnswers } from '../../../../shared/open-questions';
+import { decideComposerAction, offersVoice } from './composerAction';
+import type { ComposerFieldHeight } from './useComposerFieldHeight';
+import { SendIconButton } from './SendIconButton';
+import { COMPOSER_CARD, COMPOSER_FIELD_STACKS, COMPOSER_ICON_BUTTON, COMPOSER_ROW_STACKS, COMPOSER_TEXTAREA, ONE_LINE_PLACEHOLDER } from './composerStyles';
+import { useCaretInCard } from './useCaretInCard';
+import { useVoiceGesture } from './useVoiceGesture';
+import { RecordingBar } from './RecordingBar';
+import { VoiceButton } from './VoiceButton';
 import { offeredSlashCommands } from './slashCommands';
 import { engineRow } from './commandMap';
 import { ResumePicker } from './ResumePicker';
 import { SuggestionMenu } from '../Shared/SuggestionMenu';
 import { rememberSlashNames } from '../../state/knownSlashNames';
 import { canAnswerWithText, findPendingAsk } from '../../state/pendingAsk';
-import { useServerTurnAsked, useTopicBackgroundTasks, useTopicLoading } from '../../state/signals';
-import { composerStopsTasks } from '../../state/backgroundWork';
+import { useServerTurnAsked, useTopicLoading } from '../../state/signals';
 import { turnLooksUnanswered, interruptedTurnOf, turnCauseKey } from './turnError';
 import { useServerResume } from '../../hooks/useServerResume';
 import type { Topic, ChatMessage, UpdateTopicRequest, WSMessage } from '../../types';
@@ -21,20 +35,26 @@ import { useTextToSpeech, useVoiceCall } from '../../hooks/useSpeech';
 import { useDictation } from '../../hooks/useDictation';
 import { DictationStrip } from './DictationStrip';
 import { useToast } from '../Shared/Toast';
-import { FileMentionMenu, FilePill, type MentionedFile } from './FileMentionMenu';
+import { MentionMenu, type MentionMenuHandle } from './MentionMenu';
+import { MentionChip } from '../Shared/MentionChip';
+import { addMention, findMentionQuery, mentionsPresent } from '../../lib/mentionSearch';
+import { decodeMentions, MENTION_MAX, mentionKey, mentionToken, plainMentions, mentionsIn, type MentionRef } from '../../../../shared/mention';
 import { ContextPills } from './ContextPills';
 import { useContextFileTokens } from './useContextFileTokens';
 import { basename } from '../../lib/path-utils';
 import { errMessage } from '../../lib/errMessage';
 import { fixedFrame } from '../../lib/fixedFrame';
+import { visibleBottom } from '../../lib/onScreenKeyboard';
 import { topicsApi, uploadApi, slashCommandsApi, type CustomSlashCommand } from '../../lib/api';
-import { SessionConfigPopover } from './SessionConfigPopover';
-import { ProviderModelPicker } from './ProviderModelPicker';
+import { SessionProfilePill, type ProfileSaid, type ProfileSection } from './SessionProfilePill';
+import { SubmenuItem } from '../Shared/SubmenuItem';
+import type { PermissionPolicy } from '../../../../shared/types';
+import { useProjectIdForPath } from '../../hooks/useProjectIdForPath';
 import { modelCommandSuggestions } from '../Shared/ModelSelector/modelCommand';
 import { ContextRing } from '../Shared/ContextRing';
 import { useContextInspector } from '../../hooks/useContextInspector';
 import { useRealContext, formatTokens } from '../../hooks/useRealContext';
-import { POPOVER_PANEL, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
+import { menuWidthCss, menuWidthPx, POPOVER_PANEL, POPOVER_SHEET, Z_POPOVER, Z_POPOVER_SCRIM } from '@/lib/popoverStyles';
 import { useDismissable } from '@/hooks/useDismissable';
 import { useExitGhost } from '@/lib/exitGhost';
 import { useSheetDrag } from '@/hooks/useSheetDrag';
@@ -44,8 +64,8 @@ import { Menu } from '../Shared/Menu';
 import { Spinner, SpinnerFallback } from '../Shared/Spinner';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 import { ProjectPauseStrip } from '../Shared/ProjectPauseStrip';
+import { TurnQueuedStrip } from './TurnQueuedStrip';
 import { WeeklyBudgetStrip } from '../Shared/WeeklyBudgetStrip';
-import { AutonomyPicker } from './AutonomyPicker';
 import { fastModeUi } from '../../lib/fastMode';
 import { useProvidersSnapshot } from '../../hooks/useProvidersSnapshot';
 import { shortcut } from '../../lib/shortcutLabel';
@@ -61,6 +81,8 @@ const ComposerToolsRow = lazy(async () => {
 });
 import { HOME_ANCHOR_ATTR, HOME_ANCHOR_FOCUSED_ATTR, openHome } from '../../lib/openHome';
 import { SparkLoader } from '../Layout/StreamingIndicator';
+import '../../lib/i18n-surface-words';
+import '../../lib/i18n-live-words';
 
 // Lazily loaded — the inspector pulls in the memory and context hooks; keep it out of
 // the composer's initial bundle and only fetch it the first time the popover opens.
@@ -93,6 +115,22 @@ interface SlashMenuItem {
 // Le AZIONI stanno in cima e i comandi sotto: il «+» lo apri per allegare un
 // file, non per leggere l'elenco degli slash.
 
+const NOTHING_SAID: ProfileSaid = { model: '', effort: '', effortDeparts: false };
+
+const policyName = (p: PermissionPolicy | null, tr: ReturnType<typeof useT>): string => (p ? tr(policyLabelKey(p)) : tr('permissionPolicy.followBlurb'));
+
+/** One thing the message leaves with: its name, its value (in colour when this chat departs from the usual), and the way to change it. */
+function ProfileRow({ testId, icon: Icon, label, value, departs = false, onClick, className }: { testId: string; icon: LucideIcon; label: string; value: string; departs?: boolean; onClick: () => void; className: string }) {
+  return (
+    <RowButton data-testid={testId} data-departs={departs || undefined} onClick={onClick} className={`${className} text-app-text`}>
+      <Icon size={14} aria-hidden="true" />
+      <span className="shrink-0">{label}</span>
+      <span data-testid={`${testId.replace('-row', '')}-said`} className={`ml-auto min-w-0 truncate pl-3 text-mini ${departs ? 'text-primary' : 'text-app-text-secondary'}`}>{value}</span>
+      <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-app-text-tertiary" />
+    </RowButton>
+  );
+}
+
 function AddMenu({
   isCallActive, isListening, isSpeaking, autoTTS,
   voiceCallSupported, sttSupported, uploading,
@@ -105,6 +143,7 @@ function AddMenu({
   allowSlashCommands,
   openToolsRef,
   paneFocused,
+  profile, fast, policy,
 }: {
   isCallActive: boolean; isListening: boolean; isSpeaking: boolean; autoTTS: boolean;
   voiceCallSupported: boolean; sttSupported: boolean; uploading: boolean;
@@ -129,6 +168,11 @@ function AddMenu({
   openToolsRef?: React.MutableRefObject<((returnFocus?: HTMLElement | null) => void) | null>;
   /** This composer's pane is the focused one: a door with no anchor (the palette) opens here. */
   paneFocused: boolean;
+  /** The model and effort in use, and the panel that changes them, on the part asked for. */
+  profile?: { said: ProfileSaid; open: (section?: ProfileSection) => void };
+  fast?: { on: boolean };
+  /** How this chat asks for permissions; null follows the project. */
+  policy?: { value: PermissionPolicy | null; set: (policy: PermissionPolicy | null) => void };
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -142,9 +186,10 @@ function AddMenu({
     return () => { openToolsRef.current = null; };
   }, [openToolsRef, allowSlashCommands]);
 
-  const anyActive = isCallActive || isListening || isSpeaking || autoTTS;
+  // The permissions decide whether the agent may touch the files: departing from the usual shows on the «+» itself.
+  const anyActive = isCallActive || isListening || isSpeaking || autoTTS || !!policy?.value;
   // `coarse:min-h-11`: a menu row is 44 tall under a finger (it was 30, usability audit 04/10).
-  const rowClass = 'w-full px-3 py-1.5 text-left flex items-center gap-2.5 text-compact transition-colors hover:bg-app-hover disabled:opacity-40 disabled:pointer-events-none coarse:min-h-11';
+  const rowClass = 'w-full px-3 py-1.5 text-left flex items-center gap-2.5 text-compact transition-colors hover:bg-app-hover disabled:opacity-40 disabled:pointer-events-none coarse:min-h-11 [&>svg]:shrink-0';
 
   return (
     <>
@@ -153,6 +198,8 @@ function AddMenu({
         type="button"
         onClick={() => setOpen(!open)}
         data-testid="composer-add-menu"
+        data-composer-more=""
+        data-departs={policy?.value ? '' : undefined}
         {...{
           [HOME_ANCHOR_ATTR]: allowSlashCommands ? 'tools' : undefined,
           [HOME_ANCHOR_FOCUSED_ATTR]: allowSlashCommands && paneFocused ? '' : undefined,
@@ -176,8 +223,23 @@ function AddMenu({
           `align="left"` perché il trigger adesso è il primo elemento della riga.
           restoreFocus=false preserva il comportamento storico di non riprendersi
           il fuoco alla chiusura. */}
-      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" minWidth={230} restoreFocus={false}>
-        {/* Allegare è la ragione per cui questo menu si apre: prima riga. */}
+      <Menu open={open} anchorRef={triggerRef} onClose={() => setOpen(false)} align="left" restoreFocus={false} shrinks>
+        {/* What the message leaves with, first: each row says its value and opens what changes it. */}
+        {profile && <ProfileRow testId="composer-model-row" icon={Cpu} label={tr('chat.composer.model')} value={profile.said.model} onClick={() => { setOpen(false); requestAnimationFrame(() => profile.open()); }} className={rowClass} />}
+        {profile?.said.effort && <ProfileRow testId="composer-effort-row" icon={Gauge} label={tr('chat.composer.effort')} value={profile.said.effort} departs={profile.said.effortDeparts} onClick={() => { setOpen(false); requestAnimationFrame(() => profile.open('effort')); }} className={rowClass} />}
+        {policy && (
+          <SubmenuItem icon={ShieldCheck} label={tr('permissionPolicy.topic.title')} testId="composer-permission-policy" rowClassName="min-h-0! py-1.5! text-compact! coarse:min-h-11!" tail={<span className={`min-w-0 truncate pl-3 text-mini ${policy.value ? 'text-primary' : 'text-app-text-secondary'}`}>{policyName(policy.value, tr)}</span>}>
+            {[null, ...PERMISSION_POLICY_CHOICES].map((p) => (
+              <RowButton key={p ?? 'follow'} role="menuitemradio" aria-checked={policy.value === p} data-testid={`composer-policy-${p ?? 'follow'}`} title={p ? tr(policyBlurbKey(p)) : undefined} onClick={() => { policy.set(p); setOpen(false); }} className={`${rowClass} text-app-text`}>
+                <span className="min-w-0 flex-1 truncate">{policyName(p, tr)}</span>
+                {policy.value === p && <Check size={14} className="shrink-0 text-primary" aria-hidden="true" />}
+              </RowButton>
+            ))}
+          </SubmenuItem>
+        )}
+        {fast && <ProfileRow testId="composer-fast-row" icon={Zap} label={tr('chat.composer.fast')} value={tr(fast.on ? 'chat.composer.fastOn' : 'chat.composer.fastOff')} departs={fast.on} onClick={() => { setOpen(false); requestAnimationFrame(() => profile?.open('fast')); }} className={rowClass} />}
+        {(profile || fast || policy) && <div className="my-1 h-px bg-app-border" />}
+        {/* Allegare è la ragione per cui questo menu si apre: prima delle azioni. */}
         {allowAttachments && <button
           type="button"
           onClick={() => { onAttach(); setOpen(false); }}
@@ -189,10 +251,10 @@ function AddMenu({
         >
           <Paperclip size={14} />
           {tr('chat.composer.attachFile')}
-          <span className="ml-auto text-mini text-app-text-muted">{shortcut('U')}</span>
+          <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('U')}</span>
         </button>}
         {/* «Registra voce» NON sta qui: è il tasto col microfono in fondo alla
-            riga, l'unico ammesso prima dell'invio. Due porte per lo stesso
+            riga, al posto dell'invio finché il campo è vuoto. Due porte per lo stesso
             gesto sono due posti dove cercarlo e uno di troppo da tenere in
             piedi. */}
 
@@ -208,7 +270,7 @@ function AddMenu({
           >
             {isCallActive ? <PhoneOff size={14} /> : <Phone size={14} />}
             {isCallActive ? tr('chat.call.end') : tr('chat.call.start')}
-            <span className="ml-auto text-mini text-app-text-muted">{shortcut('C', { shift: true })}</span>
+            <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('C', { shift: true })}</span>
           </button>
         )}
         {sttSupported && !isCallActive && (
@@ -228,7 +290,7 @@ function AddMenu({
           >
             {isListening ? <MicOff size={14} /> : <MessageSquare size={14} />}
             {isListening ? tr('chat.dictation.menuStop') : tr('chat.dictation.menuStart')}
-            <span className="ml-auto text-mini text-app-text-muted">{shortcut('D', { shift: true })}</span>
+            <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('D', { shift: true })}</span>
           </button>
         )}
         <button
@@ -242,8 +304,8 @@ function AddMenu({
           }`}
         >
           {isSpeaking || autoTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          {isSpeaking ? tr('chat.tts.stop') : autoTTS ? tr('chat.tts.autoOn') : tr('chat.tts.auto')}
-          <span className="ml-auto text-mini text-app-text-muted">{shortcut('S', { shift: true })}</span>
+          {isSpeaking ? tr('chat.tts.stop') : <span>{tr('chat.tts.auto')} <span data-testid="chat-auto-voice-state" className="text-app-text-muted">{tr(autoTTS ? 'chat.tts.on' : 'chat.tts.off')}</span></span>}
+          <span className="ml-auto text-mini text-app-text-muted coarse:hidden">{shortcut('S', { shift: true })}</span>
         </button>
         {onExport && (
           <button
@@ -262,7 +324,10 @@ function AddMenu({
             the turn (SETHOME-01). Not on the board's coordinator: its tool
             profile is the server's. */}
         {allowSlashCommands && (
-          <Suspense fallback={null}>
+          // The row's own room from the first frame: arriving late it made the
+          // open menu taller, and in an empty chat that moved it from under its
+          // button to above it.
+          <Suspense fallback={<div className={rowClass} aria-hidden="true">&nbsp;</div>}>
             <ComposerToolsRow triggerRef={triggerRef} rowClass={rowClass} onPicked={() => setOpen(false)} />
           </Suspense>
         )}
@@ -299,6 +364,10 @@ interface ChatInputProps {
    * notes). Same gate as ChatPane's ⌘U handler.
    */
   isFocused: boolean;
+  /** The pane is about to hand the caret over: the card already has the shape it takes with it. */
+  caretDue: boolean;
+  /** Whether the text outgrows the field, and the switch between its two sizes (`useComposerFieldHeight`). */
+  fieldHeight: ComposerFieldHeight;
   topic: Topic;
   currentMessages: ChatMessage[];
   currentStreaming: boolean;
@@ -327,16 +396,18 @@ interface ChatInputProps {
   onFileSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
   removePendingFile: (index: number) => void;
   onPaste: (e: React.ClipboardEvent) => void;
-  startRecording: () => void;
+  startRecording: () => Promise<boolean>;
   stopRecording: () => void;
+  cancelRecording: () => void;
   formatRecordingTime: (s: number) => string;
   isImageFile: (f: File) => boolean;
   chatError: string | null;
-  sendMessageDirect: (content: string) => Promise<boolean>;
+  sendMessageDirect: (content: string, options?: { retry: true }) => Promise<boolean>;
   othersTyping: boolean;
   othersTypingText: string;
-  mentionedFiles: MentionedFile[];
-  setMentionedFiles: React.Dispatch<React.SetStateAction<MentionedFile[]>>;
+  /** What the text cites with `@` (`useMentionDraft`). */
+  mentions: MentionRef[];
+  setMentions: (change: (prev: MentionRef[]) => MentionRef[]) => void;
   /** Export the conversation as Markdown (composer ⋯ menu row). */
   onExportConversation?: () => void;
   /**
@@ -358,8 +429,7 @@ interface ChatInputProps {
   onTopicsRoutingChange?: (next: boolean) => void;
   /** Quanto può fare da sé la chat. Sempre in vista nel composer: decide
    *  `--permission-mode` della sessione, cioè se l'agente può toccare i file. */
-  autonomy?: import('../../types').AutonomyLevel | null;
-  onAutonomyChange?: (level: import('../../types').AutonomyLevel) => void;
+  onPermissionPolicyChange?: (policy: PermissionPolicy | null) => void;
   /** Per-topic effort-tier override (migration 033). null = provider default. */
   effort?: string | null;
   onEffortChange?: (effort: string | null) => void;
@@ -388,8 +458,6 @@ export interface ComposerControls {
   openModel: () => void;
   openEffort: () => void;
   openContext: () => void;
-  /** The autonomy selector (`/permissions`). */
-  openAutonomy: () => void;
   /** The fast-mode switch, focused (`/fast`). */
   openFast: () => void;
   /** The «/» menu, whole (`/help`). */
@@ -405,6 +473,8 @@ export interface ComposerControls {
 export function ChatInput({
   isMobile,
   isFocused,
+  caretDue,
+  fieldHeight,
   topic,
   currentMessages,
   currentStreaming,
@@ -429,14 +499,15 @@ export function ChatInput({
   onPaste,
   startRecording,
   stopRecording,
+  cancelRecording,
   formatRecordingTime,
   isImageFile,
   chatError,
   sendMessageDirect,
   othersTyping,
   othersTypingText,
-  mentionedFiles,
-  setMentionedFiles,
+  mentions,
+  setMentions,
   onExportConversation,
   fastMode,
   onToggleFastMode,
@@ -447,8 +518,7 @@ export function ChatInput({
   onProviderOnlyChange,
   topicsRouting,
   onTopicsRoutingChange,
-  autonomy,
-  onAutonomyChange,
+  onPermissionPolicyChange,
   effort,
   onEffortChange,
   defaultProviderLabel,
@@ -474,10 +544,11 @@ export function ChatInput({
    * agente al lavoro. Vedi `turnLooksUnanswered`.
    */
   const serverTurnOpen = useTopicLoading(topic?.id);
+  // With no server to ask, the connection notice is the one that speaks.
+  const serverUnreachable = useServerUnreachable();
   // The work a closed turn left running, from the attention state: the Stop
   // is offered while there is any the CLI can stop, whatever the tier (even a
   // `finished(error)` with a Bash still in flight, ATTN-12).
-  const backgroundWork = composerStopsTasks(useTopicBackgroundTasks(topic?.id));
   const serverTurnAsked = useServerTurnAsked();
   // Context pills state. Excluded pills derive from the topic's SERVER-side
   // disabledContextSources (id format `file:<path>` — the same channel the
@@ -507,6 +578,8 @@ export function ChatInput({
   // names none: it decides which commands the two menus offer.
   const declaredProvider = topic.provider || providersSnapshot?.providers.find((p) => p.isDefault)?.name || null;
   const offeredCommands = useMemo(() => offeredSlashCommands(declaredProvider), [declaredProvider]);
+  // The project whose default session profile the pill measures against.
+  const profileProjectId = useProjectIdForPath(topic.projectPath);
   const fastUi = useMemo(
     () => fastModeUi({
       snapshot: providersSnapshot,
@@ -556,20 +629,19 @@ export function ChatInput({
   // nell'ispettore, a un click da qui.
   const ringCostHint = realContext
     ? realContext.level !== 'ok' && (realContext.reason ?? 'window') === 'cost'
-      // Nessuna etichetta CITATA fra virgolette, e non è pignoleria: il bottone
-      // dell'ispettore si chiamava «Compatta adesso», adesso si chiama
-      // «Compatta», e in inglese «Compact». Una frase che promette un nome
-      // esatto invecchia col nome — e queste stringhe non passano dall'i18n del
-      // pannello, quindi nessun test le lega. Si dice DOVE si va, non come è
-      // scritto sopra il bottone.
-      ? '\nOgni chiamata a un tool rilegge questi token: è il costo per chiamata, non un problema di capienza. Apri l’ispettore per il conto e per compattare.'
+      // No button is quoted by name: a sentence that promises an exact label ages with it.
+      ? `\n${tr('names.contextCostHint')}`
       : realContext.level !== 'ok'
-        ? '\nLa finestra si sta riempiendo: quando finisce, la conversazione viene compattata e si perde dettaglio. Apri l’ispettore per compattare adesso, quando costa meno.'
-        : '\nOgni chiamata a un tool rilegge questi token: il costo è contesto × chiamate. Apri l’ispettore per il conto.'
+        ? `\n${tr('names.contextFillingHint')}`
+        : `\n${tr('names.contextCallHint')}`
     : '';
   const ringTitle = realContext
-    ? `Contesto del modello: ${formatTokens(realContext.used)} / ${realContext.estimated ? '≈' : ''}${formatTokens(realContext.size)} (${realContext.percent}%)${realContext.model ? ` · ${realContext.model}` : ''}${ringCostHint}`
-    : `Contesto iniettato (stima): ${budgetPercent}%`;
+    ? `${tr('names.contextUsed', {
+        used: formatTokens(realContext.used),
+        size: `${realContext.estimated ? '≈' : ''}${formatTokens(realContext.size)}`,
+        pct: realContext.percent,
+      })}${realContext.model ? ` · ${realContext.model}` : ''}${ringCostHint}`
+    : tr('names.contextInjected', { pct: budgetPercent });
 
   // L'AVVISO DI CONTESTO, RIDOTTO A UN FATTO DERIVATO.
   //
@@ -625,12 +697,10 @@ export function ChatInput({
   // `/model` text, a red «Uso: /effort», an envelope estimate that disagreed
   // with the ring). The picker and the popover own their open state, so they
   // hand their door up; the inspector's state lives here.
-  const openModelRef = useRef<((mode?: 'open' | 'toggle') => void) | null>(null);
+  const [profileSaid, setProfileSaid] = useState<ProfileSaid>(NOTHING_SAID);
+  const openModelRef = useRef<((mode?: 'open' | 'toggle', section?: ProfileSection) => void) | null>(null);
   // `/context` puts the focus inside the inspector it opens (CMDUI-02).
   const focusContextOnOpenRef = useRef(false);
-  const openEffortRef = useRef<(() => void) | null>(null);
-  const openAutonomyRef = useRef<(() => void) | null>(null);
-  const fastButtonRef = useRef<HTMLButtonElement>(null);
   // `/help`, `/resume` and the «Comandi /» row of the «+» open the «/» menu
   // from outside the field: the field is given the text and the focus.
   const openSlashMenuRef = useRef<((text: string) => void) | null>(null);
@@ -640,9 +710,8 @@ export function ChatInput({
     if (!controlsRef) return;
     controlsRef.current = {
       openModel: () => openModelRef.current?.(),
-      openEffort: () => openEffortRef.current?.(),
-      openAutonomy: () => openAutonomyRef.current?.(),
-      openFast: () => fastButtonRef.current?.focus(),
+      openEffort: () => openModelRef.current?.('open', 'effort'),
+      openFast: () => openModelRef.current?.('open', 'fast'),
       openCommands: () => openSlashMenuRef.current?.('/'),
       openResume: (filter) => openSlashMenuRef.current?.(`/resume ${filter ?? ''}`),
       openContext: () => { if (!isDraftTopic && !isGlobalOrchestrator) { focusContextOnOpenRef.current = true; setShowContextPopover(true); } },
@@ -675,7 +744,7 @@ export function ChatInput({
   }, [topic.id, isDraftTopic, isGlobalOrchestrator]);
 
   // Position the desktop popover above the ring button, right-clamped to the
-  // viewport (mirrors ProviderModelPicker's placement math).
+  // viewport (the same placement math as the other composer popovers).
   //
   // La misura NON si fa nel corpo del render. Leggere `contextBtnRef.current`
   // durante il render è leggere un valore che a quel giro può ancora non
@@ -695,8 +764,23 @@ export function ChatInput({
       if (!anchor || !panel) return;
       const rect = anchor.getBoundingClientRect();
       const frame = fixedFrame();
-      panel.style.bottom = `${frame.bottom - rect.top + 6}px`;
-      panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 380 - 8)) - frame.left}px`;
+      // The wanted height, cut to the side it opens on. In an empty chat the
+      // composer sits mid-page: with a fixed height the panel ran past the top
+      // of the window and took its header, close button included, with it.
+      // Both sides are measured inside the fixed frame, never against the
+      // window: with an iPad keyboard up the anchor's rect carries the page's
+      // scroll, and the side would flip just because the keyboard came up.
+      // What is seen of that frame: the keyboard's edge and the screen's top cut it.
+      const seenTop = Math.max(frame.top, 0);
+      const seenBottom = Math.min(frame.bottom, visibleBottom());
+      const wanted = Math.min((frame.bottom - frame.top) * 0.6, 560);
+      const above = rect.top - seenTop - 6 - 8;
+      const below = seenBottom - rect.bottom - 6 - 8;
+      const opensAbove = above >= wanted || above >= below;
+      panel.style.height = `${Math.min(wanted, opensAbove ? above : below)}px`;
+      panel.style.bottom = opensAbove ? `${frame.bottom - rect.top + 6}px` : 'auto';
+      panel.style.top = opensAbove ? 'auto' : `${rect.bottom + 6 - frame.top}px`;
+      panel.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - menuWidthPx('panel') - 8)) - frame.left}px`;
       panel.style.visibility = 'visible';
     };
     place();
@@ -766,10 +850,24 @@ export function ChatInput({
   }, [isGlobalOrchestrator, slashListTopicId, declaredProvider]);
   useEffect(() => loadSlashList(), [loadSlashList]);
   useEffect(() => { if (showSlashMenu) return loadSlashList(true); return undefined; }, [showSlashMenu, loadSlashList]);
-  const [showMentionMenu, setShowMentionMenu] = useState(false);
-  const [mentionFilter, setMentionFilter] = useState('');
-  const [mentionMenuIndex, setMentionMenuIndex] = useState(0);
-  const [mentionStartPos, setMentionStartPos] = useState<number>(-1);
+
+  // The `@…` being written at the caret; `null` while there is none. An Escape
+  // remembers which `@` it closed, so typing on does not bring the menu back.
+  const [mention, setMention] = useState<{ at: number; query: string } | null>(null);
+  const dismissedMentionRef = useRef(-1);
+  const mentionMenuRef = useRef<MentionMenuHandle>(null);
+  const closeMention = useCallback(() => {
+    setMention((open) => { if (open) dismissedMentionRef.current = open.at; return null; });
+  }, []);
+  // A text that arrives with its links (a recalled prompt, an edit, a message
+  // given back by the queue) goes into the field as words plus labels.
+  useEffect(() => {
+    if (!message.includes('](/') || mentionsIn(message).length === 0) return;
+    const decoded = decodeMentions(message);
+    setMentions((prev) => decoded.refs.reduce((refs, ref) => addMention(refs, ref).refs, prev));
+    setMessage(decoded.text);
+  }, [message, setMessage, setMentions]);
+  const picked = useMemo(() => mentionsPresent(message, mentions), [message, mentions]);
 
   // C'è una domanda a schermo a cui il testo scritto qui può rispondere?
   // `sendMessage` in quel caso instrada il testo alla domanda invece di
@@ -858,6 +956,15 @@ export function ChatInput({
     currentMessages,
     currentStreaming
   );
+
+  const voiceGesture = useVoiceGesture({
+    isRecording,
+    start: startRecording,
+    send: stopRecording,
+    cancel: cancelRecording,
+    notify: (key) => toast.info(tr(key)),
+  });
+  const voiceActive = voiceGesture.mode !== 'idle';
 
   // Global keyboard shortcuts for voice features — focused pane only (see the
   // `isFocused` prop doc: these are window-level and every pane mounts one).
@@ -1071,80 +1178,6 @@ export function ChatInput({
   }, [setMessage, textareaRef, topic.projectPath, isDraftTopic]);
 
 
-  const handleMentionSelect = useCallback((file: MentionedFile) => {
-    if (mentionStartPos >= 0) {
-      const before = message.substring(0, mentionStartPos);
-      const afterAtQuery = message.substring(mentionStartPos);
-      const spaceIdx = afterAtQuery.indexOf(' ');
-      const after = spaceIdx >= 0 ? afterAtQuery.substring(spaceIdx) : '';
-      setMessage(before + after);
-    }
-    if (!mentionedFiles.some(f => f.path === file.path)) {
-      setMentionedFiles(prev => [...prev, file]);
-    }
-    setShowMentionMenu(false);
-    setMentionFilter('');
-    setMentionStartPos(-1);
-    textareaRef.current?.focus();
-  }, [mentionStartPos, message, mentionedFiles, setMessage, setMentionedFiles, textareaRef]);
-
-  const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const value = e.target.value;
-    const cursorPos = e.target.selectionStart || 0;
-    setMessage(value);
-    
-    if (value.startsWith('/') && (!value.includes(' ') || /^\/model \S*$/.test(value))) {
-      setShowSlashMenu(true);
-      setSlashFilter(value);
-      setSlashMenuIndex(0);
-      setShowMentionMenu(false);
-    } else {
-      setShowSlashMenu(false);
-      setSlashFilter('');
-    }
-    // `/resume ` typed by hand opens its list, on a chat with a project; the
-    // words after it filter (CMDUI-03). Without a project the command is sent
-    // and its card says why.
-    if (/^\/resume\s/i.test(value) && topic.projectPath && !isDraftTopic && !isGlobalOrchestrator) setResumeOpen(true);
-    else if (!/^\/resume(\s|$)/i.test(value)) setResumeOpen(false);
-
-    // Detect @ trigger for a FILE mention
-    {
-      let atPos = -1;
-      for (let i = cursorPos - 1; i >= 0; i--) {
-        if (value[i] === '@') {
-          if (i === 0 || /\s/.test(value[i - 1])) {
-            atPos = i;
-          }
-          break;
-        }
-        if (/\s/.test(value[i])) break;
-      }
-
-      if (atPos >= 0) {
-        const query = value.substring(atPos + 1, cursorPos);
-
-        // Show file mention menu if project path exists
-        if (topic.projectPath) {
-          setShowMentionMenu(true);
-          setMentionFilter(query);
-          setMentionMenuIndex(0);
-          setMentionStartPos(atPos);
-        }
-      } else {
-        if (topic.projectPath) {
-          setShowMentionMenu(false);
-          setMentionFilter('');
-          setMentionStartPos(-1);
-        }
-      }
-    }
-  };
-
-  // ↑/↓ through the person's own prompts, from an empty field (see
-  // `promptHistory.ts`). The entries are read only when an arrow is pressed:
-  // recomputing them on every streamed token of the answer would be waste.
-  const historyRef = useRef<PromptHistoryState>(HISTORY_IDLE);
   // Where the caret goes once a recalled entry is in the field: the end, where
   // the shell leaves it, so the next ↑ goes further back only from the first
   // line and a long entry is read, not skipped. Written by the handler, applied
@@ -1159,9 +1192,61 @@ export function ChatInput({
     historyCaretRef.current = null;
     textareaRef.current?.setSelectionRange(at, at);
   }, [message, textareaRef]);
+
+  const handleMentionSelect = useCallback((ref: MentionRef) => {
+    if (!mention) return;
+    if (picked.length >= MENTION_MAX && !picked.some((p) => mentionKey(p) === mentionKey(ref))) {
+      toast.warning(tr('mention.tooMany').replace('{max}', String(MENTION_MAX)));
+      closeMention();
+      return;
+    }
+    const added = addMention(mentions, ref);
+    const before = `${message.slice(0, mention.at)}@${added.ref.name} `;
+    const after = message.slice(mention.at + 1 + mention.query.length).replace(/^ /, '');
+    setMentions(() => added.refs);
+    setMessage(before + after);
+    setMention(null);
+    historyCaretRef.current = before.length;
+    textareaRef.current?.focus();
+  }, [mention, mentions, picked, message, setMentions, setMessage, textareaRef, toast, tr, closeMention]);
+
+  /** Takes a label off, and its `@name` out of the words. */
+  const removeMention = useCallback((ref: MentionRef) => {
+    setMessage(message.replace(mentionToken(ref.name), '$1').replace(/ {2,}/g, ' '));
+    setMentions((prev) => prev.filter((p) => mentionKey(p) !== mentionKey(ref)));
+  }, [message, setMessage, setMentions]);
+
+  const handleMessageChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const value = e.target.value;
+    const cursorPos = e.target.selectionStart || 0;
+    setMessage(value);
+    
+    if (value.startsWith('/') && (!value.includes(' ') || /^\/model \S*$/.test(value))) {
+      setShowSlashMenu(true);
+      setSlashFilter(value);
+      setSlashMenuIndex(0);
+    } else {
+      setShowSlashMenu(false);
+      setSlashFilter('');
+    }
+    // `/resume ` typed by hand opens its list, on a chat with a project; the
+    // words after it filter (CMDUI-03). Without a project the command is sent
+    // and its card says why.
+    if (/^\/resume\s/i.test(value) && topic.projectPath && !isDraftTopic && !isGlobalOrchestrator) setResumeOpen(true);
+    else if (!/^\/resume(\s|$)/i.test(value)) setResumeOpen(false);
+
+    const at = isGlobalOrchestrator ? null : findMentionQuery(value, cursorPos, mentions);
+    if (!at) dismissedMentionRef.current = -1;
+    setMention(at && at.at !== dismissedMentionRef.current ? at : null);
+  };
+
+  // ↑/↓ through the person's own prompts, from an empty field (see
+  // `promptHistory.ts`). The entries are read only when an arrow is pressed:
+  // recomputing them on every streamed token of the answer would be waste.
+  const historyRef = useRef<PromptHistoryState>(HISTORY_IDLE);
   const handleHistoryArrow = (e: React.KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if ((e.key !== 'ArrowUp' && e.key !== 'ArrowDown') || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey) return false;
-    if (e.nativeEvent.isComposing) return false;
+    if (isComposingKey(e)) return false;
     const ta = e.currentTarget;
     const value = ta.value;
     const collapsed = ta.selectionStart === ta.selectionEnd;
@@ -1171,7 +1256,7 @@ export function ChatInput({
       // is what react-hooks/refs forbids).
       currentMessages
         .filter((m) => m.role === 'user' && !isMachineRow(m.blocks))
-        .map((m) => m.content ?? ''),
+        .map((m) => plainMentions(m.content ?? '')),
     );
     const result = onArrow(historyRef.current, {
       key: e.key,
@@ -1184,26 +1269,16 @@ export function ChatInput({
     if (!result.handled) return false;
     e.preventDefault();
     historyCaretRef.current = result.value.length;
+    // A recalled prompt brings back what it cited.
+    const cited = currentMessages.find((m) => m.role === 'user' && plainMentions(m.content ?? '') === result.value);
+    for (const ref of mentionsIn(cited?.content ?? '')) setMentions((prev) => addMention(prev, ref).refs);
     setMessage(result.value);
     return true;
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Handle file @-mention menu navigation
-    if (showMentionMenu) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setMentionMenuIndex(i => i + 1); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setMentionMenuIndex(i => Math.max(0, i - 1)); return; }
-      if (e.key === 'Tab' || e.key === 'Enter') {
-        e.preventDefault();
-        const menuEl = document.querySelector('[data-mention-menu]');
-        if (menuEl) {
-          const selectedBtn = menuEl.querySelector(`[data-mention-idx="${mentionMenuIndex}"]`) as HTMLButtonElement;
-          selectedBtn?.click();
-        }
-        return;
-      }
-      if (e.key === 'Escape') { e.preventDefault(); setShowMentionMenu(false); setMentionStartPos(-1); return; }
-    }
+    // The `@` menu takes its keys first; with nothing to pick, Enter sends.
+    if (mention && mentionMenuRef.current?.onKey(e)) return;
 
     // Handle slash menu navigation: the arrows cross the groups, the headers
     // are not rows (CMDUI-07).
@@ -1226,53 +1301,25 @@ export function ChatInput({
       return;
     }
     
+    // An empty field lends its keys to the question of this chat (ASK-16).
+    const empty = !message && !hasAttachments && !replyingTo && !editingMessage;
+    if (answerFromComposer(e.nativeEvent, e.currentTarget, empty)) return;
     if (handleHistoryArrow(e)) return;
     parentOnKeyDown(e);
   };
 
+  const replySaid = plainMentions(readableAnswers(replyingTo?.content ?? ''));
+  const expandLabel = tr(fieldHeight.expanded ? 'chat.composer.reduce' : 'chat.composer.enlarge');
+  const hasContent = message !== '' || pendingFiles.length > 0 || pendingImages.length > 0;
+  const caret = useCaretInCard();
   const hasAttachments = pendingImages.length > 0 || pendingFiles.length > 0;
-  const hasContext = !isGlobalOrchestrator && (mentionedFiles.length > 0 || contextFilePaths.length > 0);
-
-  // ── L'altezza del campo la decide il testo, non le righe ─────────────────
-  //
-  // Il campo nasce alto una riga e cresce con quello che scrivi, fino a 140px
-  // (poi scorre). Stava in ChatPane, su `[message]`: è tornato qui perché
-  // dipende anche dalla LARGHEZZA del campo, e quella la conosce solo il
-  // composer. `useLayoutEffect` perché la correzione deve arrivare prima del
-  // disegno, o si vede lampeggiare l'altezza vecchia.
-  const MAX_COMPOSER_H = 140;
-  useLayoutEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, MAX_COMPOSER_H) + 'px';
-  }, [message, textareaRef]);
-
-  // …e quando la pane si allarga o si stringe. Trascinare un divisore o
-  // rimpicciolire la finestra cambia quante righe occupa lo stesso testo, e
-  // senza questo restava l'altezza della larghezza di prima: sotto il testo
-  // avanzava il vuoto (o, stringendo, l'ultima riga finiva sotto il bordo).
-  // Si reagisce alla sola LARGHEZZA: l'altezza la scriviamo noi qui dentro, e
-  // ascoltarla sarebbe un anello che si rincorre.
-  useEffect(() => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    let lastWidth = ta.clientWidth;
-    const ro = new ResizeObserver(() => {
-      const w = ta.clientWidth;
-      if (w === lastWidth) return;
-      lastWidth = w;
-      ta.style.height = 'auto';
-      ta.style.height = Math.min(ta.scrollHeight, MAX_COMPOSER_H) + 'px';
-    });
-    ro.observe(ta);
-    return () => ro.disconnect();
-  }, [textareaRef]);
+  const hasContext = !isGlobalOrchestrator && (picked.length > 0 || contextFilePaths.length > 0);
 
   return (
     <>
       {/* Status banners (outside floating card) */}
       <ProjectPauseStrip projectPath={topic.projectPath} surface="chat" />
+      <TurnQueuedStrip sessionKey={isDraftTopic ? null : topic.sessionKey} title={chatLabel(topic.name, tr)} />
       <WeeklyBudgetStrip projectPath={topic.projectPath} sessionKey={isDraftTopic ? null : topic.sessionKey} surface="chat" />
       {isCallActive && (
         <div className={`${CHAT_STRIP} bg-gradient-to-r from-green-500/20 to-blue-500/20 border border-green-500/30 px-3 py-2 flex items-center gap-3 flex-shrink-0`}>
@@ -1349,7 +1396,7 @@ export function ChatInput({
           {!serverResume && interruptedTurn && lastUserText && (
             <button
               data-testid="turn-interrupted-retry"
-              onClick={() => { void sendMessageDirect(lastUserText); }}
+              onClick={() => { void sendMessageDirect(lastUserText, { retry: true }); }}
               className="px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 bg-amber-500 text-white hover:bg-amber-600"
             >
               <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {tr('chat.turnInterrupted.retry')}
@@ -1375,7 +1422,7 @@ export function ChatInput({
           Il secondo testimone è il registro del server, che sopravvive:
           `GET /api/topics/streaming` → `hydratedStreamTopics` → `useTopicLoading`.
           La regola sta in `turnLooksUnanswered`, con i suoi test. */}
-      {turnLooksUnanswered({
+      {(stoppedByUser || !serverUnreachable) && turnLooksUnanswered({
         lastMessageIsUser: lastConversationMessage(currentMessages)?.role === 'user',
         locallyStreaming: currentStreaming,
         serverSaysOpen: serverTurnOpen,
@@ -1404,14 +1451,14 @@ export function ChatInput({
             )}
           </div>
           <button
-            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText); }}
+            onClick={() => { if (lastUserText) void sendMessageDirect(lastUserText, { retry: true }); }}
             className={`px-3 py-1.5 text-mini rounded-md transition-colors flex items-center gap-1 ${
               stoppedByUser
                 ? 'bg-app-border text-app-text hover:bg-app-border-light'
                 : 'bg-amber-500 text-white hover:bg-amber-600'
             }`}
           >
-            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? 'Riprendi' : 'Riprova'}
+            <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {stoppedByUser ? tr('chat.composer.resume') : tr('chat.composer.retry')}
           </button>
         </div>
       )}
@@ -1456,7 +1503,7 @@ export function ChatInput({
           className={`mx-2 absolute bottom-0 left-0 right-0 mb-1 px-3 flex items-center gap-2 pointer-events-none`}
         >
           <SparkLoader size={12} activity="write" className="flex-shrink-0" />
-          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || 'typing...'}</div>
+          <div className="text-mini text-app-text-secondary italic min-w-0 truncate">{othersTypingText || tr('chat.composer.typing')}</div>
         </div>
       )}
       </div>
@@ -1500,20 +1547,17 @@ export function ChatInput({
         // bar. Only the part of the band the bar does not cover still counts.
         style={{ maxWidth: '100%', marginBottom: 'max(var(--composer-gap), calc(var(--sab) - var(--mobile-chrome-h, 0px)))' }}
       >
-        {isRecording ? (
-          <div className={`${COMPOSER_CARD} flex gap-2 items-center p-3`}>
-            <div className="flex-1 flex items-center gap-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/40 rounded-xl px-3 py-2.5">
-              <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-              <span className="text-red-500 font-medium text-compact">{tr('chat.recording.label')}</span>
-              <span className="text-red-400 font-mono text-compact">{formatRecordingTime(recordingTime)}</span>
-            </div>
-            <button type="button" onClick={stopRecording} className="bg-red-500 text-white px-4 py-2.5 rounded-xl hover:bg-red-600 transition-colors flex items-center gap-1.5 text-compact font-medium">
-              {tr('chat.recording.stop')}
-            </button>
-          </div>
-        ) : (
-          <>
-          <div className={COMPOSER_CARD} data-testid="composer-card">
+          <div className={`relative ${COMPOSER_CARD}`} data-testid="composer-card">
+            {/* OVER the card and not in its place: the textarea keeps its caret
+                (and the phone its keyboard), and the button under the finger
+                is never unmounted. */}
+            {voiceActive && (
+              <RecordingBar
+                holding={voiceGesture.mode === 'holding'}
+                slidAway={voiceGesture.slidAway}
+                time={formatRecordingTime(recordingTime)}
+              />
+            )}
             {/* Row 0: Attachments preview (inside card), opening and closing over a few frames */}
             <AttachmentStrip count={pendingImages.length + pendingFiles.length}>
             {hasAttachments && (
@@ -1589,7 +1633,7 @@ export function ChatInput({
                     {tr(replyingTo.role === 'user' ? 'chat.reply.toYourself' : 'chat.reply.toAssistant')}
                   </div>
                   <div className="text-mini text-app-text-secondary truncate">
-                    {replyingTo.content.slice(0, 80)}{replyingTo.content.length > 80 ? '…' : ''}
+                    {replySaid.slice(0, 80)}{replySaid.length > 80 ? '…' : ''}
                   </div>
                 </div>
                 <button type="button" aria-label={tr('chat.cancelReply')} onClick={() => setReplyingTo(null)} className="text-app-text-tertiary hover:text-app-text p-0.5">
@@ -1601,7 +1645,7 @@ export function ChatInput({
             {/* Row 0c: Context pills (inside card) */}
             {hasContext && (
               <div className="px-3 mt-1.5 flex items-center gap-1.5 overflow-x-auto scrollbar-hide">
-                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">Context</span>
+                <span className="text-mini text-app-text-muted font-medium flex-shrink-0">{tr('chat.composer.context')}</span>
                 {contextFilePaths.length > 0 && (
                   <ContextPills
                     files={contextFilePaths.map(cf => ({
@@ -1616,27 +1660,45 @@ export function ChatInput({
                     compact
                   />
                 )}
-                {mentionedFiles.map((file, idx) => (
-                  <FilePill
-                    key={file.path}
-                    file={file}
-                    onRemove={() => setMentionedFiles(prev => prev.filter((_, i) => i !== idx))}
-                  />
+                {picked.map((ref) => (
+                  <MentionChip key={mentionKey(ref)} mention={ref} onRemove={() => removeMention(ref)} />
                 ))}
               </div>
             )}
 
-            {/* LA CARD È UNA RIGA: «+», il testo, il microfono, invio. Erano
-                due — il testo sopra e i tre gesti sotto — e a riposo la card
-                costava il doppio dell'altezza per dire la stessa cosa.
-                Qui accanto al testo ci stanno solo tre quadratini da 32px, non
-                il gruppo dei controlli di sessione (che è largo ~330px ed è per
-                questo che è finito FUORI, sotto la card): il campo si tiene
-                tutto il resto della larghezza.
-                `items-end`: quando il testo va a capo la colonna cresce verso
-                l'alto e i bottoni restano incollati al fondo, allineati alla
-                riga che stai scrivendo. */}
-            <div className="flex items-end gap-1 px-1.5 py-1.5">
+            {/* The words on top, across the whole card; under them «+» on the left,
+                model, context and the send place on the right (`composerStyles`). */}
+            <div
+              data-testid="composer-row"
+              data-filled={hasContent ? '' : undefined}
+              // A disabled field (uploading) does not always say it lost the caret.
+              data-writing={(caret.inside || caretDue) && !uploading ? '' : undefined}
+              onFocus={caret.onFocus}
+              onBlur={caret.onBlur}
+              // A tap on «+», the model or the ring must not take the caret: the
+              // card would fold to one row between the press and its click.
+              onMouseDown={(e) => {
+                const field = textareaRef.current;
+                if (isMobile && e.target !== field && e.currentTarget.contains(e.target as Node) && document.activeElement === field) e.preventDefault();
+              }}
+              className={`relative flex items-end gap-1 px-1.5 py-1.5 coarse:gap-1.5 ${COMPOSER_ROW_STACKS}`}
+            >
+              {/* Over the words' own corner, which their padding leaves free. */}
+              {fieldHeight.overflows && (
+                <button
+                  type="button"
+                  data-testid="composer-expand"
+                  aria-pressed={fieldHeight.expanded}
+                  title={expandLabel}
+                  aria-label={expandLabel}
+                  // The caret stays in the text: the button must not take the focus.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={fieldHeight.toggle}
+                  className={`${COMPOSER_ICON_BUTTON} absolute top-1.5 right-1.5 z-10 flex items-center justify-center rounded-lg text-app-text-muted hover:text-app-text hover:bg-app-hover transition-colors`}
+                >
+                  {fieldHeight.expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+              )}
               <AddMenu
                 onAttach={() => fileInputRef.current?.click()}
                 onExport={onExportConversation}
@@ -1658,6 +1720,9 @@ export function ChatInput({
                 allowSlashCommands={!isGlobalOrchestrator}
                 openToolsRef={openToolsRef}
                 paneFocused={isFocused}
+                profile={onProviderOverrideChange && !isGlobalOrchestrator ? { said: profileSaid, open: (section) => openModelRef.current?.('open', section) } : undefined}
+                fast={fastUi && onToggleFastMode ? { on: !!fastMode } : undefined}
+                policy={onPermissionPolicyChange && !isGlobalOrchestrator ? { value: topicOverridesPolicy(topic.permissionPolicy) ? topic.permissionPolicy : null, set: onPermissionPolicyChange } : undefined}
               />
 
               {/* `min-w-16` è il pavimento del campo: con `flex-1` la base è
@@ -1668,40 +1733,101 @@ export function ChatInput({
               <textarea
                 ref={textareaRef}
                 data-testid="chat-message-input"
+                data-sole-field=""
                 value={message}
                 onChange={handleMessageChange}
                 onKeyDown={handleKeyDown}
                 onPaste={isGlobalOrchestrator ? undefined : onPaste}
-                aria-label={tr('chat.composer.inputAria', { name: topic.name })}
+                aria-label={tr('chat.composer.inputAria', { name: chatLabel(topic.name, tr) })}
                 aria-describedby="chat-input-hint"
-                placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
-                className={`${COMPOSER_TEXTAREA} ${isMobile ? 'text-title' : 'text-prose'}`}
-                style={{ minHeight: '32px', maxHeight: '140px' }}
+                placeholder={awaitingAnswer ? tr('chat.answerPlaceholder') : replyingTo ? tr('chat.composer.placeholderReply') : topic.projectPath && !isMobile ? tr('chat.composer.placeholderProject') : tr('chat.composer.placeholder')}
+                className={`${COMPOSER_TEXTAREA} ${COMPOSER_FIELD_STACKS} ${ONE_LINE_PLACEHOLDER} ${isMobile ? 'text-title' : 'text-prose'} ${fieldHeight.overflows ? 'pr-12' : ''}`}
+                style={{ minHeight: '32px' }}
                 rows={1}
                 disabled={uploading}
               />
               <span id="chat-input-hint" className="sr-only">{tr('chat.composer.hint')}</span>
 
-              {/* In coda alla riga: il microfono e l'invio, e nient'altro.
-                  `flex-shrink-0`: questi due non si stringono MAI. */}
-              <div className="flex items-center gap-0.5 flex-shrink-0">
-                {/* Il tasto per DETTARE, l'unico ammesso prima dell'invio: è la
-                    seconda strada per riempire questo campo, quindi sta dove
-                    finisce di riempirsi. Il resto della voce (dettatura del
-                    browser, chiamata, lettura ad alta voce) resta nel «+»,
-                    perché sono modalità, non un gesto singolo. */}
-                {!isGlobalOrchestrator && <button
-                  type="button"
-                  onClick={() => { if (isRecording) stopRecording(); else startRecording(); }}
-                  className={`${COMPOSER_ICON_BUTTON} flex-shrink-0 flex items-center justify-center rounded-lg transition-all ${
-                    isRecording ? 'bg-red-500 text-white animate-pulse' : 'text-app-text-tertiary hover:text-app-text hover:bg-app-hover'
-                  }`}
-                  title={`${isRecording ? tr('chat.recording.stopVoice') : tr('chat.recording.startVoice')} (${shortcut('R', { shift: true })})`}
-                  aria-label={isRecording ? tr('chat.recording.stopVoice') : tr('chat.recording.startVoice')}
-                  disabled={currentStreaming || uploading}
-                >
-                  {isRecording ? <MicOff size={16} /> : <Mic size={16} />}
-                </button>}
+              {/* In coda alla riga un posto solo: il microfono a campo vuoto,
+                  l'invio appena c'è qualcosa da mandare. `flex-shrink-0`: non si
+                  stringe MAI. */}
+              <div className="flex items-center gap-0.5 flex-shrink-0 ml-auto">
+                {/* What the message leaves with, inside the card: the model when it is not the usual one, and how full the context is. */}
+                {!isGlobalOrchestrator && <>
+                {onProviderOverrideChange && (
+                  <SessionProfilePill
+                    override={providerOverride ?? null}
+                    defaultProviderLabel={defaultProviderLabel}
+                    pinnedModel={pinnedModel}
+                    autoModel={topic.autoModel}
+                    onChange={onProviderOverrideChange}
+                    onProviderOnly={onProviderOnlyChange}
+                    topicsRouting={topicsRouting ?? null}
+                    onTopicsRoutingChange={onTopicsRoutingChange}
+                    effort={effort ?? null}
+                    onEffortChange={onEffortChange}
+                    fastMode={!!fastMode}
+                    fast={fastUi}
+                    onToggleFastMode={onToggleFastMode}
+                    projectId={profileProjectId}
+                    openRef={openModelRef}
+                    openProvidersRef={openProvidersRef}
+                    paneFocused={isFocused}
+                    onSaid={setProfileSaid}
+                  />
+                )}
+                {!isDraftTopic && (
+                  <button
+                    ref={contextBtnRef}
+                    type="button"
+                    onClick={handleContextRingClick}
+                    className={`h-8 coarse:h-11 coarse:min-w-11 flex-shrink-0 flex items-center justify-center gap-1 rounded-lg transition-colors ${
+                      // La pastiglia allarga il bottone da quadrato a pillola:
+                      // senza padding orizzontale la percentuale toccherebbe i
+                      // bordi. Senza avviso resta il quadrato di sempre.
+                      contextNotice ? 'w-auto px-1.5' : 'w-8'
+                    } ${
+                      showContextPopover
+                        ? 'bg-primary/10 text-primary'
+                        : contextNotice
+                          ? contextNotice.severe
+                            ? 'text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20'
+                            : 'text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20'
+                          : 'text-app-text-muted hover:text-app-text hover:bg-app-hover'
+                    }`}
+                    title={ringTitle}
+                    aria-label={tr('chat.contextInspector.toggle')}
+                    aria-haspopup="dialog"
+                    aria-expanded={showContextPopover}
+                    data-testid="chat-input-context-ring"
+                    data-context-percent={ringPercent}
+                    data-context-source={realContext ? 'model' : 'envelope'}
+                  >
+                    <ContextRing percent={ringPercent} level={realContext?.level} size={14} />
+                    {/* L'AVVISO, RIDOTTO A UN NUMERO ACCANTO ALLA SUA MISURA.
+                        Il riquadro di prima aveva due bottoni e quattro righe di
+                        prosa; qui c'è la sola cosa che cambia una decisione — a
+                        che punto è — nel posto in cui la si sta già guardando.
+                        Il perché (capienza o costo per chiamata) e il cosa fare
+                        stanno nel tooltip e, un click più in là, nell'ispettore
+                        col suo bottone per compattare.
+                        `pointer-events-none`: il bersaglio da toccare resta uno
+                        solo, il bottone che apre l'ispettore. */}
+                    {contextNotice && (
+                      <span
+                        data-testid="context-notice"
+                        data-context-level={contextNotice.level}
+                        data-context-reason={contextNotice.reason}
+                        className="pointer-events-none text-mini font-semibold leading-none tabular-nums"
+                      >
+                        {contextNotice.reason === 'cost'
+                          ? formatTokens(contextNotice.used)
+                          : `${contextNotice.percent}%`}
+                      </span>
+                    )}
+                  </button>
+                )}
+                </>}
                 {/*
                   Unified composer button. The four states resolve via the
                   pure `decideComposerAction` helper so this JSX no longer
@@ -1713,7 +1839,7 @@ export function ChatInput({
                     busy & filled  → Queue (orange Send; text auto-flushes
                                      when the stream ends, no token loss)
                     idle & filled  → Send
-                    idle & empty   → Disabled
+                    idle & empty   → the microphone, in Send's place
 
                   `Enter` keeps its existing semantics in `ChatPane.handleKeyDown`
                   (which calls `onSubmit` → `handleSendMessage`, and that
@@ -1722,17 +1848,20 @@ export function ChatInput({
                   stray Enter can't accidentally cancel a turn.
                 */}
                 {(() => {
-                  const hasContent =
-                    message.trim().length > 0 ||
-                    pendingFiles.length > 0 ||
-                    pendingImages.length > 0;
-                  const action = decideComposerAction({
+                  const state = {
                     busy: currentStreaming,
-                    hasContent,
+                    hasContent: message.trim().length > 0 || pendingFiles.length > 0 || pendingImages.length > 0,
                     awaitingAnswer,
-                    backgroundWork,
-                  });
-                  const stopTitle = !currentStreaming && backgroundWork ? tr('chat.send.stopBackground') : tr('chat.send.stopStreaming');
+                  };
+                  const action = decideComposerAction(state);
+                  // While recording it stays whatever happens to the chat: it is
+                  // under the finger, then it is Stop.
+                  const voice = voiceActive || (!isGlobalOrchestrator && !uploading && offersVoice(state)) ? (
+                    <VoiceButton gesture={voiceGesture} />
+                  ) : null;
+                  if (voiceActive) return voice;
+                  if (voice && action.kind === 'disabled') return voice;
+                  const stopTitle = tr('chat.send.stopStreaming');
 
                   if (action.kind === 'stop') {
                     return (
@@ -1750,203 +1879,23 @@ export function ChatInput({
                   }
 
                   const isQueue = action.kind === 'queue';
-                  // Ambra come la domanda a schermo: stesso colore, stessa cosa.
                   const isAnswer = action.kind === 'answer';
-                  const isDisabled = action.kind === 'disabled' || uploading;
 
                   return (
-                    <button
-                      type="submit"
-                      data-composer-action={action.kind}
-                      disabled={isDisabled && !uploading}
-                      className={`${COMPOSER_ICON_BUTTON} flex items-center justify-center rounded-lg transition-all ${
-                        uploading
-                          ? 'bg-primary text-white'
-                          : isAnswer
-                            ? 'bg-amber-500 text-white hover:bg-amber-600'
-                            : isQueue
-                              ? 'bg-orange-500 text-white hover:bg-orange-600'
-                              : action.kind === 'send'
-                                ? 'bg-primary text-white hover:bg-primary-hover'
-                                : 'bg-transparent text-app-placeholder'
-                      }`}
+                    <SendIconButton
+                      tone={action.kind === 'disabled' ? 'idle' : action.kind}
+                      action={action.kind}
+                      sending={uploading}
+                      disabled={action.kind === 'disabled' && !uploading}
                       title={isAnswer ? tr('chat.answerSend') : isQueue ? tr('chat.send.queueTitle') : tr('chat.send.sendTitle')}
-                      aria-label={isAnswer ? tr('chat.answer') : isQueue ? tr('chat.send.queue') : tr('chat.send.send')}
-                    >
-                      {uploading ? (
-                        /* `current`: il bottone porta già il suo colore
-                           (`text-white` sul pieno, il testo tenue quando è
-                           spento), e l'anello lo eredita invece di ricopiarsi
-                           un bianco che sul bottone spento era invisibile. */
-                        <Spinner size="sm" tone="current" />
-                      ) : (
-                        <Send size={14} />
-                      )}
-                    </button>
+                      label={isAnswer ? tr('chat.answer') : isQueue ? tr('chat.send.queue') : tr('chat.send.send')}
+                    />
                   );
                 })()}
               </div>
             </div>
           </div>
 
-            {/* FUORI DALLA CARD, in una barra bassa (card 067a1f5b): le condizioni con cui il messaggio parte.
-                Non sono il messaggio — chi risponde, quanto può fare da sé,
-                quanto ci pensa — quindi non stanno nel recinto di quello che
-                scrivi. Dentro la card restano i tre gesti che agiscono su di
-                lui: aggiungere, dettare, spedire.
-                min-w-0 le lascia stringere sotto la loro larghezza naturale e
-                overflow-x-auto le fa SCORRERE invece di tagliarle quando la
-                pane non le tiene tutte. Perché scorra davvero, i bottoni
-                dentro devono essere `flex-shrink-0`: senza, il default
-                `flex-shrink: 1` li SCHIACCIAVA invece di farli traboccare — a
-                390px di viewport i quadrati da 32px misuravano 20.9px
-                (misurato da `chat-layout-audit`, sotto il minimo WCAG 2.2 di
-                24px), con l'icona da 16px in un box storto. */}
-            {!isGlobalOrchestrator && (
-              <div className="flex items-center gap-0.5 coarse:gap-1.5 min-w-0 px-0.5 pt-0.5 overflow-x-auto scrollbar-hide coarse:overflow-x-visible" data-testid="composer-controls">
-              {/* Desktop keeps the sideways scroll in a narrow pane; on touch the row never scrolls, the model chip shrinks instead. */}
-              {/* I PERMESSI PER PRIMI: è l'unica leva di questa riga che
-                  decide se l'agente può toccare i tuoi file, ed è quindi la
-                  cosa da guardare prima di premere invio — non l'ultima
-                  pastiglia in fondo alla fila. Le altre tre dicono COME
-                  risponde (veloce, quale modello, quanto ci pensa) e stanno
-                  dietro, nell'ordine in cui le si cambia. */}
-              {onAutonomyChange && (
-                <AutonomyPicker value={autonomy ?? null} onChange={onAutonomyChange} openRef={openAutonomyRef} />
-              )}
-              {/* Il «Plan Mode» stava QUI, ed era il secondo modo di fare la
-                  stessa cosa: un interruttore in localStorage che iniettava
-                  una RICHIESTA nel prompt («sei in plan mode, non toccare
-                  niente») e che nessuno faceva rispettare, a quattro bottoni
-                  di distanza dal selettore di autonomia — stessa icona, colore
-                  diverso — che invece passa `--permission-mode plan` alla CLI
-                  e i file non li fa proprio scrivere. Potevano contraddirsi,
-                  e non si sincronizzava fra dispositivi.
-                  La leva ora è una: «Propone prima» nel selettore qui accanto.
-                  Il blocco di prompt non è andato perso — lo inietta la route
-                  quando l'autonomia è `ask` (routes/chat.ts), così il piano
-                  esce nel formato di sempre. */}
-              {onToggleFastMode && fastUi && (
-                <button
-                  ref={fastButtonRef}
-                  type="button"
-                  onClick={onToggleFastMode}
-                  className={`${COMPOSER_ICON_BUTTON} flex-shrink-0 flex flex-col items-center justify-center gap-px rounded-lg transition-colors ${
-                    fastUi.pressed
-                      ? 'text-amber-500 bg-amber-500/10'
-                      : 'text-app-text-muted hover:text-app-text hover:bg-app-hover'
-                  }`}
-                  title={fastUi.title}
-                  aria-label={tr('chat.fastMode.toggle')}
-                  aria-pressed={fastUi.pressed}
-                  data-testid="chat-input-fast-mode"
-                >
-                  {/* IL LAMPO VUOL DIRE VELOCITÀ, E SOLO QUELLA.
-                      Ne aveva dieci, di significati: il modello, l'autonomia
-                      «Agisce», la corsa di tool, i processi del progetto, un
-                      cron armato, un KPI, `/status`, la pane morta. Tre di
-                      quelli stavano in QUESTA riga insieme a questo, quindi il
-                      lampo non insegnava niente a nessuno. Adesso resta qui e
-                      nella sezione «Prestazioni» del changelog — stessa cosa,
-                      detta due volte. Prima di metterne un altro: dice
-                      «veloce»? Se no, non è questo il glifo.
-                      PIENO quando è acceso: in una riga tutta di contorni il
-                      solo colore ambra non bastava a dire «attivo». */}
-                  <Zap size={fastUi.costMultiplier ? 14 : 16} fill={fastUi.pressed ? 'currentColor' : 'none'} />
-                  {/* Quanto costa: 2× lo stesso modello a velocità normale, dal
-                      listino che la CLI scrive nei suoi stessi documenti
-                      (10$/50$ contro 5$/25$ per 1M). «Più veloce» da solo non
-                      è un'informazione finché non dici quanto costa.
-                      Non interattivo: un badge che entrasse nel conteggio dei
-                      bersagli tattili sarebbe un secondo bottone da 12px dentro
-                      il primo. */}
-                  {fastUi.costMultiplier && (
-                    <span
-                      className="pointer-events-none text-mini font-medium leading-none tabular-nums"
-                      data-testid="fast-mode-cost"
-                    >{fastUi.costMultiplier}×</span>
-                  )}
-                </button>
-              )}
-              {!isDraftTopic && (
-                <button
-                  ref={contextBtnRef}
-                  type="button"
-                  onClick={handleContextRingClick}
-                  className={`h-8 coarse:h-11 coarse:min-w-11 flex-shrink-0 flex items-center justify-center gap-1 rounded-lg transition-colors ${
-                    // La pastiglia allarga il bottone da quadrato a pillola:
-                    // senza padding orizzontale la percentuale toccherebbe i
-                    // bordi. Senza avviso resta il quadrato di sempre.
-                    contextNotice ? 'w-auto px-1.5' : 'w-8'
-                  } ${
-                    showContextPopover
-                      ? 'bg-primary/10 text-primary'
-                      : contextNotice
-                        ? contextNotice.severe
-                          ? 'text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20'
-                          : 'text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20'
-                        : 'text-app-text-muted hover:text-app-text hover:bg-app-hover'
-                  }`}
-                  title={ringTitle}
-                  aria-label={tr('chat.contextInspector.toggle')}
-                  aria-haspopup="dialog"
-                  aria-expanded={showContextPopover}
-                  data-testid="chat-input-context-ring"
-                  data-context-percent={ringPercent}
-                  data-context-source={realContext ? 'model' : 'envelope'}
-                >
-                  <ContextRing percent={ringPercent} level={realContext?.level} size={14} />
-                  {/* L'AVVISO, RIDOTTO A UN NUMERO ACCANTO ALLA SUA MISURA.
-                      Il riquadro di prima aveva due bottoni e quattro righe di
-                      prosa; qui c'è la sola cosa che cambia una decisione — a
-                      che punto è — nel posto in cui la si sta già guardando.
-                      Il perché (capienza o costo per chiamata) e il cosa fare
-                      stanno nel tooltip e, un click più in là, nell'ispettore
-                      col suo bottone per compattare.
-                      `pointer-events-none`: il bersaglio da toccare resta uno
-                      solo, il bottone che apre l'ispettore. */}
-                  {contextNotice && (
-                    <span
-                      data-testid="context-notice"
-                      data-context-level={contextNotice.level}
-                      data-context-reason={contextNotice.reason}
-                      className="pointer-events-none text-mini font-semibold leading-none tabular-nums"
-                    >
-                      {contextNotice.reason === 'cost'
-                        ? formatTokens(contextNotice.used)
-                        : `${contextNotice.percent}%`}
-                    </span>
-                  )}
-                </button>
-              )}
-              {onProviderOverrideChange && (
-                <ProviderModelPicker
-                  override={providerOverride ?? null}
-                  defaultProviderLabel={defaultProviderLabel}
-                  pinnedModel={pinnedModel}
-                  onChange={onProviderOverrideChange}
-                  onProviderOnly={onProviderOnlyChange}
-                  topicsRouting={topicsRouting ?? null}
-                  onTopicsRoutingChange={onTopicsRoutingChange}
-                  openRef={openModelRef}
-                  openProvidersRef={openProvidersRef}
-                  paneFocused={isFocused}
-                />
-              )}
-              {/* The knobs you change MID conversation, in their own surface:
-                  effort used to be buried under a "Provider & model" trigger,
-                  and autonomy (the permission mode) was reachable only from
-                  the settings modal behind a tab right-click. */}
-              <SessionConfigPopover
-                effort={effort ?? null}
-                onEffortChange={onEffortChange}
-                effortSupported={!!onEffortChange}
-                providerOverride={providerOverride ?? null}
-                defaultProviderLabel={defaultProviderLabel}
-                openRef={openEffortRef}
-              />
-              </div>
-            )}
 
             {/* Popover menus (anchored to form) */}
             {/* The «/» menu (CMDUI-01, CMDUI-07): the shell every «type, see,
@@ -1967,7 +1916,7 @@ export function ChatInput({
               groupOf={(i) => i.group}
               groupLabel={(g) => (g === 'topics' ? 'Topics' : g === 'engine' ? engineLabel : tr('chat.slash.group.skills'))}
               footer={tr('chat.slash.footer')}
-              maxHeightClass={isMobile ? 'max-h-[50vh]' : 'max-h-80'}
+              maxHeightClass={isMobile ? 'max-h-[calc(var(--visible-h)*0.5)]' : 'max-h-80'}
               testId="slash-menu"
               renderItem={(item, idx, { selected }) => (
                 <button
@@ -2009,23 +1958,20 @@ export function ChatInput({
               />
             )}
 
-            {topic.projectPath && (
-              <FileMentionMenu
+            {mention && (
+              <MentionMenu
+                ref={mentionMenuRef}
+                query={mention.query}
+                topicId={topic.id}
                 projectPath={topic.projectPath}
-                visible={showMentionMenu}
-                filter={mentionFilter}
                 onSelect={handleMentionSelect}
-                selectedIndex={mentionMenuIndex}
-                onIndexChange={setMentionMenuIndex}
-                onClose={() => { setShowMentionMenu(false); setMentionStartPos(-1); }}
+                onClose={closeMention}
                 inputRef={textareaRef}
               />
             )}
 
             <input ref={fileInputRef} type="file" multiple className="hidden" onChange={onFileSelect} />
-          </>
-        )}
-        {chatError && <div className="text-red-500 text-mini px-3 pb-1.5">{chatError}</div>}
+        <ChatErrorLine error={chatError} sessionKey={topic.sessionKey} onResend={() => { void onSubmit(); }} />
       </form>
 
       {/* Context Inspector popover — anchored to the ring on desktop, a bottom
@@ -2046,7 +1992,7 @@ export function ChatInput({
           style={{
             zIndex: Z_POPOVER,
             visibility: 'hidden',
-            width: 380,
+            width: menuWidthCss('panel'),
             height: 'min(60vh, 560px)',
           }}
         >
@@ -2075,8 +2021,8 @@ export function ChatInput({
             ref={contextPopoverRef}
             data-popover="context-inspector"
             tabIndex={-1}
-            className={`fixed left-0 right-0 bottom-0 ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
-            style={{ zIndex: Z_POPOVER, height: '70vh' }}
+            className={`fixed left-0 right-0 bottom-(--visible-bottom) ${POPOVER_SHEET} flex flex-col overflow-hidden outline-none`}
+            style={{ zIndex: Z_POPOVER, height: 'calc(var(--visible-h) * 0.7)' }}
           >
             <SheetGrabber />
             <Suspense fallback={<SpinnerFallback fill />}>

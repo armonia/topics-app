@@ -1,6 +1,8 @@
+import { visibleBottom } from './onScreenKeyboard';
+
 /**
  * popoverPosition — ONE viewport-aware placement function for every anchored
- * menu / dropdown / popover. Generalised from `PaneAddMenu.computeAnchor` (the
+ * menu / dropdown / popover. Generalised from the old add menu's `computeAnchor` (the
  * one call-site that already did clamp + flip correctly) so the rest stop
  * hand-rolling half of it: `DropdownPortal` had no flip (menus clipped at the
  * bottom edge), and ContextMenu / FileExplorer / GitChanges each re-derived a
@@ -30,8 +32,11 @@ export interface ComputeMenuPositionOpts {
    * SUBMENU: beside the trigger with its top on the trigger's top, flipping to
    * the left edge when the right one would clip. `align` is a 'bottom' concept
    * and is ignored on 'right'.
+   * 'top' is the dropdown of a control at the foot of its pane (the composer):
+   * above whenever there is a usable height there (`maxHeight` is its ceiling,
+   * and the panel scrolls), otherwise the same choice 'bottom' makes.
    */
-  side?: 'bottom' | 'right';
+  side?: 'bottom' | 'right' | 'top';
   /** Gap in px between the trigger and the menu (default 4). */
   gap?: number;
   /** Viewport inset the menu must stay within (default 8). */
@@ -80,7 +85,7 @@ export function computeMenuPosition(
 ): MenuPosition {
   const { align = 'left', side = 'bottom', gap = 4, margin = 8, minHeight = 160 } = opts;
   const vw = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
-  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 0);
+  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? visibleBottom() : 0);
 
   if (side === 'right') return placeBeside(anchor, menu, { vw, vh, gap, margin, minHeight });
 
@@ -99,13 +104,65 @@ export function computeMenuPosition(
   const spaceBelow = vh - margin - (anchor.bottom + gap);
   const spaceAbove = anchor.top - gap - margin;
   const fitsBelow = menu.height <= spaceBelow;
-  const below = fitsBelow || (menu.height > spaceAbove && spaceBelow > spaceAbove);
+  const below = side === 'top' && (menu.height <= spaceAbove || spaceAbove >= minHeight) ? false : fitsBelow || (menu.height > spaceAbove && spaceBelow > spaceAbove);
   const top = below ? anchor.bottom + gap : Math.max(margin, anchor.top - Math.min(menu.height, spaceAbove) - gap);
 
   const space = below ? spaceBelow : spaceAbove;
   const maxHeight = Math.max(minHeight, Math.min(space, vh - margin * 2));
 
   return { top, left, placement: below ? 'below' : 'above', maxHeight };
+}
+
+/**
+ * Place a panel: `computeMenuPosition`, plus what to do when `menu` (its natural size) fits on neither side.
+ *
+ * It keeps its height and slides into the window. Only with `cuts` it is cut to the room on its side and scrolls: over
+ * an on-screen keyboard, where uncut it ran down over its own trigger and under the keys, above a control at the foot
+ * of its pane, which it cannot slide over, and for a list hung under a bar in use (`shrinks` of the `Menu`, the
+ * branches and the commits). Nowhere else: two panels size their own body (the model selector, the
+ * changes of a card), and a second ceiling pushed their foot, or the file they had scrolled to, out of sight.
+ * `maxHeight` is null when the panel is not cut.
+ */
+export function placePanel(
+  anchor: AnchorRect,
+  menu: MenuSize,
+  opts: ComputeMenuPositionOpts & { cuts?: boolean } = {},
+): { top: number; left: number; maxHeight: number | null } {
+  const margin = opts.margin ?? 8;
+  const vh = opts.viewportHeight ?? visibleBottom();
+  // The floor is two rows under a finger, not the picker's 160: between the
+  // composer and an iPad's keyboard 142 px are left, and 160 covered the button.
+  const next = computeMenuPosition(anchor, menu, { minHeight: 96, ...opts, viewportHeight: vh });
+  const maxHeight = opts.cuts && opts.side !== 'right' && menu.height > next.maxHeight ? next.maxHeight : null;
+  const height = maxHeight ?? menu.height;
+  const runsOffBottom = next.placement === 'below' && next.top + height > vh - margin;
+  return { top: runsOffBottom ? Math.max(margin, vh - margin - height) : next.top, left: next.left, maxHeight };
+}
+
+/**
+ * The height a panel would have with no cut, read while `cut` (the ceiling put on it, or null) may be holding it.
+ *
+ * A cut panel is not judged by its content alone. A list inside that gives way makes `scroll` equal to the cut: the
+ * panel "fits", the cut goes, it grows back and is cut again, for ever. A height with a fraction, rounded by
+ * `scrollHeight`, does the same. So the height last seen `whole` holds, and only a panel standing below its ceiling
+ * (its content got shorter) is measured anew.
+ */
+export function naturalHeight(
+  seen: { height: number; scroll: number },
+  cut: number | null,
+  whole: { height: number; max: number },
+): number {
+  if (cut === null || seen.height < cut - 1) return seen.height;
+  return Math.min(whole.max, Math.max(whole.height, seen.scroll));
+}
+
+/**
+ * Is there room for a level `width` px wide on either side of `row`? The same
+ * sum `placeBeside` makes, asked BEFORE opening: with no room the level steps
+ * inside its host instead of being clamped over it.
+ */
+export function fitsBeside(row: AnchorRect, width: number, viewportWidth = window.innerWidth, gap = 4, margin = 8): boolean {
+  return width <= viewportWidth - margin - (row.right + gap) || width <= row.left - gap - margin;
 }
 
 /**
@@ -144,11 +201,15 @@ function placeBeside(
 
 /**
  * Place a context menu at the pointer, the way the system menu does: it opens
- * to the right of and below the point, FLIPS to the left of the point when the
- * right edge would cut it and above the point when the bottom edge would, and
- * only then clamps inside the margin. Clamping alone (what the cursor menus
- * did) slid a menu opened near the right edge back under the pointer, so the
- * row you had just right-clicked disappeared behind its own menu.
+ * to the right of and below the point, and FLIPS to the other side of the point
+ * when an edge would cut it AND the other side holds it whole. Clamping alone
+ * (what the cursor menus did) slid a menu opened near the right edge back under
+ * the pointer, so the row you had just right-clicked disappeared behind its own
+ * menu.
+ *
+ * When neither side holds it, it slides by what it is missing and no more. It
+ * used to flip anyway and stop at the top margin: a project menu 15 px too tall
+ * for the room under the pointer went up to y=8, over the titles and the tabs.
  *
  * A menu larger than the viewport on an axis is pinned to the margin on that
  * axis; its own `max-height` and scroll take care of the rest.
@@ -160,11 +221,12 @@ export function placeAtPoint(
 ): { top: number; left: number } {
   const margin = opts.margin ?? 8;
   const vw = opts.viewportWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 0);
-  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 0);
+  const vh = opts.viewportHeight ?? (typeof window !== 'undefined' ? visibleBottom() : 0);
   const axis = (at: number, size: number, room: number): number => {
-    const start = at + size + margin > room ? at - size : at;
     const max = room - size - margin;
-    return max >= margin ? Math.max(margin, Math.min(start, max)) : margin;
+    if (at <= max) return Math.max(margin, at);
+    if (at - size >= margin && at <= room - margin) return at - size;
+    return Math.max(margin, max);
   };
   return { left: axis(point.x, menu.width, vw), top: axis(point.y, menu.height, vh) };
 }

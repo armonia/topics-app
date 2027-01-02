@@ -58,7 +58,7 @@ N_GOVERNED_LIGHT=${N_GOVERNED_LIGHT:-2}
 N_MERGE_LIGHT=${N_MERGE_LIGHT:-4}
 MERGE_LABEL=${MERGE_LABEL:-permanent-merge}
 URL=${URL:-https://github.com/armonia/topics-app}
-PW_VERSION=${PW_VERSION:-1.59.1}
+PW_VERSION=${PW_VERSION:-1.60.0}
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get -o DPkg::Lock::Timeout=600 update -qq
@@ -175,6 +175,9 @@ for pid in $(cat "/sys/fs/cgroup$cg/cgroup.procs" 2>/dev/null); do
   case "$keep" in *" $pid "*) continue ;; esac
   kill -9 "$pid" 2>/dev/null || true
 done
+# The job's scratch: /tmp is private to this unit and a runner takes one job at a time. Only inside a runner unit,
+# never from a shell where /tmp is the host's. 23/12: left in place, it grew to 15 GB and kept the disk on its floor.
+case "$cg" in *runner@*.service) find /tmp -mindepth 1 -maxdepth 1 -user "$(id -un)" -exec rm -rf {} + 2>/dev/null ;; esac
 exit 0
 EOS
 chmod 755 /usr/local/bin/ci-job-done.sh

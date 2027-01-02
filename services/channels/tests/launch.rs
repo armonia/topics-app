@@ -1,7 +1,7 @@
 // T5: i lavori che un turno lancia su Topics entrano in bg_jobs a fine turno. I turni girano per la coda vera
 // (TurnQueue) con un Topics finto in locale: la lettura passa dal vero HttpProbe, come in produzione.
 use jarvis_channels::channel::Inbound;
-use jarvis_channels::launch::{HttpProbe, launches_from};
+use jarvis_channels::launch::{HttpProbe, Probe, launches_from};
 use jarvis_channels::outbox::Outbox;
 use jarvis_channels::rules::{Group, Rules};
 use jarvis_channels::store::{self, Db};
@@ -11,6 +11,24 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+/// The whole request, body included. The client sends headers and body in two writes: closing with the body still
+/// unread resets the connection, and on Linux the client can lose the answer.
+fn read_request(c: &mut std::net::TcpStream) -> String {
+    let (mut got, mut buf) = (Vec::new(), [0u8; 8192]);
+    loop {
+        let n = c.read(&mut buf).unwrap_or(0);
+        got.extend_from_slice(&buf[..n]);
+        let text = String::from_utf8_lossy(&got).to_string();
+        let whole = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+            let want = head.to_lowercase().lines().find_map(|l| l.strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
+            body.len() >= want
+        });
+        if n == 0 || whole {
+            return text;
+        }
+    }
+}
 
 /// Un Topics finto: risponde con ciò che c'è in `scripts` e `live`, e ricorda ogni richiesta (riga e intestazioni).
 struct FakeTopics {
@@ -32,9 +50,7 @@ impl FakeTopics {
         std::thread::spawn(move || {
             for conn in l.incoming() {
                 let Ok(mut c) = conn else { continue };
-                let mut buf = vec![0u8; 8192];
-                let n = c.read(&mut buf).unwrap_or(0);
-                let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                let req = read_request(&mut c);
                 sn.lock().unwrap().push(req.clone());
                 let (code, body) = if req.starts_with("GET /api/scripts") {
                     s.lock().unwrap().clone()
@@ -351,6 +367,42 @@ fn a_retry_is_read_from_the_tool_call_arguments_and_nothing_else() {
     assert_eq!(got, want);
 }
 
+/// The relaunch as `GET /api/topics/<id>/messages` really serves it (keys read from a live topic, 21/12): name
+/// `run_command`, shell detail with the text in `detail.output`, no `toolCall.result` (`leanToolCall` drops it). On
+/// this shape the reader found nothing: 4 relaunches out of 4 with `retry_of` stayed at attempt 1.
+#[test]
+fn a_retry_is_read_from_run_command_as_topics_serves_it() {
+    let messages = json!({"messages": [{"id": "m1", "role": "assistant", "timestamp": "2026-12-20T17:50:00.000Z", "blocks": [
+        {"kind": "text", "text": "Lo rilancio."},
+        {"kind": "tool", "toolCall": {"id": "toolu_1", "name": "run_command", "status": "success", "contentOffset": 12, "inputStreaming": false,
+            "startedAt": 1_797_000_000_000_i64, "endedAt": 1_797_000_000_900_i64,
+            "args": {"command": "rsync -a a/ b/", "description": "copy again", "retry_of": "p-lost"},
+            "detail": {"type": "shell", "command": "rsync -a a/ b/", "description": "copy again",
+                "output": "started · processId=p-new · pid=4976 · this topic gets a message with the outcome when it ends, so you can end your turn"}}},
+    ]}]});
+    let got = jarvis_channels::launch::retries_in(&messages);
+    assert_eq!(got.get("p-new").map(String::as_str), Some("p-lost"), "{got:?}");
+}
+
+/// `spawn_agent` has no `retry_of`: the one new agent born in the answer to a lost agent is its relaunch; two, or one
+/// already linked, link nothing.
+#[test]
+fn the_only_new_agent_in_the_answer_to_a_lost_agent_is_its_relaunch() {
+    use jarvis_channels::launch::{Launch, attach_lone_agent};
+    let agent = |r: &str| Launch { kind: "agent", reference: r.into(), label: "x".into(), started: 1, wakes: true, end: None, retry_of: None };
+    let cmd = Launch { kind: "command", ..agent("p1") };
+    let mut one = vec![agent("a2"), cmd.clone()];
+    attach_lone_agent(&mut one, "a1");
+    assert_eq!(one[0].retry_of.as_deref(), Some("a1"));
+    assert_eq!(one[1].retry_of, None, "a command is not an agent relaunch");
+    let mut two = vec![agent("a2"), agent("a3")];
+    attach_lone_agent(&mut two, "a1");
+    assert!(two.iter().all(|l| l.retry_of.is_none()), "two candidates: no guess");
+    let mut itself = vec![agent("a1")];
+    attach_lone_agent(&mut itself, "a1");
+    assert_eq!(itself[0].retry_of, None, "the lost agent seen again is not its own relaunch");
+}
+
 /// Il segno di vita di un sottoagente: l'ora del suo ultimo messaggio (forma vera di `messages?limit=1`, `timestamp` ISO),
 /// e un comando in corso della sua chat in `/api/scripts`.
 #[test]
@@ -416,6 +468,24 @@ async fn a_launch_announced_and_never_read_is_noted_and_a_silent_turn_is_not() {
     assert_eq!(eventually(&h, "SELECT COUNT(*) FROM log WHERE what = 'bg_non_letto_definitivo'", 1).await, 1);
     assert_eq!(h.query::<i64>("SELECT COUNT(*) FROM log WHERE what = 'lavoro_annunciato_non_seguito'"), 0);
     h.done();
+}
+
+/// 29/12: 100 messages of a long chat weighed 13 MB, over the 10 MB ureq reads by default.
+///
+/// @covers CHANNELS-LAUNCH-READ-01
+#[test]
+fn a_chat_heavier_than_ten_megabytes_is_still_read() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    let server = std::thread::spawn(move || {
+        let mut c = l.accept().unwrap().0;
+        read_request(&mut c);
+        let body = json!({"messages": [{"role": "assistant", "content": "x".repeat(13 * 1024 * 1024)}]}).to_string();
+        let _ = write!(c, "HTTP/1.1 200 X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let got = HttpProbe::at(std::env::temp_dir(), &base, "tok-di-prova").messages("T1").unwrap();
+    assert_eq!(got["messages"].as_array().unwrap().len(), 1);
+    server.join().unwrap();
 }
 
 #[tokio::test]

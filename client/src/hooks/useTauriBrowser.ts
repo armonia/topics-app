@@ -40,9 +40,14 @@ import {
   dropNativeViewOpen,
   isNativeViewOpened,
   movingNativeViews,
+  noteNativeViewAsk,
   settleNativeViewOpen,
   takeNativeViewMove,
   installHideOnPageExit,
+  heldNativeViews,
+  nativeViewHolders,
+  releaseNativeViewHolder,
+  retainNativeView,
 } from '../lib/shell/nativeBrowserViews';
 import { currentOverlays, decideFreeze, liveSlotRect, onOcclusionChange, type OverlayRect } from '../lib/shell/browserOcclusion';
 import { serverWsBase } from '../lib/shell/net';
@@ -50,7 +55,7 @@ import type { HostNavAction, NativeDomHost } from '../lib/nativeDomHost';
 import { createPaneDomHost } from '../lib/shell/paneDomHost';
 import { INSTALL_USE_HOOK, LOCAL_USE_COUNT_JS, paneView, parkedView, usedSince, type Size } from '../lib/shell/paneViewport';
 import { browserClientId } from '../lib/browserClientId';
-import { executeNativeBrowserOp } from '../lib/shell/tauriBrowserOps';
+import { executeOnFrontWindow } from '../lib/shell/tauriBrowserOps';
 import { stepZoom, DEFAULT_ZOOM, zoomApplyJs, zoomDrifted } from '../lib/shell/zoomScale';
 import {
   DESCRIBE_ELEMENT_FN,
@@ -82,17 +87,22 @@ import {
 } from '../lib/shell/browserPagePoll';
 import { pickNavError, sameTarget } from '../lib/shell/navErrorQueue';
 import { reportNavError } from '../lib/shell/reportNavError';
+import { markPageMirrored } from '../state/offScreenAgentPages';
 import { startVisibilityGatedPoll } from '../lib/shell/visibilityPoll';
-import { isTauriWindows } from '../lib/shell';
+import { isTauriWindows, isWebKitShell } from '../lib/shell';
+import { createNativePaneReturn, RETURN_SHRINK_PT, type NativePaneReturnPort } from '../lib/shell/nativePaneReturn';
+import { subscribeWindowFocus } from '../lib/shell/windowFocus';
 import { createWantedEdge, panePollEnv } from '../lib/shell/windowFocus';
 import { useNativePanePause, type PauseState } from './useNativePanePause';
 import { RELEASE_MEDIA_JS, STOP_MEDIA_JS } from '../lib/shell/paneMedia';
 import { parseNavHistory } from './parseNavHistory';
+import { REBUILD_PANE_EVENT } from '../lib/keepTabSeparate';
 import { NO_FAULT, recordPaneOk, recordPaneError, recreatePane, STRUCTURAL_COMMANDS, type FaultState } from '../lib/shell/browserPaneFault';
 import { attemptNativeOpen, settleOpenedView } from '../lib/shell/nativeBrowserOpen';
 import { normalizeUrl } from '@/lib/browserNavUrl';
 import { openLink } from '../lib/openLink';
-import { createPaneId } from '../state/pane/adapters';
+import { createPaneId, newBrowserContextId } from '../state/pane/adapters';
+import { asAgent, isAgentPage, isPageBornMuted, noteAgentPage, notePageBorn, notePagePlace } from '../state/pageAudio';
 import { tracePaneAttach } from '../lib/paneAttachTrace';
 
 /** Off-screen X for parking a hidden native view far outside any display — keeps
@@ -172,24 +182,6 @@ let pageZoomMissing = false;
  *  l'unica cosa che sa che non c'è nessuna pagina in arrivo. */
 const NAV_FAIL_GRACE_MS = 1500;
 
-// Live-pane refcount per contextId. A native WKWebView is keyed by contextId and
-// SHARED by every pane that mounts under the same id (e.g. the chat tab and a
-// co-browse mirror of the same context, or a transient double-mount). Without a
-// refcount, the first pane to unmount would fire `browser_close(id)` after the
-// grace and destroy the view out from under the sibling that's still visible.
-// We only schedule the real close when the LAST reference drops. `mount` cancels
-// any pending close; the deferred close double-checks the count is still 0.
-const browserViewRefs = new Map<string, number>();
-function retainBrowserView(id: string): void {
-  browserViewRefs.set(id, (browserViewRefs.get(id) ?? 0) + 1);
-}
-function releaseBrowserView(id: string): number {
-  const next = (browserViewRefs.get(id) ?? 1) - 1;
-  if (next <= 0) browserViewRefs.delete(id);
-  else browserViewRefs.set(id, next);
-  return Math.max(0, next);
-}
-
 /** Close a native view and forget it was open, so the next mount OPENS. The
  *  record of open views and of moves in flight lives in `nativeBrowserViews`. */
 function closeNativeView(id: string): Promise<unknown> {
@@ -210,7 +202,7 @@ function releaseNativeView(id: string): Promise<unknown> {
  * close it. That is one of the two causes behind the app measured at 14 GB with
  * 61 idle WebContent processes on 2026-07-29.
  *
- * `browserViewRefs` is already the register of every view alive right now, so
+ * `heldNativeViews` is already the register of every view alive right now, so
  * the teardown is just its keys. No grace timer here: the page is going away
  * this instant, and a deferred close would be run by a document that no longer
  * exists. Closing is idempotent, and the panes come back with the new bundle —
@@ -219,12 +211,12 @@ function releaseNativeView(id: string): Promise<unknown> {
 onBeforeBundleReload(() => {
   // A view parked by a move in flight is held by no pane, and nobody would
   // close it after the reload.
-  for (const id of new Set([...browserViewRefs.keys(), ...movingNativeViews()])) {
+  for (const id of new Set([...heldNativeViews(), ...movingNativeViews()])) {
     markBrowserViewDead(id);
     void releaseNativeView(id).catch(() => {});
   }
 });
-installHideOnPageExit(() => browserViewRefs.keys(), tauriInvoke); // any other reload keeps (and hides) them
+installHideOnPageExit(() => heldNativeViews(), tauriInvoke); // any other reload keeps (and hides) them
 
 /**
  * The corner radius the shell rounds a native page to, in px.
@@ -371,8 +363,9 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
    * meaningful recovery. Non-structural commands pass through uncounted.
    */
   const paneInvoke = useCallback(
-    (cmd: string, args: Record<string, unknown>): Promise<boolean> =>
-      tauriInvoke(cmd, args).then(
+    (cmd: string, args: Record<string, unknown>): Promise<boolean> => {
+      noteNativeViewAsk(cmd, args);
+      return tauriInvoke(cmd, args).then(
         () => {
           if (STRUCTURAL_COMMANDS.has(cmd)) commitFault(recordPaneOk(faultRef.current));
           return true;
@@ -387,7 +380,8 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
           }
           return false;
         },
-      ),
+      );
+    },
     [commitFault, id],
   );
 
@@ -574,6 +568,50 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     });
   }, [id, suppressSelfFocus, paneInvoke, applyPageZoom]);
 
+  // What the shell was last told about the view's visibility, and this render's prop.
+  const nativeVisibleRef = useRef(true);
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+
+  // A page back on screen is woken and resized (`lib/shell/nativePaneReturn`, WKWebView only).
+  const returnPortRef = useRef<NativePaneReturnPort | null>(null);
+  const [paneReturn] = useState(() => createNativePaneReturn(() => returnPortRef.current!));
+  useEffect(() => {
+    returnPortRef.current = {
+      state: () => {
+        const slot = pendingRectRef.current;
+        if (!isWebKitShell || !openedRef.current || !nativeVisibleRef.current || !isVisibleRef.current) return 'no';
+        if (hiddenRef.current || !slot || slot.width <= 0 || slot.height <= 0) return 'no';
+        return frozenRef.current || pauseStateRef.current !== 'live' ? 'covered' : 'yes';
+      },
+      wake: () => tauriInvoke('browser_eval_js', { id, js: '1' }),
+      slot: () => pendingRectRef.current,
+      shrink: () => {
+        const { rect } = paneView(pendingRectRef.current!, { remote: remoteDimsRef.current, device: deviceDimsRef.current, canZoom: !pageZoomMissing });
+        const { radius, card } = resolveCornerShape(id);
+        suppressSelfFocus();
+        void paneInvoke('browser_set_bounds', {
+          id, x: Math.round(rect.x), y: Math.round(rect.y),
+          width: Math.round(rect.width), height: Math.round(rect.height) - RETURN_SHRINK_PT, radius, card,
+        });
+      },
+      restore: applyBounds,
+      trace: (fields) => tracePaneAttach('browser page return', { contextId: id, ...fields }),
+    };
+  }, [id, applyBounds, paneInvoke, suppressSelfFocus]);
+  // The window comes back from the Dock, from under another one, or from another app.
+  useEffect(() => {
+    const back = (on: boolean) => (on ? paneReturn.regained() : paneReturn.away());
+    const onVisibility = () => back(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibility);
+    const off = subscribeWindowFocus((_prev, next) => { if (next !== null) back(next); });
+    return () => {
+      off();
+      document.removeEventListener('visibilitychange', onVisibility);
+      paneReturn.away();
+    };
+  }, [paneReturn]);
+
   const setBounds = useCallback(
     (b: { x: number; y: number; width: number; height: number }) => {
       if (b.width > 0 && b.height > 0) {
@@ -582,6 +620,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         hiddenRef.current = false;
         pendingRectRef.current = b; // remember the real SLOT rect
         applyBounds(); // show (letterboxed if emulating; off-screen if occluded)
+        paneReturn.slotSize(b);
       } else {
         // Explicit zero-rect = hide (drag/resize in flight, pane inactive, or an
         // HTML overlay over it — native views composite above the DOM). Park it
@@ -602,7 +641,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         }
       }
     },
-    [applyBounds, id, paneInvoke],
+    [applyBounds, id, paneInvoke, paneReturn],
   );
 
   // Sidebar-slide handoff: commit the pane's FINAL slot in ONE IPC and let Core
@@ -749,11 +788,12 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     // Second pass: `pendingRectRef` is the last rect the placeholder computed,
     // and the layout may have moved while we were frozen. This corrects it.
     window.dispatchEvent(new CustomEvent('browser:reflow-request'));
+    paneReturn.uncovered();
     if (thawTimerRef.current) clearTimeout(thawTimerRef.current);
     thawTimerRef.current = setTimeout(() => {
       if (freezeSeqRef.current === seq) setFrozenImage(null);
     }, 240);
-  }, [suppressSelfFocus, applyBounds]);
+  }, [suppressSelfFocus, applyBounds, paneReturn]);
 
   // Overlay occlusion: freeze ONLY while an overlay actually intersects THIS pane's
   // slot (a menu elsewhere leaves it untouched), so the still shows through and the
@@ -818,11 +858,8 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
   // screenshot/read_screen ops run (the `browser_op` delegation below), so a pane
   // that's agent-active — or has a delegated op in flight — stays live even while
   // off-screen. It's parked at x=-100000, so "live" here never means "visible".
-  const nativeVisibleRef = useRef(true);
   const agentOpsInFlightRef = useRef(0);
   // Read inside the WS effect (deps [id]) without re-subscribing it per change.
-  const isVisibleRef = useRef(isVisible);
-  isVisibleRef.current = isVisible;
   const agentActiveRef = useRef(agentActive);
   agentActiveRef.current = agentActive;
   // The live executor socket of this pane, reached by `takeControl` below.
@@ -852,12 +889,14 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
   const setNativeVisible = useCallback(async (visible: boolean): Promise<boolean> => {
     if (!openedRef.current || nativeVisibleRef.current === visible) return false;
     nativeVisibleRef.current = visible;
-    await paneInvoke('browser_set_visible', { id, visible });
+    if (!visible) paneReturn.away();
+    const done = await paneInvoke('browser_set_visible', { id, visible });
+    if (visible && done) paneReturn.shown();
     return true;
     // paneInvoke is useCallback([commitFault, id]) and commitFault is
     // useCallback([]) — so this stays stable per contextId, which is what the
     // socket effect below relies on to avoid re-subscribing.
-  }, [id, paneInvoke]);
+  }, [id, paneInvoke, paneReturn]);
 
   // A CLOSED SURFACE IS SILENT. Hiding the view (below) does not stop its
   // audio: WebKit keeps playing from a hidden view, so a page parked by a
@@ -941,8 +980,8 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     // A move handed over by the surface that let go of it (`beginNativeViewMove`)
     // counts however late this mount comes: that surface parked its close.
     const handedOver = takeNativeViewMove(id);
-    const liveView = isNativeViewOpened(id) && (handedOver || !!queuedClose || (browserViewRefs.get(id) ?? 0) > 0);
-    retainBrowserView(id);
+    const liveView = isNativeViewOpened(id) && (handedOver || !!queuedClose || nativeViewHolders(id) > 0);
+    retainNativeView(id);
     const wantedUrl = normalizeUrl(initialUrlRef.current ?? 'about:blank');
     // Una scheda verso una porta LOCALE non parte alla cieca: si chiede prima al
     // server se lì c'è ancora qualcuno in ascolto.
@@ -1057,7 +1096,13 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
           // browser_open_inner in lib.rs. Fuori da Tauri currentWindowLabel() è null.
           invoke: () => {
             const open = beginNativeViewOpen(id);
-            return tauriInvoke('browser_open', { id, url: openUrl, x: -100000, y: 0, width: 800, height: 600, isolate: true, windowLabel: currentWindowLabel() ?? 'main' }).then(
+            // Born at the size of its cell: the page lays out once, and the frame
+            // drawn before the first bounds arrive is not a smaller rectangle in
+            // the corner of the pane.
+            const { width, height } = parkedView(pendingRectRef.current, {
+              remote: remoteDimsRef.current, device: deviceDimsRef.current, canZoom: !pageZoomMissing, last: lastRealSizeRef.current,
+            }).rect;
+            return tauriInvoke('browser_open', { id, url: openUrl, x: -100000, y: 0, width: Math.round(width), height: Math.round(height), isolate: true, windowLabel: currentWindowLabel() ?? 'main', muted: isPageBornMuted(id) }).then(
               (answer) => { owned = settleNativeViewOpen(open, tauriInvoke); return answer; },
               (e: unknown) => { dropNativeViewOpen(open); throw e; },
             );
@@ -1071,6 +1116,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
             // has been closed already. The pane is going away with that close.
             if (!owned) { setLoading(false); resolve(false); return; }
             const opened = settleOpenedView(answer, openUrl, landOn);
+            notePageBorn(id, answer);
             if (opened.navigate) void paneInvoke('browser_navigate', { id, url: openUrl });
             requestedUrlRef.current = opened.url;
             applyOpened(false, opened.url);
@@ -1155,11 +1201,11 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       // Only the LAST live pane for this contextId may close the shared view.
       // If a sibling pane still references it, drop our ref and leave the view
       // alone — closing here would blank the sibling.
-      if (releaseBrowserView(id) > 0) return;
+      if (releaseNativeViewHolder(id) > 0) return;
       markBrowserViewDead(id);
       // Re-checked when it runs: a remount may have re-retained the id.
       const closeUnheld = (): void => {
-        if ((browserViewRefs.get(id) ?? 0) > 0) return;
+        if (nativeViewHolders(id) > 0) return;
         void releaseNativeView(id).catch(() => {});
       };
       // A move in flight: the arriving pane adopts the view whenever it mounts,
@@ -1588,7 +1634,11 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         .then((events) => {
           if (stop) return;
           for (const e of events) {
-            if (e?.url) openLink(e.url, { nearPaneId: createPaneId('browser', id) });
+            if (!e?.url) continue;
+            const contextId = newBrowserContextId();
+            // A page an agent's page opens is the agent's too: born muted.
+            if (isAgentPage(id)) noteAgentPage(contextId, e.url);
+            openLink(e.url, { nearPaneId: createPaneId('browser', id), contextId });
           }
         })
         .catch(() => {});
@@ -1865,7 +1915,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
     const host = createPaneDomHost(id, {
       sendText: (text) => socketRun?.sendText(text),
       navigate: (action, target) => hostNavigateRef.current(action, target),
-      onRecordingChange: (on) => { hostingRef.current = on; setHosting(on); syncEngaged(); },
+      onRecordingChange: (on) => { hostingRef.current = on; setHosting(on); markPageMirrored(id, on); syncEngaged(); },
       onStatus: setHostStatus,
       setViewport: (size) => setRemoteViewportRef.current(size),
     });
@@ -1893,7 +1943,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         try {
           const woke = await setNativeVisible(true);
           if (woke) await new Promise((r) => setTimeout(r, 150));
-          return await executeNativeBrowserOp(id, tool, args, tauriInvoke, nativeViewUrlRef.current);
+          return await asAgent(id, tool, args, () => executeOnFrontWindow(id, tool, args, tauriInvoke, nativeViewUrlRef.current));
         } finally {
           agentOpsInFlightRef.current -= 1;
           // Last op out re-hides, unless the pane became genuinely visible or
@@ -1916,6 +1966,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       tracePaneAttach('pane socket released', { contextId: id, shell: 'native' });
       executorRunRef.current = null;
       hostRef.current = null;
+      markPageMirrored(id, false);
       run.stop();
     };
     // setNativeVisible is useCallback([id]), so it never re-opens the socket on
@@ -1932,6 +1983,7 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
       else void reload();
     };
   });
+  useEffect(() => { notePagePlace(id, url); }, [id, url]);
   // Where the page is reaches the viewers' address bars.
   useEffect(() => {
     hostRef.current?.notePage({ url: url || 'about:blank', title, canGoBack, canGoForward });
@@ -2143,6 +2195,15 @@ export function useTauriBrowser(contextId: string, initialUrl?: string, isVisibl
         console.warn(`[tauri-browser] pane ${id}: the view refused to close, label burned, reopening as a new view`),
     });
   }, [id, applyBounds, requestOpenView]);
+
+  // The tab was moved to a store of its own: only a new view can be on it.
+  useEffect(() => {
+    const rebuild = (e: Event) => {
+      if ((e as CustomEvent<{ contextId?: string }>).detail?.contextId === id && openedRef.current) void recreate();
+    };
+    window.addEventListener(REBUILD_PANE_EVENT, rebuild);
+    return () => window.removeEventListener(REBUILD_PANE_EVENT, rebuild);
+  }, [id, recreate]);
 
   // Derive the arrows' enabled state from the real back-forward list (see
   // `parseNavHistory`). Event-driven, not per poll-tick.

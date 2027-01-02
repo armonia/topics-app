@@ -1,0 +1,56 @@
+{
+ "GET the totals of a board": {
+  "request": "GET /api/boards/autonomy/autonomy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "alone": 6,
+   "aloneClockReview": 1,
+   "aloneNoReview": 5,
+   "chat": 2,
+   "noPerson": 8,
+   "person": 3,
+   "total": 22,
+   "unattributed": 11
+  }
+ },
+ "GET the totals of the other board": {
+  "request": "GET /api/boards/elsewhere/autonomy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "alone": 1,
+   "aloneClockReview": 0,
+   "aloneNoReview": 1,
+   "chat": 0,
+   "noPerson": 1,
+   "person": 0,
+   "total": 1,
+   "unattributed": 0
+  }
+ },
+ "GET a board with no card": {
+  "request": "GET /api/boards/nobody/autonomy",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "alone": 0,
+   "aloneClockReview": 0,
+   "aloneNoReview": 0,
+   "chat": 0,
+   "noPerson": 0,
+   "person": 0,
+   "total": 0,
+   "unattributed": 0
+  }
+ }
+}

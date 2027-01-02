@@ -18,7 +18,7 @@ describe("i tre bottoni in fila, e il quarto che NON ci sta", () => {
       expect(PERMISSION_LABEL_KEY[choice]).toBe(`permission.decision.${choice}.label`);
       expect(PERMISSION_HINT_KEY[choice]).toBe(`permission.decision.${choice}.hint`);
     }
-    expect(PERMISSION_CHOICES).toEqual(["allow", "allow_always", "deny"]);
+    expect(PERMISSION_CHOICES).toEqual(["allow", "allow_always", "allow_always_project", "deny"]);
   });
 
   it("il no è per ultimo: si legge prima cosa si concede", () => {

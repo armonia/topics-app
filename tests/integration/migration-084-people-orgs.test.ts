@@ -7,7 +7,7 @@
  * ruolo, un ospite già revocato, un `grants` con righe da preservare — e sono
  * esattamente quelli che non si scoprono guardando i propri dati.
  *
- * La regola di questo repo è che creare `server/db/migrations/NNN-*.sql`
+ * La regola di questo repo è che creare `runtime/db/migrations/NNN-*.sql`
  * APPLICA il file al database VIVO in pochi secondi. Quindi l'ordine è: backup,
  * prova su copia, questo test, e solo alla fine il file.
   * @covers SCHEMA-07
@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const RADICE = join(import.meta.dir, "..", "..");
-const M084 = join(RADICE, "server", "db", "migrations", "084-people-orgs.sql");
+const M084 = join(RADICE, "runtime", "db", "migrations", "084-people-orgs.sql");
 
 /**
  * Lo stato del mondo PRIMA della 084: 080 + 082 + 083.
@@ -32,7 +32,7 @@ function dbPrima(): Database {
   db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, text TEXT, preview_image TEXT)");
   db.run("CREATE TABLE topics (id TEXT PRIMARY KEY, name TEXT)");
   for (const m of ["080-devices.sql", "082-task-shares.sql", "083-grants.sql"]) {
-    db.run(readFileSync(join(RADICE, "server", "db", "migrations", m), "utf8"));
+    db.run(readFileSync(join(RADICE, "runtime", "db", "migrations", m), "utf8"));
   }
   return db;
 }

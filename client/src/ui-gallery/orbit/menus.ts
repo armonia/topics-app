@@ -1,6 +1,6 @@
 /**
- * The two menus of the ORBIT shell (`ia-orbit.md`). The menu of the
- * organization (right click or ⋯ on the ORBIT row) holds what is shared and
+ * The two menus of the VERDEA shell (`ia-orbit.md`). The menu of the
+ * organization (right click or ⋯ on the VERDEA row) holds what is shared and
  * configured once: settings, team, permissions, log. The menu of the person
  * (the foot of the sidebar) holds what is theirs alone: how the app looks,
  * what reaches them, who they use it as, the way out.

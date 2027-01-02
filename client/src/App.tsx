@@ -1,8 +1,19 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, Suspense } from 'react';
+import { SHOW_COLUMN_EVENT } from './lib/sidebarFoldersStore';
+import { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
+import { SystemNoticeBar } from './components/System/SystemNoticeBar';
+import { subscribeBoardProjects } from './lib/boardProjectsStore';
+import { PhonePageHost } from './components/Browser/PhonePageHost';
+import { useNavTrail } from './hooks/useNavTrail';
+import { NEW_TAB_EVENT } from './lib/openNewTab';
+import { provideFieldDoors } from './lib/newTabLaunch';
 import { useGlobalBoard } from './hooks/useGlobalBoard';
 import { useWorktrees } from './hooks/useWorktrees';
+import { useProjectRootsSync } from './hooks/useProjectRootsSync';
+import { projectRootOf, topicRoots, useProjectRoots } from './state/projectRoots';
 import { useTaskTopicIndex } from './hooks/useTaskTopicIndex';
 import { useMenuPreferences } from './hooks/useUserMenuHost';
+import { useSettingsPageHost } from './hooks/useSettingsPageHost';
+import { SettingsPageContext } from './components/SettingsPage/settingsPageContext';
 import { SidebarToggleButton } from './components/Shared/SidebarToggleButton';
 import { TooltipDelegate } from './components/Shared/TooltipDelegate';
 import type { PaneType } from './types';
@@ -34,9 +45,11 @@ import { useTerminalLifecycle } from './hooks/useTerminalLifecycle';
 import { usePanelLifecycle } from './hooks/usePanelLifecycle';
 import { sendBlur } from './lib/focusMessaging';
 import { useRefMirror } from './hooks/useRefMirror';
+import { useShownPanels } from './hooks/useShownPanels';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useBrowserContexts } from './hooks/useBrowserContexts';
-import { useClosedTabs, isProjectPaneId, getProjectPathFromPaneId, newBrowserContextId } from './state/pane/adapters';
+import { useClosedTabs, isProjectPaneId, createPaneId, getProjectPathFromPaneId, newBrowserContextId } from './state/pane/adapters';
+import { isDrawnElsewhere } from './state/tornOffWindows';
 import { seedBrowserPaneInitialUrl } from './state/pane/browserPaneUrl';
 import { isUtilityPanelType, utilityPanelId } from './state/pane/adapters/utilityPanelId';
 import { AppInteractiveMark } from './lib/appInteractiveMark';
@@ -46,15 +59,17 @@ import { ToastProvider } from './components/Shared/Toast';
 import { ConfirmProvider } from './hooks/useConfirm';
 import { CompletionNotifierBridge } from './hooks/useCompletionNotifier';
 import { useVoiceLoop } from './hooks/useVoiceLoop';
+import { startInlineRename } from './state/inlineRename';
 import { rememberTerminals } from './state/pane/adapters/terminalMemory';
 import { PendingActionProvider } from './contexts/PendingActionContext';
 import { useSignalsSync } from './state/useSignalsSync';
 import { useSeenFocusedPane } from './state/paneSeen';
 import { useWaitingQueueStore } from './state/waitingQueue';
 import { useTaskBrowserTabsSync } from './hooks/useTaskBrowserTabsSync';
+import { useBackgroundBrowserHosts } from './hooks/useBackgroundBrowserHosts';
 import { lazyWarm } from './lib/lazyWarm';
 import { loadPanelGrid } from './state/pane/panePreload';
-import { ROW_INSET, BAND_OWN_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
+import { ROW_INSET, BAND_OWN_PROPERTY, MOBILE_CHAT_FOOT_HEIGHT, MOBILE_FOOT_HEIGHT, SIDEBAR_SCROLL_TOP_PROPERTY, STRIP_TOGGLE_SURFACE, trafficLightsRowPx } from './lib/selectionStyles';
 import { setTrafficLightsRow } from './lib/shell/window';
 import { isMainWindow } from './lib/windowRole';
 import { normalizeTerminalAgent } from './lib/terminalAgents';
@@ -62,10 +77,14 @@ import { ErrorBoundary } from './components/Shared/ErrorBoundary';
 import { SkeletonTopicList } from './components/Shared/Skeleton';
 import { UnsentContext, useUnsentController } from './state/unsentMessages';
 import { shortcut } from './lib/shortcutLabel';
+import { edgeStripHandlers } from './lib/scrollbarGrip';
+import { watchFingerGrips } from './lib/edgeGrip';
+import { EdgeGripMark } from './components/Layout/EdgeGripMark';
 import { useSidebarHandleInsets } from './hooks/useSidebarBottomInset';
-import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt, PrimaryHoldBanner } from './app/lazyHosts';
+import { useOpenHomeFromUrl } from './hooks/useOpenHomeFromUrl';
+import { TopicTree, PairingApproval, InAppBanners, PushEnrollPrompt } from './app/lazyHosts';
 import { BootDeepLinkResolver } from './app/BootDeepLinkResolver';
-import { CloseChatBridge } from './components/Chat/CloseChatButton';
+import { CloseChatBridge } from './components/Chat/CloseChatBridge';
 import { useAppBootstrap, useShellGlobals } from './app/useAppBootstrap';
 import { useAppEventBus } from './app/useAppEventBus';
 import { useDeferredActions } from './app/useDeferredActions';
@@ -73,12 +92,19 @@ import { useSpaceGroups } from './app/useSpaceGroups';
 import { useTopicsMenu } from './app/useTopicsMenu';
 import { AppSidebar } from './app/AppSidebar';
 import { TopicsMenuPortal } from './app/TopicsMenuPortal';
+import { useForgetDeletedChats } from './hooks/useForgetDeletedChats';
 import { AppDialogs } from './app/AppDialogs';
 import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
+import { watchContentUnder } from './lib/contentUnderBar';
+import { useChatInFront } from './state/chatInFront';
+import { MOBILE_CHROME_H_VAR } from './components/Sidebar/MobileChromeBar';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
+import { loadCloseStates, setCloseState } from './state/closeStates';
+import { subscribeReconnect } from './lib/wsFrameBus';
 import { useServerHydrated } from './state/pane/middleware/serverHydrated';
+import { useT } from './hooks/useT';
 
 const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
 
@@ -127,6 +153,7 @@ const VOICE_LOOP_MODE = 'off' as const;
 const BAND_OWNER_PANES: ReadonlySet<string> = new Set([utilityPanelId('board'), utilityPanelId('profile'), utilityPanelId('dashboard')]);
 
 function App() {
+  const tr = useT();
   const DevOverlay = useAppBootstrap();
 
   // Check if we're in detached/pop-out mode (a real OS window hosting one or
@@ -165,8 +192,6 @@ function App() {
     sidebarWidth,
     sidebarCollapsed,
     isMobile,
-    viewportHeight,
-    viewportTop,
     windowId,
   } = layout.state;
   // «A command appears where it has effect»: under 768px PanelGrid draws no
@@ -182,6 +207,12 @@ function App() {
     setAppSettings,
   } = layout.handlers;
   useShellGlobals(toggleSidebar);
+  // Something asked to be seen in the column (a folder found with ⌘K).
+  useEffect(() => {
+    const show = () => setSidebarCollapsed(false);
+    window.addEventListener(SHOW_COLUMN_EVENT, show);
+    return () => window.removeEventListener(SHOW_COLUMN_EVENT, show);
+  }, [setSidebarCollapsed]);
 
   // Native per-region vibrancy (macOS desktop only, Electron + Tauri). Streams
   // panel rects to the transparent window so floating-splits gaps show the clear
@@ -202,6 +233,8 @@ function App() {
   // with nothing hidden/held. In FLOATING-SPLITS mode the expanded pad gets the same inter-card
   // gap (2×--float-gap = 4px) the floating sidebar card uses, matching the split-card gaps.
   const sidebarHandleInsets = useSidebarHandleInsets();
+  // A finger takes the edges from beside them, one listener for all of them.
+  useEffect(() => watchFingerGrips(), []);
 
   const FLOAT_SIDEBAR_GAP = 4; // px, keep in sync with index.css --float-gap (2px) ×2
   const expandedPad = sidebarWidth + (appSettings.floatingSplits ? FLOAT_SIDEBAR_GAP : 0);
@@ -233,7 +266,7 @@ function App() {
   // ⌘K opens the palette in 'all' mode; ⌘F opens it pre-scoped to PROJECTS
   // (find/jump to a project). The scope is sticky for the open session of
   // the palette and reset by whichever shortcut/button opens it next.
-  const [searchScope, setSearchScope] = useState<'all' | 'projects' | 'history'>('all');
+  const [searchScope, setSearchScope] = useState<'all' | 'files' | 'projects' | 'history'>('all');
   // `worktreeId` rides along from a sidebar worktree section ("New topic in
   // this worktree"): the dialog opens with that worktree already picked.
   const [showNewTopic, setShowNewTopic] = useState<false | { projectPath?: string; worktreeId?: string }>(false);
@@ -241,14 +274,8 @@ function App() {
   // drawn by `HomePanelHost` below; the user menu keeps who you are and how the
   // app looks, and ⌘, opens it (`openUserMenu`).
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; mode: 'name' | 'content' }>(false);
-  // The sidebar header "New" button used to track its dropdown via a
-  // local `showNewMenu` boolean and a `newMenuBtnRef`. Both moved into
-  // <PaneAddMenu> when we unified the three add-menu implementations
-  // (top tab bar, sidebar project header, sidebar global header).
-  // The yolo-toggle setter lived here while App owned the New menu; it
-  // moved into <PaneAddMenu> when we unified, so we only need the
-  // current value here for the spawn arg.
+  const [showFileSearch, setShowFileSearch] = useState<false | { projectPaths: string[]; query?: string }>(false);
+  // The setter is on the Claude Code row of the field; here only the value, for the spawn.
   const [claudeSkipPermissions] = useClaudeSkipPermissions();
   // There used to be a `useClaudeCodeModelSync()` here: at boot it re-read the
   // Claude Code model from localStorage and re-applied it to the server. It was
@@ -275,6 +302,7 @@ function App() {
     applyTopicFromWS,
     ensureTopic,
     ensureArchivedTopics,
+    dropTopic,
   } = useTopics();
   // Archive affordances can outlive the render that created them (for example a
   // pending-action commit). Read the current server-projected coordinator marker
@@ -310,6 +338,7 @@ function App() {
 
 
   const { status: wsStatus, sendWS, onMessage: onWSMessage, lastConnectedAt } = useWebSocket();
+  useForgetDeletedChats(onWSMessage, dropTopic);
 
   // Live count of active (non-done) tasks across all projects, gates the
   // "General board" sidebar row and shows its badge.
@@ -317,6 +346,8 @@ function App() {
   // Every worktree of the workspace, kept live over WS: the sidebar names a
   // bound topic's chip and a project's worktree sections from it.
   const { worktrees } = useWorktrees({ onMessage: onWSMessage });
+  // A worktree is never a project: everything that names one learns it here.
+  useProjectRootsSync({ serverRoots: worktreeRoots, worktrees, workspaceProjects, onMessage: onWSMessage });
 
   // topicId → task index for dispatched tasks, published to the per-topic
   // store (`state/taskSessions.ts`) that the chats read. The banners no longer
@@ -329,6 +360,8 @@ function App() {
   // in its task's in-drawer group, never the global layout. App-level so it's
   // captured whichever drawer is open. See useTaskBrowserTabsSync.
   useTaskBrowserTabsSync(onWSMessage);
+  // The native pages agents use while no window shows them (main window only).
+  useBackgroundBrowserHosts(onWSMessage);
 
   // Voice loop board: announces a task reaching review out loud and, outside
   // `'off'` (what App passes, see VOICE_LOOP_MODE), listens for a spoken reply. No toast
@@ -342,6 +375,7 @@ function App() {
     return onWSMessage(chatStreamHandler);
   }, [onWSMessage, chatStreamHandler]);
 
+  useEffect(() => watchContentUnder(), []);
   // The runs of commands from the chat, under their code blocks (CHAT-RUN-03).
   useEffect(() => onWSMessage((msg) => noteCommandRunFrame(msg as Parameters<typeof noteCommandRunFrame>[0])), [onWSMessage]);
   // The bell lists every chat's open questions and answers them through the same sender as the chat.
@@ -353,8 +387,19 @@ function App() {
     const off = onWSMessage((msg) => {
       if (msg.type === 'open-questions:updated') setChatOpenQuestions(msg.topicId, msg.questions);
     });
-    return () => { off(); registerOpenQuestionSender(null); };
+    // Frames sent while the socket was down are lost: read the whole list again on every re-open.
+    const offReconnect = subscribeReconnect(loadAllOpenQuestions);
+    return () => { off(); offReconnect(); registerOpenQuestionSender(null); };
   }, [onWSMessage, openQuestionSendRef]);
+  // Whether each chat can be archived, or what it waits for: the server's verdict (CHAT-CLOSE-02), read again on every re-open like the questions above.
+  useEffect(() => {
+    loadCloseStates();
+    const off = onWSMessage((msg) => {
+      if (msg.type === 'close-state:updated') setCloseState(msg.topicId, msg.state);
+    });
+    const offReconnect = subscribeReconnect(loadCloseStates);
+    return () => { off(); offReconnect(); };
+  }, [onWSMessage]);
 
   // Terminal lifecycle (Phase 3 hook 2). Owns terminal sessions + grace
   // period ref + WS subscription. Exposes a pure pruneStaleTerminalPanes
@@ -376,6 +421,7 @@ function App() {
   const { themeMode, toggleTheme, setTheme } = useTheme(onWSMessage);
 
   const openShortcuts = useCallback(() => setShowShortcuts(true), []);
+  useOpenHomeFromUrl();
   const menuPreferences = useMenuPreferences({ settings: appSettings, setSettings: setAppSettings, themeMode, setTheme, onOpenShortcuts: openShortcuts });
   // Claude Code session tracker, subscribes to /api/claude-hooks-driven
   // `session:state` broadcasts. Feeds the unified signals store (useSignalsSync
@@ -399,6 +445,7 @@ function App() {
   // declared BEFORE usePanelLifecycle so the pin predicate can feed its
   // archive-on-close guards (ref-backed, stays a stable identity).
   const sidebar = useSidebarState(onWSMessage);
+  const settingsPageState = useSettingsPageHost(menuPreferences, sidebar);
 
   // The archive is not in the boot list (1,535 of 1,554 topics on the
   // workspace this was measured on): the two surfaces that draw closed chats
@@ -465,8 +512,20 @@ function App() {
     setNextPanelMode, setExpandedProjects, setContextMenu,
     setPendingProjectFocus, setPendingProjectPane, setPanelInitialTab,
   } = panelLifecycle.handlers;
+  // On the name of a row the double click also opens it for renaming, as on a tab (LAYOUT-TITLE-03).
+  const keepOrRename = useCallback((topicId: string, e?: React.MouseEvent) => {
+    handleTopicDoubleClick(topicId, e);
+    if (e?.target instanceof Element && e.target.closest('[data-row-name="chat"]')) {
+      startInlineRename(topicId, (name) => updateTopic(topicId, { name }));
+    }
+  }, [handleTopicDoubleClick, updateTopic]);
 
-  const { paneSpaceById, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const { paneSpaceById, ungroupedRows, strayPanes, goToSpace, activeSpaceWindow, spaceScoped } = useSpaceGroups(openPanels, activeSpaceId);
+  const rowPanes = useMemo(() => {
+    const all: Record<string, string[]> = { ...projectOpenPanes };
+    for (const [path, ids] of Object.entries(strayPanes)) all[path] = [...new Set([...(all[path] ?? []), ...ids])];
+    return all;
+  }, [projectOpenPanes, strayPanes]);
 
   // WHERE THE TABS ARE, decided once for the strip and the column, so the two
   // can never both list them (or both leave them out). The strip shows the
@@ -483,6 +542,8 @@ function App() {
     pinsOpenedRef.current = true;
     openPinsInBackground(sidebar.pinnedItems);
   }, [appSettings.pinnedClosable, paneStateHydrated, topicsLoading, isDetached, openPinsInBackground, sidebar.pinnedItems]);
+
+  useNavTrail({ focusedPanelId, openPanels, projectOpenPanes, topics, terminalSessions, focusPanel: handleFocusPanel });
 
   const placement = tabsPlacement(appSettings.tabsPosition, { phone: isMobile });
   // The native lights centre on the row under them. Only the main window
@@ -507,6 +568,11 @@ function App() {
     seedBrowserPaneInitialUrl(`browser:${contextId}`, url);
     openBrowserPane(contextId);
   }, [openBrowserPane]);
+  const fieldDoorsRef = useRefMirror({ themeMode, toggleTheme, openUrl: openHistoryUrl });
+  useEffect(() => { provideFieldDoors(() => fieldDoorsRef.current); }, [fieldDoorsRef]);
+
+  // Project names follow a rename in every window, a sidebar or not.
+  useEffect(() => subscribeBoardProjects(() => {}), []);
 
   /**
    * «Create this thing in the standalone context». ONE, and both the ⌘N palette
@@ -520,21 +586,35 @@ function App() {
    * «Search in files» entry of the ⌘K palette, which must open the same thing
    * the key opens, not a narrowed version.
    */
+  // A pin on a worktree folder is a pin on its project.
+  const projectRoots = useProjectRoots();
+  const { pinnedItems, movePins } = sidebar;
+  useEffect(() => {
+    const moves = new Map<string, string>();
+    for (const key of pinnedItems) {
+      if (!key.startsWith('project:')) continue;
+      const root = projectRootOf(key.slice('project:'.length));
+      if (`project:${root}` !== key) moves.set(key, `project:${root}`);
+    }
+    if (moves.size) movePins(moves);
+  }, [projectRoots, pinnedItems, movePins]);
+
   const searchProjectPaths = useMemo(() => {
     const open = openPanels
       .filter((id) => isProjectPaneId(id))
       .map((id) => getProjectPathFromPaneId(id))
-      .filter(Boolean) as string[];
+      .filter(Boolean)
+      .map((path) => projectRootOf(path!));
     const ordered = [...new Set([...(focusedProjectPath ? [focusedProjectPath] : []), ...open])];
     if (ordered.length > 0) return ordered;
-    return [...new Set(Object.values(topics).map((t) => t.projectPath).filter(Boolean))] as string[];
+    return topicRoots(topics);
   }, [focusedProjectPath, openPanels, topics]);
 
   const handleStandaloneAddPane = useCallback((type: PaneType, subType?: string) => {
     if (type === 'terminal') {
       handleQuickCreateTerminal(normalizeTerminalAgent(subType), claudeSkipPermissions);
     } else if (type === 'browser') {
-      openBrowserPane(newBrowserContextId());
+      openBrowserPane(newBrowserContextId(), { inRow: true });
     } else if (isUtilityPanelType(type)) {
       // The UTILITY panes: fixed id (`__board__`, `__dashboard__`, `__cron__`,
       // `__profile__`) and therefore not `createPaneId`, which would draw a
@@ -561,18 +641,25 @@ function App() {
     handleOpenAsPage('board');
   }, [paneSpaceById, goToSpace, handleOpenAsPage]);
 
-  const { handleOpenProjectPicker } = useAppEventBus({
+  const shownPanels = useShownPanels(visiblePanels);
+
+  // ⌘T, ⌘N and the header's «+»: the field, where the person is. The chat of a
+  // project can be here with its project in another window (WINDOW-06): the tab
+  // is then of this window, as from the «+» of its strip.
+  useEffect(() => {
+    const onNewTab = () => {
+      if (focusedProjectPath && !isDrawnElsewhere(createPaneId('project', focusedProjectPath))) handleAddProjectPane(focusedProjectPath, 'browser');
+      else handleStandaloneAddPane('browser');
+    };
+    window.addEventListener(NEW_TAB_EVENT, onNewTab);
+    return () => window.removeEventListener(NEW_TAB_EVENT, onNewTab);
+  }, [focusedProjectPath, handleAddProjectPane, handleStandaloneAddPane]);
+
+  useAppEventBus({
     handleProjectClick, handleTerminalClick, handleTopicClick, handleQuickCreateTopic,
     handleQuickCreateTerminal, handleOpenBoard, claudeSkipPermissions, topicsRef,
   });
 
-  // The palette's two callbacks that feed its effects and memos: as inline
-  // arrows they changed on every App render (every topic:updated), and the
-  // palette sent its message search again and rebuilt its topic rows each time.
-  // `handleTopicClick` itself changes with `topics`, hence the ref.
-  const handleTopicClickRef = useRef(handleTopicClick);
-  useLayoutEffect(() => { handleTopicClickRef.current = handleTopicClick; });
-  const openTopicFromSearch = useCallback((id: string) => handleTopicClickRef.current(id), []);
   const closePalette = useCallback(() => setShowSearch(false), []);
 
   // Browser-context state (App-level, sidebar UI consumers). `sidebar`
@@ -610,6 +697,7 @@ function App() {
     topics,
     focusedProjectPath,
     showSearch,
+    searchScope,
     showNewTopic,
     showShortcuts,
     showFileSearch,
@@ -643,6 +731,10 @@ function App() {
   // its active pane can be a terminal, which has no spacer to give. The others
   // stay as they were, with the band reserved by the root.
   const bandOwned = isMobile && !!focusedPanelId && (BAND_OWNER_PANES.has(focusedPanelId) || !!topics[focusedPanelId]);
+  // A chat has no row of buttons (MOBILE-CHROME-17). With the drawer open the row is
+  // back, for the list: the chat behind keeps its room, and its field one position.
+  const chatInFront = useChatInFront(focusedPanelId ?? visiblePanels[0]) && isMobile;
+  const footHeight = chatInFront ? MOBILE_CHAT_FOOT_HEIGHT : MOBILE_FOOT_HEIGHT;
   const handleMobileBoardToggle = useCallback(() => {
     if (boardInFront) setSidebarCollapsed(false);
     else { handleOpenBoard(); setSidebarCollapsed(true); }
@@ -688,6 +780,7 @@ function App() {
   return (
     <TopicsProvider topics={topics} terminalSessions={terminalSessions} terminalRosterAuthoritative={terminals.rosterAuthoritative} workspaceProjects={workspaceProjects} topicsPending={topicsLoading && Object.keys(topics).length === 0}>
     <UnsentContext.Provider value={unsent}>
+    <SettingsPageContext.Provider value={settingsPageState}>
     <TabNotificationProvider>
     <SplitPositionProvider>
     <ToastProvider>
@@ -724,12 +817,15 @@ function App() {
       same context.
     */}
     <PendingActionProvider countdownMs={1500}>
-    <Suspense fallback={null}>
-      <PairingApproval />
-      <InAppBanners />
-      <PrimaryHoldBanner />
-      <PushEnrollPrompt />
-    </Suspense>
+    {/* A phone that loses the link before one of these has arrived keeps its app: it used to fall whole. */}
+    <ErrorBoundary frame={() => null}>
+      <Suspense fallback={null}>
+        <PairingApproval />
+        <InAppBanners />
+        <PushEnrollPrompt />
+      </Suspense>
+    </ErrorBoundary>
+    <PhonePageHost />
       <div
       // NB: the landing demo (client/src/demo/landing-cursor.js, scene
       // "floating") toggles `.floating-splits` on THIS element from outside
@@ -750,7 +846,7 @@ function App() {
         // THE BAND OF THE BOTTOM ROW, reserved ONCE for everyone.
         // The height is published by the bar itself (`--mobile-chrome-h`, see
         // MobileChromeBar): here it is only read. It is 0px when the bar is
-        // not there, desktop, or keyboard open, so there is no branch, and
+        // not there, desktop, keyboard open or a chat, so there is no branch, and
         // nothing changes off the phone. Without this line the row
         // would cover the chat's last message and the composer.
         //
@@ -762,20 +858,17 @@ function App() {
         // band (`--mobile-transport-h`, «Claude usage»): its ground is
         // translucent and blurred, not solid, so what scrolls passes behind
         // it as it does behind the buttons (01/10).
-        paddingBottom: bandOwned ? 0 : 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
-        [BAND_OWN_PROPERTY]: bandOwned ? 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))' : '0px',
-        // The signing-key alarm banner (personKeyAlarm.ts) publishes its height here:
-        // the app starts below it instead of sitting under it.
-        paddingTop: 'var(--person-key-alarm-h, 0px)',
+        paddingBottom: bandOwned ? 0 : footHeight,
+        [BAND_OWN_PROPERTY]: bandOwned ? footHeight : '0px',
         position: 'fixed',
-        top: viewportHeight != null ? `${viewportTop}px` : 0, left: 0, right: 0,
-        bottom: viewportHeight != null ? undefined : 0,
-        height: viewportHeight != null ? `${viewportHeight}px` : undefined,
+        // Between the two edges the on-screen keyboard leaves in view, on any
+        // device that draws one (`lib/onScreenKeyboard`): 0 and 0 without it.
+        top: 'var(--visible-top)', left: 0, right: 0, bottom: 'var(--visible-bottom)',
       } as React.CSSProperties}
     >
       {/* Skip to main content link for keyboard users */}
       <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-[100] focus:top-2 focus:left-2 focus:bg-primary focus:text-white focus:px-4 focus:py-2 focus:rounded-lg focus:text-body-lg focus:leading-5">
-        Skip to main content
+        {tr('app.skipToContent')}
       </a>
       {/* THE SCRIM of the mobile drawer. It is ALWAYS mounted (on mobile) and at
           rest CSS turns it off, `.sidebar-scrim[data-open="false"]` is opacity 0,
@@ -789,7 +882,7 @@ function App() {
         <div
           data-sidebar-scrim
           data-open={!sidebarCollapsed}
-          className="fixed inset-0 bg-black/50 z-40 sidebar-scrim"
+          className="fixed inset-x-0 top-(--visible-top) bottom-(--visible-bottom) bg-black/50 z-40 sidebar-scrim"
           onClick={() => setSidebarCollapsed(true)}
           aria-hidden="true"
         />
@@ -804,22 +897,17 @@ function App() {
         onToggleSidebar={toggleSidebar}
         sidebarWidth={sidebarWidth}
         floatingSplits={appSettings.floatingSplits}
-        viewportHeight={viewportHeight}
         topicsMenu={topicsMenu}
         wsStatus={wsStatus}
         topicsError={topicsError}
         onWSMessage={onWSMessage}
-        sidebar={sidebar}
         menuPreferences={menuPreferences}
-        splitLayoutAvailable={splitLayoutAvailable}
         setSearchScope={setSearchScope}
         setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
         handleQuickCreateTopic={handleQuickCreateTopic}
-        handleStandaloneAddPane={handleStandaloneAddPane}
         boardInFront={boardInFront}
+        chatInFront={chatInFront}
         handleMobileBoardToggle={handleMobileBoardToggle}
         waitingCount={waitingCount}
       >
@@ -845,9 +933,9 @@ function App() {
             focusedTopicId={focusedPanelId}
             projectActiveTopics={projectActiveTopics}
             previewPanelId={previewPanelId}
-            openPanels={spaceScoped ? openPanels : visiblePanels}
+            openPanels={spaceScoped ? openPanels : ungroupedRows}
             onTopicClick={handleTopicClick}
-            onTopicDoubleClick={handleTopicDoubleClick}
+            onTopicDoubleClick={keepOrRename}
             onTopicContextMenu={handleTopicContextMenu}
             onArchiveTopic={handleArchiveTopicDeferred}
             onArchiveProject={handleArchiveProjectDeferred}
@@ -868,13 +956,13 @@ function App() {
               handleCloseTerminalDeferred(sessionId, session?.name);
             }}
             onOpenAsProject={handleOpenAsProject}
-            onOpenBrowser={(contextId) => openBrowserPane(contextId)}
+            onOpenBrowser={(contextId, row) => openBrowserPane(contextId, { row })}
             onCloseBrowser={handleCloseBrowserDeferred}
             viewMode={sidebar.viewMode}
             showArchived={sidebar.showArchived}
             expandedProjects={expandedProjects}
             onToggleProject={setExpandedProjects}
-            projectOpenPanes={projectOpenPanes}
+            projectOpenPanes={rowPanes}
             pinnedItems={sidebar.pinnedItems}
             onTogglePin={handleTogglePin}
             pinnedLayout={sidebar.pinnedLayout}
@@ -887,8 +975,7 @@ function App() {
             boardTaskCount={boardTaskCount}
             boardByStatus={boardByStatus}
             boardOpen={openPanels.includes('__board__')}
-            automationsOpen={openPanels.includes('__automations__')}
-            agentsOpen={openPanels.includes('__agents__')}
+            agentsOpen={openPanels.includes('__agents__') || openPanels.includes('__automations__')}
             // Preference, not signal: it goes through here (and not through a
             // `loadSettings()` inside the tree) because it must make the sidebar
             // REDRAW when the switch is changed, `appSettings` is already the
@@ -933,18 +1020,23 @@ function App() {
           The end is asked of the DOM (`identity-block`) and not written as a
           number: a fixed inset would be right today and wrong the first time a
           line is added down there, and it would be wrong in silence. */}
-      {!isMobile && !sidebarCollapsed && (
+      {/* With the column closed the edge is the left border of the screen, and only a finger has it: a
+          mouse keeps its button, and gets no line where one was turned down. */}
+      {!isMobile && (
         <div
-          className="group fixed z-50 cursor-col-resize"
-          style={{ left: sidebarWidth - 8, width: 10, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
-          onMouseDown={handleSidebarResizeStart}
-          onDoubleClick={handleSidebarDoubleClick}
+          data-testid="column-grip"
+          data-column={sidebarCollapsed ? 'closed' : 'open'}
+          className={`edge-strip group fixed z-50 cursor-col-resize ${sidebarCollapsed ? 'not-pointer-coarse:hidden' : ''}`}
+          // Half on the column's margin, half past its edge: 12px to grab, and no card under it.
+          style={{ left: sidebarCollapsed ? 0 : sidebarWidth - ROW_INSET, width: 2 * ROW_INSET, top: sidebarHandleInsets.top, bottom: sidebarHandleInsets.bottom }}
+          {...edgeStripHandlers(handleSidebarResizeStart, handleSidebarDoubleClick)}
         >
           {/* No resting visuals, the sidebar's own shadow separates it from the
               content (a visible edge line was rejected as "not right"). The handle
               paints only on hover. */}
           <div className="absolute inset-0 group-hover:bg-primary/25" />
-          <div className="absolute inset-y-0 right-0.25 w-0.75 group-hover:bg-primary" />
+          <div className="absolute inset-y-0 right-1.25 w-0.75 group-hover:bg-primary" />
+          <EdgeGripMark axis="x" />
         </div>
       )}
 
@@ -975,7 +1067,7 @@ function App() {
               Not `bg-surface`: under 768px it COLLAPSES onto the chrome
               (index.css), and the only way to reopen the column when no pane
               is open vanished into the background precisely on the phone. */}
-          <SidebarToggleButton onClick={toggleSidebar} title={`Expand sidebar (${shortcut('B')})`} size={!isMobile && !placement.strip ? 'tab' : 'action'} surface={STRIP_TOGGLE_SURFACE} />
+          <SidebarToggleButton onClick={toggleSidebar} title={tr('names.openColumn', { keys: shortcut('B') })} size={!isMobile && !placement.strip ? 'tab' : 'action'} surface={STRIP_TOGGLE_SURFACE} />
         </div>
       )}
 
@@ -996,7 +1088,12 @@ function App() {
         data-column-toggle={!isMobile && !sidebarCollapsed ? 'header' : 'content'}
         style={{
           contain: 'layout style',
-          paddingTop: 'var(--sat)',
+          // On a phone the title row takes the status bar in, and the panes go
+          // up behind it (CHROME_BAR_PHONE, MOBILE-CHROME-15).
+          paddingTop: isMobile && visiblePanels.length > 0 && !activeSpaceWindow ? 0 : 'var(--sat)',
+          // The row of buttons is over the drawer, never over a chat: what is
+          // in here does not make room for it when the drawer opens.
+          ...(chatInFront ? { [MOBILE_CHROME_H_VAR]: '0px' } : null),
           // The room for the lights (`contentChromeInset`, above), consumed two
           // levels down by the chrome row that owns the sidebar toggle
           // (StandaloneChatGroup) as its own padding-left, on the slide's clock.
@@ -1047,7 +1144,7 @@ function App() {
         ) : (
         <Suspense fallback={<div className="flex-1 min-h-0 min-w-0" aria-busy="true" />}>
         <PanelGrid
-          openPanels={visiblePanels}
+          openPanels={shownPanels}
           focusedPanelId={focusedPanelId}
           onFocusPanel={handleFocusPanel}
           onClosePanel={handleClosePanelDeferred}
@@ -1081,7 +1178,7 @@ function App() {
           onPanelInitialTabConsumed={(topicId) => setPanelInitialTab((prev: typeof panelInitialTab) => { const n = { ...prev }; delete n[topicId]; return n; })}
           pendingProjectPane={pendingProjectPane}
           onPendingProjectPaneConsumed={() => setPendingProjectPane(null)}
-          onNewChatInProject={(projectPath, groupId) => handleQuickCreateTopic(projectPath, groupId)}
+          onNewChatInProject={handleQuickCreateTopic}
           onNewChat={() => handleQuickCreateTopic()}
           pendingProjectFocus={pendingProjectFocus}
           onPendingProjectFocusConsumed={() => setPendingProjectFocus(null)}
@@ -1100,30 +1197,19 @@ function App() {
         </div>{/* /space-frame */}
         </ErrorBoundary>
         </div>{/* /content-flip-layer */}
-        {/* The version banner's second slot, for a collapsed sidebar (whose own
-            slot is slid off screen). IN FLOW, under the panes: the banner takes
-            a row of its own and the panes give it the height, instead of a
-            floating card over the composer's send and voice buttons (measured
-            2026-09-29, 1280x800: the corner card covered both). The bottom pad
-            keeps it off the home indicator on a phone, and above the bottom row
-            of buttons (`--mobile-chrome-h`, zero off the phone): with a pane in
-            front on the phone the banner sat behind that row, its reload
-            button answering as the «+» door. */}
-        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden"
-          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: `max(calc(var(--spacing) * 1.5 + var(--mobile-chrome-h, 0px)), var(--sab))` }} />
+        {/* The notices with the column folded: a row under the panes, in the flow, so it covers neither the composer's
+            send button nor its voice one (measured 29/09, 1280x800: a floating card covered both). */}
+        <div data-update-slot-main className="flex flex-shrink-0 justify-end empty:hidden has-[>div:only-child:empty]:hidden"
+          style={{ paddingInline: ROW_INSET, paddingTop: ROW_INSET, paddingBottom: 'max(calc(var(--spacing) * 1.5), var(--sab))' }}>
+          {!isMobile && sidebarCollapsed && <div className="w-full max-w-sm empty:hidden"><SystemNoticeBar /></div>}
+        </div>
       </div>
 
       <TopicsMenuPortal
         isMobile={isMobile}
         topicsMenu={topicsMenu}
-        sidebar={sidebar}
         menuPreferences={menuPreferences}
-        splitLayoutAvailable={splitLayoutAvailable}
-        setSearchScope={setSearchScope}
-        setShowSearch={setShowSearch}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
       />
 
       <AppDialogs
@@ -1141,34 +1227,21 @@ function App() {
         handleCreateTopic={handleCreateTopic}
         onWSMessage={onWSMessage}
         showSearch={showSearch}
-        setShowSearch={setShowSearch}
         searchScope={searchScope}
         closePalette={closePalette}
         topics={topics}
         workspaceProjects={workspaceProjects}
-        openTopicFromSearch={openTopicFromSearch}
-        handleProjectClick={handleProjectClick}
-        handleQuickCreateTopic={handleQuickCreateTopic}
-        handleStandaloneAddPane={handleStandaloneAddPane}
-        handleOpenProjectPicker={handleOpenProjectPicker}
-        toggleTheme={toggleTheme}
-        themeMode={themeMode}
         splitLayoutAvailable={splitLayoutAvailable}
         searchProjectPaths={searchProjectPaths}
         showFileSearch={showFileSearch}
         setShowFileSearch={setShowFileSearch}
         focusedProjectPath={focusedProjectPath}
-        focusedPanelId={focusedPanelId}
-        closedTabs={closedTabs}
-        handleReopenClosedTab={handleReopenClosedTab}
-        openHistoryUrl={openHistoryUrl}
         showShortcuts={showShortcuts}
         setShowShortcuts={setShowShortcuts}
       />
 
       <FirstRunAndUpdates
         DevOverlay={DevOverlay}
-        sidebarCollapsed={sidebarCollapsed}
         showChangelogFromMenu={showChangelogFromMenu}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
       />
@@ -1178,6 +1251,7 @@ function App() {
     </ToastProvider>
     </SplitPositionProvider>
     </TabNotificationProvider>
+    </SettingsPageContext.Provider>
     </UnsentContext.Provider>
     </TopicsProvider>
   );

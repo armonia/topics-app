@@ -3,19 +3,23 @@ import { readableCommentContent } from './readableCommentContent';
 import { useT } from '../../hooks/useT';
 import { getMediaUrl } from '../../lib/api';
 import { parseQuestionBlock, type TaskStatus, type TaskComment, STATUS_LABEL, TASK_STATUSES, commentAuthorLabel, parseStatusEvent } from '../../lib/board';
-import { ChevronRight, Bot, Paperclip, Camera, ExternalLink } from 'lucide-react';
+import { Bot, Paperclip, Camera, ExternalLink } from 'lucide-react';
 import { StatusIcon } from './atoms';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { COMPACT_MD_CLS, type TaskSurface } from './constants';
 import { isFreshSessionNote } from '../../../../shared/task-comment-service';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { ZoomableImage } from '../Shared/ImageLightbox';
+import { SessionMessage } from '../Chat/SessionMessage';
+import { commentEntry } from '../Chat/sessionMessageEntry';
 import { actionOriginDisplay, authorDisplay } from '../../lib/authorDisplay';
 import { PlanSurface } from './PlanSurface';
 import { isImagePath, isPdfPath, isVideoPath } from '../../lib/mediaKind';
 import { questionToProse } from '../../../../shared/question-prose';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
 import { commentTime } from './format';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * Renders one LIGHT task surface full-height (media viewer / plan). The browser
@@ -49,7 +53,7 @@ export function MediaViewer({ url, path }: { url: string; path: string }) {
   if (isVideoPath(path)) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center bg-app-inset p-3">
-        <video src={url} controls playsInline preload="metadata" className="max-h-full max-w-full rounded" />
+        <video src={url} controls muted playsInline preload="metadata" className="max-h-full max-w-full rounded" />
       </div>
     );
   }
@@ -271,6 +275,17 @@ export function CommentBubble({ comment: rawComment, ownerName = null, resolvedP
       </div>
     );
   }
+  // WHAT AN AGENT SAYS HERE IS A MESSAGE BETWEEN SESSIONS, in its one form. A
+  // question keeps its buttons and a delivery its own shape: those are asked of
+  // the person, below.
+  if (who.kind === 'agent' && comment.kind === 'comment' && !parseQuestionBlock(comment.content)) {
+    return (
+      <div className="text-body-lg text-app-text">
+        <SessionMessage entry={commentEntry(comment)} />
+        <MediaStrip media={comment.media} onPreview={onPreview} />
+      </div>
+    );
+  }
   if (!who.self) {
     // WHO SPOKE IS WRITTEN OUT, not hung on a tooltip. The only place the name
     // used to appear was the `title`, so an agent row and an app row read the
@@ -320,7 +335,8 @@ export function CommentBody({ content, questionActions, historicalQuestion = fal
   // `whitespace-pre`, i.e. horizontal scroll. `questionToProse` is a no-op on
   // everything else. See `shared/question-prose.ts`.
   if (!q) return <div className={`mt-0.5 text-app-text ${COMPACT_MD_CLS}`}><ChatMarkdown components={{}}>{questionToProse(content)}</ChatMarkdown></div>;
-  const outside = content.replace(/```question[\s\S]*?```/, '').trim();
+  // A second question of the same ask has no buttons here: it is read as prose.
+  const outside = questionToProse(content.replace(/```question[\s\S]*?```/, '').trim());
   const options = q.options.length > 0 ? (
     <ul className="mt-1 space-y-0.5">
       {q.options.map((opt, i) => (
@@ -341,7 +357,7 @@ export function CommentBody({ content, questionActions, historicalQuestion = fal
       {historicalQuestion ? (
         <details className="group text-app-text-secondary" data-testid="task-past-question">
           <summary className="flex cursor-pointer list-none items-start gap-1.5 py-1 text-body-lg leading-5 hover:text-app-text">
-            <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 group-open:rotate-90" />
+            <FoldArrow className="mt-0.5" />
             <span>{stripMarkdown(q.question)}</span>
           </summary>
           <div className={`pl-5 ${COMPACT_MD_CLS}`}><ChatMarkdown components={{}}>{q.question}</ChatMarkdown>{options}</div>

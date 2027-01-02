@@ -1,0 +1,525 @@
+{
+ "GET no waits yet": {
+  "request": "GET /api/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": []
+  }
+ },
+ "POST a chat": {
+  "request": "POST /api/topics",
+  "status": 201,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "archived": "boolean",
+   "color": "string",
+   "contextFiles": [],
+   "createdAt": "string",
+   "icon": "string",
+   "id": "string",
+   "links": [],
+   "name": "string",
+   "parentId": "null",
+   "pinnedMessages": [],
+   "provider": "null",
+   "sessionKey": "string",
+   "slug": "string",
+   "sortOrder": "number",
+   "systemPrompt": "string",
+   "updatedAt": "string"
+  }
+ },
+ "GET the chat's session": {
+  "request": "GET /api/topics/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": [
+   "topic"
+  ]
+ },
+ "POST a session nobody has": {
+  "request": "POST /api/sessions/topic:nobody/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_project",
+   "error": "session is not bound to a project: this chat has no project folder, so it has no board. Open a project first (open_project with the project name) and retry; the cards then land on that project's board."
+  }
+ },
+ "POST nothing to wait for": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "give exactly one of 'path', 'pid' or 'launchd_label'"
+  }
+ },
+ "POST two things to wait for": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "give exactly one of 'path', 'pid' or 'launchd_label'"
+  }
+ },
+ "POST a relative path": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "'path' must be absolute"
+  }
+ },
+ "POST a text and any change": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "give 'contains' or 'changed', not both"
+  }
+ },
+ "POST an empty text": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "'contains' is 1 to 500 characters"
+  }
+ },
+ "POST a text without a file": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "'contains' and 'changed' go with 'path'"
+  }
+ },
+ "POST the first process": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "'pid' must be a process id"
+  }
+ },
+ "POST half a process": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "'pid' must be a process id"
+  }
+ },
+ "POST a label with a space": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "'launchd_label' is not a launchd label"
+  }
+ },
+ "POST no deadline": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "a deadline is required (a valid time)"
+  }
+ },
+ "POST a deadline that is no time": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "a deadline is required (a valid time)"
+  }
+ },
+ "POST a deadline already past": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "the deadline is already past"
+  }
+ },
+ "POST a deadline too far": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "wait_refused",
+   "error": "the deadline is at most 30 days away"
+  }
+ },
+ "POST already there": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "happened": "the file exists",
+   "status": "matched",
+   "waitId": "<uuid>"
+  }
+ },
+ "GET an event already there leaves no wait": {
+  "request": "GET /api/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": []
+  }
+ },
+ "POST a file that will appear": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "happened": null,
+   "status": "open",
+   "waitId": "<uuid>"
+  }
+ },
+ "GET it is listed": {
+  "request": "GET /api/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": [
+    {
+     "contains": null,
+     "expiresAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "id": "<uuid>",
+     "kind": "file",
+     "lastSeen": "the file does not exist",
+     "onChange": false,
+     "sessionKey": "topic:<id>",
+     "since": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+     "target": "<scratch>/appears.txt"
+    }
+   ]
+  }
+ },
+ "GET another chat has none": {
+  "request": "GET /api/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": []
+  }
+ },
+ "GET it appeared: the wait is over": {
+  "request": "GET /api/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": []
+  }
+ },
+ "GET the chat got one message": {
+  "request": "GET /api/topics/<uuid>/messages",
+  "status": 200,
+  "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "etag": "present"
+  },
+  "body": {
+   "wakes": [
+    {
+     "content": "The wait for file <scratch>/appears.txt to exist is over: the file exists (wait <uuid>). You decide what to do now.",
+     "marks": [
+      "dispatched-envelope"
+     ]
+    }
+   ]
+  }
+ },
+ "POST a text that never comes": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "happened": null,
+   "status": "open",
+   "waitId": "<uuid>"
+  }
+ },
+ "GET the deadline says what was seen last": {
+  "request": "GET /api/topics/<uuid>/messages",
+  "status": 200,
+  "headers": {
+   "access-control-expose-headers": "ETag",
+   "cache-control": "no-store",
+   "content-type": "application/json",
+   "etag": "present"
+  },
+  "body": {
+   "wakes": [
+    {
+     "content": "The wait for file <scratch>/appears.txt to exist is over: the file exists (wait <uuid>). You decide what to do now.",
+     "marks": [
+      "dispatched-envelope"
+     ]
+    },
+    {
+     "content": "The wait for file <scratch>/appears.txt to contain «DONE» reached its deadline without the event (wait <uuid>). Last state seen: exists, without the text. You decide what to do now.",
+     "marks": [
+      "dispatched-envelope"
+     ]
+    }
+   ]
+  }
+ },
+ "POST one its chat withdraws": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "happened": null,
+   "status": "open",
+   "waitId": "<uuid>"
+  }
+ },
+ "DELETE another chat cannot withdraw it": {
+  "request": "DELETE /api/sessions/topic:nobody/local-waits/<uuid>",
+  "status": 400,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "no_project",
+   "error": "session is not bound to a project: this chat has no project folder, so it has no board. Open a project first (open_project with the project name) and retry; the cards then land on that project's board."
+  }
+ },
+ "DELETE its chat withdraws it": {
+  "request": "DELETE /api/sessions/topic:<id>/local-waits/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cancelled": true,
+   "waitId": "<uuid>"
+  }
+ },
+ "DELETE withdrawn twice": {
+  "request": "DELETE /api/sessions/topic:<id>/local-waits/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cancelled": false,
+   "waitId": "<uuid>"
+  }
+ },
+ "DELETE its chat withdraws one not there": {
+  "request": "DELETE /api/sessions/topic:<id>/local-waits/nothing",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "wait not found"
+  }
+ },
+ "POST one the screen withdraws": {
+  "request": "POST /api/sessions/topic:<id>/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "expiresAt": "<time dddd-dd-ddTdd:dd:dd.dddZ>",
+   "happened": null,
+   "status": "open",
+   "waitId": "<uuid>"
+  }
+ },
+ "DELETE the screen withdraws it": {
+  "request": "DELETE /api/local-waits/<uuid>",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "cancelled": true,
+   "waitId": "<uuid>"
+  }
+ },
+ "DELETE the screen withdraws one not there": {
+  "request": "DELETE /api/local-waits/nothing",
+  "status": 404,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "code": "not_found",
+   "error": "wait not found"
+  }
+ },
+ "GET none is left": {
+  "request": "GET /api/local-waits",
+  "status": 200,
+  "headers": {
+   "content-type": "application/json",
+   "cache-control": "no-store"
+  },
+  "body": {
+   "waits": []
+  }
+ },
+ "OPTIONS preflight of the project icons": {
+  "request": "OPTIONS /api/projects/icon-versions",
+  "status": 204,
+  "headers": {
+   "vary": "Origin, Access-Control-Request-Headers",
+   "access-control-allow-origin": "tauri://localhost",
+   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+   "access-control-allow-headers": "x-client-id",
+   "access-control-max-age": "86400"
+  },
+  "body": ""
+ },
+ "OPTIONS preflight of the app settings": {
+  "request": "OPTIONS /api/app-settings",
+  "status": 204,
+  "headers": {
+   "vary": "Origin, Access-Control-Request-Headers",
+   "access-control-allow-origin": "tauri://localhost",
+   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+   "access-control-allow-headers": "Content-Type, Authorization",
+   "access-control-max-age": "86400"
+  },
+  "body": ""
+ },
+ "OPTIONS preflight of the local waits": {
+  "request": "OPTIONS /api/local-waits",
+  "status": 204,
+  "headers": {
+   "vary": "Origin, Access-Control-Request-Headers",
+   "access-control-allow-origin": "tauri://localhost",
+   "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+   "access-control-allow-headers": "Content-Type, Authorization",
+   "access-control-max-age": "86400"
+  },
+  "body": ""
+ },
+ "OPTIONS preflight from another origin": {
+  "request": "OPTIONS /api/app-settings",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ },
+ "OPTIONS options without an origin": {
+  "request": "OPTIONS /api/projects/icon-versions",
+  "status": 404,
+  "headers": {
+   "content-type": "text/plain;charset=utf-8"
+  },
+  "body": "Not Found"
+ }
+}

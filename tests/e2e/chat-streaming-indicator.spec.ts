@@ -8,6 +8,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -16,9 +17,7 @@ hermetic(test);
 const BASE = E2E_BASE;
 
 /**
- * The turn-activity indicator (playful rotating phrase + soft-glow dot + a live
- * turn timer) replaces the old three bouncing dots and the "Streaming..." row,
- * and a user-sent message must always snap the view to the bottom. Record video
+ * The turn's state in the panel over the field (what it does, a live timer), and that a user-sent message must always snap the view to the bottom. Record video
  * so the indicator + timer + snap are durable evidence, not just a green tick.
  *
  * @covers CHAT-01
@@ -46,7 +45,7 @@ test.describe("Chat streaming indicator", () => {
     await resetPaneStore(request, [topicId]);
   });
 
-  test("shows a playful phrase + a live ticking timer (no bounce dots)", async ({ page, chatPage }) => {
+  test("says what the turn does and for how long (no bounce dots)", async ({ page, chatPage }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     await openTopic(page, new RegExp(topicName));
@@ -75,12 +74,12 @@ test.describe("Chat streaming indicator", () => {
     // The indicator is up…
     await expect(chatPage.streamingIndicator).toBeVisible({ timeout: 15_000 });
 
-    // …with a non-empty playful phrase (ends with the ellipsis, no digits)…
+    // …with a sentence, and no digits in it…
     const phrase = chatPage.streamingIndicator.locator('[data-testid="turn-phrase"]');
     await expect(phrase).toBeVisible();
     const phraseText = (await phrase.textContent())?.trim() ?? "";
     expect(phraseText.length).toBeGreaterThan(1);
-    expect(phraseText).toMatch(/…$/);
+    expect(phraseText).toBe("Ragiona");
     expect(phraseText).not.toMatch(/\d/);
 
     // …and NONE of the old three-dot bounce animation remains.
@@ -166,12 +165,10 @@ test.describe("Chat streaming indicator", () => {
 
     await expect(chatPage.streamingIndicator).toHaveAttribute("data-slow", "true", { timeout: 10_000 });
     await expect(chatPage.streamingIndicator.locator('[data-testid="turn-phrase"]'))
-      .toContainText(/stream lento/i);
+      .toContainText(/stream è lento/i);
 
-    // E il CONTENUTO del messaggio non è stato toccato. L'indicatore vive dentro
-    // la lista, quindi cercare la frase lì dentro trova l'indicatore stesso: il
-    // segno che distingue l'annotazione vecchia è il `⏱` (che l'indicatore non
-    // usa), insieme al separatore `---` con cui veniva incollata.
+    // E il CONTENUTO del messaggio non è stato toccato: il segno dell'annotazione
+    // vecchia è il `⏱`, che nessun altro usa.
     await expect(chatPage.messageList).not.toContainText("⏱");
 
     inject!(JSON.stringify({ type: "stream:resumed", sessionKey, topicId }));
@@ -433,14 +430,14 @@ test.describe("Chat waiting on background work", () => {
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5);
   }
 
-  test("at the bottom the line comes and goes as the transcript's last row, and the composer does not move", async ({ page, chatPage }) => {
+  test("at the bottom the line comes and goes in its own place, and neither the text nor the composer moves", async ({ page, chatPage }) => {
     // Each change of the work waits for the next 15 s poll: two of them do not fit the default 30 s.
     test.setTimeout(90_000);
     test.info().annotations.push({ type: "spec", description: "BGVIS-04" });
     const status = await armBackgroundStatus(page);
     status.background = false;
     await openBackgroundChat(page, chatPage);
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect.poll(() => distanceFromBottom(page), { timeout: 15_000 }).toBeLessThanOrEqual(8);
     const before = await composerBox(page);
 
@@ -450,17 +447,17 @@ test.describe("Chat waiting on background work", () => {
     await expect.poll(() => distanceFromBottom(page), { timeout: 5_000 }).toBeLessThanOrEqual(8);
     const withLine = await composerBox(page);
     expectSameBox(withLine, before);
-    // THE LAST ROW OF THE TRANSCRIPT: inside the scroller, under the last
-    // message, and above the composer rather than behind it.
-    await expect(page.locator("[data-virtuoso-scroller]").first().getByTestId("background-work-line")).toHaveCount(1);
+    // OVER THE COMPOSER'S CARD, in the place it always keeps: under the last
+    // message and never behind the card.
     const geometry = await line.evaluate((el) => {
-      const scroller = el.closest("[data-virtuoso-scroller]")!;
-      const rows = [...scroller.querySelectorAll<HTMLElement>("[data-index]")];
+      const rows = [...document.querySelectorAll<HTMLElement>("[data-virtuoso-scroller] [data-index]")];
       const lastRow = rows.reduce((a, b) => (Number(b.dataset.index) > Number(a.dataset.index) ? b : a));
-      return { lineTop: el.getBoundingClientRect().top, lineBottom: el.getBoundingClientRect().bottom, lastRowBottom: lastRow.getBoundingClientRect().bottom };
+      const card = document.querySelector('[data-testid="composer-card"]')!;
+      const box = el.getBoundingClientRect();
+      return { lineTop: box.top, lineBottom: box.bottom, lastRowBottom: lastRow.getBoundingClientRect().bottom, cardTop: card.getBoundingClientRect().top };
     });
     expect(geometry.lineTop).toBeGreaterThanOrEqual(geometry.lastRowBottom - 0.5);
-    expect(geometry.lineBottom).toBeLessThanOrEqual(withLine.y + 0.5);
+    expect(geometry.lineBottom).toBeLessThanOrEqual(geometry.cardTop + 0.5);
 
     // Work ends: the line goes, the composer stays put, the view stays at the bottom.
     status.background = false;
@@ -501,7 +498,7 @@ test.describe("Chat waiting on background work", () => {
         return { index: row?.dataset.index ?? "", top: row?.getBoundingClientRect().top ?? NaN };
       };
       const tick = () => {
-        if (!document.querySelector('[data-testid="background-work-line"]')) {
+        if (!document.querySelector('[data-testid="chat-work-row"]')) {
           ref = firstOnScreen();
           (window as unknown as { __bgWatchReady?: boolean }).__bgWatchReady = true;
           requestAnimationFrame(tick);
@@ -526,25 +523,25 @@ test.describe("Chat waiting on background work", () => {
     await armBackgroundStatus(page);
     await openBackgroundChat(page, chatPage);
 
-    // THE WORKING RING, on the sidebar row and on the tab: a job the chat
-    // waits for is work in progress, like a reply (one state since 2026-10-04).
+    // The row is at work and says on what in words; the tab has the PENDING
+    // LOADER: a chat whose turn is closed and waits on its jobs waits on
+    // something that is not you, it does not write (indigo, BGVIS-10).
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
     const glyph = row.locator('[data-loader-state="working"]');
     await expect(glyph).toBeVisible({ timeout: 15_000 });
-    await expect(row.locator('[data-loader-state="waiting"]')).toHaveCount(0);
-    // The tooltip says how many jobs run and that the chat is free.
-    await expect(glyph).toHaveAttribute("title", /2 lavori in background\. La chat è libera/);
+    await expect(row).toHaveAttribute("data-row-state", "working");
+    await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("title", /\S · \S/);
     // The loader is one canvas of squares. (The suite runs with reduced
     // motion: the body draws one still frame and never joins the shared clock.)
     await expect(glyph.locator("canvas")).toHaveCount(1);
     const tab = page.locator(`[data-pane-id="${bgTopicId}"]`).first();
-    await expect(tab.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
+    await expect(tab.locator('[data-loader-state="pending"]')).toBeVisible({ timeout: 10_000 });
     // No turn is open, so the row offers no Stop: that one is the composer's.
     await row.hover();
     await expect(row.getByTestId("topic-row-stop")).toHaveCount(0);
 
     // THE LINE at the end of the transcript names both tasks.
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect(line).toBeVisible({ timeout: 10_000 });
     await expect(line).toContainText("Verifica build");
     await expect(line).toContainText("Monitor deploy");
@@ -572,7 +569,7 @@ test.describe("Chat waiting on background work", () => {
     await unmockChatStream(page);
   });
 
-  test("the composer's Stop clears the glyph and the line at once, without waiting for the poll", async ({ page, chatPage }) => {
+  test("the Stop of the list clears the glyph and the line at once, without waiting for the poll", async ({ page, chatPage }) => {
     test.info().annotations.push({ type: "spec", description: "BGVIS-02" });
     // The poll keeps saying "background" on purpose: whatever goes away right
     // after the Stop went away because of the Stop, not of a poll. What the
@@ -586,21 +583,26 @@ test.describe("Chat waiting on background work", () => {
     await openBackgroundChat(page, chatPage);
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     // The card's badge counts this chat among the active agents (BGVIS-03).
     const badge = page.getByTestId("identity-agents-badge");
     await expect(line).toBeVisible({ timeout: 15_000 });
     await expect(row.locator('[data-loader-state="working"]')).toBeVisible({ timeout: 10_000 });
     await expect(badge.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 10_000 });
 
-    const stop = page.locator('[data-composer-action="stop"]');
-    await expect(stop).toBeVisible();
+    // The field's Stop is the turn's alone: with none open there is the microphone. This work stops from the list.
+    await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);
+    const stop = (await openChatWork(page)).getByTestId("chat-work-stop");
+    await expect(stop).toHaveText("Ferma tutti");
     await stop.click();
     // Well under the 15 s poll interval: the glyph, the line and the agent row
-    // (the badge is drawn only above zero) all go with the Stop.
-    await expect(line).toBeHidden({ timeout: 3_000 });
+    // (the badge is drawn only above zero) all go with the Stop. The list was opened by
+    // hand and stays (CHAT-WORK-01): the line says nothing any more, and goes with the list.
+    await expect(line.getByTestId("chat-standing")).toHaveCount(0, { timeout: 3_000 });
     await expect(row.locator("[data-loader-state]")).toHaveCount(0);
     await expect(badge).toHaveCount(0, { timeout: 3_000 });
+    await page.getByTestId("chat-work-close").click();
+    await expect(line).toHaveCount(0);
     await expect(page.locator('[data-composer-action="stop"]')).toHaveCount(0);
   });
 
@@ -612,12 +614,12 @@ test.describe("Chat waiting on background work", () => {
     await openBackgroundChat(page, chatPage);
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect(line).toBeVisible({ timeout: 15_000 });
-    await expect(line).toContainText("sta per riprendere");
+    await expect(line).toContainText(/sta per riprendere/i);
     await expect(line).not.toHaveAttribute("data-stale", "true");
-    // The glyph's tooltip says it too, and that the chat is free meanwhile.
-    await expect(row.locator('[data-loader-state="working"]')).toHaveAttribute("title", /sta per riprendere.*libera/);
+    // Nothing of its own runs: it is about to go on by itself, which is a wait on the row too (LAYOUT-51).
+    await expect(row).toHaveAttribute("data-row-state", "waiting");
 
     // Two jobs whose last news is eleven minutes old, past WORK_STALE_AFTER_MS.
     status.tasks = TASKS;
@@ -625,14 +627,14 @@ test.describe("Chat waiting on background work", () => {
     // The next poll (every 15 s) brings it.
     await expect(line).toHaveAttribute("data-stale", "true", { timeout: 20_000 });
     await expect(line).toContainText("Verifica build");
-    await expect(line).toContainText(/nessuna notizia da 1\dm/);
+    await expect(line).toContainText(/nessuna notizia da 1\d min/);
 
     // AT A PHONE'S WIDTH THE NAMES KEEP THEIR ROOM: they are what the line is
     // for. The strip is sized as on a 375px phone, less its `mx-2`; the label
     // and the stale readout both hold their text, and on one row they left the
     // names no room at all and ran past the edge. The readout goes below instead.
     await line.evaluate((el) => { (el as HTMLElement).style.width = "359px"; });
-    const names = line.getByTestId("background-work-names");
+    const names = line.getByTestId("chat-standing");
     expect(await names.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(96);
     expect(await line.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
@@ -643,7 +645,7 @@ test.describe("Chat waiting on background work", () => {
     await openBackgroundChat(page, chatPage);
 
     const row = page.getByRole("treeitem", { name: new RegExp(bgTopicName) }).first();
-    const line = page.getByTestId("background-work-line");
+    const line = page.locator(WORK_LINE);
     await expect(line).toBeVisible({ timeout: 15_000 });
 
     status.background = false;

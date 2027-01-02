@@ -8,7 +8,7 @@ export function deliveryNotesToFold(comments: readonly TaskComment[]): Set<strin
     if (!comment.messageId || !(comment.author === 'agent' || comment.author.startsWith('agent:'))) continue;
     const key = `${comment.author}/${comment.messageId}`;
     if (parseQuestionBlock(comment.content)) continue;
-    if (comment.kind === 'comment' && comment.content.trim()) responses.add(key);
+    if (comment.kind === 'comment' && !comment.agentNote && comment.content.trim()) responses.add(key);
     // Prose questions and Markdown links/images can carry the next action or
     // an artifact independently of the earlier reply. Keep them in full.
     if (comment.kind === 'delivery' && !comment.media?.length && !/[?]|\]\s*[([]/.test(comment.content) && responses.has(key)) notes.add(comment.id);

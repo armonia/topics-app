@@ -26,7 +26,7 @@
  * and it is the same reading rather than a second one that can drift.
  */
 import { useRef, useState } from 'react';
-import { ChevronRight, Gauge } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import { Menu } from '../Shared/Menu';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
@@ -35,15 +35,19 @@ import {
   admissionVerdictText, dispatchLoadReading, gateCoreNumbers, limitDerivation,
   loadToneClass, loadWordKey, nodeStatusLine, verdictSentence, type DispatchLoadReading,
 } from './dispatchLoad';
+import { useQuotaShare } from '../../state/quotaRate';
 import { spendWhy } from './brakeText';
 import { MachineAxesLine, MachineBusyLine } from '../Shared/MachineBusyLine';
 import { pctPlaceholders } from '../../lib/machineBusy';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { spendLabel } from './spendFormat';
 import { budgetShare, capMode } from '../../lib/board';
 import { useCardLiveWeights } from '../../state/cardLiveWeights';
 import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import type { DispatchCapacity, GlobalDispatchCap } from '../../lib/board';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
+/** Heavy checks waiting for a place: the board draws it as a row below the column header, not inside it. */
+export { CheckQueueChip } from './CheckQueueChip';
 
 /** Ring geometry. `r` small enough to sit on a badge line, stroke thin enough
  *  that the FILL is what the eye catches and not the ring itself. */
@@ -156,6 +160,7 @@ function modeLine(cap: GlobalDispatchCap | null, tr: (k: string, v?: Record<stri
  */
 export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => void }) {
   const tr = useT();
+  const quotaShareOf = useQuotaShare();
   const locale = useActiveLocale();
   const s = useGlobalDispatchCap();
   const reading = dispatchLoadReading(s);
@@ -196,12 +201,12 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
         aria-valuemax={reading.limit != null && Number.isFinite(reading.limit) ? reading.limit : undefined}
         aria-label={phrase}
         title={phrase}
-        className={`tap-expand-y flex items-center gap-1 rounded px-1 py-0.5 text-mini font-medium normal-case tracking-normal tabular-nums hover:bg-black/5 dark:hover:bg-white/10 ${loadToneClass(reading)}`}
+        className={`tap-expand-y flex min-w-0 items-center gap-1 rounded px-1 py-0.5 text-mini font-medium normal-case tracking-normal tabular-nums hover:bg-black/5 dark:hover:bg-white/10 ${loadToneClass(reading)}`}
       >
         <LoadRing reading={reading} size={12} />
-        <span data-testid="dispatch-load-word">{tr(loadWordKey(reading, !!spend))}</span>
+        <span data-testid="dispatch-load-word" className="truncate">{tr(loadWordKey(reading, !!spend))}</span>
       </button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={264} testId="dispatch-load-popover">
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list" testId="dispatch-load-popover">
         <div className="space-y-2 px-3 py-2.5 text-mini leading-snug text-app-text-secondary">
           <p className="flex items-center gap-1.5 text-compact font-medium text-app-text-heading">
             <Gauge className="h-3.5 w-3.5 shrink-0" />
@@ -221,7 +226,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
               chip's own popover). */}
           {spend && (
             <p className={`tabular-nums ${DANGER_TEXT}`} data-testid="dispatch-load-spend">
-              {spendWhy(spend, now, tr, locale)}
+              {spendWhy(spend, now, tr, locale, quotaShareOf)}
             </p>
           )}
 
@@ -239,7 +244,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
               share the same disclosure pattern. */}
           <details className="group" data-testid="dispatch-load-details">
             <summary className="flex cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted hover:text-app-text-secondary">
-              <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+              <FoldArrow />
               {tr('board.gauge.details')}
             </summary>
             <div className="mt-1 space-y-1.5 text-mini leading-snug">
@@ -268,7 +273,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
               {nodeLine && <p className="tabular-nums" data-testid="dispatch-load-nodes">{nodeLine}</p>}
               {reading.frozen > 0 && <p className="tabular-nums">{tr('board.gauge.frozen', { n: reading.frozen })}</p>}
               {s.spend && (
-                <p className="tabular-nums">{tr('board.gauge.spendToday', { amount: spendLabel(s.spend.cents24h) })}</p>
+                <p className="tabular-nums">{tr('board.gauge.spendToday', { amount: quotaShareOf(s.spend.cents24h / 100) })}</p>
               )}
             </div>
           </details>

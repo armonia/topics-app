@@ -25,9 +25,10 @@
  * La sonda gira finché c'è almeno un abbonato e si ferma con l'ultimo: prima ne
  * girava una per ogni chip del carico montato.
  */
+import type { MachinePayment } from '../../../shared/usage-amount';
 import { useSyncExternalStore } from 'react';
 import { boardApi, budgetShare, capMode, checksMemFloorGB, clampGlobalCap, effectiveDispatchCap } from '../lib/board';
-import type { DispatchCapacity, DispatchCapMode, GlobalCapPatch, GlobalDispatchCap } from '../lib/board';
+import type { DispatchCapacity, DispatchCapMode, DispatchDefaults, GlobalCapPatch, GlobalDispatchCap } from '../lib/board';
 import { subscribeFrames } from '../lib/wsFrameBus';
 
 export interface GlobalDispatchCapState {
@@ -55,6 +56,8 @@ export interface GlobalDispatchCapState {
    * brake is disabled every time a window opens.
    */
   checksFloorGB: number | null;
+  /** The default engine and fallback order boards inherit. `null` = not read yet. */
+  defaults: DispatchDefaults | null;
 }
 
 /** What the server says about the spend: the two caps and the two ledger cuts. */
@@ -68,13 +71,15 @@ export interface SpendState {
   /** Equivalent consumption that cannot be priced (no price list), in tokens. */
   unpriced24h: number;
   unpricedTotal: number;
+  /** How the machine pays: `unknown` until the server says it, and then no dollars. */
+  payment: MachinePayment;
 }
 
 /** Ogni quanto si rilegge la macchina. Era il periodo del chip del carico, che
  *  ora legge di qui invece di sondare per conto suo. */
 const CAPACITY_POLL_MS = 15000;
 
-const EMPTY: GlobalDispatchCapState = { cap: null, capacity: null, nodes: undefined, saving: false, spend: null, checksFloorGB: null };
+const EMPTY: GlobalDispatchCapState = { cap: null, capacity: null, nodes: undefined, saving: false, spend: null, checksFloorGB: null, defaults: null };
 
 /** L'IDENTITÀ conta: `useSyncExternalStore` richiama lo snapshot a ogni render e
  *  un oggetto nuovo ogni volta è un ciclo infinito. Si sostituisce solo quando
@@ -135,6 +140,34 @@ export function adoptChecksFloor(next: { checksMemFloorGB?: number }): void {
   publish({ ...state, checksFloorGB: gb });
 }
 
+/** The AUTHORITATIVE defaults. A frame that carries none keeps what is here. */
+export function adoptDispatchDefaults(next: { dispatchModel?: string; dispatchFallbackOrder?: string[] | null }): void {
+  if (next.dispatchModel === undefined && next.dispatchFallbackOrder === undefined) return;
+  const prev = state.defaults;
+  const defaults: DispatchDefaults = {
+    dispatchModel: next.dispatchModel ?? prev?.dispatchModel ?? 'auto',
+    dispatchFallbackOrder: next.dispatchFallbackOrder !== undefined ? next.dispatchFallbackOrder : prev?.dispatchFallbackOrder ?? null,
+  };
+  if (prev && prev.dispatchModel === defaults.dispatchModel
+    && String(prev.dispatchFallbackOrder) === String(defaults.dispatchFallbackOrder)) return;
+  publish({ ...state, defaults });
+}
+
+/** Writes a global default: optimistic, then authoritative. `false` = rolled back. */
+export async function saveDispatchDefaults(patch: Partial<DispatchDefaults>): Promise<boolean> {
+  const before = state.defaults;
+  if (before) publish({ ...state, saving: true, defaults: { ...before, ...patch } });
+  try {
+    const g = await boardApi.setDispatchDefaults(patch);
+    publish({ ...state, saving: false });
+    adoptDispatchDefaults(g);
+    return true;
+  } catch {
+    publish({ ...state, defaults: before, saving: false });
+    return false;
+  }
+}
+
 /**
  * The AUTHORITATIVE spend: the server's answer, or the frame from another window
  * that changed a cap (that one carries only the caps, not the totals, so the
@@ -147,6 +180,7 @@ export function adoptSpend(next: {
   agentSpendCentsTotal?: number;
   agentUnpricedCostTokens24h?: number;
   agentUnpricedCostTokensTotal?: number;
+  agentPayment?: MachinePayment;
 }): void {
   const prev = state.spend;
   const num = (v: number | undefined, fallback: number) =>
@@ -158,11 +192,13 @@ export function adoptSpend(next: {
     centsTotal: num(next.agentSpendCentsTotal, prev?.centsTotal ?? 0),
     unpriced24h: num(next.agentUnpricedCostTokens24h, prev?.unpriced24h ?? 0),
     unpricedTotal: num(next.agentUnpricedCostTokensTotal, prev?.unpricedTotal ?? 0),
+    payment: next.agentPayment ?? prev?.payment ?? 'unknown',
   };
   if (
     prev && prev.capTaskCents === spend.capTaskCents && prev.capDayCents === spend.capDayCents &&
     prev.cents24h === spend.cents24h && prev.centsTotal === spend.centsTotal &&
-    prev.unpriced24h === spend.unpriced24h && prev.unpricedTotal === spend.unpricedTotal
+    prev.unpriced24h === spend.unpriced24h && prev.unpricedTotal === spend.unpricedTotal &&
+    prev.payment === spend.payment
   ) return;
   publish({ ...state, spend });
 }
@@ -278,6 +314,7 @@ async function refreshCap(): Promise<void> {
     adoptGlobalCap(g);
     adoptChecksFloor(g);
     adoptSpend(g);
+    adoptDispatchDefaults(g);
   } catch { /* si tiene l'ultimo */ }
 }
 
@@ -298,11 +335,13 @@ function start(): void {
         maxAgentsMode?: DispatchCapMode; budgetShare?: number;
         checksMemFloorGB?: number;
         agentCostCapCents?: number; agentCostCapCents24h?: number;
+        dispatchModel?: string; dispatchFallbackOrder?: string[] | null;
       } | null;
       if (!f || f.type !== 'board:global-cap') return;
       adoptGlobalCap(f);
       adoptChecksFloor(f);
       adoptSpend(f);
+      adoptDispatchDefaults(f);
     },
     { types: ['board:global-cap'] },
   );

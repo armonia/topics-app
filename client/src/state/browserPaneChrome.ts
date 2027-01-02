@@ -96,6 +96,9 @@ export interface BrowserPaneChrome {
   loading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
+  /** The two above are the page's answer. Absent or false: it has not said (a
+   *  frame of another site, an older server) and they are lit just in case. */
+  historyKnown?: boolean;
   /** Console tallies for this pane. Zero when the pane has no console at all. */
   consoleErrors: number;
   consoleWarnings: number;
@@ -188,6 +191,23 @@ function emit(paneId: string): void {
   listeners.emit(paneId);
 }
 
+/** The panes an agent drives now, and what it does in each: a map that changes only when one of these does. */
+let driven: ReadonlyMap<string, string> = new Map();
+const drivenListeners = new Set<() => void>();
+export const getDrivenPanes = (): ReadonlyMap<string, string> => driven;
+export function subscribeDrivenPanes(fn: () => void): () => void {
+  drivenListeners.add(fn);
+  return () => { drivenListeners.delete(fn); };
+}
+function noteDriven(paneId: string, chrome?: BrowserPaneChrome): void {
+  const action = chrome?.agentActive ? chrome.agentAction ?? '' : undefined;
+  if (driven.get(paneId) === action) return;
+  const next = new Map(driven);
+  if (action === undefined) next.delete(paneId); else next.set(paneId, action);
+  driven = next;
+  for (const fn of drivenListeners) fn();
+}
+
 /**
  * Publish (or replace) a pane's chrome snapshot.
  *
@@ -200,12 +220,14 @@ function emit(paneId: string): void {
 export function publishBrowserPaneChrome(paneId: string, chrome: BrowserPaneChrome): void {
   if (registry.get(paneId) === chrome) return;
   registry.set(paneId, chrome);
+  noteDriven(paneId, chrome);
   emit(paneId);
 }
 
 /** Drop a pane's entry (its panel unmounted). Idempotent. */
 export function retireBrowserPaneChrome(paneId: string): void {
   if (!registry.delete(paneId)) return;
+  noteDriven(paneId);
   emit(paneId);
 }
 

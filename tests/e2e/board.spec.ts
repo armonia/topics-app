@@ -20,13 +20,14 @@
 import { test } from "./fixtures/layout.fixture";
 import { projectRow } from "./helpers/project-row";
 import { expect, type Page } from "@playwright/test";
-import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, putAgentOnCard, resetPaneStore, resetProjectPanes, seedProjectPane, deleteTask } from "./helpers/api-fixtures";
 import { mkdirSync, realpathSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { cardWaitsOnPerson } from "../../shared/review-place-field";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
 // the state left behind by the specs before it. See fixtures/hermetic.ts.
@@ -43,7 +44,7 @@ const BASE = E2E_BASE;
 // OSes.
 const PROJECT_PATH = `${realpathSync("/tmp")}/e2e-board-${Date.now()}`;
 
-const PROJECT_ID = boardIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 
 let projectTopicId: string | null = null;
 const createdTasks: string[] = [];
@@ -53,6 +54,7 @@ async function apiCreateTask(
   body: { text: string; status?: string },
   projectId = PROJECT_ID,
 ): Promise<{ id: string; status: string }> {
+  await ensureBoardProject(request, projectId);
   const res = await request.post(`${BASE}/api/boards/${projectId}/tasks`, { data: body });
   expect(res.ok()).toBe(true);
   const task = (await res.json()) as { id: string; status: string };
@@ -181,7 +183,7 @@ test.describe("Kanban board", () => {
     // The ▾ next to the title — a SECOND way into the same settings, carrying a
     // copy of the state of its own — was taken out in 2f5be1ef6. ONE door is
     // left: the ⚙, title `board.toolbar.dispatchSettings`.
-    const dispatchMenu = page.getByTitle(/Impostazioni auto-dispatch/);
+    const dispatchMenu = page.getByTitle(/Impostazioni avvio automatico/);
     await expect(dispatchMenu).toBeVisible();
     await dispatchMenu.click();
     const autoDispatch = page.getByTestId("dispatch-dashboard-switch").or(page.locator("label", { hasText: "Auto-dispatch" }).getByRole("checkbox"));
@@ -304,7 +306,7 @@ test.describe("Kanban board", () => {
     // The same single door as BOARD-01 (the ▾ went away in 2f5be1ef6). The
     // BEHAVIOUR under test does not change: one GLOBAL switch for every board,
     // whose state survives the round trip through the server.
-    const dispatchMenu = page.getByTitle(/Impostazioni auto-dispatch/);
+    const dispatchMenu = page.getByTitle(/Impostazioni avvio automatico/);
     await expect(dispatchMenu).toBeVisible({ timeout: 10000 });
     await dispatchMenu.click();
     const autoDispatch = page.getByTestId("dispatch-dashboard-switch").or(page.locator("label", { hasText: "Auto-dispatch" }).getByRole("checkbox"));
@@ -390,7 +392,7 @@ test.describe("Kanban board", () => {
     // waiting for an answer while its card says `in_progress`.
     const leg = page.request.post(`${BASE}/api/sessions/${encodeURIComponent(sessionKey!)}/ask-user`, {
       data: {
-        questions: [{ key: "scope", question: "Tengo il caso vuoto fuori dallo scope?", options: [{ label: "Tienilo fuori" }, { label: "Mettilo dentro" }] }],
+        questions: [{ class: "decision", key: "scope", question: "Tengo il caso vuoto fuori dallo scope?", options: [{ label: "Tienilo fuori" }, { label: "Mettilo dentro" }] }],
         legMs: 30_000,
       },
     });
@@ -425,8 +427,8 @@ test.describe("Kanban board", () => {
     await page.goto("/");
 
     // Open from the standalone "+" menu.
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 
     // The tab has a first-class sidebar row, focused…
@@ -458,9 +460,9 @@ test.describe("Kanban board", () => {
    */
   test("BOARD-14: il tile Board mostra i conteggi dei task aperti, dentro il tile", async ({ page }) => {
     // Since LAYOUT-43 (card 0b363072) the per-project chips are gone from the
-    // Board row: each project's own Board sub-tab says whose tasks they are.
+    // Board row: the chip on each project's row says whose tasks they are.
     // What stays on the tile is the work in progress, and it must sit inside it.
-    await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" });
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Count probe ${Date.now()}`, status: "in_progress" })).id);
     await resetPaneStore(page.request, []);
     await page.goto("/");
 
@@ -496,20 +498,22 @@ test.describe("Kanban board", () => {
       data: { status: "review" },
     });
     expect(patch.ok()).toBe(true);
-    await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" });
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" })).id);
 
     await resetPaneStore(page.request, []);
     await page.goto("/");
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 
     // Quanti ne conta il server, adesso, su TUTTE le board (root soltanto: è lo
     // stesso feed che alimenta la tab).
     const atteso = async (status: string) => {
       const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string }[] };
-      return tasks.filter((t) => t.status === status).length;
+      const { tasks } = (await r.json()) as { tasks: (Parameters<typeof cardWaitsOnPerson>[0] & { status: string; dispatchState: string | null })[] };
+      // Not the columns: the number is every open card that waits for the person, in whatever column, and the ring the agents at work.
+      const open = tasks.filter((t) => t.status !== "done");
+      return (status === "review" ? open.filter(cardWaitsOnPerson) : open.filter((t) => t.dispatchState === "working" && !cardWaitsOnPerson(t))).length;
     };
 
     const tab = page.locator('[data-pane-id="__board__"]');
@@ -543,17 +547,17 @@ test.describe("Kanban board", () => {
    */
   test("BOARD-16: la tab della board di progetto conta solo i task di quel progetto", async ({ page }) => {
     const stamp = Date.now();
-    const OTHER_ID = boardIdForPath(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
-    await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" });
-    await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID);
+    const OTHER_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-altro-${stamp}`);
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Solo mio ${stamp}`, status: "in_progress" })).id);
+    await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Di un altro ${stamp}`, status: "in_progress" }, OTHER_ID)).id);
 
     await page.goto("/");
     await openProjectBoard(page);
 
     const perProject = async (projectId: string) => {
       const r = await page.request.get(`${BASE}/api/boards/${projectId}/tasks`);
-      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null }[] };
-      return tasks.filter((t) => t.status === "in_progress" && !t.parentTaskId).length;
+      const { tasks } = (await r.json()) as { tasks: { status: string; parentTaskId: string | null; dispatchState: string | null }[] };
+      return tasks.filter((t) => t.status === "in_progress" && t.dispatchState === "working" && !t.parentTaskId).length;
     };
     const mio = await perProject(PROJECT_ID);
     const altro = await perProject(OTHER_ID);
@@ -709,7 +713,8 @@ test.describe("Kanban board", () => {
     const sessionKey = `topic:${projectTopicId!.slice(0, 8)}`;
     const res = await page.request.post(
       `${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${task.id}/comments`,
-      { data: { content: `Anteprima pronta: ${url}` } },
+      // `forPerson`: a link handed to the reader stays in the thread, not folded under «Details».
+      { data: { content: `Anteprima pronta: ${url}`, forPerson: true } },
     );
     expect(res.status()).toBe(201);
 
@@ -778,7 +783,7 @@ test.describe("Kanban board", () => {
   test("BOARD-07: Board generale opens from the standalone + menu and crosses projects", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-06" });
     // Seed tasks on TWO boards: the project one + a second ad-hoc board.
-    const otherId = "otherproj-e2e001";
+    const otherId = boardIdFor(`${canonicalTmpRoot()}/otherproj`);
     const a = `Cross A ${Date.now()}`;
     const b = `Cross B ${Date.now()}`;
     await apiCreateTask(page.request, { text: a, status: "todo" });
@@ -788,8 +793,8 @@ test.describe("Kanban board", () => {
     await page.goto("/");
 
     // Standalone tab bar "+" → Board generale (the entry this change adds).
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    await page.getByTestId("pane-add-menu-board").click();
+    await page.getByTestId("new-tab-button").first().click();
+    await page.getByTestId("new-tab-create-board").click();
 
     const board = page.getByTestId("kanban-board");
     await expect(board).toBeVisible({ timeout: 10000 });

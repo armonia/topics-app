@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { useWebSocket } from '../../hooks/useWebSocket';
@@ -7,6 +8,7 @@ import { GuestCard, type SharedTask } from './GuestCard';
 import { guestMeets, type GuestLevel } from './guestLevel';
 import { subscribeFrames } from '../../lib/wsFrameBus';
 import { apiFetch } from '../../lib/shell/net';
+import '../../lib/i18n-surface-words';
 
 /**
  * Cosa vede un OSPITE quando apre Topics.
@@ -92,7 +94,7 @@ export function GuestView({ deviceName }: { deviceName: string }) {
       <header className="sticky top-0 flex items-center gap-2 border-b border-app-border bg-app-bg px-4 py-3">
         <span className="text-title font-semibold text-app-text">Topics</span>
         <span className="rounded bg-app-hover px-1.5 py-px text-mini text-app-text-secondary">
-          ospite · {deviceName}
+          {tr('share.guest.badge', { device: deviceName })}
         </span>
         <button
           onClick={() => void carica()}

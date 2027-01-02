@@ -1,9 +1,14 @@
 import type { FileNode, GitStatus, GitBranch, GitLogEntry, GitCommitDetail, GitHunkSummary, DetectedScript, TopicGoal, GoalStepStatus, OpenQuestion } from '../types';
 import { apiFetch } from './shell/net';
-import type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
 import type { LiveChildren, LiveWork } from '../../../shared/live-work';
+import type { ContextLayer } from '../../../shared/context-layers';
 import type { ContextEnvelope, ProviderPayload } from '../../../shared/context-envelope';
-import { API_BASE, ApiError, readErrorBody, request } from './apiBase';
+import { API_BASE, ApiError, readErrorBody, request, requestIfChanged } from './apiBase';
+
+const realPathOf = (response: Response, path: string) => {
+  const real = response.headers.get('X-Real-Path');
+  return real ? decodeURIComponent(real) : path;
+};
 
 // Files API
 export const filesApi = {
@@ -18,13 +23,40 @@ export const filesApi = {
     return request<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, { signal });
   },
 
+  /** `list` for a caller that holds the previous answer: `null` when the tree is the same. */
+  async listIfChanged(path: string, depth: number, etag: string | null, signal?: AbortSignal): Promise<{ data: FileNode[]; etag: string | null } | null> {
+    return requestIfChanged<FileNode[]>(`/files?path=${encodeURIComponent(path)}&depth=${depth}`, etag, { signal });
+  },
+
   async content(path: string): Promise<string> {
+    return (await filesApi.read(path)).text;
+  },
+
+  /** The text, and the real path of the file it came from. */
+  async read(path: string): Promise<{ text: string; file: string }> {
     const response = await apiFetch(`${API_BASE}/files/content?path=${encodeURIComponent(path)}`);
     if (!response.ok) {
       const { message, extra } = readErrorBody(await response.text(), response.statusText);
       throw new ApiError(response.status, message, extra);
     }
-    return response.text();
+    return { text: await response.text(), file: realPathOf(response, path) };
+  },
+
+  /** What a hover card shows of a file; the server keeps it out of protected folders. */
+  async peek(path: string): Promise<{ state: 'text'; text: string } | { state: 'picture' | 'missing' | 'protected' | 'large' | 'unavailable' }> {
+    const response = await apiFetch(`${API_BASE}/files/content?path=${encodeURIComponent(path)}&preview=1`);
+    if (response.status === 204) return { state: 'picture' };
+    if (response.ok) return { state: 'text', text: await response.text() };
+    // 400 is a path outside every project: not read either.
+    const state = response.status === 404 ? 'missing' : response.status === 403 || response.status === 400 ? 'protected' : response.status === 413 ? 'large' : 'unavailable';
+    return { state };
+  },
+
+  /** The same through `/preview/`, which has no 100KB limit: the source of an HTML page. */
+  async readPreview(path: string): Promise<{ text: string; file: string }> {
+    const response = await apiFetch(`/preview${path}`);
+    if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
+    return { text: await response.text(), file: realPathOf(response, path) };
   },
 
   async search(path: string, query: string, regex = false, caseSensitive = false): Promise<{ results: { file: string; line: string; lineNumber: number; match: string }[] }> {
@@ -32,10 +64,11 @@ export const filesApi = {
     return request<{ results: { file: string; line: string; lineNumber: number; match: string }[] }>(`/files/search?${params}`);
   },
 
-  async save(path: string, content: string): Promise<{ ok: boolean }> {
+  /** With `expected`, a file that holds another text by now is left as it is: 409 `file_changed`. */
+  async save(path: string, content: string, expected?: string): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/save', {
       method: 'POST',
-      body: JSON.stringify({ path, content }),
+      body: JSON.stringify({ path, content, expected }),
     });
   },
 
@@ -95,14 +128,15 @@ export const filesApi = {
     });
   },
 
-  async flatList(path: string, maxFiles = 2000): Promise<{ files: string[] }> {
-    return request<{ files: string[] }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
+  async flatList(path: string, maxFiles = 2000): Promise<{ files: string[]; truncated?: boolean }> {
+    return request<{ files: string[]; truncated?: boolean }>(`/files/flat?path=${encodeURIComponent(path)}&maxFiles=${maxFiles}`);
   },
 
-  async reveal(path: string): Promise<{ ok: boolean }> {
+  /** `open` shows what a folder contains; the default selects the item in its parent. */
+  async reveal(path: string, action: 'reveal' | 'open' = 'reveal'): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>('/files/reveal', {
       method: 'POST',
-      body: JSON.stringify({ path }),
+      body: JSON.stringify({ path, action }),
     });
   },
 
@@ -135,6 +169,8 @@ export const filesApi = {
 
 // Git API
 export const gitApi = {
+  /** The statuses the server already holds, by folder: it runs no git for this. */
+  known: () => request<{ statuses?: Record<string, GitStatus> }>('/git/known'),
   async status(path: string): Promise<GitStatus> {
     return request<GitStatus>(`/git/status?path=${encodeURIComponent(path)}`);
   },
@@ -450,23 +486,7 @@ export const liveWorkApi = {
   /** Every sub-agent at work, over all chats. */
   children: () => request<LiveChildren>('/live-work'),
 };
-/** A run of a command from the chat (CHAT-RUN-03): the server's row, one shape on both sides. */
-export type { CommandRun as CommandRunInfo } from '../../../shared/command-runs';
-
-export const commandRunsApi = {
-  async start(sessionKey: string, run: { messageId: string; blockKey: number; command: string }): Promise<{ runId: string; processId: string; cwd: string; startedAt: string }> {
-    return request<{ runId: string; processId: string; cwd: string; startedAt: string }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs`, {
-      method: 'POST',
-      body: JSON.stringify(run),
-    });
-  },
-
-  /** For each block of the message, its last run. */
-  async list(sessionKey: string, messageId: string): Promise<CommandRunInfo[]> {
-    const { runs } = await request<{ runs: CommandRunInfo[] }>(`/sessions/${encodeURIComponent(sessionKey)}/command-runs?messageId=${encodeURIComponent(messageId)}`);
-    return runs;
-  },
-};
+export * from './apiCommandRuns';
 
 // Command API (slash commands)
 export interface CommandResult {
@@ -648,10 +668,6 @@ export const openQuestionApi = {
   async list(topicId: string): Promise<{ questions: OpenQuestion[] }> {
     return request(`/topics/${topicId}/open-questions`);
   },
-  /** Closes the question; the answer itself reaches the agent as a chat message. */
-  async resolve(topicId: string, questionId: string): Promise<{ ok: true }> {
-    return request(`/topics/${topicId}/open-questions/${questionId}/answer`, { method: 'POST', body: '{}' });
-  },
 };
 
 export const memoryApi = {
@@ -683,7 +699,9 @@ export const memoryApi = {
 export interface ContextSource {
   id: string;
   label: string;
-  category: 'memory' | 'prompt' | 'template' | 'file' | 'pinned';
+  category: 'memory' | 'prompt' | 'template' | 'file' | 'pinned' | 'synthetic';
+  /** The harness layer this source counts in (shared/context-layers.ts). */
+  layer: ContextLayer;
   tokens: number;
   enabled: boolean;
   editable: boolean;
@@ -698,6 +716,8 @@ export interface ContextWarning {
 
 export interface ContextAnalysis {
   sources: ContextSource[];
+  /** Tokens per layer, computed by the server: the inspector and Harness draw these and nothing else. */
+  layers: Record<ContextLayer, number>;
   totalTokens: number;
   budgetLimit: number;
   budgetPercent: number;

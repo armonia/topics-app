@@ -6,11 +6,11 @@ import { seedTranscript } from "./helpers/seed-transcript";
 import { wheelUpUntilVisible } from "./helpers/wheel-scroll";
 import { splitViaContextMenu } from "./helpers/layout";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
-import { projectIdForPath } from "../../shared/board";
 import { COLUMN_PAGE } from "../../client/src/lib/boardOrder";
 import { hermetic } from "./fixtures/hermetic";
 import { closeProfileMenu, openColumnViewMenu } from "./helpers/open-perf-panel";
 import { mkdirSync } from "fs";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
@@ -19,13 +19,14 @@ hermetic(test);
 const MESSAGE_COUNT = 2_000;
 const DOM_BUDGET = 5_000;
 const PROJECT_PATH = canonicalTmpDir("e2e-dom-node-budget");
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const topicIds: string[] = [];
 const archiveProjectPaths: string[] = [];
 const taskIds: string[] = [];
 let topic = { id: "", name: "", sessionKey: "" };
 
 async function createTask(request: Parameters<typeof createTopic>[0], status: "backlog" | "todo" | "review" | "done", index: number) {
+  await ensureBoardProject(request, PROJECT_ID);
   const created = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
     data: { text: `DOM budget ${status} ${index}`, status: "backlog" },
   });
@@ -178,24 +179,19 @@ test.describe.serial("DOM node budget @nightly", () => {
     }
 
     await request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, {
-      data: { viewMode: "timeline", showArchived: false, expandedNodes: [] },
+      data: { viewMode: "timeline", showArchived: true, expandedNodes: [] },
     });
+    // Already on: flipping it on the Settings tab would leave that page mounted and counted.
     await goToApp(page);
-    await openColumnViewMenu(page);
-    const archivedToggle = page.getByTestId("topics-menu-archived");
-    await expect(archivedToggle).toHaveAttribute("aria-checked", "false");
-    await archivedToggle.click();
-    await expect(archivedToggle).toHaveAttribute("aria-checked", "true");
-    await closeProfileMenu(page);
 
     const rows = (group: string) => page.getByRole("treeitem", { name: new RegExp(`^D2g-${group}-`) });
     const allRows = page.getByRole("treeitem", { name: /^D2g-/ });
     const expandProjects = async () => {
       for (const label of paths.map((path) => path.split("/").pop()!)) {
-        const chevron = page.getByRole("button", { name: new RegExp(`^(Expand|Collapse) ${label}$`) });
+        const chevron = page.getByRole("button", { name: new RegExp(`^(Espandi|Comprimi) ${label}$`) });
         await expect(chevron).toBeVisible({ timeout: 30_000 });
-        if ((await chevron.getAttribute("aria-label")) === `Expand ${label}`) await chevron.click();
-        await expect(page.getByRole("button", { name: `Collapse ${label}` })).toBeVisible();
+        if ((await chevron.getAttribute("aria-label")) === `Espandi ${label}`) await chevron.click();
+        await expect(page.getByRole("button", { name: `Comprimi ${label}` })).toBeVisible();
       }
     };
     await expandProjects();
@@ -213,6 +209,7 @@ test.describe.serial("DOM node budget @nightly", () => {
 
     // Off and on again: every group starts over at 25.
     await openColumnViewMenu(page);
+    const archivedToggle = page.getByTestId("settings-archived");
     await archivedToggle.click();
     await expect(allRows).toHaveCount(0);
     await archivedToggle.click();

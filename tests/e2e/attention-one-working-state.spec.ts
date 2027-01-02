@@ -32,6 +32,7 @@ import { createClaudeTerminal, expectAttention, postHook, recordAttentionFrames,
 import { bunPath, installFakeCli } from "./helpers/fake-claude-cli";
 import { E2E_BASE } from "./helpers/test-server";
 import { terminalSubject, topicSubject } from "../../shared/attention";
+import { WORK_LINE } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -67,11 +68,12 @@ test.describe("one state for work in progress, a sign apart for a server", () =>
 
       // The turn launches a background Bash and ends: the chat is at work.
       await runChatTurn(request, chat.id, "bgkeep-start");
-      await expect(page.getByTestId("background-work-line")).toContainText("BGKEEP-JOB", { timeout: 20_000 });
+      await expect(page.locator(WORK_LINE)).toContainText("BGKEEP-JOB", { timeout: 20_000 });
       await expectAttention(frames, subject, { state: "working", lit: false }, "the chat waiting on its job is not «working»");
-      // The row and the tab draw the ring of work in progress, the one a turn draws.
-      await expect(row.locator('[data-loader-state="working"]'), "the sidebar row does not say «in progress»").toBeVisible({ timeout: 10_000 });
-      await expect(tab.locator('[data-loader-state="working"]'), "the tab does not say «in progress»").toBeVisible({ timeout: 10_000 });
+      // The tab draws the pending loader, the row is at work and says on what: the chat waits on its job, it does not write.
+      await expect(row, "the sidebar row does not say it is at work").toHaveAttribute("data-row-state", "working", { timeout: 10_000 });
+      await expect(row.locator(".state-sign[data-waiting-on]"), "the sidebar row does not say what it waits for").toBeVisible({ timeout: 10_000 });
+      await expect(tab.locator('[data-loader-state="pending"]'), "the tab does not say it waits (pending)").toBeVisible({ timeout: 10_000 });
       await expect(row).not.toHaveAttribute("data-attention", /.+/);
       // The inbox counts it among the ones at work, and lights nothing.
       await expect(page.getByTestId("inbox-count")).toHaveCount(0);

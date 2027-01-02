@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
-import { FOCUS_RING } from '../shell/pressable';
+import { MENU_WIDTH, POPOVER_MARGIN, menuWidthCss } from '../../lib/popoverStyles';
 import { FLOAT_SURFACE, LAYER_FLOAT, focusFirstItem, handleMenuKeys } from './overlay';
 
 export type { MenuHeaderModel, MenuItemModel } from './menu-model';
@@ -9,7 +9,7 @@ import type { MenuHeaderModel, MenuItemModel } from './menu-model';
 
 const ITEM = clsx(
   'mx-1 flex h-7 w-[calc(100%-8px)] items-center gap-2 rounded-md px-2 text-left text-compact transition-colors coarse:h-11 coarse:text-body-lg',
-  'focus-visible:outline-none focus-visible:bg-black/[0.06] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 dark:focus-visible:bg-white/[0.08]',
+  'focus-visible:bg-black/[0.06] dark:focus-visible:bg-white/[0.08]',
 );
 
 /** The avatar, name and line of a menu header. */
@@ -31,8 +31,6 @@ function MenuHeaderBody({ header }: { header: MenuHeaderModel }) {
   );
 }
 
-/** The widest a menu gets; a menu opened at a point is kept that far from the right edge. */
-const MENU_MAX_WIDTH = 288;
 
 /**
  * A list of actions over a transparent veil that closes it. With `x` and `y`
@@ -81,10 +79,13 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
         ref={focusFirstItem}
         tabIndex={-1}
         onKeyDown={onKeyDown}
-        style={atPoint ? { left: `min(${x}px, calc(100vw - ${MENU_MAX_WIDTH + 8}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` } : undefined}
+        style={{
+          width: menuWidthCss('menu'),
+          ...(atPoint && { left: `min(${x}px, calc(100vw - ${MENU_WIDTH.menu + POPOVER_MARGIN}px))`, top: y, maxHeight: `calc(100dvh - ${y}px - 8px)` }),
+        }}
         className={clsx(
           FLOAT_SURFACE, LAYER_FLOAT,
-          'min-w-47.5 max-w-[min(288px,calc(100vw-16px))] overflow-y-auto py-1 outline-none',
+          'overflow-y-auto py-1 outline-none',
           atPoint ? 'fixed' : clsx('absolute max-h-[min(420px,60dvh)]', side === 'above' ? 'bottom-full mb-1' : 'top-full mt-1', align === 'right' ? 'right-0' : 'left-0'),
           className,
         )}
@@ -103,7 +104,7 @@ export function Menu({ items, header, onSelect, onClose, x, y, ariaLabel, align 
                 }}
                 className={clsx(
                   'mx-1 flex min-h-11 w-[calc(100%-8px)] items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-app-text transition-colors hover:bg-black/[0.05] dark:hover:bg-white/[0.08]',
-                  'focus-visible:outline-none focus-visible:bg-black/[0.06] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/50 dark:focus-visible:bg-white/[0.08]',
+                  'focus-visible:bg-black/[0.06] dark:focus-visible:bg-white/[0.08]',
                 )}
               >
                 <MenuHeaderBody header={header} />
@@ -253,7 +254,6 @@ export function MenuButton({ label, icon: Icon, items, onSelect, variant = 'seco
         }}
         className={clsx(
           'inline-flex max-w-full shrink-0 items-center justify-center whitespace-nowrap rounded-lg font-medium transition-colors',
-          FOCUS_RING,
           iconOnly ? s.square : s.label,
           disabled ? 'cursor-default bg-black/[0.04] text-app-text-tertiary dark:bg-white/[0.05]' : open ? TRIGGER_OPEN[variant] : TRIGGER_VARIANT[variant],
         )}

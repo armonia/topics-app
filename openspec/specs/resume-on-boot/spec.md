@@ -38,8 +38,11 @@ perché si è fermato, riprenderlo è indovinare al posto di chi lo ha fermato.
 Un turno finito BENE, o finito con un errore vero, NON SHALL essere ripreso: non
 c'è niente da riprendere.
 
-Una chat ARCHIVIATA o inesistente NON SHALL ricevere niente: non si scrive dove
-la persona non guarda.
+Una chat inesistente, o ARCHIVIATA da una persona e da allora senza messaggi, NON
+SHALL ricevere niente: non si scrive dove la persona non guarda. Una chat che ha
+ricevuto un messaggio DOPO l'archiviazione è viva (le chat dei canali si
+archiviano per toglierle dalla barra e si usano ogni giorno): un riavvio SHALL
+tenerne il turno in volo, o riprenderlo, come per una chat aperta.
 
 Se qualcuno sta GIÀ parlando in quella chat, la ripresa NON SHALL accavallarsi.
 
@@ -78,6 +81,12 @@ non al prossimo tick dei cinque minuti, e il cartello SHALL dirlo.
 - **GIVEN** una chat la cui ultima riga porta il cartello dello sweeper, oppure un blocco `error` con causa `watchdog` e una frase che nessuna lista conosce
 - **THEN** SHALL essere ripresa come ogni altra interruzione nostra
 - **AND** un blocco con causa `user` NON SHALL esserlo, qualunque frase porti
+
+#### Scenario: la chat archiviata di un canale, tagliata da un riavvio
+- **GIVEN** una chat archiviata da una persona, che dopo ha ricevuto un messaggio a cui sta rispondendo
+- **WHEN** il server riparte
+- **THEN** il turno SHALL essere riadottato se il suo processo è vivo, altrimenti ripreso una volta, senza che la persona scriva di nuovo
+- **AND** se l'archiviazione è arrivata dopo quel messaggio, la chat NON SHALL ricevere niente
 
 ### Requirement: RESUME-02 — Prima si SPIEGA, poi si riprende — e senza spiegazione non si riprende
 
@@ -243,7 +252,7 @@ passata dopo.
 ### Requirement: RESUME-06 — Un riavvio non taglia i turni del motore nativo
 
 Un turno del motore nativo (`topics`, il predefinito per chat e card) SHALL girare in
-un processo suo sotto il broker AI (`server/providers/native/turn-host.ts`, id
+un processo suo sotto il broker AI (il binario Rust `native/turn-host`, id
 `native:<sessione>`), così che un SIGTERM del server non lo tocchi. Il server che
 riparte SHALL ritrovarlo dal diario del broker e seguirlo fino in fondo: la chat
 nella stessa riga, la card sulla stessa sessione dal ramo `live` del dispatcher,
@@ -257,3 +266,8 @@ prima, e allora una card nativa SHALL trattenere il riavvio come prima.
 - **GIVEN** una chat a metà di una risposta lunga, una card dispacciata a metà turno e una chat con `ask_user_question` aperta
 - **WHEN** il server riceve SIGTERM e riparte
 - **THEN** il server SHALL rispondere a `/__daemon/healthz` entro 5 s, la bolla SHALL essere la stessa riga con ogni pezzo una volta e in ordine, ogni giro del modello SHALL essere servito una volta sola, la card SHALL finire sulla stessa sessione senza consumare un tentativo, e la risposta data dopo il riavvio SHALL arrivare al modello come `tool_result` dello stesso `tool_use_id`
+
+#### Scenario: una finestra legge il turno riadottato prima che il replay lo raggiunga
+- **GIVEN** un turno riadottato dopo un riavvio, con la riga che tiene ancora il corpo scritto prima
+- **WHEN** una finestra si riaggancia o ricarica la cronologia a replay in corso
+- **THEN** SHALL ricevere solo ciò che il replay ha già riemesso, e nessun pezzo SHALL comparire due volte

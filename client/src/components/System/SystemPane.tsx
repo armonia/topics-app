@@ -13,12 +13,13 @@ import { highestSeverity, useSystemHealth } from '../../state/systemHealth';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { SystemHealth } from './SystemHealth';
 import { SystemHarness } from './SystemHarness';
+import { ChatHarness } from './ChatHarness';
 import { SystemTools } from './SystemTools';
 import { SystemMemory } from './SystemMemory';
 import { SystemLog } from './SystemLog';
 import { useAgentRegistry } from '../../state/agentRegistry';
 import { useSystemCounts } from './useSystemCounts';
-import { SYSTEM_SECTIONS, openAgentPlace, readSystemSection, systemSectionFromHash, writeSystemSection, type SystemSection } from './systemNav';
+import { SYSTEM_SECTIONS, harnessChatFromHash, openAgentPlace, readSystemSection, systemSectionFromHash, writeSystemSection, type SystemSection } from './systemNav';
 
 addCatalogue('it', SYSTEM_IT);
 addCatalogue('en', SYSTEM_EN);
@@ -26,6 +27,8 @@ addCatalogue('en', SYSTEM_EN);
 export function SystemPane() {
   const tr = useT();
   const [section, setSection] = useState<SystemSection>(() => readSystemSection());
+  // Harness has two readings: the agents (null) and one chat, opened from its inspector.
+  const [scopedTopicId, setScopedTopicId] = useState<string | null>(() => harnessChatFromHash(window.location.hash));
   const { problems, reload } = useSystemHealth();
   const { reg } = useAgentRegistry();
   const counts = useSystemCounts();
@@ -37,15 +40,15 @@ export function SystemPane() {
     return null;
   };
   useEffect(() => {
-    const onHash = () => { const next = systemSectionFromHash(window.location.hash); if (next) setSection(next); };
+    const onHash = () => { const next = systemSectionFromHash(window.location.hash); if (next) { setSection(next); setScopedTopicId(harnessChatFromHash(window.location.hash)); } };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const go = (next: SystemSection) => { setSection(next); writeSystemSection(next); };
+  const go = (next: SystemSection) => { setSection(next); setScopedTopicId(null); writeSystemSection(next); };
   const severity = problems ? highestSeverity(problems) : null;
   return (
-    <div data-testid="system-pane" className="flex h-full min-h-0 flex-col overflow-hidden bg-app-surface md:flex-row">
-      <nav aria-label={tr('system.title')} className="flex flex-shrink-0 flex-wrap gap-1 border-b border-app-border p-2 md:w-56 md:flex-col md:flex-nowrap md:border-b-0 md:border-r">
+    <div data-testid="system-pane" className="under-chrome flex min-h-0 flex-1 flex-col overflow-hidden bg-app-surface md:flex-row">
+      <nav aria-label={tr('system.title')} className="flex flex-shrink-0 flex-wrap gap-1 border-b border-app-border p-2 pt-[calc(var(--chat-gutter)+0.5rem)] md:w-56 md:flex-col md:flex-nowrap md:border-b-0 md:border-r">
         <h1 className="hidden px-2 pb-1 text-compact font-semibold text-app-text md:block">{tr('system.title')}</h1>
         {SYSTEM_SECTIONS.map((id) => (
           <button
@@ -71,9 +74,9 @@ export function SystemPane() {
           </div>
         )}
       </nav>
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
+      <main className="under-chrome-scroll max-md:chat-gutter-none min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
         {section === 'health' && <SystemHealth problems={problems} reload={reload} />}
-        {section === 'harness' && <SystemHarness />}
+        {section === 'harness' && (scopedTopicId ? <ChatHarness key={scopedTopicId} scopedTopicId={scopedTopicId} onAgents={() => go('harness')} /> : <SystemHarness />)}
         {section === 'tools' && <SystemTools />}
         {section === 'memory' && <SystemMemory />}
         {section === 'log' && <SystemLog />}

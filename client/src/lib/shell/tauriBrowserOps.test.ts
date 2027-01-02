@@ -1,9 +1,9 @@
 /**
- * @covers NATIVEOPS-01
+ * @covers NATIVEOPS-01, LINK-TAB-01, BROWSER-PROFILE-02
  */
 import { test, expect } from 'bun:test';
 import {
-  executeNativeBrowserOp, clearNativeSnapshotCache, type Invoke,
+  executeNativeBrowserOp, executeOnFrontWindow, clearNativeSnapshotCache, type Invoke,
 } from './tauriBrowserOps';
 import { serialize, diff, type Snapshot } from '../../../../shared/browser-snapshot-core';
 
@@ -79,9 +79,9 @@ function loadProbeInvoke(
 test('browser_open navigates and answers only once the document has settled', async () => {
   const { invoke, calls } = loadProbeInvoke(['complete']);
   const out = await executeNativeBrowserOp('ctx', 'browser_open', { url: 'https://x.com' }, invoke);
-  expect(calls[1]).toEqual(['browser_navigate', { id: 'ctx', url: 'https://x.com' }]);
+  expect(calls[2]).toEqual(['browser_navigate', { id: 'ctx', url: 'https://x.com' }]);
   // The probe is the proof the op waited instead of answering on the request.
-  expect(calls[2][0]).toBe('browser_eval_js');
+  expect(calls[3][0]).toBe('browser_eval_js');
   expect(out).toEqual({
     result: { ok: true, url: 'https://x.com/', requested: 'https://x.com', ready: true },
   });
@@ -119,11 +119,38 @@ test('browser_open on a non-http url waits on readyState alone (no origin to mat
   });
 });
 
-test('browser_eval forwards the expression to browser_eval_js and returns its result', async () => {
-  const { invoke, calls } = recordingInvoke({ browser_eval_js: '42' });
-  const out = await executeNativeBrowserOp('ctx', 'browser_eval', { expression: '6*7' }, invoke);
-  expect(calls[0]).toEqual(['browser_eval_js', { id: 'ctx', js: '6*7' }]);
-  expect(out).toEqual({ result: '42' });
+/** Runs the script the way the macOS command does: as the body of an async
+ *  function, returning what the page produced. */
+const AsyncFunction = (async () => {}).constructor as new (body: string) => () => Promise<string>;
+const pageInvoke: Invoke = async (_cmd, args) =>
+  (await new AsyncFunction(`return await (${(args as { js: string }).js});`)()) as never;
+
+async function runNative(expression: string) {
+  return executeNativeBrowserOp('ctx', 'browser_eval', { expression }, pageInvoke);
+}
+
+test('browser_eval returns the value itself, in the headless answer shape', async () => {
+  expect(await runNative('({a:1, b:[true]})')).toEqual({ result: { result: { a: 1, b: [true] } } });
+  expect(await runNative('true')).toEqual({ result: { result: true } });
+  expect(await runNative('6*7')).toEqual({ result: { result: 42 } });
+  expect(await runNative('null')).toEqual({ result: { result: null } });
+  expect(await runNative('undefined')).toEqual({ result: { result: undefined } });
+  expect(await runNative("'{\"a\":1}'")).toEqual({ result: { result: '{"a":1}' } });
+});
+
+test('browser_eval awaits promises and survives a trailing line comment', async () => {
+  expect(await runNative('Promise.resolve([1])')).toEqual({ result: { result: [1] } });
+  expect(await runNative('(async () => 2)() // two')).toEqual({ result: { result: 2 } });
+});
+
+test('browser_eval caps long values and stringifies what JSON refuses', async () => {
+  const long = (await runNative("'x'.repeat(9000)")).result as { result: string };
+  expect(long.result).toBe(`${'x'.repeat(8000)}…[truncated]`);
+  expect(await runNative('10n')).toEqual({ result: { result: '10' } });
+});
+
+test('browser_eval reports a throwing expression as an error', async () => {
+  expect((await runNative("(() => { throw new Error('boom') })()")).error).toContain('boom');
 });
 
 test('browser_get_text reads document text capped at max', async () => {
@@ -449,6 +476,7 @@ test('browser_load_state applies cookies + per-origin localStorage and returns t
     cookies: [
       { name: 'sid', value: 's3cr3t', domain: '.example.com', path: '/', secure: true, httpOnly: true, expires: 1900000000, sameSite: 'Lax' },
     ],
+    keepSignedIn: true,
   });
   const navs = calls.filter(([c]) => c === 'browser_navigate').map(([, a]) => (a as { url: string }).url);
   expect(navs).toEqual(['https://example.com', 'https://example.com/inbox']);
@@ -541,4 +569,74 @@ test('an invoke that throws is caught and reported as a structured error', async
   const invoke: Invoke = async () => { throw new Error('pane gone'); };
   const out = await executeNativeBrowserOp('ctx', 'browser_eval', { expression: '1' }, invoke);
   expect(out.error).toContain('pane gone');
+});
+
+/** A shell with a popup open (or not) in front of pane `ctx`. */
+function popupInvoke(labels: Array<string | null>): { invoke: Invoke; calls: Array<[string, unknown]> } {
+  const calls: Array<[string, unknown]> = [];
+  const queue = [...labels];
+  const invoke: Invoke = async (cmd, args) => {
+    calls.push([cmd, args]);
+    if (cmd === 'browser_active_popup') return (queue.length > 1 ? queue.shift() : queue[0]) as never;
+    if (cmd === 'browser_eval_js') {
+      const js = (args as { js: string }).js;
+      if (js.includes('getClientRects')) return JSON.stringify(SNAP) as never;
+      if (js.includes('scrollIntoView')) return JSON.stringify({ ok: true }) as never;
+      return '{"v":1}' as never;
+    }
+    return '' as never;
+  };
+  return { invoke, calls };
+}
+
+const scriptTargets = (calls: Array<[string, unknown]>) =>
+  calls.filter(([cmd]) => cmd === 'browser_eval_js').map(([, args]) => (args as { id: string }).id);
+
+test('with a popup open, reads and actions go to the popup and say so', async () => {
+  const { invoke, calls } = popupInvoke(['page-popup-0']);
+  const out = await executeOnFrontWindow('ctx', 'browser_act', { action: 'fill', ref: 1, text: 'hi' }, invoke);
+  expect(new Set(scriptTargets(calls))).toEqual(new Set(['page-popup-0']));
+  expect((out.result as { popup: string }).popup).toContain('window.close()');
+});
+
+test('with no popup the pane is driven, and an action that opens one announces it', async () => {
+  const { invoke, calls } = popupInvoke([null, 'page-popup-1']);
+  const out = await executeOnFrontWindow('ctx', 'browser_act', { action: 'click', ref: 2 }, invoke);
+  expect(new Set(scriptTargets(calls))).toEqual(new Set(['ctx']));
+  expect((out.result as { popup: string }).popup).toContain('opened a popup');
+});
+
+test('navigation stays on the pane even with a popup open', async () => {
+  const { invoke, calls } = popupInvoke(['page-popup-0']);
+  await executeOnFrontWindow('ctx', 'browser_import_chrome', { cookies: [] }, invoke);
+  expect(calls.some(([cmd]) => cmd === 'browser_active_popup')).toBe(false);
+});
+
+test('window.close() on a popup is carried out by the shell, not by the page', async () => {
+  const { invoke, calls } = popupInvoke(['page-popup-0']);
+  const out = await executeOnFrontWindow('ctx', 'browser_eval', { expression: 'window.close()' }, invoke);
+  expect(calls).toContainEqual(['browser_close_popup', { label: 'page-popup-0' }]);
+  expect(scriptTargets(calls)).toEqual([]);
+  expect(out.error).toBeUndefined();
+});
+
+test('an agent does not take a tab of the person to another site, whatever it asks with', async () => {
+  const { invoke, calls } = recordingInvoke({ browser_agent_may_open: false });
+  for (const tool of ['browser_open', 'browser_verify']) {
+    const out = await executeNativeBrowserOp('new-1', tool, { url: 'https://mail.test/' }, invoke);
+    expect(out.error).toContain('open_browser_pane');
+  }
+  await executeNativeBrowserOp('new-1', 'browser_load_state', {
+    state: { cookies: [], origins: [{ origin: 'https://mail.test', localStorage: [{ name: 't', value: 'v' }] }] },
+  }, invoke);
+  expect(calls.map(([cmd]) => cmd)).not.toContain('browser_navigate');
+});
+
+test('a saved state is laid without replacing a sign-in; an import from Chrome is not held back', async () => {
+  const cookie = { name: 'sid', value: 'x', domain: 'a.test', path: '/' };
+  const { invoke, calls } = recordingInvoke({ browser_pane_set_cookies: '{"set":1,"skipped":0}' });
+  await executeNativeBrowserOp('new-1', 'browser_load_state', { state: { cookies: [cookie], origins: [] } }, invoke);
+  await executeNativeBrowserOp('new-1', 'browser_import_chrome', { cookies: [cookie] }, invoke);
+  const kept = calls.filter(([cmd]) => cmd === 'browser_pane_set_cookies').map(([, args]) => (args as { keepSignedIn?: boolean }).keepSignedIn);
+  expect(kept).toEqual([true, undefined]);
 });

@@ -97,7 +97,7 @@ test.describe.serial("Tool Call & Attachment Rendering", () => {
 
     // Assert tool call name
     const toolCallName = toolCallCard.locator('[data-testid="tool-call-name"]');
-    await expect(toolCallName).toContainText("Read");
+    await expect(toolCallName).toHaveText("Legge app.ts");
 
     // Assert status is success
     await expect(toolCallCard).toHaveAttribute("data-status", "success");
@@ -244,6 +244,8 @@ test.describe.serial("Tool Call & Attachment Rendering", () => {
     page,
   }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-04" });
+    // The file has to be there: a row whose file is gone offers no download (MEDIA-06).
+    await mockImageRoute(page);
     // Mock history with a PDF file
     await mockHistoryWithMedia(page, {
       mediaPaths: ["/uploads/report.pdf"],

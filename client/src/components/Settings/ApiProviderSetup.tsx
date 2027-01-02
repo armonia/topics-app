@@ -1,3 +1,4 @@
+import '../../lib/i18n-first-run-words';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { ApiError, providersApi } from '../../lib/api';
@@ -66,7 +67,7 @@ export function ApiKeyForm({ provider, replacing, onSaved, autoFocus = false }: 
           placeholder={API_PROVIDERS[provider].placeholder}
           aria-describedby={`${id}-hint`}
           aria-invalid={error ? true : undefined}
-          className="flex-1 min-w-0 w-full px-2 py-1.5 coarse:min-h-11 rounded-md text-title sm:text-compact bg-surface border border-app-border text-app-text placeholder:text-app-text-muted focus:outline-none focus:border-primary"
+          className="flex-1 min-w-0 w-full px-2 py-1.5 coarse:min-h-11 rounded-md text-title sm:text-compact bg-surface border border-app-border text-app-text placeholder:text-app-text-muted"
         />
         <button type="submit" disabled={saving || !apiKey.trim()} className="px-3 py-1.5 coarse:min-h-11 rounded-md text-compact font-medium bg-primary text-white hover:bg-primary/90 transition-colors disabled:opacity-50">
           {tr(saving ? 'ai.api.connecting' : 'ai.api.connect')}

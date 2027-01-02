@@ -61,6 +61,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/build-test-server
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -152,6 +153,7 @@ jobs:
           name: clip-webm
           path: |
             test-results/**/*.webm
+            test-results/**/*.png
           if-no-files-found: error
           retention-days: 7
 
@@ -164,4 +166,4 @@ jobs:
             test-results/**/trace.zip
             test-results/html-report
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3

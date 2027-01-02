@@ -2,8 +2,8 @@
  * useGlobalBoard: the board of EVERY project, live. How many active tasks there
  * are and which ones, split by status.
  *
- * Single source: the global feed (`boardApi.listAll`) once on mount, then on
- * every `task:*` event over the WebSocket. "Active" means not yet `done` (the
+ * Single source: the global feed (`boardApi.listAll`) once on mount, then the
+ * `task:*` frames of the WebSocket written over it (`boardFrames.ts`). "Active" means not yet `done` (the
  * server already excludes the archived ones). The count doubles as a visibility
  * gate: the "general board" row only appears while it is above zero.
  *
@@ -35,12 +35,14 @@ import type { WSMessage } from '../types';
 import { boardApi, type BoardTask, type TaskStatus } from '../lib/board';
 import { groupByStatus } from '../lib/boardOrder';
 import {
-  applyBoardTaskFrame, getBoardTasks, markBoardTasksFailed, setBoardTasks, setBoardTasksRefresher, subscribeBoardTasks,
+  applyBoardFrame, getBoardTasks, markBoardTasksFailed, setBoardTasks, setBoardTasksRefresher, subscribeBoardTasks,
 } from '../lib/boardTasksStore';
 import { createCoalescedReader, type Coalescer } from '../lib/burstCoalescer';
+import { createBoardRepair, isTaskFrame, type BoardRepair, type TaskFrame } from '../lib/boardFrames';
 import { BOOT_READ_TTL_MS } from '../lib/coalesceFetch';
 import { subscribeLifecycle, subscribeReconnect } from '../lib/wsFrameBus';
 import { isDocumentVisible, subscribeDocumentVisibility } from '../state/documentVisibility';
+import { tNow } from './useT';
 
 /**
  * How long the window is in which events fold into one. 400 ms: above the read
@@ -49,20 +51,6 @@ import { isDocumentVisible, subscribeDocumentVisibility } from '../state/documen
  * first event of a burst does not wait either way.
  */
 const COALESCE_WINDOW_MS = 400;
-
-/**
- * How long a store fed only by frames may go without a full read.
- *
- * A frame the store absorbs costs no read, and that is most of the traffic:
- * measured on the live log, 1194 reads of the feed in 95 minutes for 152 HTTP
- * writes, because the dispatcher re-emits a row every few seconds while an
- * agent works. But the feed is more than the rows it carries one by one:
- * `queueReason` - why a card is waiting - is computed over the whole batch, so
- * a SIBLING card can keep giving a reason that stopped being true, with no
- * frame of its own coming to correct it. One read a minute, and only while
- * frames are arriving, is what keeps that honest.
- */
-const FULL_READ_INTERVAL_MS = 60_000;
 
 /**
  * The outcome of one read of the feed, carried whole into `apply`: a failed
@@ -122,10 +110,8 @@ function getGlobalBoardSummary(): GlobalBoard {
   summaryShape = shape;
   let activeCount = 0;
   for (const task of tasks) if (task.status !== 'done') activeCount++;
-  // Stesso ordinamento della board vera, così la fascia non racconta un ordine
-  // diverso da quello che si vede aprendola. Scope `cross-project`: qui i task
-  // vengono da board diverse e `kanbanOrder` non si confronta fra sequenze
-  // indipendenti (vedi `lib/boardOrder`).
+  // Sorted as the board itself, so the strip tells the order one finds on opening it. `cross-project`: these
+  // cards come from several boards, and `kanbanOrder` compares nothing between them (`lib/boardOrder`).
   summary = { activeCount, byStatus: groupByStatus(tasks, 'cross-project') };
   return summary;
 }
@@ -154,9 +140,9 @@ export function useGlobalBoard(
   // the tail read of a burst got the pre-burst snapshot handed back, with no
   // later event to correct it (BOARD-19, 2026-09-06).
   const changeNoticed = useRef(false);
-  // When the last full read of the feed left. Absorbed frames do not reset it:
-  // it is what makes the safety read above RARE and not per-frame.
-  const lastFullRead = useRef(0);
+  // The read the frames still owe, and how many reads are on the wire.
+  const repair = useRef<BoardRepair | null>(null);
+  const reading = useRef(0);
 
   // One coalescer per mount: `useRef` and not `useMemo`, because React is free
   // to discard a `useMemo` value whenever it likes and this one owns a timer
@@ -177,7 +163,8 @@ export function useGlobalBoard(
           // that must not be served from the window.
           const noticed = changeNoticed.current;
           changeNoticed.current = false;
-          lastFullRead.current = Date.now();
+          repair.current?.sent();
+          reading.current++;
           try {
             const rows = await boardApi.listAll(undefined, noticed ? undefined : { ttlMs: BOOT_READ_TTL_MS });
             return { ok: true, rows };
@@ -188,7 +175,9 @@ export function useGlobalBoard(
             // tell "the server is not answering" from "there is nothing to
             // show". The project twin (`useBoardFeed`) has carried this same
             // outcome shape into its `apply` since the day it was written.
-            return { ok: false, message: e instanceof Error ? e.message : 'failed to load the board' };
+            return { ok: false, message: e instanceof Error ? e.message : tNow('board.loadFailed') };
+          } finally {
+            reading.current--;
           }
         },
         apply: (out) => { if (out.ok) setBoardTasks(out.rows); else markBoardTasksFailed(out.message); },
@@ -214,31 +203,25 @@ export function useGlobalBoard(
 
   useEffect(() => {
     if (!onMessage) return;
-    return onMessage((msg) => {
-      const m = msg as { type?: string; task?: BoardTask };
-      const t = m?.type;
-      if (t !== 'task:created' && t !== 'task:updated' && t !== 'task:deleted') return;
-      // Raised BEFORE the hidden gate: the one read a hidden window owes when
-      // it is looked at again answers these events too.
-      changeNoticed.current = true;
-      // AN INVISIBLE WINDOW STILL PAID FOR EVERY MOVE. The board moves because
-      // agents move it: a night of eight cards is hundreds of `task:*` frames,
-      // and each one had every open window re-read the global feed - a
-      // synchronous SQLite read plus over a megabyte of JSON - to repaint
-      // pixels nobody was looking at. With bun:sqlite on Bun's single event
-      // loop that read is streaming, WS, PTY and browser panes standing still.
-      if (windowHidden()) { missedWhileHidden.current = true; return; }
-      // ONE READ PER EVENT IS NOT ONE READ, AND MOST EVENTS CARRY THEIR ANSWER.
-      // `task:updated` ships the whole row, built by the same code as the feed:
-      // when it lands on a row already in the store that has not changed column
-      // nor parent, writing it in IS the update, and the 73 KB re-read behind it
-      // would only confirm it. What the frame cannot say is what happened to the
-      // OTHER rows, so the read still leaves on everything else and, rarely, on
-      // a timer (see FULL_READ_INTERVAL_MS).
-      if (t === 'task:updated' && applyBoardTaskFrame(m.task)
-        && Date.now() - lastFullRead.current < FULL_READ_INTERVAL_MS) return;
-      ensure().trigger();
+    const owed = createBoardRepair(() => { changeNoticed.current = true; ensure().trigger(); });
+    repair.current = owed;
+    const stop = onMessage((msg) => {
+      const frame = msg as unknown as TaskFrame;
+      if (!isTaskFrame(frame?.type)) return;
+      // AN INVISIBLE WINDOW PAYS NOTHING PER MOVE: it remembers, and reads once
+      // when somebody looks again.
+      if (windowHidden()) { missedWhileHidden.current = true; changeNoticed.current = true; return; }
+      // The frame is the change: it is written in, and only what it cannot say
+      // is read (FEEDCOST-07).
+      const effect = applyBoardFrame(frame);
+      // The boot's second read may still be waiting in the coalescer: served from
+      // the shared window it would write the board of before this frame over it.
+      if (effect !== 'none') changeNoticed.current = true;
+      // A read already on the wire may answer with what was true before this
+      // frame and write over it: the one after it has the last word.
+      owed.note(reading.current > 0 && effect !== 'none' ? 'read' : effect);
     });
+    return () => { stop(); owed.dispose(); repair.current = null; };
   }, [onMessage, ensure]);
 
   // Back in view: pay the ONE read that was owed, whatever the burst was.

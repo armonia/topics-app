@@ -111,7 +111,7 @@ test.describe.serial("La domanda porta l'immagine", () => {
       const toolCallId = `toolu_img_${size.name}`;
       const question = "Quale delle quattro proposte?";
       const options = PROPOSALS.map((p) => ({ label: p.label, image: join(MEDIA_DIR, p.file) }));
-      const questions = [{ question, header: "Design", images: [join(MEDIA_DIR, "overview.png")], options, multiSelect: false }];
+      const questions = [{ class: "decision", question, header: "Design", images: [join(MEDIA_DIR, "overview.png")], options, multiSelect: false }];
       await seedMessage(request, { sessionKey, role: "user", content: "scegli la grafica" });
       await seedMessage(request, {
         sessionKey,
@@ -184,6 +184,9 @@ test.describe.serial("La domanda porta l'immagine", () => {
       expect(violations).toEqual([]);
       await form.locator('input[type="radio"]').first().focus();
       await page.keyboard.press("ArrowDown");
+      // The arrows move, Enter picks (ASK-16).
+      await expect(form.locator('input[type="radio"]:checked')).toHaveCount(0);
+      await page.keyboard.press("Enter");
       await expect(form.locator('input[type="radio"][value="Loud"]')).toBeChecked();
 
       // Touching the picture picks the option.

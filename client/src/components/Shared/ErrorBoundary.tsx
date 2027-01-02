@@ -1,8 +1,9 @@
 import { Component, type ReactNode } from 'react';
 import { Check, Copy, Frown, RefreshCw } from 'lucide-react';
-import { isChunkLoadError, signalChunkFailure } from '../../lib/chunkReloadGuard';
+import { isChunkLoadError, isChunkUnreachable, onNetworkBack, signalChunkFailure } from '../../lib/chunkReloadGuard';
 import { copyText } from '../../lib/clipboard';
 import { reloadForNewBundle } from '../../lib/devBundleReload';
+import { retryFailedBodies } from '../../lib/lazyWarm';
 import { t as translate, resolveLocale, FALLBACK_LOCALE, type Locale } from '../../lib/i18n';
 import { loadSettings } from '../../lib/settings';
 
@@ -15,6 +16,9 @@ interface Props {
    * spoke two languages in three lines.
    */
   fallbackMessageKey?: string;
+  /** Draws the box of the crash screen, where the children brought their own
+   *  (a floating panel): without one the screen would have nowhere to be. */
+  frame?: (fallback: ReactNode) => ReactNode;
 }
 
 /**
@@ -58,6 +62,19 @@ export class ErrorBoundary extends Component<Props, State> {
     this.state = { hasError: false, error: null };
   }
 
+  private stopListening = () => {};
+
+  /** The network is back (`onNetworkBack`): a part that was missing for it comes back without a press. */
+  componentDidMount() {
+    this.stopListening = onNetworkBack(() => {
+      if (isChunkUnreachable(this.state.error)) this.handleReset();
+    });
+  }
+
+  componentWillUnmount() {
+    this.stopListening();
+  }
+
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };
   }
@@ -68,8 +85,9 @@ export class ErrorBoundary extends Component<Props, State> {
     // A lazy chunk that 404s against a rebuilt bundle lands here as a dead
     // "Panel error". Signal it so the DevBundleToast surfaces a reload prompt
     // even if this boundary sits in a hidden pane the user isn't looking at,
-    // marked as a failed chunk so the prompt says a part did not load.
-    if (isChunkLoadError(error)) signalChunkFailure();
+    // marked as a failed chunk so the prompt says a part did not load. Not with
+    // no network: this screen says it, and the window is not on an old build.
+    if (isChunkLoadError(error) && !isChunkUnreachable(error)) signalChunkFailure();
   }
 
   /** What "copy the details" puts on the clipboard: the whole error, stack included. */
@@ -91,33 +109,38 @@ export class ErrorBoundary extends Component<Props, State> {
 
   // Clearing the error state re-renders the same children — which, for a
   // transient render bug, recovers. For a MISSING chunk it just re-throws, so
-  // that case gets a real (cache-busted) reload instead.
+  // that case gets a real (cache-busted) reload instead. A chunk nobody answered
+  // for is asked for again, and the rest of the window stays as it is.
   handleReset = () => {
+    retryFailedBodies();
     this.setState({ hasError: false, error: null, componentStack: null, copied: false });
   };
 
   render() {
     if (this.state.hasError) {
-      const chunkError = isChunkLoadError(this.state.error);
+      const offline = isChunkUnreachable(this.state.error);
+      const chunkError = !offline && isChunkLoadError(this.state.error);
       const locale = currentLocale();
       const tr = (key: string): string => translate(key, locale);
       const reason = shortReason(this.state.error);
-      return (
+      const fallback = (
         <div className="flex flex-col items-center justify-center h-full p-6 text-center">
           <div className="mb-3">
-            {chunkError ? (
+            {chunkError || offline ? (
               <RefreshCw className="w-8 h-8 mx-auto" aria-hidden="true" />
             ) : (
               <Frown className="w-8 h-8 mx-auto" aria-hidden="true" />
             )}
           </div>
           <h2 className="text-title font-semibold text-app-text mb-1">
-            {chunkError
+            {offline
+              ? tr('crash.offline.title')
+              : chunkError
               ? tr('crash.staleBundle.title')
               : tr(this.props.fallbackMessageKey ?? 'crash.generic.title')}
           </h2>
           <p className="text-compact text-app-text-muted mb-4 max-w-xs">
-            {chunkError ? tr('crash.staleBundle.body') : tr('crash.generic.body')}
+            {tr(offline ? 'crash.offline.body' : chunkError ? 'crash.staleBundle.body' : 'crash.generic.body')}
           </p>
           {/* The reason stays, and stays raw: it is the diagnostic, not copy,
               and translating it would be translating the evidence. It gets a
@@ -125,8 +148,9 @@ export class ErrorBoundary extends Component<Props, State> {
               app talking. The screen shows its first line, cut; the stack and
               the rest go to the clipboard, for whoever files the report. A
               failed chunk shows its reason too: "which part, and why" is what
-              tells a stale build from a server that was down. */}
-          {reason && (
+              tells a stale build from a server that was down. With no network
+              the headline already is the reason: it goes to the copy alone. */}
+          {reason && !offline && (
             <div className="mb-4 flex max-w-xs items-start gap-1.5">
               <p data-testid="crash-reason" className="min-w-0 text-mini text-app-text-muted font-mono break-words">
                 {tr('crash.generic.detail')} {reason}
@@ -145,12 +169,24 @@ export class ErrorBoundary extends Component<Props, State> {
           )}
           <button
             onClick={chunkError ? reloadForNewBundle : this.handleReset}
-            className="px-4 py-2 text-prose font-medium bg-primary text-white rounded-lg hover:opacity-90 transition-opacity"
+            className={`px-4 py-2 text-prose font-medium bg-primary text-white rounded-lg hover:opacity-90 transition-opacity ${offline ? 'coarse:min-h-11' : ''}`}
           >
             {chunkError ? tr('crash.staleBundle.action') : tr('crash.generic.action')}
           </button>
+          {offline && (
+            <button
+              type="button"
+              data-testid="crash-copy-details"
+              onClick={this.handleCopy}
+              className="mt-2 flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-compact text-app-text-muted hover:text-app-text coarse:min-h-11"
+            >
+              {this.state.copied ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+              {tr('chat.turnError.copy')}
+            </button>
+          )}
         </div>
       );
+      return this.props.frame ? this.props.frame(fallback) : fallback;
     }
 
     return this.props.children;

@@ -1,8 +1,8 @@
 /**
  * The before/after clip of a real turn for THINK-07 and CHAT-LIVEBAR-01:
  *  - the reasoning is open while the model thinks, and still open once the turn is over;
- *  - while the turn runs, its status line (elapsed, tokens) is on screen: under the
- *    live bubble, or, when the reader scrolled away from it, in the dock above the composer.
+ *  - while the turn runs, the panel over the composer says what it does and for how long,
+ *    wherever the reader is, and nothing in the transcript says it again.
  *
  *  - what an agent wrote into the chat (a message from another session, a sub-agent's
  *    report) is drawn as markdown: headings, lists, code, not raw text.
@@ -18,6 +18,7 @@ import { hermetic } from "./fixtures/hermetic";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
+import { videoIfAllowed } from "./helpers/recording";
 
 // Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
 // these four widths committed as the visual proof of the chat surfaces this card touched.
@@ -25,7 +26,7 @@ const SHOTS = "test-results/visual-proof";
 const PROOF_WIDTHS = [375, 768, 1440, 3440] as const;
 
 hermetic(test);
-test.use({ video: "on", viewport: { width: 1280, height: 800 } });
+test.use({ video: videoIfAllowed("on"), viewport: { width: 1280, height: 800 } });
 
 const REASONING = Array.from({ length: 30 }, (_, i) => `Step ${i + 1}: weigh the next part of the question.`).join("\n");
 const ANSWER = "LIVE-EVIDENCE the answer, after a long reasoning.";
@@ -66,18 +67,15 @@ async function agentTopic(request: APIRequestContext, name: string) {
   return topic;
 }
 
-/** Both agent rows drawn as markdown and on screen, with the list settled (no skeleton). */
+/** Both agent rows read without opening them, with the list settled (no skeleton). */
 async function showAgentRows(page: Page) {
   await expect(page.getByTestId("chat-skeleton")).toHaveCount(0);
-  const agentMessage = page.getByTestId("agent-message").last();
-  await expect(agentMessage.locator("h2")).toContainText("Report from the scout");
-  await expect(agentMessage.locator("li")).toHaveCount(2);
-  await expect(agentMessage.locator("pre")).toContainText("liveTurnDock");
-  const report = page.getByTestId("sub-agent-result").last();
-  await expect(report.locator("h2")).toContainText("Report from the scout");
-  await expect(report.locator("li")).toHaveCount(2);
-  await expect(agentMessage).toBeInViewport();
-  await expect(report).toBeInViewport();
+  for (const what of ["request", "result"]) {
+    const row = page.locator(`[data-testid="session-message"][data-what="${what}"]`).last();
+    await expect(row.locator("h2")).toContainText("Report from the scout");
+    await expect(row.locator("li")).toHaveCount(2);
+    await expect(row).toBeInViewport();
+  }
 }
 
 let fake: FakeAnthropic | null = null;
@@ -108,7 +106,7 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     await page.screenshot({ path: info.outputPath("0-agent-message.png") });
     for (const width of PROOF_WIDTHS) {
       await page.setViewportSize({ width, height: 900 });
-      await expect(page.getByTestId("agent-message").last().locator("h2")).toBeVisible();
+      await expect(page.locator('[data-testid="session-message"][data-what="request"]').last().locator("h2")).toBeVisible();
       await page.screenshot({ path: `${SHOTS}/agent-message-${width}.png` });
     }
   });
@@ -123,37 +121,28 @@ test.describe("a running turn keeps its reasoning and its status line in sight",
     // Thinking: the body is open and readable, and the turn's status line is in view.
     const body = page.getByTestId("reasoning-body").last();
     await expect(body).toContainText("Step 1", { timeout: 15_000 });
-    const liveRow = page.locator('[data-testid="message-meta-row"][data-live="true"]');
-    const dock = page.getByTestId("live-turn-dock");
-    await expect(liveRow.or(dock).first()).toBeVisible();
+    const state = page.getByTestId("chat-streaming-indicator");
+    await expect(state).toHaveCount(1);
+    await expect(state).toContainText("Ragiona");
     await page.screenshot({ path: info.outputPath("1-thinking.png") });
 
-    // Scrolled up, away from the live bubble: the status line moves to the dock.
+    // Scrolled up, away from the live bubble: the panel is still there.
     // The wheel scrolls the box under the pointer. A fixed point landed now on a seed
     // message, now on the reasoning body, a scroll box of its own: there it scrolled the
     // body and the list stayed at the bottom, so the green runs never left the bubble.
     // The prompt has no scroll box. The whole reasoning first: while it grows, the pinned
     // list moves the prompt between the hover and the wheel. A short scroll: the turn's
-    // own reasoning, text aligned left, is what passes under the dock.
+    // own reasoning, text aligned left, is what passes behind the panel.
     await expect(body).toContainText("Step 30", { timeout: 15_000 });
     await page.getByTestId("chat-message").filter({ hasText: "SCEN:live go" }).hover();
     await page.mouse.wheel(0, -700);
-    await expect(dock).toBeVisible();
-    // Its numbers are in sight with no pointer on them: opacity 1, not the hover reveal.
     await page.mouse.move(0, 0);
-    await expect(dock.getByTestId("turn-loader-numbers")).toHaveCSS("opacity", "1");
-    await expect(dock.getByTestId("turn-timer")).toBeVisible();
-    // The dock is a band across the column: the transcript passes under it whole, so
-    // no line shows its end with its first words hidden behind the status line.
-    const band = await dock.boundingBox();
-    const column = await page.getByTestId("chat-input-area").boundingBox();
-    // Within a scrollbar's width: the transcript's scroller may draw one, the composer does not.
-    expect(band && column && band.width >= column.width - 20).toBe(true);
-    await expect(dock.getByTestId("live-turn-dock-band")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(state).toHaveCount(1);
+    await expect(state.getByTestId("turn-timer")).toBeVisible();
     await page.screenshot({ path: info.outputPath("2-scrolled-away.png") });
 
-    // The turn ends while the reader is away, and the dock goes with it.
-    await expect(dock).toHaveCount(0, { timeout: 30_000 });
+    // The turn ends while the reader is away, and its state goes with it.
+    await expect(state).toHaveCount(0, { timeout: 30_000 });
     // Back to the turn. The list is virtualized, 400 px of overscan: from the top the
     // finished turn is not in the DOM, and the page's only copy of the answer is the
     // topic preview in the sidebar, so the answer is looked for in the transcript.

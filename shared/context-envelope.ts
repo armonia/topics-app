@@ -41,7 +41,7 @@ export type SystemBlockCategory =
   | "synthetic";
 
 // `ProviderContextStrategy` e `ProviderChatMessage` stanno in `shared/types.ts`:
-// li importa anche `server/providers/types.ts` per dichiarare `contextStrategy`
+// li importa anche il `types.ts` dei provider per dichiarare `contextStrategy`
 // sull'interfaccia `AIProvider` senza dipendere da questo modulo.
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -328,6 +328,9 @@ export interface ContextEnvelope {
    */
   userMessage: { content: string; messageId?: string };
 
+  /** Assembled lean (a resume): the documents a full turn carries were left out on purpose. */
+  lean?: boolean;
+
   diagnostics: ContextDiagnostics;
 }
 
@@ -381,4 +384,13 @@ export interface ProviderPayload<TTool = unknown> {
    * it, never concatenated into it. Absent on every other message.
    */
   slashContext?: string;
+
+  /**
+   * Native runtime only: the context that is the same for every chat on a
+   * project (user rules, skills, memory index, project files). It travels in
+   * the system prompt, inside the cached prefix, never in the user message.
+   * Always a string there (empty when every block is off), so that a turn can
+   * replace what the session remembered. Absent for every other provider.
+   */
+  stableContext?: string;
 }

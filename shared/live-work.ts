@@ -9,9 +9,7 @@
  * three of them hid the one command that was working.
  */
 import type { ListenAddress } from "./background-work";
-
-/** A finished sub-agent's row stays this long after its end, then leaves. */
-export const LIVE_WORK_ENDED_TTL_MS = 60_000;
+import type { EstimatePlan } from "./work-measure";
 
 /**
  * `waiting`: its prompt has not reached it yet. `working`: its turn is open.
@@ -56,13 +54,12 @@ export interface LiveAgentRow {
   /** Absent when nothing is measured on this child yet. */
   weight?: WorkWeight;
   /**
-   * How long a child like this takes at departure, from the children of the
-   * same kind that already finished; absent below the sample floor, and then
-   * no countdown is drawn.
+   * The estimate it left with, from the children of its kind that had finished
+   * by then; absent below the sample floor, and then no countdown is drawn.
+   * Read against the time since `startedAt`, waits included, like the history
+   * it comes from.
    */
-  estimateMs?: number;
-  /** The durations that estimate came from, sorted ascending: the checkpoints re-read them (`revisedEstimate`). */
-  estimateHistoryMs?: number[];
+  estimate?: EstimatePlan;
 }
 
 export interface LiveCommandRow {

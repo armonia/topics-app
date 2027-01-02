@@ -1,6 +1,6 @@
 /**
- * Settings · Organization: the real facts of S.r.l., each with the
- * public page it comes from (the exact words in the tooltip of the link): who
+ * Settings · Organization: the sample facts of VERDEA S.r.l., each with the
+ * sample page it comes from (the exact words in the tooltip of the link): who
  * it is, the counters of the home page, the certifications with their expiry,
  * the towns served, and the teams with their people in Topics.
  */
@@ -12,7 +12,6 @@ import type { OrbitArea } from '../../../../ui/fixtures/orbit-org/people';
 import { Button } from '../../../../ui/primitives/Button';
 import { Chip } from '../../../../ui/primitives/Chip';
 import { Block } from '../../../../ui/settings/Block';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { ScreenCtx } from '../../../app/kit';
 import { ActorChip, SourceLink, StatTile } from '../../admin-parts';
 import { dayLabel, daysTo } from '../../model/contracts';
@@ -23,7 +22,7 @@ export function OrganizationPage({ ctx }: { ctx: ScreenCtx }) {
   const o = ctx.copy.orbitAdmin.settings.organization;
   /* The same rows as «Dati» > «Comuni serviti», without the past services. (allow-italian: quotes the Italian interface) */
   const served = world().towns.filter((t) => !t.past);
-  /* The row of a town whose client is another body (ORBIT's Rome, for Città Pulita) is not counted among the towns. */
+  /* The row of a town whose client is another body (VERDEA's Rome, for Città Pulita) is not counted among the towns. (allow-italian: invented names) */
   const towns = served.filter((t) => t.id !== world().organization.clientTown);
   const townPath = (id: string) => SP.dataRow('comuni', id); // allow-italian: address segment, not shown
   const seesData = ctx.can('view:data');
@@ -98,7 +97,7 @@ export function OrganizationPage({ ctx }: { ctx: ScreenCtx }) {
                   data-tip={seesData ? o.servedOpen(t.name) : ctx.deniedTitle('view:data')}
                   disabled={!seesData}
                   onClick={() => ctx.go(townPath(t.id))}
-                  className={clsx('min-w-0 flex-1 rounded-md px-1 py-0.5 text-left hover:bg-app-hover disabled:cursor-default disabled:hover:bg-transparent', FOCUS_RING)}
+                  className={clsx('min-w-0 flex-1 rounded-md px-1 py-0.5 text-left hover:bg-app-hover disabled:cursor-default disabled:hover:bg-transparent')}
                 >
                   <span className="text-prose text-app-text">{t.name} ({t.province})</span>
                   <span className="block text-mini leading-4 text-app-text-tertiary">{t.since}</span>

@@ -26,6 +26,8 @@ mod shortcuts_generated;
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod chords;
 mod person_key;
+#[cfg(target_os = "macos")]
+mod person_key_se;
 mod browser_network_js;
 mod tray_agents;
 mod tray_loader_frames;
@@ -52,6 +54,9 @@ mod tray_menu_hover_view;
 mod tray_menu_detail;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_primary;
+// The tray that calls it exists on macOS alone.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod tray_primary_flow;
 mod tray_menu_procs;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod tray_menu_pic;
@@ -70,6 +75,8 @@ mod tray_numbers;
 mod tray_menu_views;
 mod tray_menu_memory_sync;
 mod tray_quota;
+#[cfg(target_os = "macos")]
+mod mac_settings;
 mod tray_poller;
 #[cfg(target_os = "macos")]
 mod tray_coretext;
@@ -82,6 +89,13 @@ mod chords_win;
 /// WebView2 e WebKitGTK, che il Mac non guarda mai. Il ramo macOS e ancora
 /// inline piu sotto, insieme al resto dell'FFI AppKit.
 mod browser_eval;
+#[cfg(target_os = "macos")]
+mod browser_identity;
+mod browser_audio;
+mod browser_profile;
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub mod pane_checks;
 #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
 mod browser_linux;
 #[cfg(target_os = "windows")]
@@ -104,11 +118,25 @@ mod upstream_search;
 mod daemon_record;
 mod boot_degraded;
 mod reconnect_page;
+mod browser_background;
+#[cfg(target_os = "macos")]
+mod browser_dialogs;
 mod browser_panes;
 mod shortcuts_menu;
+mod server_launch;
+mod quit_file;
+mod server_supervisor;
 mod sidecar_boot;
 mod updater_background;
+mod refresh_rate;
 mod window_chrome;
+mod window_flight;
+use window_recompose::trace as window_trace;
+mod window_handoff;
+mod window_spaces;
+mod window_tear_off;
+// The localStorage WAL truncated at launch (RUNTIME-27).
+mod webview_wal_boot;
 mod traffic_light_geometry;
 mod os_integration;
 mod perf_metrics;
@@ -152,6 +180,9 @@ mod menu_chords_win;
 /// e il comando con cui la UI li ritira. Il trasporto sta lì, la decisione su
 /// cosa aprire sta in `shared/os-open-path.ts`.
 mod os_open;
+
+/// `/task/<id>` and `/topic/<id>` links handed over by other processes.
+mod deep_link;
 
 /// Is the app beside the binaries it was built with? An installer that cannot
 /// overwrite a RUNNING sidecar skips it and still reports success, so "app.exe
@@ -274,6 +305,7 @@ fn register_ui_webview(window: &tauri::WebviewWindow, label: &str) {
                 m.insert(ns_window, platform.inner() as usize);
             }
         });
+        refresh_rate::apply(&wv);
     }
 }
 
@@ -407,9 +439,14 @@ pub fn run() {
             // consegnandoci i suoi argomenti: nessun avvio a freddo, nessun
             // server da riattaccare, il path arriva a una app che ha già tutto
             // in memoria.
+            for arg in args.iter().skip(1) {
+                deep_link::open_link(app, arg);
+            }
             let paths = os_open::open_paths_from_args(&args);
             deliver_os_open_paths(app, paths);
         }))
+        // Right AFTER single-instance and before any window: see the module.
+        .plugin(webview_wal_boot::plugin())
         // Navigation guard: a stray external nav in the MAIN webview would escape
         // tauri://localhost and white-screen the whole app (no recovery but
         // restart). Allow only the app origin + the loopback proxy; route anything
@@ -419,11 +456,11 @@ pub fn run() {
             tauri::plugin::Builder::<tauri::Wry, ()>::new("nav-guard")
                 .on_navigation(|webview, url| {
                     let label = webview.label();
-                    // Detached windows host the SAME app UI as main (loaded from
-                    // tauri://localhost with ?topics=…) — they must fall through to
+                    // Detached and group windows host the SAME app UI as main (loaded
+                    // from tauri://localhost with ?topics=… or ?space=…) — they must fall through to
                     // the app-origin lock below, NOT the free-nav branch, or an
                     // external link would hijack the detached UI in place.
-                    if label != "main" && !label.starts_with("detach-") {
+                    if !hosts_topics(label) {
                         // Browser PANES navigate the open web freely, BUT block
                         // non-web schemes (file://, chrome://, view-source:) for
                         // page- or agent-driven navigation (e.g. browser_eval
@@ -522,12 +559,15 @@ pub fn run() {
         .setup(move |app| {
             // Open the signing key at launch so the keychain is asked once, early.
             person_key::warm_up(app.handle().clone());
+            #[cfg(target_os = "macos")]
+            browser_panes::import_sign_ins(app.handle());
             sidecar_boot::app_setup(app, dev_serve)
         })
         .invoke_handler(tauri::generate_handler![
             perf_metrics::perf_metrics,
             person_key::person_public_key,
             person_key::person_sign,
+            person_key::person_sign_enroll,
             person_key::person_key_status,
             person_key::person_key_replace,
             window_focus::window_focus_state,
@@ -546,22 +586,25 @@ pub fn run() {
             browser_panes::browser_navigate,
             browser_panes::browser_set_bounds,
             browser_panes::browser_set_visible,
+            browser_background::browser_background_hold,
             browser_panes::browser_set_page_zoom,
             browser_panes::browser_animate_bounds,
             browser_panes::browser_raise,
             browser_panes::browser_close,
-            browser_panes::browser_purge_data_store,
-            browser_panes::browser_purge_cache,
-            browser_panes::browser_site_data_records,
-            browser_panes::browser_forget_site,
-            browser_panes::browser_reap_data_stores,
-            browser_panes::browser_reap_store_caches,
+            browser_panes::data_stores::browser_purge_data_store,
+            browser_panes::data_stores::browser_purge_cache,
+            browser_panes::data_stores::browser_agent_may_open,
+            browser_panes::data_stores::browser_keep_separate,
+            browser_panes::site_data::browser_site_data_records,
+            browser_panes::site_data::browser_forget_site,
+            browser_panes::store_reaper::browser_reap_data_stores,
+            browser_panes::store_reaper::browser_reap_store_caches,
             browser_panes::browser_claim,
             browser_panes::browser_list,
             browser_panes::browser_eval_js,
             browser_panes::browser_screenshot,
-            browser_panes::browser_pane_get_cookies,
-            browser_panes::browser_pane_set_cookies,
+            browser_panes::cookies::browser_pane_get_cookies,
+            browser_panes::cookies::browser_pane_set_cookies,
             browser_panes::browser_exec_js,
             browser_panes::browser_back,
             browser_panes::browser_forward,
@@ -570,33 +613,45 @@ pub fn run() {
             browser_panes::browser_toggle_devtools,
             browser_panes::browser_devtools_open,
             browser_panes::browser_try_suspend,
+            browser_audio::browser_set_muted,
+            browser_audio::browser_audio_states,
             browser_panes::browser_release_focus,
             browser_panes::browser_focus_pane,
             browser_panes::browser_nav_entries,
             browser_panes::browser_go_to_index,
             #[cfg(debug_assertions)]
-            browser_panes::fps_report,
-            browser_panes::focus_read,
+            browser_panes::selftests::fps_report,
+            browser_panes::selftests::focus_read,
             #[cfg(debug_assertions)]
-            browser_panes::focus_grab_browser,
+            browser_panes::selftests::focus_grab_browser,
             #[cfg(debug_assertions)]
-            browser_panes::focus_grab_window,
+            browser_panes::selftests::focus_grab_window,
             #[cfg(debug_assertions)]
-            browser_panes::focus_report,
-            browser_panes::browser_take_download_events,
-            browser_panes::browser_take_nav_errors,
-            browser_panes::browser_take_new_tabs,
-            browser_panes::browser_take_nav_state,
-            browser_panes::browser_download_progress,
+            browser_panes::selftests::focus_report,
+            browser_panes::downloads::browser_take_download_events,
+            browser_panes::nav_events::browser_take_nav_errors,
+            browser_panes::popups::browser_take_new_tabs,
+            browser_panes::popups::browser_active_popup,
+            browser_panes::popups::browser_close_popup,
+            browser_panes::nav_events::browser_take_nav_state,
+            browser_panes::downloads::browser_download_progress,
             sidecar_boot::updater_check,
             sidecar_boot::updater_install,
             updater_background::updater_note_activity,
             updater_background::updater_get_idle_minutes,
             updater_background::updater_set_idle_minutes,
+            refresh_rate::refresh_rate_get,
+            refresh_rate::refresh_rate_set,
             sidecar_boot::sidecar_integrity,
             window_chrome::window_detach,
             window_chrome::window_detach_space,
             window_chrome::window_focus_label,
+            window_spaces::window_show_pane,
+            window_flight::window_fly_home,
+            window_spaces::window_spaces_saved,
+            window_spaces::window_space_forget,
+            window_tear_off::window_drag_track,
+            window_tear_off::window_drag_ended,
             window_chrome::window_close_label,
             window_chrome::window_reattach,
             window_chrome::app_reload_all,
@@ -605,10 +660,14 @@ pub fn run() {
             window_chrome::window_is_maximized,
             window_chrome::window_set_floating,
             os_open::take_os_open_paths,
+            deep_link::take_deep_link_tokens,
             // The boot verdict, for the single-page app's own offline state: the reconnect page
             // says it too, but only a document navigation ever reaches that page.
             boot_degraded::boot_degraded,
-            boot_degraded::boot_degraded_clear
+            boot_degraded::boot_degraded_clear,
+            // What the person is told about the bundled server, and their «Retry».
+            server_supervisor::server_notice,
+            server_supervisor::server_retry
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

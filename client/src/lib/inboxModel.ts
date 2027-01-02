@@ -18,11 +18,12 @@
  * number is zero (NOTIF-ONE-02).
  */
 import type { Topic, TerminalSessionInfo } from '../types';
-import type { AttentionReason, AttentionSeenItem, AttentionTask } from '../../../shared/attention';
+import { topicSubject, type AttentionReason, type AttentionSeenItem, type AttentionTask } from '../../../shared/attention';
 import { notificationTargetUrl } from '../../../shared/notification-log';
 import { attentionOf, type AttentionRows } from '../state/attention';
 import { chromeAttentionSubjects } from '../state/attentionTotal';
 import { familyLabelForPath } from './boardProjectsStore';
+import { cardsById } from './cardsById';
 
 export type InboxKind = 'chat' | 'terminal' | 'card' | 'job';
 
@@ -57,6 +58,8 @@ export interface InboxQuietItem {
   /** The first task in flight, to say what it is waiting on («Agent: verify render»). */
   firstTask: AttentionTask | null;
   url: string | null;
+  /** Its turn is closed and it waits on that work: the pending loader, not the working one. */
+  pending?: boolean;
 }
 
 export interface InboxModel {
@@ -71,21 +74,27 @@ interface CardRef {
   text: string;
 }
 
-function nameOf(kind: InboxKind, id: string, topics: Record<string, Topic>, terminals: ReadonlyMap<string, TerminalSessionInfo>, cards: ReadonlyMap<string, CardRef>): { title: string; project: string | null } | null {
+/** The name of a subject, or null for a chat that is gone or archived. */
+function titleOf(kind: InboxKind, id: string, topics: Record<string, Topic>, terminals: ReadonlyMap<string, TerminalSessionInfo>, cards: readonly CardRef[]): string | null {
   if (kind === 'chat') {
     const t = topics[id];
-    if (!t || t.archived) return null;
-    return { title: t.name || id, project: t.projectPath && !t.standalone ? familyLabelForPath(t.projectPath) : null };
+    return !t || t.archived ? null : t.name || id;
   }
-  if (kind === 'terminal') {
-    const s = terminals.get(id);
-    return { title: s?.name || id, project: s?.cwd ? familyLabelForPath(s.cwd) : null };
-  }
+  if (kind === 'terminal') return terminals.get(id)?.name || id;
   // A failed job has no name here: its row says what failed (the attention detail).
-  if (kind === 'job') return { title: id, project: null };
-  const c = cards.get(id);
+  if (kind === 'job') return id;
+  return cardsById(cards).get(id)?.text?.split('\n')[0]?.trim() || id;
+}
+
+/** The project a row names. Asked for the lit rows only: a row at work does not show it. */
+function projectOf(kind: InboxKind, id: string, topics: Record<string, Topic>, terminals: ReadonlyMap<string, TerminalSessionInfo>): string | null {
+  if (kind === 'chat') {
+    const t = topics[id];
+    return t?.projectPath && !t.standalone ? familyLabelForPath(t.projectPath) : null;
+  }
   // A card's board is named on the card itself, in its drawer: the row says the card.
-  return { title: c?.text?.split('\n')[0]?.trim() || id, project: null };
+  const cwd = kind === 'terminal' ? terminals.get(id)?.cwd : null;
+  return cwd ? familyLabelForPath(cwd) : null;
 }
 
 /** Where Enter takes you: a deep link for a chat or a card; a terminal opens by session. */
@@ -117,21 +126,22 @@ export function inboxModel(
   topics: Record<string, Topic>,
   terminalSessions: readonly TerminalSessionInfo[],
   cards: readonly CardRef[],
+  /** The chats that wait for the person by name with no question open, and what for (`useAsksByName`): the same fact as an amber row. */
+  byName: ReadonlyMap<string, string> = new Map(),
 ): InboxModel {
   const terminals = new Map(terminalSessions.map((t) => [t.id, t]));
-  const cardById = new Map(cards.map((c) => [c.id, c]));
   const waiting: InboxItem[] = [];
   const finished: InboxItem[] = [];
   for (const s of chromeAttentionSubjects(rows, topics, terminalSessions)) {
     const a = attentionOf(rows, s.key);
-    const named = nameOf(s.kind, s.id, topics, terminals, cardById);
-    if (!named || !a.lit) continue;
+    const title = titleOf(s.kind, s.id, topics, terminals, cards);
+    if (title === null || !a.lit) continue;
     const item: InboxItem = {
       subject: s.key,
       kind: s.kind,
       id: s.id,
-      title: s.kind === 'job' ? a.detail || named.title : named.title,
-      project: named.project,
+      title: s.kind === 'job' ? a.detail || title : title,
+      project: projectOf(s.kind, s.id, topics, terminals),
       since: a.since,
       tier: a.tier as InboxItem['tier'],
       reason: a.reason,
@@ -143,19 +153,31 @@ export function inboxModel(
     };
     (a.tier === 'needs-you' ? waiting : finished).push(item);
   }
+  for (const [id, ask] of byName) {
+    const title = titleOf('chat', id, topics, terminals, cards);
+    const subject = topicSubject(id);
+    if (title === null || waiting.some((i) => i.subject === subject)) continue;
+    // One row for one chat: what it asks says more than that it finished.
+    const at = finished.findIndex((i) => i.subject === subject);
+    const [news] = at < 0 ? [] : finished.splice(at, 1);
+    waiting.push({
+      subject, kind: 'chat', id, title, project: projectOf('chat', id, topics, terminals), since: news?.since ?? (Date.parse(topics[id]!.updatedAt) || 0),
+      tier: 'needs-you', reason: 'question', detail: ask || null, unread: news?.unread ?? 0, seen: news?.seen ?? { subject, epoch: 0 }, url: urlOf('chat', id), permission: null,
+    });
+  }
   waiting.sort((x, y) => x.since - y.since);
   finished.sort((x, y) => y.since - x.since);
 
   const working: InboxQuietItem[] = [];
-  for (const subject of rows.keys()) {
+  for (const [subject, row] of rows) {
+    if (row.state !== 'working') continue;
     const a = attentionOf(rows, subject);
-    if (a.tier !== 'working') continue;
     const k = kindOf(subject);
     if (!k) continue;
-    const named = nameOf(k.kind, k.id, topics, terminals, cardById);
-    if (!named) continue;
+    const title = titleOf(k.kind, k.id, topics, terminals, cards);
+    if (title === null) continue;
     const item: InboxQuietItem = {
-      subject, kind: k.kind, id: k.id, title: named.title,
+      subject, kind: k.kind, id: k.id, title,
       firstTask: a.background.find((t) => !t.recurring) ?? a.background[0] ?? null,
       url: urlOf(k.kind, k.id),
     };
@@ -170,7 +192,7 @@ export function inboxModel(
  * waits on. One rule for «who is at work», whoever asks (`state/atWork`).
  */
 export function quietItemsOf(
-  rows: readonly { id: string; kind: 'terminal' | 'topic'; label: string }[],
+  rows: readonly { id: string; kind: 'terminal' | 'topic'; label: string; pending?: boolean }[],
   attention: AttentionRows,
 ): InboxQuietItem[] {
   return rows.map((r) => {
@@ -181,13 +203,17 @@ export function quietItemsOf(
       subject, kind, id: r.id, title: r.label || r.id,
       firstTask: a.background.find((t) => !t.recurring) ?? a.background[0] ?? null,
       url: urlOf(kind, r.id),
+      ...(r.pending ? { pending: true } : {}),
     };
   });
 }
 
-/** The seen items of «Mark all seen»: exactly the finished rows listed. */
+/** A scheduled job whose last round failed: it waits for a look, unlike a turn that is just finished. */
+export const isFailedRound = (item: Pick<InboxItem, 'kind' | 'tier'>): boolean => item.kind === 'job' && item.tier === 'error';
+
+/** The seen items of «Mark all seen»: exactly the finished rows listed. A failed automation is counted, not listed among them. */
 export function markAllSeenItems(model: InboxModel): AttentionSeenItem[] {
-  return model.finished.map((f) => f.seen);
+  return model.finished.filter((f) => !isFailedRound(f)).map((f) => f.seen);
 }
 
 /** A history row's day, for the «History» tab's groups: today, yesterday, or the date. */

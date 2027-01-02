@@ -15,10 +15,8 @@
  * and misc-a's (held, a cross-project row) right in notes-lab's folder.
  * notes-lab the hub does not know by name, so it shows nothing, misc-a's brake
  * included. The rows carry the dot and the pause on studio-x, the clock on
- * acme-api, nothing on acme-web at rest; on hover acme-web says its share,
- * the number always and the words only whole (never a half word), with the
- * name whole, clear of the command rail, and a long name keeps its letters
- * before the hint keeps its words. The menu says the same in words
+ * acme-api, its agents on acme-web; no share of the week is on a row, at rest
+ * or under the pointer: it is in the menu. The menu says the rest in words
  * with what the project is, its share per provider (reachable on the phone,
  * where nothing hovers), its agents with the model mix, the pace of the last
  * hour and the Opus advice, and writes the priority and the budget to the hub's `project-settings`,
@@ -30,15 +28,16 @@
  *
  * Mutation: matching by the hub's folder again (`matchHubProject`,
  * lib/projectHub.ts) puts misc-a's pause on notes-lab and drops acme-web and
- * acme-api, and the first test is red; with the name's button allowed to
- * shrink on hover again (index.css), the name check of the first test is red; with the
+ * acme-api, and the first test is red; with the
  * menu's choice drawn from the click instead of the hub's answer, «a refused
  * write keeps the old priority» is red; with the budget compared on the
  * total again, or with `>` where the hub brakes at `>=` (`overBudget`), the
- * first test is red (the hint's 38%, the missing dot on studio-x); with the
+ * first test is red (the missing dot on studio-x); with the
  * brake drawn before the agents again (ProjectHub.tsx `ProjectHubMark`), the
  * acme-shop check of the first test is red; with the restart time printed
- * without its day (`restartParts`), the studio-x tooltip check is red.
+ * without its day (`restartParts`), the studio-x tooltip check is red; with
+ * the long row renamed on the browser's GET alone, the pushed frame brings the
+ * real names back and the short-row case is red.
  *
  * Video on: the recording is the proof. Screenshots of the built surface go to
  * the test's output (`vero-riga-progetto-hub-*.png`, allow-italian: file names the docs expect),
@@ -51,14 +50,17 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { seedScene, type Scene } from "./helpers/shot-scene";
+import { openProjectUsage } from "./helpers/project-usage-level";
 import { longPress } from "./helpers/long-press";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -100,24 +102,13 @@ const drawnWhole = (l: Locator) => l.evaluate((el) => {
   return range.getBoundingClientRect().width <= el.getBoundingClientRect().width + 0.01;
 });
 
-/** Whether the hint's words are on its visible line: they wrap below it, out of sight, when they do not fit whole. */
-const wordsShown = (week: Locator) => week.evaluate((el) => {
-  const words = el.querySelector(".project-hub-hint-words");
-  if (!words) return false;
-  const box = el.getBoundingClientRect();
-  const w = words.getBoundingClientRect();
-  return w.top < box.bottom - 0.5 && w.right <= box.right + 0.5;
-});
-
-/** The hint never draws a half word: its words are inside it whole, or wholly below its line. */
-async function expectWordsWholeOrHidden(week: Locator): Promise<void> {
-  const [inside, below] = await week.evaluate((el) => {
-    const words = el.querySelector(".project-hub-hint-words")!;
-    const box = el.getBoundingClientRect();
-    const w = words.getBoundingClientRect();
-    return [w.top < box.bottom - 0.5 && w.right <= box.right + 0.5 && w.bottom <= box.bottom + 0.5, w.top >= box.bottom - 0.5];
+/** A write through the server's bridge: it reads the hub back and pushes the change to every window. */
+async function setBudget(request: APIRequestContext, budgetPct: number): Promise<void> {
+  const res = await request.post(`${E2E_BASE}/api/hub/project-settings`, {
+    data: { name: "acme-web", budgetPct },
+    headers: { "X-Topics-Action-Origin": "interface" }, // the cap is the person's to write
   });
-  expect(inside || below).toBe(true);
+  expect(res.ok()).toBe(true);
 }
 
 const projectRow = (page: Page, name: string) => page.locator(".group\\/proj").filter({ has: page.getByTestId(`project-toggle-${name}`) });
@@ -180,56 +171,32 @@ test.describe("project row with the hub", () => {
     await expect.poll(() => tipOf(api.locator('[aria-label^="In coda"]'))).toBe("In coda: 2 lavori in attesa di partire");
     await expect(api.getByTestId("project-hub-priority-mark")).toHaveAttribute("data-priority", "bassa");
 
-    // acme-shop is held, but an agent still works there: the row says the agent, not the pause.
-    const shop = projectRow(page, "acme-shop").getByTestId("project-hub-mark");
-    await expect(shop).toHaveAttribute("data-working", "1");
-    await expect(shop).not.toHaveAttribute("data-hold", /.*/);
+    // acme-shop is held, but an agent still works there: the row says the agent, a pill like its others, not the pause.
+    const shop = projectRow(page, "acme-shop");
     await expect(shop.getByTestId("project-hub-working")).toHaveText("1");
+    await expect(shop.locator("[data-hold]")).toHaveCount(0);
     await expect(shop.locator('[aria-label^="Fermo"]')).toHaveCount(0);
 
     // acme-web is inside its budget: no dot and no pause, its three agents at work outside Topics.
-    const webMark = projectRow(page, "acme-web").getByTestId("project-hub-mark");
-    await expect(webMark).toHaveAttribute("data-working", "3");
-    await expect(webMark).not.toHaveAttribute("data-over", "true");
+    const webMark = projectRow(page, "acme-web");
+    await expect(webMark.locator("[data-over]")).toHaveCount(0);
     await expect(webMark.getByTestId("project-hub-working")).toHaveText("3");
-    await expect.poll(() => tipOf(webMark.getByTestId("project-hub-working"))).toBe("3 agenti al lavoro");
+    await expect.poll(() => tipOf(webMark.getByTestId("project-hub-working"))).toBe("Agenti al lavoro fuori da Topics: 3");
     // acme-docs nobody works on: nothing at rest.
     await expect(projectRow(page, "acme-docs").getByTestId("project-hub-mark")).toHaveCount(0);
-    const week = projectRow(page, "acme-web").getByTestId("project-hub-week");
-    await expect(week).toBeHidden();
     // notes-lab is not the hub's: nothing of the hub at all.
     await expect(projectRow(page, "notes-lab").getByTestId("project-hub-mark")).toHaveCount(0);
-    await expect(projectRow(page, "notes-lab").getByTestId("project-hub-week")).toHaveCount(0);
 
-    await projectRow(page, "acme-web").hover();
-    await expect(week).toBeVisible();
-    // The Claude share (the budget's figure), never the 38% of all providers; the words whole or not at all.
-    await expect(week.locator("> span").first()).toHaveText("30%");
-    await expect(week.locator(".project-hub-hint-words")).toHaveText("\u00a0della settimana Claude");
-    await expectWordsWholeOrHidden(week);
-    // The name stays whole beside the hint, its icon included.
-    await expect(projectRow(page, "acme-web").locator('[data-row-glyph-slot="favicon"] img, [data-row-glyph-slot="favicon"] svg').first()).toBeVisible({ timeout: 20_000 });
-    const name = projectRow(page, "acme-web").locator('[data-row-name="project"]');
-    const nameWhole = () => drawnWhole(name);
-    await expect.poll(nameWhole).toBe(true);
-    await expect.poll(() => tipOf(week)).toBe("30% della settimana Claude su 40% di budget\n3 agenti al lavoro");
-    // Clear of the command rail that shows on hover, and inside the row.
-    const rail = projectRow(page, "acme-web").locator("> .row-actions");
-    const [w, r, rowBox] = await Promise.all([week.boundingBox(), rail.boundingBox(), projectRow(page, "acme-web").boundingBox()]);
-    expect(w!.x + w!.width).toBeLessThanOrEqual(r!.x);
-    expect(w!.x).toBeGreaterThan(rowBox!.x);
-    // The picture is taken on a settled row: the project glyph slot can still land while the page settles.
-    await expect.poll(nameWhole).toBe(true);
+    // The share of the week is in the menu alone: under the pointer too the row says no number of it, and the name stays whole.
+    const web = projectRow(page, "acme-web");
+    await web.hover();
+    await expect(web).not.toContainText("%");
+    await expect.poll(() => drawnWhole(web.locator('[data-row-name="project"]'))).toBe(true);
+    await page.mouse.move(900, 600);
     await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-scuro.png") });
-    expect(await nameWhole()).toBe(true);
-    // The agents' mark gives way only when the row runs short: on a row with
-    // room (a closed project, one command in the rail) it stays beside the share.
-    await projectRow(page, "acme-shop").hover();
-    await expect(projectRow(page, "acme-shop").getByTestId("project-hub-week")).toBeVisible();
-    await expect(shop.getByTestId("project-hub-working")).toBeVisible();
-    const [shopMark, shopWorking] = await Promise.all([shop.boundingBox(), shop.getByTestId("project-hub-working").boundingBox()]);
-    expect(shopWorking!.x + shopWorking!.width, "the agents' mark is drawn whole").toBeLessThanOrEqual(shopMark!.x + shopMark!.width + 0.5);
-    expect(shopWorking!.y, "the agents' mark is on the visible line").toBeLessThan(shopMark!.y + shopMark!.height);
+    const [shopRow, shopWorking] = await Promise.all([shop.boundingBox(), shop.getByTestId("project-hub-working").boundingBox()]);
+    expect(shopWorking!.width, "the agents' pill is drawn whole").toBeGreaterThan(20);
+    expect(shopWorking!.x + shopWorking!.width, "inside its row").toBeLessThanOrEqual(shopRow!.x + shopRow!.width);
   });
 
   test("the menu: the facts in words, the priority written and read back, the budget too", async ({ page }, testInfo) => {
@@ -239,6 +206,7 @@ test.describe("project row with the hub", () => {
     await openDashboard(page);
 
     await page.getByTestId("project-toggle-studio-x").click({ button: "right" });
+    await openProjectUsage(page);
     const studioMenu = page.getByTestId("project-hub-menu");
     await expect(studioMenu).toHaveAttribute("data-project-hub", "studio-x");
     await expect(studioMenu.getByTestId("project-hub-menu-week")).toHaveText("25% della settimana Claude su 25% di budget");
@@ -250,6 +218,7 @@ test.describe("project row with the hub", () => {
     const toggle = page.getByTestId("project-toggle-acme-web");
     const tBox = (await toggle.boundingBox())!;
     await toggle.click({ button: "right", position: { x: 8, y: tBox.height - 1 } });
+    await openProjectUsage(page);
     const menu = page.getByTestId("project-hub-menu");
     await expect(menu).toHaveAttribute("data-project-hub", "acme-web");
     await expect(menu.getByTestId("project-hub-menu-week")).toHaveText("30% della settimana Claude su 40% di budget");
@@ -266,7 +235,7 @@ test.describe("project row with the hub", () => {
 
     // The tray's steps: 5 to 30, and the one in force beside them.
     for (const v of ["none", "5", "10", "15", "20", "30", "40"]) await expect(menu.getByTestId(`project-hub-budget-${v}`)).toBeVisible();
-    await expect(menu.getByTestId("project-hub-budget-hint")).toHaveText("In % della settimana Claude: oltre, si fermano i lavori in background, non le chat");
+    await expect(menu.getByTestId("project-hub-budget-hint")).toHaveText(/^In % della settimana Claude\. Oltre, niente nuovi sottoagenti né lavori in background: chat, card e automazioni continuano\./);
     await menu.getByTestId("project-hub-budget-30").click();
     await expect(menu.getByTestId("project-hub-menu-week")).toHaveText("30% della settimana Claude su 30% di budget");
     await expect(menu.getByTestId("project-hub-budget-30")).toHaveAttribute("aria-checked", "true");
@@ -282,6 +251,7 @@ test.describe("project row with the hub", () => {
     await openRows(page);
 
     await page.getByTestId("project-toggle-acme-web").click({ button: "right" });
+    await openProjectUsage(page);
     const menu = page.getByTestId("project-hub-menu");
     await expect(menu).toHaveAttribute("data-project-hub", "acme-web");
     // Every provider that spent, each on its own bar: the split the hub's columns gave, without a hover.
@@ -311,14 +281,16 @@ test.describe("project row with the hub", () => {
     await expect(menu).toHaveCount(0);
 
     await page.getByTestId("project-toggle-acme-shop").click({ button: "right" });
+    await openProjectUsage(page);
     await expect(menu.getByTestId("project-hub-agents-toggle")).toContainText("1 agente al lavoro");
     // The hub's short words, the time it appended replaced by the menu's own.
     await expect(menu.getByTestId("project-hub-menu-hold")).toHaveText(/^Fermo: Muse sopra ritmo · Codex esaurito · riparte (\S+ )?alle \d\d:\d\d$/);
     await page.keyboard.press("Escape");
 
     await page.getByTestId("project-toggle-acme-docs").click({ button: "right" });
+    await openProjectUsage(page);
     await expect(menu.getByTestId("project-hub-menu-what")).toHaveText("Documentazione di Acme");
-    await expect(menu.getByTestId("project-hub-menu-idle")).toHaveText(/^Nessun agente da 3 g, l'ultimo il \d+ \S+ \(Codex\)$/);
+    await expect(menu.getByTestId("project-hub-menu-idle")).toHaveText(/^Fuori da Topics nessun agente da 3 g, l'ultimo il \d+ \S+ \(Codex\)$/);
     await expect(menu.getByTestId("project-hub-menu-gone")).toHaveText("La cartella era temporanea e non esiste più");
     await expect(menu.getByTestId("project-hub-agents")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-fermo-scuro.png") });
@@ -329,6 +301,7 @@ test.describe("project row with the hub", () => {
     await openRows(page);
     hub!.refuseSettings = "file dei budget non scrivibile";
     await page.getByTestId("project-toggle-acme-web").click({ button: "right" });
+    await openProjectUsage(page);
     const menu = page.getByTestId("project-hub-menu");
     await menu.getByTestId("project-hub-priority-bassa").click();
     await expect(menu.getByTestId("project-hub-menu-error")).toHaveText("Non salvato: file dei budget non scrivibile");
@@ -339,16 +312,16 @@ test.describe("project row with the hub", () => {
   test("phone, 390 px: the signals on the rows, the menu from a long press", async ({ browser, browserName }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect(projectRow(page, "studio-x").getByTestId("project-hub-mark")).toBeVisible({ timeout: 20_000 });
       await expect(projectRow(page, "acme-api").getByTestId("project-hub-mark")).toHaveAttribute("data-hold", "queued");
-      // No hover on a finger: the share is in the menu, never a hint left on the row.
-      await expect(projectRow(page, "acme-web").getByTestId("project-hub-week")).toBeHidden();
+      // The share of the week is in the menu, never on the row.
+      await expect(projectRow(page, "acme-web")).not.toContainText("%");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
       await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-telefono.png") });
       const menu = page.getByTestId("project-hub-menu");
@@ -360,7 +333,8 @@ test.describe("project row with the hub", () => {
           const r = el.getBoundingClientRect();
           el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }));
         });
-      } else await longPress(page, '[data-testid="project-toggle-studio-x"]', { until: menu });
+      } else await longPress(page, '[data-testid="project-toggle-studio-x"]', { until: page.getByTestId("project-usage") });
+      await openProjectUsage(page);
       await expect(menu.getByTestId("project-hub-menu-week")).toHaveText("25% della settimana Claude su 25% di budget");
       // The split per provider is in the menu, where a finger reaches it.
       await expect(menu.getByTestId("project-hub-share-claude")).toContainText("25%");
@@ -372,74 +346,34 @@ test.describe("project row with the hub", () => {
     }
   });
 
-  test("a short row hides the agents' mark whole, never a sliver of it", async ({ page, request }, testInfo) => {
+  test("a short row hides the agents' pill whole, never a sliver of it", async ({ page, request }, testInfo) => {
     // A long name with the hub's agents: the fake hub knows acme-web (three
-    // agents), renamed on the wire so the long row carries the same signals.
-    // The row is too short for the mark beside the share (name > arrow > share
-    // > signals), and a lone mark used to stay on the visible line, clipped to
-    // 1.3px: a stray dot left of «30%». Without the `::before` rule of
-    // `.project-hub-signals` (index.css) the sliver is back and this is red.
+    // agents), renamed at the fake hub so the long row carries the same signals.
+    // The row is too short for the pill beside the name: it is the first count
+    // to leave, even alone (LAYOUT-47), and it leaves whole.
     const LONG = "gestionale-amministrazione-condomini";
     const dir = `${ROOT}/${LONG}`;
     mkdirSync(dir, { recursive: true });
     const id = (await createTopic(request, `Chat ${LONG}`, { projectPath: dir })).id;
     try {
-      await page.route("**/api/hub-live*", async (route) => {
-        const res = await route.fetch();
-        await route.fulfill({ response: res, body: (await res.text()).split('"acme-web"').join(`"${LONG}"`) });
-      });
+      // The long row borrows acme-web's hub data, renamed at the source: a
+      // rename of the browser's GET alone is undone by the next pushed frame,
+      // which carries the real names and leaves the row with no signals.
+      hub!.rename = { from: "acme-web", to: LONG };
+      await setBudget(request, 40);
       await page.setViewportSize({ width: 1440, height: 900 });
       await goToApp(page);
       const row = projectRow(page, LONG);
-      const mark = row.getByTestId("project-hub-mark");
-      await expect(mark.getByTestId("project-hub-working")).toHaveText("3", { timeout: 20_000 });
-      await row.hover();
-      await expect(row.getByTestId("project-hub-week")).toBeVisible();
-      await expect(row.getByTestId("project-hub-week").locator("> span").first()).toHaveText("30%");
-      // What of the mark is painted: its box cut by the clip of the signals.
-      const painted = () => mark.evaluate((clip) => {
-        const c = clip.getBoundingClientRect();
-        const w = clip.querySelector('[data-testid="project-hub-working"]')!.getBoundingClientRect();
-        const width = Math.max(0, Math.min(c.right, w.right) - Math.max(c.left, w.left));
-        const height = Math.max(0, Math.min(c.bottom, w.bottom) - Math.max(c.top, w.top));
-        return { drawn: w.width > 0 && w.height > 0, area: Math.round(width * height * 100) / 100 };
-      });
-      await expect.poll(painted).toEqual({ drawn: true, area: 0 });
+      const pill = row.getByTestId("project-hub-working");
+      await expect(pill).toHaveText("3", { timeout: 20_000 });
+      // Force the pushed frame a slow runner gets from the timer: a new
+      // budget changes the reading and leaves the row's geometry as it was.
+      await setBudget(request, 50);
+      await expect.poll(() => pill.evaluate((el) => el.getBoundingClientRect().width)).toBe(0);
       await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-corta.png") });
     } finally {
-      await deleteTopic(request, id).catch(() => {});
-    }
-  });
-
-  test("a long name keeps its letters before the hint keeps its words", async ({ page, request }, testInfo) => {
-    const long = `${ROOT}/acme-brand-guidelines`;
-    mkdirSync(long, { recursive: true });
-    writeFileSync(`${long}/favicon.svg`, ICON);
-    const id = (await createTopic(request, "Chat acme-brand-guidelines", { projectPath: long })).id;
-    try {
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await page.emulateMedia({ colorScheme: "dark" });
-      await openRows(page);
-      const row = projectRow(page, "acme-brand-guidelines");
-      await expect(page.getByTestId("project-toggle-acme-brand-guidelines")).toBeVisible({ timeout: 20_000 });
-      // The favicon lands after the row and re-renders it; WebKit only gives
-      // :hover back to a re-rendered row on the next pointer move, so a hover
-      // taken before that could be gone by the measure (week and rail without
-      // a box, CI run 48952822050). Hover the settled row.
-      await expect(row.locator('[data-row-glyph-slot="favicon"] img, [data-row-glyph-slot="favicon"] svg').first()).toBeVisible({ timeout: 20_000 });
-      await row.hover();
-      const week = row.getByTestId("project-hub-week");
-      await expect(week).toBeVisible();
-      await expect(week).toContainText("4%");
-      // Either the name is whole, or the hint's words already gave all their room.
-      const nameClipped = !(await drawnWhole(row.locator('[data-row-name="project"]')));
-      if (nameClipped) expect(await wordsShown(week)).toBe(false);
-      await expectWordsWholeOrHidden(week);
-      const rail = row.locator("> .row-actions");
-      const [w, r] = await Promise.all([week.boundingBox(), rail.boundingBox()]);
-      expect(w!.x + w!.width).toBeLessThanOrEqual(r!.x);
-      await page.screenshot({ path: testInfo.outputPath("vero-riga-progetto-hub-nome-lungo.png") });
-    } finally {
+      hub!.rename = null;
+      await setBudget(request, 40).catch(() => {});
       await deleteTopic(request, id).catch(() => {});
     }
   });

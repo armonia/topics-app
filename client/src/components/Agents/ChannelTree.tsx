@@ -14,8 +14,10 @@ import { useMemo, useState } from 'react';
 import { ChevronRight, Pencil } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { Select } from '../Shared/Select';
-import { ChatEditor, FIELD, Switch } from './AgentConfigPieces';
+import { ChatEditor, FIELD } from './AgentConfigPieces';
+import { splitStatusSign } from '../../lib/channelSign';
 import { channelBrand } from './channelBrand';
+import { Switch } from '../Shared/Switch';
 import { ChannelMark } from './ChannelMark';
 import type { Registry } from '../../state/agentRegistry';
 import type { ChannelPlace } from '../../state/agentGroups';
@@ -29,14 +31,7 @@ const ROW_GRID = 'grid grid-cols-[minmax(0,1fr)_4.75rem_4.75rem_1.75rem] items-s
 
 const isWhatsAppGroup = (chat: string) => chat.endsWith('@g.us');
 
-/** A Discord channel name often starts with a status emoji: it is a state, so it is split off the name. */
-const LEADING_SIGN = /^(?:\p{Extended_Pictographic}|️|‍|\s)+/u;
-function splitStatusSign(label: string): { name: string; status: string | null } {
-  const m = LEADING_SIGN.exec(label);
-  return m ? { name: label.slice(m[0].length) || label, status: m[0].trim() || null } : { name: label, status: null };
-}
-
-interface ChatNode { chat: Chat; label: string; threads: { id: string; label: string }[] }
+export interface ChatNode { chat: Chat; label: string; threads: { id: string; label: string }[] }
 interface GroupNode { key: string; label: string; categories: Map<string, ChatNode[]> }
 interface ChannelNode { channel: string; wildcard: Chat | null; groups: Map<string, GroupNode> }
 
@@ -96,7 +91,7 @@ function InheritedSwitch({ on, label, testId, baseline, parentLabel, onChange }:
   const inherited = baseline !== null && on === baseline;
   return (
     <span className="flex flex-col items-start gap-0.5">
-      <Switch on={on} label={label} testId={testId} onChange={onChange} />
+      <Switch checked={on} label={label} testId={testId} onChange={onChange} />
       <span data-testid="channel-tree-inherit-tag" className="max-w-full break-words text-mini leading-tight text-app-text-muted">
         {inherited ? tr('agentConfig.tree.inherits', { parent: parentLabel }) : tr('agentConfig.tree.own')}
       </span>
@@ -159,7 +154,7 @@ function ChatLeaf({
         </div>
       )}
       {node.threads.length > 0 && (
-        <ul className="ml-5 space-y-0.5">
+        <ul className="ml-5 space-y-0.5" aria-label={tr('ag.threads')}>
           {node.threads.map((t) => <li key={t.id} data-testid="channel-tree-thread" className="truncate px-1 text-mini text-app-text-secondary">{t.label}</li>)}
         </ul>
       )}

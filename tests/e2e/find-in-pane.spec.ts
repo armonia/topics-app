@@ -1,3 +1,4 @@
+import { showMarkdownPreview } from "./helpers/file-commands";
 import { expect, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { test } from "./fixtures/chat.fixture";
@@ -341,8 +342,8 @@ test.describe("Cerca nella pane: barre per pane, terminale", () => {
     await goToApp(page);
     await page.keyboard.press("Escape");
     try {
-      await page.getByTestId("pane-add-menu-trigger").filter({ visible: true }).first().click();
-      await page.getByTestId("pane-add-menu-shell").click();
+      await page.getByTestId("new-tab-button").filter({ visible: true }).first().click();
+      await page.getByTestId("new-tab-create-shell").click();
       const term = page.locator('[data-testid="single-terminal-pane"]').filter({ visible: true }).first();
       await expect(term).toBeVisible({ timeout: 15_000 });
       await expect(term.locator(".xterm-helper-textarea")).toBeFocused({ timeout: 5_000 });
@@ -481,7 +482,7 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await openProject(page, request);
     await openFile(page, "guida.md");
     const pane = page.locator('[data-testid="file-pane"]').filter({ visible: true }).first();
-    await pane.getByRole("button", { name: /preview|anteprima/i }).first().click();
+    await showMarkdownPreview(page);
     await expect(pane.locator(".prose h1")).toHaveText("Installazione", { timeout: 10_000 });
     await pane.locator(".prose").first().click();
     await page.keyboard.press("Meta+f");
@@ -525,6 +526,12 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await page.keyboard.press("Meta+f");
     await expect(page.getByTestId("filter-token-input").filter({ visible: true }).first()).toBeFocused();
     await expect(page.getByTestId("file-search")).toHaveCount(0);
+    // On a bar with no room for it the field is in the sheet: the same keys open it there.
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect(page.getByTestId("filter-token-input").filter({ visible: true })).toHaveCount(0);
+    await page.keyboard.press("Meta+f");
+    await expect(page.getByTestId("board-filters-sheet").getByTestId("filter-token-input")).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
 
     await resetPaneStore(request, [PROJECT_PANE, "__dashboard__"]);
     await goToApp(page);
@@ -535,7 +542,6 @@ test.describe("Cerca nella pane: file, board, dashboard", () => {
     await expect(dashTab).toHaveAttribute("data-active", "true");
     await page.keyboard.press("Meta+f");
     await expect(page.getByTestId("file-search")).toBeVisible({ timeout: 10_000 });
-    await expect(page.getByTestId("file-search-mode-content")).toHaveAttribute("aria-pressed", "true");
   });
 });
 

@@ -1,8 +1,10 @@
 import { defineConfig } from "@playwright/test";
 import { E2E_BASE } from "./tests/e2e/helpers/test-server";
 import { CHROMIUM_LAUNCH } from "./tests/e2e/helpers/remote-gpu";
+import { recordingAllowed, settleRecording } from "./tests/e2e/helpers/recording";
 import { suiteStorageState } from "./tests/e2e/helpers/tabs-position";
 import { DESKTOP_VIEWPORT, videoAt } from "./tests/e2e/video-evidence";
+import { quarantinedGlobs } from "./scripts/e2e-quarantine";
 
 // Two-tier E2E: the PR gate runs a fast, deterministic subset; the full suite —
 // including slow/perf/network/two-window/reload-persistence specs — runs nightly
@@ -95,6 +97,11 @@ const NIGHTLY_ONLY_SPECS = [
   "dom-node-budget",
 ].map((name) => `**/${name}.spec.ts`);
 
+// The specs in the versioned quarantine (scripts/e2e-quarantine.json) leave the tier that blocks the
+// merge queue and run only in the nightly. A PROJECT `testIgnore` replaces the global one, so the
+// `chromium` project repeats this list.
+const QUARANTINED_SPECS = IS_PR ? quarantinedGlobs() : [];
+
 // ── Velocità vs. evidenza ────────────────────────────────────────────────────
 // Il default è VELOCE. `E2E_EVIDENCE=1` accende trace e video su OGNI test, per
 // produrre le clip di consegna richieste dal protocollo board — non serve a ogni
@@ -103,8 +110,13 @@ const NIGHTLY_ONLY_SPECS = [
 // NON accende più `slowMo`: quello ha il suo interruttore (`E2E_SLOWMO=1`, più
 // sotto) perché è il pezzo che costa, e il perché è misurato lì.
 //
-// `video: "on"` registra e SALVA una clip anche per i test verdi, che nessuno
-// guarda; "retain-on-failure" tiene solo quelle diagnosticamente utili.
+// GATE-47: without evidence NOTHING is filmed on a first attempt; the retry is.
+// "retain-on-failure" filmed every test and deleted the green clips afterwards,
+// and that recording cost 12.8% of the wall time of the same 60 files on a CI
+// runner (four A/B pairs, run 52795680282: -6.3% the smallest). What is given
+// up: a failure has no clip of its first attempt, only of the retries (there is
+// always at least one). A spec that owes a clip asks with `test.use` or
+// `recordVideo`, and is not affected.
 const EVIDENCE = process.env.E2E_EVIDENCE === "1";
 
 // I TRE PEZZI DELL'EVIDENZA SI PAGANO SEPARATAMENTE, perché costano in modo
@@ -201,7 +213,7 @@ if (
   throw new Error(
     "E2E does not run on this Mac: no Chromium here. Commit the spec and read the e2e jobs of the pull request CI " +
       "(the board does it for a delivery: github-ci:e2e), or run it on the Windows PC. " +
-      "A WebKit clip of a gesture is the exception: `--project=webkit`, which launches no Chromium.",
+      "A WebKit clip of a gesture is the exception: `E2E_VIDEO=1` with `--project=webkit`, screen unlocked.",
   );
 }
 
@@ -256,11 +268,16 @@ const VISUAL_PROJECTS = [
   },
 ];
 
+// On a Mac outside CI, WebKit records only when asked and only while the screen
+// is unlocked (helpers/recording.ts). Decided here, by the main process: workers
+// find the answer in the environment. `--list` launches nothing.
+if (process.env.TOPICS_E2E_LIST_ONLY !== "1") settleRecording();
+
 export default defineConfig({
   globalSetup: "./tests/e2e/global-setup.ts",
   testDir: "./tests/e2e",
   testMatch: "*.spec.ts",
-  testIgnore: IS_PR ? NIGHTLY_ONLY_SPECS : [],
+  testIgnore: IS_PR ? [...NIGHTLY_ONLY_SPECS, ...QUARANTINED_SPECS] : [],
   grepInvert: IS_PR ? /@nightly/ : undefined,
   globalTeardown: "./tests/e2e/global-teardown.ts",
   timeout: 30_000,
@@ -349,7 +366,7 @@ export default defineConfig({
     // Board filters and tab options the suite starts with: see suiteStorageState.
     storageState: suiteStorageState(),
     // The clip is sized to the viewport: left unset, Playwright scales it to 800x500.
-    video: videoAt(VIDEO ? "on" : "retain-on-failure", DESKTOP_VIEWPORT),
+    video: videoAt(VIDEO ? "on" : "on-first-retry", DESKTOP_VIEWPORT),
     // `E2E_SHOT=1`: uno screenshot alla fine di OGNI test, non solo sui rossi. Serve alle
     // ANTEPRIME delle card della living-doc: senza, la card mostra un rettangolo grigio col nome
     // dell'esito, perche' il trace con `screenshots: false` non contiene nessun fotogramma da
@@ -393,11 +410,15 @@ export default defineConfig({
       ? {
           mode: "on",
           sources: false,
-          screenshots: TRACE_SCREENCAST,
+          // Trace screenshots are a screencast, like the video.
+          screenshots: TRACE_SCREENCAST && recordingAllowed(),
           snapshots: true,
           attachments: traceKeepsAttachments(process.versions.node),
         }
-      : "on-first-retry",
+      : recordingAllowed()
+        ? "on-first-retry"
+        : // A bare "on-first-retry" records screenshots too.
+          { mode: "on-first-retry", screenshots: false, snapshots: true },
     viewport: DESKTOP_VIEWPORT,
     launchOptions: SLOWMO ? { slowMo: 300 } : {},
     permissions: ["clipboard-read", "clipboard-write"],
@@ -456,7 +477,7 @@ export default defineConfig({
   // e ha fatto cadere TAB-SYNC-03 due volte di fila il 25/08.
   //
   // `E2E_PORT` c'e' solo quando a lanciare e' lo sharder, quindi una corsa singola non cambia.
-  outputDir: process.env.E2E_PORT ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
+  outputDir: process.env.E2E_PORT && process.env.E2E_PORT !== "13334" ? `test-results/artifacts-${process.env.E2E_PORT}` : "test-results/artifacts",
   projects: [
     // Screenshot baselines (tests/visual): defined only inside the pinned
     // Playwright image of visual.yml, so no e2e shard on another machine ever
@@ -486,6 +507,7 @@ export default defineConfig({
         "**/door-sheets.spec.ts",
         "**/mobile-no-horizontal-scroll.spec.ts",
         "**/mobile-composer-row-fit.spec.ts",
+        "**/phone-composer-voice.spec.ts",
         "**/mobile-no-tab-strip.spec.ts",
         "**/chat-stream-phone-still.spec.ts",
         "**/mobile-list-under-chrome.spec.ts",
@@ -518,6 +540,7 @@ export default defineConfig({
         // Event Timing on the engine of the desktop shell: runs only in `webkit`.
         "**/inp-shell.spec.ts",
         ...(IS_PR ? NIGHTLY_ONLY_SPECS : []),
+        ...QUARANTINED_SPECS,
       ],
     },
     /**
@@ -556,7 +579,7 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         viewport: { width: 390, height: 844 },
-        video: videoAt(VIDEO ? "on" : "retain-on-failure", { width: 390, height: 844 }),
+        video: videoAt(VIDEO ? "on" : "on-first-retry", { width: 390, height: 844 }),
       },
     },
     /**
@@ -595,7 +618,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts", "**/phone-composer-voice.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -603,7 +626,7 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         viewport: { width: 390, height: 844 },
-        video: videoAt(VIDEO ? "on" : "retain-on-failure", { width: 390, height: 844 }),
+        video: videoAt(VIDEO ? "on" : "on-first-retry", { width: 390, height: 844 }),
       },
     },
     {
@@ -633,7 +656,7 @@ export default defineConfig({
         hasTouch: true,
         isMobile: true,
         viewport: { width: 1280, height: 900 },
-        video: videoAt(VIDEO ? "on" : "retain-on-failure", { width: 1280, height: 900 }),
+        video: videoAt(VIDEO ? "on" : "on-first-retry", { width: 1280, height: 900 }),
       },
     },
     /**
@@ -683,22 +706,107 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        // A report written again: the new one must not move under the reader (no scroll anchoring here).
+        "**/chat-rewritten-report.spec.ts",
+        // The row the arrows land on is lit: WebKit does not call a focus moved by code after a click a keyboard one.
+        "**/needs-you-bell.spec.ts", "**/bell-failed-automation.spec.ts", "**/words-in-english.spec.ts",
+        // The project's shown name on the first frames after a reload, on the desktop shell's engine.
+        "**/project-display-name.spec.ts",
+        // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
+        "**/board-answer-draft.spec.ts", "**/board-superseded-question.spec.ts",
+        // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
+        "**/board-decide-on-card.spec.ts",
+        // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
+        "**/board-composer-ground.spec.ts",
+        // The choices of a new card and the search of the bar are fitted on the words, which this engine draws at its own width.
+        "**/board-at-a-glance.spec.ts",
+        // The row is moved before the first drawing: the phone's own engine has to show no frame of it.
+        "**/phone-for-you.spec.ts",
+        "**/board-card-measure.spec.ts",
+        "**/board-ask-while-working.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
+        // The free answer under the question list: the phone is Safari.
+        // An open command says what is happening, and the title row with no «+».
+        "**/chat-command-never-empty.spec.ts",
+        // Hold to talk and the phone's two rows: the phone is Safari.
+        "**/phone-composer-voice.spec.ts",
+        // What is being written, fetched or checked grows on screen: no scroll anchoring here, so what moves shows.
+        "**/chat-file-being-written.spec.ts",
+        "**/chat-call-progress.spec.ts",
+        "**/board-checks-live.spec.ts",
+        "**/title-no-plus.spec.ts",
+        "**/chat-plain-reasoning-and-questions.spec.ts",
+        // The page a chat points at, from a phone: the phone is Safari.
+        "**/phone-page.spec.ts",
+        // An iPad is Safari: the edges a finger drags, and a chat with its strips.
+        "**/tablet-edges.spec.ts",
+        "**/tablet-chat.spec.ts",
+        "**/tablet-bar.spec.ts",
         "**/chat-running-action-no-jump.spec.ts",
+        // Thirty commands at the bottom of a chat: every body that opens and closes by itself moved it (CHAT-SCROLL-02).
+        "**/chat-scroll-steady.spec.ts",
+        // Three lines of a message between sessions are cut by height and must be three on the engine that ships: line boxes round differently there.
+        "**/session-messages.spec.ts",
+        // A clip in a chat on a phone: the row, the box and the attributes of the player where Safari reads them.
+        "**/phone-clips-in-chat.spec.ts",
         // No hub, or the hub down, leaves no trace: the desktop shell and phone
         // Safari are WebKit, and it is the engine this Mac may film on.
         "**/hub-off.spec.ts",
+        // The bell panel: the desktop shell draws it with WebKit.
+        "**/bell-panel.spec.ts",
+        // Links on the phone, the bell's rows and «back» on a board: the phone and the desktop shell are WebKit.
+        "**/bell-and-back.spec.ts",
+        "**/bell-short.spec.ts", "**/expanded-tab-bar.spec.ts", "**/chat-work-column.spec.ts", "**/question-never-covered.spec.ts", "**/notices-under-the-bar.spec.ts",
+        // The anatomy of a row, to the tenth of a point: the desktop shell, the iPad and the iPhone draw it with WebKit.
+        "**/sidebar-row-anatomy.spec.ts", "**/one-fact-one-signal.spec.ts", "**/agent-page-in-use.spec.ts",
+        // Who gives way to a project's name, to the tenth of a point: same reason.
+        "**/sidebar-name-room.spec.ts",
+        // What a browser remembers of a module that failed is its own business: the desktop shell and the phone are WebKit.
+        "**/chunk-network-drop.spec.ts",
+        // The sign by the name and the one line at the right, to the half point: same reason.
+        "**/sidebar-state-by-name.spec.ts",
+        // The middle button, the held finger and the shell's keys on a new tab: each engine has its own.
+        "**/newtab-closes.spec.ts",
+        // The files of a project as rows, at 1440 and with a finger at 390: the desktop shell and the phone are WebKit.
+        "**/sidebar-open-files.spec.ts",
+        // A page of a project clicked by a device that never opened it: the desktop shell and the phone are WebKit.
+        "**/sidebar-page-cold.spec.ts",
+        // Who holds the keyboard when a chat comes up late: WebKit gives no focus to a clicked button.
+        "**/chat-arrival-focus.spec.ts",
+        // Unsaved text crosses windows through storage events: the engine of the desktop app has its own.
+        "**/unsaved-text.spec.ts",
+        // Drafts live in browser storage and are read back after a reload: the engine that ships.
+        "**/text-drafts.spec.ts",
+        "**/text-drafts-project.spec.ts",
+        "**/text-drafts-surfaces.spec.ts",
+        "**/window-restart.spec.ts",
+        "**/window-elsewhere.spec.ts", "**/window-project-tabs.spec.ts",
+        // The request leaves at the end of a turn, read from a stream: the desktop
+        // shell reads it with this engine.
+        "**/chat-names.spec.ts",
+        "**/drag-outside.spec.ts",
+        "**/card-title-draft.spec.ts",
+        // A project a sub-agent made stays in the column: the desktop shell is WebKit.
+        "**/sidebar-subagent-project.spec.ts",
+        // Settings: radios, sliders and switches driven by keyboard, on the engine of the desktop shell.
+        "**/settings-page.spec.ts",
         // System > Memories: the page is filmed and shot on the engine the desktop app ships in.
         "**/system-memory-handoff.spec.ts",
         // The provisional chat tab of a project window: the clip of the gesture
         // is filmed on the engine the desktop app ships in.
         "**/tab-anteprima.spec.ts",
+        // Every dialog: the focus, the sheet and the popover over the card, on the shell's engine.
+        "**/dialog-shell.spec.ts",
+        "**/dialog-guards.spec.ts",
+        "**/menu-kit.spec.ts",
         // The bell in groups, with the hub's items beside the waits of Topics.
         "**/bell-groups.spec.ts",
         // The Claude proxy's activity in the bell (the hub's Activity page), same reason as the bell.
         "**/bell-activity.spec.ts",
         // The machine's Processes, with the proxy's log live: same reason as the bell.
         "**/machine-processes.spec.ts",
+        // The files of this computer open only in the desktop app, so this is the engine they are read on.
+        "**/home-files.spec.ts",
         // Accounts and quotas: the proxy's commands and the hub's brake, same reason as the bell.
         "**/account-quotas.spec.ts",
         // Agents and jobs: the hub's queue and workflows beside the sessions of Topics, same reason as the bell.
@@ -709,8 +817,15 @@ export default defineConfig({
         "**/context-features.spec.ts",
         // Consumi in the Dashboard: the hub's numbers beside the board's, same reason as the bell.
         "**/dashboard-consumi.spec.ts",
+        // Cut text and its fade: ellipsis, `scrollLeft` and masks are where WebKit and Chromium differ.
+        "**/hover-text.spec.ts",
+        "**/pane-usage-tooltip.spec.ts",
         // The project row with the hub's state and its menu, same reason as the bell.
         "**/project-row-hub.spec.ts",
+        // The questions chip of a row, a closed project and a tab (OPENQ-11): the engine that ships.
+        "**/questions-badge.spec.ts",
+        // The menus and their levels: hover, placement and the frosted panels are read on the engine that ships.
+        "**/menu-levels.spec.ts",
         // The palette's entries for the hub's places and the board's brake chip, same reason as the bell.
         "**/palette-hub.spec.ts",
         // The Board's origin filters, owner chips and Workflow view, shot on the engine the desktop app ships in.
@@ -730,7 +845,9 @@ export default defineConfig({
         // The phone list under the header and the button row: WebKit is what ships.
         "**/mobile-list-under-chrome.spec.ts",
         "**/mobile-screens-under-chrome.spec.ts",
-        "**/mobile-bottom-bar-geometry.spec.ts",
+        "**/phone-chat-no-bar.spec.ts",
+        "**/mobile-edge-fade.spec.ts",
+        "**/mobile-bottom-bar-geometry.spec.ts", "**/mobile-bar-words.spec.ts",
         // The board on a phone: the bar that does not scroll, the 44px search,
         // the columns that fill and the room under the last card (05/10).
         "**/board-mobile-phone.spec.ts",
@@ -762,6 +879,8 @@ export default defineConfig({
         "**/topic-browser-window-keyboard.spec.ts",
         // The menus, pickers and sheets opened with that keyboard up stay on their buttons.
         "**/ipad-keyboard-popovers.spec.ts",
+        // The room the keyboard takes, at three widths: iOS is where it hid the field. It runs in `chromium` too.
+        "**/on-screen-keyboard.spec.ts",
         // Pane tabs adapt to the width of their split cell, measured on the shipped engine.
         "**/tab-bar-density.spec.ts",
         "**/sender-sees-question.spec.ts",
@@ -779,7 +898,7 @@ export default defineConfig({
         // Nothing moves when a turn ends, in the window that sent it and in a
         // second one: the independent check of card 40ea050c measured it in
         // WebKit, where the product ships.
-        "**/chat-turn-end-still.spec.ts",
+        "**/chat-turn-end-still.spec.ts", "**/chat-status-panel.spec.ts", "**/chat-answer-permission.spec.ts",
         // A sub-agent's description is printed once, in the row or in the body, by
         // the measured truncation of the summary: the layout is read where it ships.
         "**/sub-agent-description-cut.spec.ts",
@@ -788,11 +907,28 @@ export default defineConfig({
         "**/chat-rows-strip.spec.ts",
         "**/prompt-history.spec.ts",
         "**/goal-send-and-rate.spec.ts",
+        // A chat's work in its panel or behind one row, and the one-row field: layout, read where it ships.
+        "**/chat-work-layout.spec.ts",
+        // How wide the same words are in the preview and in the row: the engine wraps them.
+        "**/chat-opening-width.spec.ts",
+        "**/composer-one-row.spec.ts",
+        // Whether the words of an empty field wrap is the engine's to say.
+        "**/composer-placeholder-one-line.spec.ts",
         // The goal bar starts closed, agent goal included, and opens on click.
         "**/chat-goal.spec.ts",
         // The tab sheet grows out of its tab: the seam, the shared fill and the
         // levels beside it are painted and focused by the engine that ships.
         "**/tab-sheet.spec.ts",
+        // The address edited on its tab: a field drawn over the text it replaces, to the half pixel.
+        "**/tab-address-field.spec.ts",
+        // The menu of each kind of tab, and the path edited on it: focus and placement on the engine that ships.
+        "**/tab-kind-menus.spec.ts",
+        // The title sizes itself to its content inside nested flex boxes and a
+        // container query: the engine of the desktop shell has the last word.
+        "**/window-title.spec.ts",
+        // What passes under the title bar, and the scroll bar inset there: the desktop shell is WebKit.
+        "**/top-bar-inline.spec.ts",
+        "**/bar-everywhere.spec.ts",
         "**/drag-preview.spec.ts",
         "**/swap-freeze-ice.spec.ts",
         "**/split-dnd-matrix.spec.ts",
@@ -866,6 +1002,9 @@ export default defineConfig({
         // An empty turn the machine stopped: one neutral line, no Riprova,
         // live and after a reload. Filmed on the engine that ships.
         "**/machine-stop-no-retry.spec.ts",
+        // A new chat asks nobody for a signature: the notice belongs to the
+        // desktop app, whose engine is this one.
+        "**/new-chat-person-signature.spec.ts",
         // A chat inside a project pane, or one opened mid-turn, shows the whole
         // turn without a reload: a real server turn from a fake CLI, read in
         // the DOM of the engine that ships.
@@ -893,6 +1032,11 @@ export default defineConfig({
         // Target size, text size and contrast on every main surface, measured
         // in the engine that ships (WebKit), two viewports, two themes.
         "**/usability-audit.spec.ts",
+        // A Topics link handed to the desktop app: who asks depends on what the engine
+        // says about frames, history and the initiator, and the Mac's browser may be Safari.
+        "**/desktop-handoff.spec.ts",
+        // The worker's navigations, counted on the server: WebKit has its own preload.
+        "**/sw-navigation-preload.spec.ts",
         // The Muse provider in the UI: its card in Settings → Providers, its
         // models in the chat ModelSelector, a turn answering on the topic.
         // A DOM/functional spec like the rest, read on the engine that ships.
@@ -901,6 +1045,7 @@ export default defineConfig({
         // focus against the auto-opened sheet, sections, classification and
         // the note in the project folder. Read on the engine that ships.
         "**/newtab-arc.spec.ts",
+        "**/newtab-arc-focus.spec.ts",
         // The phone chrome feedback loop (05/10/2026, msg
         // 3862): reveal-on-scroll, two-level sheet, row geometry,
         // Search in the design system, waiting always alive, pencil. Readings
@@ -917,11 +1062,25 @@ export default defineConfig({
         // commit that showed its composer: the run that lost a message was a
         // WebKit one (chat-composer-draft-race).
         "**/chat-composer-draft-race.spec.ts",
+        // An empty chat reloaded: one place for the field in every frame, on
+        // the engine that ships (CHAT-RELOADEMPTY-01).
+        "**/chat-empty-reload.spec.ts",
+        // The composer field's height and the queued answer are layout: read on
+        // the engine that ships (CHAT-FIELD-01, OPENQ-07).
+        "**/composer-field-height.spec.ts",
+        "**/queued-answer.spec.ts",
+        // The keys and the focus of a question are the engine's own (ASK-16).
+        "**/answer-keys.spec.ts",
+        // The person's own messages: the jump writes the scroll by hand, and the
+        // two engines settle it differently (CHAT-MYPROMPTS-01).
+        "**/chat-my-messages.spec.ts",
         // The dispatch dashboard panel: the DOM reading runs in both engines, the
         // webkit run also gives the screenshot taken on the engine the app ships in.
         "**/board-dispatch-dashboard.spec.ts",
         // The drawer's ground in a narrow window: WKWebView is where it was seen.
         "**/board-drawer-opaque-narrow.spec.ts",
+        // A module that failed once stays failed in WebKit: a panel opened with the server down.
+        "**/home-panel-server-down.spec.ts",
         // A close the server never received must survive a renderer crash: WKWebView is the engine where that crash happens.
         "**/pane-store-close-survives-crash.spec.ts",
         // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
@@ -933,7 +1092,37 @@ export default defineConfig({
         // a longer run. It runs in `chromium` too (its heap and listener ratios): the
         // gate picks one with `--project`, see scripts/check-session-growth.ts.
         "**/long-session-growth.spec.ts",
+        // Several animations on one clock, a scroll indicator and a blur that comes and goes: each is drawn by
+        // the engine, and the app's own is this one.
+        "**/sidebar-one-motion.spec.ts",
+        // The caret, the focus and input methods of a new tab are WebKit's own.
+        "**/newtab-first-keys.spec.ts",
+        "**/newtab-send-fails.spec.ts",
+        "**/back-forward.spec.ts",
+        // The flash was seen in the desktop shell, and it is an animation with a delay.
+        "**/chat-opening-wait.spec.ts",
+        // WebKit kept the time off its title line where Chromium did not.
+        "**/sidebar-row-trail.spec.ts",
+        // Flex wrapping of half a pixel is the engine's own, and the app draws with WebKit.
+        "**/sidebar-project-name-wins.spec.ts",
+        "**/channel-rows.spec.ts",
+        // What is centred in a pinned tile, to the half pixel, and the page of an agent under its chat: the app of the Mac
+        // is this engine. A spec asked for here and not listed is skipped without a word.
+        "**/sidebar-pinned-tiles.spec.ts",
+        "**/sidebar-closed-is-closed.spec.ts",
+        "**/agent-page-under-its-chat.spec.ts",
+        "**/pane-unsaved-work.spec.ts",
+        // The line of the work meter is parts placed by fractions of a pixel, twenty at a time: read on the engine that ships.
+        "**/sidebar-work-line.spec.ts", "**/consumption-tree.spec.ts",
+        // Reading, not read and empty, and a figure that is a target inside a button: read on the engine that ships.
+        "**/read-states.spec.ts", "**/truthful-pages.spec.ts", "**/profile-read-states.spec.ts", "**/agents-now.spec.ts", "**/agents-now-cards.spec.ts",
+        // The folder's drag and drop (TOPIC-FOLDER-02, 02b): WKWebView reads a drop with no `dropEffect` as refused.
+        "**/sidebar-project-folder.spec.ts",
       ],
+      // Only the two drag tests of the folder spec: the rest of it (01*) does not depend on the engine.
+      // A project `grepInvert` replaces the global one, so the PR tier repeats `@nightly`.
+      // The drags of the pinned tiles too: on this engine a drop is now and then lost, still to be understood.
+      grepInvert: [...(IS_PR ? [/@nightly/] : []), /TOPIC-FOLDER-01/, /TILE-(10|10b|11|18b|19b|19c|21|22|24|25|30|31|8|9):/],
       use: {
         browserName: "webkit",
         /* I permessi del `use` globale sono quelli della clipboard, e WebKit non

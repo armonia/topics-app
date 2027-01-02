@@ -65,6 +65,8 @@ export interface SeedMessageOpts {
   // Slice 7 — per-message footer metadata. All optional; null/missing means
   // the row renders no footer.
   latencyMs?: number;
+  /** Model id stored on the row, read by the turn head. */
+  model?: string;
   usagePromptTokens?: number;
   usageCompletionTokens?: number;
   costCents?: number;

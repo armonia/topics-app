@@ -1,30 +1,28 @@
+import { ageText } from '../../../../shared/duration';
 import { useState, useEffect, useCallback } from 'react';
 import { Clock, RotateCcw, Plus } from 'lucide-react';
-import { useCheckpoints, type Checkpoint } from '../../hooks/useCheckpoints';
+import type { useCheckpoints, Checkpoint } from '../../hooks/useCheckpoints';
 import { useToast } from '../Shared/Toast';
 import { useConfirm } from '../../hooks/useConfirm';
 import { useT } from '../../hooks/useT';
 import { BLOCKER_KEY, rollbackButtonState, rollbackDialogText } from './checkpointPlan';
 import { DockedStripPanel } from './DockedStripPanel';
 import { useDisclosureToggle } from './transcriptDisclosure';
+import '../../lib/i18n-surface-words';
 
 interface CheckpointTimelineProps {
-  topicId: string;
+  /** Held by the chat, which counts them with the panel shut. */
+  state: ReturnType<typeof useCheckpoints>;
   onRollback?: () => void;
 }
 
 function formatTimeAgo(ts: string): string {
-  const diff = Date.now() - new Date(ts).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+  const age = Date.now() - new Date(ts).getTime();
+  return age < 60_000 ? 'just now' : `${ageText(age)} ago`;
 }
 
-export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelineProps) {
-  const { checkpoints, loading: _loading, error, load, create, rollback, fetchPlan, plans } = useCheckpoints(topicId);
+export function CheckpointTimeline({ state, onRollback }: CheckpointTimelineProps) {
+  const { checkpoints, loading: _loading, error, load, create, rollback, fetchPlan, plans } = state;
   const [expanded, setExpanded] = useState(false);
   const disclose = useDisclosureToggle();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
@@ -49,6 +47,7 @@ export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelinePr
     const confirmed = await confirm({
       title: tr('checkpoint.rollback.confirmTitle', { name: checkpoint.description }),
       confirmLabel: tr('checkpoint.rollback.confirm'),
+      irreversible: true,
       body: (
         <div className="space-y-2">
           {text.lines.map((line) => <p key={line}>{line}</p>)}
@@ -93,7 +92,7 @@ export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelinePr
           {error && <p className="text-red-500 text-mini mb-2">{error}</p>}
 
           <div className="flex items-center justify-between mb-2">
-            <span className="text-mini font-medium text-app-text-secondary">Checkpoints</span>
+            <span className="text-mini font-medium text-app-text-secondary">{tr('chat.checkpoints.title')}</span>
             <button
               onClick={handleCreate}
               data-testid="checkpoint-save"
@@ -135,7 +134,7 @@ export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelinePr
                   <div className="flex-1 min-w-0">
                     <div className="text-app-text truncate">{cp.description}</div>
                     <div className="text-mini text-app-placeholder">
-                      {formatTimeAgo(cp.timestamp)} - {cp.messageCount} msgs
+                      {formatTimeAgo(cp.timestamp)} - {tr('chat.checkpoints.messages', { n: cp.messageCount })}
                       {cp.gitHash && <span className="ml-1 text-primary">{cp.gitHash.slice(0, 7)}</span>}
                     </div>
                   </div>
@@ -144,7 +143,7 @@ export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelinePr
                       broken. `rollbackButtonState` already chose the sentence;
                       the component only shows it. */}
                   {hoveredIdx === cp.idx && button.disabled && (
-                    <span data-testid="checkpoint-blocked-reason" className="text-mini text-amber-600 truncate max-w-[60%]" title={button.title}>
+                    <span data-testid="checkpoint-blocked-reason" className="text-mini text-amber-600 truncate max-w-[60%]">
                       {button.title}
                     </span>
                   )}
@@ -184,7 +183,7 @@ export function CheckpointTimeline({ topicId, onRollback }: CheckpointTimelinePr
             ))}
           </div>
         )}
-        <span className="ml-auto text-mini">{expanded ? 'Hide' : 'Show'}</span>
+        <span className="ml-auto text-mini">{expanded ? tr('chat.checkpoints.hide') : tr('chat.checkpoints.show')}</span>
       </button>
 
     </div>

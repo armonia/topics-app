@@ -1,14 +1,17 @@
-import type { ComponentProps, Dispatch, ReactNode, RefObject, SetStateAction } from 'react';
+import { useLayoutEffect, useRef, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
+import { NoticeSources } from '../components/System/NoticeSources';
+import { SystemNoticeBar } from '../components/System/SystemNoticeBar';
 import { ErrorBoundary } from '../components/Shared/ErrorBoundary';
-import { PaneAddMenu } from '../components/Shared/PaneAddMenu';
+import { NewTabButton } from '../components/Shared/NewTabButton';
+import { openNewTab } from '../lib/openNewTab';
 import { SidebarStatusBar, MobileTransportBand } from '../components/Sidebar/SidebarStatusBar';
-import { MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
+import { MOBILE_BAR_HEIGHT, MobileChromeBar } from '../components/Sidebar/MobileChromeBar';
 import { mobileDrawerStyle } from '../hooks/useSidebarSwipe';
 import type { useMenuPreferences } from '../hooks/useUserMenuHost';
-import type { useSidebarState } from '../hooks/useSidebarState';
 import type { useWebSocket } from '../hooks/useWebSocket';
+import { useOnScreenKeyboard } from '../lib/onScreenKeyboard';
 import { OPEN_INBOX_EVENT } from '../lib/inboxEvents';
-import { COLUMN_GAP, ROW_INSET, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
+import { COLUMN_GAP, ROW_INSET, SIDEBAR_FLOAT_GROUND, SIDEBAR_SCROLL_BOTTOM_PROPERTY, SIDEBAR_SCROLL_TOP_PROPERTY, TAB_BUTTON_PX, chromeRowPx } from '../lib/selectionStyles';
 import { NEXT_WAITING_EVENT } from '../state/waitingQueue';
 import { SidebarHeader } from './SidebarHeader';
 import type { TopicsMenuState } from './useTopicsMenu';
@@ -24,26 +27,36 @@ interface AppSidebarProps {
   onToggleSidebar: () => void;
   sidebarWidth: number;
   floatingSplits: boolean;
-  viewportHeight: number | null;
   topicsMenu: TopicsMenuState;
   wsStatus: ReturnType<typeof useWebSocket>['status'];
   topicsError: string | null;
   onWSMessage: ReturnType<typeof useWebSocket>['onMessage'];
-  sidebar: ReturnType<typeof useSidebarState>;
   menuPreferences: ReturnType<typeof useMenuPreferences>;
-  splitLayoutAvailable: boolean;
-  setSearchScope: Dispatch<SetStateAction<'all' | 'projects' | 'history'>>;
+  setSearchScope: Dispatch<SetStateAction<'all' | 'files' | 'projects' | 'history'>>;
   setShowSearch: Dispatch<SetStateAction<boolean>>;
   setShowChangelogFromMenu: Dispatch<SetStateAction<string | null>>;
-  handleReopenClosedTab: ComponentProps<typeof SidebarStatusBar>['commands']['onReopenClosedTab'];
-  openHistoryUrl: (url: string) => void;
   handleQuickCreateTopic: () => unknown;
-  handleStandaloneAddPane: ComponentProps<typeof PaneAddMenu>['onAddPane'];
   boardInFront: boolean;
+  /** Phone: the screen behind the drawer is a chat, which has no row of buttons (MOBILE-CHROME-17). */
+  chatInFront: boolean;
   handleMobileBoardToggle: () => void;
   waitingCount: number;
   /** The topic tree (or its skeleton), drawn inside the scrolling list slot. */
   children: ReactNode;
+}
+
+/** Where the coloured number of the row under the pointer or the focus stands at the very end, its circle goes before it (index.css). */
+function placeCircle({ target }: { target: EventTarget }) {
+  const row = (target as Element).closest<HTMLElement>('.row-card');
+  if (!row) return;
+  const { right } = row.getBoundingClientRect();
+  const sign = row.querySelector(':scope:not(.nav-tile, :has(> .row-counts)) .state-sign:not([data-state="working"])')?.getBoundingClientRect();
+  const rail = row.querySelector(':scope > .row-actions[data-stop]') ? 60 : 32;
+  const last = !!sign && right - sign.right < rail;
+  row.toggleAttribute('data-number-last', last);
+  if (!last) return;
+  row.style.setProperty('--number', `${right - sign.left}px`);
+  row.style.setProperty('--fade', `${right - sign.left + rail - 8}px`);
 }
 
 /**
@@ -52,11 +65,25 @@ interface AppSidebarProps {
  */
 export function AppSidebar({
   sidebarRef, sidebarContentRef, isMobile, tabStrip, sidebarCollapsed, onToggleSidebar, sidebarWidth, floatingSplits,
-  viewportHeight, topicsMenu, wsStatus, topicsError, onWSMessage, sidebar, menuPreferences,
-  splitLayoutAvailable, setSearchScope, setShowSearch, setShowChangelogFromMenu,
-  handleReopenClosedTab, openHistoryUrl, handleQuickCreateTopic, handleStandaloneAddPane,
-  boardInFront, handleMobileBoardToggle, waitingCount, children,
+  topicsMenu, wsStatus, topicsError, onWSMessage, menuPreferences,
+  setSearchScope, setShowSearch, setShowChangelogFromMenu,
+  handleQuickCreateTopic,
+  boardInFront, chatInFront, handleMobileBoardToggle, waitingCount, children,
 }: AppSidebarProps) {
+  const keyboardUp = useOnScreenKeyboard();
+  // The foot floats over the end of the list, and its height changes with what
+  // it has to say (a banner, an alarm): the list reserves what it measures.
+  const footRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const foot = footRef.current;
+    const column = sidebarRef.current;
+    if (isMobile || !foot || !column) return;
+    const measure = () => column.style.setProperty('--sidebar-foot-h', `${foot.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(foot);
+    return () => { observer.disconnect(); column.style.removeProperty('--sidebar-foot-h'); };
+  }, [isMobile, sidebarRef]);
   return (
     <>
       {/* Sidebar */}
@@ -70,6 +97,12 @@ export function AppSidebar({
         // swipe, the pinned tiles and the topic rows are all born from a still
         // finger on a line of text, which is what iOS reads as "select this".
         data-sidebar=""
+        // Nothing under the header or the foot until the list says so
+        // (`ScrollThumb` takes them off): constants, so React never puts them back.
+        data-at-top=""
+        data-at-bottom=""
+        onPointerOver={placeCircle}
+        onFocus={placeCircle}
         // `group/sidebar`: some sidebar affordances light up only when you hover
         // over it (the "+" of the groups at the bottom). The hover group lives
         // HERE and not on the single bar because the hidden target would
@@ -102,8 +135,8 @@ export function AppSidebar({
         // `visibility` once it is off screen, which is what `data-drawer` drives.
         data-drawer={isMobile ? (sidebarCollapsed ? 'closed' : 'open') : undefined}
         className={`group/sidebar bg-app-chrome flex flex-col flex-shrink-0 overflow-hidden ${
-          isMobile ? 'sidebar-drawer fixed inset-y-0 left-0 z-50 w-full'
-            : `sidebar-transition fixed inset-y-0 left-0 z-40 ${floatingSplits ? 'shadow-2xl' : 'border-r border-app-border'}`
+          isMobile ? 'sidebar-drawer fixed top-(--visible-top) bottom-(--visible-bottom) left-0 z-50 w-full'
+            : `sidebar-transition fixed top-(--visible-top) bottom-(--visible-bottom) left-0 z-40 ${floatingSplits ? 'shadow-2xl' : 'border-r border-app-border'}`
         }`}
         style={{
           // Non-mobile: the sidebar is position:fixed with a CONSTANT width and collapses
@@ -116,8 +149,6 @@ export function AppSidebar({
           // after a drag: React and the gesture write the SAME element,
           // and two copies of the same strings would diverge at the first touch-up.
           width: isMobile ? mobileDrawerStyle(sidebarCollapsed).width : `${sidebarWidth}px`,
-          // Starts below the signing-key alarm banner (personKeyAlarm.ts) when it is up.
-          ...(isMobile ? {} : { top: 'var(--person-key-alarm-h, 0px)' }),
           transform: isMobile
             ? mobileDrawerStyle(sidebarCollapsed).transform
             : (sidebarCollapsed ? 'translateX(-100%)' : 'translateX(0)'),
@@ -153,11 +184,12 @@ export function AppSidebar({
           // already ends one step above the list. With the strip it is 40 and
           // their ink ends 3px above: the list adds the other half of the
           // column's step. Either way the painted gap under the header is one
-          // step, as between two cards (HDRGAP-01).
+          // step, as between two cards (HDRGAP-01). The header floats over
+          // the list, so its own height is part of that room.
           paddingTop: isMobile ? 0 : 'var(--sat)',
           [SIDEBAR_SCROLL_TOP_PROPERTY as string]: isMobile
             ? `calc(var(--sat, 0px) + ${COLUMN_GAP}px)`
-            : `${(COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2)}px`,
+            : `${chromeRowPx(tabStrip) + COLUMN_GAP - (chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2}px`,
           // The column is `fixed inset-y-0`: it escapes the root's padding, so
           // it reserves the bottom band itself. And it reserves it INSIDE the
           // scroller, not as the column's padding: the button row has no
@@ -167,7 +199,15 @@ export function AppSidebar({
           // scrolling the tabs pass under them instead of being cut in half
           // on the edge.
           paddingBottom: 0,
-          [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: 'calc(var(--mobile-chrome-h, 0px) + var(--mobile-transport-h, 0px))',
+          [SIDEBAR_SCROLL_BOTTOM_PROPERTY as string]: isMobile
+            // While the drawer is away its room stays the one it had: a chat takes
+            // the row off the screen, and a list left at its end would come back moved.
+            ? `calc(${sidebarCollapsed ? MOBILE_BAR_HEIGHT : 'var(--mobile-chrome-h, 0px)'} + var(--mobile-transport-h, 0px))`
+            : 'var(--sidebar-foot-h, 0px)',
+          // The ground of the header and of the foot is drawn as a tab: the rows' side inset, and a tab's
+          // height inside the header's row (`.sidebar-float` in index.css).
+          ['--sidebar-float-inset' as string]: `${ROW_INSET}px`,
+          ['--sidebar-head-inset' as string]: `${(chromeRowPx(tabStrip) - TAB_BUTTON_PX) / 2}px`,
         }}
       >
 
@@ -176,20 +216,16 @@ export function AppSidebar({
           tabStrip={tabStrip}
           topicsMenu={topicsMenu}
           onWSMessage={onWSMessage}
-          setSearchScope={setSearchScope}
-          setShowSearch={setShowSearch}
-          handleQuickCreateTopic={handleQuickCreateTopic}
-          handleStandaloneAddPane={handleStandaloneAddPane}
           onToggleSidebar={onToggleSidebar}
         />
 
         {/* SidebarControls removed: search is now the inline header input,
             view-mode + archived toggles live in the Topics ▾ menu, and ⌘K
-            (CommandPalette) remains via setShowSearch / the keyboard shortcut. */}
+            (the field, ⌘K) remains via setShowSearch / the keyboard shortcut. */}
         {/* topicsError ("Using cached data, server unreachable") moved to the
             bottom SidebarStatusBar, see <SidebarStatusBar dataNotice={…} />. */}
 
-        <div ref={sidebarContentRef} className="flex-1 flex flex-col min-h-0" data-testid="sidebar-topic-list">
+        <div ref={sidebarContentRef} className="sidebar-float-list flex-1 flex flex-col min-h-0" data-testid="sidebar-topic-list">
           {children}
         </div>
 
@@ -203,14 +239,13 @@ export function AppSidebar({
             this slot, or the banner sits BEHIND the row. Measured 04/10 at
             390x844: only its eyebrow and the X peeked out, and a tap on the
             centre of the reload button landed on the search button. */}
-        <div
-          data-update-slot
-          className="flex-shrink-0 empty:hidden"
-          style={{
-            paddingInline: ROW_INSET,
-            paddingBottom: isMobile ? `calc(${ROW_INSET}px + var(${SIDEBAR_SCROLL_BOTTOM_PROPERTY}, 0px))` : ROW_INSET,
-          }}
-        />
+        <div ref={footRef} className={isMobile ? 'contents' : 'sidebar-float sidebar-float-bottom bottom-0'}>
+        {!isMobile && <span aria-hidden className={SIDEBAR_FLOAT_GROUND} />}
+        {!isMobile && (
+          <div data-update-slot className="empty:hidden" style={{ paddingInline: ROW_INSET, paddingBottom: ROW_INSET }}>
+            {!sidebarCollapsed && <SystemNoticeBar />}
+          </div>
+        )}
 
         {/* THE FOOT OF THE COLUMN KEEPS THE IDENTITY, and nothing else.
 
@@ -228,27 +263,18 @@ export function AppSidebar({
         {!isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.identityBand">
           <SidebarStatusBar
-            wsStatus={wsStatus}
-            dataNotice={topicsError}
             // THE COMMANDS OF THE COLUMN COME DOWN HERE. On the desktop the
             // user card is the only door of the chrome: archived, view,
-            // panels, history, settings and the state of the machine live in
+            // history, settings and the state of the machine live in
             // its menu, not in a dropdown hanging off the title.
             commands={{
-              showArchived: sidebar.showArchived,
-              onToggleArchived: () => { sidebar.toggleShowArchived(); },
-              viewMode: sidebar.viewMode,
-              onViewModeChange: sidebar.setViewMode,
               preferences: menuPreferences,
-              splitLayoutAvailable,
-              onOpenHistory: () => { setSearchScope('history'); setShowSearch(true); },
               onOpenChangelog: (version) => setShowChangelogFromMenu(version),
-              onReopenClosedTab: handleReopenClosedTab,
-              onOpenHistoryUrl: openHistoryUrl,
             }}
           />
         </ErrorBoundary>
         )}
+        </div>
       </div>
 
       {/* THE PHONE'S FIVE DOORS, search · pencil · task · waiting · profile.
@@ -256,35 +282,27 @@ export function AppSidebar({
           fingers even with the drawer shut, or the board switch would be a
           one-way street (board open, the button back to the list gone with the
           column). That is also why it paints itself instead of inheriting the
-          sidebar's chrome. The pencil is the SAME `PaneAddMenu` as the
-          desktop, wearing the row's face: the list of things to create is one,
-          the tap opens a chat straight away and the long press opens the whole
-          menu (A6). */}
+          sidebar's chrome. The pencil opens a chat straight away, and the
+          field of a new tab when it is held (A6). */}
       {/* THE TRANSPORT ALARM ON THE PHONE. The «Offline» / «Reconnecting…» /
           «cached data» rows lived ONLY inside the `{!isMobile && …}` block of
           the bar at the foot of the column, i.e. they did not exist at all on
           the device that actually loses the network. Here they are outside the
           drawer, like the bottom row: visible without opening anything. The
           identity band stays desktop-only, which is the other half. */}
+      <ErrorBoundary fallbackMessageKey="crash.transportBand">
+        <NoticeSources wsStatus={wsStatus} dataNotice={topicsError} />
+      </ErrorBoundary>
       {isMobile && (
         <ErrorBoundary fallbackMessageKey="crash.transportBand">
-          <MobileTransportBand wsStatus={wsStatus} dataNotice={topicsError} keyboardVisible={viewportHeight !== null} />
+          <MobileTransportBand keyboardVisible={keyboardUp} drawerOpen={!sidebarCollapsed} />
         </ErrorBoundary>
       )}
 
       <MobileChromeBar
         onSearch={() => { setSearchScope('all'); setShowSearch(true); }}
         addSlot={
-          <PaneAddMenu
-            scope="standalone"
-            onNewChat={() => handleQuickCreateTopic()}
-            onAddPane={handleStandaloneAddPane}
-            triggerVariant="bar"
-            // A6: the pencil. The menu brings its own name and title (i18n
-            // inside `PaneAddMenu`), where the trigger lives too: two literals
-            // here would be the only check-ui-language hits left in the file.
-            quickChat
-          />
+          <NewTabButton onNewChat={() => { void handleQuickCreateTopic(); }} onNewTab={openNewTab} triggerVariant="bar" />
         }
         boardInFront={boardInFront}
         onToggleBoard={handleMobileBoardToggle}
@@ -292,6 +310,7 @@ export function AppSidebar({
         // be two different predicates, and between 768 and 1023 on touch the
         // row lit up over a desktop layout with its switch stuck one-way.
         mobile={isMobile}
+        hidden={chatInFront && sidebarCollapsed}
         // THE Profile PANE, no longer the Settings modal.
         //
         // It led to Settings → Profile, i.e. into a panel that opens
@@ -306,7 +325,6 @@ export function AppSidebar({
         // an empty queue it opens the Waiting page (the Inbox's Now) instead
         // of staying mute. One prop, so detaching it silences both branches.
         onNextWaiting={() => window.dispatchEvent(new CustomEvent(waitingCount === 0 ? OPEN_INBOX_EVENT : NEXT_WAITING_EVENT))}
-        loadAlarm={wsStatus !== 'connected' || !!topicsError}
       />
     </>
   );

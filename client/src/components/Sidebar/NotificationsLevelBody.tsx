@@ -2,11 +2,14 @@
  * THE CONTENT OF THE NOTIFICATIONS LEVEL (USERMENU-03), loaded when the level
  * opens. The row that opens it is `NotificationsLevel`.
  */
+import { getProjectLabel, useProjectNames } from '../../lib/projectLabel';
+import '../../lib/i18n-settings-words';
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, BellOff, Check, Moon, Smartphone } from 'lucide-react';
 import type { AppSettings } from '../../types';
 import { notificationStatus, requestNotificationPermission, type NativeNotificationStatus } from '../../lib/shell/app';
-import { describeNativeNotifications, notificationPermissionAction } from '../../lib/notificationStatus';
+import { describeNativeNotifications } from '../../lib/notificationStatus';
+import { notificationPermissionAction } from '../../lib/notificationPermission';
 import { focusGateState, FULL_DISK_ACCESS_URL, type FocusGateState } from '../../lib/shell/focus';
 import { openExternalOnce } from '../../lib/openExternal';
 import { usePushNotifications } from '../../hooks/usePushNotifications';
@@ -16,7 +19,7 @@ import { SubmenuItem } from '../Shared/SubmenuItem';
 import { Segmented } from '../Shared/Segmented';
 import { Switch } from '../Shared/Switch';
 import { LevelHeading, SwitchRow } from './PreferenceRow';
-import type { MenuPreferences } from './AppearanceLevel';
+import type { MenuPreferences } from './menuPreferences';
 import { useHubEverRead } from '../../state/hubLive';
 import { apiFetch } from '../../lib/shell/net';
 
@@ -236,8 +239,6 @@ function PushLevels() {
         icon={Smartphone}
         label={tr('notif.level.thisDevice')}
         testId="notif-this-device"
-        minWidth={288}
-        maxWidth={340}
         tail={
           <span className={`max-w-24 flex-shrink-0 truncate text-mini ${subscribed && thisDevice?.enabled ? 'text-app-text-tertiary' : tone}`}>
             {subscribed ? (thisDevice?.enabled === false ? tr('notif.level.off') : tr('notif.level.on')) : tr('notif.level.notSubscribed')}
@@ -309,8 +310,6 @@ function PushLevels() {
           icon={Smartphone}
           label={tr('notif.push.others')}
           testId="notif-other-devices"
-          minWidth={260}
-          maxWidth={340}
           tail={<span className="flex-shrink-0 text-mini tabular-nums text-app-text-tertiary">{others.filter((d) => d.enabled).length}/{others.length}</span>}
         >
           <div className="max-h-65 overflow-y-auto py-1">
@@ -334,11 +333,6 @@ function PushLevels() {
   );
 }
 
-/** The last segment of a path: the name the column shows. */
-function projectName(path: string): string {
-  return path.split('/').filter(Boolean).pop() ?? path;
-}
-
 /**
  * The projects you muted, and the gesture to bring them back.
  *
@@ -349,6 +343,7 @@ function MutedProjects({ settings, onChange }: {
   settings: AppSettings;
   onChange: (next: string[]) => void;
 }) {
+  useProjectNames();
   const tr = useT();
   const muted = settings.mutedProjects ?? [];
   if (muted.length === 0) return null;
@@ -359,7 +354,7 @@ function MutedProjects({ settings, onChange }: {
       {muted.map((path) => (
         <div key={path} data-testid={`muted-project-${path}`} title={path} className="flex items-center gap-2 px-3 py-1 text-compact coarse:min-h-11">
           <BellOff size={12} className="shrink-0 text-app-text-muted" />
-          <span className="min-w-0 flex-1 truncate text-app-text">{projectName(path)}</span>
+          <span className="min-w-0 flex-1 truncate text-app-text">{getProjectLabel(path)}</span>
           <button
             type="button"
             data-testid="muted-project-unmute"

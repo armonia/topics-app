@@ -45,8 +45,6 @@ export function LiveTerminalsLevel({ onClose }: { onClose: () => void }) {
       icon={SquareTerminal}
       label={tr('liveTerminals.trigger')}
       testId="live-terminals"
-      minWidth={260}
-      maxWidth={360}
     >
       <LiveTerminalsList onClose={onClose} />
     </SubmenuItem>
@@ -108,8 +106,7 @@ function LiveTerminalsList({ onClose }: { onClose: () => void }) {
               tail={<span className="truncate text-mini text-app-text-muted">{liveTerminalDetail(t)}</span>}
               testId={`live-terminals-row-${t.id}`}
               levelRole="dialog"
-              minWidth={420}
-              maxWidth={560}
+              width="panel"
             >
               <TerminalPeek terminal={t} />
             </SubmenuItem>
@@ -197,7 +194,7 @@ function TerminalPeek({ terminal }: { terminal: LiveTerminal }) {
           onChange={(e) => setText(e.target.value)}
           placeholder={tr('liveTerminals.inputPlaceholder')}
           aria-label={tr('liveTerminals.inputPlaceholder')}
-          className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text outline-none focus:border-app-accent"
+          className="min-w-0 flex-1 rounded-md border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text"
           disabled={gone}
           data-testid="live-terminals-input"
         />

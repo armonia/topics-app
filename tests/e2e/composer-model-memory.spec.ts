@@ -3,6 +3,7 @@ import { test } from "./fixtures/chat.fixture";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: si riparte dalla baseline del globalSetup.
 hermetic(test);
@@ -30,10 +31,10 @@ hermetic(test);
  */
 test.describe.serial("Composer — memoria del modello sulle chat nuove", () => {
   async function openNewChat(page: import("@playwright/test").Page) {
-    await page.getByTestId("pane-add-menu-trigger").first().click();
-    const menu = page.getByTestId("pane-add-menu");
+    await page.getByTestId("new-tab-button").first().click();
+    const menu = page.getByTestId("new-tab-create");
     await expect(menu).toBeVisible({ timeout: 5000 });
-    await menu.getByTestId("pane-add-menu-new-chat").click();
+    await menu.getByTestId("new-tab-create-new-chat").click();
   }
 
   test("la scelta resta sulla bozza e la eredita la chat nuova dopo", async ({ page, request }) => {
@@ -43,11 +44,11 @@ test.describe.serial("Composer — memoria del modello sulle chat nuove", () => 
 
     await openNewChat(page);
 
-    const picker = page.getByTestId("provider-model-picker").last();
-    await expect(picker).toBeVisible({ timeout: 15_000 });
-    await picker.click();
+    const picker = page.getByTestId("session-profile-pill").last();
+    await expect(modelDoor(page)).toBeVisible({ timeout: 15_000 });
+    await clickModel(page);
 
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await expect(popover).toBeVisible({ timeout: 5000 });
     // `claude-code` is the engine the isolated test server always has ready
     // (scripts/start-test-server.sh); "the first button" is "Claude (API)",
@@ -81,8 +82,8 @@ test.describe.serial("Composer — memoria del modello sulle chat nuove", () => 
 
     // (b) La chat nuova successiva parte gia' con quel modello.
     await openNewChat(page);
-    const nextPicker = page.getByTestId("provider-model-picker").last();
-    await expect(nextPicker).toBeVisible({ timeout: 15_000 });
+    const nextPicker = page.getByTestId("session-profile-pill").last();
+    await expect(modelDoor(page)).toBeVisible({ timeout: 15_000 });
     await expect(nextPicker).toHaveAttribute("data-model", chosen!, { timeout: 5000 });
   });
 });

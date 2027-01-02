@@ -10,12 +10,14 @@
  * filters as they are, so a chip never reads 0 because of itself. With Done
  * hidden a choice shows no closed card, so none is counted.
  */
+import '../../lib/i18n-board-words';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, EyeOff, Hash, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, EyeOff, Hash, ListChecks, Sparkles, Target } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { BoardTask } from '../../lib/board';
 import { CHANNEL_MARKS } from '../../lib/brandIcons';
 import { Menu } from '../Shared/Menu';
+import { ChipButton } from '../../ui/primitives/Chip';
 import { TOOLBAR_CONTROL_H, type BoardFilters } from './constants';
 import { NO_CHANNEL, channelPath, channelTree, countOwners, type ChannelNode } from './cardOrigin';
 import { BOARD_PRESET_STORAGE_KEY, presetFilters, taskMatchesFilters, type BoardPreset } from './taskFilter';
@@ -29,7 +31,7 @@ const chipBase = `flex ${TOOLBAR_CONTROL_H} shrink-0 items-center gap-1.5 whites
 const chipOn = 'border-primary bg-primary/15 text-app-text';
 const chipOff = 'border-app-border text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/5';
 
-export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName }: {
+export function OriginFilterBar({ tasks, doneShown, filters, onChange, personName, unversioned, proposals, wrap = false, part = 'all' }: {
   /** The board's cards before any filter. */
   tasks: readonly BoardTask[];
   /** Closed cards are on screen (the Done toggle, or the archive): only then do they count. */
@@ -37,6 +39,14 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   filters: BoardFilters;
   onChange: (next: BoardFilters) => void;
   personName: string | null;
+  /** Inside the phone's sheet: the chips wrap, nothing scrolls sideways. */
+  wrap?: boolean;
+  /** The open cards no version holds; absent where no project uses versions. */
+  unversioned?: { count: number; on: boolean; onToggle: () => void };
+  /** The triage proposals still to decide; absent where the server has no triage. */
+  proposals?: { count: number; onOpen: () => void };
+  /** «For you | All» alone (on the bar), the chips that live inside «All» alone (in the sheet), or both. */
+  part?: 'preset' | 'rest' | 'all';
 }) {
   const tr = useT();
   const owners = filters.owners ?? [];
@@ -70,11 +80,12 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
   };
   const toggleOwner = (key: string) => set({ owners: owners.includes(key) ? owners.filter((k) => k !== key) : [...owners, key] });
 
+  if (part === 'rest' && forYou && !unversioned && !proposals) return null;
   return (
-    <div role="group" aria-label={tr('board.filters.label')} data-testid="board-origin-filters" className="flex shrink-0 items-center gap-1 overflow-x-auto px-2 py-1 scrollbar-none">
-      <div role="radiogroup" aria-label={tr('board.filters.preset')} className="mr-1 flex shrink-0 items-center gap-px rounded-full bg-black/5 p-0.5 coarse:p-0 dark:bg-white/5">
+    <div role="group" aria-label={tr('board.filters.label')} data-testid={part === 'preset' ? 'board-origin-preset' : 'board-origin-filters'} className={wrap ? 'flex w-full flex-wrap items-center gap-1.5' : 'flex shrink-0 items-center gap-1'}>
+      {part !== 'rest' && <div role="radiogroup" aria-label={tr('board.filters.preset')} className={`flex shrink-0 items-center gap-px rounded-full bg-black/5 dark:bg-white/5 ${part === 'preset' ? '' : 'p-0.5 coarse:p-0'}`}>
         {/* Toolbar-height buttons (24px, never less: WCAG 2.5.8) in a 2px inset, so the
-            toggle is 28px and `BoardSkeleton` draws this row 28px tall too. Under a
+            toggle is 28px; on the title bar the inset goes and it is one height with the rest. Under a
             finger the buttons are the 44px target themselves and the inset goes. */}
         <button type="button" role="radio" aria-checked={forYou} data-testid="board-preset-mine" title={tr('board.filters.forYouTitle')}
           onClick={() => pick('forYou')}
@@ -84,10 +95,22 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
           onClick={() => pick('all')}
           className={`flex ${TOOLBAR_CONTROL_H} items-center rounded-full px-2.5 text-compact leading-4 ${everything ? 'bg-surface text-app-text shadow-sm' : 'text-app-text-secondary hover:text-app-text'}`}
         >{tr('board.filters.all')}</button>
-      </div>
+      </div>}
+
+      {unversioned && part !== 'preset' && (
+        <ChipButton aria-pressed={unversioned.on} data-testid="board-unversioned" title={tr('board.filters.unversionedTitle')}
+          onClick={unversioned.onToggle} className={`${chipBase} ${unversioned.on ? chipOn : chipOff}`}
+        ><Target className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.filters.unversioned')}<span className="tabular-nums text-app-text-muted">{unversioned.count}</span></ChipButton>
+      )}
+
+      {proposals && part !== 'preset' && (
+        <ChipButton data-testid="board-proposals" title={tr('board.triage.title')} onClick={proposals.onOpen} className={`${chipBase} ${chipOff}`}>
+          <ListChecks className="h-3 w-3 max-sm:hidden" aria-hidden="true" />{tr('board.triage.title')}<span className="tabular-nums text-app-text-muted">{proposals.count}</span>
+        </ChipButton>
+      )}
 
       {/* The owner, channel and in-progress filters live inside «All»: «For you» is one answer, not a set of knobs. */}
-      {!forYou && shownOwners.map(({ key, count }) => {
+      {!forYou && part !== 'preset' && shownOwners.map(({ key, count }) => {
         const on = owners.includes(key);
         const label = ownerLabel(key, tr);
         return (
@@ -98,8 +121,8 @@ export function OriginFilterBar({ tasks, doneShown, filters, onChange, personNam
         );
       })}
 
-      {!forYou && <>
-      <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />
+      {!forYou && part !== 'preset' && <>
+      {!wrap && <span className="mx-1 h-4 w-px shrink-0 bg-app-border" aria-hidden="true" />}
       <ChannelPicker tree={tree} noChannel={noChannel} selected={channels} onChange={(next) => set({ channels: next })} />
       <button type="button" aria-pressed={!!filters.needsMe} data-testid="board-needs-me" title={tr('board.filters.needsMeTitle')}
         onClick={() => set({ needsMe: !filters.needsMe })} className={`${chipBase} ${filters.needsMe ? chipOn : chipOff}`}
@@ -138,7 +161,7 @@ function ChannelPicker({ tree, noChannel, selected, onChange }: {
         onClick={() => setOpen((v) => !v)} title={tr('board.filters.channelTitle')}
         className={`${chipBase} ${selected.length ? chipOn : chipOff}`}
       >{Mark ? <Mark className="h-3 w-3" aria-hidden /> : <Hash className="h-3 w-3" aria-hidden="true" />}<span className="max-w-40 truncate">{summary}</span><ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" /></button>
-      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} minWidth={280} className="max-h-[60vh] overflow-y-auto py-1" testId="board-channel-menu" ariaLabel={tr('board.filters.channel')}>
+      <Menu open={open} anchorRef={btnRef} onClose={() => setOpen(false)} width="list" className="max-h-[60vh] overflow-y-auto py-1" testId="board-channel-menu" ariaLabel={tr('board.filters.channel')}>
         <MenuRow on={!selected.length} label={tr('board.filters.channelAny')} onClick={() => onChange([])} depth={0} />
         {rows.length === 0 && <p className="px-3 py-2 text-mini text-app-text-muted">{tr('board.filters.channelEmpty')}</p>}
         {rows.map((n) => {

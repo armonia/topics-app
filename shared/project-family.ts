@@ -23,10 +23,6 @@ import { projectIdForPath } from "./board";
 export const MERGE_MODES = ["accorpa", "separa"] as const;
 export type MergeMode = (typeof MERGE_MODES)[number];
 
-export function isMergeMode(v: unknown): v is MergeMode {
-  return typeof v === "string" && (MERGE_MODES as readonly string[]).includes(v);
-}
-
 /** What the family logic needs from a `projects` row. */
 export interface FamilyRow {
   /** `projects.id`. */
@@ -42,6 +38,15 @@ export interface FamilyRow {
 /** The board id of a row (the key tasks are filed under). */
 export function boardIdOfRow(row: Pick<FamilyRow, "path">): string {
   return projectIdForPath(row.path.replace(/[\\/]+$/, ""));
+}
+
+/**
+ * A registered project that stands by itself: nobody merged it, or it was
+ * separated on purpose. It keeps its own row and board even when its folder is
+ * a git worktree of another project (WORKTREE-STD-06).
+ */
+export function standsAlone(row: Pick<Partial<FamilyRow>, "parentId" | "mergeMode" | "archived">): boolean {
+  return !row.archived && (!row.parentId || row.mergeMode === "separa");
 }
 
 /**
@@ -83,6 +88,12 @@ export interface BoardFamilyLink {
   /** Row ids, for the PATCH that changes the link. */
   rowId: string;
   parentRowId: string;
+  /**
+   * The child is a linked git worktree (or its folder is gone): another checkout
+   * of the same work, not a project of its own inside a folder. Only the server
+   * can tell; absent means unknown, read as a checkout.
+   */
+  linkedCheckout?: boolean;
 }
 
 /** Every child with a live parent, as board ids. Archived rows and dangling parents are left out. */

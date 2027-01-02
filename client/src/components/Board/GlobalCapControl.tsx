@@ -47,9 +47,12 @@
  * in the other without a reload, and why another window's `board:global-cap`
  * broadcast enters through a single door.
  */
+import '../../lib/i18n-board-words';
 import { useRef, useState, type ReactNode } from 'react';
 import { Segmented } from '../Shared/Segmented';
-import { ChevronRight, Monitor } from 'lucide-react';
+import { FIELD_FILL } from '../../ui/primitives/Field';
+import { useFieldHelp } from './useFieldHelp';
+import { Monitor } from 'lucide-react';
 import { useActiveLocale, useT } from '../../hooks/useT';
 import {
   GLOBAL_CAP_MAX, GLOBAL_CAP_MIN, GLOBAL_CAP_OFF,
@@ -71,6 +74,8 @@ import {
   saveGlobalCap,
   useGlobalDispatchCap,
 } from '../../state/globalDispatchCap';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /** The text tone of each band. The three pairs are the ones measured AA on both
  *  themes in `popoverStyles`; a colour picked here by eye would fail one of them. */
@@ -197,8 +202,19 @@ function CapChoice({ overflow }: { overflow?: OverflowSwitch }) {
           {replay && <p data-testid="global-cap-replay">{tr('board.dispatch.replay', { would: fmt(replay.would), actual: fmt(replay.actual) })}</p>}
         </div>
       )}
-      {overflow && (
-        <label className="flex min-h-6 cursor-pointer items-center justify-between gap-3 coarse:min-h-11" title={tr('board.settings.overflowTitle')}>
+      {overflow && <OverflowRow overflow={overflow} />}
+    </div>
+  );
+}
+
+/** Where heavy work goes when this Mac is full. */
+function OverflowRow({ overflow }: { overflow: OverflowSwitch }) {
+  const tr = useT();
+  const help = useFieldHelp(tr('board.dispatch.toPc'), tr('board.settings.overflowTitle'));
+  return (
+    <div>
+      <div className="flex items-center gap-1">
+        <label className="flex min-h-6 flex-1 cursor-pointer items-center justify-between gap-3 coarse:min-h-11">
           <span className="flex min-w-0 items-start gap-2">
             <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0 text-app-text-secondary" aria-hidden="true" />
             <span className="min-w-0">
@@ -215,7 +231,9 @@ function CapChoice({ overflow }: { overflow?: OverflowSwitch }) {
             className={`relative h-4 w-7 shrink-0 rounded-full transition-colors ${overflow.checked ? 'bg-emerald-500' : 'bg-black/10 dark:bg-white/20'}`}
           ><i className={`absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all ${overflow.checked ? 'left-3.5' : 'left-0.5'}`} /></button>
         </label>
-      )}
+        {help.button}
+      </div>
+      {help.note}
     </div>
   );
 }
@@ -257,7 +275,7 @@ export function ChecksFloorField() {
   return (
     <details className="group space-y-1 pt-1.5" data-testid="checks-floor-control">
       <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini font-semibold uppercase tracking-wide text-app-text-muted hover:text-app-text-secondary coarse:min-h-11">
-        <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+        <FoldArrow />
         {tr('board.checksFloor.fold')}
       </summary>
       <p className="text-mini font-semibold uppercase tracking-wide text-app-text-muted">
@@ -276,7 +294,7 @@ export function ChecksFloorField() {
           onChange={(e) => { const v = e.target.value; setDraft(v); }}
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') commit((e.target as HTMLInputElement).value); }}
-          className="w-20 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none"
+          className={`w-20 shrink-0 px-1.5 py-0.5 text-right ${FIELD_FILL}`}
         />
       </label>
       {/* OFF IS A STATE WITH A NAME. A numeric field that changes meaning at one
@@ -333,7 +351,7 @@ function HowItWorks({ children }: { children: ReactNode }) {
   return (
     <details className="group" data-testid="global-cap-details">
       <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted hover:text-app-text-secondary coarse:min-h-11">
-        <ChevronRight size={10} className="transition-transform group-open:rotate-90" aria-hidden="true" />
+        <FoldArrow />
         {tr('board.dispatch.howItWorks')}
       </summary>
       <div className="mt-1 space-y-1 text-mini leading-snug text-app-text-faint">{children}</div>
@@ -414,7 +432,7 @@ function CountBrake({ quiet }: { quiet: boolean }) {
       {quiet ? (
         <details className="group" data-testid="global-cap-mode-fold">
           <summary className="flex min-h-6 cursor-pointer list-none items-center gap-1 text-mini text-app-text-muted coarse:min-h-11">
-            <ChevronRight size={10} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" />
+            <FoldArrow />
             {tr(mode === 'auto' ? 'board.dispatch.parallelAuto' : mode === 'fixed' ? 'board.dispatch.fixed' : 'board.dispatch.noLimit')}
           </summary>
           <div className="pt-1">{modeSelector}</div>
@@ -438,7 +456,7 @@ function CountBrake({ quiet }: { quiet: boolean }) {
             max={GLOBAL_CAP_MAX}
             value={lastFixed}
             onChange={(e) => { void saveGlobalCap({ max: Number(e.target.value) }); }}
-            className="w-14 shrink-0 rounded bg-black/5 dark:bg-white/5 px-1.5 py-0.5 text-right text-app-text outline-none"
+            className={`w-14 shrink-0 px-1.5 py-0.5 text-right ${FIELD_FILL}`}
           />
         </label>
       )}

@@ -86,10 +86,21 @@ The system SHALL load within acceptable time thresholds and SHALL NOT block the 
 - **WHEN** user clicks the topic
 - **THEN** the chat content is visible within 500ms
 
+#### Scenario: A long chat opens within the same budget as any other gesture
+- **GIVEN** a chat of 1,300 messages and 3 MB of steps that this device never opened
+- **WHEN** the person clicks its tab
+- **THEN** its last message is painted within 100 ms at the median and 250 ms at the most
+- **AND** on the server the first page of its history costs no more than twice the ratio measured against the same reads made by hand on one connection
+
 #### Scenario: No render-blocking resources after initial load
 - **GIVEN** the app is loaded
 - **WHEN** user interacts
 - **THEN** no long tasks (>50ms) block the main thread during normal interaction
+
+#### Scenario: The command palette veil dims without blurring
+- **GIVEN** a desktop window
+- **WHEN** the command palette is open
+- **THEN** its veil applies no backdrop filter, so a keystroke repaints the card without filtering the app behind it again
 
 Il codice di una pane APERTA non è un chunk pigro. Ogni corpo di pane è un
 `React.lazy`, giusto per una pane mai aperta; per quella che si sta guardando al
@@ -481,7 +492,9 @@ dal contare i confini invece degli intervalli: se il numero mente, ogni diagnosi
 che ci si appoggia parte storta.
 
 A RIPOSO la sonda SHALL DORMIRE fra una raffica e l'altra — è tutto il punto di non
-contare i fotogrammi a tempo pieno. In modalità attiva le finestre consecutive
+contare i fotogrammi a tempo pieno. Una raffica a riposo SHALL chiudersi dopo 24
+fotogrammi (o 400 ms, il primo che arriva): su uno schermo a 120 Hz la sonda
+SHALL NOT chiedere più fotogrammi che a 60. In modalità attiva le finestre consecutive
 SHALL concatenarsi senza perdere un fotogramma al cambio.
 
 Lo smontaggio SHALL fermare il ciclo.
@@ -629,6 +642,20 @@ La lettura di una misura SHALL rifiutare un documento valido di FORMA sbagliata.
 - **GIVEN** un gesto presente nel riferimento e assente nell'inceppata
 - **THEN** SHALL essere nominato
 
+### Requirement: MEM-CURE-03 — A window drawn many times lets go of the earlier draws
+
+A callback a project window or a chat group keeps across draws SHALL NOT hold
+the draw it was born in. A function handed to a hook at every draw, held by a
+memoized callback of that hook, forms a chain with one link per draw, and each
+link keeps a map of all the chats: on 1 January the window grew by about 3 MB of
+heap a minute with nobody touching it. A function that closes such a chain SHALL
+have one identity and hold nothing of the render that made it.
+
+#### Scenario: the chats and the tabs change in turns
+- **GIVEN** a project window drawn forty times, its chats and its tabs changing in turns
+- **WHEN** the memory is collected
+- **THEN** fewer than eight of the forty maps of chats are still alive
+
 ### Requirement: MEM-BENCH-01 — Il banco della memoria sbaglia in SILENZIO, e questi sono i tre modi
 
 Un banco fallisce rumorosamente quando non riesce ad accendere un server.
@@ -764,6 +791,13 @@ rosso quando il costo scala con la trascrizione — sia a orologio da parete sia
 thread principale, che sono due misure diverse e vanno guardate entrambe. Un
 rapporto appena DENTRO il limite SHALL restare verde.
 
+Il rapporto sul thread principale SHALL essere rosso solo se supera il suo limite E
+il divario fra lungo e corto supera 100 µs per pezzo: su una macchina veloce si
+dividono pochi microsecondi (25 contro 4, sullo stesso codice sano), mentre il
+difetto più piccolo che il banco deve vedere ne aggiunge circa 500. Il rapporto
+SHALL restare stampato anche quando il pavimento lo scusa. Il rapporto a orologio
+da parete NON SHALL avere un pavimento.
+
 Lo spostamento di disegno fuori dalla lista SHALL essere addebitato al flusso solo
 SOPRA la linea di partenza tranquilla, e SHALL essere NOMINATO chi si è mosso.
 
@@ -788,8 +822,30 @@ Il rapporto SHALL essere NIENTE — mai zero — con denominatore nullo o con un
 non numerico, e SHALL essere arrotondato a due decimali. La lettura SHALL
 rifiutare un documento valido che non è una misura.
 
+Una misura sola sopra un limite NON SHALL bastare per il rosso: il banco SHALL
+rimisurare, e SHALL essere rosso solo ciò che supera LO STESSO limite in due
+misure su tre. I limiti NON SHALL essere alzati per questo. Una prima misura
+pulita SHALL essere definitiva. Sul runner di CI, a codice piatto, il rapporto
+del testo vale 1,02 in mediana e supera 1,5 in 5 corse su 520 (23-26/12).
+
 #### Scenario: il costo scala con la trascrizione
 - **GIVEN** un pezzo che costa di più nel thread lungo
+- **THEN** il giudice SHALL essere rosso
+
+#### Scenario: uno sforamento che non si ripete
+- **GIVEN** un rapporto sopra il limite in una misura e sotto nelle due successive
+- **THEN** il banco SHALL essere verde, nominando lo sforamento non confermato
+
+#### Scenario: un rallentamento vero
+- **GIVEN** un ritardo finto che si ripete a ogni misura
+- **THEN** il banco SHALL essere rosso alla seconda
+
+#### Scenario: il thread principale lavora pochi microsecondi
+- **GIVEN** 25 µs per pezzo nel lungo e 4 nel corto
+- **THEN** il giudice SHALL essere verde, con il rapporto stampato
+
+#### Scenario: il thread principale paga il difetto iniettato
+- **GIVEN** 715 µs per pezzo nel lungo e 117 nel corto
 - **THEN** il giudice SHALL essere rosso
 
 #### Scenario: una misura senza testimone della lunghezza
@@ -852,9 +908,25 @@ in cui atterra.
 SHALL essere misurato l'assorbimento della STESSA raffica in un trascritto LUNGO
 e in uno CORTO, e il rapporto SHALL essere pubblicato in un rapporto.
 
+La raffica SHALL essere consegnata dalla pagina stessa sulla socket dell'app, un
+frame per compito, e SHALL attraversare la stessa ricezione di un frame del server
+(lettura, controllo dello schema, gestori). Il pilota del banco NON SHALL spedire i
+frame uno a uno: ogni sua spedizione costava in proporzione ai passi già registrati
+dal test, e il rapporto misurava lui (2,4 con il lungo per primo, 0,45 a ordine
+invertito, su un client piatto).
+
+Il risultato NON SHALL dipendere da quale trascritto si misura per primo: il
+riempimento delle due chat SHALL ricadere su un test che non misura niente.
+
 #### Scenario: la stessa raffica nelle due lunghezze
 - **GIVEN** un trascritto lungo e uno corto
 - **THEN** SHALL essere misurato l'assorbimento di entrambi
+
+#### Scenario: la consegna non dipende dall'ordine dei test
+- **GIVEN** due trascritti riempiti prima delle misure
+- **WHEN** parte una raffica
+- **THEN** ogni frame SHALL arrivare ai gestori del client dalla sua socket, uno per compito, in ordine, senza una spedizione del pilota
+- **AND** il primo test del banco NON SHALL misurare nessuno dei due trascritti
 
 ### Requirement: DRAGFR-01 — Il tempo di fotogramma DURANTE un trascinamento si misura, e non è il cancello
 
@@ -1378,15 +1450,14 @@ same order with the same values.
 
 `GET /api/boards/:projectId/tasks?doneLimit=N` SHALL send every open card of
 the board (merged child boards included) and only the N most recently closed
-ones, with `doneTotal` counting every closed card. The board asks for 120 only
-while no view draws a closed card: Done hidden (the default), outside the
-workflow view. There the origin chips (owners, channels, «Needs you») count only
-what their choice would show, so without the closed cards. With Done on screen,
-and in the workflow view, the board SHALL read the whole list as before, one
-request without `doneLimit` when it opens: filters, search and chips see every
-closed card. Turning Done on over a capped answer SHALL send one full read, and
-until it lands the flat Done column adds the missing cards to its count and to
-its "show more". Past the N most recent, the capped list SHALL still carry the
+ones, with `doneTotal` counting every closed card. The board asks for 120, and
+for the older ones a page at a time when the flat Done column is asked for more
+(FEEDCOST-06): until they arrive the column adds them to its count and to its
+"show more". Where Done is on screen and no number can be placed (a search or a
+filter on closed cards, a lane, the merged column, another view) and in the
+workflow view, the board SHALL read every closed card, so that what is shown and
+counted is complete. In the flat columns the origin chips (owners, channels,
+«Needs you») count the closed cards on hand. Past the N most recent, the capped list SHALL still carry the
 closed cards the board reads with Done hidden: those whose delivery never reached
 main (the Delivery control), the closed parents of its open steps, and each
 project's last 50 closed cards with agent time (the countdown estimate).
@@ -1496,23 +1567,26 @@ the 88 `[DB-SLOW]` lines of the day. With the indexes of migration 2026102412000
 ### Requirement: DBSLOW-04 — The memory queue reads only the cards waiting for memory
 
 The snapshot of the memory queue, rebuilt after every dispatcher tick and every
-run that ends, SHALL ask the board feed only for the cards parked on memory, by
-id, and SHALL NOT hydrate every todo root of every board. With no card waiting
-the id set SHALL be empty and the feed SHALL answer it without a query. A narrow
-read that fails SHALL give an empty queue, as an unavailable feed always did.
+run that ends, SHALL read the running cards and the cards parked on memory by
+id, with only the fields the queue decides on, and SHALL NOT hydrate any card.
+A full card SHALL be read only to announce one whose place in the queue changed,
+all of them in one batch; with nothing changed there SHALL be no notice and no
+full read. A narrow read that fails SHALL give an empty queue, as an unavailable
+feed always did.
 
 On 16/12/2026 the `[LAG-PROFILE]` lines of the stalls at load1 6-63 named
 `notifyMemoryQueue -> list -> all` under the dispatcher tick, over a second each
-under CPU contention, to keep the few cards waiting for memory.
+under CPU contention. On 22/12/2026 13 profiles of 41 still named
+`notifyMemoryQueue`, hydrating each card it read.
 
-#### Scenario: one card waits for memory
-- **GIVEN** three queued todo cards, one of them parked on memory
-- **WHEN** the snapshot is rebuilt
-- **THEN** the feed SHALL be asked once, for that card's id only, and the queue SHALL hold it
+#### Scenario: nothing changed
+- **GIVEN** one running card and two parked on memory, already announced
+- **WHEN** the queue is notified again
+- **THEN** only the narrow reads SHALL run and no card SHALL be announced
 
-#### Scenario: nobody waits
-- **WHEN** no card is parked on memory
-- **THEN** the feed SHALL receive an empty id set and the queue SHALL be empty
+#### Scenario: a card leaves the queue
+- **WHEN** one of the two waiters stops waiting
+- **THEN** it and the one that moved up SHALL be read in one batch and announced
 
 ### Requirement: DBSLOW-05 — Changing one topic reads that topic, not all of them
 
@@ -1709,6 +1783,10 @@ fondo, SENZA aspettare la risposta della prima pagina. La risposta conferma le
 righe a schermo, oppure aggiunge in fondo quelle arrivate nel frattempo, come un
 messaggio che arriva sotto gli occhi.
 
+Finché le righe non ci sono, l'anteprima dell'ultimo messaggio SHALL avere la
+stessa colonna e la stessa larghezza di testo della riga che ne prende il posto:
+aprire una chat NON SHALL far andare a capo in modo diverso le stesse parole.
+
 La risposta NON SHALL anteporre righe a una lista già scoperta: quando la copia è
 più corta della pagina (la fine di un turno la riscrive dimezzandola finché sta nel
 tetto in byte), le righe della pagina sopra la prima della copia restano fuori come
@@ -1724,7 +1802,7 @@ coda è dipinta e intera, e diventa autorevole quando arriva la risposta.
 - **GIVEN** una chat di 220 messaggi letta fino in fondo, con la copia locale scritta
 - **AND** la richiesta della prima pagina trattenuta per 1,5 s
 - **WHEN** la persona ricarica
-- **THEN** la pane non è mai vuota: scheletro o righe dal suo primo frame
+- **THEN** la pane mostra le righe appena ci sono; lo scheletro solo se tardano oltre la soglia di CHAT-OPENWAIT-01
 - **AND** le righe compaiono entro 30 frame (misurati 14-16; prima 75), prima che il server risponda
 - **AND** nessuna riga si sposta, né all'arrivo della risposta
 

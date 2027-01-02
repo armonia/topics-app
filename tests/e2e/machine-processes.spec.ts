@@ -33,6 +33,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -41,6 +42,7 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { strainedMacAnswers } from "./helpers/strained-mac";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -110,12 +112,12 @@ test.describe("the machine's processes", () => {
   test("phone, 390 px: one column, the figures under each name, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await expect.poll(() => page.evaluate(() => {
         window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "processes" } }));
         return document.querySelector('[data-testid="machine-processes"]') !== null;
@@ -258,15 +260,15 @@ test.describe("the machine's processes", () => {
     // The entry exists only once this window has read the hub (HUBBR-04): a
     // palette opened before the first snapshot lands has none, so reopen it
     // until the snapshot is in, instead of racing it.
-    const search = page.getByPlaceholder(/Cerca topic/);
+    const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(async () => {
       if (await search.isVisible()) await page.keyboard.press("Escape");
       await page.keyboard.press("ControlOrMeta+k");
       await expect(search).toBeVisible({ timeout: 5_000 });
       await search.fill("Processi");
-      await expect(page.getByTestId("palette-processes")).toBeVisible({ timeout: 3_000 });
+      await expect(page.locator('[data-testid="new-tab-row"][data-kind="action"][data-value="processes"]')).toBeVisible({ timeout: 3_000 });
     }).toPass({ timeout: 30_000 });
-    await page.getByTestId("palette-processes").click();
+    await page.locator('[data-testid="new-tab-row"][data-kind="action"][data-value="processes"]').click();
     await expect(page.getByTestId(PANE)).toBeVisible({ timeout: 20_000 });
   });
 
@@ -330,7 +332,7 @@ test.describe("the machine's processes", () => {
     // The PC's last state is not shown as current either, nor is the header's "now".
     await expect(pane.getByTestId("machine-processes-pc")).toContainText("Stato non letto");
     await expect(pane.getByTestId("machine-processes-pc")).not.toContainText("Acceso");
-    await expect(pane.getByTestId("machine-processes-updated")).toContainText("Ultima lettura");
+    await expect(pane.getByTestId("machine-processes-updated")).toHaveText(/^fermo · aggiornato (ora|\d+[smhg] fa)$/);
     await page.screenshot({ path: testInfo.outputPath("vero-processi-macchina-hub-fermo.png") });
     hub = null;
   });

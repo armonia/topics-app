@@ -28,12 +28,14 @@ import { installFakeCli } from "./helpers/fake-claude-cli";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { E2E_HOME } from "./helpers/test-server";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 /** The removal of the fake CLI the running test installed. */
 let removeCli: (() => void) | null = null;
 // allow-italian: the exact aria-label shipped in i18n-chat-it.ts.
 const STOP = 'button[aria-label="Stop streaming"], button[aria-label="Ferma la risposta"]';
-const LINE = '[data-testid="background-work-line"]';
+/** The line says work is going on. */
+const AT_WORK = `${WORK_LINE} [data-loader-state]`;
 const ROW = '[data-testid="subagents-strip"] [data-testid="live-command-row"]';
 
 /** A port nobody listens on right now. */
@@ -119,7 +121,10 @@ test.describe("a server the chat started", () => {
       // The server answers on its port, and the chat is not waiting on it: no
       // waiting line (a push re-reads the status once its port is seen).
       await expect.poll(async () => (await request.get(`http://127.0.0.1:${port}/`).then((r) => r.text()).catch(() => "")), { timeout: 10_000 }).toBe("SRVCARD-OK");
-      await expect(page.locator(LINE)).toHaveCount(0, { timeout: 10_000 });
+      await expect(page.locator(WORK_LINE).getByTestId("chat-work-servers")).toHaveText("1", { timeout: 10_000 });
+      await expect(page.locator(AT_WORK)).toHaveCount(0, { timeout: 10_000 });
+      await expect(page.locator(WORK_LINE).getByTestId("chat-standing")).toHaveCount(0);
+      await openChatWork(page);
       // One row of the strip: its name and its address, and no wake.
       const row = page.locator(ROW).filter({ hasText: "SRVCARD-SERVER" });
       await expect(row).toHaveCount(1, { timeout: 5_000 });
@@ -151,7 +156,7 @@ test.describe("a server the chat started", () => {
       await row.getByTestId("live-work-stop").click();
       await expect(row).toHaveCount(0, { timeout: 10_000 });
       await expect.poll(async () => request.get(`http://127.0.0.1:${port}/`).then(() => "up", () => "down"), { timeout: 10_000 }).toBe("down");
-      await expect(page.locator(LINE)).toHaveCount(0);
+      await expect(page.locator(AT_WORK)).toHaveCount(0);
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
     }
@@ -163,6 +168,8 @@ test.describe("a server the chat started", () => {
     try {
       await chatPage.sendMessage("srvcard-wake");
       await expect(page.getByText("WAKE-STARTED").first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator(WORK_LINE)).toContainText("1 comando in corso", { timeout: 15_000 });
+      await openChatWork(page);
       const row = page.locator(ROW).filter({ hasText: "SRVCARD-WAKE" });
       await expect(row).toHaveCount(1, { timeout: 15_000 });
       // Its port is up, and the chat still waits on it: its row says that its end wakes the chat.

@@ -107,3 +107,46 @@ test("the cloud node gets no shield, and the slots field names its node", async 
   await expect(panel.getByRole("spinbutton", { name: /Node A/ })).toBeVisible();
   await expect(panel.getByRole("spinbutton", { name: /Cloud/ })).toBeVisible();
 });
+
+// The three health checks (MACHINE-80/81/82) ride beside the four security ones, only where
+// they apply. The local row opens all seven, each in the client's words; every width saves
+// its shot under `test-results/visual-proof/`, the folder CI uploads for the design review.
+const HEALTH = [
+  { key: "pressure", status: "warn", detail: "-", msgs: [{ code: "pressure.sustained", params: { hours: 3, gb: 6.2 } }] },
+  { key: "services", status: "warn", detail: "-", msgs: [{ code: "services.crashLoop", params: { n: 1, names: "com.example.sync" } }] },
+  { key: "backup", status: "ok", detail: "-", msgs: [{ code: "backup.age", params: { hours: 5 } }] },
+];
+
+for (const width of [375, 768, 1440, 3440]) {
+  test(`the local row lists Memory, Services and Backup beside the four checks at ${width}px`, async ({ page }, testInfo) => {
+    testInfo.annotations.push({ type: "spec", description: "MACHINE-80" });
+    await page.setViewportSize({ width, height: 900 });
+    await page.route("**/api/machines", (r) => r.fulfill({ json: { machines: [node("node-a", "Node A")] } }));
+    await page.route("**/api/machines/health", (r) => r.fulfill({
+      json: {
+        at: NOW,
+        machines: [
+          entry("local-1", "This computer", "local", "warn", NOW - 60, [...FOUR({ code: "updates.none" }, "ok"), ...HEALTH]),
+          entry("node-a", "Node A", "remote", "ok", NOW - 60, FOUR({ code: "updates.none" }, "ok")),
+        ],
+      },
+    }));
+    const level = await openDevices(page);
+    const mark = level.getByTestId("device-row").getByTestId("machine-security-mark");
+    await expect(mark).toHaveAttribute("data-status", "warn");
+    await mark.click();
+    const checks = level.getByTestId("machine-security-check");
+    await expect(checks).toHaveCount(7);
+    await expect(checks.nth(4)).toContainText(/Memory|Memoria/);
+    await expect(checks.nth(4)).toContainText(/Swap high \(6\.2 GB\) and read back from disk for 3 hours|Swap alto \(6\.2 GB\) e riletto dal disco da 3 ore/);
+    await expect(checks.nth(5)).toContainText(/Services|Servizi/);
+    await expect(checks.nth(5)).toContainText("com.example.sync");
+    await expect(checks.nth(6)).toContainText(/Backup/);
+    await expect(checks.nth(6)).toContainText(/Last backup 5 hours ago|Ultimo backup di 5 ore fa/);
+    await expect(checks.nth(4)).toHaveAttribute("data-status", "warn");
+    await expect(checks.nth(6)).toHaveAttribute("data-status", "ok");
+    await checks.last().scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `test-results/visual-proof/machine-health-checks-${width}.png` });
+  });
+}

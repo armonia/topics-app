@@ -114,7 +114,18 @@ describe("GATE-42: superseded runs cancel themselves", () => {
   });
   it("a closed PR enters CI's own concurrency group, with cancel-in-progress, and runs no job", () => {
     expect(closer.on.pull_request).toEqual({ types: ["closed"] });
-    expect(closer.concurrency?.group).toBe(ci.concurrency?.group);
+    // Evaluate both group expressions on real event contexts, never compare their text.
+    const key = (g: string | undefined, ctx: { ref: string; sha: string; pr?: number }) =>
+      g!.replace(/\$\{\{(.*?)\}\}/g, (_m, e: string) =>
+        String(new Function("github", `return (${e.replace(/github\.event\.pull_request\.number/g, "github.pr")})`)({ ref: ctx.ref, sha: ctx.sha, pr: ctx.pr })));
+    const sha = "7c7fbcef85";
+    const ciKey = (c: { ref: string; sha: string; pr?: number }) => key(ci.concurrency?.group, c);
+    const closeKey = (c: { ref: string; sha: string; pr?: number }) => key(closer.concurrency?.group, c);
+    // PR closed without merge: the same group as the PR's CI run, so it stops it.
+    expect(closeKey({ ref: "refs/heads/feature", sha, pr: 3857 })).toBe(ciKey({ ref: "refs/pull/3857/merge", sha: "abc" }));
+    // PR merged: the closed event carries ref main and the merge commit; it must not hit the push run on main.
+    expect(closeKey({ ref: "refs/heads/main", sha, pr: 5007 })).not.toBe(ciKey({ ref: "refs/heads/main", sha }));
+    expect(closeKey({ ref: "refs/heads/main", sha, pr: 5007 })).toBe(ciKey({ ref: "refs/pull/5007/merge", sha: "abc" }));
     expect(closer.concurrency?.["cancel-in-progress"]).toBe(true);
     for (const job of Object.values(closer.jobs)) expect(job.if).toContain("'never'");
   });

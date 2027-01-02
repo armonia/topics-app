@@ -39,7 +39,10 @@
  * default load threshold and under the memory one, which is exactly the state
  * that tells the verdict line's two axes apart.
  *
- * @covers KANBAN-75, KANBAN-12
+ *  - DROP-11  an explanation is not only a tooltip: a tap on the button beside
+ *    a field writes it under the row.
+ *
+ * @covers KANBAN-75, KANBAN-12, KANBAN-KICKOFF-RULES-01, KANBAN-FIELD-HELP-01
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -52,6 +55,7 @@ import { removeTmpDir } from "./helpers/file-project";
 import { openAdvanced, openCapMode } from "./helpers/open-cap-mode";
 import { openThisBoard } from "./helpers/open-this-board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { openBoardSettings } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -154,7 +158,7 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch");
+const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
 
 /** Writes the checks floor and waits for the PATCH that carries it to answer.
  *  The field commits on blur and does not await the call, so without this a
@@ -252,7 +256,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await page.setViewportSize({ width: 1000, height: 560 });
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await expect(panel(page)).toBeVisible();
     const m = (await menu(page).boundingBox())!;
     expect(m.y + m.height, "il pannello esce dal fondo della finestra").toBeLessThanOrEqual(560);
@@ -260,8 +264,11 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await openThisBoard(page);
     const last = panel(page).getByText("Alla consegna", { exact: true });
     await expect(last).not.toBeInViewport();
-    await panel(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    // The delivery section is now taller than this window, so its title and its
+    // last control are reached one after the other, never both at once.
+    await last.scrollIntoViewIfNeeded();
     await expect(last).toBeInViewport();
+    await panel(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
     await expect(page.getByTestId("board-deploy-command")).toBeInViewport();
   });
 
@@ -512,5 +519,71 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await again.scrollIntoViewIfNeeded();
     await panel(page).getByTestId("board-workflow-rules").screenshot({ path: join(SHOTS, "workflow-regole.png") });
     await page.screenshot({ path: join(SHOTS, "workflow-pannello.png") });
+  });
+
+  test("DROP-10: the rules for the agents are written from the panel and come back after a reload", async ({ page }) => {
+    // NO STUB: the claim is that the text reaches this board's row and returns.
+    await page.goto("/");
+    await openBoard(page);
+    await gear(page).click();
+    await openThisBoard(page);
+    const rules = panel(page).getByTestId("board-kickoff-rules");
+    await rules.scrollIntoViewIfNeeded();
+    // The field commits on blur without awaiting: wait for the write before reloading.
+    const written = page.waitForResponse(
+      (r) => /\/boards\/[^/]+\/settings/.test(r.url()) && r.request().method() === "PATCH" && r.ok(),
+      { timeout: 15000 },
+    );
+    await rules.fill("Run the unit tests before delivering.\nKeep the public API unchanged.");
+    await rules.blur();
+    await written;
+    await page.reload();
+    await openBoard(page);
+    await gear(page).click();
+    await openThisBoard(page);
+    const again = panel(page).getByTestId("board-kickoff-rules");
+    await again.scrollIntoViewIfNeeded();
+    await expect(again).toHaveValue("Run the unit tests before delivering.\nKeep the public API unchanged.");
+    // The real panel at the three widths the reviewer looks at.
+    for (const width of [375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      // The panel changes shape with the width and may close on the way: retried until the field holds.
+      await expect(async () => {
+        if (!(await again.isVisible())) {
+          await openBoardSettings(page);
+          await openThisBoard(page);
+        }
+        await again.scrollIntoViewIfNeeded({ timeout: 2_000 });
+      }).toPass({ timeout: 20_000 });
+      await page.screenshot({ path: join(SHOTS, `kickoff-rules-${width}.png`) });
+    }
+    // Put the board back as it was born.
+    await again.fill("");
+    await again.blur();
+  });
+
+  test.describe("under a finger", () => {
+    test.use({ hasTouch: true });
+
+    test("DROP-11: every explanation opens with a tap, and the tap does not flip the setting", async ({ page }) => {
+      await page.goto("/");
+      await openBoard(page);
+      await gear(page).click();
+      await openThisBoard(page);
+      const paused = panel(page).getByTestId("board-dispatch-paused");
+      const before = await paused.isChecked();
+      const help = panel(page).getByRole("button", { name: "Spiega «Metti in pausa questa board»" });
+      const note = panel(page).getByTestId("field-help-note");
+      await expect(note).toHaveCount(0);
+      await help.scrollIntoViewIfNeeded();
+      await help.tap();
+      await expect(note).toContainText("Ferma il dispatch di QUESTA board");
+      await expect(help).toHaveAttribute("aria-expanded", "true");
+      expect(await paused.isChecked()).toBe(before);
+      const box = (await help.boundingBox())!;
+      expect(Math.min(box.width, box.height), "a finger target under 44px").toBeGreaterThanOrEqual(44);
+      await help.tap();
+      await expect(note).toHaveCount(0);
+    });
   });
 });

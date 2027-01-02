@@ -47,7 +47,7 @@ const SPACE_ID = "space:card-seen";
 const SPACE_NAME = "Gruppo Visto";
 
 /** The implicit default group, which is always drawn and is never a registry
- *  record (`DEFAULT_SPACE_ID` / `DEFAULT_SPACE_LABEL` in the client). */
+ *  record (`DEFAULT_SPACE_ID` in the client). */
 const DEFAULT_SPACE_ID = "space:default";
 const DEFAULT_SPACE_NAME = "Principale";
 

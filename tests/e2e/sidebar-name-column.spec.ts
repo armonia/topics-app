@@ -160,15 +160,14 @@ test.describe("sidebar: the name column", () => {
       bare.some((n) => n.kind === "project"),
       "the seeded project (no favicon) must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | "),
     ).toBe(true);
-    // Since LAYOUT-43 a project's accordion trails its title, so a bare
-    // project name opens its card: never right of a bare chat name. Each kind
-    // still starts at ONE x, as every bare name did on main.
+    // A project's arrow leads its name (LAYOUT-48), so its name starts one arrow
+    // after a bare chat's, which has nothing before it. Each kind starts at ONE x.
     const bareProjects = bare.filter((n) => n.kind === "project");
     const bareChats = bare.filter((n) => n.kind !== "project");
     expect(bareChats.length, "the seeded plain chat must draw no glyph box: " + topNames.map((n) => `${n.kind}:${n.text} glyph=${n.hasGlyph}`).join(" | ")).toBeGreaterThan(0);
     const projectStarts = [...new Set(bareProjects.map((n) => n.left))];
     expect(projectStarts.length, `bare project names start at ${projectStarts.join(", ")}`).toBe(1);
-    expect(projectStarts[0]!, "a bare project name starts right of the bare chats").toBeLessThanOrEqual(Math.min(...bareChats.map((n) => n.left)));
+    expect(projectStarts[0]! - Math.min(...bareChats.map((n) => n.left)), "one arrow between a bare chat's name and a bare project's").toBeCloseTo(16, 0);
     const bareStarts = [...new Set(bareChats.map((n) => n.left))];
     expect(
       bareStarts.length,

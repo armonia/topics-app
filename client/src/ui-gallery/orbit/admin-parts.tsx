@@ -1,7 +1,7 @@
 /**
- * Small pieces the ORBIT admin places share (programs, team, settings): who
+ * Small pieces the VERDEA admin places share (programs, team, settings): who
  * did or holds something (a person with their monogram, an agent with the
- * Bot glyph), one line per card that opens it, a link to a public source, a
+ * Bot glyph), one line per card that opens it, a link to a source, a
  * list with its empty line. Pure drawing from the ctx, no state.
  */
 import type { ComponentProps, ReactNode } from 'react';
@@ -12,7 +12,6 @@ import { agentById, personaById } from './world';
 import { StatCard } from '../../ui/primitives/Card';
 import { Chip } from '../../ui/primitives/Chip';
 import { Avatar } from '../../ui/shell/SidebarRows';
-import { FOCUS_RING } from '../../ui/shell/pressable';
 import type { ScreenCtx } from '../app/kit';
 import { stageOf } from './model/live';
 import { STAGE_TONE, stageLabel } from './model/words';
@@ -45,7 +44,7 @@ export function ActorChip({ id, ctx, short = true, className }: { id: string; ct
         e.stopPropagation();
         ctx.go(SP.person(raw));
       }}
-      className={clsx('inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-prose text-app-text hover:bg-black/[0.05] dark:hover:bg-white/[0.08]', FOCUS_RING, className)}
+      className={clsx('inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-prose text-app-text hover:bg-black/[0.05] dark:hover:bg-white/[0.08]', className)}
     >
       {body}
     </button>
@@ -76,7 +75,7 @@ export function CardLine({ card, ctx, note }: { card: OrbitCard; ctx: ScreenCtx;
           ctx.go(SP.card(card.id));
         }
       }}
-      className={clsx('group flex min-w-0 cursor-pointer items-center gap-2.5 border-t border-app-border px-1 py-2 first:border-t-0 hover:bg-app-hover', FOCUS_RING)}
+      className={clsx('group flex min-w-0 cursor-pointer items-center gap-2.5 border-t border-app-border px-1 py-2 first:border-t-0 hover:bg-app-hover')}
     >
       {ctx.phone ? (
         <span className="min-w-0 flex-1">
@@ -100,7 +99,7 @@ export function StatTile({ className, ...props }: ComponentProps<typeof StatCard
   return <StatCard {...props} className={clsx('[&>div]:whitespace-normal', className)} />;
 }
 
-/** A link to a public source, opened in a new tab; the exact words of the page in its tooltip. */
+/** A link to a source, opened in a new tab; the exact words of the page in its tooltip. */
 export function SourceLink({ ctx, label, url, title, className }: { ctx: Pick<ScreenCtx, 'confirm' | 'copy'>; label: string; url: string; title?: string; className?: string }) {
   return (
     <a
@@ -110,7 +109,7 @@ export function SourceLink({ ctx, label, url, title, className }: { ctx: Pick<Sc
       /* The same confirm as every public page of the edition: it says where the link goes before leaving. */
       onClick={(e) => { e.preventDefault(); openExternal(ctx, url); }}
       data-tip={title ?? url}
-      className={clsx('inline-flex h-5 max-w-full items-center gap-1 whitespace-nowrap rounded bg-sky-500/10 px-1.5 text-mini font-medium leading-4 text-sky-700 hover:bg-sky-500/20 hover:underline dark:text-sky-300', FOCUS_RING, className)}
+      className={clsx('inline-flex h-5 max-w-full items-center gap-1 whitespace-nowrap rounded bg-sky-500/10 px-1.5 text-mini font-medium leading-4 text-sky-700 hover:bg-sky-500/20 hover:underline dark:text-sky-300', className)}
     >
       <ExternalLink size={11} className="shrink-0" aria-hidden="true" />
       <span className="truncate">{label}</span>

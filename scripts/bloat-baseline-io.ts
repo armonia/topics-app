@@ -72,3 +72,28 @@ function parseBaseline(text: string): Baseline {
     return { ...raw, files, notes, exceptions: raw.exceptions ?? {} };
   }
 }
+
+/**
+ * What the PR carries, as opposed to what main already had. The ratchet used to
+ * judge the whole tree against the baseline, so when main sat at a ceiling the
+ * NEXT pull request (one that never touched the file) inherited the overshoot.
+ * Four of 25 red merge-queue runs in the 20/12 velocity study were that.
+ *
+ * Returns the line count of `file` on `baseRef`: a number, `null` when the file
+ * does not exist there, `undefined` when there is no usable base (no git, the
+ * ref is missing, or HEAD IS the base, as on a push to main, where "the PR's own
+ * growth" is empty and the full ratchet must keep running).
+ */
+export function makeBaseLines(root: string, baseRef: string): (file: string) => number | null | undefined {
+  const rev = (ref: string) => spawnSync("git", ["-C", root, "rev-parse", "--verify", "-q", `${ref}^{commit}`], { encoding: "utf8" });
+  const base = rev(baseRef);
+  const head = rev("HEAD");
+  if (base.status !== 0 || head.status !== 0 || base.stdout.trim() === head.stdout.trim()) return () => undefined;
+  const mergeBase = spawnSync("git", ["-C", root, "merge-base", baseRef, "HEAD"], { encoding: "utf8" });
+  const ref = mergeBase.status === 0 ? mergeBase.stdout.trim() : baseRef;
+  return (file) => {
+    const r = spawnSync("git", ["-C", root, "show", `${ref}:${file}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    if (r.status !== 0) return null;
+    return r.stdout.length === 0 ? 0 : r.stdout.split("\n").length - (r.stdout.endsWith("\n") ? 1 : 0);
+  };
+}

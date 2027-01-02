@@ -2,7 +2,7 @@
  * Il cancello del hot-reload rifiuta una migration SQL rotta.
  *
  * Il bun build prova l'albero JS, ma le migration SQL non passano di lì.
- * server/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
+ * scripts/lib/db/db.ts le applica all'avvio, e una .sql con un errore di sintassi fa
  * morire il boot. Il 17/08: 506 boot falliti in 10 minuti e 38 secondi
  * (01:00:48 → 01:11:26), un tentativo al secondo, senza nessun freno.
  *
@@ -45,8 +45,8 @@ function fakeAppDir(opts: {
 }): string {
   const dir = mkdtempSync(join(tmpdir(), "gate-test-"));
 
-  // server/db/migrations/
-  const migsDir = join(dir, "server", "db", "migrations");
+  // runtime/db/migrations/
+  const migsDir = join(dir, "runtime", "db", "migrations");
   mkdirSync(migsDir, { recursive: true });
 
   // server.ts finto che bun build risolve (albero JS minimale).
@@ -63,12 +63,14 @@ function fakeAppDir(opts: {
       applied_at TEXT NOT NULL
     )`);
 
-    for (const m of opts.migrations ?? []) {
-      writeFileSync(join(migsDir, m.name), m.sql);
-      if (m.applied) {
-        db.run("INSERT INTO schema_migrations VALUES (1, ?, ?)", [m.name, new Date().toISOString()]);
+    db.transaction(() => {
+      for (const m of opts.migrations ?? []) {
+        writeFileSync(join(migsDir, m.name), m.sql);
+        if (m.applied) {
+          db.run("INSERT INTO schema_migrations VALUES (1, ?, ?)", [m.name, new Date().toISOString()]);
+        }
       }
-    }
+    })();
     db.close();
   } else {
     // Nessun DB: scrivi solo le migration.
@@ -84,7 +86,7 @@ function fakeAppDir(opts: {
  * Lancia il cancello vero nel dir fornito.
  *
  * Per default NON inietta DATA_DIR: il cancello deve trovare il DB dal percorso
- * di default (<APP_DIR>/data/topics.db), identico a quello di server/db.ts.
+ * di default (<APP_DIR>/data/topics.db), identico a quello di scripts/lib/db/db.ts.
  * Passa `env.DATA_DIR` esplicitamente solo se vuoi sovrascrivere il default
  * (es. test D che punta a una dir vuota per simulare il primo avvio).
  */
@@ -237,14 +239,14 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
   it.skipIf(!HAS_SQLITE3)("F: migration ROTTA senza DATA_DIR → exit 1 (percorso default = APP_DIR/data) (saltato senza sqlite3)", () => {
     // Questo è il caso che falsificava il cancello:
-    //   $ echo "CREATE TABEL rotta(" > server/db/migrations/29990101000000-prova-rotta.sql
+    //   $ echo "CREATE TABEL rotta(" > runtime/db/migrations/29990101000000-prova-rotta.sql
     //   $ bash scripts/server-reload-gate.sh <appdir>
     //   exit=0   ← SBAGLIATO, doveva essere 1
     //
     // La causa: lo script cercava topics.db nella vecchia radice dei dati (non esistente),
     // trovava `if [ ! -f "$DB_PATH" ] → exit 0` e usciva verde senza guardare niente.
     // La correzione: se DATA_DIR non è nell'env, il default è <APP_DIR>/data,
-    // identico a server/db.ts:17 — così il cancello guarda dove guarda il server.
+    // identico a scripts/lib/db/db.ts:17 — così il cancello guarda dove guarda il server.
     const dir = fakeAppDir({
       migrations: [
         { name: "20260817120000-ok.sql", sql: "SELECT 1;", applied: true },
@@ -272,17 +274,18 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
     // `echo "$APPLIED" | grep -q` under pipefail fails when grep exits on an
     // early match before echo has written everything. Under memory pressure
     // macOS gives the pipe a 4 KB buffer; here the registry itself is past 64 KB.
-    const padding = Array.from({ length: 1500 }, (_, i) => ({
-      name: `2026${String(i).padStart(10, "0")}-padding-so-the-registry-outgrows-any-pipe-buffer.sql`,
-      sql: "SELECT 1;",
+    // The gate starts processes for every migration, so the size comes from long
+    // names, not from many rows: 1500 short ones took 90 s on a loaded runner.
+    // Applied, and each fails if applied again: a gate that calls any of them pending goes red.
+    const sql = "CREATE TABLE first_table (id INTEGER);";
+    const padding = Array.from({ length: 300 }, (_, i) => ({
+      name: `2026${String(i).padStart(10, "0")}-${"p".repeat(211)}.sql`,
+      sql,
       applied: true,
     }));
+    expect(padding.reduce((bytes, m) => bytes + m.name.length + 1, 0)).toBeGreaterThan(64 * 1024);
     const dir = fakeAppDir({
-      migrations: [
-        // Applied, and fails if applied again: a gate that calls it pending goes red.
-        { name: "001-first.sql", sql: "CREATE TABLE first_table (id INTEGER);", applied: true },
-        ...padding,
-      ],
+      migrations: [{ name: "001-first.sql", sql, applied: true }, ...padding],
     });
     daPulire.push(dir);
     const db = new Database(join(dir, "data", "topics.db"));
@@ -291,10 +294,8 @@ describe("server-reload-gate.sh — cancello migration SQL", () => {
 
     const { code, out } = eseguiCancello(dir);
 
-    expect(out).not.toContain("001-first.sql");
-    expect(code).toBe(0);
-    // 1500 migrations through the bash gate: ~10 s on a free Mac, past 30 s on a busy CI runner.
-  }, 90_000);
+    expect({ code, out }).toEqual({ code: 0, out: "" });
+  });
 });
 
 // The fake-server tests above never build the REAL server graph, so a bundle that

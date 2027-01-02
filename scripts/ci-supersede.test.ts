@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { decide } from "./release-gate.ts";
 import { previousPushIsGreen } from "./ci-changes.ts";
-import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, queueProof, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
+import { eventVerdict, inheritTargets, isSkipCi, main, measuredTip, queueProof, queueProofRun, runVerdict, supersededBy, VERDICT_CONTEXT, type Commit, type Fetcher } from "./ci-supersede.ts";
 
 const sha = (n: number) => String(n).padStart(40, "0");
 /** First-parent chain, tip first: commit n has parent n-1. */
@@ -106,7 +106,7 @@ const env = (fn: () => Promise<unknown>) => async () => {
     if (keep.out !== undefined) process.env.GITHUB_OUTPUT = keep.out;
   }
 };
-const BLOCKING = ["changes", "unit-scope", "unit-shard", "unit", "process-groups", "gates", "pr-unit", "pr-guards", "gates-2", "growth", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
+const BLOCKING = ["changes", "unit-scope", "unit-shard", "unit", "process-groups", "gates", "pr-unit", "pr-guards", "gates-2", "growth", "ink-budget", "quarantine-cap", "check", "hcloud", "prepare-e2e", "e2e", "tauri"];
 const fullGreen: Record<string, { result: string; outputs?: Record<string, string> }> = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success" }]));
 /** A proven tree: changes skips everything it already saw green (ci.yml, the `proven != 'true'` jobs). */
 const proven = { ...fullGreen, changes: { result: "success", outputs: { proven: "true", e2e: "false", tauri: "false", process_groups: "false" } }, ...Object.fromEntries(["unit-scope", "unit-shard", "unit", "gates", "gates-2", "check", "hcloud", "prepare-e2e", "e2e", "process-groups", "tauri"].map((j) => [j, { result: "skipped" }])) };
@@ -249,7 +249,7 @@ describe("the merge queue (T6): a full suite per group, one required check", () 
     expect(verdictNeedsAll(doc)).toEqual([]);
     expect(verdictHardened(text)).toEqual([]);
     // Mutation: e2e dropped from needs, its red would not reach the check.
-    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
+    expect(verdictNeedsAll(parse(text.replace("needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'", "needs: [changes, unit-scope, unit-shard, unit, process-groups, gates, pr-unit, pr-guards, gates-2, growth, ink-budget, quarantine-cap, check, hcloud, prepare-e2e, tauri]\n    if: ${{ always() && (github.event_name == 'pull_request'")))).toEqual(["e2e"]);
   });
 
   it("the verdict job cannot be softened: each mutation turns the check red", () => {
@@ -429,10 +429,19 @@ describe("main does not rerun what the merge queue judged (queue-proof)", () => 
     expect(lines).toEqual(["proven=false"]);
   });
 
+  it("a proven commit names the run that proved it, never one that did not", async () => {
+    const runs = [7, 8].map((id) => ({ id, event: "merge_group", head_sha: S }));
+    expect(await queueProofRun("o/r", S, "t", api(runs, { 7: [{ name: "verdict", conclusion: "cancelled" }], 8: [green] }))).toBe(8);
+    expect(await queueProofRun("o/r", S, "t", api(runs, { 7: [green], 8: [{ name: "verdict", conclusion: "failure" }] }))).toBeNull();
+  });
+
   it("ci.yml: the queue proof skips proof and supersede and counts as proven", () => {
     const t = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
     expect(t).toContain('ci-supersede.ts queue-proof --sha "$GITHUB_SHA"');
     for (const out of ["e2e", "tauri", "process_groups", "proven"]) expect(t).toContain(`\n      ${out}: \${{ (steps.queue.outputs.proven == 'true' || `);
+    expect(t).toContain("queue_run: ${{ steps.queue.outputs.run }}");
+    // The living doc of such a push reads both reports from the run that proved the commit.
+    expect(t.split("run-id: ${{ needs.changes.outputs.queue_run || github.run_id }}").length - 1).toBe(2);
     const step = (name: string) => t.slice(t.indexOf(`id: ${name}\n`), t.indexOf("run:", t.indexOf(`id: ${name}\n`)));
     for (const id of ["proof", "supersede", "scope"]) expect(step(id)).toContain("steps.queue.outputs.proven != 'true'");
   });

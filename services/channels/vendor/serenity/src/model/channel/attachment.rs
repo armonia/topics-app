@@ -1,5 +1,3 @@
-#[cfg(feature = "model")]
-use reqwest::Client as ReqwestClient;
 use serde_cow::CowStr;
 
 #[cfg(feature = "model")]
@@ -151,8 +149,9 @@ impl Attachment {
     ///
     /// [`Message`]: super::Message
     pub async fn download(&self) -> Result<Vec<u8>> {
-        let reqwest = ReqwestClient::new();
-        let bytes = reqwest.get(&self.url).send().await?.bytes().await?;
+        let reqwest = crate::http::discord_client_builder().build()?;
+        // without the check a 404 or a 5xx came back as the file, with the error page inside
+        let bytes = reqwest.get(&self.url).send().await?.error_for_status()?.bytes().await?;
         Ok(bytes.to_vec())
     }
 }

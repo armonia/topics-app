@@ -1,0 +1,32 @@
+[
+  {
+    "component": "client/src/components/Sidebar/MissingFolderHint.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "A note under the menu entries, like FolderArchiveHint: one icon and one line, in the project menu and in the touch menu. Before: before-menu-375.jpg and before-menu-1440.jpg (the same row offered «Restore»)."
+  },
+  {
+    "component": "client/src/components/Sidebar/useAskBeforeArchiveProject.tsx",
+    "widths": {
+      "375": "ask-375.jpg",
+      "768": "ask-768.jpg",
+      "1440": "ask-1440.jpg",
+      "3440": "ask-3440.jpg"
+    },
+    "reference": "The app's ConfirmDialog with the default tone: a question and one line for each kind of open work."
+  },
+  {
+    "component": "client/src/components/Sidebar/TopicTree.tsx",
+    "widths": {
+      "375": "menu-375.jpg",
+      "768": "menu-768.jpg",
+      "1440": "menu-1440.jpg",
+      "3440": "menu-3440.jpg"
+    },
+    "reference": "Same menus: «Archive project» in place of «Restore project» over archived chats."
+  }
+]

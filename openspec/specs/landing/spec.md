@@ -117,6 +117,19 @@ quale ha usato, perché solo la prima include l'albero di lavoro.
 - **THEN** SHALL comparire solo i commit propri, e la base SHALL essere il padre
   del più vecchio commit proprio — non il merge-base con `main`
 
+#### Scenario: un ramo di treno o di gruppo ha fuso la card
+- **GIVEN** un altro ramo che contiene la punta consegnata della card solo
+  attraverso un commit di unione (non sulla sua catena di primi genitori)
+- **THEN** quel ramo è un integratore, non l'autore, e NON SHALL essere sottratto
+- **AND** il ramo da cui la card è nata, e quello nato da lei, SHALL restare
+  sottratti
+
+#### Scenario: PR aperta, verde e approvata con commit che non si sanno attribuire
+- **GIVEN** un land di una card la cui PR punta alla punta del ramo coi controlli
+  verdi, e la sottrazione che la rifiuterebbe
+- **THEN** il land SHALL passare dalla PR (e dalla merge queue), NON SHALL fondere
+  in locale e NON SHALL rimandare la card all'agente
+
 #### Scenario: zero commit propri, verificato
 - **GIVEN** un ramo che non ha commit propri
 - **THEN** la risposta SHALL essere `[]` / `0` / `{commit: null, filesChanged: 0}`
@@ -250,6 +263,16 @@ fuso con `--no-ff` come un ramo pulito.
 - **AND** un conflitto in fase di riallineamento SHALL nominare i file, non dire
   genericamente «conflitto»
 
+#### Scenario: la fusione locale fallisce senza file in conflitto
+- **GIVEN** un `git merge` del land che esce diverso da zero senza lasciare file non fusi (un hook che rifiuta, un file non tracciato, l'indice bloccato)
+- **THEN** l'esito SHALL essere `skipped` con le ultime righe dette da git, non `conflict`
+- **AND** se invece restano file non fusi, l'esito SHALL essere `conflict` e nominarli, letti PRIMA di `merge --abort`
+
+#### Scenario: il checkout non ha `main` in locale
+- **GIVEN** un checkout con `origin/main` e senza `main` locale, e un ramo di card con commit che `origin/main` non ha
+- **THEN** il land SHALL confrontare il ramo con `origin/main` e NON SHALL unire da sé la pull request, né creare un `main` locale o fondere in locale
+- **AND** la card SHALL restare in attesa, senza tornare in review, finché la pull request non viene unita con la procedura del repo
+
 #### Scenario: conflitto solo su una baseline generata
 - **GIVEN** un riallineamento il cui UNICO conflitto sta in una baseline scritta da uno script (bloat, identificatori, commenti)
 - **THEN** il land SHALL risolverla da sé: la copia di `main`, poi lo script che la scrive rieseguito nel ramo
@@ -368,6 +391,27 @@ CAMBIATO, e SHALL dire nel log quando non ha risolto niente, invece di tacere.
   SHALL nominare dove sta il lavoro
 - **AND** la card SHALL restare in review, mai `done`
 - **AND** una consegna vera SHALL avviare il land come prima
+
+#### Scenario: il commit consegnato è su main ma il ramo ne ha altri
+- **GIVEN** una card in review il cui commit consegnato è già su `main`, con un altro
+  commit sullo stesso ramo che `main` non ha
+- **WHEN** si chiede il land, al server in Bun o a quello in Rust
+- **THEN** la card SHALL restare in review, senza fondere nulla e senza la decisione di
+  atterrare, e una sola nota SHALL nominare il commit che manca
+- **AND** se git o GitHub non sanno dire che cosa c'è sul ramo il land SHALL aspettare e
+  riprovare, con la card aperta e la decisione di atterrare invariata
+- **AND** prima di dire che un commit manca il main SHALL essere riletto da origin: ciò che
+  un treno ha già portato non trattiene la card, e un main che non si riesce a rileggere
+  non prova che il commit manchi
+- **AND** lo stesso SHALL valere per il giro che chiude le card con la pull request unita:
+  finché manca un commit del ramo, o git non risponde, la card SHALL restare com'è
+- **AND** con tutto il ramo su `main` la card SHALL chiudersi `done` con verdetto `landed`
+
+#### Scenario: nessun altro giro chiude una consegna a metà
+- **GIVEN** la stessa card con un commit del ramo che `main` non ha
+- **WHEN** passa il ripasso a orario, o il push arretrato di `main` arriva su origin
+- **THEN** la card SHALL restare in review e una nota SHALL nominare il commit che manca
+- **AND** se git non risponde il giro SHALL lasciare la card com'è e riguardarla dopo
 
 ### Requirement: LAND-06 — Una fila per checkout, e nessun land in parallelo
 
@@ -650,11 +694,19 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
 
+#### Scenario: card silenziosa con la PR nella merge queue di GitHub
+- **GIVEN** una card in fase CI senza una parola da oltre 60 minuti, consegnata alla merge queue di GitHub
+- **THEN** la spazzata NON SHALL scrivere un `human_ask`, e SHALL togliere quello di fase ferma già scritto
+- **AND** l'allarme SHALL restare per una card che non è né nella coda del server né in quella di GitHub
+- **AND** se GitHub non risponde, una card fuori dalla coda del server NON SHALL essere dichiarata persa
+
 ### Requirement: LAND-17 — Le card tecniche atterrano da sole
 
 Una consegna SHALL aspettare una persona solo se tocca interfaccia, sito
 pubblico, ciò che raggiunge persone, sicurezza e soldi, dipendenze o il giudice
-(`personPlace`); il resto SHALL atterrare da solo con la barra verde.
+(`personPlace`); il resto SHALL atterrare da solo con la barra verde. Una
+card la cui descrizione porta una riga «Aspetta:» col nome di una persona
+SHALL restare ferma: è la stessa riga che le fa dire «Tocca a te».
 
 #### Scenario: codice tecnico contro posto di una persona
 - **GIVEN** una consegna verde che tocca solo `server/lib/git-numstat.ts`
@@ -780,6 +832,19 @@ inclusa, NON SHALL essere rilanciata.
 
 ### Requirement: LAND-23 — Con la merge queue il land passa da PR e coda
 
+Il ramo di lavoro di un repo è `git config topics.mainBranch`, altrimenti `main`:
+il ramo a cui punta `origin/HEAD` non lo sceglie da solo; dove questo requisito dice `main` si legge
+quel ramo. La PR di una consegna SHALL nascere con quel ramo come base; la misura
+della CI, il diff letto dal revisore, la merge queue interrogata, il land e le
+prove che il lavoro è atterrato SHALL leggerlo, e il land NON SHALL toccare
+`main` quando il ramo di lavoro è un altro. Una PR con una base diversa da quel
+ramo NON SHALL essere landata, anche se la base è il ramo di default di GitHub.
+I testi che mandano un agente a rifare la base (primo messaggio, riallineamento,
+conflitto, ripasso, CI della PR) SHALL nominare quel ramo. La dichiarazione SHALL
+viaggiare con la corsa verso un nodo: il nodo appaiato la scrive nel git config
+del suo checkout e ne parte, la sessione cloud parte da quel ramo. Una corsa
+delegata da un ospite non la porta.
+
 Quando `main` del repo di origin è dietro la merge queue di GitHub (GraphQL
 `mergeQueue(branch:"main")` non nullo, risposta tenuta in cache qualche minuto),
 il land NON SHALL spingere `main` né fondere in locale: SHALL pubblicare il
@@ -793,6 +858,23 @@ tornare in coda (mutation `enqueuePullRequest`, mai `gh pr merge`) al massimo un
 volta per la stessa testa. La spazzata dei main non pubblicati NON SHALL tentare il push e
 NON SHALL segnalare un main locale indietro rispetto a origin. Senza coda il
 comportamento SHALL restare quello di LAND-14 e LAND-21.
+
+Una PR la cui base non è il ramo principale NON SHALL essere landata dalla
+board: il land SHALL fallire nominando la base e chi la unisce, senza unire main
+nel ramo, senza push né auto-merge, e una PR unita in un altro ramo NON SHALL
+risultare atterrata. Quando la risposta di GitHub non dice quale sia la base o
+il ramo principale, la base è ignota: la PR NON SHALL essere fermata come basata
+altrove, e una PR unita NON SHALL risultare atterrata, il land riprova.
+
+#### Scenario: un repo che lavora su un ramo diverso da main
+- **GIVEN** un repo con `topics.mainBranch=trunk` e `main` come ramo di default su GitHub
+- **WHEN** la card viene consegnata e poi landata
+- **THEN** la PR SHALL nascere con `--base trunk`, il land SHALL entrare in `trunk` e `main` SHALL restare dov'era
+
+#### Scenario: PR con base diversa da main
+- **GIVEN** una card la cui PR ha come base `topics/rust-port`
+- **WHEN** il land parte, con la PR aperta o già unita in quel ramo
+- **THEN** SHALL risultare fallito col nome della base, e il ramo SHALL restare com'era
 
 #### Scenario: coda attiva, il land mette in coda
 - **GIVEN** un repo con la merge queue su main e una card pronta al land
@@ -810,6 +892,12 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 - **THEN** se ogni job fallito è dei runner (annullato, scaduto, uno step Setup Node o «Set up job» rotto, runner perso senza step proprio fallito) il land SHALL rimetterla in coda e scriverlo sulla card, al massimo una volta per la stessa testa, contata dalla cronologia della PR su GitHub
 - **AND** un job fallito su un gate o un test SHALL dare un land fallito che rimanda la card all'agente con job, step, link e coda del log, senza rimetterla in coda
 - **AND** alla seconda uscita per la stessa testa, con un rosso obbligatorio sulla testa, o senza un run `merge_group` da leggere, il land SHALL risultare fallito come sopra
+
+#### Scenario: PR uscita dalla coda, poi approvata
+- **GIVEN** la PR della card è uscita dalla coda con un motivo che non è un rosso dei controlli (a mano, conflitto, coda svuotata, ritiro, protezioni del ramo, motivo non detto), la testa è la punta del ramo e l'approvazione è successiva all'uscita
+- **WHEN** il land riparte
+- **THEN** la board SHALL rimettere in coda la PR una sola volta, se è MERGEABLE e senza controlli obbligatori rossi
+- **AND** altrimenti NON SHALL rimetterla in coda: il land resta in attesa col motivo
 
 #### Scenario: coda attiva, main locale indietro
 - **GIVEN** la merge queue su main e main locale indietro rispetto a origin
@@ -855,8 +943,8 @@ comportamento SHALL restare quello di LAND-14 e LAND-21.
 #### Scenario: PR espulsa dalla coda, la board non tocca il ramo
 - **GIVEN** l'ultimo evento di coda della PR di una card è un'uscita, qualunque ne sia il motivo (`failed_checks`, `manual`), e la testa della PR è la punta del ramo
 - **WHEN** il land o i check prima della review ripartono
-- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo: il riaccodamento spetta solo a `requeueDequeued`
-- **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout) è ambientale e il land SHALL restare in attesa
+- **THEN** la board NON SHALL riallineare, spingere né rimettere in coda il ramo, salvo una sola volta per testa nel primo rosso su test non toccati (LAND-31) o nella prima caduta per l'infrastruttura (LAND-33), o dopo un'approvazione più recente dell'uscita: una qualunque se l'uscita non è un rosso dei controlli, solo quella forzata se lo è (LAND-33)
+- **AND** per `failed_checks` i job del gruppo di merge SHALL dire di chi è il rosso, perché `reason` da solo non basta: un job fallito su uno step del codice è della card e la card SHALL tornare all'agente con il job, lo step e le ultime righe del suo log; un rosso che portano solo gli step di preparazione del runner (`Set up job`, `Setup Node` appeso, checkout), un runner perso o un tempo massimo superato è ambientale e il land SHALL restare in attesa
 - **AND** con i job illeggibili il land SHALL restare in attesa; un ramo con commit oltre la testa espulsa SHALL seguire il land di sempre
 
 ### Requirement: LAND-24 — L'ok a vista dato in chat vale sulla card, quello di un agente no

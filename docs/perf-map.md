@@ -39,7 +39,7 @@ intentions.
 | Dropped frames under gesture | % of frames dropped while scrolling, median of 5 runs | `node scripts/check-frames.mjs` | not yet |
 | Compositor layer growth | `owned unmapped (graphics)` regions per minute on the REAL window | `bun run scripts/layer-growth.ts` | no (needs a live window) |
 | Cost of a window | footprint of a freshly-opened window vs one that has lived | `node scripts/window-cost.mjs` | no (diagnostic) |
-| **Boot memory peak** | `phys_footprint (peak)` of a FRESH server booted on a copy of the real DB | `bun run probe:boot-memory` | not yet — new 2026-08-19 |
+| **Boot memory peak** | `phys_footprint (peak)` of a FRESH server booted on a copy of the real DB | none: the probe measured the Bun server and left with it | not measured |
 | **What the memory panel SAYS** | that the headline number is explained when most of it is swapped, and that the advice matches the case | `tests/e2e/perf-panel.spec.ts` | yes — its 4 cases land in shard 3 of the real planner (verified, not assumed) |
 
 ## 2026-08-19: what "1.8 GB and 57 fps" actually was
@@ -247,7 +247,7 @@ were **four**. With `iterate()` the peak is proportional to what is FOUND, not
 to the database. Verified against the real DB before touching the code: both
 paths return the same 4 ids.
 
-`bun run probe:boot-memory` now guards it, and the guard was proven able to say
+`probe:boot-memory` (removed with the Bun server) guarded it, and the guard was proven able to say
 no: **353 MB green** with the fix, **801 MB red (exit 1)** with the `.all()`
 put back. That check is the reason this row will not silently regress — every
 functional test passes either way, because the defect never got an answer
@@ -1064,3 +1064,110 @@ JIT, pool) are idle. So on this reading the live server sits at the edge of the
 bar (14% against 15%, 788 MB against 800 MB) and the earlier 24% was a burst
 window. The 5-minute bar after the cure needs the cured release in service and
 is NOT measured here: run `scripts/idle-cost.sh 300 5` after the restart.
+
+## Turn host: Rust only (card 58db05d8): status 2026-12-23
+
+Every native turn runs in `native/turn-host`, and there is no second host to fall
+back on. The turn's contract is `server/providers/native/turn-host-contract.test.ts`
+(its guards, heavy commands and restart cases have files of their own); where each
+piece lives is the header of `native/turn-host/src/turn.rs`.
+
+**Where the binary comes from** (`server/providers/native/turn-host-binary.ts`):
+
+| server | who puts it there |
+|---|---|
+| installed app | shipped beside `topics-server` (`scripts/build-turn-host-sidecar.sh`, `externalBin`) |
+| release folder | built at `bun install`; a build that fails fails the release |
+| checkout, production | `start-prod.sh` before each launch, and the server again at boot |
+| checkout, development | the server at boot |
+| checkout on Windows | built by hand (`cargo build --release` in `native/turn-host`) |
+| cloud node | as production; installs cargo when the image has none |
+
+The server builds it at boot too because a supervisor started from an older
+`start-prod.sh` keeps its old loop in memory. A turn that arrives meanwhile waits
+for that build. With no binary, or one that does not run, the server says so in its
+error log at boot and every turn fails in its chat with the path and the cure.
+
+**Cost.** One launch of the binary at boot, closed at once. A first build on this
+Mac under load (3 to 5 per core, `-j 4`, low priority): 322 s.
+
+**The calls that are no turn** (`hosted-calls.ts`: titles, judges, plans, digests,
+the keep-alive of the prompt cache) run in the host too. Hosts are shared, so a
+call rarely starts one: about 5 ms more than in the server, 30 to 65 ms when a
+host has to start, 6 to 8 MB per host. In the week to 23/12 there were 7 an hour
+on average, 23 in the busiest hour.
+
+**Windows** runs the same way since the broker listens on a named pipe there
+(`aiBridgeSocketPath`). Proven on Windows 11 with the compiled server: a server
+killed mid-answer finds the turn again, whole and asked once.
+
+**Nothing falls back to Bun.** With `TOPICS_AI_BRIDGE=0` there is no broker, and a
+native turn fails saying so. The server's own loop (`agent-loop.ts`) is reachable
+only from the test suite; what still asks the model from the server is the
+one-token probe of a new model (`probeModel`), which is no turn.
+
+**A failed build** leaves a marker that stops the next launches from repeating it
+for 10 minutes, or until a source changes: a cause outside the sources (network,
+full disk) heals by itself.
+
+**Memory**, Linux PSS, `bun bench/turn-host-footprint.ts 60 tools`, 60 agents
+alive after a tool round, 12 host processes on both sides, 2026-12-23. The Bun
+figure is the same bench on the last commit that had that host.
+
+| host | processes | total | each |
+|---|---|---|---|
+| Bun (removed) | 12 | 357.9 MB | 29.8 MB |
+| Rust | 12 | 27.9 MB | 2.3 MB |
+
+On macOS, 200 agents, `phys_footprint`, 2026-12-21: Bun 1278.0 MB, Rust 137.7 MB
+in 40 processes each. In production: 12 Bun hosts, 569 MB on 22/12; 16 Rust
+hosts, about 190 MB on 23/12, with one Bun host of an old release still alive.
+
+## Shell at rest: the public-dir watcher (card 1bc4902a, 2026-12-20)
+
+`sample` on the live app shell (8 s, 2726 samples per thread) showed one
+unnamed thread, the dev hot-reload watcher, spending about half of each second
+in `fstatat` and `getdirentries64`. It walked the whole served `public/` tree
+every second to detect a new build, and that tree held ~96k stale chunks in
+`assets/`. All other shell threads were parked in `cvwait`, `kevent` or
+`mach_msg`; the main thread was ~5% active, mostly serving the custom URL
+scheme to the webview.
+
+Cure: `public_dir_signature` now reads only the direct entries of `public/`
+(newest mtime and count). A build rewrites `index.html` and touches `assets/`,
+so the change is still seen, at the cost of one `readdir` plus a few `stat`.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`) needs the rebuilt app, and the 1.3 GB renderer is a separate cause
+(the live renderer showed 2.5 GB RSS) that this change does not address. The
+stale `assets/` pile itself is dev-checkout debris, not product code.
+
+### Renderer at rest (card feebaa55): status 2026-12-21
+
+Measured on the live app (window 2 h 20 old): main WebContent 935 MB footprint
+(peak 1.5 GB), 718 MB of it dirty `WebKit Malloc`; `heap` shows 625 MB of
+unclassed JS-side allocations and ~20,900 allocations of 16 KB (the JS GC
+blocks). The renderer main thread was 37% busy in `WebSocket` message handlers
+with the window doing nothing, at 14% CPU.
+
+Cause found by counting the frames a window receives over 40 s (a second
+socket opened from inside the page): `scripts:updated` was **44 frames and
+22 MB** in 40 s, ~500 KB each, about one a second, while every other frame type
+together was under 4 MB. The snapshot held **1,313 rows, 1,303 of them
+`running`** and 1,292 with a dead pid: scheduled-job commands whose stop had
+failed once. `finishCommand` returned early on `stopFailed` for ever, so the
+row never closed even after the process was gone, and every snapshot re-sent
+all of them. Each frame is parsed to strings and objects the GC then has to
+collect, which is the churn that inflates the malloc footprint.
+
+Cure (server): `finishCommand` is held by `stopFailed` only while the pid is
+alive; the detection cycle sweeps stop-failed rows with a dead pid
+(`settleDeadStopFailedCommands`); `broadcastScriptsUpdate` does not resend a
+snapshot identical to the last one. The declared owners of the heap probe sum
+to ~12 MB, so nothing in the client state explains the rest; the client cure,
+if the bar is still missed after this, needs a rebuilt app to measure.
+
+Not measured yet: the 5-minute bar (`MAX_WEBVIEW_RSS_MB=600 scripts/idle-cost.sh
+300 5`). The cure lives in the server and the running server was not restarted
+(it would end every live session); after the next restart the dead rows are
+closed at boot and the bar can be run on the live app.

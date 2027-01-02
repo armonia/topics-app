@@ -9,8 +9,10 @@
  * fallback markup; and the fallback can be tweaked in one place.
  */
 
+import { useT } from '../../hooks/useT';
 import { Suspense, type ReactNode } from 'react';
 import { SpinnerFallback } from '../Shared/Spinner';
+import { useSlowLoad } from '../../lib/slowLoad';
 import { PaneSkeleton, type PaneSkeletonKind } from './PaneSkeletons';
 
 /**
@@ -29,5 +31,18 @@ export const LazySpinner = <SpinnerFallback />;
  * Panes without a skeleton of their own keep the ring.
  */
 export function LazyPane({ children, kind = 'spinner' }: { children: ReactNode; kind?: PaneSkeletonKind }) {
-  return <Suspense fallback={kind === 'spinner' ? LazySpinner : <PaneSkeleton kind={kind} />}>{children}</Suspense>;
+  return <Suspense fallback={<>{kind === 'spinner' ? LazySpinner : <PaneSkeleton kind={kind} />}<SlowLoadSign /></>}>{children}</Suspense>;
+}
+
+/** Why the pane is still empty, when its code is being asked for again (BUNDLE-TOAST-03). Out of flow: it moves nothing. */
+function SlowLoadSign() {
+  const tr = useT();
+  if (!useSlowLoad()) return null;
+  return <p role="status" data-testid="slow-load" className="pointer-events-none absolute inset-x-4 bottom-1/3 z-10 text-center text-compact text-app-text-secondary">{tr('common.slowLoad')}</p>;
+}
+
+/** A chat tab whose chat is gone. */
+export function MissingChat() {
+  const tr = useT();
+  return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">{tr('surface.chatNotFound')}</div>;
 }

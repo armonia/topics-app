@@ -231,7 +231,7 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
     }
   });
 
-  test("a chat that finishes in front of you never moves the Dock number; behind another app it counts until you come back", async ({ page, request }) => {
+  test("a finished chat never moves the Dock number: in front of you it is born seen, behind another app its tab is marked until you come back", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-DONE-01" });
     const stamp = Date.now();
     const nameA = `Front Chat ${stamp}`;
@@ -264,7 +264,6 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       await expect(tabA).toHaveAttribute("data-active", "true");
       await expect.poll(async () => (await badgeHistory()).length, { timeout: 10_000, message: "the badge was never painted" }).toBeGreaterThan(0);
       const history0 = await badgeHistory();
-      const base = history0[history0.length - 1]!;
 
       // Five turns end on the chat in front of you: each is born seen.
       for (let i = 1; i <= 5; i++) await runChatTurn(request, topicA.id, `front-${i}`);
@@ -281,19 +280,24 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       expect(await badgeHistory()).toEqual(history0);
       await expect(tabA).not.toHaveAttribute("data-attention", /.+/);
 
-      // Behind another app nobody is looking: the same chat's end counts...
+      // Behind another app nobody is looking: the same chat's end marks its tab, and
+      // the number, which is of what waits for the person, stays (NOTIF-ONE-02).
       await page.evaluate(() => { window.__awake = false; window.dispatchEvent(new Event("blur")); });
       await runChatTurn(request, topicA.id, "behind-1");
-      await expect.poll(badgeHistory, { timeout: 10_000, message: "a chat finished while you were away does not count" }).toEqual([...history0, base + 1]);
+      await expect(tabA, "a chat finished while you were away is not marked").toHaveAttribute("data-attention", "done", { timeout: 10_000 });
+      expect(await badgeHistory()).toEqual(history0);
       // ...until the window comes back to the front, which is having seen it.
       await page.evaluate(() => { window.__awake = true; window.dispatchEvent(new Event("focus")); });
-      await expect.poll(badgeHistory, { timeout: 10_000 }).toEqual([...history0, base + 1, base]);
+      await expect(tabA).not.toHaveAttribute("data-attention", /.+/, { timeout: 10_000 });
+      expect(await badgeHistory()).toEqual(history0);
     } finally {
       await deleteTopic(request, topicA.id);
     }
   });
 
-  test("the row of a chat held by another window drops its 'done' mark when clicked, though the chat opens over there", async ({ page, request }) => {
+  // The page updates by itself, the app does not: the one from before the window
+  // commands is asked for the window only, the new one for the tab in it.
+  for (const command of ["window_focus_label", "window_show_pane"]) test(`the row of a chat held by another window drops its 'done' mark when clicked, though the chat opens over there (${command})`, async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-DONE-01" });
     const stamp = Date.now();
     const nameX = `Detached Chat ${stamp}`;
@@ -308,13 +312,14 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       // The desktop shell, faked through the one helper that keeps its network
       // on the test server. Its only job here: say the other window came
       // forward, and record that the row asked for it.
-      await fakeTauriShell(page, () => {
+      await fakeTauriShell(page, (command) => {
         window.__shellCalls = [];
         return (cmd: string) => {
           window.__shellCalls!.push(cmd);
-          return cmd === "window_focus_label" ? true : null;
+          if (cmd === "window_spaces_saved" && command === "window_show_pane") return {};
+          return cmd === command ? true : null;
         };
-      });
+      }, command);
       // Another window holds X. X has no tab here, so being held elsewhere is
       // also what gives it a row.
       await routeStreamFrames(page, {
@@ -335,7 +340,7 @@ test.describe.serial("chat turn end → OS banner, whatever the runtime", () => 
       // The click brings the other window forward and opens nothing here: the
       // chat never mounts a pane in this window, and the mark still goes.
       await rowX.click();
-      await expect.poll(() => page.evaluate(() => window.__shellCalls ?? []), { timeout: 10_000 }).toContain("window_focus_label");
+      await expect.poll(() => page.evaluate(() => window.__shellCalls ?? []), { timeout: 10_000 }).toContain(command);
       await expect(rowX, "the row kept its 'done' mark after the click").not.toHaveAttribute("data-attention", /.+/, { timeout: 10_000 });
       await expect(page.locator('[role="tab"][data-pane-id]', { hasText: nameX })).toHaveCount(0);
     } finally {

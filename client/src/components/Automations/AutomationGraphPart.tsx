@@ -10,14 +10,14 @@
  * fails offers a retry, a row with no scheme shows nothing.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
-import { apiFetch } from '../../lib/shell/net';
+import { hubFetch } from '../../state/hubLive';
 import { DANGER_TEXT, SUCCESS_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { modelStory, readGraph, type AutomationGraph, type GraphNode, type GraphOption, type GraphOutcome } from '../../lib/automationGraph';
 import { prettyModel } from '../../lib/automationRuns';
 import { BUTTON, secondsWords, tokenWords, type Clock } from './automationsUi';
 import { BrandMark } from './AutomationMarks';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const PRE = 'm-0 mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-sm border border-app-border-subtle bg-app-inset p-2 font-mono text-mini text-app-text-body';
 const TONE: Record<GraphOutcome, string> = { ok: SUCCESS_TEXT, error: DANGER_TEXT, skipped: 'text-app-text-muted', unused: 'text-app-text-faint' };
@@ -119,7 +119,7 @@ function Node({ n, clock }: { n: GraphNode; clock: Clock }) {
         {more && (
           <details className="group" data-testid="automation-graph-more">
             <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-primary">
-              <ChevronRight size={12} className="group-open:rotate-90" aria-hidden="true" />
+              <FoldArrow />
               {tr(n.kind === 'model' ? 'auto.graph.open.model' : n.error ? (n.command ? 'auto.graph.open.errorCmd' : 'auto.graph.open.error') : 'auto.graph.open.cmd')}
             </summary>
             {n.asked && <div><span className="text-app-text-muted">{tr('auto.graph.asked')}</span><pre className={PRE} tabIndex={0}>{n.asked}</pre></div>}
@@ -141,7 +141,7 @@ export function GraphPart({ row, clock, part, partTitle, partRest }: { row: { ke
   const read = useCallback(() => {
     let alive = true;
     setG('reading');
-    apiFetch(`/api/hub/automations/graph?key=${encodeURIComponent(row.key)}`)
+    hubFetch(`/api/hub/automations/graph?key=${encodeURIComponent(row.key)}`)
       .then(async (r) => (r.status === 404 ? 'none' : r.ok ? r.json() : 'failed'))
       .catch(() => 'failed')
       .then((b: unknown) => { if (alive) setG(b === 'failed' ? 'failed' : b === 'none' ? null : readGraph(b)); });

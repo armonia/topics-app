@@ -608,49 +608,6 @@ verifica un'opinione.
 - **GIVEN** nessun fallimento di avvio
 - **THEN** NON SHALL esserci ritardo
 
-### Requirement: BIRTH-01 — Non si uccide un server che non ha ancora finito di nascere
-
-Il ricaricamento a caldo chiede al server di riavviarsi da solo quando i turni
-finiscono, e solo se il server non risponde lo taglia con un SIGTERM. La
-domanda viaggia sulla porta HTTP: un server ancora dentro l'avvio quella porta
-non l'ha aperta, quindi non risponde — ed è VIVO, non muto.
-
-Trattare quel silenzio come rifiuto è una trappola che si autoalimenta: il
-rimpiazzo impiega più tempo a nascere di quanto ne passi fra due eventi, quindi
-l'evento successivo lo trova nella stessa finestra e lo uccide di nuovo. Il
-26/08: novecentonovantadue uscite nel registro e circa diciassette minuti con
-l'applicazione irraggiungibile, ogni ciclo chiuso da «SIGTERM received during
-init — nothing owned yet». Il pannello Kanban rispondeva ECONNREFUSED.
-
-Prima di decidere qualunque cosa su un server, il sorvegliante SHALL misurarne
-l'ETÀ, e un server più giovane di una soglia DICHIARATA SHALL essere
-considerato IN NASCITA, mai muto.
-
-Su un server in nascita il giro NON SHALL essere saltato — un ricaricamento
-perso è un server che gira con codice vecchio senza dirlo — bensì RINVIATO fino
-al compimento della soglia, e il rinvio SHALL essere STAMPATO con l'età
-misurata. Un server che esce da solo durante il rinvio SHALL interrompere
-l'attesa: non c'è più niente da ricaricare.
-
-Il SIGTERM SHALL restare raggiungibile per un server che tace ANCHE dopo aver
-superato la soglia, ma solo dopo averlo richiesto per tutta la finestra che il
-server stesso si concederebbe (vedi RGATE-05): un server maturo che non risponde
-è quasi sempre un server in swap, non uno muto, e il 14/09/2026 tagliarlo dopo
-due minuti di richieste corte ha interrotto tre card a metà turno.
-
-#### Scenario: evento di ricaricamento su un server appena nato
-- **GIVEN** un server vivo da meno della soglia dichiarata
-- **THEN** il ricaricamento SHALL essere rinviato, e NON SHALL partire nessun SIGTERM
-
-#### Scenario: evento di ricaricamento su un server maturo che non risponde
-- **GIVEN** un server vivo da più della soglia dichiarata
-- **THEN** il sorvegliante SHALL procedere a richiederlo, e il SIGTERM SHALL restare disponibile allo scadere della finestra
-
-#### Scenario: il server esce da solo mentre si aspetta la sua nascita
-- **GIVEN** un rinvio in corso
-- **WHEN** il processo sorvegliato termina
-- **THEN** l'attesa SHALL interrompersi
-
 ### Requirement: RESTORECAP-01 — Il riscaldamento all'avvio non può affamare il proprio mietitore
 
 Il ripristino dei contesti browser rilanciava con entusiasmo i più recenti a ogni
@@ -728,8 +685,8 @@ lo ha chiuso una volta non ha detto «mai più».
 
 ### Requirement: BUNDLE-TOAST-02 — Un chunk che non si carica non è MAI muto
 
-Un caricamento lazy che fallisce perché il chunk non arriva (404 dopo una
-ricostruzione, server giù per un attimo) SHALL far comparire l'avviso di
+Un caricamento lazy che fallisce perché il chunk non esiste più (404 dopo una
+ricostruzione) SHALL far comparire l'avviso di
 ricarica, in produzione come in sviluppo, anche quando chi lo ha chiesto ne
 ingoia l'errore. Un chunk arrivato che lancia un errore NON è un pacchetto
 vecchio: SHALL finire nel log, senza proporre la ricarica come cura, né
@@ -746,6 +703,17 @@ che segnala il fallimento), e il clic successivo, col chunk di nuovo
 raggiungibile, SHALL aprire il menu: WebKit ricorda un modulo fallito per tutta
 la vita del documento, quindi il nuovo tentativo SHALL chiederlo con un URL
 nuovo.
+
+Un pannello il cui chunk non arriva SHALL guastarsi da solo: il resto
+dell'app, barra laterale compresa, SHALL restare. La sua «Ricarica» (o
+«Riprova», BUNDLE-TOAST-03), a server tornato, SHALL riportare la finestra con quel pannello aperto, anche in WebKit,
+che dopo un ricarico rifiuta ancora un chunk fallito se non lo si richiede
+prima.
+
+#### Scenario: un pannello mai aperto, col server giù
+- **GIVEN** un pannello mai aperto e il server spento
+- **WHEN** lo si apre, il server torna e si preme «Riprova», se non si è già ripreso da solo
+- **THEN** la barra laterale SHALL essere rimasta visibile e il pannello SHALL aprirsi
 
 #### Scenario: il chunk del menu risponde 404
 - **GIVEN** una chat aperta e il chunk del menu che risponde 404
@@ -781,6 +749,17 @@ cache: l'app installata regge.
 
 Un OFFLINE VERO — rete staccata — SHALL continuare a servire il guscio.
 
+Una pagina aperta SHALL arrivare al server UNA volta sola, anche in Safari: la
+risposta che il browser ha già ricevuto SHALL tornare alla pagina senza essere
+letta né copiata. Il guscio in cache SHALL essere chiesto a parte, senza far
+aspettare la pagina, e solo quando il bundle della pagina aperta è cambiato.
+La copia SHALL contenere la pagina e tutti gli script e gli stili che nomina, o
+restare quella di prima: una pagina senza i suoi file si apre bianca. Un rinvio
+di `/`, per esempio a una pagina di accesso, SHALL NOT diventare la copia.
+La copia SHALL essere solo del bundle che l'utente ha aperto attraverso il service
+worker, perché solo quella pagina porta in cache anche i pezzi caricati dopo. Dopo
+una sola visita SHALL NOT esserci copia: resta l'errore del browser.
+
 #### Scenario: mezzo secondo di server giù
 - **GIVEN** un riavvio breve
 - **THEN** SHALL essere servito il guscio nuovo
@@ -788,6 +767,26 @@ Un OFFLINE VERO — rete staccata — SHALL continuare a servire il guscio.
 #### Scenario: rete staccata
 - **GIVEN** nessuna connessione
 - **THEN** SHALL essere servito il guscio in cache
+
+#### Scenario: una pagina aperta con il service worker attivo
+- **GIVEN** il guscio in cache dello stesso bundle che il server serve
+- **WHEN** si apre un indirizzo di Topics
+- **THEN** il server SHALL ricevere quell'indirizzo una volta e nient'altro
+
+#### Scenario: server giù dopo la prima visita
+- **GIVEN** l'app aperta una volta sola
+- **WHEN** il server resta giù e si apre un indirizzo di Topics
+- **THEN** SHALL NOT aprirsi una pagina incompleta o bianca
+
+#### Scenario: server giù dopo la seconda visita
+- **GIVEN** l'app aperta due volte
+- **WHEN** il server resta giù e si apre un indirizzo di Topics
+- **THEN** SHALL aprirsi l'app intera, compresi i pezzi caricati dopo
+
+#### Scenario: un file della versione nuova non arriva
+- **GIVEN** una copia offline completa della versione prima
+- **WHEN** si rinnova la copia e uno script della pagina nuova fallisce
+- **THEN** SHALL restare la copia di prima
 
 ### Requirement: RUNTIME-17 — La build PUBBLICATA per Windows regge il suo contratto sulla macchina vera
 
@@ -960,6 +959,11 @@ La PRIMA apertura della pagina NON SHALL far scattare il ricarico della storia: 
 partenza a freddo e' gia' servita dal montaggio della chat e dell'elenco, e
 raddoppiarla faceva lampeggiare la lista dei messaggi.
 
+L'ELENCO delle conversazioni SHALL invece essere riletto una volta anche alla prima
+apertura, a primi fotogrammi fatti: alla partenza si legge prima che la connessione sia
+aperta, e una conversazione spostata, rinominata o creata in quel mezzo non arrivava ne'
+dall'elenco ne' dalla connessione, fino al ricarico.
+
 L'annuncio di presenza SHALL invece partire a OGNI apertura, prima compresa: un
 annuncio spedito mentre la socket e' ancora in handshake viene lasciato cadere, e
 senza quello all'apertura la finestra resterebbe senza presenza per il server.
@@ -972,6 +976,11 @@ esattamente quella che deve ricaricarsi.
 - **GIVEN** una connessione che cade e torna entro la grazia
 - **THEN** lo stato mostrato NON SHALL muoversi
 - **AND** il recupero SHALL comunque avvenire sulla connessione nuova
+
+#### Scenario: cambiata fra la lettura dell'elenco e l'apertura
+- **GIVEN** una pagina che ha letto l'elenco e non ha ancora la connessione
+- **WHEN** una conversazione viene spostata sotto un'altra, e la connessione si apre
+- **THEN** la colonna SHALL mostrarla annidata senza un ricarico
 
 #### Scenario: la chat aperta durante il buco
 - **GIVEN** una chat aperta mentre la connessione era giu'
@@ -986,87 +995,6 @@ esattamente quella che deve ricaricarsi.
 - **GIVEN** una chat aperta con un turno lento in streaming
 - **WHEN** l'ai-bridge resta fermo 60 s, come quando bridge e server dormono insieme, e poi riparte
 - **THEN** la pagina non si ricarica, le pane restano le stesse e il turno arriva fino all'ultimo pezzo, ogni pezzo una volta sola
-
-### Requirement: RUNTIME-21: Il watcher del server resta sorvegliato
-
-Quando `TOPICS_SERVER_WATCH=1`, il supervisore di produzione SHALL mantenere
-una sola istanza di `server-watch.sh` per macchina. Se il watcher termina mentre
-il server continua a servire, SHALL essere rilanciato senza richiedere il
-riavvio del supervisore o del server.
-
-L'acquisizione di unicita' SHALL essere atomica anche fra due avvii concorrenti.
-Il pidfile da solo NON SHALL provare ownership: un PID vivo ma appartenente a un
-processo estraneo SHALL essere ignorato senza ricevere segnali. L'ownership SHALL
-derivare da una lease del kernel mantenuta dalla shell sul proprio descrittore;
-il file della lease NON SHALL essere rimosso durante il cleanup. La morte della
-shell SHALL rilasciare la lease anche se avviene prima della scrittura del
-pidfile, senza alcun secondo lock o protocollo ricorsivo di recupero.
-
-Ogni uscita del watcher SHALL essere visibile nel log con il tempo del prossimo
-tentativo. I tentativi consecutivi troppo brevi SHALL usare un backoff
-esponenziale con tetto, cosi' un watcher che fallisce subito non produce un loop
-stretto. Dopo una permanenza stabile il backoff SHALL ripartire dal minimo.
-
-Terminare `fswatch` SHALL far terminare il watcher e attivare lo stesso
-ripristino. Terminare il supervisore SHALL invece fermare e raccogliere sia il
-watcher sia i suoi figli, senza lasciarli orfani. Il cleanup SHALL avere una
-grazia limitata; dopo il termine SHALL forzare solo i propri figli che ignorano
-`SIGTERM`, mai il server osservato o un processo estraneo. I figli longevi SHALL
-chiudere il descrittore della lease prima di partire. Quando un parent gestito
-muore con `SIGKILL`, un watchdog senza lease SHALL verificare PID e parent PID,
-poi fermare l'albero rimasto orfano.
-
-Il supervisore del watcher SHALL poter essere avviato separatamente contro il
-pidfile di un server gia' vivo. Questo bootstrap SHALL essere idempotente e NON
-SHALL inviare alcun segnale al server: serve ad adottare la supervisione senza
-riavviare `start-prod.sh` o interrompere i turni in corso.
-
-Con `TOPICS_SERVER_WATCH` diverso da `1` nessun processo di watch SHALL essere
-avviato. Un evento che cambia solo il tempo del file, senza cambiare il
-contenuto, SHALL restare ignorato dal watcher ripristinato. Il cancello di
-compilazione, il debounce e la richiesta di riavvio graceful SHALL conservare
-il comportamento gia' specificato.
-
-#### Scenario: il watcher termina ma il server resta vivo
-- **GIVEN** il watch attivo e un server che risponde
-- **WHEN** termina solo `server-watch.sh`
-- **THEN** una nuova singola istanza SHALL partire con backoff
-- **AND** il server SHALL continuare a rispondere durante il ripristino
-
-#### Scenario: termina il processo che osserva il filesystem
-- **GIVEN** il watch attivo e una sola istanza del watcher
-- **WHEN** termina il suo processo `fswatch`
-- **THEN** il watcher SHALL terminare e il supervisore SHALL ricreare entrambi
-
-#### Scenario: il watch e' disattivato
-- **GIVEN** `TOPICS_SERVER_WATCH` diverso da `1`
-- **THEN** il supervisore SHALL avviare solo il server
-
-#### Scenario: bootstrap su un server gia' vivo
-- **GIVEN** il server e' vivo ma il supervisore del watcher non esiste
-- **WHEN** il supervisore viene avviato contro il pidfile esistente
-- **THEN** SHALL avviare una sola istanza del watcher senza segnalare il server
-- **AND** un secondo avvio SHALL lasciare intatto il pidfile del primo
-
-#### Scenario: due bootstrap concorrenti
-- **GIVEN** nessun supervisore del watcher e due avvii simultanei
-- **THEN** uno solo SHALL acquisire il lock e creare il watcher
-- **AND** l'altro SHALL uscire senza rimuovere il lock del vincitore
-
-#### Scenario: un pidfile appartiene a un processo estraneo
-- **GIVEN** un lock stantio che nomina un PID vivo di un altro processo
-- **WHEN** parte il supervisore del watcher
-- **THEN** SHALL recuperare il lock senza inviare segnali al processo estraneo
-
-#### Scenario: un figlio ignora il termine
-- **GIVEN** un watcher o un `fswatch` figlio che ignora `SIGTERM`
-- **WHEN** il suo proprietario termina
-- **THEN** SHALL forzare solo quel figlio dopo la grazia e raccoglierlo
-
-#### Scenario: cambia solo il tempo del file
-- **GIVEN** il watcher ripristinato e contenuto dei sorgenti invariato
-- **WHEN** arriva un evento del filesystem
-- **THEN** NON SHALL essere richiesto alcun riavvio del server
 
 ### Requirement: BOOT-ENV-01 — La configurazione si rilegge a ogni avvio del server
 

@@ -150,6 +150,11 @@ pub(crate) fn keep_last(slot: &std::sync::Mutex<Option<String>>, live: Option<St
 
 /// The same GET for a body that is not text (a project's icon).
 pub fn http_get_bytes(base: &str, path: &str) -> Option<Vec<u8>> {
+    http_reply(base, path).filter(|r| r.0 == 200).map(|r| r.1)
+}
+
+/// Status and body of a GET, whatever the status: `None` only when nothing answered.
+pub(crate) fn http_reply(base: &str, path: &str) -> Option<(u16, Vec<u8>)> {
     let rest = base.strip_prefix("http://")?;
     let hostport = rest.split('/').next()?;
     let addr = hostport.to_socket_addrs().ok()?.next()?;
@@ -162,7 +167,8 @@ pub fn http_get_bytes(base: &str, path: &str) -> Option<Vec<u8>> {
     s.read_to_end(&mut buf).ok()?;
     let cut = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
     let head = String::from_utf8_lossy(&buf[..cut]);
-    (head.starts_with("HTTP/1.0 200") || head.starts_with("HTTP/1.1 200")).then(|| buf[cut + 4..].to_vec())
+    let status = head.strip_prefix("HTTP/1.0 ").or_else(|| head.strip_prefix("HTTP/1.1 "))?.get(..3)?.parse().ok()?;
+    Some((status, buf[cut + 4..].to_vec()))
 }
 
 pub fn hub_base() -> String {
@@ -586,8 +592,7 @@ const DARK_INK: u8 = 28;
 pub fn system_is_light() -> bool {
     #[cfg(target_os = "macos")]
     {
-        let out = std::process::Command::new("defaults").args(["read", "-g", "AppleInterfaceStyle"]).output();
-        return out.map_or(true, |o| !String::from_utf8_lossy(&o.stdout).contains("Dark"));
+        return crate::mac_settings::system_is_light();
     }
     #[cfg(not(target_os = "macos"))]
     false

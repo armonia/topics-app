@@ -1,6 +1,7 @@
+import '../../lib/i18n-code-words';
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '../../hooks/useT';
-import { ChevronDown, ChevronRight, FileCode, ImageOff, MessageSquarePlus, Trash2 } from 'lucide-react';
+import { FileCode, ImageOff, MessageSquarePlus, Trash2 } from 'lucide-react';
 import { boardApi, diffBlobUrl, type DiffPanelBundle, type DiffFileStat, type DiffPanelSource } from '../../lib/board';
 import type { DiffRevs } from '../../../../shared/diff-revs';
 import { previewTypeOf } from '../../../../shared/preview-kind';
@@ -11,6 +12,8 @@ import { ChangedFileEntry } from '../Git/ChangedFileList';
 import { rowFromDiffStat } from '../Git/changedFiles';
 import { shortcut } from '../../lib/shortcutLabel';
 import { SpinnerFallback } from '../Shared/Spinner';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { useTextDraft } from '../../hooks/useTextDraft';
 
 /**
  * GitHub-style unified diff for a raw `git diff` patch (a card's delivery, one
@@ -52,6 +55,8 @@ export interface DiffReview {
   notes: DiffNote[];
   onAddNote: (note: Omit<DiffNote, 'id'>) => void;
   onRemoveNote: (id: string) => void;
+  /** Which review this is, so a half-written note finds its own line again. */
+  draftScope?: string;
 }
 
 /** Sticky gutter: two numbers and the hook. It stays on the left while the line scrolls. */
@@ -65,9 +70,11 @@ const GUTTER = 'sticky shrink-0 select-none bg-app-inset px-1 text-right text-mi
  */
 const OVERLAY = 'sticky left-0 w-[min(34rem,100%)] max-w-[calc(100vw-5rem)]';
 
-function NoteComposer({ onSave, onCancel }: { onSave: (body: string) => void; onCancel: () => void }) {
+function NoteComposer({ draftKey, onSave, onCancel }: { draftKey: string; onSave: (body: string) => void; onCancel: () => void }) {
   const tr = useT();
-  const [text, setText] = useState('');
+  const [text, setText, clearText] = useTextDraft(draftKey);
+  const save = () => { if (!text.trim()) return; onSave(text); clearText(); };
+  const cancel = () => { clearText(); onCancel(); };
   return (
     <div className={`${OVERLAY} border-y border-app-border bg-app-inset p-1.5`}>
       <textarea
@@ -75,22 +82,22 @@ function NoteComposer({ onSave, onCancel }: { onSave: (body: string) => void; on
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (text.trim()) onSave(text); }
+          if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save(); }
         }}
         rows={2}
         placeholder={tr('diff.note.placeholder')}
-        className="w-full resize-y rounded bg-black/5 dark:bg-white/5 px-2 py-1 font-sans text-compact text-app-text outline-none placeholder:text-app-placeholder"
+        className="w-full resize-y rounded bg-black/5 dark:bg-white/5 px-2 py-1 font-sans text-compact text-app-text placeholder:text-app-placeholder"
       />
       <div className="mt-1 flex items-center gap-1.5">
         <button
-          onClick={() => text.trim() && onSave(text)}
+          onClick={save}
           disabled={!text.trim()}
           className="rounded bg-indigo-500/20 px-2 py-0.5 font-sans text-mini text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-40"
         >
           {tr('common.add')}
         </button>
-        <button onClick={onCancel} className="rounded px-2 py-0.5 font-sans text-mini text-app-text-secondary hover:text-app-text">
+        <button onClick={cancel} className="rounded px-2 py-0.5 font-sans text-mini text-app-text-secondary hover:text-app-text">
           {tr('common.cancel')}
         </button>
         <span className="ml-auto font-sans text-mini text-app-text-faint">{shortcut('↵')}</span>
@@ -186,8 +193,8 @@ export function DiffLines({ path, body, review }: { path: string; body: string; 
                 <span className="min-w-0 flex-1 whitespace-pre-wrap font-sans text-compact text-app-text">{n.body}</span>
                 <button
                   onClick={() => review!.onRemoveNote(n.id)}
-                  title="Togli la nota"
-                  aria-label="Togli la nota"
+                  title={tr('names.removeNote')}
+                  aria-label={tr('names.removeNote')}
                   className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded text-app-text-muted hover:bg-black/5 dark:hover:bg-white/10 hover:text-app-text"
                 >
                   <Trash2 className="h-3 w-3" />
@@ -196,6 +203,7 @@ export function DiffLines({ path, body, review }: { path: string; body: string; 
             ))}
             {composingAt === key && anchor && (
               <NoteComposer
+                draftKey={`diff-note:${review!.draftScope ?? ''}:${path}:${anchor.side}:${anchor.line}`}
                 onCancel={() => setComposingAt(null)}
                 onSave={(body) => {
                   review!.onAddNote({ path, line: anchor.line, side: anchor.side, code: row.raw, body });
@@ -327,7 +335,7 @@ function ImagePair({ before, after, source, onStale }: {
  * which for a delivery not yet landed is the wrong one.
  *
  * It is a file someone else wrote and nobody has reviewed yet, so it is
- * rendered `untrusted`: nothing in it runs, and no link of it leaves the app.
+ * rendered by `MarkdownPreview`: nothing in it runs, and no link of it leaves the app.
  */
 function MarkdownAtRevision({ path, rev, version, source, onStale }: {
   path: string;
@@ -363,7 +371,7 @@ function MarkdownAtRevision({ path, rev, version, source, onStale }: {
   return (
     <div data-testid="diff-markdown-preview" className="font-sans">
       <Suspense fallback={<SpinnerFallback fill />}>
-        <MarkdownPreview content={state.text} baseDir="" resolveImage={resolveImage} untrusted />
+        <MarkdownPreview content={state.text} baseDir="" resolveImage={resolveImage} />
       </Suspense>
     </div>
   );
@@ -550,7 +558,7 @@ const FileDiff = memo(function FileDiff({ path, chunk: bundled, stat, partial, d
           title={row.origPath ? `${row.origPath} -> ${path}` : path}
           className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left text-mini hover:bg-app-hover coarse:min-h-11"
         >
-          {open ? <ChevronDown className="h-3 w-3 shrink-0 text-app-text-muted" /> : <ChevronRight className="h-3 w-3 shrink-0 text-app-text-muted" />}
+          <FoldArrow open={open} className="text-app-text-muted" />
           <FileCode className="h-3 w-3 shrink-0 text-app-text-muted" />
           <ChangedFileEntry
             row={row}

@@ -50,9 +50,9 @@ describe('a terminal waiting on its background task', () => {
     expect(loaderOf(<ProjectStreamingSpinner projectPath="/p" />)).toBe('working');
   });
 
-  test('without the phase (hooks silent) the attention state alone keeps it at work', () => {
+  test('without the phase (hooks silent) the attention state alone keeps it waiting on its task: pending, not writing', () => {
     signalsActions.setClaudePhaseTerminals(new Set(), new Set(['S']));
-    expect(loaderOf(<TerminalStreamingSpinner sessionId="S" />)).toBe('working');
+    expect(loaderOf(<TerminalStreamingSpinner sessionId="S" />)).toBe('pending');
   });
 
   test('the menu of agents lists it among the working ones', () => {

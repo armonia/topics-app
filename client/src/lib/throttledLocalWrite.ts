@@ -63,6 +63,16 @@ export interface ThrottledWriterOptions {
    * it), and what the window saves is the stream of rewrites after that.
    */
   firstWriteImmediate?: boolean;
+  /**
+   * Called right before a value that differs from the stored one is written;
+   * `false` gives the write up. A family of keys under one budget makes room here.
+   */
+  beforeWrite?: (value: string) => boolean;
+  /**
+   * Replaces "skip if identical, else set the key": for a value kept in more
+   * than one key. The writer keeps only the timing.
+   */
+  store?: (storage: WriterStorage, value: string) => void;
   /** Injectable for the tests. Defaults to `localStorage`. */
   storage?: WriterStorage;
   /** Injectable for the tests. Defaults to the global `setTimeout`. */
@@ -86,6 +96,8 @@ export interface ThrottledWriter {
   write(value: WriterValue): void;
   /** Writes the pending value now, if it differs from what is stored. */
   flush(): void;
+  /** Forgets the pending value: its key was removed on purpose and must not come back. */
+  discard(): void;
 }
 
 const DEFAULT_DEBOUNCE_MS = 2000;
@@ -127,7 +139,8 @@ export function createThrottledLocalWriter(opts: ThrottledWriterOptions): Thrott
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   const schedule = opts.schedule ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
   const cancel = opts.cancel ?? ((handle: unknown) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-  const storage = resolveStorage(opts.storage);
+  // Resolved at each use: a module-level writer outlives a swapped-out storage.
+  const target = () => resolveStorage(opts.storage);
 
   let pending: WriterValue | null = null;
   let timer: unknown = null;
@@ -135,7 +148,7 @@ export function createThrottledLocalWriter(opts: ThrottledWriterOptions): Thrott
 
   const writer: ThrottledWriter = {
     write(value: WriterValue): void {
-      if (!storage) return;
+      if (!target()) return;
       pending = value;
       if (immediateLeft) {
         immediateLeft = false;
@@ -154,18 +167,32 @@ export function createThrottledLocalWriter(opts: ThrottledWriterOptions): Thrott
         cancel(timer);
         timer = null;
       }
+      const storage = target();
       if (pending === null || !storage) return;
       const source = pending;
       pending = null;
       try {
         const value = typeof source === 'function' ? source() : source;
+        if (opts.store) {
+          opts.store(storage, value);
+          return;
+        }
         // The read that saves the write. See the header.
         if (storage.getItem(opts.key) === value) return;
+        if (opts.beforeWrite && !opts.beforeWrite(value)) return;
         storage.setItem(opts.key, value);
       } catch {
         /* quota, denied storage, or a thunk that threw: the server is the
            source of truth for every key that goes through here */
       }
+    },
+
+    discard(): void {
+      if (timer !== null) {
+        cancel(timer);
+        timer = null;
+      }
+      pending = null;
     },
   };
 

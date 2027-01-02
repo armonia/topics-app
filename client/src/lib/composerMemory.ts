@@ -12,6 +12,9 @@
 // memoria il modello vecchio. Fuori dal componente si prova con un finto
 // storage, dentro no.
 
+import { EFFORT_TIERS } from '../../../shared/effort';
+import { draftBirth } from '../state/draftPane';
+
 /** Selezione provider+modello. Vale solo COMPLETA: un provider senza modello
  *  non è un override, è il default di quel provider (lo risolve il picker). */
 export interface ProviderSelection {
@@ -28,7 +31,6 @@ export interface KeyValueStore {
 
 const LAST_PROVIDER_KEY = 'providerOverride:last';
 const LAST_EFFORT_KEY = 'effort:last';
-const LAST_AUTONOMY_KEY = 'autonomy:last';
 
 export function providerOverrideKey(topicId: string): string {
   return `providerOverride:${topicId}`;
@@ -108,15 +110,6 @@ export function rememberEffort(store: KeyValueStore, next: string | null): void 
   else store.removeItem(LAST_EFFORT_KEY);
 }
 
-export function readLastAutonomy(store: KeyValueStore): string | null {
-  const raw = store.getItem(LAST_AUTONOMY_KEY);
-  return raw || null;
-}
-
-export function rememberAutonomySelection(store: KeyValueStore, next: string | null): void {
-  if (next) store.setItem(LAST_AUTONOMY_KEY, next);
-  else store.removeItem(LAST_AUTONOMY_KEY);
-}
 
 /** Con cosa parte il picker su questa pane.
  *  Ordine: quello che il topic PERSISTE (server) → la scelta fatta su questa
@@ -135,9 +128,64 @@ export function seedProviderOverride(args: {
   // A draft that chose an engine with no model of its own does not inherit
   // the last choice made elsewhere: it made one.
   if (store.getItem(providerOnlyKey(topicId))) return null;
-  return parseSelection(store.getItem(providerOverrideKey(topicId)))
-    ?? readLastProviderSelection(store);
+  const own = store.getItem(providerOverrideKey(topicId));
+  // The default, chosen on purpose for this draft (`writeDraftPicks`).
+  if (own === 'null') return null;
+  return parseSelection(own) ?? readLastProviderSelection(store);
 }
+
+/** The model and the effort one chat is asked to start with; null = the default. */
+export interface ChatPicks {
+  provider: ProviderSelection | null;
+  /** An engine with no model of its own; `provider` is null then. */
+  only?: string | null;
+  effort: string | null;
+}
+
+/** What was chosen beside the new-tab field; a part left out was not touched,
+ *  null is the default asked for. */
+export interface WhoAnswers { model?: Pick<ChatPicks, 'provider' | 'only'>; effort?: string | null }
+
+/** What the chat is asked to start with; nothing when nothing was chosen, and it is born as any other. */
+export function picksOf({ model, effort }: WhoAnswers, projectPath: string | undefined, from: KeyValueStore = safeStore()): ChatPicks | undefined {
+  if (!model && effort === undefined) return undefined;
+  // A chat of a project follows its profile, never the last choice made elsewhere.
+  const store = projectPath ? null : from;
+  return {
+    ...(model ?? { provider: store && readLastProviderSelection(store) }),
+    effort: effort === undefined ? store && readLastEffort(store) : effort,
+  };
+}
+
+/** What was picked beside the new-tab field, for the chat born from it alone:
+ *  the draft's own memory, and never the last choice new chats inherit. */
+export function writeDraftPicks(store: KeyValueStore, draftId: string, picks: ChatPicks): void {
+  if (picks.only) store.setItem(providerOnlyKey(draftId), picks.only);
+  else store.removeItem(providerOnlyKey(draftId));
+  store.setItem(providerOverrideKey(draftId), JSON.stringify(picks.provider));
+  store.setItem(effortKey(draftId), picks.effort ?? '');
+}
+
+/** The part of a create request that makes a chat born with its model and its
+ *  effort, so its first turn already runs on them. An effort the route does not
+ *  know is left out: it refuses the whole chat over it. */
+export function bornWith({ provider, only, effort }: ChatPicks): { provider?: string; model?: string; effort?: string } {
+  return {
+    ...(provider ? { provider: provider.provider, model: provider.model } : only ? { provider: only } : {}),
+    ...(effort && (EFFORT_TIERS as readonly string[]).includes(effort) ? { effort } : {}),
+  };
+}
+
+/** The same, for a draft about to become a chat. */
+function draftBornWith(draftId: string, store: KeyValueStore = safeStore()): { provider?: string; model?: string; effort?: string } {
+  return bornWith({
+    provider: seedProviderOverride({ topicId: draftId, store }),
+    only: seedProviderOnly({ topicId: draftId, store }),
+    effort: seedEffort({ topicId: draftId, store }),
+  });
+}
+
+draftBirth.read = draftBornWith;
 
 /** The engine a chat runs with no model of its own (`{provider, model: null}`):
  *  what the topic persists, else what this draft chose. */
@@ -161,7 +209,9 @@ export function seedEffort(args: {
   const { topicId, topicEffort, store } = args;
   if (topicEffort) return topicEffort;
   if (!isDraftTopicId(topicId)) return null;
-  return store.getItem(effortKey(topicId)) || readLastEffort(store);
+  const own = store.getItem(effortKey(topicId));
+  // Empty = the default, chosen on purpose for this draft.
+  return own === null ? readLastEffort(store) : own || null;
 }
 
 /** Same precedence for the autonomy level ("Free" mode and the others). */
@@ -173,7 +223,9 @@ export function seedAutonomy(args: {
   const { topicId, topicAutonomy, store } = args;
   if (topicAutonomy) return topicAutonomy;
   if (!isDraftTopicId(topicId)) return null;
-  return store.getItem(autonomyKey(topicId)) || readLastAutonomy(store);
+  // No fallback to the last used level: the picker is gone from the composer,
+  // so a stale choice could not be seen nor cleared and skipped the default.
+  return store.getItem(autonomyKey(topicId)) || null;
 }
 
 /** Due selezioni sono la stessa cosa? Serve a NON ricreare l'oggetto di stato

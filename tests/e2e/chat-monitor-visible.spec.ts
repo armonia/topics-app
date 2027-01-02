@@ -24,13 +24,13 @@ import { installFakeCli } from "./helpers/fake-claude-cli";
 import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, patchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_HOME } from "./helpers/test-server";
-import { claudeProjectDirName } from "../../server/lib/claude-transcript-path";
+import { claudeProjectDirName } from "../../scripts/lib/usage/claude-transcript-path";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 /** The removal of the fake CLI the running test installed. */
 let removeCli: (() => void) | null = null;
 // allow-italian: the exact aria-label shipped in i18n-chat-it.ts.
 const STOP = 'button[aria-label="Stop streaming"], button[aria-label="Ferma la risposta"]';
-const LINE = '[data-testid="background-work-line"]';
 const SESSION_ID = "00000000-0000-4000-8000-0000000000b7";
 
 /** Puts the fake CLI in front of the test server's; its switches live in `dir`, its transcript where the server looks for it. */
@@ -78,13 +78,14 @@ test.describe("a Monitor in the chat", () => {
       await expect(page.locator(STOP).first()).toBeVisible({ timeout: 10_000 });
       await expect.poll(() => statusReads, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
       writeFileSync(join(dir, "arm"), "");
-      const line = page.locator(LINE);
-      const monitor = line.locator('[data-testid="background-work-task"][data-type="monitor"]');
+      const line = page.locator(WORK_LINE);
+      await expect(line).toContainText("MONWATCH-JOB", { timeout: 5_000 });
+      const monitor = (await openChatWork(page)).locator('[data-testid="chat-work-wait"][data-type="monitor"]');
       // Named as a Monitor, while its turn is open, sooner than the 15 s poll.
       await expect(monitor).toContainText("MONWATCH-JOB", { timeout: 5_000 });
       await expect(page.getByText("ARMED").first()).toBeVisible({ timeout: 30_000 });
       await expect(monitor.getByRole("img", { name: /Monitor/ })).toHaveCount(1);
-      await expect(monitor.getByTestId("background-work-running")).toHaveText(/^\s*\d+(s|m)$/);
+      await expect(monitor.getByTestId("chat-work-wait-time")).toHaveText(/^\s*\d+ (s|min)$/);
       await expect(page.locator(STOP).first()).toBeVisible();
 
       // The turn ends; the Monitor still runs.
@@ -96,21 +97,24 @@ test.describe("a Monitor in the chat", () => {
       // An event wakes the chat: the answer says it is that Monitor's event, with the event.
       writeFileSync(join(dir, "event"), "");
       await expect(page.getByText("GOT-EVENT").first()).toBeVisible({ timeout: 30_000 });
-      const banner = page.locator('[data-testid="woken-banner"][data-source="monitor"]');
+      const banner = page.locator('[data-testid="session-message"][data-what="notice"]');
       await expect(banner).toHaveCount(1, { timeout: 15_000 });
       await expect(banner).toContainText("MONWATCH-JOB");
-      await expect(banner.getByTestId("woken-event")).toHaveText("EVT-LINE-42 build step 3 ok");
+      await expect(banner).toContainText("EVT-LINE-42 build step 3 ok");
       await expect(monitor).toContainText("MONWATCH-JOB");
 
       // The Monitor's stream ends: the answer says that Monitor ended, how, with its last event; the line goes.
       writeFileSync(join(dir, "end"), "");
       await expect(page.getByText("MON-ENDED").first()).toBeVisible({ timeout: 30_000 });
-      const ended = page.locator('[data-testid="woken-banner"][data-source="monitor"]').filter({ hasText: "stream ended" });
+      const ended = banner.filter({ hasText: "stream ended" });
       await expect(ended).toHaveCount(1, { timeout: 15_000 });
       await expect(ended).toContainText("MONWATCH-JOB");
-      await expect(ended.getByTestId("woken-event")).toHaveText("EVT-LAST build done");
+      await expect(ended).toContainText("EVT-LAST build done");
       await expect(banner).toHaveCount(2);
-      await expect(line).toHaveCount(0, { timeout: 20_000 });
+      // The panel this test opened stays, empty, with the way to close it: nothing is said to be going.
+      await expect(monitor).toHaveCount(0, { timeout: 20_000 });
+      await expect(line.locator("[data-loader-state]")).toHaveCount(0);
+      await expect(line).not.toContainText("MONWATCH-JOB");
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
     }

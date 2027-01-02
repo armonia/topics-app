@@ -36,6 +36,7 @@ removeSession as removeQueueSession,
 type QueuedMessage
 } from './outboundQueue';
 import { mergeFetchedHistory, reconcileMessages } from './reconcileMessages';
+import { chatFailure } from '../lib/chatNetworkError';
 
 
 
@@ -197,6 +198,9 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
       const endsBefore = turnEndsRef.current.get(sessionKey) ?? 0;
       const startsBefore = turnStartsRef.current.get(sessionKey) ?? 0;
       const response = await chatApi.getHistory(sessionKey, { limit: HISTORY_FIRST_PAGE });
+      // A 200 without the rows is a failed read: the catch below serves the local
+      // copy or says it in words, instead of the engine's TypeError.
+      if (!Array.isArray(response?.messages)) throw new Error((response as { error?: string } | null)?.error || 'Failed to load history');
       // A turn ended while this answer was in flight: it describes that turn
       // as still running, and brought the spinner back for good. Its rows are
       // merged under the closed bubble (`mergeFetchedHistory`), and the history
@@ -360,7 +364,8 @@ export function useHistoryLoader(ctx: HistoryLoaderCtx) {
         } else {
           // Genuinely empty state — show the error so the user knows
           // something is wrong.
-          setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : 'Failed to load history' }));
+          const failure = chatFailure(sessionKey, err, 'history', 'Failed to load history', () => { void loadHistoryRef.current?.(sessionKey, { fresh: true }); });
+          setError(prev => ({ ...prev, [sessionKey]: failure }));
         }
       }
       return false;

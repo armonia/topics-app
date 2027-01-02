@@ -25,16 +25,16 @@ import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
 import { auditSurface } from "./helpers/usability-audit";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 const STAMP = `mk${Date.now().toString(36)}`;
-const PROJECT_ID = projectIdForPath(`${canonicalTmpRoot()}/e2e-board-phone-${STAMP}`);
+const PROJECT_ID = boardIdFor(`${canonicalTmpRoot()}/e2e-board-phone-${STAMP}`);
 const SHOTS = process.env.BOARD_PHONE_SHOTS;
 const taskIds: string[] = [];
 
@@ -49,6 +49,7 @@ test.beforeAll(async ({ request }) => {
   for (let i = 0; i < 14; i++) seed.push([`${STAMP} backlog ${i} con un titolo che va a capo su due righe`, "backlog", 2]);
   seed.push([`${STAMP} todo alta`, "todo", 3], [`${STAMP} todo media`, "todo", 2]);
   for (const [text, status, priority] of seed) {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text, status, priority, description: "Accettazione misurata." } });
     expect(res.ok(), await res.text()).toBe(true);
     taskIds.push(((await res.json()) as { id: string }).id);
@@ -73,7 +74,9 @@ async function openBoard(page: Page, inset = PORTRAIT) {
   }, inset);
   await page.goto(E2E_BASE);
   const door = page.locator('[data-testid="mobile-chrome-board"]');
-  if (await door.isVisible({ timeout: 5000 }).catch(() => false)) await door.tap();
+  // The app is up when its navigation is: `isVisible` does not wait, and an event sent before that is heard by nobody.
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
+  if (await door.isVisible()) await door.tap();
   else await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "board" } })));
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
   await expect.poll(() => page.locator('[data-testid="kanban-column-body-backlog"] [data-task-card]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(14);
@@ -161,7 +164,8 @@ test.describe("La board sul telefono", () => {
     expect(m.input.h, "e l'<input> lo riempie: e' lui che riceve il tocco").toBeGreaterThanOrEqual(44);
     expect(m.field.w, `sul telefono il campo prende la riga: ${m.field.w} su ${m.vw}`).toBeGreaterThanOrEqual(Math.round(m.vw * 0.75));
     const short = m.controls.filter((c) => c.h < 44);
-    expect(m.controls.length).toBeGreaterThanOrEqual(3);
+    // The bar has the button of the sheet alone, the search is the row below: the rest is measured there (board-review-cures).
+    expect(m.controls.length).toBe(1);
     expect(short, `controlli della barra sotto i 44px col dito: ${JSON.stringify(short)}`).toEqual([]);
   });
 

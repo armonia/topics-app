@@ -1,6 +1,6 @@
 /**
  * What the sub-agent card of a `spawn_agent` call shows (SUBAGENT-16), decided
- * here and drawn by `SubAgentResultCard.tsx`: the live state comes from the
+ * here and drawn by `SentMessages.tsx`: the live state comes from the
  * terminal roster (the server reads it from the child's transcript, not from
  * its PTY bytes), the result from the chat's `subagent-result` rows.
  */
@@ -8,6 +8,7 @@ import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { ContentBlock, SubagentResultCard, ToolCallDetail } from '../../types';
 import type { TerminalSessionInfo } from '../../types';
 import { getSessionMessagesFromStore, subscribeSession } from '../../state/messageStore';
+import { createIdCollector } from '../../state/settledIds';
 import type { useT } from '../../hooks/useT';
 
 /** The newest result of this child among the rows, or null. Returns the stored object: a stable identity. */
@@ -24,11 +25,12 @@ export function latestSubagentResult(
   return null;
 }
 
-/** The ids of the children whose result is already a card of this chat (a primitive snapshot: no re-render while it holds). */
-function resultAgentKey(messages: readonly { blocks?: readonly ContentBlock[] | null }[]): string {
-  const ids = new Set<string>();
-  for (const m of messages) for (const b of m.blocks ?? []) if (b.kind === 'subagent-result') for (const r of b.results) ids.add(r.agentId);
-  return [...ids].sort().join('\n');
+const NO_IDS: readonly string[] = [];
+
+/** The children whose result one row carries. */
+function resultAgentIdsOf(message: { blocks?: readonly ContentBlock[] | null }): readonly string[] {
+  if (!message.blocks?.length) return NO_IDS;
+  return message.blocks.flatMap((b) => (b.kind === 'subagent-result' ? b.results.map((r) => r.agentId) : []));
 }
 
 /**
@@ -40,12 +42,17 @@ export function useSubagentResultIds(sessionKey: string | undefined): ReadonlySe
     (onChange: () => void) => (sessionKey ? subscribeSession(sessionKey, onChange) : () => {}),
     [sessionKey],
   );
-  const snapshot = useCallback(() => (sessionKey ? resultAgentKey(getSessionMessagesFromStore(sessionKey)) : ''), [sessionKey]);
+  // A primitive snapshot: no re-render while the ids hold. Taken on every streamed chunk, it reads the last row only.
+  const snapshot = useMemo(() => {
+    const collect = createIdCollector(resultAgentIdsOf);
+    return () => (sessionKey ? [...collect(getSessionMessagesFromStore(sessionKey))].sort().join('\n') : '');
+  }, [sessionKey]);
   const key = useSyncExternalStore(subscribe, snapshot, snapshot);
   return useMemo(() => new Set(key ? key.split('\n') : []), [key]);
 }
 
-const ENVELOPE = /<subagent-result(.*)>\n([\s\S]*?)\n<\/subagent-result>/g;
+// Up to the end of the text when the page ships only its beginning (`cutFields`).
+const ENVELOPE = /<subagent-result(.*)>\n([\s\S]*?)(?:\n<\/subagent-result>|$)/g;
 /** The server writes `<` as `<\\` in the child's words (`neutralizeTags`): the card shows them as written. */
 const restoreTags = (s: string) => s.replace(/<\\/g, '<');
 
@@ -97,7 +104,7 @@ export function spawnCardState(i: {
   return i.isRunning ? 'starting' : 'ended';
 }
 
-/** The spawn route's answer to a call it refused, as the MCP bridge words it (`server/mcp/topics-http.ts`). */
+/** The spawn route's answer to a call it refused, as the MCP bridge words it (`scripts/lib/topics-http.ts`). */
 const REFUSAL_ANSWER = /^HTTP (?:400|429): /;
 /**
  * The spawn route's own refusal texts (`server/routes/terminal.ts`, its limits

@@ -1,3 +1,4 @@
+import '../../lib/i18n-perf-words';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, HardDrive } from 'lucide-react';
 import { useFps, useFpsHistory, type FpsSample } from '@/lib/fpsMonitor';
@@ -18,6 +19,7 @@ import { setNativeFileTreeEnabled, useNativeFileTreeEnabled } from '@/state/nati
 import { SwitchRow } from './PreferenceRow';
 import { BrowserStoreReapRows } from './BrowserStoreReapRows';
 import { InteractionRows } from './InteractionRows';
+import { RefreshRateRow } from './RefreshRateRow';
 import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '@/lib/settings';
 
 /**
@@ -27,10 +29,8 @@ import { loadSettings, saveSettings, SETTINGS_CHANGED_EVENT } from '@/lib/settin
  * not add up, and nothing said so: the sessions are measured INSIDE the
  * terminal bridge (their pids are its descendants and the bridge's walk counts
  * them, `fleet-usage.ts`), the browser panes are webviews of the shell and so
- * are inside «L'app», and the agents' scripts are a third axis that
- * `computeTopicsFootprint` never adds to `totalMB` at all. Three rows of MB
- * that a reader sums by eye, arriving at a number that is not the one written
- * on the line above.
+ * are inside «L'app». Rows of MB that a reader sums by eye, arriving at a
+ * number that is not the one written on the line above.
  *
  * It is written on the ROW and not in the label because the labels
  * (`featureUsage.ts`) are the names of the things; this is their relation to a
@@ -41,7 +41,6 @@ const SCOPE_NOTE: Record<string, string> = {
   'fleet.root.pty-bridge': 'perf.inventory.includesSessions',
   'fleet.sessions': 'perf.inventory.insideBridge',
   'shell.browserPanes': 'perf.inventory.insideApp',
-  'fleet.scripts': 'perf.inventory.outsideTotal',
 };
 
 /** The per-project rows are built at read time (one id per path), so they are
@@ -137,8 +136,14 @@ export function PerfSection() {
     ? tr('perf.ptyBridge.since', { date: new Date(startedAt).toLocaleDateString(locale, { day: 'numeric', month: 'numeric' }) })
     : null;
   const [rustBridgeEnabled, setRustBridgeEnabled] = useState(() => loadSettings().rustPtyBridgeEnabled);
+  const [rustFrontEnabled, setRustFrontEnabled] = useState(() => loadSettings().rustFrontEnabled);
+  const [rustGateEnabled, setRustGateEnabled] = useState(() => loadSettings().rustGateEnabled);
   useEffect(() => {
-    const update = () => setRustBridgeEnabled(loadSettings().rustPtyBridgeEnabled);
+    const update = () => {
+      setRustBridgeEnabled(loadSettings().rustPtyBridgeEnabled);
+      setRustFrontEnabled(loadSettings().rustFrontEnabled);
+      setRustGateEnabled(loadSettings().rustGateEnabled);
+    };
     window.addEventListener(SETTINGS_CHANGED_EVENT, update);
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, update);
   }, []);
@@ -192,6 +197,7 @@ export function PerfSection() {
     serverCpu: fleet?.cpuPercent ?? null,
     scriptsMB: fleet?.scriptsMB ?? 0,
     scriptsProcessCount: fleet?.scriptsProcessCount ?? 0,
+    scriptsCpu: fleet?.scriptsCpuPercent ?? 0,
     sampleKey: status?.timestamp,
   });
 
@@ -324,6 +330,7 @@ export function PerfSection() {
         <FpsSparkline data={history} sampling={tr('perf.sampling')} />
       </div>
 
+      <RefreshRateRow />
       <InteractionRows />
 
       {/* 2 · QUANTO COSTA? UN numero, non cinque tessere.
@@ -519,6 +526,22 @@ export function PerfSection() {
           testId="perf-rust-pty-bridge"
         />;
       })()}
+      <SwitchRow
+        label={tr('perf.rustFront.setting')}
+        hint={status?.server.rustFront
+          ? tr('perf.rustFront.state', { name: status.server.rustFront === 'serving' ? 'Rust' : 'Bun', reason: tr(`perf.rustFront.reason.${status.server.rustFront}`) })
+          : tr('perf.rustFront.hint')}
+        checked={rustFrontEnabled}
+        onChange={(checked) => saveSettings({ ...loadSettings(), rustFrontEnabled: checked })}
+        testId="perf-rust-front"
+      />
+      {rustFrontEnabled && <SwitchRow
+        label={tr('perf.rustGate.setting')}
+        hint={tr('perf.rustGate.hint')}
+        checked={rustGateEnabled}
+        onChange={(checked) => saveSettings({ ...loadSettings(), rustGateEnabled: checked })}
+        testId="perf-rust-gate"
+      />}
     </div>
   );
 }

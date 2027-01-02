@@ -10,6 +10,7 @@ import { goToApp, openTopic } from "./helpers";
 import { mockChatStream } from "./helpers/sse-helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { hermetic } from "./fixtures/hermetic";
+import { clickModel, modelDoor } from "./helpers/chat-work";
 
 // Confine ermetico: questo file riparte dalla baseline del globalSetup, non
 // dallo stato lasciato dalle spec precedenti. Vedi fixtures/hermetic.ts.
@@ -30,7 +31,7 @@ test.describe.serial("Provider/Model picker", () => {
   });
 
   // Il pane-store è UNO per l'intera suite seriale: i file eseguiti prima
-  // lasciano le loro pane aperte, e `getByTestId("provider-model-picker")` —
+  // lasciano le loro pane aperte, e `getByTestId("session-profile-pill")` —
   // uno per pane chat montata — finisce in strict-mode violation. Riportiamo
   // lo store al solo topic seminato dal beforeAll.
   test.beforeEach(async ({ request }) => {
@@ -66,9 +67,8 @@ test.describe.serial("Provider/Model picker", () => {
     });
 
     // Open the picker
-    const pickerBtn = page.getByTestId("provider-model-picker");
-    await pickerBtn.waitFor({ state: "visible", timeout: 5_000 });
-    await pickerBtn.click();
+    await modelDoor(page).waitFor({ state: "visible", timeout: 5_000 });
+    await clickModel(page);
 
     // Pick the first ENABLED model row INSIDE the popover. Rows carry the raw
     // model id in `data-model` and the engine that runs them in
@@ -77,7 +77,7 @@ test.describe.serial("Provider/Model picker", () => {
     // `claude-code` rows are in the panel already. The isolated test server
     // (scripts/start-test-server.sh) makes that engine ready, so this is a
     // hard assertion, never a conditional skip (card ac9e80cc).
-    const popover = page.getByTestId("provider-model-popover");
+    const popover = page.getByTestId("session-profile-panel");
     await popover.waitFor({ state: "visible", timeout: 5_000 });
     const enabledModel = popover
       .locator('[data-testid="model-row"][data-provider="claude-code"]:not([aria-disabled="true"])')

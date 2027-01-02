@@ -82,6 +82,18 @@ export const loadProjectSidebar = retryingChunk('ProjectSidebar', async () => {
   return { ProjectSidebar };
 });
 export const loadDashboard = retryingChunk('DashboardPane', () => import('../../components/Dashboard/DashboardPane'));
+// The two boxes the Dashboard draws under its chart. They were bare `lazy`
+// imports inside the pane: opening it committed their Suspense fallbacks and
+// then a second render when each chunk landed, even with the pane's own chunk
+// warm (card f69a0e01). Warmed with the pane, they mount in its first commit.
+export const loadProjectUsagePanel = retryingChunk('ProjectUsagePanel', async () => {
+  const { ProjectUsagePanel } = await import('../../components/Sidebar/ProjectUsagePanel');
+  return { ProjectUsagePanel };
+});
+export const loadPeopleUsageBox = retryingChunk('PeopleUsageBox', async () => {
+  const { PeopleUsageBox } = await import('../../components/Dashboard/PeopleUsageBox');
+  return { PeopleUsageBox };
+});
 export const loadProcessLog = retryingChunk('ProcessLogPane', () => import('../../components/Project/ProcessLogPane'));
 // The destructured `await` and not `import().then(m => ...)`: with the `.then`
 // shape knip cannot see through the module, every export inside it counts as
@@ -100,9 +112,9 @@ export const loadAccountQuotas = retryingChunk('AccountQuotasPane', async () => 
   const { AccountQuotasPane } = await import('../../components/Accounts/AccountQuotasPane');
   return { AccountQuotasPane };
 });
-export const loadAutomations = retryingChunk('AutomationsPane', async () => {
-  const { AutomationsPane } = await import('../../components/Automations/AutomationsPane');
-  return { AutomationsPane };
+export const loadChannel = retryingChunk('ChannelPane', async () => {
+  const { ChannelPane } = await import('../../components/Channel/ChannelPane');
+  return { ChannelPane };
 });
 export const loadAgents = retryingChunk('AgentsPane', async () => {
   const { AgentsPane } = await import('../../components/Agents/AgentsPane');
@@ -111,6 +123,18 @@ export const loadAgents = retryingChunk('AgentsPane', async () => {
 export const loadSystem = retryingChunk('SystemPane', async () => {
   const { SystemPane } = await import('../../components/System/SystemPane');
   return { SystemPane };
+});
+export const loadHomeFiles = retryingChunk('HomeFilesPane', async () => {
+  const { HomeFilesPane } = await import('../../components/HomeFiles/HomeFilesPane');
+  return { HomeFilesPane };
+});
+export const loadHomeFile = retryingChunk('HomeFilePane', async () => {
+  const { HomeFilePane } = await import('../../components/HomeFiles/HomeFilePane');
+  return { HomeFilePane };
+});
+export const loadSettings = retryingChunk('SettingsPane', async () => {
+  const { SettingsPane } = await import('../../components/SettingsPage/SettingsPane');
+  return { SettingsPane };
 });
 export const loadFeatures = retryingChunk('FeaturesPane', async () => {
   const { FeaturesPane } = await import('../../components/Features/FeaturesPane');
@@ -165,7 +189,7 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   file: [loadFilePane, loadCodeEditor],
   editor: [loadFilePane, loadCodeEditor],
   git: [loadGitChanges],
-  dashboard: [loadDashboard],
+  dashboard: [loadDashboard, loadProjectUsagePanel, loadPeopleUsageBox],
   'process-log': [loadProcessLog],
   // The other two utility panes. They are TINY (5,9 kB and 6,8 kB built), and
   // that is exactly why they were forgotten - but the spinner they draw has
@@ -177,10 +201,14 @@ const LOADERS: Partial<Record<PaneType, Loader[]>> = {
   profile: [loadProfile],
   processes: [loadMachineProcesses],
   accounts: [loadAccountQuotas],
-  automations: [loadAutomations],
+  automations: [loadAgents],
   agents: [loadAgents],
+  channel: [loadChannel],
   'system-page': [loadSystem],
+  settings: [loadSettings],
   features: [loadFeatures],
+  'home-files': [loadHomeFiles],
+  'home-file': [loadHomeFile, loadCodeEditor],
   // A project window is a host: what it tiles inside is a file tree and the
   // editor next to it, so its chunk is theirs. The tiles it persisted are
   // added by `paneTypesToWarm`. `GitChanges` is NOT here on purpose: since the

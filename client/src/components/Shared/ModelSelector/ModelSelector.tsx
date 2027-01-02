@@ -8,8 +8,7 @@
  * `ModelRouteText` (variant `chip`) and opens the compact one.
  *
  * It owns the `Menu` around the list, so width, height, placement and the
- * phone sheet are decided here and nowhere else: the four `minWidth` the
- * callers used to pass were dead (the panel was fixed at 22rem), and a
+ * phone sheet are decided here and nowhere else: a
  * difference between two surfaces that does not come from the variant or the
  * scope is a defect. The trigger stays with the caller: its look and its
  * `data-testid` belong to the surface.
@@ -32,6 +31,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Menu } from '../Menu';
 import { useMobile } from '../../../hooks/useMobile';
+import { useOnScreenKeyboard, visibleBottom } from '../../../lib/onScreenKeyboard';
 import { ModelList, loadModelList, modelListReady } from './modelListLazy';
 import type { ModelListProps } from './ModelList';
 import type { ProvidersTarget } from '../../Settings/AIProvidersSection';
@@ -60,10 +60,15 @@ export interface ModelSelectorProps extends Omit<ModelListProps, 'layout' | 'foc
   align?: 'left' | 'right';
   testId?: string;
   ariaLabel?: string;
+  /** Extra classes on the panel (the composer's profile panel is opaque). */
+  className?: string;
+  /** Desktop height cap, when the panel holds more than the models. */
+  maxPanelPx?: number;
 }
 
-export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClose, initialLevel, ...list }: ModelSelectorProps) {
+export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClose, initialLevel, className = '', maxPanelPx = MAX_PANEL_PX, ...list }: ModelSelectorProps) {
   const { isMobile } = useMobile();
+  const keyboardUp = useOnScreenKeyboard();
   const [ready, setReady] = useState(modelListReady);
   const [maxHeight, setMaxHeight] = useState<number | null>(null);
 
@@ -86,14 +91,14 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
     const measure = () => {
       const rect = anchorRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const below = window.innerHeight - rect.bottom;
+      const below = visibleBottom() - rect.bottom;
       const above = rect.top;
-      setMaxHeight(Math.min(MAX_PANEL_PX, Math.max(below, above) - EDGE_PX) - SURFACE_CHROME_PX);
+      setMaxHeight(Math.min(maxPanelPx, Math.max(below, above) - EDGE_PX) - SURFACE_CHROME_PX);
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [open, isMobile, anchorRef]);
+  }, [open, isMobile, anchorRef, maxPanelPx, keyboardUp]);
 
   // On close the focus belongs to the trigger (MSEL-08). The menu gives it
   // back to what held it when the panel opened, and inside another surface
@@ -111,7 +116,6 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
     }));
   };
 
-  const panelWidth = isMobile ? undefined : 'min(22rem, calc(100vw - 1rem))';
   return (
     <Menu
       open={open && ready}
@@ -119,8 +123,8 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
       onClose={close}
       align={align}
       role="dialog"
-      minWidth={0}
-      className="overflow-hidden"
+      width="panel"
+      className={`overflow-hidden ${className}`}
       testId={testId}
       ariaLabel={ariaLabel}
     >
@@ -134,12 +138,11 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
         initialLevel={initialLevel ?? null}
         isMobile={isMobile}
         style={{
-          width: panelWidth,
           // The phone sheet keeps `Menu`'s own ceiling; inside it the sections
           // scroll, so the band and the search stay put while the list moves.
-          maxHeight: isMobile ? 'calc(100dvh - 5.5rem)' : maxHeight ?? undefined,
+          maxHeight: isMobile ? 'calc(var(--visible-h) - 5.5rem)' : maxHeight ?? undefined,
         }}
-        levelHeight={isMobile ? 'min(32rem, calc(100dvh - 5.5rem))' : maxHeight ?? undefined}
+        levelHeight={isMobile ? 'min(32rem, calc(var(--visible-h) - 5.5rem))' : maxHeight ?? undefined}
         ceiling={isMobile ? null : maxHeight}
       />
     </Menu>
@@ -151,7 +154,7 @@ export function ModelSelector({ open, anchorRef, align, testId, ariaLabel, onClo
  * children when closed), so a level chosen in one opening does not survive it.
  */
 function SelectorBody({ list, anchorRef, onClose, initialLevel, isMobile, style, levelHeight, ceiling }: {
-  list: Omit<ModelSelectorProps, 'open' | 'anchorRef' | 'align' | 'testId' | 'ariaLabel' | 'onClose' | 'initialLevel'>;
+  list: Omit<ModelSelectorProps, 'open' | 'anchorRef' | 'align' | 'testId' | 'ariaLabel' | 'onClose' | 'initialLevel' | 'className' | 'maxPanelPx'>;
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   initialLevel: ProvidersTarget | null;

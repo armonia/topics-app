@@ -13,7 +13,7 @@ export interface CardLiveWeight {
   /** Bytes per second read plus written by its processes since the previous reading. */
   diskBytesPerSec: number | null;
   peakDiskBytesPerSec: number | null;
-  /** Memory of the card's pre-review check tree while one runs (it sits under the server, not under the session), in MB. */
+  /** The part of `memMB` held by the card's pre-review check tree while one runs, in MB: detail, never to be added to it. */
   checkMB?: number;
   checkPeakMB?: number;
   samples: number;
@@ -49,7 +49,15 @@ export interface CardMemWeight {
   peakMB: number;
 }
 
-/** The capacity reading as it travels: the memory of each measured card. */
+/** Checks waiting for a place and running, with the memory the waiting ones would take. */
+export interface CheckQueueWeight {
+  waiting: number;
+  running: number;
+  waitingMemMB: number;
+}
+
+/** The capacity reading as it travels: the memory of each measured card, and the check queue. */
 export interface WithCardWeights {
+  checkQueue?: CheckQueueWeight;
   cardWeights?: CardMemWeight[];
 }

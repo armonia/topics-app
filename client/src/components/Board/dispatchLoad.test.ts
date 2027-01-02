@@ -11,7 +11,7 @@ import { describe, test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import enWords from '../../lib/i18n-en';
-import itWords from '../../lib/i18n-it';
+import itWords from '../../lib/i18n-card-it';
 import { admissionVerdictText, dispatchLoadReading, nodeStatusLine, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, verdictSentence } from './dispatchLoad';
 import { t } from '../../lib/i18n';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';
@@ -44,6 +44,7 @@ const machine = (over: Partial<DispatchCapacity> = {}): DispatchCapacity => ({
 const stateWith = (running: number, over: Partial<GlobalDispatchCapState> = {}): GlobalDispatchCapState => ({
   cap: { auto: true, max: 3, mode: 'count', budgetShare: 0.8 },
   checksFloorGB: CHECKS_MEM_FLOOR_DEFAULT_GB,
+  defaults: null,
   capacity: machine({ running }),
   saving: false,
   spend: null,
@@ -75,7 +76,7 @@ describe('dispatchLoadReading', () => {
   });
 
   test('no probe yet in auto: nothing is drawn as full, and nothing is invented', () => {
-    const r = dispatchLoadReading({ cap: { auto: true, max: 3, mode: 'count', budgetShare: 0.8 }, capacity: null, saving: false, spend: null, checksFloorGB: CHECKS_MEM_FLOOR_DEFAULT_GB });
+    const r = dispatchLoadReading({ cap: { auto: true, max: 3, mode: 'count', budgetShare: 0.8 }, capacity: null, saving: false, spend: null, checksFloorGB: CHECKS_MEM_FLOOR_DEFAULT_GB, defaults: null });
     expect(r.loading).toBe(true);
     expect(r.fill).toBe(0);
     expect(loadWordKey(r)).toBe('board.gauge.reading');

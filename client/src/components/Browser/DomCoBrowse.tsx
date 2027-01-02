@@ -50,6 +50,7 @@ import { useT } from '../../hooks/useT';
 import { useDomCoBrowseTouch } from '../../hooks/useDomCoBrowseTouch';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { Replayer } from 'rrweb';
+import { holdMirrorAudio } from '../../lib/mirrorAudio';
 import 'rrweb/dist/rrweb.min.css';
 import { BrowserPaneChip } from './BrowserPaneChip';
 import BrowserKeyboardCapture, {
@@ -68,7 +69,7 @@ import { CrossOriginFrameOverlay } from './CrossOriginFrameOverlay';
 import { Spinner } from '../Shared/Spinner';
 
 /** Minimal shape of an rrweb event we rely on (Meta carries the recorded size). */
-type RrwebEvent = { type: number; timestamp: number; data?: { width?: number; height?: number; source?: number; id?: number; x?: number; y?: number; href?: string } };
+type RrwebEvent = { type: number; timestamp: number; data?: { width?: number; height?: number; source?: number; id?: number; x?: number; y?: number; href?: string; isAttachIframe?: boolean } };
 
 /** Senza eventi per questo tempo il timer live si parcheggia: una pagina remota
  *  ferma non deve tenere sveglio il renderer. Abbastanza largo da non tagliare la
@@ -87,6 +88,8 @@ const FLING_STOP_SPEED = 0.02;
 const LAZY_IMAGE_MARGIN = '1000px';
 
 interface Props {
+  /** Whose sound this mirror makes (lib/mirrorAudio). */
+  contextId: string;
   /** Register the single live rrweb-event sink; returns an unsubscribe. */
   registerDomSink: (cb: (event: unknown) => void) => () => void;
   /** Il campo a fuoco riportato dal server dopo un click. Rete di sicurezza per
@@ -108,7 +111,7 @@ interface Props {
   ownLayout?: boolean;
 }
 
-export default function DomCoBrowse({ registerDomSink, registerFocusSink, sendInput, goBack, goForward, agentActive, exposeMirrorDocument, ownSize, ownLayout = false }: Props) {
+export default function DomCoBrowse({ contextId, registerDomSink, registerFocusSink, sendInput, goBack, goForward, agentActive, exposeMirrorDocument, ownSize, ownLayout = false }: Props) {
   const tr = useT();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -546,10 +549,13 @@ export default function DomCoBrowse({ registerDomSink, registerFocusSink, sendIn
       if (deferral && replayer && doc) stopImages = watchDeferredImages(doc, replayer.getMirror(), deferral, LAZY_IMAGE_MARGIN);
     };
 
+    const sound = holdMirrorAudio(contextId);
+    const coverSound = () => sound.cover((replayerRef.current?.iframe as HTMLIFrameElement | undefined)?.contentWindow);
+
     const handle = (raw: unknown) => {
       const event = raw as RrwebEvent;
       if (!event || typeof event.type !== 'number') return;
-      if (typeof event.data?.href === 'string') setSourceUrl(event.data.href);
+      if (typeof event.data?.href === 'string') { setSourceUrl(event.data.href); sound.at(event.data.href); }
       stampArrival(event);
       prefixRoutedResources(event, serverHttpBase());
       deferral?.onEvent(event);
@@ -573,8 +579,9 @@ export default function DomCoBrowse({ registerDomSink, registerFocusSink, sendIn
           triggerFocus: false,
           plugins: [anchorPlacer() as never],
         });
-        replayer.startLive(event.timestamp);
         replayerRef.current = replayer;
+        coverSound();
+        replayer.startLive(event.timestamp);
         // After the replayer sizes the iframe to the source: laid out on its own, it is the pane's.
         replayer.on('resize', () => applyScale());
         // Make the iframe interactive once; it stays UNDER the capture overlay, so
@@ -585,6 +592,8 @@ export default function DomCoBrowse({ registerDomSink, registerFocusSink, sendIn
           // doc.open() during rebuild drops in-iframe listeners — re-arm the guard.
           attachNavGuard();
           watchImages();
+          coverSound();
+          sound.shown();
         });
         started = true;
         setPainted(true);
@@ -600,6 +609,7 @@ export default function DomCoBrowse({ registerDomSink, registerFocusSink, sendIn
       if (current) {
         current.addEvent((ownLayoutRef.current ? forOwnLayout(event) : event) as never);
         forgetHandedOver(current);
+        if (event.data?.isAttachIframe) coverSound();
       }
       if (announced) applyScale(); // refit on the new viewport
     };
@@ -687,13 +697,14 @@ export default function DomCoBrowse({ registerDomSink, registerFocusSink, sendIn
       if (local.fling !== null) cancelAnimationFrame(local.fling);
       local.fling = null;
       stopWatchingImages();
+      sound.stop();
       if (replayerRef.current) stopClock(replayerRef.current);
       try { replayerRef.current?.destroy(); } catch { /* already gone */ }
       replayerRef.current = null;
       // The replayer took the reconstructed DOM with it — we're a blank box again.
       setPainted(false);
     };
-  }, [registerDomSink, applyScale, attachNavGuard, echoHold]);
+  }, [contextId, registerDomSink, applyScale, attachNavGuard, echoHold]);
 
   return (
     <div

@@ -61,11 +61,18 @@ function delay(ms) {
 // (network unreachable) do we fall back to the cached copy. An HTTP response
 // that arrives, even a non-ok one, ends the loop: the server is there and its
 // answer is authoritative, which is not the "server absent" case covered here.
-async function fetchWithRetry(request, cacheKey) {
+// `preload` is the browser's own request for a navigation (see `activate`): it
+// takes the place of the first attempt, so the waits and their number are the same.
+// Its answer goes back untouched: once a worker copies or reads it (clone, blob,
+// text), WebKit sometimes sends the navigation to the server a second time.
+async function fetchWithRetry(request, cacheKey, preload) {
   for (let attempt = 0; ; attempt++) {
     try {
+      const preloaded = attempt === 0 && await preload;
+      if (preloaded) return preloaded;
       const response = await fetch(request);
-      if (response.ok) {
+      // A page is kept by `refreshOfflineCopy` alone, together with its files.
+      if (response.ok && request.mode !== 'navigate') {
         const clone = response.clone();
         caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, clone));
       }
@@ -86,10 +93,35 @@ async function fetchWithRetry(request, cacheKey) {
   }
 }
 
+// Every navigation is kept under this one key (see the `fetch` handler).
+const shellKey = () => new Request(new URL('/', self.location.origin).href);
+
+// The offline copy, asked for on its own. `rev` is the bundle of the page just
+// opened, and only that bundle is kept: its lazy chunks reach the cache because the
+// open page loads them through this worker, and no list here could name them. A page
+// without a rev is not the app, or is an old copy served offline: nothing to renew.
+// The scripts and styles the page names go in first, and one that fails leaves the
+// copy before: kept alone, the page opens blank offline, which is worse than the
+// browser's own error. A redirect is a sign-in page, not the app.
+async function refreshOfflineCopy(rev) {
+  if (!rev) return;
+  const cache = await caches.open(CACHE_NAME);
+  const kept = await cache.match(shellKey());
+  if (kept && kept.headers.get('X-Bundle-Rev') === rev) return;
+  const fresh = await fetch(shellKey());
+  if (!fresh.ok || fresh.redirected || fresh.headers.get('X-Bundle-Rev') !== rev) return;
+  const html = await fresh.clone().text();
+  const files = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(([, path]) => path);
+  await cache.addAll([...new Set(files)]);
+  await cache.put(shellKey(), fresh);
+}
+
 // Install: register the SW. We DO NOT call self.skipWaiting() — the
 // browser keeps the OLD SW in control until either the user closes every
 // tab OR our app posts SKIP_WAITING via the sidebar Reload button. This
 // preserves the user's session across silent backend rebuilds.
+// No offline copy here: the first visit does not go through the worker, so the lazy
+// chunks of the app would be missing from it and the app would open in pieces.
 self.addEventListener('install', () => {
   // intentionally empty
 });
@@ -98,7 +130,16 @@ self.addEventListener('install', () => {
 // new SW only takes control of pages on next navigation/reload. Pages
 // that are already open keep using the old SW until they navigate or
 // reload manually. The user stays in control.
+//
+// Navigation preload: the browser sends the navigation itself and hands us the
+// answer. A `fetch()` from here is a request of OURS: WebKit labels it
+// `Sec-Fetch-Site: same-origin` whoever opened the link, and hides the original
+// value from the worker, so the server took every link from outside for one opened
+// inside Topics and never offered it to the desktop app (OSLINK-02). Without
+// preload (old engine) that stays the outcome: the link opens in the browser.
 self.addEventListener('activate', (event) => {
+  const preload = self.registration.navigationPreload;
+  if (preload) event.waitUntil(preload.enable());
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
@@ -119,6 +160,12 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') ||
       url.pathname.startsWith('/ws') ||
       url.pathname.startsWith('/chat/')) {
+    // Opened in a tab, the browser has already sent the request (preload): leaving
+    // it unread makes it send a second one. Its answer goes back untouched. The
+    // fetch covers a preload switched off after this worker was activated.
+    if (event.request.mode === 'navigate' && event.preloadResponse) {
+      event.respondWith(event.preloadResponse.then((response) => response || fetch(event.request)));
+    }
     return;
   }
 
@@ -127,18 +174,22 @@ self.addEventListener('fetch', (event) => {
   // Cacharle per URL faceva crescere la cache di una copia intera della shell
   // per ogni deep-link aperto da una notifica, e nessuna di quelle chiavi
   // veniva mai invalidata (CACHE_NAME è costante). Una chiave canonica sola:
-  // si riscrive a ogni navigazione e vale da fallback offline per ogni rotta.
+  // si riscrive quando cambia il bundle e vale da fallback offline per ogni rotta.
   const isNavigation = event.request.mode === 'navigate';
-  const cacheKey = isNavigation
-    ? new Request(new URL('/', self.location.origin).href)
-    : event.request;
+  const cacheKey = isNavigation ? shellKey() : event.request;
 
   // Navigations take the retrying path (tells a server restart from offline).
   // The hashed chunks under `/assets/` are immutable, so waiting for them is
   // always right; and a chunk that fails reaches WebKit's module map as dead
   // for the life of the document. They take the same retry as navigations.
   if (isNavigation || url.pathname.startsWith('/assets/')) {
-    event.respondWith(fetchWithRetry(event.request, cacheKey));
+    const answer = fetchWithRetry(event.request, cacheKey, event.preloadResponse);
+    event.respondWith(answer);
+    if (isNavigation) {
+      event.waitUntil(answer
+        .then((page) => (page.ok ? refreshOfflineCopy(page.headers.get('X-Bundle-Rev')) : undefined))
+        .catch(() => {}));
+    }
     return;
   }
 

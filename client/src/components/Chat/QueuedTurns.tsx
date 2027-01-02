@@ -17,8 +17,10 @@
  *     `Esc` annulla). Il pannello faceva scrivere in una textarea staccata dal
  *     posto in cui il messaggio sarebbe apparso;
  *   - **buttare** — la X sulla riga;
- *   - **send now**: stops the turn in flight and fires the queue now. Shown
- *     with the turn IDLE too: a queue that no `stream:end` ever released
+ *   - **send now**: when the running turn takes messages, hands them to it
+ *     without stopping anything; «stop and send» stops the turn and fires the
+ *     queue, and is the only button when the turn takes none. Shown with the
+ *     turn IDLE too: a queue that no `stream:end` ever released
  *     (reload, relaunch, socket lost for a second) used to sit in the
  *     transcript with no control that could fire it;
  *   - **svuotare** — solo quando le righe sono più d'una: con una riga sola la
@@ -33,10 +35,16 @@
  * (stessa regola della bolla utente, `MessageBubble`).
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Send, X } from 'lucide-react';
 import { useT } from '../../hooks/useT';
-import type { QueuedTurn } from '../../state/chatQueue';
+import { isCommand, type QueuedTurn } from '../../state/chatQueue';
+import { carriesAnswer, joinOpenQuestionParts, splitOpenQuestionAnswers } from '../../../../shared/open-questions';
+import { MessageWithAnswers } from './QuestionAnswer';
+import { useTextDraft } from '../../hooks/useTextDraft';
+import { PressArea } from '../../ui/primitives/Bare';
+import { encodeMentions, mentionsIn, plainMentions } from '../../../../shared/mention';
+import { DraftConflict } from '../Shared/DraftConflict';
 
 export interface QueuedTurnsProps {
   turns: QueuedTurn[];
@@ -47,15 +55,22 @@ export interface QueuedTurnsProps {
   onClear?: () => void;
   /** Stops the turn in flight (if any) and fires the queue now. See ChatPane. */
   onSendNow?: () => void;
+  /** Hands the queue to the running turn without stopping it. Present only while that turn takes messages. */
+  onSteer?: () => void;
   /** A turn is still in flight: only changes what the button promises (stop it or not). */
   busy?: boolean;
   /** The queue could not be written to storage (quota): a reload would lose it. */
   unsaved?: boolean;
 }
 
-export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSendNow, busy, unsaved }: QueuedTurnsProps) {
+export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSendNow, onSteer, busy, unsaved }: QueuedTurnsProps) {
   const t = useT();
   if (turns.length === 0) return null;
+  const unsent = turns.filter((turn) => !turn.steer);
+  const waiting = unsent.length;
+  const takesMessages = !!busy && !!onSteer;
+  // A command at the head of the queue never joins the running turn: its bubble says so.
+  const canSteer = takesMessages && !!unsent[0] && !isCommand(unsent[0].content);
   return (
     // `chat-measure` because this block renders in Virtuoso's Footer, OUTSIDE
     // the list that carries the reading column (MessageList `ChatList`).
@@ -75,35 +90,48 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
           turn={turn}
           onUpdate={onUpdate}
           onRemove={onRemove}
+          onInterrupt={onSendNow}
+          sayCommandWaits={takesMessages && isCommand(turn.content)}
         />
       ))}
       {/* La riga delle azioni che valgono per TUTTA la coda, non per una bolla.
           Sta sotto l'ultima e allineata a destra come loro: è il seguito della
           colonna di ciò che sta per partire, non una barra di strumenti. */}
-      {(onSendNow || onClear) && (
-        <div className="mt-1 flex items-center justify-end gap-3 pr-1">
+      {waiting > 0 && (onSendNow || onClear) && (
+        <div className="mt-1 flex items-center justify-end gap-3 coarse:gap-7 pr-1">
           {/* Prima dello «svuota» e non dopo: l'azione che costruisce viene
               prima di quella che butta. */}
+          {canSteer && (
+            <PressArea
+              onClick={onSteer}
+              data-testid="queue-steer"
+              className="inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
+              title={t('chat.queue.steerTitle')}
+            >
+              <Send size={11} className="flex-shrink-0" />
+              {t('chat.queue.sendNow')}
+            </PressArea>
+          )}
           {onSendNow && (
             <button
               type="button"
               onClick={onSendNow}
               data-testid="queue-send-now"
               data-queue-busy={busy ? 'true' : 'false'}
-              className="inline-flex items-center gap-1 text-mini font-medium text-primary hover:text-primary-hover transition-colors"
+              className={`inline-flex items-center gap-1 coarse:min-h-11 text-mini font-medium transition-colors ${canSteer ? 'text-app-text-muted hover:text-app-text' : 'text-primary hover:text-primary-hover'}`}
               title={t(busy ? 'chat.queue.sendNowTitle' : 'chat.queue.sendNowIdleTitle')}
             >
-              <Send size={11} className="flex-shrink-0" />
-              {t('chat.queue.sendNow')}
+              {!canSteer && <Send size={11} className="flex-shrink-0" />}
+              {t(busy ? 'chat.queue.interruptSend' : 'chat.queue.sendNow')}
             </button>
           )}
           {/* Con UNA riga sola la sua X è già lo svuota. */}
-          {onClear && turns.length > 1 && (
+          {onClear && waiting > 1 && (
             <button
               type="button"
               onClick={onClear}
               data-testid="queue-clear"
-              className="text-mini text-app-text-muted hover:text-red-500 transition-colors"
+              className="coarse:min-h-11 text-mini text-app-text-muted hover:text-red-500 transition-colors"
               title={t('chat.queue.clearTitle')}
             >
               {t('chat.queue.clear')}
@@ -119,67 +147,62 @@ export function QueuedTurns({ turns, isMobile, onUpdate, onRemove, onClear, onSe
  * Una riga in attesa. In lettura è una bolla; al click diventa il campo in cui
  * l'hai scritta, nella stessa posizione e con la stessa misura — così correggere
  * non sposta niente sotto gli occhi.
+ *
+ * The answer to an open question reads here as it will once sent («question →
+ * answer», `MessageWithAnswers`): only the answer is a field, and the lead the
+ * agent needs is written back around it.
  */
 function QueuedBubble({
   turn,
-  onUpdate,
-  onRemove,
+  onUpdate: update,
+  onRemove: remove,
+  onInterrupt,
+  sayCommandWaits,
 }: {
   turn: QueuedTurn;
   onUpdate?: (id: string, content: string) => void;
   onRemove?: (id: string) => void;
+  onInterrupt?: () => void;
+  sayCommandWaits?: boolean;
 }) {
   const t = useT();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(turn.content);
-  const taRef = useRef<HTMLTextAreaElement>(null);
+  // Handed to the running turn: no longer ours to change or take back.
+  const onUpdate = turn.steer ? undefined : update;
+  const onRemove = turn.steer ? undefined : remove;
+  const parts = splitOpenQuestionAnswers(turn.content);
+  /** Which part is being edited: a message can join typed text and answers. */
+  const [editing, setEditing] = useState<number | null>(null);
 
-  // Auto-grow: una riga lunga si corregge per intero, senza uno scroller dentro
-  // una bolla dentro uno scroller.
-  const resize = useCallback(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    ta.style.height = 'auto';
-    ta.style.height = Math.min(ta.scrollHeight, 240) + 'px';
-  }, []);
+  const commit = (index: number, next: string) => {
+    setEditing(null);
+    const kept = parts.flatMap((p, i) => {
+      if (i !== index) return [p];
+      if (!next) return [];
+      return [p.kind === 'answer' ? { ...p, answer: next } : { ...p, text: next }];
+    });
+    if (kept.length === 0) { onRemove?.(turn.id); return; }
+    const content = joinOpenQuestionParts(kept);
+    if (content !== turn.content) onUpdate?.(turn.id, content);
+  };
 
-  useEffect(() => {
-    if (!editing) return;
-    setDraft(turn.content);
-    // Il focus va in fondo al testo: si corregge la fine molto più spesso
-    // dell'inizio.
-    const ta = taRef.current;
-    if (ta) {
-      ta.focus();
-      ta.setSelectionRange(ta.value.length, ta.value.length);
-    }
-    resize();
-    // `turn.content` fuori dalle dipendenze di proposito: mentre stai scrivendo,
-    // un aggiornamento della coda da un'altra finestra non deve strapparti via
-    // la bozza.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, resize]);
-
-  useEffect(() => { if (editing) resize(); }, [draft, editing, resize]);
-
-  // Fuori edit, il testo di questa riga può cambiare da un'altra finestra.
-  useEffect(() => { if (!editing) setDraft(turn.content); }, [turn.content, editing]);
-
-  const commit = useCallback(() => {
-    const next = draft.trim();
-    setEditing(false);
-    if (!next) { onRemove?.(turn.id); return; }
-    if (next !== turn.content) onUpdate?.(turn.id, next);
-  }, [draft, onRemove, onUpdate, turn.content, turn.id]);
-
-  const cancel = useCallback(() => {
-    setDraft(turn.content);
-    setEditing(false);
-  }, [turn.content]);
+  // A waiting line reads and edits as words; what it cites is written back on saving.
+  const editable = (text: string, index: number) => (editing === index ? (
+    <QueuedField draftKey={`queued:${turn.id}:${index}`} initial={plainMentions(text)} onCommit={(next) => commit(index, encodeMentions(next, mentionsIn(text)))} onCancel={() => setEditing(null)} />
+  ) : (
+    <button
+      type="button"
+      data-testid="queued-bubble-edit"
+      onClick={() => onUpdate && setEditing(index)}
+      className={`block w-full text-left ${onUpdate ? 'cursor-text' : 'cursor-default'}`}
+      title={onUpdate ? t('chat.queue.editTitle') : undefined}
+    >
+      <span className="block whitespace-pre-wrap break-words">{plainMentions(text)}</span>
+    </button>
+  ));
 
   return (
     <div className="group flex items-start justify-end gap-1 mt-1.5">
-      {onRemove && !editing && (
+      {onRemove && editing === null && (
         // A flex sibling of the bubble, so it can neither cover the bubble nor
         // leave the row: the bubble shrinks (min-w-0) to make room for it.
         // It used to be `absolute -left-6` inside the bubble, and that never
@@ -199,45 +222,89 @@ function QueuedBubble({
           <X size={12} />
         </button>
       )}
+      {/* The dashes are an outline, not a border: a border takes 2 px from the
+          text, which would wrap elsewhere the moment the message is sent. */}
       <div
         data-testid="queued-bubble"
         data-queued-id={turn.id}
-        className="relative max-w-[85%] min-w-0 px-3 py-2 rounded-2xl border border-dashed border-app-border bg-app-user-bubble/60 text-prose leading-relaxed text-app-text-secondary"
-        title={editing ? undefined : t('chat.queue.waitingTitle')}
+        className="relative max-w-[85%] min-w-0 px-3 py-2 rounded-2xl outline-1 outline-dashed -outline-offset-1 outline-app-border bg-app-user-bubble/60 text-prose leading-relaxed text-app-text-secondary"
+        title={editing === null && !turn.steer ? t('chat.queue.waitingTitle') : undefined}
       >
-        {editing ? (
-          <textarea
-            ref={taRef}
-            data-testid="queued-bubble-input"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              // `Invio` salva, `Shift+Invio` va a capo: la stessa grammatica del
-              // composer in cui questa riga è stata scritta.
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); }
-              else if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-            }}
-            rows={1}
-            className="w-full resize-none bg-transparent text-prose leading-relaxed text-app-text outline-none"
-          />
-        ) : (
-          <button
-            type="button"
-            data-testid="queued-bubble-edit"
-            onClick={() => onUpdate && setEditing(true)}
-            className={`block w-full text-left ${onUpdate ? 'cursor-text' : 'cursor-default'}`}
-            title={onUpdate ? t('chat.queue.editTitle') : undefined}
-          >
-            <span className="block whitespace-pre-wrap break-words">{turn.content}</span>
-          </button>
-        )}
+        {carriesAnswer(parts)
+          ? <MessageWithAnswers parts={parts} renderText={editable} renderAnswer={editable} />
+          : editable(turn.content, 0)}
         {/* «da inviare», non «in coda»: la lista di cose da fare dell'agente
             diceva anche lei «in coda», e due strisce affiancate col nome della
             stessa cosa non si distinguono. Qui l'unica cosa che conta è il
             VERSO: questi messaggi partono da te. */}
-        <p className="mt-0.5 text-right text-mini text-app-text-muted">{t('chat.queue.waiting')}</p>
+        {turn.steer?.handedOver ? (
+          // «On the server» only once the server has said so.
+          <p data-testid={turn.steer.id ? 'queued-handed-over' : 'queued-unconfirmed'} className="mt-0.5 text-right text-mini text-app-text-muted">{t(turn.steer.id ? 'chat.queue.handedOver' : 'chat.queue.unconfirmed')}</p>
+        ) : turn.steer ? (
+          <p data-testid="queued-steered" className="mt-0.5 flex flex-wrap items-center justify-end gap-x-3 text-mini text-app-text-muted">
+            <span>{t(turn.steer.notStarted ? 'chat.queue.steeredNotStarted' : 'chat.queue.steered')}</span>
+            {onInterrupt && (
+              <PressArea data-testid="queue-interrupt-steered" onClick={onInterrupt} className="coarse:min-h-11 font-medium text-primary hover:text-primary-hover">
+                {t('chat.queue.interruptSend')}
+              </PressArea>
+            )}
+          </p>
+        ) : (
+          <p data-testid="queued-waiting" className="mt-0.5 text-right text-mini text-app-text-muted">{t(sayCommandWaits ? 'chat.queue.commandWaits' : 'chat.queue.waiting')}</p>
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * The field a waiting line turns into. A hidden copy of the text shares its
+ * grid cell and gives it both sizes, so the bubble keeps its width and a long
+ * line is corrected whole, with no scroller inside a bubble inside a scroller.
+ * The draft is its own: a queue updated from another window does not take away
+ * what is being written.
+ */
+function QueuedField({ draftKey, initial, onCommit, onCancel }: { draftKey: string; initial: string; onCommit: (text: string) => void; onCancel: () => void }) {
+  const [draft, setDraft, clearDraft, queuedConflict] = useTextDraft(draftKey, initial);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  /** Esc unmounts the field, and the blur that follows must not save it. */
+  const closed = useRef(false);
+
+  useEffect(() => {
+    // The caret at the end: the end is corrected far more often than the start.
+    const ta = ref.current;
+    ta?.focus();
+    ta?.setSelectionRange(ta.value.length, ta.value.length);
+  }, []);
+
+  const close = (save: boolean) => {
+    if (closed.current) return;
+    closed.current = true;
+    // Changed meanwhile and not chosen: close, keep the draft, write nothing.
+    if (save && queuedConflict) { onCancel(); return; }
+    if (save) onCommit(draft.trim()); else onCancel();
+    clearDraft();
+  };
+
+  return (
+    <span className="grid min-w-32">
+      <span aria-hidden="true" className="invisible col-start-1 row-start-1 whitespace-pre-wrap break-words">{`${draft}\u200b`}</span>
+      <DraftConflict conflict={queuedConflict} />
+      <textarea
+        ref={ref}
+        data-testid="queued-bubble-input"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => close(true)}
+        onKeyDown={(e) => {
+          // `Invio` salva, `Shift+Invio` va a capo: la stessa grammatica del
+          // composer in cui questa riga è stata scritta.
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); close(true); }
+          else if (e.key === 'Escape') { e.preventDefault(); close(false); }
+        }}
+        rows={1}
+        className="col-start-1 row-start-1 w-full resize-none overflow-hidden bg-transparent leading-[inherit] text-app-text"
+      />
+    </span>
   );
 }

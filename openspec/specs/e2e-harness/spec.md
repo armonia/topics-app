@@ -339,13 +339,14 @@ non esiste.
 
 ### Requirement: E2E-GATE-08 — Il banco notturno CHIUDE ciò che apre, e il lavoro di scrittura porta la propria identità
 
-Il flusso notturno SHALL CHIUDERE da sé la segnalazione che ha aperto, quando
-torna verde. Il ramo che lo fa esiste — ma misurato su venti corse, in ognuna
-risultava SALTATO: non è mai stato eseguito in produzione.
+Il flusso notturno SHALL CHIUDERE da sé ciò che un suo rosso ha aperto (la card
+della board, GATE-48), quando torna verde. Il ramo verde è quello che nessuno
+esegue finché la notte è rossa: misurato su venti corse della segnalazione che la
+card sostituisce, in ognuna risultava SALTATO.
 
-L'apertura e la chiusura SHALL usare la STESSA etichetta, il passo dell'esito
-SHALL girare ANCHE quando la suite passa, e la PROMESSA scritta nella
-segnalazione SHALL corrispondere al codice che dovrebbe mantenerla.
+L'esito verde SHALL essere pubblicato come il rosso, nello STESSO file che la
+board legge; il passo dell'esito SHALL girare ANCHE quando la suite passa, e la
+PROMESSA scritta nella card SHALL corrispondere al codice che dovrebbe mantenerla.
 
 Nel flusso di verifica, OGNI passo dopo la preparazione SHALL portare la guardia
 che lo fa girare comunque: prima erano decine di passi in fila senza condizioni,
@@ -376,6 +377,10 @@ che le durate non le conosce.
 
 NESSUN file SHALL essere perso e nessuno SHALL essere eseguito due volte.
 
+L'elenco SHALL nominare lo SPEC che carica il test, non il file in cui `test()` è scritto: un helper non lo
+prende nessun progetto, e il test non girerebbe mai con il giro verde. Un file elencato che non è un `.spec.ts`
+SHALL far uscire il pianificatore non-zero.
+
 Il file più lento NON SHALL finire insieme al secondo più lento, quando c'è dove
 metterlo.
 
@@ -389,6 +394,10 @@ Senza NESSUNA misura la divisione SHALL restare uniforme per numero di file — 
 il ripiego onesto, non un ordinamento inventato.
 
 Un solo shard SHALL ricevere tutto.
+
+#### Scenario: un test dichiarato in un helper
+- **GIVEN** uno spec che importa da un helper una funzione che dichiara test
+- **THEN** il piano SHALL contenere lo spec
 
 #### Scenario: un file senza durata registrata
 - **GIVEN** una spec mai misurata
@@ -707,11 +716,27 @@ quel file con motivo e scadenza. Il numero totale di file sopra soglia SHALL non
 poter salire oltre quello registrato più le eccezioni vive, e un'eccezione
 scaduta SHALL far fallire il cancello.
 
-MISURA: `tests/unit/check-bloat-ratchet.test.ts`.
+Il tetto di un file registrato viene dalla baseline e la sua misura sulla base
+del confronto NON SHALL alzarlo: un cambiamento che fa crescere un file oltre il
+tetto è rosso nella sua PR (nel gruppo di merge, contro il gruppo davanti); uno
+che non lo tocca o lo accorcia resta verde anche se la base è già oltre.
+
+MISURA: `tests/unit/check-bloat-ratchet.test.ts`, `scripts/check-bloat.test.ts`,
+`scripts/check-shared-budget-sequence.test.ts`.
 
 #### Scenario: file nuovo di 801 righe senza eccezione
 - **WHEN** si lancia `--update-baseline`
 - **THEN** il cancello esce non zero e la baseline non cambia
+
+#### Scenario: un file al tetto cresce di 17 righe in una PR
+- **GIVEN** un file registrato a 300 righe e lungo 420 sulla base
+- **WHEN** la PR lo porta a 437
+- **THEN** `check:bloat` esce 1
+
+#### Scenario: la base è già oltre il tetto
+- **GIVEN** un file registrato a 300 righe e lungo 437 sulla base
+- **WHEN** la PR non lo tocca o lo accorcia
+- **THEN** `check:bloat` esce 0
 
 ### Requirement: CARD-EVIDENCE-01 — Le foto e i video dei test arrivano sulla card dalla CI
 

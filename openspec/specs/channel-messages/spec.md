@@ -71,6 +71,14 @@ revised. The step SHALL be a readable sentence: no file paths, ISO times, tool
 names or machine load; a provider quota that ran out SHALL be told as what
 stops the work and until when, in local time. Past the estimate the line SHALL
 say so once and then what the work is still doing.
+A delivery time told to the chat SHALL be the estimate of the work: the last one
+said wins over any duration given before, and belongs to the work of the turn
+that said it; said by no such turn, it counts only if one work runs in the thread.
+
+#### Scenario: a delivery moved after the estimate
+- **GIVEN** the only running work of a thread, with an estimate
+- **WHEN** a message to the thread says the delivery slips to a later clock time
+- **THEN** the next progress line says how long is left to that time
 
 #### Scenario: a second agent continues the same work
 - **GIVEN** a job of a work already announced with a name and an estimate
@@ -101,6 +109,8 @@ no joined message keeps streaming its final text into its own progress message.
 When the channel threshold check has a Topics board configured, each red
 threshold SHALL appear on that board in review with a question that says when
 it was first detected. Repeated checks SHALL leave one open card per threshold.
+When the text of a red threshold changes, the question of its open card SHALL be
+rewritten without changing the card status; an unchanged text SHALL NOT write.
 When a threshold turns green, only its own card SHALL close. When a threshold
 returns red within the configured recurrence window, the same card SHALL return
 to review with its question restored. A failed board sync SHALL have a distinct
@@ -133,3 +143,9 @@ Without a board configuration, the check SHALL only report its thresholds.
 - **GIVEN** Topics replies with a JSON array to a card creation or status update
 - **WHEN** the check runs with board sync enabled
 - **THEN** it reports the sync error and exits with status 2 without recording that transition as successful
+
+#### Scenario: the result of a promised job is its follow-up
+- **GIVEN** a promise older than two hours, and the background job behind it that sent its result in the same conversation
+- **WHEN** the check runs
+- **THEN** that promise is not counted, while one followed only by a progress line still is
+- **AND** the result does not count as the answer to a message the owner wrote after the promise

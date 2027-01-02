@@ -1,5 +1,5 @@
 /**
- * orbit-deadlines: the schedule of «Dati». Every deadline of ORBIT, as a list (allow-italian: quotes the Italian interface)
+ * orbit-deadlines: the schedule of «Dati». Every deadline of VERDEA, as a list (allow-italian: quotes the Italian interface)
  * or as a month (two addresses: `/scadenzario` and `/scadenzario/mese`): the (allow-italian: address segments)
  * due day of the cards, the end and the last day for notice of the contracts,
  * the obligations written in the clauses. One filter bar (kind, area, state,
@@ -18,7 +18,6 @@ import { Table } from '../../../../ui/primitives/Table';
 import { FilterBar } from '../../../../ui/filters/FilterBar';
 import { ViewSwitch } from '../../../../ui/kanban/KanbanHeader';
 import { BackButton, PaneHeader } from '../../../../ui/shell/PaneHeader';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import { MonthCalendar } from '../../../../ui/data/MonthCalendar';
 import type { CalendarItemModel } from '../../../../ui/data/model';
 import type { OrbitDeadlineKind, OrbitDeadlineState } from '../../../../ui/copy/orbit-data';
@@ -98,7 +97,7 @@ export function DeadlinesScreen({ ctx, view }: { ctx: ScreenCtx; view: 'list' | 
         const st = stateOf(d, today);
         return (
           <li key={d.id}>
-            <button type="button" data-deadline={d.id} onClick={() => ctx.go(d.path)} className={clsx('block w-full rounded-lg border border-app-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+            <button type="button" data-deadline={d.id} onClick={() => ctx.go(d.path)} className={clsx('block w-full rounded-lg border border-app-border bg-surface px-3.5 py-2.5 text-left transition-colors hover:bg-app-hover')}>
               <span className="flex items-center gap-2">
                 <span className="text-compact font-semibold tabular-nums text-app-text">{formatDay(d.day)}</span>
                 <span className="text-compact text-app-text-tertiary">{relativeDay(ctx, d.day, today)}</span>
@@ -179,7 +178,7 @@ export function DeadlinesScreen({ ctx, view }: { ctx: ScreenCtx; view: 'list' | 
             <ul className="space-y-0.5">
               {dayItems.map((d) => (
                 <li key={d.id}>
-                  <button type="button" onClick={() => ctx.go(d.path)} className={clsx('flex w-full items-center gap-2 rounded px-1 py-1 text-left text-prose text-app-text hover:bg-black/[0.04] dark:hover:bg-white/[0.06]', FOCUS_RING)}>
+                  <button type="button" onClick={() => ctx.go(d.path)} className={clsx('flex w-full items-center gap-2 rounded px-1 py-1 text-left text-prose text-app-text hover:bg-black/[0.04] dark:hover:bg-white/[0.06]')}>
                     <Chip tone={STATE_TONE[stateOf(d, today)]}>{dl.tag[d.kind]}</Chip>
                     <span className="min-w-0 flex-1 truncate">{whatOf(ctx, d)}</span>
                     <ArrowRight size={13} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />

@@ -21,18 +21,23 @@
  * the hub read once and down now, the bell lists Topics alone, and
  * `downSince` says since when.
  */
-import { useMemo } from 'react';
-import { useHubEverRead, useHubLive, type HubLiveEntry, type HubLiveState, type HubLiveTopic } from '../state/hubLive';
+import { useEffect, useMemo } from 'react';
+import { hubIsSilent, useHubEverRead, useHubLive, type HubLiveEntry, type HubLiveState, type HubLiveTopic } from '../state/hubLive';
 import { useProxyActivity } from '../state/proxyActivity';
 import { NO_HUB, liveBellHub, urgentAccountEvents, type BellHub } from '../lib/bellGroups';
 import { accountEvents, automationSummary, type AccountEvent, type JarvisLinks } from '../lib/hubSystem';
 import { useBellExtras } from '../state/bellExtras';
+import type { HubLook } from '../lib/automationFaults';
 
 /**
  * The proxy's account events of the last day, one row per kind and account;
  * empty without the hub. Their notes (how it happened) are read by the row
  * that shows them, in the panel's chunk: the count needs only the events.
  */
+const HUB_SEEN_KEY = 'topics.hubSeen';
+const knowsAHub = (): boolean => { try { return localStorage.getItem(HUB_SEEN_KEY) === '1'; } catch { return false; } };
+const rememberHub = (): void => { try { localStorage.setItem(HUB_SEEN_KEY, '1'); } catch { /* no storage: the bell warns from the first read on */ } };
+
 function useAccountEvents(enabled: boolean): AccountEvent[] {
   const log = useProxyActivity(enabled);
   return useMemo(() => (log ? accountEvents(log.activity, log.profiles, log.readAt) : []), [log]);
@@ -60,14 +65,19 @@ function downSinceOf(live: HubLiveState): number | null {
  * carries data), what the foot of the panel says; `downSince`: when it
  * stopped, while it does not.
  */
-export function useBellHub(): { hub: BellHub; present: boolean; answering: boolean; downSince: number | null; unread: HubLiveTopic[]; jarvis: JarvisLinks | null } {
+export function useBellHub(): { hub: BellHub; present: boolean; answering: boolean; downSince: number | null; unread: HubLiveTopic[]; jarvis: JarvisLinks | null; look: HubLook | null } {
   const live = useHubLive();
-  const present = useHubEverRead();
+  const everRead = useHubEverRead();
+  useEffect(() => { if (everRead) rememberHub(); }, [everRead]);
+  // A hub this device has read before and that is silent from the start is still
+  // part of the installation: the bell must say so, not show a whole number.
+  const present = everRead || (hubIsSilent(live) && knowsAHub());
   const summary = automationSummary(live.automations?.data);
-  const answering = present && Object.values(live).some((entry) => entry?.data !== undefined);
+  const answering = present && !hubIsSilent(live);
   const extras = useBellExtras(answering, summary ? `${summary.needsYou}:${summary.broken}` : null);
-  const accounts = useAccountEvents(present);
-  const readAt = useProxyActivity(present)?.readAt;
+  // Silent, the hub's rows are not listed: nothing is read for them either.
+  const accounts = useAccountEvents(answering);
+  const readAt = useProxyActivity(answering)?.readAt;
 
   // Down, the bell is Topics alone: what the hub said is as old as its silence.
   const hub = useMemo((): BellHub => (answering
@@ -76,9 +86,9 @@ export function useBellHub(): { hub: BellHub; present: boolean; answering: boole
   // One object per change, not per render: the Dock's ledger is memoised on it.
   const downSince = present ? downSinceOf(live) : null;
   const unreadKey = answering ? unreadTopics(live).join(',') : '';
-  const jarvis = answering ? extras.jarvis : null;
+  const { jarvis, look } = extras;
   return useMemo(() => ({
     hub, present, answering, downSince,
-    unread: unreadKey ? (unreadKey.split(',') as HubLiveTopic[]) : [], jarvis,
-  }), [hub, present, answering, downSince, unreadKey, jarvis]);
+    unread: unreadKey ? (unreadKey.split(',') as HubLiveTopic[]) : [], jarvis, look,
+  }), [hub, present, answering, downSince, unreadKey, jarvis, look]);
 }

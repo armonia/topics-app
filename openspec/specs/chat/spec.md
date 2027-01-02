@@ -404,25 +404,6 @@ A rollback SHALL touch only the files THIS chat changed since the checkpoint, de
 - **THEN** the detailed checkpoint list collapses
 - **AND** only the compact bar with count and dots remains visible
 
-### Requirement: CHAT-CLOSE-01 - Archivia la chat dal messaggio finale
-
-Quando l'ultimo messaggio dell'assistente con testo dice «puoi chiuderla», senza «non
-chiuderla», senza una domanda in fondo e senza un blocco «Da decidere» (`isCloseReady`,
-`shared/close-ready.ts`), il sistema SHALL mostrare sotto il transcript il tasto «Archivia la
-chat». Il tasto SHALL essere assente con un turno aperto o lavoro in background ancora
-attivo. Il click SHALL archiviare la chat come il menu contestuale e SHALL mostrare un toast
-con «Annulla» che la ripristina.
-
-#### Scenario: Messaggio finale «Puoi chiuderla»
-- **GIVEN** l'ultimo messaggio dell'assistente dice «Puoi chiuderla.»
-- **WHEN** il turno è finito e non c'è lavoro in background
-- **THEN** compare il tasto «Archivia la chat» e il click archivia la chat con un toast «Annulla»
-
-#### Scenario: «Non chiuderla» o domanda in fondo
-- **GIVEN** l'ultimo messaggio dice «Non chiuderla: aspetta X», oppure chiude con una domanda
-- **WHEN** il turno è finito
-- **THEN** il tasto «Archivia la chat» non compare
-
 ### Requirement: CHAT-CHANGES-01 - Cosa ha toccato questa conversazione
 
 Il sistema SHALL ricavare dalle tool call di scrittura di un topic (`detail.type` `write`
@@ -468,7 +449,7 @@ sia la gamma di un worktree che la sidebar puo' aver aperto a un secondo topic.
 #### Scenario: il chip compare dopo un turno che ha scritto
 - **GIVEN** un topic la cui conversazione contiene una tool call `write` su un file
 - **WHEN** l'utente guarda la fine del trascritto della chat
-- **THEN** vede un chip con il conteggio dei file toccati, dopo l'ultimo messaggio, sopra l'input e sulla sua stessa colonna (CHAT-END-01)
+- **THEN** vede il conteggio dei file toccati nella riga sopra il campo, e l'elenco nel pannello che quella riga apre (CHAT-WORK-01)
 - **AND** cliccandolo si apre l'elenco con il path relativo e lo stato del file
 
 #### Scenario: una conversazione che non ha scritto niente non mostra il chip
@@ -823,24 +804,11 @@ onto the composer under the reader's own hand. Motion
 is the shared height animation of the body (`MOTION.base`), and nothing animates
 under `prefers-reduced-motion`.
 
-The chat's strips at the end of the transcript (the goal, the todo list, the
-files this chat touched, the checkpoints; CHAT-END-01) open their content ABOVE
-their header, in the flow of the strip: the header keeps its place under the
-pointer and the transcript above it moves up with the opened list, so its
-newest row stays in sight above the strip (while the agent writes, too). The
-reader at the bottom stays at the true bottom, so the follow stays theirs: what
-arrives under them while the strip settles (a new row, a reply) is followed once
-it has settled; the hold delays that pin and does not drop it. A strip is on
-screen only at the end of the chat, so it has no middle case.
-
-A command's row of the live-work strip opens its log UNDER itself instead
-(SUBSTRIP-02). Toggled by a reader at the bottom, the hold keeps the bottom
-rather than the row: the log comes into sight above the composer with its row
-on top of it, and closing it gives the view back where it was. The end comes up
-no further than the row's own top, so the row clicked stays in sight. A reader
-further up keeps the row in place, open and shut. Such a fold never keeps room
-below the last row: a close the row cannot be held through lets the end come
-down, back to the bottom.
+The strips of the chat's work (the goal and its steps, the live work, the files
+this chat touched, the checkpoints) are in its work panel, beside or over the
+text (CHAT-WORK-01): opening one there moves nothing in the transcript. A
+command's row opens its log under itself (SUBSTRIP-02) and stays under the
+pointer.
 
 #### Scenario: opening a fold at the bottom of the chat
 - **GIVEN** a chat at its true bottom whose last message holds a closed fold
@@ -894,33 +862,28 @@ down, back to the bottom.
 - **THEN** the view stays on the header the person opened
 - **AND** once the reader scrolls back to the true bottom, or sends, new output is followed again
 
-### Requirement: CHAT-END-01 — The chat's strips are the end of the transcript
+### Requirement: CHAT-END-01 — The questions of a chat are the end of its transcript
 
-The strips that say where the chat stands (the goal or, without one, the agent's
-latest todo list; the live work, SUBSTRIP-01; the checkpoints; the files this
-chat touched) SHALL be drawn at the end of the transcript, inside its scroll,
-after the last message and on the composer's column, not in the block docked
-above the composer. That block SHALL keep only what belongs to the send: the
-plan approval bar, the frozen-command line, the unsent messages and the answer
-of a command typed in the composer. A chat with no messages (empty, its
-composer in the middle of the pane, or its history still on the way) SHALL keep
-the strips in the composer's block, since it has no transcript to hold them.
+The questions a chat asks SHALL be drawn at the end of the transcript, inside its
+scroll, after the last message and on the composer's column. The rest of its
+work (the goal, the live work, the checkpoints, the files it touched) stood there
+too until 28/12: it is in the work panel now (CHAT-WORK-01). The block docked over
+the composer SHALL keep only what belongs to the send and the one row that says
+how the chat stands (CHAT-WORK-02). A chat with no messages has no transcript to
+hold the questions: there they are in the composer's block.
 
-A reader at the bottom of the chat SHALL stay at the bottom when a strip
-appears, grows or shrinks; a reader further up SHALL see nothing on screen move
-when the strips change below. (chat-strips-in-transcript, 08/10: «il goal e
-tutte le cose sopra l'input in realtà dovrebbero restare a fondo chat».)
+A reader, at the bottom or further up, SHALL see no text move when work starts,
+grows or ends.
 
-#### Scenario: the strips sit after the last message
+#### Scenario: work comes and goes under a reader
 - **GIVEN** a chat with messages, read at its bottom
 - **WHEN** one of its commands starts and then its goal is set
-- **THEN** the command's row and the goal bar are in the transcript after the last message, above the composer's block and within its column
-- **AND** the composer's block holds neither
-- **AND** the view is still at the bottom after each of them appears
+- **THEN** the last words and the composer's block stay where they were
+- **AND** neither the transcript nor the composer's block holds the command's row or the goal: the panel does
 
 #### Scenario: a reader further up does not move
 - **GIVEN** a reader who scrolled up the same chat with the wheel
-- **WHEN** a row of the strip arrives and another leaves
+- **WHEN** a command's row arrives in the panel and another leaves
 - **THEN** the message they are reading stays where it was on screen
 
 ### Requirement: CHAT-TOOL-04 — Codice formattato nei body dei tool
@@ -1894,6 +1857,13 @@ A sub-agent spawned by a chat (a terminal session whose `parentSessionKey` is th
 - **THEN** the strip SHALL still show its row, marked ended
 - **AND** after a reload within the minute the ended row SHALL still be there, and 60 seconds after the end it SHALL be gone
 
+Below 768px a row in the chat's column (not in the work sheet, where what an agent does stays under its name: CHAT-WORK-01) SHALL be its name, on up to two lines, and for a sub-agent the time left (or how far over it is, or that it stands still) in the text's own colour; its last line, its context and the line of its estimate SHALL NOT be in the row. What the row drops SHALL be read in what it opens: the sub-agent's chat or terminal; under a command, its address, «Open», «Stop», what its end does and the log. From 768px up the row does not change.
+
+#### Scenario: On the phone the name has the row
+- **GIVEN** a 375px screen and a chat whose column lists a sub-agent and a command with long names
+- **THEN** each name SHALL take up to two lines and most of the row, with no last line and no context beside it
+- **AND** «Stop» SHALL be under the command's row once it is opened
+
 ### Requirement: SUBSTRIP-01b — Closing an ended sub-agent's tab takes its row away
 
 Closing the terminal tab of an ended sub-agent SHALL remove its row from the chat's strip, by any close gesture (the tab's close button, the keyboard shortcut, the context menu, the sidebar, a tab inside a project), and the row SHALL NOT come back after a reload.
@@ -1986,12 +1956,9 @@ there while lines arrive, until they come back to the end. A wheel over a log
 that scrolls stays in the log: the transcript does not move and keeps its
 follow. A second click on the row SHALL close it, and at most one row SHALL be
 open at a time. The transcript SHALL NOT go to the card that started the
-command, which stays as it was. A reader at the bottom stays there: the
-transcript moves up by the log's room, the row with it (the end comes up no
-further than the row's top); a reader further up keeps the row where it is
-(CHAT-FOLD-01). Closed, the view SHALL be back where it was: a reader at the
-bottom at the same bottom, one further up at the same row within 1 px, and no
-empty room left below the strip. A command that ends with its log open SHALL
+command, which stays as it was. The row stays under the pointer, open and shut,
+and neither the panel nor the chat scrolls. Closed, no empty room SHALL be left
+below the strip. A command that ends with its log open SHALL
 keep its row, in its place and without Open and Stop, until the log is closed;
 its own Stop closes the log, and the row leaves as before. The card of a
 `run_command` / `run_script` in the transcript keeps the same live log under
@@ -2010,7 +1977,7 @@ resta scrollata».) A sub-agent's row keeps opening its chat or its terminal.
 #### Scenario: the row opens its live log under itself
 - **GIVEN** a turn that started a ticking command with `run_command` and then pushed its card out of sight, the reader at the bottom
 - **WHEN** the person clicks the command's row in the strip
-- **THEN** the row is open with its live log under it, moving, in sight above the composer; the reader is still at the bottom, and the transcript and the row moved by the log's room only
+- **THEN** the row is open with its live log under it, moving and in sight; the row, the panel and the transcript stay where they were
 - **AND** the log is indented under the row, has no background of its own and sits on the open row's surface
 - **AND** the card that started the command is still closed and out of sight
 
@@ -2216,8 +2183,8 @@ SHALL keep passing through whole.
 ### Requirement: THINK-04 — Reasoning stored on a message renders as its own row in the transcript
 
 An assistant message that carries reasoning SHALL render it as a dedicated row
-inside the message's content, labelled as reasoning, distinct from the tool rows
-and from the prose. Reasoning persisted with the message SHALL survive to the
+inside the message's content, named as reasoning for assistive technology,
+distinct from the tool rows and from the prose. Reasoning persisted with the message SHALL survive to the
 rendered transcript, so reopening a chat shows the same stack as watching it
 stream.
 
@@ -2225,26 +2192,53 @@ stream.
 - **GIVEN** an assistant message persisted with reasoning text, two tool calls, prose and footer metadata
 - **WHEN** the topic is opened and the message renders
 - **THEN** a reasoning row SHALL be visible inside that message's content
-- **AND** it SHALL be labelled as reasoning
+- **AND** its accessible name SHALL say it is reasoning
 
 ### Requirement: THINK-07 — The reasoning stays on screen, during and after the turn
 
-A reasoning row SHALL be open while the model thinks AND after the thinking is
-over: when the next block starts, when the turn ends, and when a finished turn
-is read again from history. A finished turn that folds its work into one row
-SHALL leave the reasoning out of the fold, in sight above the answer. The body
-SHALL keep the same height cap live and settled, so the end of the thinking
-grows nothing. Only a press by the person closes it.
+Reasoning SHALL be drawn as plain muted text, with no header, no icon, no count,
+no side rule and no height cap, while the model thinks and after: when the next
+block starts, when the turn ends, and when a finished turn is read again from
+history. While it is being written a work indicator SHALL follow the text. When
+the text is shown translated, «Original» SHALL be reachable from the message
+menu (and, in a task card, above the reply).
+
+A finished turn SHALL fold only its runs of two or more tool calls that precede
+the answer, each into one closed row where the run happened. Texts and reasoning
+SHALL stay in sight, in the order they were written.
+
+The head of the turn (agent, model, duration of the whole turn, outcome) SHALL
+be said once, on its first closed row; every other row SHALL say its own
+commands alone (CHAT-USAB-01).
+
+#### Scenario: One head for many rows
+- **GIVEN** a finished turn with a model, a duration and two or more closed rows
+- **WHEN** it is read
+- **THEN** agent, model, turn duration and outcome SHALL appear on the first row only
+
+A translation that changes the height of a reasoning starting above the screen
+SHALL NOT move the text being read below it.
+
+#### Scenario: A translation lands above the reader
+- **GIVEN** a long reasoning that starts above the screen, with the answer below it
+- **WHEN** its translation arrives and is taller than the original
+- **THEN** the line of the answer on screen stays where it was
 
 #### Scenario: The reasoning is still open once the answer has started
 - **GIVEN** an assistant message whose reasoning block is followed by the answer
 - **WHEN** it renders, live or finished
 - **THEN** the reasoning body SHALL be drawn
 
-#### Scenario: A folded finished turn keeps its reasoning in sight
-- **GIVEN** a finished turn with tools, reasoning and a final answer
-- **WHEN** the turn folds its work
-- **THEN** the reasoning SHALL be among the groups shown, not among the folded ones
+#### Scenario: Plain text, whole
+- **GIVEN** a long reasoning block
+- **WHEN** it renders
+- **THEN** it SHALL show no header, icon or rule, and SHALL have no maximum height
+
+#### Scenario: A folded finished turn folds the commands alone
+- **GIVEN** a finished turn with reasoning, commentary, runs of tools and a final answer
+- **WHEN** the turn folds
+- **THEN** reasoning and texts SHALL stay shown, in their order
+- **AND** each run of two or more calls SHALL be one closed row in its place
 
 ### Requirement: CHAT-AGENTMSG-01 — A message written by an agent is drawn with its markdown
 
@@ -2252,6 +2246,7 @@ A `user` row written by an agent (`send_chat_message`, `send_to_agent`, an agent
 credential) SHALL be persisted with an `agent-message` mark, and the chat SHALL
 draw its text as markdown, like an answer, not as the person's raw text. The
 text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
+Both SHALL be drawn in the form of CHAT-AGENTMSG-03.
 
 #### Scenario: An agent's message is stored with its mark
 - **GIVEN** a chat message posted with `fromAgent: true`
@@ -2265,21 +2260,16 @@ text a sub-agent reports at the end of its turn SHALL be drawn as markdown too.
 
 ### Requirement: CHAT-LIVEBAR-01 — The status of a running turn is always in sight
 
-While a turn runs, its status line (elapsed time, tokens, speed) SHALL be on
-screen without hovering: under the turn's live row when that row is in view,
-otherwise in a dock laid over the bottom of the transcript, above the composer.
-The dock SHALL be out of the flow, so showing and hiding it moves nothing, and
-SHALL not be drawn while the turn waits on a question to the person.
+While a turn runs, what it does and for how long SHALL be on screen without
+hovering, wherever the reader is: in the panel over the composer and nowhere
+else (CHAT-WORK-02). The transcript SHALL keep, empty, the place of the row the
+finished message will have, so the end of the turn moves nothing.
 
-#### Scenario: The live row is out of view
-- **GIVEN** a running turn whose live row is not on screen (scrolled away, or the last row is not the live one)
+#### Scenario: Scrolled away from the running turn
+- **GIVEN** a running turn and a reader further up the conversation
 - **WHEN** the chat renders
-- **THEN** the status dock SHALL be drawn with the turn's timer
-
-#### Scenario: The dock hides no part of a line
-- **GIVEN** the status dock drawn while the reader has scrolled away from the live row
-- **WHEN** a line of the transcript passes behind it
-- **THEN** the dock SHALL be an opaque band across the whole chat column, so the line passes under it whole, never with its first words hidden and the rest still readable
+- **THEN** the panel over the composer SHALL say what the turn does, with its timer
+- **AND** nothing else on screen SHALL say it
 
 ### Requirement: CHAT-QUEUE-01 — La coda del turno è durevole, la drena UNA finestra sola, e uno stop non fa partire niente
 
@@ -2315,6 +2305,28 @@ mezzo NO. Uno stop NON SHALL mai far PARTIRE ciò che è in coda.
 Un formato di coda più vecchio NON SHALL evaporare al primo caricamento del
 codice nuovo: SHALL essere adottato, e la vecchia chiave SHALL sparire dopo
 l'adozione. Un contenuto illeggibile SHALL dare una coda VUOTA, mai un errore.
+
+Ciò che la persona ha scritto SHALL vincere sulle copie che si possono
+riscaricare. Se la coda, un messaggio non consegnato o una bozza non entrano
+nello spazio del browser, SHALL uscire le copie delle board (`board-rows-cache:*`)
+e poi quelle dei messaggi (`messages-cache-*`), e la scrittura SHALL essere
+ritentata una volta. Nessun altro dato SHALL essere tolto. Le copie delle board
+SHALL stare tutte insieme entro 400.000 caratteri, con quelle usate per ultime.
+
+Una coda che non si salva SHALL restare intera in memoria, e l'avviso SHALL
+restare acceso finché è così. La scrittura SHALL essere ritentata da sola, e
+quando riesce l'avviso SHALL spegnersi senza aspettare un altro messaggio.
+
+#### Scenario: lo spazio è pieno di copie
+- **GIVEN** uno spazio del browser pieno di copie di board e di messaggi
+- **WHEN** un messaggio entra in coda
+- **THEN** SHALL essere salvato, e l'avviso NON SHALL accendersi
+
+#### Scenario: lo spazio è pieno di dati che non si possono togliere
+- **GIVEN** uno spazio pieno di bozze, impostazioni e cronologia
+- **WHEN** due messaggi entrano in coda
+- **THEN** l'avviso SHALL restare, i due messaggi SHALL restare in coda e nessun altro dato SHALL sparire
+- **AND** quando lo spazio torna, la coda SHALL salvarsi e l'avviso SHALL spegnersi da solo
 
 #### Scenario: due finestre, una coda
 - **GIVEN** una finestra che ha preso la prenotazione
@@ -2542,6 +2554,18 @@ lì il danno è totale, perché la riadozione l'ha già svuotata per riusarla.
 - **GIVEN** la morte del processo intermedio
 - **THEN** il turno SHALL finire, non restare appeso
 
+#### Scenario: la richiesta del turno si perde col collegamento
+- **GIVEN** un turno nativo la cui richiesta è andata persa mentre il collegamento con l'intermediario cadeva: il processo è vivo e il giornale è vuoto
+- **THEN** la richiesta SHALL ripartire da sola appena il collegamento torna, finché vive il server che l'ha mandata
+- **AND** dopo un riavvio di quel server il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio, che resta scritto nella chat
+- **AND** la stessa richiesta arrivata due volte SHALL far lavorare il turno una volta sola, anche se la seconda arriva a turno finito
+- **AND** se il processo continua a non dire di averla ricevuta, dopo due nuovi invii il turno SHALL chiudersi con un avviso che dice di rimandare il messaggio
+- **AND** un turno che ha detto di essere partito NON SHALL mai essere chiuso per il suo silenzio
+
+#### Scenario: un avviso aspetta una chat occupata
+- **GIVEN** un avviso automatico rifiutato perché la chat ha un turno in volo
+- **THEN** SHALL riprovare non prima di 30 secondi, e NON SHALL andare perso
+
 #### Scenario: la scansione supera il tetto mentre la ritrasmissione arriva ancora
 - **GIVEN** un riavvio sotto carico, e l'attesa della scansione dello store che scade al tetto assoluto mentre i suoi byte scorrono
 - **THEN** la riadozione SHALL aspettare la conferma in ritardo e proseguire: il turno aperto SHALL arrivare intero nella sua riga
@@ -2583,6 +2607,13 @@ Quando la sessione sul disco non esiste più, il messaggio successivo SHALL esse
 preceduto da un RIEPILOGO ricostruito dalle righe salvate, così il modello vede
 il filo del discorso.
 
+Lo stesso SHALL valere per una sessione che su disco c'è ma non ha la storia:
+interrotta dopo aver preso il primo messaggio e prima di registrarlo, ha un
+transcript senza risposte del modello e senza riepilogo. Il riepilogo SHALL
+restare dovuto finché il messaggio che lo porta non è scritto alla sessione, e
+un messaggio rifiutato perché la sessione da riprendere non esiste SHALL essere
+rimandato da sé su una sessione nuova.
+
 Il riepilogo SHALL essere costruito solo quando c'è davvero qualcosa da
 ricostruire: nessun messaggio, o il solo turno appena scritto, NON SHALL
 produrlo.
@@ -2595,6 +2626,11 @@ fornitori SHALL essere SALTATE: sono nostre, non fanno parte della conversazione
 
 Oltre un tetto di turni SHALL essere TRONCATO, e l'omissione SHALL essere
 DICHIARATA. Sotto il tetto NON SHALL essere troncato niente.
+
+#### Scenario: chiusura forzata prima che il messaggio sia registrato
+- **GIVEN** un turno bloccato su una sessione nuova, chiuso a forza
+- **WHEN** arriva il messaggio successivo
+- **THEN** la richiesta al modello SHALL contenere i messaggi precedenti
 
 #### Scenario: rami fratelli
 - **GIVEN** una conversazione con rami alternativi
@@ -3236,7 +3272,7 @@ after the Stop waiting.
 - **WHEN** the window reconnects before the boot has reattached or resumed that turn
 - **THEN** the session SHALL be open until the boot has decided about it, and the message SHALL leave after the resumed turn
 
-### Requirement: CHAT-QUEUE-08 — A sender that asks to steer joins the running native turn at its next round
+### Requirement: CHAT-QUEUE-08 — A sender that asks to steer joins the running turn at its next boundary
 
 An exception to CHAT-QUEUE-07, opt-in per request. A `POST /api/chat` with
 `steer: true` on a session whose running turn is native (the `topics` runtime)
@@ -3251,7 +3287,9 @@ from the database SHALL place it before that turn's answer.
 Nothing SHALL be lost or read twice. A message the turn never read SHALL go as
 a turn of its own once the session is free, with the same key, author and
 sender kind, unless the chat was archived meanwhile. A person's Stop SHALL hold
-it instead (Stop stops), after a server restart too. A turn cut after a message
+it instead (Stop stops): it stays in the chat's line, on disk, and the chat's
+next turn carries it. A held message SHALL open no turn by itself, after a server
+restart too. A turn cut after a message
 was steered into it SHALL be resumed as if that row were not there; the same
 holds wherever "the person's last row" is read: a turn adopted after a restart
 keeps writing into its own row, a resent row keeps its marks, and Retry resends
@@ -3260,14 +3298,26 @@ read it, whose journal ended before saying so, SHALL leave it `unknown` for the
 sender to decide. A resend under the same key while the message waits SHALL get
 the same steer id. `GET /api/chat/steer?sessionKey=&id=` SHALL say what became
 of it (pending, taken, returned, held, unknown, failed) and, once written, its
-row id. Without `steer: true`, or with no native turn running, CHAT-QUEUE-07
-applies unchanged.
+row id. Without `steer: true` CHAT-QUEUE-07 applies unchanged.
+
+A running claude-code turn SHALL take the message too: it is written on the
+CLI's stdin during the turn, with the note of its `@` mentions, and read at the next tool boundary, and it counts as
+taken only when the CLI says `command_lifecycle started`. One the CLI has not
+started when the turn ends SHALL be taken back (`cancel_async_message`) and go
+as a turn of its own. A running turn that takes no messages (a turn the CLI
+opened by itself, another provider) SHALL NOT refuse it: the message is held as
+in CHAT-QUEUE-09 and answered 202 `queued`.
 
 #### Scenario: Taken at the next round
 - **GIVEN** a native turn running a tool
 - **WHEN** a message arrives with `steer: true`
 - **THEN** the answer is 202, and the next model call carries the message after the tool result
 - **AND** the person's row is written then, under the sender's key
+
+#### Scenario: Taken by a claude-code turn between two tools
+- **GIVEN** a claude-code turn with two tool calls
+- **WHEN** a message arrives with `steer: true` during the first
+- **THEN** it is read before the turn ends, once, and its row is in the chat
 
 #### Scenario: Not taken before the turn ends
 - **GIVEN** a steered message the turn never read
@@ -3278,6 +3328,8 @@ applies unchanged.
 - **GIVEN** a steered message the turn never read
 - **WHEN** the person presses Stop
 - **THEN** the message is held, not sent
+- **AND** after a server restart it is still in line and no turn has started
+- **AND** the chat's next turn carries it, once
 
 #### Scenario: A resend while it waits
 - **GIVEN** a steered message still waiting
@@ -3407,9 +3459,9 @@ quale modello — e sotto una soglia di altezza NON SHALL mostrarle affatto. La
 verifica SHALL guardare il DOCUMENTO: provare la funzione che compone la stringa
 lascia scoperto il caso in cui il componente non la disegna mai.
 
-Su TELEFONO nessun testo SHALL dipingere DIETRO il campo di scrittura, a NESSUNA
-posizione di scorrimento: il difetto segnalato era il BORDO — la riga tagliata di
-netto che restava mezza e illeggibile.
+Il testo SHALL passare DIETRO il campo di scrittura, che ha il suo fondo pieno, senza
+sfumare (30/12), e a NESSUNA posizione di scorrimento SHALL vedersi dentro il campo o
+sotto di lui: né nel margine né nella fascia dell'indicatore.
 
 La misura SHALL essere accompagnata da una CONTROPROVA che inietta i difetti
 apposta: un misuratore che non si è visto fallire non misura.
@@ -4353,6 +4405,12 @@ tetto che si azzera al riavvio non è un tetto.
 - **AND** il turno che la CLI apre da sola quando quel lavoro riporta viene giudicato come ogni altro; se quel turno è vuoto e viene scartato, si giudica il turno rimasto in attesa
 - **AND** se nessun turno finisce, il ciclo fa un check-in dopo 30, 60 e 120 minuti, come Claude Code, e poi aspetta il prossimo messaggio
 
+#### Scenario: La chat aspetta una pull request
+- **GIVEN** un topic con un obiettivo attivo e un'attesa `wait_for_pr` aperta e non scaduta
+- **WHEN** un turno finisce `end_turn`
+- **THEN** il giudice NON viene interrogato e nessun turno nuovo parte, come per il lavoro in background
+- **AND** il turno che risponde all'esito dell'attesa viene giudicato come ogni altro
+
 Il tetto dei giri di tool per turno è una fine della MACCHINA, non del modello:
 il turno che lo raggiunge SHALL finire con la causa `tool-budget`, e NON SHALL
 essere trattato come un guasto del provider. Con un obiettivo attivo il giudice
@@ -5056,20 +5114,28 @@ SHALL commutare la griglia sul gruppo della meta, e la query NON SHALL comparire
 
 ### Requirement: CHAT-WAIT-04 — Sul telefono la stessa coda è una porta in fondo
 
-La fila in fondo al telefono (`MobileChromeBar`) SHALL avere una porta «In
-attesa», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te».
+La fila in fondo al telefono (`MobileChromeBar`) SHALL avere una porta «Chat
+ferme», prima del Profilo, con il glifo `Hourglass` della sezione «Attende te».
 
 - Il numero sulla porta SHALL essere la lunghezza della coda di CHAT-WAIT-03,
   letta dallo stesso store: numero e mete non possono divergere, e una chat
   fissata dentro un progetto conta una volta.
+- Una chat con una domanda appuntata SHALL contare (dal 25/12), dopo le chat
+  ferme e una volta sola: se una riga mostra «?1» la porta non dice zero. Riga e
+  porta leggono lo stesso conto (`questionsByChat`).
 - Premerla SHALL fare lo stesso passo di ⌘J (evento `topics:next-waiting`).
 - A coda vuota la porta SHALL restare al suo posto, ABILITATA, e premerla
-  SHALL aprire la pagina In attesa (il Now dell'Inbox, evento
+  SHALL aprire la pagina Da guardare (il Now dell'Inbox, evento
   `topics:open-inbox`) invece di restare muta (mobile-chrome-feedback A5): le
   altre porte NON SHALL spostarsi quando il numero cambia.
+- A coda vuota la porta SHALL dire dove porta: il nome e il numero della
+  campanella («Da guardare», e quante cose ci sono dentro), dalla stessa lettura.
 - Il nome accessibile della porta SHALL portare il numero, zero compreso
-  («In attesa, 3», «In attesa, 0»): il numero sulla porta è solo disegnato, e il
-  titolo resta il suggerimento.
+  («Chat ferme ad aspettarti: 3», «Da guardare: 0»): il numero sulla porta è solo
+  disegnato, e il titolo resta il suggerimento.
+- Le parole SHALL distinguere i due conti: la porta dice le chat FERME, la
+  campanella quante cose da guardare sono «da decidere» (card, decisioni,
+  domande). Due numeri diversi non SHALL avere lo stesso nome.
 - Il Profilo SHALL restare l'ultima porta; ogni porta SHALL restare almeno 44 px
   e la fila SHALL continuare a seguire la curva dello schermo agli estremi.
 
@@ -5181,7 +5247,7 @@ madre), scelta 4 (il 409 `turn_in_progress`).
 Per un ramo con runtime `claude-cli`, alla creazione la rotta SHALL leggere
 l'id di sessione della madre (`claude_code_sessions`) e il suo transcript,
 dovunque la CLI l'abbia archiviato (`findClaudeTranscript`,
-`server/lib/claude-transcript-path.ts`: prima sotto la cwd attuale della
+`scripts/lib/usage/claude-transcript-path.ts`: prima sotto la cwd attuale della
 madre, poi in ogni cartella di `~/.claude/projects`; una madre spostata di
 progetto dopo i suoi turni ha il transcript sotto la cwd di prima, e la CLI la
 riprende lo stesso), prendere
@@ -6017,15 +6083,34 @@ per tutta la vita del server.
 La tab e la riga della sidebar di una chat il cui turno è chiuso e che aspetta
 lavoro SHALL dire che aspetta, e cosa: `data-waiting-on` sul glifo vale
 `subagent` (un figlio di `spawn_agent`), `process` (un `run_command` che la
-sveglierà), `job` (un compito della CLI: un Agent, un Bash, un Monitor) o
-`resuming` (un report la sta già svegliando), in quest'ordine. Il lavoro che
-gira è lavoro (ATTN-02): il glifo è il loader del lavoro, col movimento di ciò
-che gira (`delegate` per i sottoagenti e gli Agent, `run` per un comando), MAI il
-movimento lento di `wait`, che resta a ciò che aspetta la persona (23/11: una
-chat con quattro agenti al lavoro sotto si leggeva come ferma). Il tooltip dice
-cosa gira, quanti agenti, e che la chat è libera. Con un turno aperto il glifo è
-quello di chi scrive (`data-waiting-on` assente); a lavoro finito non resta
-niente, né sulla tab né sulla riga.
+sveglierà), `card` (una card della board, compito `card-wait`), `mail` (una
+risposta per mail, compito `mail`), `scheduled` (una sveglia programmata,
+compito `scheduled`), `job` (un compito della CLI: un Agent, un Bash, un
+Monitor) o `resuming` (un report la sta già svegliando), in quest'ordine.
+
+Tre stati di lavoro, uno per significato, su OGNI superficie
+(`client/src/components/Layout/loaderState.ts`, `lib/statusVisual.ts`):
+
+- **lavora** (`data-loader-state="working"`, blu): qualcosa produce adesso, col
+  movimento dell'azione;
+- **aspetta** (`data-loader-state="pending"`, indaco, movimento lento `sync`,
+  icona statica `Hourglass`): aspetta qualcosa che NON è la persona, il tempo
+  passa da solo;
+- **serve te** (`data-loader-state="waiting"`, ambra ferma): tocca alla persona.
+
+Sulle superfici della tabella unica (LAYOUT-51: riga, tab, tessera, card, fondo della chat) **aspetta** SHALL essere la
+clessidra grigia ferma e **serve te** la campanella; un comando della chat ancora in corso è **lavora**.
+
+La chat col turno chiuso che aspetta il suo lavoro SHALL avere il segno
+**aspetta**; il lavoro dei FIGLI SHALL essere **lavora** sulle loro righe (dal
+20/12 sostituisce la regola del 23/11 «il lavoro che gira è lavoro», per cui una
+chat che aspettava un sottoagente si leggeva identica a una che scrive). Un
+turno APERTO il cui strumento in corso è un'attesa (`classifyToolAction` →
+`wait`: `wait_for_process`, `wait_for_agent`…) SHALL avere anche lui
+**aspetta**. Precedenza, su una riga e nei roll-up: serve te > lavora > aspetta
+(se un figlio lavora, il progetto lavora). Il tooltip dice cosa aspetta, quanti
+agenti, e che la chat è libera. A lavoro finito non resta niente, né sulla tab
+né sulla riga.
 
 I figli di `spawn_agent` sono righe di `subagents` che né lo snapshot della CLI né
 il registro dei processi conoscono: lo stato di attenzione li SHALL avere come UN
@@ -6041,12 +6126,8 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
   rosso «il processo è finito con N compiti in volo».
 - La cartella di progetto continua a contare la chat come «con lavoro dentro»
   (ATTN-12): questa clausola riguarda tab e riga.
-- La riga della sidebar SHALL dirlo anche a parole, al posto dell'ultimo
-  messaggio: «N sottoagenti al lavoro» quando ce n'è almeno uno al lavoro
-  (SUBAGENT-30, `data-agents`), «Aspetta un sottoagente» quando i figli devono
-  solo consegnare, «Processo in corso», «Lavoro in background in corso», «Sta
-  per riprendere» (`topic-waiting-on`, con lo stesso `data-waiting-on` del
-  glifo). Con un turno aperto non c'è.
+- La riga della sidebar SHALL dirlo nel nome e nel suggerimento del suo segno di lavoro («Al lavoro · 1 sottoagente al
+  lavoro»): una riga senza niente da chiedere e senza novità ha una riga di testo sola (LAYOUT-47).
 - Un figlio finito SHALL essere detto UNA volta: quando la sua card di esito è
   già nella trascrizione (`subagent-result-card`, che dice come è finito:
   «fermato prima di finire», «completato»), la striscia sotto la chat NON SHALL
@@ -6056,12 +6137,24 @@ striscia sotto la chat, e lo Stop del compositore non gli si applica.
 #### Scenario: la tab dice cosa aspetta e si ferma quando tutto è finito
 - **GIVEN** una chat il cui turno ha lasciato un Bash in background, e un figlio
   di `spawn_agent` vivo
-- **THEN** tab e riga hanno `data-waiting-on="job"`, poi `"subagent"` col figlio
+- **THEN** tab e riga hanno `data-waiting-on="job"`, poi `"subagent"` col figlio,
+  con `data-loader-state="pending"`
 - **WHEN** un messaggio apre un turno
-- **THEN** il glifo è quello di chi scrive, senza `data-waiting-on`
+- **THEN** il glifo è quello di chi scrive (`working`), senza `data-waiting-on`
 - **WHEN** il turno chiude, il lavoro riporta e il figlio è fermato
 - **THEN** né la tab né la riga hanno `data-waiting-on` né `data-loader-state`
   (`tests/e2e/tab-waiting-on-work.spec.ts`)
+
+#### Scenario: tre stati fianco a fianco, e la board coi suoi tre numeri
+- **GIVEN** una chat che scrive, una col turno chiuso che aspetta un sottoagente,
+  una ferma su una domanda, e una board con card in review, al lavoro e in attesa
+  dei controlli
+- **THEN** le tre righe hanno `data-loader-state` `working`, `pending`, `waiting`
+- **AND** la tab Board mostra tre numeri senza zeri: serve te (`CircleAlert`
+  ambra), lavora (loader `working`), aspetta (loader `pending`), e nessun loader
+  generico unico; la striscia dei sottoagenti disegna un figlio che aspetta il
+  proprio lavoro col loader `pending`, non con un orologio grigio
+  (`tests/e2e/loader-states.spec.ts`)
 
 ### Requirement: CHAT-NTOOL-04 — Il `bash` nativo manda la coda del suo output mentre gira
 
@@ -6216,7 +6309,7 @@ Il runtime nativo annuncia una chiamata quando il modello comincia a scriverla
 Mentre arrivano i frammenti `input_json_delta` di una chiamata, il runtime
 nativo SHALL anticipare il suo argomento principale (`file_path`, `path`,
 `command`, `url`, …) con `onToolArgsUpdate(id, { [chiave]: valore }, { partial: true })`,
-al massimo una volta ogni `PARTIAL_ARGS_EMIT_MS` (500 ms) e solo quando il
+al massimo una volta ogni `PARTIAL_ARGS_EMIT_MS` (50 ms, di più su un argomento lungo: CHAT-TOOL-17) e solo quando il
 valore è cambiato. Il valore SHALL valere anche se non è ancora chiuso,
 tagliato all'ultimo carattere intero: un escape a metà (`\`, `\u12`) non si
 mostra finché non arriva il resto.
@@ -6289,12 +6382,26 @@ quelle forme colpiscono processi altrui. La forma con le opzioni prima
 Il `bash` nativo SHALL controllare i bersagli di `kill` (builtin e `/bin/kill`,
 anche via `xargs` o `$(...)`), `pkill` e `killall` nel momento in cui il
 segnale parte, quando i pid sono noti. Un bersaglio SHALL essere ammesso solo
-se discende dalla shell del comando (senza tetto) o se la sua cwd sta nel
+se discende dalla shell del comando o dal processo che manda il segnale (senza
+tetto: uno script staccato ferma i propri figli anche quando la shell è uscita;
+non vale per la guardia che ha preso il posto della shell con `exec`, né se quel
+processo è il server o lo ospita, come `systemd --user`), se lo ha lasciato acceso
+la chat (CHAT-NTOOL-11) o se la sua cwd sta nel
 workspace (al più 20 pid così, regola spenta se il workspace è `/` o HOME).
 `command kill`, `builtin kill`, `unset -f kill` e `bash -c` figli SHALL passare
 dallo stesso controllo (builtin disabilitato, funzione readonly, BASH_ENV). Con anche un solo
 bersaglio estraneo il comando SHALL fallire senza mandare alcun segnale, con un
 messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
+
+Un bersaglio in più SHALL essere ammesso, per il SOLO TERM: l'orfano lasciato da
+un test di Topics, se valgono TUTTE: il padre è 1; è dello stesso utente; il
+programma o lo script che esegue (non un altro argomento), a percorso
+normalizzato, sta sotto `/tmp/topics-tt-*` (`/private/tmp` equivale); quella
+cartella non esiste più oppure nessun processo di test vivo la usa. Il preload
+dei test SHALL lasciare il suo pid in `.owner-pid`; una cartella senza quel
+segno conta come usata finché un `bun test` è vivo. Il rifiuto SHALL dire quale
+condizione è mancata. Ogni altro segnale verso un processo non dell'agente resta
+rifiutato.
 
 #### Scenario: la lista dell'incidente dell'11/12
 - **GIVEN** otto processi estranei e il comando `P=$(…); kill $P` coi loro pid
@@ -6316,15 +6423,35 @@ messaggio che dice come fare (pid preciso, `lsof` con `-a` fra ogni filtro).
 - **WHEN** il `bash` nativo lo esegue
 - **THEN** il figlio termina e il comando riesce
 
+#### Scenario: uno script staccato ferma il proprio figlio
+- **GIVEN** uno script lanciato con `(nohup bash s.sh &)`, il cui padre è uscito, fuori dal workspace
+- **WHEN** lo script esegue `kill` sul figlio che ha acceso, e poi su un processo estraneo
+- **THEN** il figlio termina, il secondo `kill` fallisce con `refused` e l'estraneo è vivo
+
+#### Scenario: la guardia al posto della shell
+- **GIVEN** un processo estraneo
+- **WHEN** il `bash` nativo esegue `exec pkill` che lo prende
+- **THEN** fallisce e il processo è vivo
+
+#### Scenario: l'orfano di un test sparito
+- **GIVEN** un processo col padre 1 il cui script stava in una cartella `/tmp/topics-tt-*` non più esistente
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** riesce e il processo termina
+
+#### Scenario: l'orfano di un test non basta da solo
+- **GIVEN** lo stesso orfano con `kill -9`, oppure un processo col padre vivo, oppure uno che cita `topics-tt-` solo come argomento, oppure uno la cui cartella è usata da un test vivo
+- **WHEN** il `bash` nativo esegue `kill` col suo pid
+- **THEN** fallisce, il processo è vivo e il messaggio dice la condizione mancata
+
 ### Requirement: CHAT-TOOL-08 — La riga di un comando in corso mostra le sue ultime 8 righe
 
 Una riga `shell` con stato `pending` o `running`, il cui `detail` tipizzato non
 ha `output`, e con `tc.result` stringa non vuota, SHALL mostrare nel corpo
 aperto le **ultime 8 righe** di `tc.result`, sotto il comando. Vale per ogni
 provider che manda `stream:tool_update`, quando la sua riga è `shell`: il
-nativo sì. Codex e ACP no (corretto dopo la review del 27/09): codex chiama la
-riga col comando (`codex.ts:883-884`) e ACP col titolo (`acp/translate.ts:218`),
-quindi la riga resta `unknown`. Tipizzarle come `shell` è fuori da questa change.
+nativo sì, e Codex, che chiama la riga col comando stesso: `deriveToolDetail` la
+tipizza `shell` (`isCommandCall`). ACP no: chiama la riga col titolo
+(`acp/translate.ts`), quindi resta `unknown`.
 
 - Il taglio SHALL stare in una funzione pura raggiungibile da `bun:test`
   (in `client/src/components/Chat/toolDetail.ts` o accanto), che restituisce le
@@ -6473,14 +6600,15 @@ topic d740f8ae il 03/10).
 - **WHEN** la route riadotta il turno (`mode: "reattach"`) e il replay riannuncia e chiude entrambi
 - **THEN** nella riga e nei frame i due tool hanno ancora il `startedAt` di prima, e quello già chiuso il suo `endedAt`
 
-### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice da quanto gira
+### Requirement: CHAT-TOOL-13 — Una shell in corso senza output dice che non ne ha ancora
 
 Una riga `shell` in corso con `startedAt`, senza coda viva e senza output,
-SHALL mostrare nel corpo `shell-silent-status`: «In esecuzione da {tempo} ·
-nessun output visibile», aggiornato ogni secondo e nascosto nel primo secondo.
-Il testo SHALL NOT affermare che il comando non ha stampato («nessun output
-finora»): una riga ricostruita dalla storia o da una riadozione senza coda non
-può saperlo, e su un comando che aveva stampato la frase era falsa. Una riga
+SHALL mostrare nel corpo `shell-silent-status`, presente dal primo istante. Da
+quanto gira SHALL stare solo a destra della riga (`tool-elapsed`), non anche qui.
+Sul motore nativo, che mostra l'output mentre esce e ne tiene la coda
+(CHAT-TOOL-11): «Non ha ancora scritto niente». Sugli altri, che possono tenerlo
+per la fine, il testo SHALL NOT affermare che il comando non ha stampato:
+«L'uscita non è ancora arrivata». Una riga
 che ha la coda viva (da `stream:tool_update`, dal catch-up o dalla storia,
 CHAT-TOOL-11) SHALL NOT mostrare `shell-silent-status`.
 Se il comando comincia con `sleep N` (secondi, o suffisso `s`/`m`/`h`) seguito
@@ -6492,7 +6620,7 @@ comandi muti restano muti. I testi passano dall'i18n.
 #### Scenario: un sleep si conta alla rovescia
 - **GIVEN** la chat su `:13334` con la CLI finta che lancia `Bash` `sleep 30`
 - **WHEN** il tool gira
-- **THEN** la riga dice da quanto è in esecuzione e che non c'è output visibile
+- **THEN** la riga dice a destra da quanto gira, e sotto che l'uscita non è ancora arrivata
 - **AND** il conto alla rovescia scende
 
 #### Scenario: un comando che ha stampato non si dice muto in un'altra finestra
@@ -6725,7 +6853,7 @@ il comando va negli appunti e un avviso lo dice. Nessun byte di controllo
 diverso da tab e a capo SHALL arrivare alla shell: un `\r` diventa a capo, gli
 altri (C0, DEL) si tolgono, perché un `ESC[201~` chiuderebbe il bracketed paste
 e farebbe girare le righe dopo. È l'uscita per ciò che
-l'esecuzione in linea non può fare: `sudo`, login, prompt, modificare il
+l'esecuzione in linea non può fare: un `sudo` senza il canale di CHAT-RUN-06, login, prompt, modificare il
 comando prima di lanciarlo.
 
 #### Scenario: sudo va nel terminale
@@ -6820,8 +6948,17 @@ in cui vive ora, in quest'ordine: una tab del layout (focalizzata), una tab del 
 (il task si apre), la finestra della topic della chat che si sta guardando (la scheda
 si attiva e la finestra, se nascosta, torna ridotta). Se la pagina non vive in nessuna
 superficie, il clic SHALL riaprirla nella finestra della topic sullo stesso contesto e
-sull'ultimo URL del segno; se quella chat non può ospitare una finestra (sotto 768 px,
-chat dentro una finestra di progetto) SHALL aprirla come tab, come fa oggi un link.
+sull'ultimo URL del segno; se quella chat non può ospitare una finestra (chat dentro una
+finestra di progetto) SHALL aprirla come tab sullo stesso contesto. Un clic sul segno
+SHALL NOT creare un contesto nuovo.
+
+Sotto 768 px, dove nessuna finestra è disegnata, il clic SHALL mostrare la pagina a tutto
+schermo su quel dispositivo, sullo stesso contesto, sia che viva in una finestra sia che
+sia chiusa, e SHALL NOT scrivere nello stato condiviso: la finestra e le tab degli altri
+dispositivi restano come sono.
+La vista SHALL mostrare la pagina del server, mai una cornice del dispositivo sullo
+stesso indirizzo, e «indietro» del telefono SHALL chiuderla lasciando la chat nel punto
+in cui era.
 
 Lo stato scritto sul segno SHALL essere derivato dalle superfici vive e aggiornarsi
 quando la pagina cambia superficie o si chiude, senza ricaricare la chat. Il segno SHALL
@@ -6845,6 +6982,18 @@ essere raggiungibile da tastiera, con l'URL intero come nome accessibile.
 - **WHEN** l'utente lo clicca
 - **THEN** la pagina si riapre nella finestra della topic sullo stesso contesto
 - **AND** lo stato diventa «nella finestra»
+
+#### Scenario: dal telefono la pagina della finestra del Mac
+- **GIVEN** un segno il cui contesto è nella finestra della topic, guardata a 390 px
+- **WHEN** l'utente tocca il segno 25 volte, chiudendo ogni volta
+- **THEN** la pagina compare a tutto schermo
+- **AND** il server ha un contesto solo per quella pagina e nessuna tab nuova
+- **AND** lo stato della finestra condivisa non cambia
+
+#### Scenario: «indietro» dalla pagina a tutto schermo
+- **GIVEN** la pagina a tutto schermo aperta da un segno
+- **WHEN** l'utente va indietro
+- **THEN** la pagina si chiude, l'indirizzo è quello di prima e il segno è dove stava
 
 #### Scenario: lo stato segue la pagina
 - **GIVEN** un segno con stato «nella finestra»
@@ -7001,7 +7150,7 @@ Un handler WS che lancia, un frame malformato, il reload della history che falli
 
 ### Requirement: CHAT-TASK-CARD-01 — A chat sees the board cards it uses, and hears how they end
 
-A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title, its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read.
+A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`, `board_create`, `board_status`, `board_review`, `board_comment`, `board_land`, `review_task`, bare, prefixed or through the gateway) SHALL be drawn in the transcript as a card with the card's title (also when the call names the card by its 8-character short id), its live state from the board store (backlog, todo, in progress, review, done, failed), machine, model, delivery branch, checks and preview image, and the action of that turn; a click SHALL open the card's drawer. A card the chat created or sent back to work, and that is not yet in review or done, SHALL be named in the chat's background work line and in its sidebar row. When such a card reaches review or done, or fails, the chat that opened it SHALL be woken once with the status, branch, checks, the first line of the report and the link; a repeated identical outcome SHALL wake nobody, and neither SHALL a card the chat only read. A wake SHALL need something the chat was not told yet (a delivery, a commit the card comes back with, a red check, a question for a person, a failed or conflicting land, done, failed): queued lands, rounds of CI and merge queue of a card approved for its land, and server restarts SHALL wake nobody, because what was told is stored. A card sent back with no decision to land it, or reopened after done, SHALL wake again when it returns, even with the same delivery. An outcome that did not reach the chat (route failed, restart while it waited) SHALL NOT count as told. A failed or conflicting land SHALL wake also when it sends the card back to work, and SHALL be named in the first line. The report line SHALL skip the comments written by the chat being woken. A review or done SHALL wait for a quiet stretch of 3 minutes (never more than 15 after the first) so a burst is one turn; a failure, or a review carrying a question for a person, goes after 1.5 s and takes the waiting outcomes with it.
 
 #### Scenario: A card goes from todo to review under the reader
 - **GIVEN** a chat whose transcript holds its `create_task` call
@@ -7012,6 +7161,11 @@ A call of a card tool (`create_task`, `update_task`, `comment_task`, `get_task`,
 - **GIVEN** a card opened by a chat
 - **WHEN** it is taken to review and the same frame arrives again
 - **THEN** the chat SHALL receive exactly one message
+
+#### Scenario: An approved card goes round
+- **GIVEN** a chat already told of a delivery, and the card queued for its land
+- **WHEN** the land is queued again, the card leaves review and comes back with that delivery, or the server restarts
+- **THEN** the chat SHALL receive nothing, and SHALL be woken again by a new delivery, a red check, a question or a failed land
 
 ### Requirement: REASONING-TRANSLATE-01 — Il ragionamento si legge nella lingua della chat, e quando non si può tradurre resta l'originale
 
@@ -7235,7 +7389,7 @@ risultato nuovo.
 
 ### Requirement: CHAT-COMPACT-06 — Un agente compatta a un tetto in token, non a una frazione di 1M
 
-Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno che porta una richiesta sua, oltre il tetto `compactAtTokens` che l'agente dichiara in `agent-engine.json` se è sotto la soglia della finestra, e SHALL tornare al tetto per 0,40/0,85. Altrove (a metà turno, nelle riprese, nei nudge e nelle sveglie, senza tetto) SHALL valere la finestra. Il tetto SHALL valere anche nel `turn-host` e non SHALL tagliare i risultati recenti dei tool.
+Sul motore nativo la chat di un agente SHALL compattare, all'inizio di un turno che porta una richiesta sua, oltre il tetto `compactAtTokens` che l'agente dichiara in `agent-engine.json` se è sotto la soglia della finestra, e SHALL tornare al tetto per 0,40/0,85. Altrove (a metà turno, nelle riprese, nei nudge e nelle sveglie, senza tetto) SHALL valere la finestra. Il tetto SHALL valere anche nel binario Rust `turn-host` e non SHALL tagliare i risultati recenti dei tool.
 
 #### Scenario: una chat da 300k su una finestra da 1M
 

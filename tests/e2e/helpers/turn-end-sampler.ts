@@ -9,6 +9,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { goToApp, openTopic } from "../helpers";
 import { createTopic, patchTopic, resetPaneStore } from "./api-fixtures";
 import { E2E_BASE } from "./test-server";
+import { ENTRANCE_WINDOW_MS } from "../../../client/src/components/Chat/messageEntrance";
 
 export async function nativeRuntime(body: { on: boolean; workspace?: string }): Promise<unknown> {
   const res = await fetch(`${E2E_BASE}/api/test/native-runtime`, {
@@ -119,6 +120,28 @@ export async function startSampler(page: Page, marker: string, settleOn: "text" 
   }, { marker, settleOn });
 }
 
+/**
+ * How long the sampler records the live turn before it may end. Longer than the
+ * entrance window on purpose: a bubble renamed while its own entrance still
+ * plays replays nothing visible, so a turn that ended sooner would miss the
+ * 6px slide of card 40ea050c (measured: the quick case stayed green on it).
+ */
+const LIVE_RECORD_MS = ENTRANCE_WINDOW_MS + 500;
+
+/**
+ * Resolves once the sampler has recorded `LIVE_RECORD_MS` of the settled live
+ * turn: from here the turn may end. It also returns on a sampler that gave up,
+ * so `framesOf` reports why.
+ */
+export async function recordingStarted(...pages: Page[]): Promise<void> {
+  for (const page of pages) {
+    await page.waitForFunction((ms) => {
+      const still = (window as unknown as { __still: { frames: Array<{ t: number }>; done: boolean } }).__still;
+      return still.done || (still.frames.at(-1)?.t ?? 0) >= ms;
+    }, LIVE_RECORD_MS, { timeout: 30_000 });
+  }
+}
+
 export async function framesOf(page: Page): Promise<Frame[]> {
   await page.waitForFunction(() => (window as unknown as { __still: { done: boolean } }).__still.done, null, { timeout: 30_000 });
   const { frames, error } = await page.evaluate(() => (window as unknown as { __still: { frames: Frame[]; error?: string } }).__still);
@@ -149,6 +172,26 @@ export function judge(who: string, frames: Frame[], opts: { row: boolean }) {
   expect(spread(frames.map((f) => f.text)), report).toBe(0);
   expect(spread(frames.map((f) => f.meta)), report).toBe(0);
   expect(spread(frames.map((f) => f.above)), report).toBe(0);
+}
+
+/**
+ * A turn whose commands needed more room than they left (CHAT-SCROLL-02): at its end that
+ * room closes under the message, so what is on screen comes down, once and never back up,
+ * and the message's row stands right under the answer from its first frame.
+ */
+export function judgeSettling(who: string, frames: Frame[]) {
+  const last = frames[frames.length - 1]!;
+  const report = `${who}: ${frames.length} frames, text ${frames[0]?.text?.toFixed(1)} -> ${last.text?.toFixed(1)}`;
+  console.log(`TURN-END ${report}`);
+  expect(frames.some((f) => f.loader), report).toBe(true);
+  expect(frames.some((f) => !f.loader), report).toBe(true);
+  for (const what of ["row", "text", "above"] as const) {
+    const tops = frames.map((f) => f[what]);
+    expect(tops.filter((t) => t === null), `${report}: ${what} on screen in every frame`).toHaveLength(0);
+    expect(tops.slice(1).filter((t, i) => t! < tops[i]! - 0.5), `${report}: ${what} never goes back up`).toEqual([]);
+  }
+  const gaps = frames.filter((f) => !f.metaLive).map((f) => f.meta! - f.text!);
+  expect(spread(gaps), `${report}: the row keeps its distance from the answer`).toBeLessThanOrEqual(1);
 }
 
 /**

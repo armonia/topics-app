@@ -1,33 +1,34 @@
-import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
-import { formatDurationMs } from './toolGrouping';
-import { formatTimeLeft, sleepLeftMs } from './silentShell';
-import { startVisibleInterval } from '../../state/documentVisibility';
+import { formatTurnElapsed } from '../../state/turnClock';
+import { formatTimeLeft, sleepLeftMs, type ShellPhase } from './silentShell';
+import { useElapsedMs } from './useElapsedMs';
+import '../../lib/i18n-live-words';
+
+/** The sentence of each phase, with its time and before there is one. How long a command has been running is on the row, once. */
+const WORDS = {
+  queued: ['tool.shell.queued', 'tool.shell.queued'],
+  line: ['tool.shell.line', 'tool.shell.lineNow'],
+  frozen: ['tool.shell.frozen', 'tool.shell.frozenNow'],
+  silent: ['tool.shell.silent', 'tool.shell.silent'],
+  waiting: ['tool.shell.waiting', 'tool.shell.waiting'],
+} as const;
 
 /**
- * A running command with no output on screen says so, with how long it has
- * been running and, when it opens with `sleep N`, how much of the wait is left
- * (CHAT-TOOL-13). Hidden for the first second, like `ElapsedTimer`: an instant
- * command must not blink a status in and out.
- *
- * "No output shown", never "no output yet": a row rebuilt from a history page
- * or a re-adoption without the live tail cannot know whether the command
- * printed, and the claim it did not was false on exactly those rows.
+ * An open command row with nothing to show says what is happening, in words, a
+ * stop with how long it has lasted (CHAT-TOOL-13, CHAT-TOOL-16), and for a command
+ * that opens with `sleep N` how much of the wait is left. There from the first
+ * frame, without the time until there is a whole second to say: the box is never
+ * empty, and a row that carries no start time still says its state.
  */
-export function SilentShellStatus({ since, command }: { since: number; command: string }) {
+export function SilentShellStatus({ phase, since, command }: { phase: ShellPhase; since?: number; command: string }) {
   const tr = useT();
-  // Elapsed lives in state and is advanced by the interval: render stays pure.
-  const [ms, setMs] = useState(0);
-  useEffect(() => {
-    const update = () => setMs(Date.now() - since);
-    update();
-    return startVisibleInterval(update, 1000);
-  }, [since]);
-  if (ms < 900) return null;
-  const left = sleepLeftMs(command, ms);
+  const ms = useElapsedMs(since);
+  const [timed, untimed] = WORDS[phase];
+  const running = phase === 'silent' || phase === 'waiting';
+  const left = running && since !== undefined ? sleepLeftMs(command, ms) : undefined;
   return (
-    <div data-testid="shell-silent-status" className="mt-1 text-mini text-app-text-muted tabular-nums">
-      {tr('tool.shell.silent', { elapsed: formatDurationMs(ms) })}
+    <div data-testid="shell-silent-status" data-phase={phase} className="mt-1 text-mini text-app-text-muted tabular-nums">
+      {since !== undefined && ms >= 1000 ? tr(timed, { elapsed: formatTurnElapsed(ms) }) : tr(untimed)}
       {left !== undefined && (
         <span data-testid="shell-sleep-countdown">{tr('tool.shell.sleepLeft', { left: formatTimeLeft(left) })}</span>
       )}

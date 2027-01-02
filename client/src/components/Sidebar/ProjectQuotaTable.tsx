@@ -9,25 +9,19 @@
  * from the quota history. Two units, two tables.
  */
 import { useState } from 'react';
-import { ChevronRight, FolderGit2 } from 'lucide-react';
+import { FolderGit2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useProjectQuota } from '../../hooks/useProjectQuota';
 import { useProjectPause } from '../../hooks/useProjectPause';
-import { formatPoints, quotaTone, type QuotaTone } from '../../lib/projectQuotaMeter';
+import { formatPoints, quotaProjectName, quotaTone, type QuotaTone } from '../../lib/projectQuotaMeter';
 import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
-import { QUOTA_SURFACES, type ProjectQuotaRow } from '../../../../shared/usage-shapes';
+import { QUOTA_SURFACES } from '../../../../shared/usage-shapes';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 
 const TONE_INK: Record<QuotaTone, string> = { ok: 'text-app-text', warn: WARNING_TEXT, over: DANGER_TEXT };
 
 const points = (v: number | null) => (v === null ? '-' : formatPoints(v));
-
-/** The folder's last segment: what a person calls the project. */
-function projectName(row: ProjectQuotaRow, outside: string): string {
-  if (row.projectId === null) return outside;
-  const parts = (row.projectPath ?? row.projectId).replace(/[\\/]+$/, '').split(/[\\/]/);
-  return parts[parts.length - 1] || row.projectId;
-}
 
 /** "in pausa" next to the points of a paused project (red, same word as the sidebar meter). */
 function PausedTag({ projectId }: { projectId: string | null }) {
@@ -55,7 +49,7 @@ export function ProjectQuotaTable() {
         <span className="min-w-0 flex-1">{tr('projectQuota.col.project')}</span>
         <span className="w-14 flex-shrink-0 text-right">{tr('projectQuota.col.day')}</span>
         <span className="w-12 flex-shrink-0 text-right">{tr('projectQuota.col.week')}</span>
-        <span className="w-12 flex-shrink-0 text-right">{tr('projectQuota.col.limit')}</span>
+        <span className="w-16 flex-shrink-0 text-right">{tr('projectQuota.col.limit')}</span>
       </div>
       {rows.map((p) => {
         const key = p.projectId ?? 'outside';
@@ -72,13 +66,13 @@ export function ProjectQuotaTable() {
               className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-app-hover"
               title={p.projectPath ?? undefined}
             >
-              <ChevronRight size={11} className={`flex-shrink-0 text-app-text-muted transition-transform ${expanded ? 'rotate-90' : ''}`} />
+              <FoldArrow open={expanded} className="text-app-text-muted" />
               <FolderGit2 size={11} className="flex-shrink-0 text-app-text-muted" />
-              <span className="min-w-0 flex-1 truncate text-app-text">{projectName(p, tr('projectQuota.outside'))}</span>
+              <span className="min-w-0 flex-1 truncate text-app-text">{quotaProjectName(p) ?? tr('projectQuota.outside')}</span>
               <PausedTag projectId={p.projectId} />
               <span data-testid="project-quota-day" className={`w-14 flex-shrink-0 text-right tabular-nums ${TONE_INK[tone]}`}>{points(p.points24h)}</span>
               <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{points(p.points7d)}</span>
-              <span className="w-12 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{p.limit === null ? tr('projectQuota.noLimit') : `${p.limit > 0 ? Math.round(((p.measured24h ?? p.points24h ?? 0) / p.limit) * 100) : 0}%`}</span>
+              <span className="w-16 flex-shrink-0 text-right tabular-nums text-app-text-secondary">{p.limit === null ? tr('projectQuota.noLimit') : `${p.limit > 0 ? Math.round(((p.measured24h ?? p.points24h ?? 0) / p.limit) * 100) : 0}%`}</span>
             </button>
             {expanded && (
               <div data-testid="project-quota-detail" className="mb-1 ml-5 flex flex-col gap-0.5 text-mini text-app-text-secondary">

@@ -50,11 +50,27 @@ MISURA: `bun test server/services/topics-check-cures.test.ts`, una coppia di cas
 - **GIVEN** tetto 3 e tre card d'indagine già aperte oggi
 - **THEN** il quarto problema SHALL NOT aprire una card e la riga SHALL dirlo
 
+#### Scenario: card senza progetto
+- **GIVEN** una card ferma in Todo perché non ha un progetto in cui girare
+- **THEN** la Verifica SHALL contarla fra le card ferme e SHALL NOT aprire una card d'indagine: il progetto lo sceglie una persona
+
 #### Scenario: attesa della card mentre il pavimento della macchina è attivo
 - **GIVEN** una card in Todo con un motivo di coda registrato per la card, per esempio l'attesa di una macchina con uno strumento o di un pacchetto, mentre è attivo il pavimento di disco o RAM
 - **THEN** la Verifica SHALL usare il motivo della card e SHALL NOT attribuirle la causa `resources`
 - **AND** se il motivo è registrato dopo il campionamento, la cura SHALL rileggere la card e SHALL NOT aprire l'indagine `resources`
 - **AND** una card ferma per il pavimento SHALL aprire l'indagine solo se la misura corrente conferma che il pavimento è ancora attivo
+
+#### Scenario: la macchina è davvero a corto di memoria
+- **GIVEN** una card ferma in attesa di memoria oltre la soglia
+- **WHEN** il minimo di memoria libera degli ultimi 2 minuti (la lettura del freno) è sotto il pavimento del runtime, più il peso di un agente, più una riserva normale (circa 1 GB nel runtime nativo) per ogni agente al lavoro
+- **THEN** la Verifica SHALL NOT aprire l'indagine `memory`, e una riga di servizio SHALL dire perché
+- **AND** se la finestra di 2 minuti non è ancora piena, SHALL rimandare al giro dopo
+- **AND** con memoria sopra quella linea, o non misurabile, SHALL aprirla come per ogni altra causa
+
+#### Scenario: consegna che aspetta la CI
+- **GIVEN** una card in corso con un'attesa della CI scritta che scade nel futuro
+- **THEN** la Verifica SHALL NOT rimetterla in coda, parcheggiarla o aprire un'indagine
+- **AND** passata la scadenza SHALL trattarla come ogni altra card
 
 ### Requirement: CHECK-04 — Una volta al giorno, gli stessi conti e una sola lettura AI
 
@@ -68,3 +84,31 @@ MISURA: `bun test server/services/topics-check-daily.test.ts` con modello finto:
 #### Scenario: firma d'errore già vista
 - **GIVEN** una firma d'errore presente anche nei 7 giorni prima
 - **THEN** SHALL NOT entrare nella lettura del giorno
+
+#### Scenario: molti blocchi, nessun profilo pesante da solo
+- **GIVEN** almeno 10 blocchi reali sopra 1 s nelle 24 ore, sparsi fra profili sotto soglia
+- **WHEN** girano le voci di prestazione
+- **THEN** SHALL uscire un solo ritrovamento `lag:stalls`
+
+
+### Requirement: CHECK-05 — Una card verde non resta in review senza che nessuno la unisca
+
+La voce delle card SHALL contare come ferma ogni card in review con i controlli verdi sul commit
+consegnato, non ancora unita, senza ordine di unione e senza una domanda aperta a una persona,
+passate più di `reviewStuckHours` (default 2) da quando è in review coi controlli verdi. Una
+consegna che offre solo di unire SHALL NOT valere come domanda. Tutte queste card SHALL formare
+un solo problema di CHECK-03.
+
+MISURA: `bun test server/services/topics-check-green-review.test.ts`.
+
+#### Scenario: verde da tre ore e nessuno la unisce
+- **GIVEN** una card in review, controlli verdi sul commit consegnato da 3 ore, senza ordine di unione
+- **THEN** la voce delle card SHALL essere rossa e dire quante card verdi aspettano l'unione
+
+#### Scenario: in coda, o in attesa di una persona
+- **GIVEN** una card verde con ordine di unione, oppure con una domanda aperta a una persona
+- **THEN** SHALL NOT contare
+
+#### Scenario: due card verdi ferme
+- **GIVEN** due card verdi ferme e una board per le indagini
+- **THEN** SHALL aprirsi una sola card d'indagine

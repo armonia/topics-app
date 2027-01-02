@@ -1,6 +1,7 @@
-/** The agents registry read from `/api/agent-config` (server/routes/agent-config.ts). */
+/** The agents registry read from `/api/agent-config`. */
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from '../lib/shell/net';
+import type { ReadState } from '../lib/readState';
 import type { RegistryIssue } from '../../../shared/agents-health';
 
 export interface Chat {
@@ -19,10 +20,14 @@ export interface Registry { agents: Agent[]; issues: RegistryIssue[]; health: { 
 
 export function useAgentRegistry() {
   const [reg, setReg] = useState<Registry | null>(null);
+  const [state, setState] = useState<ReadState>('reading');
   const load = useCallback(() => {
-    void apiFetch('/api/agent-config', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((b) => b && setReg(b)).catch(() => {});
+    void apiFetch('/api/agent-config', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() as Promise<Registry | null> : null))
+      .catch(() => null)
+      .then((b) => { if (b) setReg(b); setState(b ? 'ok' : 'failed'); });
   }, []);
   useEffect(load, [load]);
-  return { reg, load };
+  return { reg, load, state };
 }
 

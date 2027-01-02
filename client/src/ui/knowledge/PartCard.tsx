@@ -2,9 +2,8 @@ import { ExternalLink, FileText, ListChecks, ScrollText } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
 import { Chip } from '../primitives/Chip';
-import { FOCUS_RING } from '../shell/pressable';
 
-/** One part of a document (an article, a paragraph, a step of a procedure) as the ORBIT edition shows it. */
+/** One part of a document (an article, a paragraph, a step of a procedure) as the VERDEA edition shows it. */
 export interface PartCardModel {
   id: string;
   heading: string;
@@ -38,7 +37,7 @@ export function PartCard({ part, copy, focused, onFocus, onOpenRest, onOpenCheck
   onOpenOfficial?: (id: string) => void;
 }) {
   const k = copy.orbitData.knowledge.doc;
-  const chipButton = clsx('max-w-full rounded hover:opacity-80', FOCUS_RING);
+  const chipButton = clsx('max-w-full rounded hover:opacity-80');
   return (
     <article
       data-part={part.id}
@@ -47,7 +46,7 @@ export function PartCard({ part, copy, focused, onFocus, onOpenRest, onOpenCheck
     >
       <header className="mb-2 flex flex-wrap items-start gap-x-3 gap-y-1">
         {onFocus ? (
-          <button type="button" onClick={() => onFocus(part.id)} className={clsx('min-w-0 flex-1 basis-48 rounded text-left text-prose font-semibold text-app-text hover:underline underline-offset-2', FOCUS_RING)}>
+          <button type="button" onClick={() => onFocus(part.id)} className={clsx('min-w-0 flex-1 basis-48 rounded text-left text-prose font-semibold text-app-text hover:underline underline-offset-2')}>
             {part.heading}
           </button>
         ) : <h3 className="min-w-0 flex-1 basis-48 text-prose font-semibold text-app-text">{part.heading}</h3>}
@@ -58,7 +57,7 @@ export function PartCard({ part, copy, focused, onFocus, onOpenRest, onOpenCheck
           <div className="mb-1 flex items-center gap-2">
             <span className="text-mini font-semibold uppercase tracking-[0.08em] text-app-text-tertiary">{k.quoteTag}</span>
             {part.official && onOpenOfficial && (
-              <button type="button" onClick={() => onOpenOfficial(part.id)} data-tip={k.officialPart} aria-label={k.officialPart} className={clsx('inline-flex h-5 w-5 items-center justify-center rounded text-app-text-tertiary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]', FOCUS_RING)}>
+              <button type="button" onClick={() => onOpenOfficial(part.id)} data-tip={k.officialPart} aria-label={k.officialPart} className={clsx('inline-flex h-5 w-5 items-center justify-center rounded text-app-text-tertiary hover:bg-black/[0.05] hover:text-app-text dark:hover:bg-white/[0.08]')}>
                 <ExternalLink size={12} aria-hidden="true" />
               </button>
             )}

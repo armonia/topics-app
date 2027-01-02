@@ -30,7 +30,7 @@ import {
   playwrightChromiumPids,
 } from "./helpers/platform";
 // Same question the build, the land and the runtime probe ask: one authority.
-import { missingBundleAssets } from "../../server/lib/client-bundle";
+import { missingBundleAssets } from "../../scripts/lib/bundle/client-bundle";
 import { SERVER_DEATH_GRACE_MS, portHolders } from "./helpers/server-death";
 import { killSavedTestServer, killTestListeners, refuseProductionPort } from "./helpers/port-guard";
 import { removeTmpDir } from "./helpers/file-project";
@@ -435,6 +435,12 @@ async function globalSetup() {
         `DATA_DIR ${TEST_DATA_DIR}. Forzala con E2E_PORT=<porta> se serve.`,
     );
   }
+  if (E2E_PORT_ORIGIN === "picked") {
+    console.log(
+      `[global-setup] La 13334 è occupata da un'altra run di questa macchina: porta ${TEST_SERVER_PORT} ` +
+        `scelta libera per questa run. DATA_DIR ${TEST_DATA_DIR}.`,
+    );
+  }
   acquireRunLock(TEST_SERVER_PORT);
   runLockHeld = true;
   // Il PID scritto nel lock, passato ai worker via env (come __TEST_SERVER_PID).
@@ -532,7 +538,7 @@ async function globalSetup() {
   // then UNARCHIVES every match) resurrects them: e.g. `/Input Feature Test/`
   // matched 4 stale copies → strict-mode violation. A blank DB removes the whole
   // class: no stale topics, no archived baselines (Web Search Test), no orphan
-  // panes in ui_state. The server recreates the schema on boot (server/db.ts
+  // panes in ui_state. The server recreates the schema on boot (scripts/lib/db/db.ts
   // `new Database(dbPath)` + CREATE TABLE IF NOT EXISTS), and seedBaselineData()
   // re-seeds Web Search Test / Best Ramen fresh + non-archived every run.
   const dataDir = process.env.DATA_DIR || TEST_DATA_DIR;

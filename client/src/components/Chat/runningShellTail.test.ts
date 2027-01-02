@@ -68,6 +68,58 @@ describe('which rows get a tail', () => {
   });
 });
 
+describe('a command with nothing to show says what is happening', () => {
+  const words = (over: Partial<ToolCall>) => {
+    const html = renderToStaticMarkup(createElement(ToolCallRow, { toolCall: bashRow({ name: 'bash', ...over }), sessionKey: 'sk', highlighted: true }));
+    return { html, phase: /data-testid="shell-silent-status" data-phase="(\w+)"/.exec(html)?.[1] };
+  };
+
+  // @covers CHAT-TOOL-13
+  test('running and silent: in words from the first frame, with or without a start time', () => {
+    expect(words({}).html).toContain('>Non ha ancora scritto niente<');
+    expect(words({ startedAt: 1 }).html).not.toContain('Sta girando');
+    expect(words({ startedAt: 1 }).phase).toBe('silent');
+    // Of an engine that may hold the output back to the end, only what is known.
+    expect(words({ name: 'Bash' }).html).toContain('L&#x27;uscita non è ancora arrivata');
+    expect(words({ status: 'pending' }).phase).toBe('queued');
+  });
+
+  // @covers CHAT-TOOL-16
+  test('held by Topics: the words, under what it had printed, and never the line that carries them', () => {
+    const line = words({ result: '[topics: queued since 5]' });
+    expect(line.phase).toBe('line');
+    const frozen = words({ detail: undefined, result: 'r1\n[topics: frozen since 5]' });
+    expect(frozen.phase).toBe('frozen');
+    expect(frozen.html).toContain('>r1<');
+    for (const { html } of [line, frozen]) expect(html).not.toContain('[topics:');
+  });
+
+  // @covers CHAT-TOOL-17
+  test('still being written: no empty prompt, no «running», on either engine', () => {
+    for (const status of ['pending', 'running'] as const) {
+      const empty = words({ status, args: {}, detail: { type: 'shell', command: '' } });
+      expect(empty.html).toContain('$ sta scrivendo il comando…');
+      expect(empty.phase).toBeUndefined();
+      const half = words({ status, inputStreaming: true, detail: { type: 'shell', command: 'bun te' } });
+      expect(half.html).toContain('data-phase="writing"');
+      expect(half.phase).toBeUndefined();
+    }
+  });
+});
+
+describe('a call that is not a shell', () => {
+  // @covers CHAT-TOOL-18
+  test('shows its partial while it runs, once, and not after', () => {
+    const paint = (over: Partial<ToolCall>) => renderToStaticMarkup(createElement(ToolCallRow, {
+      toolCall: { id: 't', name: 'mcp__srv__check', args: { a: 1 }, status: 'running', detail: { type: 'mcp', server: 'srv', tool: 'check', args: { a: 1 } }, result: 'Check 2/5', ...over }, sessionKey: 'sk', highlighted: true,
+    }));
+    expect(paint({})).toContain('data-testid="tool-call-partial"');
+    // With no typed detail the card already prints it as its result.
+    expect(paint({ detail: undefined }).split('Check 2/5').length - 1).toBe(1);
+    expect(paint({ status: 'success' })).not.toContain('tool-call-partial');
+  });
+});
+
 describe('the row hands its partial to the card', () => {
   /** The row's markup with its body open. */
   function paint(tc: ToolCall): string {

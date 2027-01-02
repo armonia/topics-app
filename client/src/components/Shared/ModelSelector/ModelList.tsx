@@ -18,13 +18,19 @@
 import { FreeUsageNote } from '../FreeUsage/FreeUsageNote';
 import { isFreeModelId } from '../../../../../shared/free-models';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, KeyRound, Route, Search, Sparkles } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, KeyRound, Search, Sparkles } from 'lucide-react';
 import type { ProvidersSnapshot } from '../../../types';
 import type { ProvidersTarget } from '../../Settings/AIProvidersSection';
-import { topicsRoute, type TopicsRoute, type TopicsRouteScope } from '../../../../../shared/task-coding-models';
+import type { TopicsRouteScope } from '../../../../../shared/task-coding-models';
+import { RoutingBand } from './RoutingBand';
+import { ACTIVE_INK, routeOf } from './routing';
 import { contextWindowFor, formatContextWindow } from '../../../../../shared/context-window';
 import { POPOVER_ITEM } from '../../../lib/popoverStyles';
 import { usePlanUsage } from '../../../state/planUsage';
+import { useHubLive } from '../../../state/hubLive';
+import { meteredProviders } from '../../../lib/accountQuotas';
+import { quotaLines, type QuotaLine } from '../../../lib/quotaLines';
+import { GroupQuota } from './GroupQuota';
 import { useT } from '../../../hooks/useT';
 import { isTypingSurface } from '../../../hooks/useMenuKeyboard';
 import { SEGNALE_ATTESA } from '../../Sidebar/chromeSignals';
@@ -68,12 +74,21 @@ export interface ModelListProps {
   focusSearch: boolean;
   /** Deterministic catalog for render tests; live callers omit it. */
   snapshot?: ProvidersSnapshot | null;
+  /** The model that runs now, when it is not the saved `value` (a chat that
+   *  follows its default saves nothing). Given, the check marks this row and
+   *  only this one, so the person always sees which model answers. */
+  inUse?: AiExecutionSelection | null;
+  /** The band is drawn by the surface somewhere else (the session profile
+   *  panel puts it at its foot); `topicsRouting` still drives the rows. */
+  hideRoutingBand?: boolean;
+  /** More sections of the same panel, under the providers row. */
+  footer?: React.ReactNode;
+  /** `data-testid` of the model section (search, list, providers row). */
+  sectionTestId?: string;
 }
 
 /** Where the dismiss button remembers the hidden connect boxes, on this device. */
 export const HIDDEN_CONNECT_KEY = 'topics.modelSelector.hiddenConnect';
-/** The active ink: 4.5:1 on the popover in both themes (revision §4.4). */
-const ACTIVE_INK = 'text-blue-800 dark:text-blue-300';
 /** The column dividers, `#d3d5d9` / `#3d4044` as the revision draws them (§4.4). */
 const COLUMN_DIVIDER = 'border-[#d3d5d9] dark:border-[#3d4044]';
 const STATUS_DOT: Record<GroupStatus, string> = {
@@ -93,71 +108,7 @@ function readHidden(): string[] {
   }
 }
 
-function routeOf(enabled: boolean, selection: AiExecutionSelection, snapshot: ProvidersSnapshot | null, scope: TopicsRouteScope): TopicsRoute {
-  return topicsRoute(enabled, { provider: selection.provider ?? snapshot?.defaultProvider ?? null, model: selection.model }, snapshot, scope);
-}
-
 const domId = (text: string) => text.replace(/[^a-z0-9]/gi, '-');
-
-/** The Run-in-Topics band: a real switch, the whole band clicks, never disabled
- *  (neither position blocks anything), and the hint says what happens to the
- *  CURRENT choice, readable without hovering (MSEL-07). Two lines: the label
- *  on top, the route hint below. Active state: accent fill + ring (no border-l). */
-function RoutingBand({ enabled, route, engineLabel, onToggle }: {
-  enabled: boolean;
-  route: TopicsRoute;
-  engineLabel: string;
-  onToggle: () => void;
-}) {
-  const tr = useT();
-  const through = enabled && route.via !== 'direct';
-  const direct = enabled && route.via === 'direct' ? route : null;
-  const hint = direct
-    ? direct.reason === 'family' ? tr('ai.selector.route.direct.family', { engine: engineLabel })
-      : direct.reason === 'model' ? tr('ai.selector.route.direct.model')
-        : tr('ai.selector.route.direct.engineDown')
-    : tr('ai.selector.routingLine');
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      data-testid="model-selector-routing"
-      data-route={!enabled ? 'off' : through ? 'topics' : 'direct'}
-      onClick={onToggle}
-      className={`mx-1 mb-1 flex w-[calc(100%-0.5rem)] shrink-0 items-center gap-2.5 rounded-md px-2.5 py-1 coarse:min-h-11 coarse:py-3 text-left transition-colors ${
-        through
-          ? 'bg-primary/10 ring-1 ring-primary/30 ring-inset'
-          : 'bg-app-inset ring-1 ring-transparent ring-inset'
-      }`}
-    >
-      <Route
-        className={`h-4 w-4 shrink-0 ${through ? ACTIVE_INK : 'text-app-text-secondary'}`}
-        aria-hidden="true"
-      />
-      <span className="min-w-0 flex-1">
-        <span className={`block text-mini font-semibold leading-snug ${through ? ACTIVE_INK : 'text-app-text'}`}>
-          {tr('ai.selector.routing')}
-        </span>
-        <span
-          data-testid="model-selector-routing-line"
-          // Under 768px the sheet's popover is darker (`--popover-bg` 88%), and
-          // the secondary ink on the blue band fell to 4.48:1 (AC-34, axe).
-          className={`block text-mini leading-snug ${direct ? SEGNALE_ATTESA : 'text-app-text-secondary max-md:text-app-text'}`}
-        >
-          {hint}
-        </span>
-      </span>
-      {/* Toggle: 20x36px with a shadow on the thumb for depth */}
-      <span
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${enabled ? 'bg-primary' : 'bg-app-border'}`}
-        aria-hidden="true"
-      >
-        <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${enabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
-      </span>
-    </button>
-  );
-}
 
 /** The providers row, the count and the chevron: the foot of every selector (SETHOME-01). */
 function ProvidersFooterRow({ snapshot, disabled, onOpen }: {
@@ -208,6 +159,7 @@ function StatusDot({ status }: { status: GroupStatus }) {
 interface RowProps {
   row: CatalogRow;
   value: AiExecutionSelection;
+  inUse?: AiExecutionSelection | null;
   scope: TopicsRouteScope;
   variant: 'compact' | 'full';
   disabled?: boolean;
@@ -221,9 +173,10 @@ interface RowProps {
  * it. The second line is there only for «via X», a retirement, the description
  * (`full`) or why the row cannot run.
  */
-function ModelRow({ row, value, scope, variant, disabled, onPick, onFix }: RowProps) {
+function ModelRow({ row, value, inUse, scope, variant, disabled, onPick, onFix }: RowProps) {
   const tr = useT();
   const selected = rowSelected(row, value);
+  const checked = inUse ? !row.automatic && rowSelected(row, inUse) : selected;
   const usable = !row.stale && !!row.engine?.ready;
   const [long, setLong] = useState(() => !!row.longModel && value.model === row.longModel);
   const id = row.automatic ? null : long && row.longModel ? row.longModel : row.model;
@@ -256,7 +209,7 @@ function ModelRow({ row, value, scope, variant, disabled, onPick, onFix }: RowPr
         data-provider={row.engine?.name}
         data-route={row.viaTopics ? 'topics' : 'direct'}
         onClick={() => { if (usable && row.engine) onPick({ provider: row.engine.name, model: id }); }}
-        className={`${POPOVER_ITEM} !items-start flex-col !gap-0 leading-4 coarse:leading-5 outline-none focus-visible:bg-app-hover disabled:cursor-default ${
+        className={`${POPOVER_ITEM} !items-start flex-col !gap-0 leading-4 coarse:leading-5 focus-visible:bg-app-hover disabled:cursor-default ${
           selected ? 'bg-primary/5' : ''
         } ${!usable ? 'opacity-70' : ''}`}
       >
@@ -274,7 +227,12 @@ function ModelRow({ row, value, scope, variant, disabled, onPick, onFix }: RowPr
             </span>
           )}
           <span className="flex w-3 shrink-0 justify-center self-center" aria-hidden="true">
-            {selected && <Check className={`h-3 w-3 ${usable ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`} />}
+            {checked && (
+              <Check
+                data-testid={inUse ? 'session-profile-model-check' : undefined}
+                className={`h-3 w-3 ${usable ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}`}
+              />
+            )}
           </span>
         </span>
         {second && (
@@ -433,7 +391,7 @@ function GroupHeading({ group, headingId, list, open, onToggle, planWarning }: {
   );
 }
 
-function GroupView({ group, column, props, list, expanded, onExpand, engineOpen, onEngineOpen, onEngine, onHide, planWarning }: {
+function GroupView({ group, column, props, list, expanded, onExpand, engineOpen, onEngineOpen, onEngine, onHide, planWarning, quota }: {
   group: CatalogGroup;
   column: number;
   props: ModelListProps;
@@ -445,6 +403,8 @@ function GroupView({ group, column, props, list, expanded, onExpand, engineOpen,
   onEngine: (name: string) => void;
   onHide: () => void;
   planWarning: string | null;
+  /** The quota of who runs it, when this installation reads one. */
+  quota: QuotaLine | null;
 }) {
   const tr = useT();
   const headingId = `model-group-${domId(group.maker)}`;
@@ -495,6 +455,7 @@ function GroupView({ group, column, props, list, expanded, onExpand, engineOpen,
   return (
     <div ref={groupRef} role="group" aria-labelledby={headingId} data-testid={`model-section-${group.maker}`} data-maker={group.maker} data-column={column}>
       <GroupHeading group={group} headingId={headingId} list={list} open={engineOpen} onToggle={() => onEngineOpen(!engineOpen)} planWarning={planWarning} />
+      {quota && <GroupQuota line={quota} label={group.label} />}
       {engineOpen && (
         <div
           ref={radiosRef}
@@ -529,7 +490,7 @@ function GroupView({ group, column, props, list, expanded, onExpand, engineOpen,
       )}
       {rows.map((row) => (
         <ModelRow
-          key={row.key} row={row} value={props.value} scope={props.scope} variant={props.variant}
+          key={row.key} row={row} value={props.value} inUse={props.inUse} scope={props.scope} variant={props.variant}
           disabled={props.disabled} onPick={props.onSelect}
           onFix={(engine) => props.onOpenProviders(engine ? { account: engine } : {})}
         />
@@ -558,8 +519,8 @@ export function ModelList(props: ModelListProps) {
   const [hidden, setHidden] = useState<string[]>(readHidden);
   const [groupEngines, setGroupEngines] = useState<Record<string, string>>({});
   const options = useMemo(
-    () => ({ routing: routingEnabled, hidden, groupEngines, onlyProvider: props.onlyProvider }),
-    [routingEnabled, hidden, groupEngines, props.onlyProvider],
+    () => ({ routing: routingEnabled, hidden, groupEngines, onlyProvider: props.onlyProvider, inUse: props.inUse }),
+    [routingEnabled, hidden, groupEngines, props.onlyProvider, props.inUse],
   );
   const { snapshot, groups: all } = useModelCatalog(scope, value, options, props.snapshot);
   const [query, setQuery] = useState('');
@@ -575,6 +536,9 @@ export function ModelList(props: ModelListProps) {
   const engineLabel = snapshot?.providers.find((entry) => entry.name === targetProvider)?.label ?? targetProvider ?? '';
   const usage = usePlanUsage();
   const planWarning = claudePlanWarning(usage?.fiveHour ?? null, usage?.sevenDay ?? null, tr);
+  const hub = useHubLive();
+  const metered = useMemo(() => meteredProviders(hub.pace?.data, hub.gates?.data), [hub.pace?.data, hub.gates?.data]);
+  const quotaOf = (group: CatalogGroup) => (group.engine ? quotaLines(group.engine.name, { accounts: [], metered, plan: usage })[0] ?? null : null);
   const pick = useCallback((selection: AiExecutionSelection) => { onSelect(selection); onClose(); }, [onSelect, onClose]);
 
   const hideConnect = (group: CatalogGroup) => {
@@ -696,7 +660,7 @@ export function ModelList(props: ModelListProps) {
       <span className={isColumns ? 'whitespace-nowrap' : 'min-w-0 flex-1'}>
         <span className="block">{props.automatic.who ? `${tr('ai.selector.auto')} · ${props.automatic.who}` : tr('ai.selector.auto')}</span>
       </span>
-      {automaticSelected && <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
+      {automaticSelected && !props.inUse && <Check className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />}
     </button>
   );
   const groupView = (group: CatalogGroup, column: number) => (
@@ -713,6 +677,7 @@ export function ModelList(props: ModelListProps) {
       onEngine={(name) => chooseEngine(group, name)}
       onHide={() => hideConnect(group)}
       planWarning={group.maker === 'anthropic' ? planWarning : null}
+      quota={quotaOf(group)}
     />
   );
   return (
@@ -726,7 +691,7 @@ export function ModelList(props: ModelListProps) {
       onKeyDown={onKeyDown}
       className="flex min-h-0 flex-1 flex-col"
     >
-      {props.topicsRouting && (
+      {props.topicsRouting && !props.hideRoutingBand && (
         <RoutingBand
           enabled={routingEnabled}
           route={route}
@@ -734,10 +699,11 @@ export function ModelList(props: ModelListProps) {
           onToggle={() => props.topicsRouting!.onToggle(!routingEnabled)}
         />
       )}
+      <div data-testid={props.sectionTestId} className="flex min-h-0 flex-1 flex-col">
       <div className="mx-1 mb-1 flex shrink-0 items-center gap-1">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md bg-app-inset px-2.5">
           <Search className="h-3.5 w-3.5 shrink-0 text-app-text-secondary" aria-hidden="true" />
-          <input
+          <input data-sole-field=""
             ref={searchRef}
             type="search"
             value={query}
@@ -754,7 +720,7 @@ export function ModelList(props: ModelListProps) {
             placeholder={tr('ai.selector.search')}
             aria-label={tr('ai.selector.search')}
             data-testid="model-selector-search"
-            className="h-8 coarse:h-11 min-w-0 flex-1 bg-transparent text-compact text-app-text outline-none placeholder:text-app-text-faint"
+            className="h-8 coarse:h-11 min-w-0 flex-1 bg-transparent text-compact text-app-text placeholder:text-app-text-faint"
           />
         </label>
         {isColumns && automaticButton}
@@ -809,6 +775,8 @@ export function ModelList(props: ModelListProps) {
         </div>
       </div>
       <ProvidersFooterRow snapshot={snapshot} disabled={props.disabled} onOpen={() => props.onOpenProviders({})} />
+      </div>
+      {props.footer}
     </div>
   );
 }

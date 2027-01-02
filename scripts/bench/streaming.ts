@@ -22,6 +22,10 @@
  * long one costs materially more per chunk, that is the defect, and this
  * command says so.
  *
+ * WHAT THE RATIO IS MADE OF. The page delivers the burst to the app's own socket,
+ * so the number is the client's and not the driver's, and it does not change with
+ * the order of the two transcripts (`tests/e2e/helpers/bench-streaming-feed.ts`).
+ *
  * WHERE EACH PIECE LIVES.
  *   the probe + the drive   tests/e2e/bench-streaming.spec.ts
  *   the measurement         test-results/bench-streaming.json
@@ -31,10 +35,16 @@
  * THREE EXIT CODES, and the distinction is the whole point:
  *   0  measured, and the cost of a chunk is independent of transcript length
  *   1  REGRESSION: it is not, or something outside the message list is moving
- *      because of the stream
+ *      because of the stream, and a second measurement says the same
  *   2  NOT MEASURABLE: no measurement, a witness missing, a ratio with a zero
  *      under it, a measurement older than the run. A command that reports 2 as
  *      0 is worse than no command, because it is a green nobody earned.
+ *
+ * ONE MEASUREMENT OVER A LIMIT IS NOT A RED. The same code on the CI runner reads
+ * the text ratio at 1.02x in the median and above 1.5x in 5 of 520 pull request
+ * runs (23-26/12), which stopped pull requests that did not touch the client. So
+ * an overrun is measured again, and only what goes over twice in three
+ * measurements is red (`confirm()`). No limit moves.
  *
  * HOW TO SEE IT GO RED. `--on2 4` makes the client burn 4 µs per transcript
  * message inside the task that parses each arriving chunk — 8 ms a chunk on the
@@ -126,9 +136,19 @@ export interface Limit {
  * reason sits three files away from it is a number the next person raises
  * without asking what it bought.
  */
+/**
+ * A CI profile loosens a ratio through the environment, never silently: the number it
+ * was measured at sits next to the override in the workflow. Unset or invalid = the
+ * developer limit below.
+ */
+function limitFromEnv(name: string, fallback: number): number {
+  const value = Number(process.env[name]);
+  return Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 export const LIMITS: Record<string, Limit> = {
   cost_ratio: {
-    max: 1.5,
+    max: limitFromEnv("TOPICS_STREAM_COST_RATIO_MAX", 1.5),
     why:
       "Long transcript over short, per chunk. A client that pays per chunk lands at " +
       "1.0; measured 1.00–1.03 across text and tool on an M-series laptop. 1.5 is " +
@@ -136,7 +156,7 @@ export const LIMITS: Record<string, Limit> = {
       "per-chunk pass produces (2000/6 = 333x in principle, ~20x with the knob at 4 µs).",
   },
   busy_ratio: {
-    max: 1.6,
+    max: limitFromEnv("TOPICS_STREAM_BUSY_RATIO_MAX", 1.6),
     why:
       "The same claim read off the main thread instead of the wall clock. Slightly " +
       "looser than the wall-clock ratio because busy time is a rate deficit and " +
@@ -152,6 +172,19 @@ export const LIMITS: Record<string, Limit> = {
       "SUBTRACTED before this limit is applied.",
   },
 };
+
+/**
+ * Below this gap, in microseconds a chunk, a busy ratio is not a finding.
+ *
+ * On a fast machine the client is so light that the ratio divides leftovers: the
+ * same build read 25 µs against 4, a "6.31x", with nothing wrong in it. Measured
+ * in CI (run 51091580215): in the six clean runs it recorded, the long side was at
+ * most 76 µs busier than the short one, while the smallest defect the bench is asked to see
+ * (`--on2 0.25`) adds 526 µs at full speed and 2.5 ms under the quota. 100 sits
+ * between the two, near the noise. The ratio is printed either way, and the
+ * wall-clock ratio has no floor.
+ */
+export const BUSY_GAP_FLOOR_US = 100;
 
 /**
  * A client that never fell behind cannot report a ceiling.
@@ -173,6 +206,8 @@ export interface Verdict {
   rows: string[];
   /** What broke the claim. Empty unless the code is 1. */
   exceeded: string[];
+  /** One stable name per line of `exceeded` (no numbers in it): what `confirm()` matches across measurements. */
+  over: string[];
   /** Why the measurement cannot be judged. Empty unless the code is 2. */
   blockers: string[];
   /** Things a reader should know that are not failures. */
@@ -194,6 +229,7 @@ const PAIRS = [
 export function judge(m: StreamMeasurement, notBefore?: Date): Verdict {
   const rows: string[] = [];
   const exceeded: string[] = [];
+  const over: string[] = [];
   const blockers: string[] = [];
   const notes: string[] = [];
 
@@ -277,6 +313,7 @@ export function judge(m: StreamMeasurement, notBefore?: Date): Verdict {
     }
 
     if (costRatio !== null && costRatio > LIMITS.cost_ratio.max) {
+      over.push(`${label}: cost ratio`);
       exceeded.push(
         `${label}: a chunk costs ${fmt(costRatio)}x more in a ${long.transcript_messages}-message ` +
           `thread than in a ${short.transcript_messages}-message one ` +
@@ -284,11 +321,21 @@ export function judge(m: StreamMeasurement, notBefore?: Date): Verdict {
           `limit ${LIMITS.cost_ratio.max}x)`,
       );
     }
-    if (busyRatio !== null && busyRatio > LIMITS.busy_ratio.max) {
+    const busyLong = long.median.busy_us_per_chunk;
+    const busyShort = short.median.busy_us_per_chunk;
+    const busyOver = busyRatio !== null && busyRatio > LIMITS.busy_ratio.max;
+    const busyExcused = busyOver && busyLong - busyShort <= BUSY_GAP_FLOOR_US;
+    notes.push(
+      `${label}: main thread busy ${fmt(busyShort)} µs a chunk short, ${fmt(busyLong)} µs long, ` +
+        `${busyRatio === null ? "ratio n/a" : `${fmt(busyRatio)}x`} (limit ${LIMITS.busy_ratio.max}x)` +
+        (busyExcused ? `: over the limit, excused because the gap is within ${BUSY_GAP_FLOOR_US} µs` : ""),
+    );
+    if (busyOver && !busyExcused) {
+      over.push(`${label}: busy ratio`);
       exceeded.push(
         `${label}: the main thread spends ${fmt(busyRatio)}x longer per chunk in the long ` +
-          `thread (${fmt(long.median.busy_us_per_chunk)} µs vs ` +
-          `${fmt(short.median.busy_us_per_chunk)} µs, limit ${LIMITS.busy_ratio.max}x)`,
+          `thread (${fmt(busyLong)} µs vs ` +
+          `${fmt(busyShort)} µs, limit ${LIMITS.busy_ratio.max}x)`,
       );
     }
 
@@ -300,6 +347,7 @@ export function judge(m: StreamMeasurement, notBefore?: Date): Verdict {
         base && base.window_ms > 0 ? (base.layout_shift_outside_list / base.window_ms) * 1000 * seconds : 0;
       const attributable = s.median.layout_shift_outside_list - baselineShift;
       if (attributable > LIMITS.layout_shift_outside_list.max) {
+        over.push(`${label} (${s.transcript}): layout shift`);
         exceeded.push(
           `${label} (${s.transcript}): ${fmt4(attributable)} of layout shift outside the message ` +
             `list is attributable to the stream (limit ${LIMITS.layout_shift_outside_list.max}); ` +
@@ -338,7 +386,43 @@ export function judge(m: StreamMeasurement, notBefore?: Date): Verdict {
   // A blocker outranks an overrun: a red on a measurement that does not count
   // is still a statement about nothing.
   const code: ExitCode = blockers.length > 0 ? 2 : exceeded.length > 0 ? 1 : 0;
-  return { code, rows, exceeded, blockers, notes };
+  return { code, rows, exceeded, over, blockers, notes };
+}
+
+/* ────────────────────────────────────────────────────────── the second look ── */
+
+/** How many of the measurements must go over the same limit for it to count. */
+export const CONFIRMATIONS = 2;
+export const MAX_MEASUREMENTS = 3;
+
+export type Confirmation =
+  | { again: true }
+  | { again: false; code: ExitCode; exceeded: string[]; unconfirmed: string[] };
+
+/**
+ * Pure: the verdicts of the measurements taken so far, oldest first, in; either
+ * "measure again" or the final answer out.
+ *
+ * A clean first measurement is final, so a healthy run costs what it always did.
+ * Claims are matched by name and not by "something was over": two different rows
+ * spiking once each is what noise looks like.
+ */
+export function confirm(verdicts: Verdict[]): Confirmation {
+  const last = verdicts[verdicts.length - 1];
+  if (last.code === 2) return { again: false, code: 2, exceeded: [], unconfirmed: [] };
+
+  const seen = new Map<string, { times: number; line: string }>();
+  for (const v of verdicts) {
+    v.over.forEach((key, i) => seen.set(key, { times: (seen.get(key)?.times ?? 0) + 1, line: v.exceeded[i] }));
+  }
+  const all = [...seen.values()];
+  const exceeded = all.filter((c) => c.times >= CONFIRMATIONS).map((c) => c.line);
+  const unconfirmed = all.filter((c) => c.times < CONFIRMATIONS).map((c) => c.line);
+  if (exceeded.length > 0) return { again: false, code: 1, exceeded, unconfirmed };
+  // Green only once nothing seen so far can still reach the count.
+  const left = MAX_MEASUREMENTS - verdicts.length;
+  if (all.some((c) => c.times + left >= CONFIRMATIONS)) return { again: true };
+  return { again: false, code: 0, exceeded, unconfirmed };
 }
 
 /** `null`, never 0, when the denominator is 0 — see the note in the spec. */
@@ -388,10 +472,10 @@ if (import.meta.main) {
   }
 
   const outPath = from ? resolve(REPO_ROOT, from) : DEFAULT_OUT;
-  let notBefore: Date | undefined;
 
-  if (!from) {
-    notBefore = new Date();
+  /** Runs the spec once. Exits 2 when it does not finish: there is nothing to judge. */
+  const measure = (): Date => {
+    const notBefore = new Date();
     console.log(
       on2 > 0
         ? `▸ measuring ${SPEC} WITH ${on2} µs of per-chunk work per transcript message injected\n`
@@ -415,82 +499,115 @@ if (import.meta.main) {
       );
       process.exit(2);
     }
-  }
+    return notBefore;
+  };
 
-  if (!existsSync(outPath)) {
-    console.error(`✗ No measurement at ${outPath}.`);
-    process.exit(2);
-  }
+  const load = (): StreamMeasurement => {
+    if (!existsSync(outPath)) {
+      console.error(`✗ No measurement at ${outPath}.`);
+      process.exit(2);
+    }
+    try {
+      return readMeasurement(outPath);
+    } catch (e) {
+      console.error(`✗ ${(e as Error).message}`);
+      process.exit(2);
+    }
+  };
 
+  const printTable = (measurement: StreamMeasurement, verdict: Verdict): void => {
+    const machine = measurement.machine ?? {};
+    const protocol = measurement.protocol ?? {};
+    console.log("\nSTREAMING — what one arriving chunk costs");
+    console.log(`machine    ${machine.cpu ?? "unknown"} · ${machine.cores ?? "?"} cores · ${machine.platform ?? "?"}`);
+    console.log(
+      `protocol   ${protocol.chunks_per_burst ?? "?"} chunks x ${protocol.reps ?? "?"} bursts · ` +
+        `${protocol.short_transcript_messages ?? "?"} vs ${protocol.long_transcript_messages ?? "?"} messages`,
+    );
+    console.log(`measured   ${measurement.measured_at ?? "unknown"}`);
+    if ((measurement.knob?.on2_us_per_message ?? 0) > 0) {
+      console.log(
+        `\n⚠ DEFECT INJECTED: ${measurement.knob?.on2_us_per_message} µs of work per transcript ` +
+          "message, on every chunk.\n" +
+          "  This measurement exists to watch the bench fail. It is not a reading of the repo.",
+      );
+    }
+    console.log("");
+    console.log(
+      `${pad("", 14)}${pad("short", 12)}${pad("long", 12)}${pad("ratio", 9)}` +
+        `${pad("short", 12)}${pad("long", 12)}`,
+    );
+    console.log(
+      `${pad("", 14)}${pad("µs/chunk", 12)}${pad("µs/chunk", 12)}${pad(`≤${LIMITS.cost_ratio.max}x`, 9)}` +
+        `${pad("absorbed", 12)}${pad("absorbed", 12)}`,
+    );
+    for (const r of verdict.rows) console.log(r);
+
+    if (verdict.notes.length > 0) {
+      console.log("\nnotes:");
+      for (const n of verdict.notes) console.log(`  · ${n}`);
+    }
+  };
+
+  const verdicts: Verdict[] = [];
   let measurement: StreamMeasurement;
-  try {
-    measurement = readMeasurement(outPath);
-  } catch (e) {
-    console.error(`✗ ${(e as Error).message}`);
-    process.exit(2);
+  let answer: Confirmation;
+  for (;;) {
+    const notBefore = from ? undefined : measure();
+    measurement = load();
+    const verdict = judge(measurement, notBefore);
+    verdicts.push(verdict);
+    if (!asJson) printTable(measurement, verdict);
+    // A file read again says the same thing: `--from` is judged once, as it is.
+    answer = from
+      ? { again: false, code: verdict.code, exceeded: verdict.exceeded, unconfirmed: [] }
+      : confirm(verdicts);
+    if (!answer.again) break;
+    console.log(
+      `\n↻ Measurement ${verdicts.length} is over a limit and one reading is not a verdict: measuring again.\n` +
+        verdicts.flatMap((v) => v.exceeded).map((line) => `  - ${line}`).join("\n") +
+        "\n",
+    );
   }
-
-  const verdict = judge(measurement, notBefore);
+  const last = verdicts[verdicts.length - 1];
 
   if (asJson) {
     console.log(
       JSON.stringify(
         {
-          exit_code: verdict.code,
+          exit_code: answer.code,
+          measurements: verdicts.length,
           measured_at: measurement.measured_at,
           machine: measurement.machine,
           knob: measurement.knob,
           cost_of_length: measurement.cost_of_length,
-          exceeded: verdict.exceeded,
-          blockers: verdict.blockers,
-          notes: verdict.notes,
+          exceeded: answer.exceeded,
+          unconfirmed: answer.unconfirmed,
+          blockers: last.blockers,
+          notes: last.notes,
         },
         null,
         2,
       ),
     );
-    process.exit(verdict.code);
+    process.exit(answer.code);
   }
 
-  const machine = measurement.machine ?? {};
-  const protocol = measurement.protocol ?? {};
-  console.log("\nSTREAMING — what one arriving chunk costs");
-  console.log(`machine    ${machine.cpu ?? "unknown"} · ${machine.cores ?? "?"} cores · ${machine.platform ?? "?"}`);
-  console.log(
-    `protocol   ${protocol.chunks_per_burst ?? "?"} chunks x ${protocol.reps ?? "?"} bursts · ` +
-      `${protocol.short_transcript_messages ?? "?"} vs ${protocol.long_transcript_messages ?? "?"} messages`,
-  );
-  console.log(`measured   ${measurement.measured_at ?? "unknown"}`);
-  if ((measurement.knob?.on2_us_per_message ?? 0) > 0) {
-    console.log(
-      `\n⚠ DEFECT INJECTED: ${measurement.knob?.on2_us_per_message} µs of work per transcript ` +
-        "message, on every chunk.\n" +
-        "  This measurement exists to watch the bench fail. It is not a reading of the repo.",
-    );
-  }
-  console.log("");
-  console.log(
-    `${pad("", 14)}${pad("short", 12)}${pad("long", 12)}${pad("ratio", 9)}` +
-      `${pad("short", 12)}${pad("long", 12)}`,
-  );
-  console.log(
-    `${pad("", 14)}${pad("µs/chunk", 12)}${pad("µs/chunk", 12)}${pad(`≤${LIMITS.cost_ratio.max}x`, 9)}` +
-      `${pad("absorbed", 12)}${pad("absorbed", 12)}`,
-  );
-  for (const r of verdict.rows) console.log(r);
-
-  if (verdict.notes.length > 0) {
-    console.log("\nnotes:");
-    for (const n of verdict.notes) console.log(`  · ${n}`);
-  }
-
-  if (verdict.code === 2) {
-    console.error(`\n✗ MEASUREMENT UNUSABLE:\n  - ${verdict.blockers.join("\n  - ")}`);
+  if (answer.code === 2) {
+    console.error(`\n✗ MEASUREMENT UNUSABLE:\n  - ${last.blockers.join("\n  - ")}`);
     console.error("\nNo verdict on streaming: the measurement does not describe the product.");
     process.exit(2);
   }
-  if (verdict.code === 1) {
-    console.error(`\n✗ The cost of a chunk now depends on the transcript:\n  - ${verdict.exceeded.join("\n  - ")}`);
+  if (answer.unconfirmed.length > 0) {
+    // `::warning` keeps a trace on the CI run: an overrun that comes back run after run is worth a look.
+    const prefix = process.env.GITHUB_ACTIONS ? "::warning title=Streaming bench, not confirmed::" : "⚠ not confirmed: ";
+    for (const line of answer.unconfirmed) console.log(`${prefix}${line}`);
+  }
+  if (answer.code === 1) {
+    console.error(
+      `\n✗ The cost of a chunk now depends on the transcript` +
+        `${from ? "" : ` (confirmed over ${verdicts.length} measurements)`}:\n  - ${answer.exceeded.join("\n  - ")}`,
+    );
     console.error(
       "\nWhere to look: the three places that exist to keep this flat are " +
         "`coalesceToolRuns` (fusing settled tool runs once, not per frame), `bufferToolUpdate` " +

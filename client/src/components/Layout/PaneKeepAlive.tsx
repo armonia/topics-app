@@ -1,8 +1,9 @@
-import { useContext, useRef, type ReactNode } from 'react';
-import { PaneKeyContext } from '../../state/pane/residency/holds';
+import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { PaneKeysContext } from '../../state/pane/residency/holds';
 import { PaneAliveContext } from '../../state/paneLiveness';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { FindPaneContext } from '../../state/findRegistry';
+import { syncContentUnder } from '../../lib/contentUnderBar';
 
 /**
  * Il guscio keep-alive di una pane: visibile con `display:flex`, nascosta con
@@ -63,7 +64,7 @@ export function PaneKeepAlive({
    * smontaggio dall'assenza di contenuto, che è vero anche per mille altre
    * ragioni.
    *
-   * È anche il valore pubblicato via `PaneKeyContext`, così un discendente può
+   * È anche il valore pubblicato via `PaneKeysContext`, così un discendente può
    * TRATTENERE la propria pane (`usePaneHold`) senza doversi far passare la
    * chiave lungo tutta la catena di props.
    */
@@ -82,14 +83,21 @@ export function PaneKeepAlive({
   // pane dentro una pane `project` nascosta). Vedi state/paneLiveness.ts.
   const parentAlive = useContext(PaneAliveContext);
   const alive = parentAlive && isVisible;
+  const parentKeys = useContext(PaneKeysContext);
+  const paneKeys = useMemo(() => (paneKey ? [...parentKeys, paneKey] : parentKeys), [parentKeys, paneKey]);
 
   const frozen = useRef<ReactNode>(children);
   const wasVisible = useRef(isVisible);
   if (isVisible || wasVisible.current !== isVisible) frozen.current = children;
   wasVisible.current = isVisible;
 
+  // Another pane in front, another scroll behind the title.
+  const shell = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (isVisible && shell.current) syncContentUnder(shell.current); }, [isVisible]);
+
   return (
     <div
+      ref={shell}
       className={className}
       // CONFINE DI LAYOUT della pane. Misurato col profilo nativo (2026-07-28,
       // finestra a fuoco, famiglia al 123%): l'animatore del caret di WebKit
@@ -121,7 +129,7 @@ export function PaneKeepAlive({
       data-find-pane={findPaneId}
     >
       <PaneAliveContext.Provider value={alive}>
-        <PaneKeyContext.Provider value={paneKey}>
+        <PaneKeysContext.Provider value={paneKeys}>
         <FindPaneContext.Provider value={findPaneId ?? null}>
           {/*
             CONFINE DI GUASTO della pane, sullo stesso bordo del confine di
@@ -144,7 +152,7 @@ export function PaneKeepAlive({
           */}
           <ErrorBoundary fallbackMessageKey="crash.pane">{frozen.current}</ErrorBoundary>
         </FindPaneContext.Provider>
-        </PaneKeyContext.Provider>
+        </PaneKeysContext.Provider>
       </PaneAliveContext.Provider>
     </div>
   );

@@ -29,6 +29,7 @@ import {
 import { installFakeCli } from "./helpers/fake-claude-cli";
 import { E2E_BASE } from "./helpers/test-server";
 import { terminalSubject, topicSubject } from "../../shared/attention";
+import { WORK_LINE } from "./helpers/chat-work";
 
 /** The phone, on the same server: a context of its own at 390 px. */
 async function phoneScreenshots(browser: Browser, open: (page: Page) => Promise<void>, file: string): Promise<void> {
@@ -46,6 +47,7 @@ async function phoneScreenshots(browser: Browser, open: (page: Page) => Promise<
     await ctx.close().catch(() => {});
   }
 }
+import { expectFinished } from "./helpers/bell-panel";
 
 hermetic(test);
 
@@ -86,7 +88,7 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       await expectAttention(frames, subject, { state: "working", lit: false }, "the turn that left a job running is not at work");
       await expect(tabT).not.toHaveAttribute("data-attention", /.+/);
       await expect(tabT.locator("[data-notification-count]")).toHaveCount(0);
-      await expect(tabT.locator('[data-loader-state="working"]'), "the terminal tab has no working ring").toBeVisible({ timeout: 10_000 });
+      await expect(tabT.locator('[data-loader-state="pending"]'), "the terminal tab waiting on its job has no pending loader").toBeVisible({ timeout: 10_000 });
       await expect(page.getByTestId("inbox-count")).toHaveCount(0);
       await page.getByTestId("inbox-button").click();
       const panel = page.getByTestId("inbox-panel");
@@ -108,11 +110,8 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       // Finished: blue, one in the inbox, one banner.
       await expectAttention(frames, subject, { state: "finished", outcome: "done", lit: true }, "the real end did not light the terminal");
       await expect(tabT).toHaveAttribute("data-attention", "done", { timeout: 10_000 });
-      await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "1");
-      await page.getByTestId("inbox-button").click();
-      await expect(panel.getByTestId("inbox-row")).toHaveCount(1);
-      await expect(panel.getByTestId("inbox-row").first()).toHaveAttribute("data-subject", subject);
-      await page.keyboard.press("Escape");
+      await expectFinished(page, [subject]);
+      await expect(page.getByTestId("inbox-count")).toHaveCount(0);
       await expect.poll(async () => (await bannerLog(page)).length, { timeout: 10_000, message: "the real end raised no banner" }).toBe(1);
       expect(frames.announces().filter((s) => s === subject), "the whole wait was announced more than once").toEqual([subject]);
     } finally {
@@ -140,9 +139,9 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       // The turn launches a background Bash and ends: at work, not finished.
       await runChatTurn(request, chat.id, "bgkeep-start");
       await expectAttention(frames, subject, { state: "working", lit: false }, "the turn that left the job running is not at work");
-      const line = page.getByTestId("background-work-line");
+      const line = page.locator(WORK_LINE);
       await expect(line).toContainText("BGKEEP-JOB", { timeout: 20_000 });
-      await expect(tab.locator('[data-loader-state="working"]'), "the chat tab has no working ring").toBeVisible({ timeout: 10_000 });
+      await expect(tab.locator('[data-loader-state="pending"]'), "the chat tab waiting on its job has no pending loader").toBeVisible({ timeout: 10_000 });
       await expect(tab).not.toHaveAttribute("data-attention", /.+/);
       await expect(page.getByTestId("inbox-count")).toHaveCount(0);
       expect(await bannerLog(page), "a banner rang while the job was running").toEqual([]);
@@ -153,7 +152,7 @@ test.describe("background work: no alert while it runs, one when it returns", ()
       await page.emulateMedia({ colorScheme: "light" });
       await phoneScreenshots(browser, async (p) => {
         await p.getByRole("treeitem", { name: new RegExp(chat.name) }).first().tap();
-        await expect(p.getByTestId("background-work-line")).toContainText("BGKEEP-JOB", { timeout: 20_000 });
+        await expect(p.locator(WORK_LINE)).toContainText("BGKEEP-JOB", { timeout: 20_000 });
       }, "pane-background");
 
       // The job ends: the CLI reports it and wakes with a turn of its own.

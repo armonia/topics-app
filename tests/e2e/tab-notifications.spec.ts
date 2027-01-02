@@ -124,8 +124,12 @@ test.describe("Tab Notification Badges", () => {
     await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "working", unread: 2 }));
     await expect(tabA.locator("[data-notification-count]")).toHaveCount(0, { timeout: 5000 });
     // A lit subject with no unread still shows one.
-    await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "needs-you", reason: "question", unread: 0 }));
+    await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "needs-you", reason: "permission", unread: 0 }));
     await expect(tabA.locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "1", { timeout: 5000 });
+    // A question is counted by its own chip (OPENQ-11), once: the number steps back.
+    await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "needs-you", reason: "question", unread: 0 }));
+    await expect(tabA.getByTestId("questions-chip").locator("[data-count]")).toHaveAttribute("data-count", "1", { timeout: 5000 });
+    await expect(tabA.locator("[data-notification-count]")).toHaveCount(0);
   });
 
   test("TAB-BADGE-02: badge clears when tab is activated", async ({
@@ -193,11 +197,15 @@ test.describe("Tab Notification Badges", () => {
     const ws = await interceptWebSocket(page);
     await goWithTwoTabs(page);
 
+    const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
+    const widthOfTab = () => tabA.evaluate((el) => el.getBoundingClientRect().width);
+    const before = await widthOfTab();
+
     // Inject unread for topic A
     await stage(ws, attentionUpdated(`topic:${topicA.id}`, { state: "finished", unread: 42 }));
 
-    const tabA = page.locator(`[data-pane-id="${topicA.id}"]`);
     const badge = tabA.locator("span").filter({ hasText: /^42$/ });
+    const widthBefore = await tabA.evaluate((el) => el.getBoundingClientRect().width);
     await expect(badge).toBeVisible({ timeout: 5000 });
 
     // Verify badge has a background color (not transparent)
@@ -207,11 +215,8 @@ test.describe("Tab Notification Badges", () => {
     expect(bgColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(bgColor).not.toBe("transparent");
 
-    // Tab should maintain fixed width (no layout shift)
-    const tabWidth = await tabA.evaluate(
-      (el) => el.getBoundingClientRect().width
-    );
-    expect(tabWidth).toBe(150);
+    // The badge takes no width of its own (no layout shift).
+    await expect.poll(() => tabA.evaluate((el) => el.getBoundingClientRect().width)).toBe(widthBefore);
   });
 
   test("TAB-BADGE-08: multiple panes show independent badges", async ({
@@ -258,7 +263,7 @@ test.describe("Tab Notification Badges", () => {
    * on the SIDEBAR row by topic name, so it needs the pane-store reset to land
    * before the row is read, and inlining that keeps the sequence visible.
    */
-  test("PARITY-01: unread badge shows the same count on the tab AND the sidebar row; no Claude phase dot survives", async ({
+  test("PARITY-01: unread shows on the tab with its count AND on the sidebar row with its sign; no Claude phase dot survives", async ({
     page,
   }) => {
     test.info().annotations.push({ type: "spec", description: "PARITY-01" });
@@ -295,11 +300,10 @@ test.describe("Tab Notification Badges", () => {
       .filter({ hasText: /^2$/ });
     await expect(tabBadge).toBeVisible({ timeout: 5000 });
 
-    // (2) Sidebar row A shows the SAME badge "2" — the half that used to be missing.
+    // (2) Sidebar row A says it too, with the sign of its state (no number since 27/12).
     const sidebarRow = page.locator(`[role="treeitem"][aria-label="${topicA.name}"]`);
     await expect(sidebarRow).toBeVisible({ timeout: 5000 });
-    const sidebarBadge = sidebarRow.locator("span").filter({ hasText: /^2$/ });
-    await expect(sidebarBadge).toBeVisible({ timeout: 5000 });
+    await expect(sidebarRow).toHaveAttribute("data-row-state", "unread", { timeout: 5000 });
 
     // (3) No legacy Claude phase dot anywhere on the page.
     for (const title of LEGACY_DOT_TITLES) {

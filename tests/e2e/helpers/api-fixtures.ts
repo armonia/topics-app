@@ -710,13 +710,18 @@ export async function deleteTask(
   projectId: string,
   taskId: string
 ): Promise<void> {
-  await request
+  // As the person: an agent may not archive a card the owner asked for (KANBAN-OWNER-ARCHIVE-01),
+  // and a card created by a test counts as one. A refusal left the card behind for the next test.
+  const res = await request
     .delete(`${BASE}/api/boards/${projectId}/tasks/${taskId}`, {
       ignoreHTTPSErrors: true,
+      headers: { "X-Topics-Action-Origin": "interface" },
     })
-    .catch((err) =>
-      console.warn(`[cleanup] deleteTask ${projectId}/${taskId}:`, err.message)
-    );
+    .catch((err) => {
+      console.warn(`[cleanup] deleteTask ${projectId}/${taskId}:`, err.message);
+      return null;
+    });
+  if (res && !res.ok() && res.status() !== 404) console.warn(`[cleanup] deleteTask ${projectId}/${taskId}: HTTP ${res.status()}`);
 }
 
 // --- Terminal session fixtures ---
@@ -987,4 +992,34 @@ export async function cleanupAll(
  */
 export async function holdDispatchReconcile(request: APIRequestContext, ms: number): Promise<void> {
   await request.post(`${BASE}/api/test/dispatch-hold`, { data: { ms }, ignoreHTTPSErrors: true });
+}
+
+/**
+ * Puts an agent on a card in progress: with nobody on it the card is at work for no count of the app.
+ * No turn is behind it, so the reconcile is held; a spec longer than two minutes holds it again.
+ */
+export async function putAgentOnCard(request: APIRequestContext, taskId: string): Promise<void> {
+  await holdDispatchReconcile(request, 120_000);
+  const res = await request.post(`${BASE}/api/test/tasks/${taskId}/dispatch-state`, { data: { state: "working" }, ignoreHTTPSErrors: true });
+  expect(res.ok(), await res.text()).toBe(true);
+}
+
+/**
+ * Wait for the server to have a return in full: no window holds a tab of a
+ * project any more, and the project's saved layout lists `chatIds`. Past this,
+ * the debounced saves and their echoes have nothing left to move.
+ */
+export async function expectProjectTookBack(request: APIRequestContext, projectPath: string, chatIds: string[]): Promise<void> {
+  const read = async <T>(key: string): Promise<T | undefined> => {
+    const res = await request.get(`${BASE}/api/ui-state/${key}`, { ignoreHTTPSErrors: true });
+    return res.ok() ? ((await res.json()) as { value?: T }).value : undefined;
+  };
+  await expect.poll(async () => {
+    const store = await read<{ panes?: Record<string, { stableKey?: string }> }>("pane-store-v2");
+    const saved = await read<{ openChatTopicIds?: string[] }>(projectPanesKey(appProjectPath(projectPath)));
+    return {
+      held: Object.values(store?.panes ?? {}).filter((p) => p.stableKey?.startsWith("project-tab:")).length,
+      missing: chatIds.filter((id) => !saved?.openChatTopicIds?.includes(id)),
+    };
+  }, { timeout: 15_000 }).toEqual({ held: 0, missing: [] });
 }

@@ -13,7 +13,7 @@
  * Effect declaration order is significant — see PLAN §"Effect ordering".
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   isBrowserPaneId,
   isProjectPaneId,
@@ -560,9 +560,8 @@ export function usePaneOrdering(args: UsePaneOrderingArgs): UsePaneOrderingRetur
         // id the agent's browser_* tools resolve to — without this the pane took a
         // random id and every tool fell back to an invisible Playwright phantom.
         const navContextId = msg.contextId;
-        // Resolve localhost ONLY for remote web clients; never in Electron native
-        // (same-machine WebContentsView reaches localhost directly, and forcing
-        // https there breaks http dev servers → white page). See resolveBrowserNavigateUrl.
+        // Local URLs stay as asked for: the pane store is shared with the
+        // devices that load the page. See resolveBrowserNavigateUrl.
         const navigateUrl: string = resolveBrowserNavigateUrl(msg.url);
         setOrderedIds(prev => {
           if (!groupClaimsBrowserNavigate({ topicId: navTopicId, hasProjectPane: hasProjectPaneRef.current, orderedIds: prev })) return prev;
@@ -756,8 +755,10 @@ export function usePaneOrdering(args: UsePaneOrderingArgs): UsePaneOrderingRetur
     }
   }, [panelInitialTab, onPanelInitialTabConsumed, ensureBrowserPane]);
 
-  // 10. Pending browser pane request (from sidebar — contextId string).
-  useEffect(() => {
+  // 10. Pending browser pane request (⌘T, the sidebar — contextId string). In
+  // the layout phase: a passive effect runs in a later task, and the letter
+  // typed right after ⌘T fell into the pane being left.
+  useLayoutEffect(() => {
     if (pendingBrowserPane) {
       // Notify parent that we have utility panes BEFORE consuming the
       // pending request, so PanelGrid keeps the standalone group alive

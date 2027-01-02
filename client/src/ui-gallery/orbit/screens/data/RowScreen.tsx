@@ -5,7 +5,7 @@
  * the laws and procedures that cite it; it opens on the kanban, in the stages
  * or as the card itself. A contract shows its facts, today's alerts, its
  * obligations (each opening its clause), versions and linked cards. A town
- * shows its service, the public source, its contracts, open cards and
+ * shows its service, the sample source, its contracts, open cards and
  * deadlines. The arrows walk the rows in the order the table had.
  */
 import type { ReactNode } from 'react';
@@ -19,7 +19,6 @@ import { KeyValue } from '../../../../ui/primitives/Panel';
 import { Table } from '../../../../ui/primitives/Table';
 import { Timeline } from '../../../../ui/primitives/Timeline';
 import { BackButton, PaneHeader } from '../../../../ui/shell/PaneHeader';
-import { FOCUS_RING } from '../../../../ui/shell/pressable';
 import type { Contract, OrbitCard } from '../../../../ui/fixtures/orbit-org/types';
 import type { Tone } from '../../../../ui/types';
 import { partsCiting, world } from '../../world';
@@ -52,7 +51,7 @@ function Section({ title, icon, children, actions }: { title: string; icon?: typ
 function LinkRow({ onOpen, title, detail, chip }: { onOpen: () => void; title: string; detail?: string; chip?: ReactNode }) {
   return (
     <li>
-      <button type="button" onClick={onOpen} className={clsx('-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-app-hover', FOCUS_RING)}>
+      <button type="button" onClick={onOpen} className={clsx('-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-app-hover')}>
         <span className="min-w-0 flex-1">
           <span className="block text-prose font-medium text-app-text [overflow-wrap:break-word]">{title}</span>
           {detail && <span className="block text-compact leading-4 text-app-text-tertiary">{detail}</span>}
@@ -145,12 +144,12 @@ function CardBody({ ctx, card }: { ctx: ScreenCtx; card: OrbitCard }) {
       <div className="min-w-0 space-y-4">
         <Section title={s.row.sections.facts} icon={Database}>
           <KeyValue label={s.columns.code} value={card.id} />
-          <KeyValue label={s.columns.worker} value={<button type="button" onClick={() => ctx.go(SP.person(card.worker.id))} className={clsx('rounded text-right hover:underline', FOCUS_RING)}>{text.worker}</button>} />
+          <KeyValue label={s.columns.worker} value={<button type="button" onClick={() => ctx.go(SP.person(card.worker.id))} className={clsx('rounded text-right hover:underline')}>{text.worker}</button>} />
           <KeyValue label={s.columns.doing} value={card.worker.doing} />
-          <KeyValue label={s.columns.reviewer} value={<button type="button" onClick={() => ctx.go(SP.person(card.reviewer))} className={clsx('rounded text-right hover:underline', FOCUS_RING)}>{text.reviewer}</button>} />
+          <KeyValue label={s.columns.reviewer} value={<button type="button" onClick={() => ctx.go(SP.person(card.reviewer))} className={clsx('rounded text-right hover:underline')}>{text.reviewer}</button>} />
           {card.due && <KeyValue label={s.columns.due} value={`${formatDay(card.due)} · ${relativeDay(ctx, card.due, ctx.now.slice(0, 10))}`} />}
-          {card.place && <KeyValue label={s.columns.place} value={row?.links.place ? <button type="button" onClick={() => ctx.go(row.links.place)} className={clsx('rounded text-right hover:underline', FOCUS_RING)}>{card.place}</button> : card.place} />}
-          <KeyValue label={s.columns.flow} value={<button type="button" onClick={() => ctx.go(row?.links.flow ?? SP.flow(card.flow))} className={clsx('rounded text-right hover:underline', FOCUS_RING)}>{text.flow}</button>} />
+          {card.place && <KeyValue label={s.columns.place} value={row?.links.place ? <button type="button" onClick={() => ctx.go(row.links.place)} className={clsx('rounded text-right hover:underline')}>{card.place}</button> : card.place} />}
+          <KeyValue label={s.columns.flow} value={<button type="button" onClick={() => ctx.go(row?.links.flow ?? SP.flow(card.flow))} className={clsx('rounded text-right hover:underline')}>{text.flow}</button>} />
           <KeyValue label={s.columns.since} value={text.since} />
         </Section>
         <Section title={s.row.sections.history}>
@@ -252,7 +251,7 @@ function ContractBody({ ctx, contract: c }: { ctx: ScreenCtx; contract: Contract
           <KeyValue label={s.columns.start} value={c.start ? formatDay(c.start) : <span className="text-app-text-faint">{s.common.blank}</span>} />
           <KeyValue label={s.columns.end} value={text.end} />
           <KeyValue label={s.columns.notice} value={text.notice} />
-          <KeyValue label={s.columns.owner} value={<button type="button" onClick={() => ctx.go(SP.person(c.owner))} className={clsx('rounded hover:underline', FOCUS_RING)}>{text.owner}</button>} />
+          <KeyValue label={s.columns.owner} value={<button type="button" onClick={() => ctx.go(SP.person(c.owner))} className={clsx('rounded hover:underline')}>{text.owner}</button>} />
           <KeyValue label={s.columns.area} value={world().people.areaLabel[c.area]} />
           {c.cig && <KeyValue label={s.columns.cig} value={c.cig} />}
         </Section>
@@ -324,7 +323,7 @@ function TownBody({ ctx, town }: { ctx: ScreenCtx; town: OrbitTown }) {
         <Section title={s.row.sections.facts} icon={Database}>
           <KeyValue label={s.columns.province} value={town.province} />
           <KeyValue label={s.columns.from} value={town.since} />
-          <KeyValue label={s.columns.source} value={<button type="button" onClick={() => openExternal(ctx, town.source.url)} className={clsx('inline-flex items-center gap-1 rounded text-primary hover:underline dark:text-primary-dark', FOCUS_RING)}>{town.source.host}<ExternalLink size={12} aria-hidden="true" /></button>} />
+          <KeyValue label={s.columns.source} value={<button type="button" onClick={() => openExternal(ctx, town.source.url)} className={clsx('inline-flex items-center gap-1 rounded text-primary hover:underline dark:text-primary-dark')}>{town.source.host}<ExternalLink size={12} aria-hidden="true" /></button>} />
         </Section>
         <Section title={s.row.sections.deadlines}>
           {deadlines.length === 0 ? <p className="text-compact text-app-text-tertiary">{s.row.noDeadlines}</p> : (

@@ -6,9 +6,9 @@ quando divergono, deve accorgersene un banco, non un utente.
 
 ## Background
 
-TRE MODI DI DIVERGERE, TUTTI GIÀ SUCCESSI. Una migration scritta sul disco e non
-rigenerata nel manifest incorporato: la app impacchettata parte con uno schema
-più vecchio del codice. Un vincolo che enumera dei valori e una costante nel
+TRE MODI DI DIVERGERE, TUTTI GIÀ SUCCESSI. Una migration scritta sul disco e
+assente dal manifest incorporato: la app impacchettata parte con uno schema più
+vecchio del codice. Un vincolo che enumera dei valori e una costante nel
 codice che ne enumera altri: il codice offre una scelta che il database rifiuta.
 E una definizione di tabella riscritta a mano per i test: il banco verifica un
 database che non esiste in produzione, e resta verde su una colonna che là non
@@ -33,16 +33,24 @@ Ogni migration SHALL comparire UNA volta sola, e il numero dichiarato SHALL
 essere quello del suo nome: un doppione o un numero fuori posto cambia l'ordine
 di applicazione.
 
-Il fallimento SHALL dire di RIGENERARE: è un passo dimenticato, non un difetto
-da diagnosticare.
+Il manifest SHALL essere riempito dalla cartella delle migration mentre Bun
+traspila il modulo, e l'elenco NON SHALL stare in git: un elenco committato era
+il file che ogni ramo con una migration doveva toccare, e GitHub, che non applica
+`merge=union`, segnava in conflitto ogni coppia di PR.
 
 #### Scenario: una migration nuova sul disco
-- **GIVEN** una migration non ancora rigenerata nel manifest
-- **THEN** il banco SHALL fallire, indicando la rigenerazione
+- **GIVEN** una migration appena aggiunta, senza nessun passo di generazione
+- **THEN** il manifest SHALL contenerla, con lo stesso testo del file
 
-#### Scenario: stesso nome, testo diverso
-- **GIVEN** una voce del manifest il cui contenuto non corrisponde al disco
+#### Scenario: due rami con una migration ciascuno
+- **GIVEN** due rami che aggiungono una migration, fusi senza merge driver
+- **THEN** non SHALL esserci conflitto, e l'albero fuso SHALL incorporarle entrambe
+
+#### Scenario: un ramo vecchio rimette l'elenco nel modulo
+- **GIVEN** un `migrations-embedded.ts` che non è quello scritto da `scripts/gen-migrations-manifest.ts`
 - **THEN** il banco SHALL fallire
+
+> Test: `server/db/migrations-embedded.test.ts` e `tests/unit/parallel-branches-merge.test.ts`.
 
 ### Requirement: SCHEMA-02 — I valori ammessi dal vincolo sono ESATTAMENTE quelli dichiarati dal codice
 
@@ -339,9 +347,10 @@ INCREMENTAL, o freelist vuota, il giro SHALL non scrivere niente.
 
 Dopo ogni snapshot giornaliero, il lavoro SHALL spedirne una copia sul
 computer indicato in `~/.topics/backup-offsite.json` (fuori dal repo), in uno
-di sette nomi che dipendono dal giorno della settimana, poi SHALL riscaricarla e
-confrontarne lo sha256 con quello del file locale. Solo con i due uguali SHALL
-scrivere la ricevuta `offsite.json`. Una destinazione che e' questa macchina, o un
+di sette nomi che dipendono dal giorno della settimana. L'invio SHALL andare su un
+nome provvisorio (`<nome>.part`), che il lavoro SHALL riscaricare e confrontare per
+sha256 col file locale. Solo con i due uguali SHALL rinominarlo sul nome del giorno
+e scrivere la ricevuta `offsite.json`. Una destinazione che e' questa macchina, o un
 percorso locale, SHALL essere rifiutata prima di spostare un solo byte.
 `backup-restore-check` SHALL uscire non-zero se la ricevuta manca, e' di un altro
 snapshot, e' piu' vecchia di 2 giorni, o non combacia col file locale. Se la copia
@@ -354,8 +363,44 @@ prova del ripristino la segnala rossa.
 
 #### Scenario: il lato remoto cambia un byte
 - **WHEN** la rilettura non combacia
-- **THEN** il lavoro SHALL fallire e nessuna ricevuta SHALL restare
+- **THEN** il lavoro SHALL fallire, nessuna ricevuta del nuovo invio SHALL essere scritta e la copia della settimana prima SHALL restare intera al suo nome
+
+#### Scenario: la rinomina non puo' sostituire un file che esiste
+- **WHEN** il computer rifiuta di rinominare il provvisorio sopra la copia del giorno
+- **THEN** la vecchia SHALL passare a `<nome>.old`, la nuova prendere il nome del giorno e solo dopo `.old` SHALL essere tolta
+- **AND** in ogni istante SHALL esistere una copia intera di quel giorno, con un limite: tra le due rinomine, o se la seconda fallisce, non sta sotto il nome del giorno ma sotto `.old` (la vecchia) e `.part` (la nuova), e chi ripristina SHALL prendere prima `.old`, e `.part` solo dopo `zstd -t`
+
+#### Scenario: la linea cade mentre si toglie la vecchia
+- **WHEN** la nuova copia ha gia' il nome del giorno e la rimozione di `.old` fallisce
+- **THEN** la copia SHALL risultare riuscita
+
+#### Scenario: resta un provvisorio di un invio precedente
+- **WHEN** parte un invio, o la copia o la rilettura falliscono
+- **THEN** `<nome>.part` SHALL essere tolto, solo se esiste il nome del giorno o `.old`
+- **AND** i byte arrivati detti nell'errore SHALL essere quelli dell'invio in corso
+
+#### Scenario: due giri insieme
+- **WHEN** un giro parte mentre un altro sta copiando dalla stessa cartella dati
+- **THEN** SHALL fallire senza toccare il computer remoto, tenuto fuori da `offsite.lock`
+- **AND** un blocco lasciato da un processo morto, o piu' vecchio di 12 ore, SHALL essere ripreso
+
+#### Scenario: un secondo invio dello stesso giorno fallisce
+- **GIVEN** una ricevuta valida per lo snapshot di oggi
+- **WHEN** un nuovo invio fallisce senza arrivare alla rinomina
+- **THEN** `verifyOffsite` SHALL passare ancora
 
 #### Scenario: la ricevuta non descrive lo snapshot di oggi
 - **GIVEN** una ricevuta mancante, di un altro snapshot, vecchia di piu' di 2 giorni, o un file locale modificato dopo la copia
-- **THEN** `verifyOffsite` SHALL rifiutare, e il messaggio SHALL nominare il file di configurazione quando manca la ricevuta
+- **THEN** `verifyOffsite` SHALL rifiutare, e il messaggio SHALL nominare il file di configurazione quando mancano sia la ricevuta sia la configurazione
+
+#### Scenario: lo snapshot e' cresciuto
+- **WHEN** un trasferimento (copia o rilettura) dura piu' di dieci minuti ma tiene almeno 1 MB al secondo
+- **THEN** SHALL riuscire: il tempo concesso dipende dalla dimensione, e una connessione muta per 60 secondi SHALL chiudersi da sola
+
+#### Scenario: la connessione cade una volta
+- **WHEN** un trasferimento perde la connessione e il computer risponde ancora
+- **THEN** SHALL essere ritentato una volta sola, e riuscire se il secondo tentativo arriva
+
+#### Scenario: la copia fallisce
+- **WHEN** il tempo scade, la connessione cade due volte o il computer smette di rispondere
+- **THEN** `backup-restore-check` SHALL uscire non-zero dicendo quella causa (con i byte arrivati, o "unknown" se non si possono chiedere)

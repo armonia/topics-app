@@ -70,7 +70,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     const explorer = new FileExplorerPage(page);
     await ready(page, explorer);
     // A new chat of the project: the composer whose mentions list the project's files.
-    await page.getByRole("button", { name: "New Chat" }).first().click();
+    await page.getByRole("button", { name: "Nuova chat" }).first().click();
     const composer = page.locator('[data-testid="project-window"] [data-testid="composer-card"] textarea').first();
     await expect(composer).toBeVisible({ timeout: 10_000 });
     await composer.click();
@@ -100,7 +100,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     await ready(page, explorer);
     await openFileMenu(explorer, page);
     const dialog = '[role="dialog"][aria-label="Sposta nel cestino"]';
-    await watch(page, `:has(> ${dialog})`);
+    await watch(page, `:has(> ${dialog}) > :first-child`);
     await page.getByRole("menu").getByRole("menuitem", { name: /Delete|Sposta nel cestino|Elimina/ }).first().click();
     await expect(page.locator(dialog)).toBeVisible();
     await expectEntrance(page, "confirm veil", MODAL_MAX_MS, ["opacity"]);
@@ -155,7 +155,7 @@ test.describe("The surfaces of a project enter and leave on the same mechanism",
     const row = projectRow(page, new RegExp(project!.tmpDir.split("/").pop()!));
     await expect(row).toBeVisible({ timeout: 15_000 });
     await row.click({ button: "right" });
-    await watch(page, '[data-testid="project-share-panel"]');
+    await watch(page, ':has(> [data-testid="project-share-panel"]) > :first-child');
     await page.getByTestId("project-share").click();
     await expect(page.getByTestId("project-share-panel")).toBeVisible();
     await expectEntrance(page, "share veil", MODAL_MAX_MS, ["opacity"]);
@@ -223,10 +223,12 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     ));
     topicId = (await createTopic(request, "E2E-Motion-Board", { projectPath })).id;
     const res = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, {
-      data: { text: taskText, status: "review", description: "A description to fold and unfold." },
+      data: { text: taskText, status: "backlog", description: "A card with a cover." },
     });
     expect(res.ok(), `task refused: ${res.status()}`).toBe(true);
     taskId = ((await res.json()) as { id: string }).id;
+    const step = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "a step to fold and unfold", parentTaskId: taskId } });
+    expect(step.ok(), `step refused: ${step.status()}`).toBe(true);
     const cover = await request.patch(`${E2E_BASE}/api/boards/${boardId}/tasks/${taskId}`, {
       data: { previewImage: `${mediaDir}/cover.png` },
     });
@@ -235,7 +237,7 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     // copy of it that restarts audible.
     copyFileSync(resolvePath(__dirname, "fixtures/video/clip.webm"), `${mediaDir}/clip.webm`);
     const clipTask = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, {
-      data: { text: clipText, status: "review" },
+      data: { text: clipText, status: "backlog" },
     });
     expect(clipTask.ok(), `clip task refused: ${clipTask.status()}`).toBe(true);
     clipTaskId = ((await clipTask.json()) as { id: string }).id;
@@ -268,7 +270,7 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     const win = page.locator('[data-testid="project-window"][data-project-path*="e2e-motion-board"]');
     await expect(win).toBeVisible({ timeout: 20_000 });
     // The project's «+» lives on its sidebar row since LAYOUT-43, so the whole page is searched.
-    await (await openAddMenuItem(page, "pane-add-menu-kanban")).click();
+    await (await openAddMenuItem(page, "new-tab-create-kanban")).click();
     await expect(page.locator(`[data-task-card="${taskId}"]`)).toBeVisible({ timeout: 20_000 });
   }
 
@@ -298,6 +300,8 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     await thumb.click();
     const lightbox = page.getByTestId("preview-lightbox");
     await expect(lightbox).toBeVisible();
+    // It opens stopped and muted (MEDIA-05): the person turns the sound on and plays it.
+    await lightbox.locator("video").evaluate(async (v: HTMLVideoElement) => { v.muted = false; await v.play(); });
     // The clip is really playing, with a frame on screen and its sound on.
     await expect.poll(() => lightbox.locator("video").evaluate((v: HTMLVideoElement) =>
       v.readyState >= 2 && !v.paused && !v.muted && v.currentTime > 0.2), { timeout: 15_000 }).toBe(true);
@@ -352,13 +356,13 @@ test.describe("The board's lightbox and the task drawer's folds", () => {
     await expect(drawer).toBeVisible({ timeout: 10_000 });
     const toggle = drawer.getByTestId("task-details-toggle");
     if (await toggle.isVisible().catch(() => false)) await toggle.click();
-    const header = drawer.getByTestId("task-section-desc");
+    const header = drawer.getByTestId("task-section-subtasks");
     await expect(header).toBeVisible({ timeout: 10_000 });
     // The section remembers its last state: start from closed.
     if ((await header.getAttribute("data-open")) === "1") await header.click();
     await expect(header).toHaveAttribute("data-open", "0");
     // The body is the block right after the header once it is open.
-    const body = '[data-testid="task-section-desc"] + div';
+    const body = '[data-testid="task-section-subtasks"] + div';
     await watch(page, body);
     await header.click();
     await expect(page.locator(body)).toBeVisible();

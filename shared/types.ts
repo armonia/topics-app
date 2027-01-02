@@ -26,6 +26,7 @@
 // Type-only: erased at build time, so this module still has no runtime
 // dependency (and no zod on the client through the back door).
 import type { STOP_CAUSES } from './ws-outbound';
+import type { PersonAskClass } from './ask-class';
 import type { MovedOutputMark } from './lean-tool-call';
 import type { ViewSpec } from './views';
 
@@ -304,7 +305,7 @@ export function isAwaitingHuman(status: ToolCallStatus | undefined | null): bool
  * tool, e «consentito» e «consentito, e da qui in poi non chiedo più» non sono
  * la stessa cosa da rileggere sei mesi dopo.
  */
-export type PermissionDecision = 'allow' | 'allow_always' | 'deny' | 'allow_free';
+export type PermissionDecision = 'allow' | 'allow_always' | 'allow_always_project' | 'deny' | 'allow_free';
 
 /** Cosa la CLI sta chiedendo di poter fare. Tipato: niente chiavi in prosa. */
 export interface ToolPermissionRequest {
@@ -314,6 +315,8 @@ export interface ToolPermissionRequest {
   input?: Record<string, unknown>;
   /** Quando è stata aperta (epoch ms) — la riga mostra da quanto aspetta. */
   requestedAt: number;
+  /** Why the reviewer ("Approva per me") put this request in front of the person, when it did. */
+  reviewerNote?: string;
 }
 
 /** La decisione presa, persistita sulla riga: chi ha risposto cosa, e quando. */
@@ -390,11 +393,14 @@ export interface AskUserQuestionItem {
   question: string;
   /** Short label, ≤ 12 chars by SDK convention. */
   header: string;
+  /** Why it is the person's call (`ask_user_question`); the built-in SDK tool has none. */
+  class?: PersonAskClass;
   /**
    * Pictures the question is about: absolute paths (or `/api/media` refs) of
    * files the agent already wrote. At most 4, shown above the options.
    */
   images?: string[];
+  confirmation?: boolean; // Set on the confirmation of a send: any answer but the confirm label sends nothing.
   options: {
     label: string;
     description?: string;
@@ -418,6 +424,8 @@ export interface AskUserQuestionItem {
      * label like "Yes, go ahead" alone does not say what it approves.
      */
     approve_task_ids?: string[];
+    /** Scheduled jobs that picking this option switches on (SCHED-16). The panel lists them before the click. */
+    enable_job_ids?: string[];
   }[];
   multiSelect?: boolean;
   /**
@@ -578,7 +586,7 @@ export interface ProviderSnapshotEntry {
   modelInfo?: Record<string, ModelInfo>;
   /** The Claude plan the CLI is signed in with (`pro`, `max`) and its tier
    *  (`default_claude_max_20x`): two labels and never a credential
-   *  (`server/providers/claude/subscription.ts`). Absent = not known. */
+   *  (`scripts/lib/auth/subscription.ts`). Absent = not known. */
   subscription?: { type: string | null; tier: string | null };
   /** ISO 8601 timestamp of when this entry was last refreshed. */
   fetchedAt: string;
@@ -747,8 +755,8 @@ export interface WSProvidersSnapshotMessage {
 export type ToolCallDetail =
   | { type: 'shell'; command: string; description?: string; cwd?: string; output?: string; exitCode?: number | null; background?: boolean }
   | { type: 'read'; filePath: string; content?: string; offset?: number; limit?: number }
-  | { type: 'edit'; filePath: string; oldString?: string; newString?: string; unifiedDiff?: string }
-  | { type: 'write'; filePath: string; content?: string }
+  | { type: 'edit'; filePath: string; oldString?: string; newString?: string; unifiedDiff?: string; linesAbove?: number }
+  | { type: 'write'; filePath: string; content?: string; linesAbove?: number } // `linesAbove`, on `edit` too: the text is the END of one still being written, and that many lines come before it (CHAT-TOOL-19).
   | { type: 'search'; query: string; toolName?: 'search' | 'grep' | 'glob' | 'web_search' | 'tool_search'; content?: string; filePaths?: string[]; numFiles?: number; numMatches?: number; mode?: 'content' | 'files_with_matches' | 'count' }
   | { type: 'fetch'; url: string; prompt?: string; result?: string; statusCode?: number; bytes?: number }
   | { type: 'todo'; items: Array<{ content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }> }
@@ -804,9 +812,9 @@ export type ToolCallDetail =
   // Harness tools of the AGENT FLEET. Same reason as the block above: measured
   // 2026-08-25 on 40 real transcripts, these were emitted by the CLI and every
   // one of them rendered as a raw JSON blob. `Agent` alone appeared 58 times.
-  /** `SendMessage`: one agent writing to another. The summary is what the row
-   *  shows; the body is behind the disclosure. */
-  | { type: 'agent_message'; to: string; summary?: string; message?: string; result?: string }
+  /** One session writing to another: the CLI's `SendMessage`, or Topics' own
+   *  tool named by `via`, whose `to` is then the id of a chat or a sub-agent. */
+  | { type: 'agent_message'; to: string; summary?: string; message?: string; result?: string; via?: 'send_chat_message' | 'send_to_agent' }
   /** `ListAgents` / `TaskOutput` / `TaskStop`: three ways of asking the fleet
    *  about itself. One type because the row says the same shape of thing -
    *  which operation, on whom, and what came back. */
@@ -896,8 +904,8 @@ export interface ToolCall {
    *
    * `GET /api/history/:sessionKey` blanks the three big text fields inside
    * `detail` (`output`, `content`, `result`) and cuts every other string
-   * longer than `WIRE_STRING_PREVIEW_CHARS` to its head (a Bash `command`
-   * beyond its first lines, an Edit's `oldString`/`newString`, an MCP `args`
+   * longer than `WIRE_STRING_PREVIEW_CHARS` to its head (the `command` of a
+   * shell beyond `COMMAND_PREVIEW_CHARS`, an Edit's `oldString`/`newString`, an MCP `args`
    * value) before putting the thread on the wire: a closed tool row never
    * reads past that, and those strings are most of the weight of opening a
    * chat. This counter is what the row has left to know that a body EXISTED,
@@ -935,6 +943,12 @@ export interface ToolCall {
    * fetch, when the row opens.
    */
   argsBytes?: number;
+  /**
+   * The texts of this call that travel as their beginning (`message`, `result`,
+   * `prompt`), on a call that writes to another session: its row draws them, and
+   * offers the rest only where there is more. Set by `leanToolCallForHistory`.
+   */
+  cutFields?: readonly string[];
   /**
    * SERVER-SIDE ONLY: the output of this call lives in `message_tool_outputs`
    * and the stored row holds `''` in its place (server/lib/tool-output-store.ts).
@@ -1143,13 +1157,15 @@ export type ContentBlock =
    * `attempt` is the consecutive hook continuation (1 = the first), the number
    * the ceiling of 3 counts.
    */
-  /* `byPerson` as on `goal-nudge`. */
-  | { kind: 'hook-nudge'; attempt: number; byPerson?: true }
+  /* `byPerson` as on `goal-nudge`. `hook` names who asked; `endOfWork` when that
+     hook is the one its owner declared as the end-of-work turn (HOOKS-04). */
+  | { kind: 'hook-nudge'; attempt: number; byPerson?: true; hook?: string; endOfWork?: true }
   /* The one resume after our tool budget cut a turn (`services/goal-continuation.ts`):
    * it continues the turn before it, so it is told by this mark, never by its
    * words. Not a machine row for the reader (no line of its own); `byPerson` as
    * on `goal-nudge` (SUBAGENT-34). */
   | { kind: 'tool-budget-resume'; byPerson?: true }
+  | { kind: 'card-born'; taskId: string; title: string } // This request became a card (KANBAN-103): a service line, never the last word.
   /**
    * The auto-continuation stopped on its own, and says why.
    *
@@ -1218,8 +1234,8 @@ export type ContentBlock =
    * instead of twice. Absent on a kickoff, which delivers nothing.
    */
   /* `wake` is set on the row a card's outcome or a mail wait wrote: nobody is
-   * in front of that turn (SUBAGENT-33), never on a copy of it. */
-  | { kind: 'dispatched-envelope'; commentIds?: string[]; wake?: true }
+   * in front of that turn (SUBAGENT-33), never on a copy of it. `byPerson`: a channel relayed what a person typed. */
+  | { kind: 'dispatched-envelope'; commentIds?: string[]; byPerson?: true; wake?: true; cards?: MessageParty[]; route?: MessageRoute }
   /**
    * THIS PERSON'S ROW WAS READ BY A TURN ALREADY RUNNING (steer, CHAT-QUEUE-08):
    * written when the turn of `into` took it, so it sits after that turn's row
@@ -1229,14 +1245,20 @@ export type ContentBlock =
    * `byAgent`: an agent wrote it (`send_chat_message`), not a person; such a
    * steer leaves a woken turn unattended across a restart (SUBAGENT-33).
    */
-  | { kind: 'steered'; into?: string; byAgent?: true }
+  | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
+  /**
+   * THE PROJECT PAUSE STILL HOLDS THIS ROW'S MESSAGE: no turn has read it. Never
+   * stored: the server adds it while the message waits in line, and says
+   * `message:unheld` when it goes.
+   */
+  | { kind: 'held'; reason: 'project-paused' }
   /**
    * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
    * `send_to_agent`): a `user` row because that is the role a provider
    * answers. The client draws it as a message, with its markdown, instead of
    * the person's plain text (CHAT-AGENTMSG-01).
    */
-  | { kind: 'agent-message' }
+  | { kind: 'agent-message'; route?: MessageRoute }
   /**
    * THIS ROW REPORTS THE END OF A COMMAND the topic launched with
    * `run_command`, not something a person typed (server/lib/process-exit-wake.ts).
@@ -1267,7 +1289,34 @@ export type ContentBlock =
    * mark to keep it out of a person's words (prompt numbering, the preview,
    * fork, dictation), but no component draws it as its own service line yet.
    */
-  | { kind: 'scheduled-job'; jobId: string; runId: string };
+  | { kind: 'scheduled-job'; jobId: string; runId: string; route?: MessageRoute };
+
+/**
+ * One end of a message between sessions, as it was when the message left.
+ * `unknown` = the server could not prove who wrote: declared absent, never
+ * filled in from what the caller or the text says.
+ */
+export interface MessageParty {
+  kind: 'chat' | 'card' | 'channel' | 'subagent' | 'automation' | 'unknown';
+  /** Topic, card, sub-agent or job id, by `kind`. Null only when unknown. */
+  id: string | null;
+  name: string | null;
+  /** The chat to open, when this end has one. */
+  topicId?: string;
+  projectPath?: string;
+  /** Absent = this machine. */
+  machineId?: string;
+}
+
+/** Who wrote and to whom (CHAT-AGENTMSG-02). Absent on rows written before it existed. */
+export interface MessageRoute {
+  from: MessageParty;
+  to: MessageParty;
+  /** The sender's assistant row whose turn sent this. */
+  sourceMessageId?: string;
+  /** For a reply: the user row, in the sender's chat, that it answers. */
+  replyTo?: string;
+}
 
 /**
  * One turn of one sub-agent, as its card shows it. `reason.code` is one of the
@@ -1310,9 +1359,21 @@ export interface SubagentResultCard {
 /** Livello di autonomia degli strumenti per una topic. */
 export type AutonomyLevel = 'ask' | 'auto-apply' | 'yolo';
 
+/**
+ * How a chat asks for permission. `review` ("Approva per me") sends every
+ * request to a cheap reviewer and only the flagged ones reach the person. A
+ * topic or project with no policy (null) follows the next level up: topic ->
+ * project -> app setting -> `review`.
+ */
+export type PermissionPolicy = 'review' | 'ask' | 'auto-apply' | 'yolo';
+
 export interface Topic {
   id: string;
   name: string;
+  /** 'auto' = the machine wrote the name and may better it (`shared/chat-name.ts`). Absent = the person's. */
+  nameSource?: "auto" | "user";
+  /** Where the AI stands with an automatic name (`nextNameRounds` in `shared/chat-name.ts`). */
+  nameRounds?: number;
   slug: string;
   parentId: string | null;
   links: string[];
@@ -1382,6 +1443,8 @@ export interface Topic {
   mcpPolicy?: string | null;
   sortOrder?: number;
   autonomyLevel?: AutonomyLevel;
+  /** The topic's own permission policy; null/absent = follows the default. */
+  permissionPolicy?: PermissionPolicy | null;
   disabledContextSources?: string[];
   provider?: string | null;
   /**
@@ -1389,6 +1452,7 @@ export interface Topic {
    * remembers your selection. NULL = use the provider's default.
    */
   model?: string | null;
+  autoModel?: string; // The model Automatic moved this chat up to (MSEL-15), set by the server only.
   /**
    * AICTRL-01 routing switch, migration 20260922180000. Independent of
    * `provider`/`model`: ON routes the turn through the Topics native engine
@@ -1453,6 +1517,11 @@ export interface Topic {
    */
   forkedFrom?: { topicId: string | null; name: string; atMessageId: string };
   /**
+   * CHAT-FORK-06: the only tools this chat may use, fixed at its birth; empty =
+   * none. Absent = no limit. Read-only: projected from `chat_tool_limits`.
+   */
+  tools?: string[];
+  /**
    * Phase 30 BROWSER-CHAT-01 — last-known browser state for this topic.
    * Populated by BrowserService on every navigation. Restored on server
    * boot via browserService.restoreAllContexts(topics). NULL = topic has
@@ -1466,35 +1535,7 @@ export interface Topic {
   };
 }
 
-/** First-class Project entity (Phase A · migration 016). */
-/** `github`: the board pushes the branch and opens the PR. `publish-script`: the project's own script publishes from local main. `none`: nothing to publish. */
-export type PublishMode = 'github' | 'publish-script' | 'none';
-
-export interface Project {
-  id: string;
-  name: string;
-  /** Lowercase, hyphenated identifier — UNIQUE. Used in `~/.topics/worktrees/<slug>/`. */
-  slug: string;
-  /** Absolute filesystem path to the project's primary working directory. */
-  path: string;
-  color?: string | null;
-  icon?: string | null;
-  archived: boolean;
-  /** L'organizzazione che lo vede (migration 092). NULL = solo chi possiede questa macchina. */
-  orgId?: string | null;
-  /** Chi l'ha messo qui. Serve al solo caso `incognito`, non è un permesso. */
-  ownerPersonId?: string | null;
-  /** Marcato incognito: fuori dall'elenco dei compagni d'organizzazione. */
-  incognito?: boolean;
-  /** `projects.id` of the parent project (one level deep), null for a top-level project. */
-  parentId?: string | null;
-  /** On a child: `accorpa` shares the parent's board and sidebar entry, `separa` keeps its own. */
-  mergeMode?: 'accorpa' | 'separa';
-  /** How the delivered branch is published; absent = `github`. */
-  publishMode?: PublishMode;
-  createdAt: string;
-  updatedAt: string;
-}
+export type { Project } from './project-types';
 
 /** First-class Worktree entity (Phase A · migration 017). */
 export interface Worktree {
@@ -1572,21 +1613,6 @@ export interface Machine {
   updatedAt: string;
 }
 
-/**
- * Which half of the topics table a list wants. `GET /api/topics` is the live
- * half; `GET /api/topics?archived=1` the archive; the store without a filter
- * still walks all of them.
- */
-export interface TopicsFilter {
-  archived?: boolean;
-  /**
-   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
-   * from the row header) and no `browserState`. A list asks for it so that
-   * dropping those two fields does not cost a per-row read of each prompt.
-   */
-  listShape?: boolean;
-}
-
 /** Corpo della risposta di `GET /api/topics`. */
 export interface TopicsData {
   topics: Record<string, Topic>;
@@ -1598,14 +1624,6 @@ export interface TopicsData {
   workspaceProjects?: string[];
   /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
   worktreeRoots?: Record<string, string>;
-}
-
-/** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */
-export interface UnreadData {
-  [topicId: string]: {
-    lastReadAt: string;
-    unreadCount: number;
-  };
 }
 
 /** Uno snapshot salvato di un topic (`server/routes/checkpoints.ts`). */
@@ -1689,7 +1707,6 @@ export interface StoredCompactionMarker {
   postTokens?: number;
   createdAt: string;
 }
-
 
 /**
  * Un'approvazione in attesa dell'umano, come la annuncia il broadcast
@@ -1775,75 +1792,17 @@ export interface ClaudeSessionState {
   createdAt: number;
   updatedAt: number;
 }
+// Goal of the chat (3.4): see `./goal-types`.
+export * from './goal-types';
 
-// ────────────────────────────────────────────────────────────────────────────
-// Goal della chat (3.4)
-// ────────────────────────────────────────────────────────────────────────────
-
-export const GOAL_STATUSES = ['active', 'achieved', 'abandoned'] as const;
-export type GoalStatus = (typeof GOAL_STATUSES)[number];
-
-export const GOAL_STEP_STATUSES = ['pending', 'in_progress', 'completed'] as const;
-export type GoalStepStatus = (typeof GOAL_STEP_STATUSES)[number];
-
-/**
- * The state of the AUTO-CONTINUATION loop, which is not the state of the goal.
- *
- * A goal can be `active` with its loop `stopped`: the objective stays in the
- * context of every turn, nobody chases it on its own any more. Keeping the two
- * apart is what lets the human press Stop without abandoning the goal, and lets
- * the ceiling fire without pretending the goal is over.
- */
-export const GOAL_LOOP_STATES = ['running', 'blocked', 'stopped'] as const;
-export type GoalLoopState = (typeof GOAL_LOOP_STATES)[number];
-
-/** Un passo del piano dichiarato dall'agente, nell'ordine in cui l'ha scritto. */
-export interface GoalStep {
-  id: string;
-  goalId: string;
-  position: number;
-  content: string;
-  status: GoalStepStatus;
-  updatedAt: string;
-}
-
-/**
- * L'obiettivo di una conversazione: l'equivalente in chat di un task di board.
- *
- * Vive fuori dal transcript apposta — un messaggio verrebbe compattato, editato
- * e ramificato, e finirebbe per esistere in tre versioni. Da qui l'envelope lo
- * inietta come system block a ogni turno, quindi sopravvive alla compattazione:
- * è l'unico pezzo di contesto di cui il modello non perde mai il filo.
- */
-export interface TopicGoal {
-  id: string;
-  topicId: string;
-  content: string;
-  status: GoalStatus;
-  /** Chi l'ha scritto: 'human' (dettato) o 'agent' (proposto dal suo piano). */
-  createdBy: 'human' | 'agent';
-  createdAt: string;
-  /** Quando è passato a uno stato finale; null finché è `active`. */
-  closedAt: string | null;
-  steps: GoalStep[];
-  /** Auto-continuations already spent on this goal, consecutive. */
-  continuations: number;
-  /** Turns in a row that ran no tool. Two of them stop the loop. */
-  idleTurns: number;
-  /** Whether the end-of-turn loop still chases this goal. */
-  loopState: GoalLoopState;
-}
-
-/**
- * Forma del broadcast WS `goal:updated`.
- *
- * Porta il goal INTERO, non il solo id: è un oggetto piccolo che cambia di
- * rado, e mandare un puntatore costringerebbe ogni finestra aperta a una GET
- * per un dato che avevamo già in mano. `null` è lo stato legittimo «non c'è un
- * obiettivo attivo» — spegne la barra senza bisogno di un evento a parte.
- */
-export interface WSGoalUpdatedMessage {
-  type: 'goal:updated';
-  topicId: string;
-  goal: TopicGoal | null;
+/** A scheduled job named on an option, as the panel shows it before the click (SCHED-16). */
+export interface AskableJobView {
+  jobId: string;
+  verdict: "switchable" | "already_on" | "changed" | "not_found";
+  name?: string;
+  schedule?: { kind: string; at?: string; minutes?: number; expr?: string; tz?: string };
+  next?: string | null;
+  deliver?: unknown;
+  /** What it runs: the command or the prompt, cut short. */
+  runs?: string;
 }

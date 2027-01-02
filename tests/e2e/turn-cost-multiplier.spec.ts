@@ -28,8 +28,11 @@ import { goToApp, openTopic } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { hermetic } from "./fixtures/hermetic";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 
 /** Il contesto misurato nella chat di riferimento all'ultima chiamata del turno. */
 const CONTESTO = 309_335;
@@ -156,7 +159,7 @@ test.describe("Il moltiplicatore del costo", () => {
 
     await expect(page.getByTestId("chat-streaming-indicator").first()).toBeVisible({ timeout: 15_000 });
 
-    const moltiplicatore = page.getByTestId("turn-multiplier").first();
+    const moltiplicatore = page.getByTestId("turn-figures").first();
 
     // Un fattore solo non è una moltiplicazione: col contesto ma senza chiamate
     // la voce non c'è. È la proprietà che impedisce a un «× 0» di comparire
@@ -171,7 +174,8 @@ test.describe("Il moltiplicatore del costo", () => {
       estimated: false,
       model: "claude-opus-5",
     });
-    await expect(moltiplicatore).toHaveCount(0);
+    // The two factors live in the tooltip of the figures: with one of them there is no product to tell.
+    await expect(moltiplicatore).not.toHaveAttribute("title", /×/);
 
     const chiamate = (n: number) =>
       ws.send({
@@ -188,7 +192,7 @@ test.describe("Il moltiplicatore del costo", () => {
 
     chiamate(1);
     await expect(moltiplicatore).toBeVisible({ timeout: 10_000 });
-    await expect(moltiplicatore).toContainText("1 × 309k");
+    await expect(moltiplicatore).toHaveAttribute("title", /1 chiamata a tool × 309k/);
     await didascalia(page, "1 chiamata × 309k");
     await beat(page, 1400);
 
@@ -196,10 +200,10 @@ test.describe("Il moltiplicatore del costo", () => {
     // ciò che lo rende una decisione (fermare, compattare) invece di un
     // consuntivo.
     chiamate(6);
-    await expect(moltiplicatore).toContainText("6 × 309k", { timeout: 10_000 });
+    await expect(moltiplicatore).toHaveAttribute("title", /6 chiamate a tool × 309k/, { timeout: 10_000 });
     await beat(page, 700);
     chiamate(12);
-    await expect(moltiplicatore).toContainText("12 × 309k", { timeout: 10_000 });
+    await expect(moltiplicatore).toHaveAttribute("title", /12 chiamate a tool × 309k/, { timeout: 10_000 });
 
     // I fattori sono anche leggibili a macchina, e il title dice il prodotto in
     // lettere: dodici chiamate a 309k sono 3,7M, non 309k.
@@ -224,7 +228,7 @@ test.describe("Il moltiplicatore del costo", () => {
     // E i due numeri che il prodotto da solo non dice: quanto costa la PROSSIMA
     // chiamata, e quanto è partito DAVVERO (meno del proiettato, perché il
     // contesto cresceva).
-    await expect(page.getByTestId("cost-probe-percall")).toContainText("$0.15");
+    await expect(page.getByTestId("cost-probe-percall")).toContainText("<0,01% sett.");
     await expect(page.getByTestId("cost-probe-measured")).toContainText("19.3M");
     await expect(page.getByTestId("cost-probe-lastturn")).toContainText("3.1M");
     await didascalia(page, "98 chiamate = 30,3M");

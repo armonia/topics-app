@@ -36,6 +36,8 @@
  * is missing, and in that case nothing here is touched.
  */
 
+import { COMMAND_PREVIEW_CHARS } from './command-preview';
+
 /** How deep we look for the copy inside `detail`. */
 const MAX_DEPTH = 2;
 
@@ -186,64 +188,6 @@ export function toolCallsForDisk<T extends LeanableToolCall>(calls: readonly T[]
 }
 
 /**
- * The value the `tool_calls` column must take for a row that also carries
- * `blocks`: the empty array, because those very same tool calls already live
- * inside the blocks.
- *
- * This is the write-side twin of the rule `leanMessageForWire` applies on the
- * wire ("they carry the same thing and the renderer uses the blocks"): until
- * now the wire was lean and the disk was not. Measured on the database of this
- * machine: `tool_calls` weighs 149.2 MB, of which 144.4 MB sits on rows that
- * ALSO have `blocks`, and on the 40 heaviest rows every toolCall of
- * `tool_calls` exists identical inside `blocks`. It is the bulk of the
- * `messages` table, and every scan, every backup and every WAL page pays for
- * it.
- *
- * `'[]'` and not `null` on purpose: `updateMessage` writes the column through
- * `COALESCE($tool_calls, tool_calls)`, so `null` means "leave what is there"
- * and would never clear a row that already carries the copy. The empty array
- * is the same "no tool calls" the readers already understand (see the
- * `has_tool_calls` expression in `messageBodyPresence`).
- *
- * The other half of the guarantee is `rowToMessage`, which rebuilds
- * `msg.toolCalls` from the tool blocks when the column is empty: nothing is
- * lost, it is read from the one copy that remains.
- *
- * A message WITHOUT blocks keeps its column: on this database that is 4.8 MB
- * over 5,332 rows where `tool_calls` is the only source there is.
- */
-export function toolCallsColumnForRow<T extends LeanableToolCall & { id?: unknown }>(
-  calls: readonly T[] | null | undefined,
-  blocks: readonly LeanableBlock[] | null | undefined,
-): string | null {
-  if (calls && calls.length > 0 && blocksCoverToolCalls(blocks, calls)) return '[]';
-  return toolCallsForDisk(calls);
-}
-
-/**
- * Do the blocks carry every one of these tool calls?
- *
- * The check is by id and it is EXACT, not a guess: the column is given up
- * only when there is somewhere else it can be read back from. A message whose
- * timeline does not mirror its tool calls (an import that builds one and not
- * the other) keeps the column, and keeps its tool calls.
- */
-function blocksCoverToolCalls(
-  blocks: readonly LeanableBlock[] | null | undefined,
-  calls: readonly { id?: unknown }[],
-): boolean {
-  if (!blocks || blocks.length === 0) return false;
-  const inBlocks = new Set<unknown>();
-  for (const b of blocks) {
-    const id = (b?.toolCall as { id?: unknown } | undefined)?.id;
-    if (id !== undefined) inBlocks.add(id);
-  }
-  if (inBlocks.size === 0) return false;
-  for (const c of calls) if (!inBlocks.has((c as { id?: unknown }).id)) return false;
-  return true;
-}
-
-/**
  * `blocks` come va scritta sulla riga: stessa regola, dentro i toolCall
  * annidati nei blocchi della timeline.
  *
@@ -329,12 +273,31 @@ export const STRIP_FIELDS = ['output', 'content', 'result'] as const;
  * 512 covers every one of those with room to spare, and on the six topics it
  * removes 32-59% of the `args` bytes and 30-91% of the non-text `detail`
  * bytes. The short strings that remain are the ones the row actually draws.
+ * One field keeps more: the `command` of a shell, which the row reads into words
+ * (`COMMAND_PREVIEW_CHARS`, command-preview.ts).
  *
  * What is NOT here, and why: `toolCall.result` that survived `leanToolCall`
  * (a result with no identical copy in `detail`) weighed 2-13 KB per topic on
  * the same measurement. Not worth a third counter.
  */
 export const WIRE_STRING_PREVIEW_CHARS = 512;
+
+/**
+ * How much of another session's answer travels with the page. The row that
+ * draws it shows three lines without a click (CHAT-AGENTMSG-03), and the answer
+ * of a foreground `spawn_agent` opens with up to 300 characters of heading.
+ */
+export const ANSWER_PREVIEW_CHARS = 1024;
+
+/**
+ * Does the `result` of this call hold the words of another session, or what
+ * became of a message sent to one (held, not sent)? That is the one output a
+ * CLOSED row draws, so it keeps its beginning on the wire.
+ */
+export function holdsSessionAnswer(tc: { detail?: unknown }): boolean {
+  const d = tc.detail as { type?: unknown; via?: unknown } | null | undefined;
+  return (d?.type === 'agent_message' && d.via !== undefined) || (d?.type === 'sub_agent' && d.via === 'spawn_agent');
+}
 
 /**
  * How deep the preview walk goes. The long strings sit at most a few levels
@@ -353,10 +316,10 @@ type Previewed = { value: unknown; removed: number };
  * head, recursively through objects and arrays. Same reference (and `removed`
  * 0) when nothing was long enough, so a caller can skip the copy of the row.
  */
-function previewLongStrings(value: unknown, depth = 0): Previewed {
+function previewLongStrings(value: unknown, depth = 0, max = WIRE_STRING_PREVIEW_CHARS): Previewed {
   if (typeof value === 'string') {
-    if (value.length <= WIRE_STRING_PREVIEW_CHARS) return { value, removed: 0 };
-    return { value: value.slice(0, WIRE_STRING_PREVIEW_CHARS), removed: value.length - WIRE_STRING_PREVIEW_CHARS };
+    if (value.length <= max) return { value, removed: 0 };
+    return { value: value.slice(0, max), removed: value.length - max };
   }
   if (depth >= PREVIEW_MAX_DEPTH || value === null || typeof value !== 'object') return { value, removed: 0 };
   let removed = 0;
@@ -391,6 +354,7 @@ type StrippableToolCall = {
   argsBytes?: number;
   detail?: unknown;
   detailBytes?: number;
+  cutFields?: readonly string[];
   movedOutput?: MovedOutputMark;
 };
 
@@ -408,7 +372,8 @@ export type MovedOutputMark = { detail?: Record<string, number>; result?: number
 
 /**
  * `detail` as the history wire carries it: the three large text fields
- * replaced with `''`, every other string longer than the threshold cut to its
+ * replaced with `''` (another session's answer keeps its beginning, see
+ * `holdsSessionAnswer`), every other string longer than the threshold cut to its
  * preview, and the characters removed summed into `detailBytes` on the
  * toolCall (NOT inside detail — Zod would discard any unknown field there).
  *
@@ -429,7 +394,13 @@ export function stripDetailText<T extends StrippableToolCall>(tc: T): T {
   const rec = det as Record<string, unknown>;
   let bytes = 0;
   const newDet: Record<string, unknown> = {};
+  const answers = holdsSessionAnswer(tc);
   for (const [k, v] of Object.entries(rec)) {
+    if (answers && k === 'result' && typeof v === 'string' && v.length > 0) {
+      newDet[k] = v.slice(0, ANSWER_PREVIEW_CHARS);
+      bytes += Math.max(0, v.length - ANSWER_PREVIEW_CHARS);
+      continue;
+    }
     if ((STRIP_FIELDS as readonly string[]).includes(k) && typeof v === 'string' && v.length > 0) {
       bytes += v.length;
       newDet[k] = '';
@@ -448,7 +419,8 @@ export function stripDetailText<T extends StrippableToolCall>(tc: T): T {
       newDet[k] = v;
       continue;
     }
-    const p = previewLongStrings(v);
+    // The closed row reads the command of a shell into words: it alone keeps more of its head.
+    const p = previewLongStrings(v, 0, rec.type === 'shell' && k === 'command' ? COMMAND_PREVIEW_CHARS : undefined);
     bytes += p.removed;
     newDet[k] = p.value;
   }
@@ -502,8 +474,26 @@ export function stripArgsText<T extends StrippableToolCall>(tc: T): T {
  * One thing in those `args` IS read by the closed row: a Bash `description`,
  * its label. Rows stored before the shell detail carried that field have it
  * only in `args`, so it moves into `detail` before `args` go empty.
+ *
+ * A call that writes to another session is drawn as the message it is, with its
+ * first lines and the answer's in sight. Its `cutFields` name the texts that
+ * travel as their beginning: the counters add up every field, and the row has
+ * to offer «Show all» only on the text that has more to show.
  */
 export function leanToolCallForHistory<T extends StrippableToolCall>(tc: T): T {
+  const lean = leanCall(tc);
+  const d = tc.detail as Record<string, unknown> | null | undefined;
+  if (!d || (d.type !== 'agent_message' && !holdsSessionAnswer(tc))) return lean;
+  const cut = ['message', 'result'].filter((k) => d[k] !== (lean.detail as Record<string, unknown>)[k]);
+  if (d.type === 'agent_message') return cut.length ? { ...lean, cutFields: cut } as T : lean;
+  // The task given to a sub-agent is in its `args` alone.
+  const prompt = (tc.args as { prompt?: unknown } | undefined)?.prompt;
+  if (typeof prompt !== 'string') return lean;
+  if (prompt.length > WIRE_STRING_PREVIEW_CHARS) cut.push('prompt');
+  return { ...lean, args: { prompt: prompt.slice(0, WIRE_STRING_PREVIEW_CHARS) }, ...(cut.length ? { cutFields: cut } : {}) } as T;
+}
+
+function leanCall<T extends StrippableToolCall>(tc: T): T {
   const lean = stripArgsText(stripDetailText(tc));
   const d = lean.detail;
   if (d && typeof d === 'object' && typeof (d as { type?: unknown }).type === 'string'

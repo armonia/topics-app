@@ -15,9 +15,10 @@ const read = (rel: string) => readFileSync(join(C, rel), 'utf8');
 const CARD_SURFACES = [
   'Board/CardLive.tsx',
   'Board/SessionLiveRow.tsx',
-  'Chat/BackgroundWorkLine.tsx',
-  'Chat/SubAgentResultCard.tsx',
-  'Chat/SubAgentsStrip.tsx',
+  'Chat/ChatWork.tsx',
+  'Chat/SessionMessage.tsx',
+  // The row of the strip under the composer (`Chat/SubAgentsStrip.tsx`).
+  'Chat/SubAgentRow.tsx',
 ];
 
 describe('phase to glyph on the card surfaces', () => {
@@ -38,16 +39,16 @@ describe('phase to glyph on the card surfaces', () => {
     });
   }
 
-  test('a space waiting for you shows the amber alert, not the waiting spinner', () => {
+  test('a space waiting for you shows the bell of the table, not the waiting spinner', () => {
     const src = read('Sidebar/SpaceGroups.tsx');
     expect(src).not.toContain('SparkLoader');
-    expect(src).toContain('STATUS_ICON.wait');
+    expect(src).toContain("signOf('needs-you')");
   });
 
-  test('the sidebar needs-you mark is the amber alert, not the spinner', () => {
+  test('the sidebar needs-you mark is the bell of the table, not the spinner', () => {
     const src = read('Sidebar/TopicTree.tsx');
     expect(src).not.toMatch(/<SparkLoader state="waiting"/);
-    expect(src).toContain('STATUS_ICON.wait');
+    expect(src).toContain("signOf('needs-you')");
   });
 
   test('the glyph exposes its status and never spins', () => {
@@ -65,7 +66,7 @@ describe('the chat task card', () => {
     const src = read('Chat/TaskToolCard.tsx');
     expect(src).not.toContain('Hourglass');
     expect(src).not.toContain('CircleCheck,');
-    expect(src).toContain("PHASE_GLYPH[phase] === 'in_progress' ? <TaskActionLoader taskId={detail.taskId} size={12}");
+    expect(src).toContain("PHASE_GLYPH[phase] === 'in_progress' ? <TaskActionLoader taskId={taskId} size={12}");
     expect(src).toContain('<StatusIcon status={PHASE_GLYPH[phase]} className="h-3 w-3" />');
   });
 

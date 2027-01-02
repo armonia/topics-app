@@ -14,7 +14,7 @@ import { DEFAULT_PERSONA } from '../../../ui/fixtures/org/people';
 import { personaOf } from './permissions';
 
 /** Bump when the shape changes: a stored state of another version is dropped. */
-/** 2: the Halley robot's password lives in the vault only (an older save told it in four places). */
+/** 2: the ProtocolloPro robot's password lives in the vault only (an older save told it in four places). */
 export const STATE_VERSION = 2;
 
 export type Theme = 'light' | 'dark';

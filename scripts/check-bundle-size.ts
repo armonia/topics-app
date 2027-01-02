@@ -36,7 +36,7 @@
  */
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { precompressedOrigin, unreachableAssets } from "../server/lib/client-bundle";
+import { precompressedOrigin, unreachableAssets } from "./lib/bundle/client-bundle";
 import { retainedAssets, SWEEP_MIN_AGE_MS } from "./build-client-publish";
 
 const PUBLIC_DIR = "public";
@@ -49,6 +49,35 @@ interface Baseline {
   entry_eager: Budget;
   critical_path: Budget & { files: number };
   total_assets: { raw: number };
+}
+
+/**
+ * What can move the shipped bundle. A change that touches none of these cannot
+ * have grown it, so it cannot be blamed for a budget that main already sat at:
+ * the 20/12 velocity study found check:bundle red on a PR that only touched
+ * `server/` (+669 bytes inherited from the PR before it). Anything not listed
+ * here is judged by the full ratchet, so a missing entry fails closed.
+ */
+const BUNDLE_INPUT_PREFIXES = ["client/", "shared/", "scripts/build-client", "scripts/bundle-baseline.json", "scripts/check-bundle-size.ts"];
+const BUNDLE_INPUT_FILES = ["package.json", "bun.lock", "bun.lockb", "index.html"];
+
+export function touchesBundleInputs(changed: string[]): boolean {
+  return changed.some((f) => BUNDLE_INPUT_FILES.includes(f) || BUNDLE_INPUT_PREFIXES.some((p) => f.startsWith(p)));
+}
+
+/**
+ * Files the change under test carries over the main it sits on (merge-base
+ * diff). `null` when there is no usable base: no git, ref missing, or HEAD IS
+ * the base (a push to main), where the full ratchet has to keep running.
+ */
+export function changedAgainstBase(baseRef: string): string[] | null {
+  const git = (...a: string[]) => Bun.spawnSync(["git", ...a], { stdout: "pipe", stderr: "pipe" });
+  const base = git("rev-parse", "--verify", "-q", `${baseRef}^{commit}`);
+  const head = git("rev-parse", "--verify", "-q", "HEAD^{commit}");
+  if (base.exitCode !== 0 || head.exitCode !== 0 || base.stdout.toString().trim() === head.stdout.toString().trim()) return null;
+  const diff = git("diff", "--name-only", `${baseRef}...HEAD`);
+  if (diff.exitCode !== 0) return null;
+  return diff.stdout.toString().split("\n").filter(Boolean);
 }
 
 /** Borrowed from assert-dev-overlay-stripped.sh: refuse to certify a directory
@@ -258,7 +287,7 @@ export function splitOrphansByAge(
  * a clean copy: 168 files, 0 orphans).
  */
 function orphanAssets(critical: string[]): string[] {
-  // The walk itself lives in `server/lib/client-bundle.ts`, where the publish
+  // The walk itself lives in `scripts/lib/bundle/client-bundle.ts`, where the publish
   // sweep reads it too: what this gate counts and what the sweep deletes have
   // to be the same set, or one of the two is measuring a tree the other one
   // never cleans.
@@ -284,6 +313,15 @@ if (!import.meta.main) {
   // Imported by its bench: the pure pieces above are what gets verified, and an
   // import must not scan the tree nor call `process.exit` as a side effect.
 } else {
+const baseRef = process.argv.find((a) => a.startsWith("--base-ref="))?.slice("--base-ref=".length) || process.env.BUNDLE_BASE_REF || "origin/main";
+const changed = changedAgainstBase(baseRef);
+if (changed && !touchesBundleInputs(changed)) {
+  console.log(
+    `✓ Bundle budget not judged: this change touches nothing that ships in the bundle ` +
+      `(${changed.length} file(s) against ${baseRef}), so it brings no growth.`,
+  );
+  process.exit(0);
+}
 assertBuilt();
 assertFresh();
 

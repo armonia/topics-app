@@ -1,0 +1,61 @@
+/**
+ * The Italian words of what is under way (a command, a file being written, a
+ * call, the checks of a card). They come with the views that read them, not with
+ * the opening page; the English ones are in `i18n-live-en.ts`.
+ */
+import type { Dict } from './i18n-types';
+
+const LIVE_IT: Dict = {
+  'tool.shell.silent': 'Non ha ancora scritto niente',
+  'tool.shell.waiting': "L'uscita non è ancora arrivata",
+  'tool.shell.queued': 'Parte quando finiscono i comandi prima di lui',
+  'tool.shell.line': 'In fila da {elapsed}: il Mac è carico, parte da solo',
+  'tool.shell.lineNow': 'In fila: il Mac è carico, parte da solo',
+  'tool.shell.frozen': 'Fermo da {elapsed}: il Mac è carico, riprende da solo',
+  'tool.shell.frozenNow': 'Fermo: il Mac è carico, riprende da solo',
+  'tool.call.noAnswer': 'Non ha ancora risposto',
+  'tool.call.received': 'Ricevuti {size}',
+  'tool.shell.sleepLeft': ' · sleep: mancano {left}',
+  'tool.writingInput': 'sta scrivendo il comando…',
+  'tool.writingFile': 'sta scrivendo il file…',
+  'tool.writingFile.line': '1 riga finora',
+  'tool.writingFile.lines': '{n} righe finora',
+  'tool.writingFile.before': 'testo da cambiare',
+  'tool.writingFile.after': 'testo nuovo',
+  'tool.writingCall': 'sta preparando la chiamata…',
+  'board.task.checks.running': 'Controlli prima della revisione, in corso',
+  'board.task.checks.runningProgress': 'Controlli prima della revisione, {done} di {total}',
+  'board.task.checks.step.waiting': 'in attesa',
+  'board.task.checks.step.running': 'gira da {elapsed}',
+  'board.task.checks.step.queued': 'in fila da {elapsed}',
+  'board.task.checks.step.frozen': 'fermo da {elapsed}, il Mac è carico',
+  'board.task.checks.step.unknown': 'non misurato',
+  'board.task.checks.step.skipped': 'saltato',
+  'chat.changes.chip': '{n} file',
+  'chat.changes.summaryBranch': '{n} file su {branch}, rispetto a {base}',
+  'chat.changes.summaryTurn': 'Nel turno: {n}',
+  'chat.changes.toMerge': 'da unire',
+  'chat.changes.someToMerge': 'almeno {n} da unire',
+  'chat.changes.merged': 'già uniti',
+  'chat.changes.seeDiff': 'Vedi diff',
+  'chat.changes.merge': 'Unisci in {base}',
+  'chat.changes.discard': 'Scarta',
+  'chat.changes.chipTitle': 'I file che questa conversazione ha scritto o modificato',
+  'chat.changes.openInCard': 'Apri nella card',
+  'chat.changes.outside': 'Fuori dal diff',
+  'effort.auto': 'Auto',
+  'effort.none': 'Nessuno',
+  'effort.minimal': 'Minimo',
+  'effort.low': 'Basso',
+  'effort.medium': 'Medio',
+  'effort.high': 'Alto',
+  'effort.xhigh': 'Molto alto',
+  'effort.max': 'Massimo',
+  'effort.ultra': 'Estremo',
+  'chat.composer.effort': 'Impegno',
+  'chat.composer.fast': 'Veloce',
+  'chat.composer.fastOn': 'acceso',
+  'chat.composer.fastOff': 'spento',
+};
+
+export default LIVE_IT;

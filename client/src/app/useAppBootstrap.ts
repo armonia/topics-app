@@ -1,5 +1,4 @@
 import { useState, useEffect, type ComponentType } from 'react';
-import { mountPersonKeyAlarm } from '../components/personKeyAlarm';
 import { sweepAskDrafts } from '../components/Chat/askDraft';
 import { initDevBundleReload } from '../lib/devBundleReload';
 import { initDevLayoutProbe } from '../lib/devLayoutProbe';
@@ -15,11 +14,12 @@ import { decodeNotifyTarget, openNotifyToken } from '../lib/notify/notifyTarget'
 import { runNotificationAction } from '../lib/notify/notificationAction';
 import { boardNotificationDeps } from '../lib/notify/boardActionDeps';
 import { isTauri } from '../lib/shell';
-import { importCommandPalette } from './commandPaletteChunk';
+import { tauriInvoke } from '../lib/shell/tauri';
+import { loadBlankPanel } from '../lib/blankPanel';
 
 /**
  * The mount-time side effects of the app root that read no state: dev probes,
- * service worker bridges, the ⌘K warm-up and the unload flush. Returns the
+ * service worker bridges, the new tab's code and the unload flush. Returns the
  * DEV-only pane-store overlay once it has loaded (null in production).
  */
 export function useAppBootstrap(): ComponentType | null {
@@ -28,8 +28,6 @@ export function useAppBootstrap(): ComponentType | null {
   // import was fragile: Vite minification could flatten the path string and
   // the strip-assert script would false-green.
   const [DevOverlay, setDevOverlay] = useState<ComponentType | null>(null);
-  // The alarm for the person's signing key lives in a root of its own.
-  useEffect(() => { mountPersonKeyAlarm(); }, []);
   useEffect(() => {
     if (import.meta.env.DEV) {
       void (async () => {
@@ -86,16 +84,13 @@ export function useAppBootstrap(): ComponentType | null {
   // notification».
   useEffect(() => subscribeServiceWorkerBanner(), []);
 
-  // Warm the ⌘K command-palette chunk on idle so its FIRST open is composited
-  // from an already-parsed module (no fetch+eval on the opening frame). Idle-
-  // scheduled so it never competes with the initial paint; guarded for Safari
-  // (no requestIdleCallback) with a setTimeout fallback.
+  // The new tab is one click away from the first frame, and does not wait for
+  // idle; nor does the field over the page (⌘K), which is the same code. It is
+  // asked for as soon as that frame is on screen: until it lands the field works by itself (`Browser/NewTabWaiting`).
   useEffect(() => {
-    const warm = () => { void importCommandPalette().catch(reportLoadFailure); };
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-    if (ric) { const id = ric(warm, { timeout: 3000 }); return () => (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback?.(id); }
-    const t = window.setTimeout(warm, 1500);
-    return () => window.clearTimeout(t);
+    let timer = 0;
+    const frame = requestAnimationFrame(() => { timer = window.setTimeout(() => { loadBlankPanel().catch(reportLoadFailure); }); });
+    return () => { cancelAnimationFrame(frame); window.clearTimeout(timer); };
   }, []);
 
   // Unload-time flush: commit the closes still counting down, THEN flush what
@@ -145,6 +140,14 @@ export function useShellGlobals(toggleSidebar: () => void): void {
   useEffect(() => {
     (window as unknown as { __topicsOpenTask?: (id: string) => void }).__topicsOpenTask =
       (id: string) => { openNotifyToken(id); };
+    // Links received before this global existed (cold launch from a URL); the
+    // call also tells the shell it can deliver directly from now on. An older
+    // shell lacks the command: nothing to collect there.
+    if (isTauri) {
+      tauriInvoke<string[]>('take_deep_link_tokens')
+        .then((tokens) => tokens.forEach(openNotifyToken))
+        .catch(() => {});
+    }
     return () => { delete (window as unknown as { __topicsOpenTask?: (id: string) => void }).__topicsOpenTask; };
   }, []);
 

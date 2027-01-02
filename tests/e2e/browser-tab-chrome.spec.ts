@@ -60,10 +60,9 @@ const HOST = "127.0.0.1";
  * (so the tab label has something to shorten), a declared favicon (the icon
  * slot has a real image to swap out), and two console errors (the red cue).
  *
- * IT DECLARES A `<title>` AND THE TAB STILL WRITES THE ADDRESS, which is not a
- * contradiction: nobody reads that title. Measured on 2026-09-14, a pane opened
- * here on this loopback address never navigates by itself and sits on the
- * new-tab page, so the label is the address the store holds. And this site is
+ * IT DECLARES NO `<title>`, so the tab writes the address. It used to declare
+ * one and count on nobody reading it, which was a race: the server loads the
+ * page too, and a pane that is up early enough hears the title from it. This site is
  * NOT framable as far as the server knows: its probe refuses every loopback
  * address (`isSafePublicUrl`), so a scene that needs the page in a real
  * `<iframe>` has to fake that one answer and confirm the address itself (see
@@ -71,7 +70,7 @@ const HOST = "127.0.0.1";
  * BROWSER-TAB-LABEL-01, on a pane whose title is known.
  */
 function pagina(): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Rapporto</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%233fb984'/%3E%3Ctext x='16' y='23' font-size='20' font-family='sans-serif' text-anchor='middle' fill='%23fff'%3ER%3C/text%3E%3C/svg%3E">
 <style>
  html,body{height:100%;margin:0}
@@ -257,15 +256,9 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     // did not hold.
     await expectNoRowAboveThePage(page, "the restored pane has no row above its page");
 
-    // The three dots live in `opacity-0 group-hover:opacity-100`: without
-    // hovering over the tab the button is there but transparent, and the click
-    // is intercepted by the label underneath. It is not a product defect —
-    // they are three pixels that do not take the address when they are not
-    // needed.
-    await tabDelBrowser(page).hover();
-    await page.getByTestId("browser-tab-menu").click();
-    // The address is the top of the sheet, and on a restored pane it has to be
-    // the address the STORE knows: `browser.url` is still `about:blank` here.
+    // The address is edited on the tab, and on a restored pane it has to be the
+    // address the STORE knows: `browser.url` is still `about:blank` here.
+    await tabDelBrowser(page).getByTestId("pane-tab-label").click();
     await expect(page.getByTestId("browser-tab-address-input")).toHaveValue(`${origin}/rapporto`);
     // The console-error cue does NOT belong here: it depends on the page
     // having loaded and logged something, not on where the address is read.
@@ -396,21 +389,16 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     }
   });
   /**
-   * THE LABEL STAYS, THE ADDRESS DROPS DOWN.
+   * THE TAB IS THE FIELD.
    *
-   * Until 2026-09-06 the click on the active tab swapped the label for an
-   * input, in place. Two things were wrong with that, and neither is cosmetic:
-   * the tab you were typing in stopped naming its page (on a blank pane, which
-   * opens the editor by itself, the tab had no text at all - measured in
-   * `chrome-bar-surface-inventory`, whose contrast sweep collected nothing),
-   * and the field was as wide as a tab while an address is not.
-   *
-   * So the label is never replaced. The address opens in a panel anchored under
-   * the tab, and the assertions below are the four halves of that: the tab
-   * names the page, the panel opens UNDER it seeded with the address, there is
-   * exactly ONE address field in the pane, and Enter still navigates.
+   * Two shapes came before: an input in place of the label (the tab stopped
+   * naming its page, and the field was as narrow as a tab), then a panel under
+   * the tab, with the address written twice. Now the field stands on the tab,
+   * wider than it, and the name stays. How still the text is and how far it
+   * widens are measured in `tab-address-field.spec.ts`; here, that there is
+   * exactly ONE field, on the tab, and that Enter still navigates.
    */
-  test("BROWSER-CHROME-INLINE-01: the tab keeps its name and the address opens in a dropdown under it", async ({ page, request }) => {
+  test("BROWSER-CHROME-INLINE-01: the address is edited on the tab, in one field", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "BROWSER-CHROME-INLINE-01" });
     const origin = site!.origin;
     await resetPaneStore(request, []);
@@ -426,39 +414,38 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     await expect(tab).toContainText(label, { timeout: 60_000 });
     await expectNoRowAboveThePage(page, "a loaded pane has no row above its page");
 
-    // (b) The click on the tab you are ALREADY in opens the dropdown, seeded
-    //     with the address, and the label is still there underneath.
+    // (b) The click on the tab you are ALREADY in makes its address writable.
     await tab.getByTestId("pane-tab-label").click();
-    const dropdown = page.getByTestId("tab-sheet");
-    await expect(dropdown, "the dropdown opens under the tab").toBeVisible({ timeout: 10_000 });
-    await expect(tab, "the label is not replaced by the field").toContainText(label);
+    const field = page.getByTestId("tab-address-field");
+    await expect(field, "the tab becomes the field").toBeVisible({ timeout: 10_000 });
     const editor = page.getByTestId("browser-tab-address-input");
     await expect(editor).toHaveValue(`${origin}/rapporto`);
+    await expect(page.getByTestId("tab-sheet"), "no panel of commands with it").toHaveCount(0);
 
-    // ...UNDER the tab, which is a geometric claim and is checked as one: the
-    // panel's top edge is at or below the tab's bottom edge.
+    // ...ON the tab, which is a geometric claim and is checked as one: the
+    // editor stands inside the tab's own row, and the field covers the tab.
     const tabBox = (await tab.boundingBox())!;
-    const panelBox = (await dropdown.boundingBox())!;
-    expect(
-      panelBox.y,
-      "the panel is anchored to the bottom edge of the tab",
-    ).toBeGreaterThanOrEqual(tabBox.y + tabBox.height - 2);
-    // ...and it is at least as wide as the tab it hangs from.
-    expect(panelBox.width).toBeGreaterThanOrEqual(Math.min(tabBox.width, 480) - 1);
+    await expect.poll(async () => (await field.boundingBox())!.width, { message: "at least as wide as its tab" })
+      .toBeGreaterThanOrEqual(tabBox.width - 1);
+    const fieldBox = (await field.boundingBox())!;
+    const editorBox = (await editor.boundingBox())!;
+    expect(Math.abs(fieldBox.y - tabBox.y), "the field starts where the tab starts").toBeLessThanOrEqual(1);
+    expect(editorBox.y).toBeGreaterThanOrEqual(tabBox.y - 1);
+    expect(editorBox.y + editorBox.height).toBeLessThanOrEqual(tabBox.y + tabBox.height + 1);
 
-    // EXACTLY ONE ADDRESS FIELD, and it is not a row: opening the sheet must
+    // EXACTLY ONE ADDRESS FIELD, and it is not a row: editing must
     // not push the page down to make room for a second one.
-    await expectNoRowAboveThePage(page, "opening the sheet brings no row over the page");
+    await expectNoRowAboveThePage(page, "editing the address brings no row over the page");
     await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(1);
 
     // Escape closes it and gives nothing back but the label.
     await editor.press("Escape");
-    await expect(dropdown).toHaveCount(0);
+    await expect(field).toHaveCount(0);
     await expect(tab).toContainText(label);
 
     // Enter navigates, and the tab follows.
     await tab.getByTestId("pane-tab-label").click();
-    await expect(dropdown).toBeVisible({ timeout: 10_000 });
+    await expect(field).toBeVisible({ timeout: 10_000 });
     await editor.fill(`${origin}/seconda-pagina`);
     await editor.press("Enter");
     await expect(tab, "the tab writes where it went").toContainText(/seconda-pagina/, { timeout: 60_000 });
@@ -511,7 +498,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     await namedTab.click();
     await expect(namedTab).toHaveAttribute("data-active", "true", { timeout: 15_000 });
     await expect(namedTab).toContainText(/Rapporto/, { timeout: 30_000 });
-    await expect(namedTab, "the active tab must not be labelled with the host")
+    await expect(namedTab.getByTestId("pane-tab-label"), "the active tab must not be labelled with the host")
       .not.toContainText(new RegExp(host.replace(/\./g, "\\.")));
 
     // The tab that has none falls back to the address.
@@ -555,8 +542,11 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
         await goToApp(p);
         const projectTab = p.getByTestId(`pane-tab-project:${encodeURIComponent(project)}`);
         await expect(projectTab).toBeVisible({ timeout: 30_000 });
-        await projectTab.click();
-        await expect(p.locator(`[data-browser-pane="${ctx}"]`)).toBeVisible({ timeout: 30_000 });
+        // The second page comes back on the project by itself: a click on the tab already in front writes its path (TABSHEET-01).
+        const inside = p.locator(`[data-browser-pane="${ctx}"]`);
+        const back = await inside.waitFor({ state: "visible", timeout: 8_000 }).then(() => true, () => false);
+        if (!back) await projectTab.click();
+        await expect(inside).toBeVisible({ timeout: 30_000 });
       };
 
       await clipDiConsegna({
@@ -576,33 +566,39 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
 
           // 1. THE TAB SAYS WHICH PAGE IT IS, and it is the active one.
           await expect(tab).toContainText(/Rapporto/, { timeout: 60_000 });
-          await expect(tab, "the active tab is not labelled with the host").not.toContainText(hostPattern);
+          await expect(tab.getByTestId("pane-tab-label"), "the active tab is not labelled with the host").not.toContainText(hostPattern);
+          // The address stands beside the name, quieter (BROWSER-TAB-ADDRESS-01).
+          await expect(tab.getByTestId("pane-tab-address")).toContainText(hostPattern);
           await beat(page, 1400);
 
           // 2. THE ADDRESS AT REST: the hover card, which is where it is read
           //    without opening anything. It is not the system tooltip
           //    (`TooltipDelegate` redraws it), so the film can show it.
-          await tab.hover();
           const hoverCard = page.getByTestId("app-tooltip");
-          await expect(hoverCard).toBeVisible({ timeout: 15_000 });
-          await expect(hoverCard, "the hover card carries the whole address").toContainText(hostPattern);
+          // On the name and on the address beside it: the words of the tab answer as one.
+          for (const words of ["pane-tab-label", "pane-tab-address"]) {
+            await tab.getByTestId(words).hover();
+            await expect(hoverCard, words).toBeVisible({ timeout: 15_000 });
+            await expect(hoverCard, "the hover card carries the whole address").toContainText(hostPattern);
+            await page.mouse.move(0, 700);
+            await expect(hoverCard).toHaveCount(0);
+          }
           await beat(page, 1600);
 
-          // 3. THE CLICK ON THE TAB YOU ARE ALREADY IN opens the dropdown under
-          //    it, seeded with the address, and the label goes on naming the
-          //    page: it is never replaced by the field.
+          // 3. THE CLICK ON THE TAB YOU ARE ALREADY IN makes the address
+          //    writable where it is written, and the name stays beside it.
           await tab.getByTestId("pane-tab-label").click();
-          const dropdown = page.getByTestId("tab-sheet");
-          await expect(dropdown).toBeVisible({ timeout: 15_000 });
+          const field = page.getByTestId("tab-address-field");
+          await expect(field).toBeVisible({ timeout: 15_000 });
           await expect(page.getByTestId("browser-tab-address-input")).toHaveValue(`${origin}/rapporto`);
-          await expect(tab, "the label is not replaced by the field").toContainText(/Rapporto/);
-          // ONE address field, in the sheet: nothing pushes the page down.
-          await expectNoRowAboveThePage(page, "the open sheet brings no row over the page");
+          await expect(page.getByTestId("tab-address-name"), "the name stays beside the field").toContainText(/Rapporto/);
+          // ONE address field, on the tab: nothing pushes the page down.
+          await expectNoRowAboveThePage(page, "the open field brings no row over the page");
           await beat(page, 1800);
 
           // 4. Escape gives the pane back, and the tab is where it was.
           await page.getByTestId("browser-tab-address-input").press("Escape");
-          await expect(dropdown).toHaveCount(0);
+          await expect(field).toHaveCount(0);
           await expect(tab).toContainText(/Rapporto/);
           await beat(page, 1200);
         },
@@ -652,13 +648,13 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     // Park the focus somewhere else, so the browser tab is the one you are NOT in.
     await dashboardTab.click();
     await expect(browserTab).toHaveAttribute("data-active", "false", { timeout: 15_000 });
-    await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("tab-address-field")).toHaveCount(0);
 
     // The first click brings you there, and only that.
     await browserTab.getByTestId("pane-tab-label").click();
     await expect(browserTab).toHaveAttribute("data-active", "true", { timeout: 15_000 });
     await expect(
-      page.getByTestId("tab-sheet"),
+      page.locator('[data-testid="tab-address-field"], [data-testid="tab-sheet"]'),
       "reaching a tab must not open its address",
     ).toHaveCount(0);
 
@@ -672,17 +668,16 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     // up. Measured: one run in two red here without it, green on retry.
     await expect(page.locator(`[data-browser-pane="${ctx}"]`)).toBeVisible({ timeout: 30_000 });
     await browserTab.getByTestId("pane-tab-label").click();
-    await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("tab-address-field")).toBeVisible({ timeout: 15_000 });
   });
 
   /**
-   * (d) A BLANK PANE OPENS THE DROPDOWN BY ITSELF, and still has no second field.
+   * (d) A BLANK PANE HAS ONE FIELD, and it is the new tab's own.
    *
-   * `RemoteBrowserPanel` auto-focuses the address of a pane that has nowhere to
-   * go. That used to blank the tab's label (the label WAS the input); now the
-   * tab says "New tab" and the panel hangs under it.
+   * The tab's sheet used to open by itself on the address, with a second field
+   * for the same thing a few pixels above the first.
    */
-  test("BROWSER-TAB-LABEL-03: a blank pane opens its address by itself, and the toolbar stays away", async ({ page, request }) => {
+  test("BROWSER-TAB-LABEL-03: a blank pane offers one field, its own, and the tab's sheet stays closed", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "BROWSER-TAB-LABEL-03" });
     const paneId = `browser:blank-${Date.now()}`;
     // Seeded WITHOUT a title, which is what the product actually writes: a
@@ -708,13 +703,12 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     // in-place editor could not do: it left the label blank.
     // In the app's language: the e2e project runs `it-IT`, and a fresh settings
     // row follows the browser locale.
-    await expect(tab).toContainText(/New tab|Nuova scheda/, { timeout: 30_000 });
-    await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 30_000 });
-    // The pane's ONLY address field is the one in the dropdown.
+    await expect(tab).toContainText(/New tab|Nuova tab/, { timeout: 30_000 });
+    // The pane's ONLY field is the new tab's, and it has the caret.
+    await expect(page.getByTestId("browser-new-tab-input")).toBeFocused({ timeout: 30_000 });
     await expectNoRowAboveThePage(page, "a blank pane has no row above its page");
-    await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(1);
-    // And the tab is still readable while the panel is open.
-    await expect(tab).toContainText(/New tab|Nuova scheda/);
+    await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("browser-tab-address-input")).toHaveCount(0);
   });
 
   /**
@@ -757,11 +751,14 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     await waitForTopicVisible(page, topic.id);
     await mountPane(page, topic.id, transport);
 
-    await tabDelBrowser(page).hover();
-    await page.getByTestId("browser-tab-menu").click();
+    await tabDelBrowser(page).getByTestId("pane-tab-label").click();
     const address = page.getByTestId("browser-tab-address-input");
     await expect(address).toHaveValue(`file://${file}`, { timeout: 60_000 });
+    await page.keyboard.press("Escape");
+    await expect(address).toHaveCount(0);
 
+    await tabDelBrowser(page).hover();
+    await page.getByTestId("browser-tab-menu").click();
     await page.getByTestId("browser-tab-copy-url").click();
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied))
@@ -771,13 +768,13 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
   });
 
   /**
-   * TOPIC-BROWSER-02 — ONE SURFACE, AND IT OPENS AS A SHEET.
+   * TOPIC-BROWSER-02 — TWO DOORS, NO THIRD PLACE.
    *
    * A tab's chrome used to live in four places: the row above the page, the
-   * three-dots menu, the address portal, and the tab. The requirement says ONE
-   * is left, and the way to falsify it is to demand that every command be
-   * reachable without opening anything else: the commands are looked for INSIDE
-   * the sheet, so one that went back behind a dropdown tomorrow would not be
+   * three-dots menu, the address portal, and the tab. The click edits the
+   * address on the tab, the dots give the commands, and the way to falsify it is
+   * to demand that every command be reachable from there without opening
+   * anything else: the commands are looked for INSIDE the sheet, so one that went back behind a dropdown tomorrow would not be
    * found here.
    *
    * ZOOM, DEVICE AND THE CONSOLE ARE NOT ASSERTED, and that is a fact about the
@@ -794,7 +791,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
    * false in Chromium: it never ran, so it was removed rather than kept as
    * scenery. The download half is in `browser-ws-streaming.spec.ts`.
    */
-  test("TOPIC-BROWSER-02: one click on the tab gives the address ready, with the commands in plain sight", async ({ page, request }) => {
+  test("TOPIC-BROWSER-02: one click on the tab gives the address ready, and its dots the commands", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "TOPIC-BROWSER-02" });
     const origin = site!.origin;
     await resetPaneStore(request, []);
@@ -820,29 +817,30 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     const tab = tabDelBrowser(page);
     await expect(tab).toContainText(label, { timeout: 60_000 });
     const sheet = page.getByTestId("tab-sheet");
+    const field = page.getByTestId("tab-address-field");
     const address = page.getByTestId("browser-tab-address-input");
 
     // 0. THE PAGE IS LOADED, IN A FRAME. Opened on a loopback address, the pane
     //    does not navigate by itself: measured on this branch AND on main, no
     //    `nav` leaves the client and the pane sits on the new-tab page while
     //    the tab shows the address from the store. So the address is confirmed
-    //    once from the sheet, as a person would, and the scene waits for the
+    //    once from the tab, as a person would, and the scene waits for the
     //    frame instead of assuming it.
     await tab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await expect(field).toBeVisible({ timeout: 10_000 });
     await address.fill(`${origin}/rapporto`);
     await address.press("Enter");
-    await expect(sheet).toHaveCount(0);
+    await expect(field).toHaveCount(0);
     const frame = page.getByTestId("browser-iframe").first();
     await expect(frame).toBeVisible({ timeout: 30_000 });
     await expect(frame).toHaveAttribute("src", `${origin}/rapporto`);
     await expectNoRowAboveThePage(page, "at rest the page starts at the pane's own edge");
 
-    // 1. THE CLICK ON THE TAB OPENS THE SHEET, address focused AND SELECTED.
+    // 1. THE CLICK ON THE TAB EDITS ITS ADDRESS, focused AND SELECTED.
     //    "Focused" alone is not the requirement: without the selection,
     //    rewriting the address costs an extra keystroke every single time.
     await tab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await expect(field).toBeVisible({ timeout: 10_000 });
     await expect(address).toBeFocused();
     const allSelected = await address.evaluate((el) => {
       const i = el as HTMLInputElement;
@@ -850,9 +848,12 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     });
     expect(allSelected, "the whole address is selected").toBe(true);
 
-    // 2. THE COMMANDS ARE IN THE SHEET, not behind another menu. Looked for as
-    //    DESCENDANTS of it: a command that went back into a portalled dropdown
-    //    would not be inside this subtree.
+    // 2. THE COMMANDS ARE ONE STEP AWAY, in place of the field and not behind
+    //    another menu. Looked for as DESCENDANTS of the sheet: a command that
+    //    went back into a portalled dropdown would not be inside this subtree.
+    await field.getByTestId("tab-address-menu").click();
+    await expect(sheet).toBeVisible({ timeout: 10_000 });
+    await expect(address, "the commands take the field's place").toHaveCount(0);
     await expect(sheet.getByTestId("browser-tab-back")).toBeVisible();
     await expect(sheet.getByTestId("browser-tab-forward")).toBeVisible();
     await expect(sheet.getByTestId("browser-tab-copy-url")).toBeVisible();
@@ -860,31 +861,36 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     // page down while the sheet is open.
     await expectNoRowAboveThePage(page, "the sheet does not push the page down");
 
+    // ESC CLOSES FROM A BUTTON OF THE SHEET TOO. A click on any button takes
+    // the focus with it (to BODY on WebKit), and until the sheet listened on
+    // the document an Esc from there did nothing: the sheet stayed, and on the
+    // desktop app the page stayed frozen under it.
+    await sheet.getByTestId("browser-tab-copy-url").click();
+    await page.keyboard.press("Escape");
+    await expect(sheet, "Esc from a button of the sheet closes it").toHaveCount(0);
+    await tab.getByTestId("pane-tab-label").click();
+    await expect(field).toBeVisible({ timeout: 10_000 });
+
     // 3. ESC DOES NOT NAVIGATE. An edited, unconfirmed address is thrown away:
     //    the tab stays where it was.
     await address.fill(`${origin}/seconda-pagina`);
     await address.press("Escape");
-    await expect(sheet).toHaveCount(0);
+    await expect(field).toHaveCount(0);
     await expect(tab, "the tab stayed on the page it was on").toContainText(/rapporto/);
     await expect(tab).not.toContainText(/seconda-pagina/);
 
-    // 4. ESC CLOSES FROM A BUTTON OF THE SHEET TOO, not only from the address
-    //    field. A click on any button takes the focus off the field (to BODY
-    //    on WebKit), and until the sheet listened on the document an Esc from
-    //    there did nothing: the sheet stayed, and on the desktop app the page
-    //    stayed frozen under it.
+    // 4. ESC CLOSES FROM THE FIELD'S OWN BUTTON TOO, not only from the text.
     await tab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toBeVisible({ timeout: 10_000 });
-    await sheet.getByTestId("browser-tab-copy-url").click();
-    await expect(address, "the focus left the address field").not.toBeFocused();
+    await expect(field).toBeVisible({ timeout: 10_000 });
+    await field.getByTestId("tab-address-menu").focus();
     await page.keyboard.press("Escape");
-    await expect(sheet, "Esc from a button of the sheet closes it").toHaveCount(0);
+    await expect(field, "Esc from the dots of the field closes it").toHaveCount(0);
 
     // 5. A CLICK ON THE PAGE CLOSES WITHOUT NAVIGATING. The page of this site
     //    is a cross-origin IFRAME (`hostedIframe`, step 0), and a pointerdown
     //    inside a frame is dispatched to the frame's document, never to the
-    //    app's: the sheet did not hear it, stayed open and let the focus go into
-    //    the page. The aim point is checked to be ON THE FRAME before the sheet
+    //    app's: the field did not hear it, stayed open and let the focus go into
+    //    the page. The aim point is checked to be ON THE FRAME before the field
     //    opens - a click on any other element of the app would close the sheet
     //    even without the fix, and the step would prove nothing.
     const frameBox = (await frame.boundingBox())!;
@@ -893,42 +899,39 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     expect(hit, "the aim point is on the page's frame").toBe("IFRAME");
 
     await tab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toBeVisible({ timeout: 10_000 });
-    const sheetBox = (await sheet.boundingBox())!;
+    await expect(field).toBeVisible({ timeout: 10_000 });
+    const fieldBox = (await field.boundingBox())!;
     expect(
-      aim.x > sheetBox.x + sheetBox.width || aim.y > sheetBox.y + sheetBox.height,
-      "the aim point is outside the sheet",
+      aim.x > fieldBox.x + fieldBox.width || aim.y > fieldBox.y + fieldBox.height,
+      "the aim point is outside the field",
     ).toBe(true);
     await address.fill(`${origin}/seconda-pagina`);
     await page.mouse.click(aim.x, aim.y);
-    await expect(sheet, "a click on the page closes the sheet").toHaveCount(0);
+    await expect(field, "a click on the page closes the field").toHaveCount(0);
     await expect(tab, "the tab stayed on the page it was on").toContainText(/rapporto/);
     await expect(tab).not.toContainText(/seconda-pagina/);
-    // ...and the frame takes the pointer again once the sheet is gone.
+    // ...and the frame takes the pointer again once the field is gone.
     await expect
       .poll(() => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName ?? null, aim))
       .toBe("IFRAME");
 
-    // 6. A RIGHT CLICK IN THE SHEET IS THE SHEET'S. The sheet is portalled, and
-    //    React bubbles along the component tree: the contextmenu reached the
-    //    TAB and opened the tab's menu over the field (`fromThisTab`).
+    // 6. A RIGHT CLICK IN THE FIELD IS THE FIELD'S. It is portalled, and React
+    //    bubbles along the component tree: the contextmenu reached the TAB and
+    //    opened its commands over the field (`fromThisTab`).
     await tab.getByTestId("pane-tab-label").click();
-    await expect(sheet).toBeVisible({ timeout: 10_000 });
-    const menusBefore = await page.getByRole("menu").count();
+    await expect(field).toBeVisible({ timeout: 10_000 });
     await address.click({ button: "right" });
-    await expect(page.getByRole("menu"), "the tab's menu does not open from inside the sheet").toHaveCount(menusBefore);
-    await expect(sheet).toBeVisible();
+    await expect(field).toBeVisible();
+    await expect(sheet, "the tab's commands do not open from inside the field").toHaveCount(0);
     await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
+    await expect(field).toHaveCount(0);
 
-    // 7. THE RIGHT CLICK ON THE TAB OPENS THE SAME SHEET (TABSHEET-01), from
-    //    the commands door: the address is there without the caret, and no
-    //    other panel of commands opens with it - the old dropdown is gone.
+    // 7. THE RIGHT CLICK ON THE TAB IS THE OTHER DOOR (TABSHEET-01): the
+    //    commands, with no address field and no other panel with them.
     await tab.click({ button: "right" });
     await expect(sheet).toBeVisible({ timeout: 10_000 });
     await expect(sheet).toHaveAttribute("data-door", "commands");
-    await expect(address).toBeVisible();
-    await expect(address).not.toBeFocused();
+    await expect(address).toHaveCount(0);
     await expect(page.locator('[role="menu"]:not([data-testid="tab-sheet-commands"])'), "no second panel of commands").toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(sheet).toHaveCount(0);
@@ -943,8 +946,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
    * click-outside listeners lived in the body: for that window the sheet was
    * deaf. The Esc of the window was lost, and the sheet came up afterwards over
    * whatever came next, taking the caret and the next Esc too. The window is
-   * widest where nothing warmed the chunk - a blank pane opens its sheet by
-   * itself, with no pointer near the tab - and measured on the setup of
+   * widest where nothing warmed the chunk, and measured on the setup of
    * LAYOUT-40 (`pane-zoom.spec.ts`, 2026-09-14) the sheet surfaced under a zoom
    * and took the Esc that was closing it.
    *
@@ -955,7 +957,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
    * with no key, the sheet does come up, so the second half cannot be green
    * because the click opened nothing.
    */
-  test("TOPIC-BROWSER-02b: the sheet hears Esc before its body has loaded", async ({ page, browser, request }) => {
+  test("TOPIC-BROWSER-02b: the field hears Esc before its chunk has loaded", async ({ page, browser, request }) => {
     test.info().annotations.push({ type: "spec", description: "TOPIC-BROWSER-02" });
     const openedAt = Date.now();
     const paneId = `browser:cold-${openedAt}`;
@@ -966,8 +968,8 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
       groupOrder: ["group:default"],
       closedStack: [],
     }));
-    // The body of every tab's sheet is one lazy chunk (`Shared/TabSheetBody`).
-    const body = /\/assets\/TabSheetBody-[^/]*\.js$/;
+    // The field is one lazy chunk (`Shared/TabAddressField`).
+    const body = /\/assets\/TabAddressField-[^/]*\.js$/;
 
     /** Open the sheet with its body held back, and hand back the function that
      *  lets the body through. One page per call: a second load in the same
@@ -983,7 +985,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
       const arrived = p.waitForResponse(body);
       await tab.getByTestId("pane-tab-label").click();
       await expect.poll(() => asked, { timeout: 10_000 }).toBe(true);
-      await expect(p.getByTestId("tab-sheet"), "held back, the body has drawn nothing").toHaveCount(0);
+      await expect(p.getByTestId("tab-address-field"), "held back, the body has drawn nothing").toHaveCount(0);
       return async () => { letThrough(); await (await arrived).finished(); };
     };
 
@@ -994,7 +996,7 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
       const other = await control.newPage();
       const release = await openOnAColdBody(other);
       await release();
-      await expect(other.getByTestId("tab-sheet"), "the click opened the sheet").toBeVisible({ timeout: 10_000 });
+      await expect(other.getByTestId("tab-address-field"), "the click opened the field").toBeVisible({ timeout: 10_000 });
     } finally {
       await control.close();
     }
@@ -1009,12 +1011,12 @@ test.describe("BROWSER-TAB-CHROME: the tab carries the address, the icon and the
     const cameBack = await page.evaluate(() => new Promise<boolean>((done) => {
       const since = performance.now();
       const look = () => {
-        if (document.querySelector('[data-testid="tab-sheet"]')) return done(true);
+        if (document.querySelector('[data-testid="tab-address-field"]')) return done(true);
         if (performance.now() - since > 1_500) return done(false);
         requestAnimationFrame(look);
       };
       look();
     }));
-    expect(cameBack, "the Esc pressed while the body was loading closed the sheet").toBe(false);
+    expect(cameBack, "the Esc pressed while the chunk was loading closed the field").toBe(false);
   });
 });

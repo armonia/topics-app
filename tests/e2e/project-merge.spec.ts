@@ -99,15 +99,22 @@ async function showGlobalBoard(page: Page) {
     localStorage.setItem("topics.board.showDone", "true");
   });
   await page.reload();
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   // The boards of earlier steps stay mounted behind their tabs (a device copy of the pane store
   // brings them back on reload): only the one on screen is this step's, so every handle is scoped to it.
   const onScreen = (testId: string) => page.locator(`[data-testid="${testId}"]:visible`).first();
   await expect(onScreen("kanban-board")).toBeVisible({ timeout: 15_000 });
-  await onScreen("board-view-list").click();
-  await onScreen("board-group-by").click();
+  /** On the bar, or in the board's sheet when the bar has no room for it. */
+  const command = async (testId: string) => {
+    if (!(await onScreen(testId).isVisible())) await onScreen("board-filters-open").click();
+    return onScreen(testId);
+  };
+  await (await command("board-view-list")).click();
+  await (await command("board-group-by")).click();
   await page.getByRole("option", { name: "Progetto", exact: true }).click();
+  if (await onScreen("board-filters-sheet").isVisible()) await page.keyboard.press("Escape");
+  await expect(page.locator('[data-testid="board-filters-sheet"]:visible')).toHaveCount(0);
 }
 
 /** The parent's own board, in its project window. */
@@ -137,7 +144,7 @@ async function showParentBoard(page: Page) {
   if ((await tab.count()) > 0) {
     await tab.first().click();
   } else {
-    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    const item = await openAddMenuItem(page, "new-tab-create-kanban");
 await item.click();
   }
   await expect(projectBoard).toBeVisible({ timeout: 15_000 });

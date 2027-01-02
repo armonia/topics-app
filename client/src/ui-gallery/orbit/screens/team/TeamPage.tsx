@@ -1,5 +1,5 @@
 /**
- * orbit-team: the teams of ORBIT one under the other, each with how many
+ * orbit-team: the teams of VERDEA one under the other, each with how many
  * people it has, the cards they hold and what waits for them (a team of one
  * says it on the person's own line), and its members (a person with their
  * avatar and the «Responsabile» badge, the leader named there and nowhere
@@ -69,7 +69,7 @@ export function TeamPage({ ctx }: { ctx: ScreenCtx }) {
                 <button
                   type="button"
                   onClick={() => ctx.go(SP.teamOf(g.id))}
-                  className="group inline-flex items-center gap-1 rounded-md text-body-lg font-semibold text-app-text hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+                  className="group inline-flex items-center gap-1 rounded-md text-body-lg font-semibold text-app-text hover:text-primary"
                 >
                   {g.id === world().people.agentsTeam.id && <AgentMark size={22} />}
                   <span className={g.id === world().people.agentsTeam.id ? 'ml-1' : undefined}>{teamLabel(ctx, g.id)}</span>

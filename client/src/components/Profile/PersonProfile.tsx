@@ -1,11 +1,14 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
-import { peopleApi, type PersonWithProfile, type PersonSummary } from '@/lib/api';
+import { ApiError, peopleApi, type PersonWithProfile } from '@/lib/api';
 import { useT } from '@/hooks/useT';
 import { ProfileHeader, ProfileTopicsStats } from './ProfileHeader';
 import { PeopleList } from './PeopleList';
 import { ProfileDropdown } from './ProfileDropdown';
 import { FriendshipBar } from './FriendshipBar';
+import { NotRead } from '../Shared/NotRead';
+import { useFollowList } from './useFollowList';
 
 /**
  * SOMEBODY ELSE'S PROFILE: the same page as yours, minus what is yours alone.
@@ -32,36 +35,28 @@ export function PersonProfile({ personId, onBack }: { personId: string; onBack: 
   const [loaded, setLoaded] = useState<{ id: string; persona: PersonWithProfile | null }>(
     { id: '', persona: null },
   );
-  const [missing, setMissing] = useState<string | null>(null);
+  /** Whose read was refused, and why when it was not the person's own choice (a 404). */
+  const [refused, setRefused] = useState<{ id: string; round: number; why: string | null } | null>(null);
   const [tab, setTab] = useState<'followers' | 'following' | null>(null);
-  const [listed, setListed] = useState<{ tab: string; people: PersonSummary[] } | null>(null);
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     let canceled = false;
     peopleApi.get(personId).then(
       (p) => { if (!canceled) setLoaded({ id: personId, persona: p }); },
-      () => { if (!canceled) setMissing(personId); },
+      (e: unknown) => { if (!canceled) setRefused({ id: personId, round, why: e instanceof ApiError && e.status === 404 ? null : e instanceof Error ? e.message : String(e) }); },
     );
     return () => { canceled = true; };
-  }, [personId]);
+  }, [personId, round]);
 
-  useEffect(() => {
-    if (!tab) return;
-    let canceled = false;
-    const request = tab === 'followers' ? peopleApi.followers(personId) : peopleApi.following(personId);
-    request.then(
-      ({ people }) => { if (!canceled) setListed({ tab, people }); },
-      () => { if (!canceled) setListed({ tab, people: [] }); },
-    );
-    return () => { canceled = true; };
-  }, [tab, personId]);
+  const follows = useFollowList(personId, tab);
 
   const openList = useCallback((s: 'followers' | 'following') => () => {
     setTab((cur) => (cur === s ? null : s));
   }, []);
 
   const persona = loaded.id === personId ? loaded.persona : null;
-  const list = listed?.tab === tab ? listed.people : null;
+  const refusal = refused?.id === personId && refused.round === round ? refused : null;
 
   return (
     <div data-testid="person-profile" className="space-y-5">
@@ -75,7 +70,13 @@ export function PersonProfile({ personId, onBack }: { personId: string; onBack: 
         {t('profile.back')}
       </button>
 
-      {missing === personId && (
+      {refusal && refusal.why !== null && (
+        <div data-testid="person-profile-error">
+          <NotRead source={{ state: 'failed', reread: () => setRound((n) => n + 1) }} title={t('profile.failedOther')} body={t('profile.failedWhy', { why: refusal.why })} testId="person-profile-again" />
+        </div>
+      )}
+
+      {refusal && refusal.why === null && (
         <p data-testid="person-profile-missing" className="text-prose text-app-text-muted">
           {t('profile.notFound')}
         </p>
@@ -88,15 +89,16 @@ export function PersonProfile({ personId, onBack }: { personId: string; onBack: 
             onChanged={(p) => setLoaded({ id: personId, persona: p })}
             onOpenFollowers={persona.counts ? openList('followers') : undefined}
             onOpenFollowing={persona.counts ? openList('following') : undefined}
-            panel={tab && list ? (
+            panel={tab ? (
               <ProfileDropdown
                 title={tab === 'followers' ? t('profile.followers') : t('profile.following')}
                 onClose={() => setTab(null)}
                 testId={`person-panel-${tab}`}
               >
                 <PeopleList
-                  people={list}
-                  emptyText={t('profile.followers.private')}
+                  people={follows.people}
+                  source={follows.source}
+                  emptyText={t(follows.hidden ? 'profile.followers.private' : 'profile.followers.none')}
                   testId={`person-list-${tab}`}
                 />
               </ProfileDropdown>

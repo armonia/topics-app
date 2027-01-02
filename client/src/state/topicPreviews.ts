@@ -1,6 +1,12 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { stripSilentMarker } from '../lib/silentMarker';
 import { apiFetch } from '../lib/shell/net';
 import { createKeyedListeners } from '../lib/keyedListeners';
+import { createThrottledLocalWriter } from '../lib/throttledLocalWrite';
+import { readableErrorText } from '../../../shared/error-text';
+import { readableAnswers } from '../../../shared/open-questions';
+import { withoutFormulas } from '../../../shared/session-message';
+import type { MessageParty } from '../../../shared/types';
 
 /**
  * L'anteprima dell'ultimo messaggio di ogni chat, per la riga di sidebar.
@@ -57,11 +63,15 @@ export const TOPIC_PREVIEW_SOURCE_MAX = 600;
  *  storia delle chat): impalcatura, non un messaggio. Il server le esclude già in SQL; qui serve per il canale WS. */
 const CONTEXT_ENVELOPE_PREFIX = '[Chat messages since your last reply';
 
+export type PreviewSender = Pick<MessageParty, 'kind' | 'name'>;
+
 export interface TopicPreview {
   /** Testo già potato e troncato: pronto da mettere in una riga da 11px. */
   text: string;
   /** Chi ha parlato per ultimo. `user` = l'ha scritto l'umano di questo client. */
   role: 'user' | 'assistant';
+  /** The other session that wrote the line, when it was not the person (CHAT-AGENTMSG-05). */
+  from?: PreviewSender;
   /** Epoch ms del messaggio. Serve a NON far vincere un frame arrivato tardi. */
   at: number;
 }
@@ -84,7 +94,10 @@ export function cleanPreviewText(raw: string): string {
   // ciascuna riscorre tutto il testo. Il server tronca già a 600 caratteri, il
   // WS no — di qui passa il `content` intero, fino a 158.122 caratteri per il
   // messaggio più lungo in archivio. Vedi TOPIC_PREVIEW_SOURCE_MAX per la misura.
-  let s = raw.length > TOPIC_PREVIEW_SOURCE_MAX ? raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX) : raw;
+  // The answer to an open question reads as «question → choice», never with the id the agent gets.
+  let s = stripSilentMarker(readableErrorText(readableAnswers(raw.slice(0, TOPIC_PREVIEW_SOURCE_MAX))));
+  // A mention travels as a code (`<@123>`, `<#123>`, `<:name:123>`): nobody reads who it is from there.
+  s = s.replace(/<(?:@[!&]?|#|a?:\w+:)\d+>/g, ' ').replace(/<(https?:\/\/[^>\s]+)>/g, '$1');
   // I blocchi di codice non stanno in una riga da 11px, e di solito SONO il
   // messaggio: via il blocco intero, resta la frase che lo introduceva. Anche la
   // recinzione APERTA — è così che arriva un turno tagliato a metà.
@@ -156,6 +169,7 @@ function readCache(): Record<string, TopicPreview> {
         text: p.text,
         role: p.role === 'user' ? 'user' : 'assistant',
         at: typeof p.at === 'number' ? p.at : 0,
+        ...(p.from?.kind ? { from: p.from } : {}),
       };
     }
     return out;
@@ -164,27 +178,17 @@ function readCache(): Record<string, TopicPreview> {
   }
 }
 
-let cacheTimer: ReturnType<typeof setTimeout> | null = null;
 /**
- * Scrittura DIFFERITA. `applyMessagePreview` gira per ogni `message:new` di ogni
- * finestra aperta: serializzare la mappa lì dentro metterebbe un `JSON.stringify`
- * sul percorso caldo dello streaming. Un solo giro d'orologio dopo l'ultimo
- * cambiamento è abbastanza — l'unico lettore è il boot successivo.
+ * DEFERRED write: at once the first time, then once a minute, page hide
+ * included. Previews move on every message of every chat, the only reader is
+ * the next boot, and WebKit's journal keeps every rewrite (STORAGE-WAL-01).
  */
+const cacheWriter = createThrottledLocalWriter({ key: CACHE_KEY, debounceMs: 60_000, firstWriteImmediate: true });
+
 function scheduleCacheWrite(): void {
-  if (typeof localStorage === 'undefined') return;
-  if (cacheTimer) return;
-  cacheTimer = setTimeout(() => {
-    cacheTimer = null;
-    try {
-      const entries = Object.entries(state)
-        .sort((a, b) => b[1].at - a[1].at)
-        .slice(0, CACHE_MAX_TOPICS);
-      localStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
-    } catch {
-      /* localStorage pieno: la prossima sessione riparte dalla rete, come prima */
-    }
-  }, 1000);
+  cacheWriter.write(() => JSON.stringify(Object.fromEntries(
+    Object.entries(state).sort((a, b) => b[1].at - a[1].at).slice(0, CACHE_MAX_TOPICS),
+  )));
 }
 
 let state: Record<string, TopicPreview> = typeof localStorage === 'undefined' ? {} : readCache();
@@ -230,10 +234,11 @@ export function applyMessagePreview(
   role: 'user' | 'assistant',
   rawText: string,
   at: number = Date.now(),
+  from?: PreviewSender,
 ): void {
   if (!topicId || !rawText) return;
   if (rawText.startsWith(CONTEXT_ENVELOPE_PREFIX)) return;
-  const text = cleanPreviewText(rawText);
+  const text = cleanPreviewText(from ? withoutFormulas(rawText.slice(0, TOPIC_PREVIEW_SOURCE_MAX)) : rawText);
   // Restava solo impalcatura (un messaggio tutto codice): meglio una riga muta
   // che una riga di rumore — e soprattutto meglio dell'anteprima PRECEDENTE
   // cancellata da una stringa vuota.
@@ -242,8 +247,8 @@ export function applyMessagePreview(
   // Fuori ordine: l'idratazione del boot legge dal DB e può atterrare DOPO un
   // `message:new` più recente. Il più vecchio non deve poter vincere.
   if (prev && prev.at > at) return;
-  if (prev && prev.text === text && prev.role === role) return;
-  state[topicId] = { text, role, at };
+  if (prev && prev.text === text && prev.role === role && prev.from?.name === from?.name && prev.from?.kind === from?.kind) return;
+  state[topicId] = { text, role, at, ...(from ? { from: { kind: from.kind, name: from.name } } : {}) };
   scheduleCacheWrite();
   perTopic.emit(topicId);
 }
@@ -285,10 +290,19 @@ export function clearTopicPreview(topicId: string): void {
  */
 export async function hydrateTopicPreviews(opts?: { archived?: boolean }): Promise<void> {
   try {
+    await hydrateOnce(opts);
+  } finally {
+    // Loaded, whatever it found: a row with no preview now is a row with none to come.
+    if (!opts?.archived) markPreviewsSettled();
+  }
+}
+
+async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
+  try {
     const res = await apiFetch(`/api/topics/previews${opts?.archived ? '?archived=1' : ''}`);
     if (!res.ok) return;
     const data = (await res.json()) as {
-      previews?: Record<string, { text?: string; role?: string; at?: number }>;
+      previews?: Record<string, { text?: string; role?: string; at?: number; from?: PreviewSender }>;
     };
     for (const [topicId, p] of Object.entries(data.previews ?? {})) {
       if (!p?.text) continue;
@@ -297,6 +311,7 @@ export async function hydrateTopicPreviews(opts?: { archived?: boolean }): Promi
         p.role === 'user' ? 'user' : 'assistant',
         p.text,
         typeof p.at === 'number' ? p.at : 0,
+        p.from,
       );
     }
   } catch {
@@ -320,7 +335,23 @@ export function useTopicPreview(topicId: string | undefined): TopicPreview | und
  */
 export function __resetTopicPreviews(): void {
   state = {};
+  previewsSettled = false;
   perTopic.clear();
-  if (cacheTimer) { clearTimeout(cacheTimer); cacheTimer = null; }
+  cacheWriter.discard();
   try { localStorage.removeItem(CACHE_KEY); } catch { /* niente localStorage */ }
+}
+
+// Whether the boot load of the previews has finished. A row with no preview reserves its subline until then
+// (so the name does not jump when the preview lands) and gives it back after (card 76c69af7).
+// A device that already keeps previews knows now: waiting for the server there moved those names at every reload.
+let previewsSettled = Object.keys(state).length > 0;
+const settledListeners = new Set<() => void>();
+function markPreviewsSettled(): void {
+  if (previewsSettled) return;
+  previewsSettled = true;
+  settledListeners.forEach((fn) => fn());
+}
+export function usePreviewsSettled(): boolean {
+  const subscribe = useCallback((fn: () => void) => { settledListeners.add(fn); return () => { settledListeners.delete(fn); }; }, []);
+  return useSyncExternalStore(subscribe, () => previewsSettled, () => previewsSettled);
 }

@@ -10,23 +10,23 @@
 - [x] 0.7 Sottocard create con parent bc16fce8: abcf591b, 67b79973, 95e14847, 417e8c5e, 6bf531bb
 
 ## 1. Chat: il turno e le sue azioni (sottocard «chat-turno»)
-- [ ] 1.1 CHAT-USAB-01 testata del turno
-- [ ] 1.2 CHAT-USAB-02 comando in cima e spiegazione all'hover
-- [ ] 1.3 CHAT-USAB-03 anteprima dei percorsi
-- [ ] 1.4 CHAT-USAB-04 ragionamento al suo posto, aperto
-- [ ] 1.5 CHAT-USAB-07 linea del sotto-agente
-- [ ] 1.6 CHAT-USAB-09 primo clic sul riepilogo
-- [ ] 1.7 CHAT-USAB-12 toolbar nel perimetro del messaggio
-- [ ] 1.8 CHAT-USAB-13 azioni su un livello
+- [x] 1.1 CHAT-USAB-01 testata del turno
+- [x] 1.2 CHAT-USAB-02 comando in cima e spiegazione all'hover
+- [x] 1.3 CHAT-USAB-03 anteprima dei percorsi
+- [x] 1.4 CHAT-USAB-04 ragionamento al suo posto, aperto
+- [x] 1.5 CHAT-USAB-07 linea del sotto-agente
+- [x] 1.6 CHAT-USAB-09 primo clic sul riepilogo
+- [x] 1.7 CHAT-USAB-12 toolbar nel perimetro del messaggio
+- [x] 1.8 CHAT-USAB-13 azioni su un livello
 
 ## 2. Chat: numeri, lingua, 375 (sottocard «chat-dettagli»)
-- [ ] 2.1 CHAT-USAB-05 barra dei metadati solo all'hover
-- [ ] 2.2 CHAT-USAB-10 una lingua sola
-- [ ] 2.3 CHAT-USAB-11 una durata sola
-- [ ] 2.4 CHAT-USAB-15 righe intere a 375
-- [ ] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
-- [ ] 2.6 CHAT-USAB-17 composer a 375
-- [ ] 2.7 CHAT-USAB-18 numeri con etichetta
+- [x] 2.1 CHAT-USAB-05 riga dei metadati sempre visibile e coerente
+- [x] 2.2 CHAT-USAB-10 una lingua sola
+- [x] 2.3 CHAT-USAB-11 una durata sola (barra «4m 12s» con title «Durata del turno: dalla richiesta all'ultima uscita», gruppo «in strumenti 1m 29s»; `evidence/prima-dopo-1440.jpg`)
+- [x] 2.4 CHAT-USAB-15 righe intere a 375 (durate e costi misurati dentro 375, nessuno tagliato: `evidence/chat-measurements.json`, `evidence/prima-dopo-375.jpg`)
+- [x] 2.5 CHAT-USAB-16 «vai in fondo» fuori dal testo
+- [x] 2.6 CHAT-USAB-17 composer a 375 (segnaposto «Messaggio…» su una riga; modello «Automatico» intero al posto di «Automatico…», nome completo nel title e nel menu)
+- [x] 2.7 CHAT-USAB-18 numeri con etichetta
 
 ## 3. Tab e testata (sottocard «tab»)
 - [x] 3.0 Fonti degli indicatori per tab e piano di caduta delle larghezze (`tab-indicators.md`, residuo di 95e14847)
@@ -42,7 +42,7 @@
 
 ## 4. Sidebar (sottocard «sidebar»)
 - [ ] 4.1 LAYOUT-USAB-05 tre tile uguali
-- [ ] 4.2 LAYOUT-USAB-08 ora sulla riga del titolo
+- [x] 4.2 LAYOUT-USAB-08 ora sulla riga del titolo
 - [ ] 4.3 LAYOUT-USAB-09 figlio sotto il genitore
 
 ## 5. File (sottocard «file»)

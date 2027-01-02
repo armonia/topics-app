@@ -18,17 +18,21 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { readJson } from '../lib/readJson';
 import { startVisibleInterval } from './documentVisibility';
 import { setGateWaits } from './gateWaits';
-import { automationWaitsOf, type AutomationWait } from '../lib/hubGates';
-import { contradictions, failedJobs, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
+import { hubLook, type HubLook } from '../lib/automationFaults';
+import { bellAutomations } from '../lib/bellAutomations';
+import type { AutomationWait } from '../lib/hubGates';
+import { contradictions, jarvisLinks, type Contradiction, type FailedJob, type JarvisLinks } from '../lib/hubSystem';
 
 export interface BellExtras {
   failed: FailedJob[];
   automations: AutomationWait[];
   contradictions: Contradiction[];
   jarvis: JarvisLinks | null;
+  /** The hub's rows, for the number of Agents; null until the list is read. */
+  look: HubLook | null;
 }
 
-export const NO_BELL_EXTRAS: BellExtras = { failed: [], automations: [], contradictions: [], jarvis: null };
+export const NO_BELL_EXTRAS: BellExtras = { failed: [], automations: [], contradictions: [], jarvis: null, look: null };
 
 /** The small reads (contradictions, links) are refreshed this often while a window is visible. */
 const SMALL_REFRESH_MS = 300_000;
@@ -80,11 +84,12 @@ export function refreshBellExtras(automationsKey: string | null, force = false):
     if (readAutomations && nothingToList) {
       next.failed = [];
       next.automations = [];
+      next.look = { rows: [], silent: 0 };
       automationsReadFor = automationsKey;
       setGateWaits(0);
     } else if (automations !== undefined && automations !== null) {
-      next.failed = failedJobs(automations);
-      next.automations = automationWaitsOf(automations);
+      Object.assign(next, bellAutomations(automations));
+      next.look = hubLook(automations);
       automationsReadFor = automationsKey;
       setGateWaits(next.automations.filter((a) => a.gate).length);
     }
@@ -106,6 +111,7 @@ export function rereadBellExtras(): Promise<void> {
 /** The hub went silent: nothing of what it said stays listed. */
 export function clearBellExtras(): void {
   automationsReadFor = null;
+  lastKey = null;
   queued = null;
   if (state !== NO_BELL_EXTRAS) publish(NO_BELL_EXTRAS);
 }
@@ -122,6 +128,8 @@ export function useBellExtras(answering: boolean, automationsKey: string | null)
   );
   useEffect(() => {
     if (!answering) { clearBellExtras(); return; }
+    // Counters lost while the hub answers on the rest are no news: nothing to read again.
+    if (automationsKey === null && lastKey !== null) return;
     void refreshBellExtras(automationsKey);
   }, [answering, automationsKey]);
   useEffect(() => {

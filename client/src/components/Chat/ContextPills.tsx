@@ -1,5 +1,6 @@
 import { X, BookOpen, Braces, FileText } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import '../../lib/i18n-surface-words';
 
 interface ContextFile {
   name: string;
@@ -17,12 +18,13 @@ interface ContextPillsProps {
 }
 
 export function ContextPills({ files, onRemove, onToggle, excludedPaths, compact = false }: ContextPillsProps) {
+  const tr = useT();
   if (files.length === 0) return null;
 
   return (
     <div data-testid="context-pills" className={`flex items-center gap-1.5 overflow-x-auto scrollbar-hide ${compact ? '' : 'px-3 py-1.5 border-t border-app-border'}`}>
       {!compact && (
-        <span className="text-mini text-app-text-muted font-medium mr-0.5 flex-shrink-0">Context</span>
+        <span className="text-mini text-app-text-muted font-medium mr-0.5 flex-shrink-0">{tr('chat.composer.context')}</span>
       )}
       {files.map(file => (
         <ContextPill
@@ -65,7 +67,7 @@ function ContextPill({ file, excluded, onToggle, onRemove }: {
         excluded ? excludedStyle : activeStyles[file.type]
       } ${onToggle ? 'cursor-pointer hover:brightness-95 dark:hover:brightness-110' : ''}`}
       onClick={onToggle}
-      title={`${file.path}${file.tokens ? ` (~${file.tokens} tokens)` : ''}${excluded ? ' (excluded)' : ''}`}
+      title={`${file.path}${file.tokens ? ` (${tr('names.aboutTokens', { n: file.tokens })})` : ''}${excluded ? ` (${tr('names.excluded')})` : ''}`}
     >
       {icon}
       <span className="truncate max-w-25">{file.name}</span>

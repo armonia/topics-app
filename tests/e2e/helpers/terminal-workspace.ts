@@ -14,7 +14,7 @@
  * stavano insieme, nessun numero di shard poteva scendere sotto la loro somma.
  */
 
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { TerminalPage } from "../fixtures/terminal.fixture";
 import {
   createTopic,
@@ -146,7 +146,8 @@ export async function gotoTerminalProject(page: Page, topicName: string): Promis
   // La topic serve solo a garantire che un gruppo di pane esista: se non c'è, i
   // test aprono comunque la shell nella finestra del progetto.
   const topicItem = page.getByRole("treeitem", { name: topicName });
-  await topicItem.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+  // No wait for the row: in the TERMUI cases it never shows up, and waiting for
+  // it cost its whole timeout on every one of them (card 1f83ce0f).
   if (await topicItem.isVisible()) {
     await topicItem.click();
     await page
@@ -172,6 +173,11 @@ export async function gotoTerminalProject(page: Page, topicName: string): Promis
  * cura è un budget più largo dove serve, non un a-capo mandato alla shell per
  * farle ristampare il prompt (quello sì nasconderebbe una perdita vera).
  */
+/** The «+» of a project's row, wherever the row draws it: a level up or down its markup is not a contract. */
+export function projectRowPlus(page: Page): Locator {
+  return page.locator(".row-card", { has: page.locator(projectRowSelector()) }).first().getByTestId("new-tab-button");
+}
+
 /**
  * The GESTURE alone: «+» on the project row, then «Shell».         allow-italian: quoted UI string
  *
@@ -196,14 +202,14 @@ export async function clickAddShell(page: Page): Promise<void> {
   const projectHeader = page.locator(projectRowSelector()).first();
   // The "+" is `opacity-0` until the row is hovered.
   await projectHeader.hover();
-  const addBtn = projectHeader.locator("..").locator(labeledButton("Add to project")).first();
+  const addBtn = projectRowPlus(page);
   await addBtn.waitFor({ state: "visible", timeout: 5000 });
   await addBtn.click();
 
   // Testid and not `getByRole("button", { name: "Shell" })`: PaneAddMenu rows
   // declare `role="menuitem"` inside a `role="menu"`, so the implicit button
   // role no longer exists. The testid is the stable contract.
-  const shellBtn = page.getByTestId("pane-add-menu-shell");
+  const shellBtn = page.getByTestId("new-tab-create-shell");
   await shellBtn.waitFor({ state: "visible", timeout: 5000 });
   await shellBtn.click();
 }

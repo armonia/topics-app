@@ -3,7 +3,7 @@
  *
  * They live in their own file rather than in `ToolCards.tsx` for a measurable
  * reason: adding them took that file from 794 to 834 lines and broke the
- * `check:bloat` threshold. Raising the threshold was not the cure. These four
+ * `check:bloat` threshold. Raising the threshold was not the cure. These
  * cards share nothing with the others except the place they used to sit in.
  *
  * Why they exist: measured 2026-08-25 against the real transcripts on this
@@ -12,36 +12,23 @@
  */
 import { ClampedPre, ResultPre } from './ToolCards';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
-
-/** `SendMessage`: who wrote to whom. The body sits below, like every long row;
- *  the recipient goes on top, because that is what you scan for when rereading. */
-export function AgentMessageCard({ to, message, result }: {
-  to: string; summary?: string; message?: string; result?: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-2 text-mini">
-        <span className="text-app-text-muted">a</span>
-        <span className="font-mono text-app-text">{to}</span>
-      </div>
-      {message && <ClampedPre text={message} />}
-      {result && <ResultPre text={result} />}
-    </div>
-  );
-}
+import { useBackgroundShell } from '../../hooks/useBackgroundShell';
+import { LiveShellTail } from './LiveShellTail';
 
 /** `ListAgents` / `TaskOutput` / `TaskStop`. One card, because the row states
  *  the same shape of thing: which operation, on whom, and what came back. */
-export function AgentControlCard({ op, target, result }: {
-  op: 'list' | 'output' | 'stop'; target?: string; result?: string;
+export function AgentControlCard({ op, target, result, sessionKey }: {
+  op: 'list' | 'output' | 'stop'; target?: string; result?: string; sessionKey?: string;
 }) {
+  // Reading a shell: what it prints meanwhile. A target that is an agent is not in the registry, and draws nothing.
+  const live = useBackgroundShell(op === 'output' && !result ? target : undefined, sessionKey);
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2 text-mini">
         <span className="font-mono text-app-text">{op}</span>
         {target && <span className="font-mono text-app-text-secondary break-all">{target}</span>}
       </div>
-      {result && <ClampedPre text={result} />}
+      {result ? <ClampedPre text={result} /> : <LiveShellTail live={live} variant="body" />}
     </div>
   );
 }

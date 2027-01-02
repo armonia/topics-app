@@ -22,6 +22,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { blockedBy, drawerBlockedBy } from "./helpers/card-wait";
 
 hermetic(test);
 
@@ -122,7 +123,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     // is not among the fetched tasks, and yet the chip names it — i.e. it does
     // not come from there.
     await expect(page.locator("[data-task-card]")).toHaveCount(2);
-    await expect(card.getByTestId("card-blocked-by")).toContainText(`aspetta: ${STEP}`);
+    await expect(blockedBy(card)).toContainText(STEP);
     await beat(page, 2200);
 
     // In the drawer the chip sits IN LINE, not buried in the ⋯ menu, and it
@@ -135,11 +136,13 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     const drawer = page.getByTestId("task-detail-drawer");
     await expect(drawer).toBeVisible({ timeout: 10000 });
     await drawer.getByTestId("task-details-toggle").click();
-    const chip = drawer.getByTestId("task-blocked-by-chip");
-    await expect(chip).toContainText(`aspetta: ${STEP}`);
+    await expect(drawerBlockedBy(drawer)).toContainText(STEP);
     await beat(page, 2000);
-    await chip.click();
-    await expect(page.getByTestId("task-blocker-picker")).toBeVisible({ timeout: 5000 });
+    // The chip opens the picker; with the chain the edit is its own key.
+    const chip = drawer.getByTestId("task-blocked-by-chip");
+    const chained = (await chip.count()) === 0;
+    await (chained ? drawer.getByTestId("card-chain-edit") : chip).click();
+    await expect(page.getByTestId(chained ? "chain-menu" : "task-blocker-picker")).toBeVisible({ timeout: 5000 });
     await beat(page, 2000);
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -151,7 +154,7 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
       data: { status: "done" },
     });
     expect(done.ok()).toBe(true);
-    await expect(card.getByTestId("card-blocked-by")).toHaveCount(0, { timeout: 10000 });
+    await expect(blockedBy(card)).toHaveCount(0, { timeout: 10000 });
     await beat(page, 2200);
   });
 
@@ -191,21 +194,28 @@ test.describe("Chip «aspetta: …» · bloccante fuori dalla lista", () => {
     await openWaitingGroup(page);
     const card = page.locator(`[data-task-card="${blocked.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
-    await expect(card.getByTestId("card-blocked-by")).toContainText(`aspetta: ${SHORT_BLOCKER}`);
+    await expect(blockedBy(card)).toContainText(SHORT_BLOCKER);
     // The shape of the fix: no row of buttons on the card, one compact key.
     await expect(card.getByTestId("task-choices")).toHaveCount(0);
     await expect(card.getByTestId("task-choices-menu")).toBeVisible();
     await beat(page, 1600);
 
     // `card.click()` with no position: Playwright lands on the geometric
-    // centre. That is the whole point of the test.
+    // centre. That is the whole point of the test. On a short card the name of
+    // the blocker is there: the click opens a card, this one or the one it
+    // waits for, and writes on neither.
     await card.click();
     const drawer = page.getByTestId("task-detail-drawer");
+    await expect(drawer).toBeVisible({ timeout: 10000 });
+    await expect(drawer).toContainText(new RegExp(`${SHORT_BLOCKED}|${SHORT_BLOCKER}`));
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden({ timeout: 5000 });
+    await card.getByText(SHORT_BLOCKED, { exact: true }).click();
     await expect(drawer).toBeVisible({ timeout: 10000 });
     expect(writes, `il click ha scritto sui task: ${writes.join(", ")}`).toEqual([]);
     await drawer.getByTestId("task-details-toggle").click();
     // Still blocked after the click: the chip is the state, not the drawing.
-    await expect(drawer.getByTestId("task-blocked-by-chip")).toContainText(`aspetta: ${SHORT_BLOCKER}`);
+    await expect(drawerBlockedBy(drawer)).toContainText(SHORT_BLOCKER);
     // For extenso the row is still there, in the drawer: nothing was lost, it
     // moved to the surface you reach on purpose. That surface is now the
     // delivery band, where the lifecycle choices live; the STATE (the chip

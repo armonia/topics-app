@@ -77,8 +77,11 @@ export function PlanSection() {
       const r = await apiFetch('/api/billing/checkout', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        // Without the interface mark the server does not read the request as the person's, signed or not.
+        headers: { 'Content-Type': 'application/json', 'X-Topics-Action-Origin': 'interface' },
         body: JSON.stringify({ seats: postiValidi(posti) }),
+        // With a key registered the server refuses it unsigned: this click may ask for the signature.
+        personGesture: true,
       });
       const b = await r.json().catch(() => null) as { ok?: boolean; url?: string; code?: string } | null;
       if (!r.ok || !b?.ok || !b.url) { setErrore(chiaveErroreCheckout(b?.code)); return; }
@@ -124,7 +127,7 @@ export function PlanSection() {
   }, [gettone, carica]);
 
   const rimuovi = useCallback(async () => {
-    if (!await conferma({ title: t('plan.remove'), body: t('plan.removeConfirm') })) return;
+    if (!await conferma({ title: t('plan.remove'), body: t('plan.removeConfirm'), irreversible: true })) return;
     setInCorso(true);
     try {
       await apiFetch('/api/license', { method: 'DELETE', credentials: 'same-origin' });
@@ -136,7 +139,7 @@ export function PlanSection() {
 
   if (!piano) return null;
 
-  const campo = 'flex-1 min-w-0 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text outline-none focus:border-app-accent focus-visible:ring-1 focus-visible:ring-app-accent coarse:min-h-11';
+  const campo = 'flex-1 min-w-0 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text coarse:min-h-11';
   const bottone = 'flex-shrink-0 rounded border border-app-border px-2 py-1 text-mini text-app-text hover:bg-app-hover disabled:opacity-50 coarse:min-h-11 coarse:min-w-11';
 
   const giorni = giorniAllaScadenza(piano.expiresAt, Date.now());
@@ -195,7 +198,7 @@ export function PlanSection() {
               value={posti}
               onChange={(e) => setPosti(Number(e.target.value))}
               onBlur={() => setPosti(postiValidi(posti))}
-              className="w-16 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text outline-none focus:border-app-accent coarse:min-h-11"
+              className="w-16 rounded border border-app-border bg-app-bg px-2 py-1 text-compact text-app-text coarse:min-h-11"
             />
             <button disabled={inCorso} onClick={() => void compra()} className={`${bottone} ml-auto`}>
               {t('plan.subscribe')}

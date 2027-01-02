@@ -1,5 +1,5 @@
 /**
- * ORBIT edition: the page after «Esci» in the menu of the person. The preview
+ * VERDEA edition: the page after «Esci» in the menu of the person. The preview
  * has no accounts, so signing out keeps everything the reader changed and this
  * page is the way back in: «Rientra» goes to «Da fare». (allow-italian: quotes the Italian interface)
  */

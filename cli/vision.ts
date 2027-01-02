@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describeImage, pointObject } from "../server/integrations/moondream-client";
+import { describeImage, pointObject } from "../runtime/lib/moondream-client";
 
 /** `topics vision <image> [question] [--long] [--point <object>]`: cloud vision as text. */
 export async function runVision(args: string[]): Promise<{ code: number; out: string }> {

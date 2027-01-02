@@ -29,10 +29,11 @@
  */
 import { useCallback, useEffect } from 'react';
 import type { Pane, PaneGroup } from '../../../types';
-import { createPaneId } from '../../../state/pane/adapters';
+import { clearViewTombstone, createPaneId, getProjectPathFromPaneId } from '../../../state/pane/adapters';
+import { takeFileForProject } from '../../../lib/newTabLaunch';
 import { basename } from '../../../lib/path-utils';
 import { shouldHandleOpenFile, shouldHandleOpenDiff } from '../fileOpenScope';
-import { planOpenPane } from './paneOpenPlan';
+import { openFileRequest, planOpenPane } from './paneOpenPlan';
 
 export interface UseProjectFileOpenArgs {
   /** Id della pane sotto cui questa ProjectWindow è montata nel layout padre. */
@@ -74,6 +75,10 @@ export function useProjectFileOpen({
         newPane,
         opts,
       );
+      // A diff and a process log have the same id every time: closed a moment
+      // ago and opened again, the tab would not survive a reload.
+      const projectPath = getProjectPathFromPaneId(wrapperPaneId);
+      if (projectPath && plan.kind !== 'focus') clearViewTombstone(projectPath, newPane.id);
       if (plan.kind === 'focus') {
         if (!plan.groupId) return;
         const gid = plan.groupId;
@@ -108,19 +113,8 @@ export function useProjectFileOpen({
   );
 
   const openFile = useCallback((path: string) => {
-    applyPlan(
-      {
-        id: createPaneId('file'),
-        type: 'file',
-        filePath: path,
-        title: basename(path) || path,
-        preview: true,
-      },
-      {
-        matchExisting: p => p.type === 'file' && p.filePath === path,
-        replacePreviewOfType: 'file',
-      },
-    );
+    const req = openFileRequest(path, createPaneId('file'), basename(path) || path);
+    applyPlan(req.pane, req.opts);
   }, [applyPlan]);
 
   const openDiff = useCallback((filePath: string, diffProjectPath: string) => {
@@ -156,7 +150,7 @@ export function useProjectFileOpen({
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { path?: string; topicId?: string };
+      const detail = (e as CustomEvent).detail as { path?: string; topicId?: string; diffProjectPath?: string };
       if (!detail?.path) return;
       // SCOPE to THIS project window. 'open-file' is a GLOBAL window event and
       // every mounted project window subscribes to it — so with two projects in
@@ -165,11 +159,26 @@ export function useProjectFileOpen({
       // `shouldHandleOpenFile`; mirrors the projectPath scoping the
       // global-tab:focus-inner listener already uses.
       if (!shouldHandleOpenFile(detail, wrapperPaneId, focusedPanelIdRef.current)) return;
-      openFile(detail.path);
+      // «Compare» of a file's tab: the same diff Git opens.
+      if (detail.diffProjectPath) openDiff(detail.path.slice(detail.diffProjectPath.length + 1), detail.diffProjectPath);
+      else openFile(detail.path);
     };
     window.addEventListener('open-file', handler);
     return () => window.removeEventListener('open-file', handler);
-  }, [openFile, wrapperPaneId, focusedPanelIdRef]);
+  }, [openFile, openDiff, wrapperPaneId, focusedPanelIdRef]);
+
+  // A file asked of this window from another one (NEWTAB-ARC-05): already
+  // waiting when the window mounts, or announced while it is open.
+  useEffect(() => {
+    const take = () => {
+      const projectPath = getProjectPathFromPaneId(wrapperPaneId);
+      const path = projectPath ? takeFileForProject(projectPath) : undefined;
+      if (path) openFile(path);
+    };
+    take();
+    window.addEventListener('topics:project-file-waiting', take);
+    return () => window.removeEventListener('topics:project-file-waiting', take);
+  }, [openFile, wrapperPaneId]);
 
   useEffect(() => {
     const handler = (e: Event) => {

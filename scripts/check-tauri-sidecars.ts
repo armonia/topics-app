@@ -1,18 +1,18 @@
 /**
  * ARE THE TAURI SIDECARS HERE? If not, `cargo check` has NOT COMPILED anything.
  *
- * `bun run check:sidecars` reports, `bun run check:sidecars -- --fix` (or
+ * `bun run check sidecars` reports, `bun run check sidecars -- --fix` (or
  * `bun run sidecars:sync`) provisions them from the main checkout.
  *
  * ── Why a gate that only speaks ─────────────────────────────────────────────
  * `desktop-tauri/src-tauri/binaries/` is not tracked, so a dispatch worktree is
  * born without it and tauri-build stops on
  *
- *     resource path `binaries/topics-server-aarch64-apple-darwin` doesn't exist
+ *     resource path `binaries/topics-server-rust-aarch64-apple-darwin` doesn't exist
  *
  * which reads like a broken build and is really a missing setup. Worktrees
  * created after card 175735ba get the sidecars cloned in
- * (`server/services/worktree-sidecars.ts`); this is the net for the ones born
+ * (`scripts/lib/git/worktree-sidecars.ts`); this is the net for the ones born
  * before, and for a checkout that never built them at all.
  *
  * Exit 97 is the same "NOT MEASURED" code `check-client-deps.ts` uses: it is
@@ -24,7 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import {
   provisionTauriSidecars,
   SIDECAR_DIR_REL,
-} from "../server/services/worktree-sidecars";
+} from "./lib/git/worktree-sidecars";
 
 /** Must stay equal to `server/services/review-checks.ts`. */
 const NOT_MEASURED_EXIT = 97;

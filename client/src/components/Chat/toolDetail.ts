@@ -15,6 +15,9 @@ import { workKindOf } from './workKind';
 import { parseToolCallDetail } from '../../../../shared/tool-call-detail';
 import { deriveToolDetail, goalStepsAsTodo, isGoalStepsTool, isSetGoalTool, pageHost } from '../../../../shared/tool-detail';
 import { phraseFor } from '../../state/toolPhraseFallback';
+import { bareToolName } from '../../../../shared/tool-name';
+import { sayDoing, type Tr } from '../../lib/doing';
+import { taskTitleIn } from '../../../../shared/task-tool';
 
 export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
   // A failed call opened nothing. The SDK path keeps the detail it built at
@@ -35,12 +38,13 @@ export function resolveToolDetail(tc: ToolCall): ToolCallDetail {
       const todo = goalStepsAsTodo(result.data.args);
       if (todo) return todo;
     }
-    // Same for the browser openings stored before they had a type of their own
-    // (CHAT-BROWSER-03): the url is in `detail.args` when history trimmed `args`.
+    // Same for the browser openings (CHAT-BROWSER-03) and the messages to
+    // another session (CHAT-AGENTMSG-03) stored before they had a type of their
+    // own: what they carry is in `detail.args` when history trimmed `args`.
     if (result.ok && result.data.type === 'mcp') {
-      const browser = deriveToolDetail(tc.name, { ...result.data.args, ...tc.args }, tc.result ?? result.data.result,
+      const typed = deriveToolDetail(tc.name, { ...result.data.args, ...tc.args }, tc.result ?? result.data.result,
         { failed: tc.status === 'error' });
-      if (browser.type === 'browser') return browser;
+      if (typed.type === 'browser' || typed.type === 'agent_message') return typed;
     }
     // A detail the server could not type is now KEPT as `unknown` instead of
     // being deleted (server/utils.ts), so nothing is lost on the wire. The
@@ -149,9 +153,6 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
   switch (detail.type) {
     case 'shell': {
       const name = 'Shell';
-      // The model's own "Run unit tests" reads better than the command; the
-      // command stays on hover and, whole, in the open card.
-      if (detail.description) return { name, summary: detail.description, tooltip: detail.command };
       return { name, summary: stripLeadingCd(detail.command) };
     }
     case 'read':
@@ -189,7 +190,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       return { name: SUB_AGENT_LABEL, ...(summary ? { summary } : {}), ...(tooltip ? { tooltip } : {}) };
     }
     case 'task_card':
-      return { name: 'Card', summary: typeof detail.args?.text === 'string' ? detail.args.text : detail.taskId };
+      return { name: 'Card', summary: typeof detail.args?.text === 'string' ? detail.args.text : taskTitleIn(detail.result) ?? detail.taskId };
     case 'plan':
       return { name: 'Plan', summary: planSummary(detail.text) };
     case 'mcp':
@@ -199,7 +200,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       }
       // "topics · task_get" told a reader nothing; the sentence does
       // (`shared/tool-phrase.ts`), and the full name stays on hover.
-      return { name: phraseFor(rawName ?? detail.tool, detail.tool, detail.args).text, tooltip: `${detail.server} · ${detail.tool}` };
+      return { name: bareToolName(detail.tool).replace(/_/g, ' '), tooltip: `${detail.server} · ${detail.tool}` };
     case 'monitor':
       return { name: 'Monitor', summary: detail.description || detail.command || detail.wsUrl };
     case 'wait':
@@ -242,7 +243,7 @@ function labelOf(detail: ToolCallDetail, rawName?: string): { name: string; summ
       // A bare "Tool" row is unreadable — the sentence from its own name
       // stands on its own; the provider's raw name stays on hover.
       if (!rawName) return { name: 'Tool', summary: summarizeArgs(detail.raw.args) };
-      return { name: phraseFor(rawName, rawName, detail.raw.args).text, tooltip: rawName };
+      return { name: bareToolName(rawName).replace(/_/g, ' '), tooltip: rawName };
     }
   }
 }
@@ -292,4 +293,37 @@ export function elideMiddle(p: string, max: number = PATH_MAX): string {
   const tail = parts.slice(-2).join('/');
   const short = `${head}/…/${tail}`;
   return short.length < p.length ? short : p;
+}
+
+/**
+ * What a row's call does, as the sentence every surface uses (`lib/doing.ts`),
+ * and what is left to say beside it. `null` for the rows whose own name and
+ * subject already are the sentence: a sub-agent, a plan, a question, a view, a skill.
+ */
+export function rowSentence(tr: Tr, tc: ToolCall, detail: ToolCallDetail, cardTitle?: string): { text: string; beside?: string } | null {
+  switch (detail.type) {
+    case 'shell':
+      return {
+        text: sayDoing(tr, phraseFor(tc.name, { ...tc.args, command: detail.command, description: detail.description, run_in_background: detail.background })),
+        beside: stripLeadingCd(detail.command),
+      };
+    case 'read': case 'edit': case 'write': {
+      const folder = stripCwd(detail.filePath).split('/').slice(0, -1).join('/');
+      return { text: sayDoing(tr, phraseFor(tc.name, { file_path: detail.filePath })), ...(folder ? { beside: folder } : {}) };
+    }
+    case 'search':
+      return { text: sayDoing(tr, phraseFor(tc.name, { ...tc.args, pattern: detail.query, query: detail.query })) };
+    case 'fetch':
+      return { text: sayDoing(tr, phraseFor(tc.name, { url: detail.url })), beside: detail.url };
+    case 'task_card':
+      return { text: sayDoing(tr, phraseFor(tc.name, { ...detail.args, task_id: detail.taskId }), (ref) => (ref === detail.taskId ? cardTitle : undefined)) };
+    case 'mcp':
+      return isSetGoalTool(detail.tool) ? null : { text: sayDoing(tr, phraseFor(tc.name, { ...detail.args, ...tc.args })) };
+    case 'wait': case 'bash_output': case 'kill_shell': case 'notebook_edit': case 'agent_message': case 'agent_control':
+      return { text: sayDoing(tr, phraseFor(tc.name, tc.args)) };
+    case 'unknown':
+      return tc.name ? { text: sayDoing(tr, phraseFor(tc.name, detail.raw.args ?? tc.args)) } : null;
+    default:
+      return null;
+  }
 }

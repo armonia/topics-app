@@ -9,8 +9,9 @@
  * redraws from the settings the route answers, never from what it hoped to
  * write.
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { Info } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { readJson } from '../../lib/readJson';
 import { apiFetch } from '../../lib/shell/net';
@@ -170,7 +171,7 @@ export function SystemStartup() {
       {row.skills!.map((skill) => (
         <li key={skill.name} data-testid="startup-skill" data-skill={skill.name} data-state={skill.state ?? 'other'}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="min-w-0 flex-1 basis-32 truncate text-mini text-app-text" title={skill.name}>{skill.name}</span>
+            <span className="min-w-0 flex-1 basis-32 truncate text-mini text-app-text">{skill.name}</span>
             {skill.tokens !== null && <span className="flex-shrink-0 text-mini tabular-nums text-app-text-muted">{tokens(skill.tokens)}</span>}
             {savingLine(`skill:${skill.name}`)}
             <Segmented<SkillState>
@@ -220,10 +221,11 @@ export function SystemStartup() {
         // The wrapper carries the test id and takes the row's free width; the label inside it truncates.
         <span data-testid={`startup-expand-${row.kind}`} data-open={String(expanded)} className="flex min-w-0 flex-1">
           <Button
-            variant="ghost" icon={expanded ? ChevronDown : ChevronRight} expanded={expanded} onClick={() => toggle(row.key)}
+            variant="ghost" expanded={expanded} onClick={() => toggle(row.key)}
             className="-ml-2.5 max-w-full"
             trailing={<span className="flex-shrink-0 font-normal text-mini text-app-text-muted @max-xs:hidden">{tr(row.skills ? 'system.startup.skillsCount' : 'system.startup.toolsCount', { n: list.length })}</span>}
           >
+            <FoldArrow open={expanded} className="text-app-text-muted" />
             <span className="min-w-0 truncate">{rowLabel(row)}</span>
           </Button>
         </span>

@@ -9,6 +9,8 @@ import {
 } from '../lib/api';
 import type { WSMessage } from '../types';
 import { DEFAULT_CONTEXT_WINDOW } from '../../../shared/context-thresholds';
+import '../lib/i18n-surface-words';
+import { tNow } from './useT';
 
 /**
  * Type guard + topic-affinity check used by every context-related hook
@@ -65,7 +67,7 @@ export function useContextInspector(
       setAnalysis(result);
     } catch (err) {
       if (topicIdRef.current !== id) return;
-      setError(err instanceof Error ? err.message : 'Failed to analyze context');
+      setError(err instanceof Error ? err.message : tNow('context.analyzeFailed'));
     } finally {
       if (topicIdRef.current === id) setLoading(false);
     }
@@ -93,6 +95,8 @@ export function useContextInspector(
 
   return {
     sources: analysis?.sources || [],
+    /** Null until the first answer lands: a layer with no number is not a layer that weighs zero. */
+    layers: analysis?.layers ?? null,
     totalTokens: analysis?.totalTokens || 0,
     // Fallback = il default condiviso, non un 200k cablato: l'analisi arriva
     // con la finestra del modello del topic, e mentre non c'e' ancora si assume
@@ -143,7 +147,7 @@ export function useContextPreview(
       setPreview(result);
     } catch (err) {
       if (targetRef.current !== key) return;
-      setError(err instanceof Error ? err.message : 'Failed to fetch context preview');
+      setError(err instanceof Error ? err.message : tNow('context.previewFailed'));
     } finally {
       if (targetRef.current === key) setLoading(false);
     }
@@ -199,7 +203,7 @@ export function useContextSnapshots(
       setSnapshots(result.snapshots);
     } catch (err) {
       if (topicIdRef.current !== id) return;
-      setError(err instanceof Error ? err.message : 'Failed to load snapshots');
+      setError(err instanceof Error ? err.message : tNow('context.snapshotsFailed'));
     } finally {
       if (topicIdRef.current === id) setLoading(false);
     }
@@ -211,7 +215,7 @@ export function useContextSnapshots(
       await contextSnapshotsApi.clear(topicId);
       setSnapshots([]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to clear snapshots');
+      setError(err instanceof Error ? err.message : tNow('context.clearFailed'));
     }
   }, [topicId]);
 

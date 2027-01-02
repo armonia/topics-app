@@ -18,7 +18,7 @@ import {
   resetProjectPanes,
 } from "./helpers/api-fixtures";
 import { goToApp, openTopic } from "./helpers";
-import { projectRowSelector } from "./helpers/terminal-workspace";
+import { projectRowPlus, projectRowSelector } from "./helpers/terminal-workspace";
 import type { Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { revealInTabSheet } from "./helpers/tab-sheet";
@@ -119,11 +119,12 @@ test.describe.serial("Terminal tab reload", () => {
     expect(sessionId.length).toBeGreaterThan(0);
 
     // Right-click → the context menu shows "Ricarica" (only for terminal tabs).
-    // Disambiguate from other "Ricarica"-named controls (e.g. a browser pane's
-    // reload icon) via this item's unique title.
+    // An icon of the strip (TABSHEET-03), found by its own id: other controls
+    // (a browser pane's reload) have the same name.
     await tab.click({ button: "right" });
-    const ricarica = page.getByTitle(/^Riavvia la sessione/);
+    const ricarica = page.getByTestId("tab-sheet-strip-gestures").getByTestId("tab-sheet-reload-session");
     await expect(ricarica).toBeVisible();
+    await expect(ricarica).toHaveAccessibleName("Ricarica");
 
     // Clicking the item POSTs to the reload endpoint for THIS session. We assert
     // the request is wired (not the response status): the server-side restart
@@ -165,7 +166,7 @@ test.describe.serial("Terminal tab reload", () => {
       await chatTab.click({ button: "right" });
       // The menu opens (a known item is present) but the reload item is NOT.
       await expect(page.getByTestId("tab-sheet-close")).toBeVisible();
-      await expect(page.getByTitle(/^Riavvia la sessione/)).toHaveCount(0);
+      await expect(page.getByTestId("tab-sheet-reload-session")).toHaveCount(0);
     } finally {
       await deleteTopic(request, chat.id);
     }
@@ -190,15 +191,15 @@ test.describe.serial("Terminal tab reload", () => {
     // Right-click → "Rinomina" is present for terminal tabs. Disambiguate via
     // its unique title (the sidebar chat rename uses the English "Rename").
     await tab.click({ button: "right" });
-    // The rename row lives in the Tab level of the tab's sheet (TABSHEET-03).
+    // The rename row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
     const rinomina = await revealInTabSheet(page, "tab-sheet-rename");
     await expect(rinomina, "terminal tab menu must offer Rinomina").toBeVisible({
       timeout: 3_000,
     });
     await rinomina.click();
 
-    // The inline editor expands in place inside the portaled menu.
-    const editor = page.locator('input[placeholder="Nuovo nome"]');
+    // The field takes the name's place on the tab.
+    const editor = tab.getByTestId("rename-field");
     await expect(editor, "inline rename editor must appear").toBeVisible({
       timeout: 2_000,
     });
@@ -250,16 +251,14 @@ async function navigateAndOpenTerminal(page: Page, terminalPage: TerminalPage) {
   }
 
   await projectHeader.hover();
-  const addBtn = projectHeader
-    .locator("..")
-    .locator('button[title="Add to project"]');
+  const addBtn = projectRowPlus(page);
   await addBtn.waitFor({ state: "visible", timeout: 5_000 });
   await addBtn.click();
 
   // Testid e non `getByRole("button")`: dal 2026-08-06 le righe del menu "+"
   // dichiarano `role="menuitem"` (sono dentro un `role="menu"`), quindi il
   // ruolo implicito di bottone non c'è più. Il testid è il contratto stabile.
-  const shellBtn = page.getByTestId("pane-add-menu-shell");
+  const shellBtn = page.getByTestId("new-tab-create-shell");
   await shellBtn.waitFor({ state: "visible", timeout: 5_000 });
   await shellBtn.click();
 

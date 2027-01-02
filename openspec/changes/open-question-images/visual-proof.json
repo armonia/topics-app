@@ -1,0 +1,62 @@
+[
+  {
+    "component": "client/src/components/Chat/AskImages.tsx",
+    "widths": {
+      "375": "review-pinned-375.jpg",
+      "768": "review-pinned-768.jpg",
+      "1440": "review-pinned-1440.jpg",
+      "3440": "review-pinned-3440.jpg"
+    },
+    "reference": "before-blocking-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/OpenQuestionAnswer.tsx",
+    "widths": {
+      "375": "review-pinned-375.jpg",
+      "768": "review-pinned-768.jpg",
+      "1440": "review-pinned-1440.jpg",
+      "3440": "review-pinned-3440.jpg"
+    },
+    "reference": "before-pinned-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/QuestionsDeck.tsx",
+    "widths": {
+      "375": "review-pinned-375.jpg",
+      "768": "review-pinned-768.jpg",
+      "1440": "review-pinned-1440.jpg",
+      "3440": "review-pinned-3440.jpg"
+    },
+    "reference": "before-pinned-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Chat/ToolInputForm.tsx",
+    "widths": {
+      "375": "review-blocking-375.jpg",
+      "768": "review-blocking-768.jpg",
+      "1440": "review-blocking-1440.jpg",
+      "3440": "review-blocking-3440.jpg"
+    },
+    "reference": "before-blocking-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Shared/ImageLightbox.tsx",
+    "widths": {
+      "375": "review-viewer-375.jpg",
+      "768": "review-viewer-768.jpg",
+      "1440": "review-viewer-1440.jpg",
+      "3440": "review-viewer-3440.jpg"
+    },
+    "reference": "before-blocking-1440.jpg"
+  },
+  {
+    "component": "client/src/components/Sidebar/BellRows.tsx",
+    "widths": {
+      "375": "review-pinned-375.jpg",
+      "768": "review-pinned-768.jpg",
+      "1440": "review-pinned-1440.jpg",
+      "3440": "review-pinned-3440.jpg"
+    },
+    "reference": "before-pinned-1440.jpg"
+  }
+]

@@ -1,7 +1,9 @@
-import type { ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
+import { CircleHelp, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { Action } from '../types';
+import type { MainKey } from '../../lib/answerKeys';
+import { MainKeyHint, mainAnswerProps } from './MainKey';
 
 type Variant = 'primary' | 'confirm' | 'secondary' | 'ghost' | 'danger' | 'outline';
 
@@ -39,7 +41,7 @@ const SIZE = {
   lg: 'h-9 gap-2 rounded-lg px-4 text-prose font-medium',
 } as const;
 
-export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, expanded, className, testId, children }: {
+export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailing, onClick, title, label, expanded, pressed, hasPopup, buttonRef, className, testId, tabIndex, autoFocus, mainKey, answerAt, keyShortcuts, children }: {
   variant?: Variant;
   size?: keyof typeof SIZE;
   icon?: LucideIcon;
@@ -48,11 +50,29 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   /** `false` draws the button disabled: the action is not available here. */
   onClick?: Action;
   title?: string;
+  /** Accessible name of a button that shows only a glyph, or whose words do not tell which thing it acts on. */
+  label?: string;
   /** For a button that opens and closes a part of the page below it: whether that part is open. */
   expanded?: boolean;
+  /** For a toggle: whether it is on. */
+  pressed?: boolean;
+  /** For a button that opens a picker: the role of what it opens. */
+  hasPopup?: 'listbox' | 'menu' | 'dialog';
+  /** The DOM button, for a popover that anchors to it. */
+  buttonRef?: Ref<HTMLButtonElement>;
   className?: string;
   /** `data-testid` of the button, for the product surfaces the e2e suite reads. */
   testId?: string;
+  /** For a list with one stop in the tab order (a treegrid): -1 takes the button out of it. */
+  tabIndex?: number;
+  /** For the safe answer of an inline question: it takes the focus as the question appears. */
+  autoFocus?: boolean;
+  /** The main answer of its dialog, and the key that gives it (`lib/answerKeys.ts`): the button shows it. */
+  mainKey?: MainKey;
+  /** Its place among the options of a question (`useAnswerKeys`). */
+  answerAt?: number;
+  /** `aria-keyshortcuts`, for a key drawn in `trailing`. */
+  keyShortcuts?: string;
   children: ReactNode;
 }) {
   const disabled = onClick === false;
@@ -65,15 +85,24 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
   const explained = disabled && Boolean(title);
   const button = (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick || undefined}
       disabled={disabled && !explained}
       aria-disabled={explained || undefined}
+      aria-label={label}
       aria-expanded={expanded}
+      aria-haspopup={hasPopup}
+      aria-pressed={pressed}
+      aria-keyshortcuts={keyShortcuts}
+      data-answer-option={answerAt}
+      {...(mainKey && mainAnswerProps(mainKey))}
       data-testid={testId}
       data-tip={title}
+      tabIndex={tabIndex}
+      autoFocus={autoFocus}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap transition-colors',
         SIZE[size],
         disabled ? DISABLED_LOOK : VARIANT[variant],
         disabled && variant === 'outline' && 'border border-app-border-light',
@@ -83,6 +112,7 @@ export function Button({ variant = 'secondary', size = 'md', icon: Icon, trailin
       {Icon && <Icon size={size === 'sm' || size === 'compact' ? 12 : 14} className="shrink-0" aria-hidden="true" />}
       {children}
       {trailing}
+      {mainKey && <MainKeyHint mainKey={mainKey} fill={!disabled && (variant === 'primary' || variant === 'confirm')} />}
     </button>
   );
   if (!explained) return button;
@@ -120,4 +150,69 @@ export function IconButton({ icon: Icon, label, onClick, pressed, children, clas
       {children}
     </button>
   );
+}
+
+/** A command inside a line of text that takes you to another section: underlined like a link, a button because it opens no page. */
+export function LinkButton({ onClick, testId, children }: { onClick: () => void; testId?: string; children: ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} data-testid={testId} className="tap-expand-y underline hover:text-primary">{children}</button>
+  );
+}
+
+/**
+ * The question mark beside a field: it opens the field's explanation on the
+ * page, so a finger reaches what a tooltip only shows to a mouse. 44px on touch.
+ */
+export function HelpButton({ label, title, expanded, controls, onClick, testId }: {
+  label: string;
+  title: string;
+  expanded: boolean;
+  /** Id of the text it opens, only while that text is on the page. */
+  controls?: string;
+  onClick: () => void;
+  testId?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={expanded}
+      aria-controls={controls}
+      title={title}
+      data-testid={testId}
+      onClick={onClick}
+      className={clsx(
+        'tap-expand flex shrink-0 items-center justify-center rounded-sm p-0.5 hover:bg-app-hover coarse:h-11 coarse:w-11',
+        expanded ? 'text-app-text' : 'text-app-text-muted',
+      )}
+    ><CircleHelp className="h-3.5 w-3.5" aria-hidden="true" /></button>
+  );
+}
+
+/**
+ * A whole row that is one button: it opens a place, or its own details under it
+ * (`aria-expanded`). The layout is the caller's; the hover, the focus ring and
+ * the finger's height are the same on every list.
+ */
+export function RowButton({ className, ...rest }: ComponentPropsWithRef<'button'>) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={clsx('w-full text-left transition-colors hover:bg-app-hover coarse:min-h-11', className)}
+    />
+  );
+}
+
+const TEXT_TONE = {
+  link: 'text-primary hover:underline',
+  quiet: 'text-mini text-app-text-secondary hover:text-app-text',
+} as const;
+
+/**
+ * A command written as words in a line of text: the name that opens a place
+ * (`link`), «Show all» after a text (`quiet`). No box, so it keeps the line's height.
+ */
+export function TextButton({ tone, className, ...rest }: ComponentPropsWithRef<'button'> & { tone: keyof typeof TEXT_TONE }) {
+  return <button type="button" {...rest} className={clsx('rounded-xs font-medium', TEXT_TONE[tone], className)} />;
 }

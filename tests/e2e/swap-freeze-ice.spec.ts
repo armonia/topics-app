@@ -54,6 +54,7 @@ import { projectPanesKey } from "../../shared/project-keys";
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
@@ -134,7 +135,7 @@ function openContext(browser: Browser, opts: { dark?: boolean; reduced?: boolean
     locale: "it-IT",
     colorScheme: opts.dark ? "dark" : "light",
     reducedMotion: opts.reduced ? "reduce" : "no-preference",
-    recordVideo: { dir: SHOTS, size: VIEWPORT },
+    ...recordVideoIfAllowed({ dir: SHOTS, size: VIEWPORT }),
   });
 }
 
@@ -267,6 +268,7 @@ test.describe("La brina di un comando congelato", () => {
         await expectPlainWords(label, `card (${theme})`);
         await expect(label).toContainText(await clockOf(page, view.thawBy as number));
         await expect(card.locator("canvas.swap-ice")).toHaveCount(1);
+        await expect(card.locator(".swap-ice-glints")).toHaveCSS("display", "block");
 
         // ICE-03: the frost is not an overlay of the native shell.
         const occludes = await card.locator("canvas.swap-ice").evaluate((el) =>
@@ -326,6 +328,8 @@ test.describe("La brina di un comando congelato", () => {
         // The thaw: the overlay goes, and the card is a card again.
         await setFrozen(page, []);
         await expect(card).not.toHaveAttribute("data-swap-ice", "frozen", { timeout: 5_000 });
+        // Melted, the frost leaves no layer behind on the card.
+        await expect(card.locator(".swap-ice-glints")).toHaveCSS("display", "none", { timeout: 5_000 });
         await expect(card.getByTestId("swap-freeze-label")).toHaveCount(0);
         await card.screenshot({ path: join(SHOTS, `card-thawed-${theme}.png`) });
       } finally {

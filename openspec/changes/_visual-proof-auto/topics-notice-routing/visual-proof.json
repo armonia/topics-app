@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/hooks/useCompletionNotifier.tsx",
+    "widths": {
+      "375": "test-notice-375.jpg",
+      "768": "test-notice-768.jpg",
+      "1440": "test-notice-1440.jpg",
+      "3440": "test-notice-3440.jpg"
+    },
+    "reference": "before-1440.jpg"
+  }
+]

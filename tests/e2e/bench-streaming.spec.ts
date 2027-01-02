@@ -32,14 +32,18 @@
  * it pushes frames in and it waits. The two halves that need no browser are
  * next door, so they can be read and unit-tested without a browser:
  *   the probe (in-page)  tests/e2e/helpers/bench-streaming-probe.ts
+ *   the feed (in-page)   tests/e2e/helpers/bench-streaming-feed.ts
  *   the shape (pure)     scripts/bench/streaming-shape.ts
  *   the verdict (pure)   scripts/bench/streaming.ts
  *
- * HOW THE FRAMES GET IN. `helpers/ws-helpers.ts` → `interceptWebSocket`, the
- * one established way this suite injects `stream:*` frames (see
- * `turn-awaiting-input.spec.ts`, `empty-turn-on-stop.spec.ts`). `messageId` is
- * mandatory on `stream:start`: a frame without it is dropped by
- * `validateInbound` in silence, and the bubble never appears.
+ * HOW THE FRAMES GET IN. Two ways, on purpose. What opens the turn
+ * (`stream:start`, the first chunk, the tool call) goes through
+ * `helpers/ws-helpers.ts` → `interceptWebSocket`, like in the rest of the suite.
+ * `messageId` is mandatory on `stream:start`: a frame without it is dropped by
+ * `validateInbound` in silence, and the bubble never appears. What is MEASURED,
+ * the bursts, is delivered by the page itself on the app's own socket, one frame
+ * per task: a thousand Playwright sends timed Playwright, and made the ratio
+ * depend on which test ran first. The account is in `bench-streaming-feed.ts`.
  *
  * THE FALSIFICATION KNOB. `TOPICS_STREAM_ON2_US_PER_MSG=<µs>` makes the client
  * burn `µs × transcript-length` microseconds inside the task that parses each
@@ -65,6 +69,7 @@ import { seedTranscript } from "./helpers/seed-transcript";
 // (`identity-chips.spec.ts`, `sidebar-label-gutter.spec.ts`); this module is
 // pure and imports nothing, so it costs no browser.
 import { AT_BOTTOM_TOLERANCE_PX } from "../../client/src/components/Chat/scrollAuthority";
+import { installFeed, type BurstFeed } from "./helpers/bench-streaming-feed";
 import {
   installOn2Knob,
   installProbe,
@@ -87,10 +92,19 @@ import {
 
 hermetic(test);
 
-/** Chunks per burst. One burst is "a model talking without stopping". */
-const CHUNKS = Number(process.env.TOPICS_BENCH_STREAM_CHUNKS || 1000);
-/** Bursts per scenario. Odd, so the median is a measured value. */
-const REPS = Number(process.env.TOPICS_BENCH_STREAM_REPS || 3);
+/**
+ * Chunks per burst. One burst is "a model talking without stopping". Ten
+ * thousand: a client takes a chunk in some 40 us, and a burst has to be long
+ * against the frame that closes it and, under the CI quota, against the 100 ms
+ * slices in which the kernel hands out the CPU. At two thousand the same code
+ * read anything from 1.2x to 1.6x.
+ */
+const CHUNKS = Number(process.env.TOPICS_BENCH_STREAM_CHUNKS || 10_000);
+/**
+ * Bursts per scenario. Odd, so the median is a measured value. Five and
+ * not three: one burst in four is an outlier under the CI quota.
+ */
+const REPS = Number(process.env.TOPICS_BENCH_STREAM_REPS || 5);
 /** The long transcript. ~2000 messages is a real working chat, measured on the live DB. */
 const LONG_MESSAGES = Number(process.env.TOPICS_BENCH_STREAM_MESSAGES || 2000);
 /** The control. Short enough that no O(N) cost can hide in it. */
@@ -100,9 +114,9 @@ const SHORT_MESSAGES = 6;
  * text of the live bubble divided by this is exactly how many chunks the
  * client has applied, with no parsing and no ambiguity. Letters only — a
  * markdown-significant character would let `closeOpenTokens` add text that
- * nobody sent.
+ * nobody sent. One letter: fifty thousand of them share the bubble.
  */
-const TOKEN = "tick";
+const TOKEN = "t";
 /**
  * How long the occupancy probe watches an idle page before the bench starts.
  * Its output is the two constants the burst numbers are read against: how fast
@@ -112,7 +126,7 @@ const TOKEN = "tick";
 const CALIBRATION_MS = 600;
 /**
  * How long one burst is allowed to take before the probe closes it and reports
- * how far the client got. A healthy client finishes 1500 chunks in well under a
+ * how far the client got. A healthy client finishes one in about a
  * second; this ceiling exists so a client that CANNOT keep up produces a number
  * instead of a timeout.
  */
@@ -148,10 +162,6 @@ const quiet: Record<string, QuietBaseline> = {};
  * seconds, which is cheaper than either of those two ways of being wrong.
  */
 /* ─────────────────────────────────────────────────────────────── bursts ── */
-
-interface WsSender {
-  send(data: string): void;
-}
 
 /**
  * The same watch, with no chunks in it.
@@ -190,7 +200,6 @@ async function runQuiet(
 
 async function runBurst(
   page: Page,
-  ws: WsSender,
   opts: {
     mode: BenchMode;
     sessionKey: string;
@@ -207,62 +216,41 @@ async function runBurst(
   // page HERE, never a constant: a fixed 4 ms floor reports zero stalls on a
   // fast machine and a permanent stall on a slow one.
   const blockedFloorMs = Math.max(1, round2(opts.calibration.p95DelayMs * 2));
-  await page.evaluate(
-    (o: ArmOptions) => window.__benchStream?.arm(o),
-    {
-      mode: opts.mode,
-      messageId: opts.messageId,
-      toolCallId: opts.toolCallId,
-      tokenChars: TOKEN.length,
-      target,
-      blockedFloorMs,
-      deadlineMs: BURST_DEADLINE_MS,
-      quietWindowMs: 0,
-    } satisfies ArmOptions,
-  );
-
-  // A chatty tool ships its whole output again on every update: the handler
-  // REPLACES `result` rather than appending, which is what makes the rAF buffer
-  // lossless. Kept to a tail window so the payload stays the size a live
-  // `tail -f` produces rather than growing without bound. The progress marker
-  // is the LAST line: a running shell row paints only its last eight
-  // (CHAT-TOOL-08), and a marker on the first would leave the page after them.
-  const toolTailLines: string[] = [];
+  // Armed and started in ONE call: a round trip between the two would be time
+  // the burst did not take.
   const handoffStart = performance.now();
-  for (let k = 0; k < CHUNKS; k++) {
-    const index = opts.alreadyApplied + k + 1;
-    if (opts.mode === "text") {
-      ws.send(
-        JSON.stringify({
-          type: "stream:content_chunk",
-          sessionKey: opts.sessionKey,
-          topicId: opts.topicId,
-          content: TOKEN,
-        }),
-      );
-    } else {
-      toolTailLines.push(`  ${index} · resolved dependency and wrote the artefact`);
-      if (toolTailLines.length > 200) toolTailLines.shift();
-      ws.send(
-        JSON.stringify({
-          type: "stream:tool_update",
-          sessionKey: opts.sessionKey,
-          topicId: opts.topicId,
-          toolCallId: opts.toolCallId,
-          partialResult: `${toolTailLines.join("\n")}\n[k=${String(index).padStart(6, "0")}]`,
-        }),
-      );
-    }
-  }
+  await page.evaluate(
+    (o: { arm: ArmOptions; burst: BurstFeed }) => {
+      if (!window.__benchFeed) throw new Error("bench feed: never installed on this page");
+      window.__benchStream?.arm(o.arm);
+      window.__benchFeed(o.burst);
+    },
+    {
+      arm: {
+        mode: opts.mode,
+        messageId: opts.messageId,
+        toolCallId: opts.toolCallId,
+        tokenChars: TOKEN.length,
+        target,
+        blockedFloorMs,
+        deadlineMs: BURST_DEADLINE_MS,
+        quietWindowMs: 0,
+      },
+      burst: {
+        mode: opts.mode,
+        sessionKey: opts.sessionKey,
+        topicId: opts.topicId,
+        toolCallId: opts.toolCallId,
+        token: TOKEN,
+        first: opts.alreadyApplied + 1,
+        count: CHUNKS,
+      },
+    },
+  );
   const handoffMs = performance.now() - handoffStart;
 
-  // HANDOFF IS NOT ARRIVAL, and the mark is what separates them.
-  //
-  // `WebSocketRoute.send` returns without waiting for the frame to reach the
-  // page, so the loop above times the DRIVER, not the delivery. This evaluate
-  // rides the same connection behind every frame already queued, so the page
-  // clock it stamps is "the driver has no more to give" — and
-  // `tComplete - tMark` is the backlog the client still had to work through.
+  // The driver has nothing more to hand over from here on: `tComplete - tMark` is
+  // the backlog the client still had to work through.
   await page.evaluate(() => window.__benchStream?.mark());
 
   // Waits for the burst to CLOSE, not for it to succeed: it closes either when
@@ -304,6 +292,7 @@ async function measureTranscript(
   const ws = await interceptWebSocket(page);
   if (ON2_US_PER_MESSAGE > 0) await page.addInitScript(installOn2Knob);
   await page.addInitScript(installProbe);
+  await page.addInitScript(installFeed);
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(o.topicName));
@@ -479,7 +468,7 @@ async function measureTranscript(
   const textRuns: BurstResult[] = [];
   let textCursor = 1;
   for (let r = 0; r < REPS; r++) {
-    const run = await runBurst(page, ws, {
+    const run = await runBurst(page, {
       mode: "text",
       sessionKey: o.sessionKey,
       topicId: o.topicId,
@@ -519,7 +508,7 @@ async function measureTranscript(
   const toolRuns: BurstResult[] = [];
   let toolCursor = 0;
   for (let r = 0; r < REPS; r++) {
-    const run = await runBurst(page, ws, {
+    const run = await runBurst(page, {
       mode: "tool",
       sessionKey: o.sessionKey,
       topicId: o.topicId,
@@ -572,6 +561,12 @@ test.describe.serial("@nightly BENCH — what a streamed chunk costs", () => {
     for (const t of [longTopic, shortTopic]) {
       if (t.id) await deleteTopic(request, t.id).catch(() => {});
     }
+  });
+
+  // Playwright charges `beforeAll` to the first test that runs. This one measures
+  // nothing: both transcripts start with an empty list of steps.
+  test("takes the seeding on itself @nightly", () => {
+    test.info().annotations.push({ type: "spec", description: "STREAMB-03" });
   });
 
   test("absorbs a burst into a long transcript @nightly", async ({ page, request }) => {

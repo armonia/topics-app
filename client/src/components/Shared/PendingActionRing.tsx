@@ -35,6 +35,7 @@
  * always semantically "complete this", whether it commits a tab close or
  * archives a topic.
  */
+import { useT } from '../../hooks/useT';
 import { Check } from 'lucide-react';
 import type { PendingActionStatus } from '../../contexts/PendingActionContext';
 
@@ -100,7 +101,7 @@ interface Props {
 // mobile è già alta 44) e non ruba un pixel ai vicini del binario. È la stessa
 // ricetta dei «…» e della X delle tab: il glifo resta piccolo, il bersaglio no.
 const baseBtn =
-  'tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full';
+  'tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 rounded-full';
 
 export function PendingActionRing({
   status,
@@ -109,22 +110,23 @@ export function PendingActionRing({
   onIdleClick,
   done,
   onDoneClick,
-  idleAriaLabel = 'Mark as done',
-  pendingAriaLabel = 'Annulla',
-  doneAriaLabel = 'Ripristina',
-  idleTitle = 'Done',
-  pendingTitle = 'Annulla',
-  doneTitle = 'Ripristina',
+  idleAriaLabel,
+  pendingAriaLabel,
+  doneAriaLabel,
+  idleTitle,
+  pendingTitle,
+  doneTitle,
   className,
   testId,
 }: Props) {
+  const tr = useT();
   if (!status && !done) {
     return (
       <button
         type="button"
         onClick={(e) => { e.stopPropagation(); onIdleClick?.(); }}
-        aria-label={idleAriaLabel}
-        title={idleTitle}
+        aria-label={idleAriaLabel ?? tr('names.markDone')}
+        title={idleTitle ?? tr('names.done')}
         data-testid={testId}
         className={`${baseBtn} ${boxClassName ?? ''} ${className ?? ''}`}
         // Il box viene dalle CLASSI quando il chiamante ne dà (`boxClassName`),
@@ -148,8 +150,8 @@ export function PendingActionRing({
     <button
       type="button"
       onClick={(e) => { e.stopPropagation(); if (status) status.cancel(); else onDoneClick?.(); }}
-      aria-label={status ? pendingAriaLabel : doneAriaLabel}
-      title={status ? pendingTitle : doneTitle}
+      aria-label={status ? pendingAriaLabel ?? tr('common.cancel') : doneAriaLabel ?? tr('names.restore')}
+      title={status ? pendingTitle ?? tr('common.cancel') : doneTitle ?? tr('names.restore')}
       data-testid={testId}
       className={`${baseBtn} ${boxClassName ?? ''} ${className ?? ''}`}
       style={boxClassName ? { color: accent } : { width: size, height: size, color: accent }}

@@ -16,9 +16,6 @@ export const PERSON_ASK_CLASSES = ["visual", "money", "public", "people", "irrev
 export const ASK_CLASSES = [...PERSON_ASK_CLASSES, "technical", "system"] as const;
 export type AskClass = (typeof ASK_CLASSES)[number];
 
-/** The class a server-written question carries. */
-export const SYSTEM_ASK_CLASS: AskClass = "system";
-
 /** `raw` as an ask class, or `null` when it is not one (absent, empty, unknown). */
 export function parseAskClass(raw: unknown): AskClass | null {
   if (typeof raw !== "string") return null;
@@ -79,27 +76,28 @@ export function askClassRefusal(
   return `human_ask needs a class (human_ask_class), one of: ${ASK_CLASSES.join(", ")}`;
 }
 
-/** The input schema of `human_ask_class` shared by the MCP tools that take a delivery question. */
-export const HUMAN_ASK_CLASS_SCHEMA = { type: "string", enum: [...ASK_CLASSES], description: "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes." } as const;
-
 /**
- * A question that asks a person for leave to restart the server, the daemon or
- * a Topics service. The restart is ours and loses nothing, so it is never a
- * question for a person, whatever class the asker gives it. The match needs a
- * restart word with no machine or outside target named ("ok to restart with the
- * variable?" counts); a machine or an outside service (router,
- * PC) stays a real question.
+ * The classes of a question put to the person from a chat (`ask_open_question`,
+ * `ask_user_question`). Same words as `human_ask`, always required there: a
+ * `technical` doubt is not the person's, and `system` is the server's.
  */
-const RESTART_WORD = /\b(riavvi\w*|restart\w*|reboot\w*|relaunch\w*|rilanci\w*)\b/i; // allow-italian: the words agents write, matched by value
-const EXTERNAL_TARGET = /\b(router|modem|pc|computer|mac|macchina|machine|vps|host|switch|nas|firewall|stampante|printer|windows|hetzner|wifi|wi-fi|telefono|phone)\b/i; // allow-italian: the words agents write, matched by value
+export type PersonAskClass = (typeof PERSON_ASK_CLASSES)[number];
 
-export const RESTART_ASK_REFUSAL =
-  "restarting the server, the daemon or a Topics service is not a question for a person: it loses nothing. "
-  + "Call POST /__daemon/restart-when-idle (a restart without losses, turns resume) and carry on by yourself.";
+/** The class as a card's thread prints it, in the language of the lines around it. */
+const CLASS_WORDS: Record<PersonAskClass, string> = {
+  visual: "da vedere", money: "soldi", public: "pubblico", people: "persone", irreversible: "irreversibile", decision: "decisione", // allow-italian: thread text read by the person
+};
+const CLASS_LEAD = "Classe: "; // allow-italian: thread text read by the owner
 
-/** The refusal for an ask that requests leave to restart Topics, or `null` when it may pass. */
-export function restartAskRefusal(text: unknown): string | null {
-  if (typeof text !== "string" || !RESTART_WORD.test(text)) return null;
-  if (EXTERNAL_TARGET.test(text)) return null;
-  return RESTART_ASK_REFUSAL;
+/** The last line of a question carried from its chat to a card: the only place there that still says the class. */
+export const askClassLine = (cls: PersonAskClass): string => CLASS_LEAD + CLASS_WORDS[cls];
+
+/** The class `askClassLine` wrote at the end of `text`, if any. */
+export function askClassOfText(text: string | null | undefined): PersonAskClass | null {
+  const said = (text ?? "").trimEnd();
+  return PERSON_ASK_CLASSES.find((cls) => said.endsWith(askClassLine(cls))) ?? null;
 }
+
+ // allow-italian: the words agents write, matched by value
+ // allow-italian: the words agents write, matched by value
+

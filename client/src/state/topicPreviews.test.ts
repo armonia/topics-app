@@ -253,3 +253,38 @@ describe("cleanPreviewText — IDEMPOTENTE davvero", () => {
     });
   }
 });
+
+describe("error JSON in the last message (card 3b1f876c)", () => {
+  test("the row shows the sentence, never the raw body", () => {
+    const out = cleanPreviewText('⚠️ API 429: {"type":"error","error":{"message":"All 6 accounts rate limited"}} (retried 27 times)');
+    expect(out).toBe("⚠️ Troppe richieste al servizio: riprova tra poco.");
+  });
+});
+
+describe("inline JSON in a normal message", () => {
+  test("is kept as written", () => {
+    expect(cleanPreviewText('Passa {"message":"ciao"} al webhook.')).toBe('Passa {"message":"ciao"} al webhook.');
+  });
+});
+
+describe('cleanPreviewText: what belongs to the protocol, not to the person', () => {
+  test('the word of a turn with nothing to say is never shown, alone or glued to the last sentence', () => {
+    expect(cleanPreviewText('NO_REPLY')).toBe('');
+    expect(cleanPreviewText('First I look at the prices myself.NO_REPLY')).toBe('First I look at the prices myself.');
+    expect(cleanPreviewText('I send it to the group, 1 minNO_REPLY')).toBe('I send it to the group, 1 min');
+    expect(cleanPreviewText('The render holds.\n\nANNOUNCE_SKIP')).toBe('The render holds.');
+    // Said in a sentence it is a word like another.
+    expect(cleanPreviewText('The chat answers NO_REPLY when it is told to')).toBe('The chat answers NO_REPLY when it is told to');
+  });
+
+  test('a mention written as a code goes, the words around it stay; emphasis and code marks go too', () => {
+    expect(cleanPreviewText(`<@${'1'.repeat(18)}> the invoice is ready in <#${'2'.repeat(18)}>`)).toBe('the invoice is ready in');
+    expect(cleanPreviewText('**Closed:** `su-account` is the one')).toBe('Closed: su-account is the one');
+    expect(cleanPreviewText('play it here: <http://127.0.0.1:8080/x>')).toBe('play it here: http://127.0.0.1:8080/x');
+    expect(cleanPreviewText('a <b> tag and 3 < 4 stay')).toBe('a <b> tag and 3 < 4 stay');
+  });
+
+  test('twice is like once', () => {
+    for (const raw of ['done.NO_REPLY', '<@1> **x** `y`.\nNO_REPLY']) expect(cleanPreviewText(cleanPreviewText(raw))).toBe(cleanPreviewText(raw));
+  });
+});

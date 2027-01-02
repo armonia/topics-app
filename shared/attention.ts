@@ -12,6 +12,7 @@
  * server's, so that two copies cannot diverge.
  */
 
+import type { NoticeRoute, NoticeType } from "./notice-routing";
 import type { NotifyAction, NotifyActionRequest } from "./notify-actions";
 
 /**
@@ -38,9 +39,6 @@ export interface AttentionTask {
   /** A recurring cron: shown, never counted as a wait. */
   recurring?: boolean;
 }
-
-/** The task map as the store keeps it: task id to what it is. */
-export type AttentionTaskMap = Record<string, Omit<AttentionTask, "id">>;
 
 /** What a subject looks like on the wire, in `attention:init` and `attention:updated`. */
 export interface AttentionSnapshot {
@@ -84,6 +82,10 @@ export interface AttentionAnnounce {
   /** The subject: a second announce of the same subject replaces the first. */
   tag: string;
   url: string;
+  /** Which of the bell's groups it belongs to. */
+  noticeType?: NoticeType;
+  /** What the preferences of the person receiving the frame say of it. Absent = everywhere, with the usual sound. */
+  route?: NoticeRoute;
   /** The buttons (PUSH-04), with the call each one makes. */
   actions?: NotifyAction[];
   requests?: Record<string, NotifyActionRequest>;
@@ -108,7 +110,6 @@ export const SEEN_DWELL_MS = 1200;
 export const TOPIC_SUBJECT_PREFIX = "topic:";
 export const TERMINAL_SUBJECT_PREFIX = "terminal:";
 export const TASK_SUBJECT_PREFIX = "task:";
-export const SYSTEM_SUBJECT_PREFIX = "system:";
 export const JOB_SUBJECT_PREFIX = "job:";
 
 export function topicSubject(topicId: string): string {
@@ -123,15 +124,6 @@ export function taskSubject(taskId: string): string {
   return `${TASK_SUBJECT_PREFIX}${taskId}`;
 }
 
-/** A scheduled job's own subject: its failure row counts on the bell, unlike a system row. */
-export function jobSubject(jobId: string): string {
-  return `${JOB_SUBJECT_PREFIX}${jobId}`;
-}
-
-export function systemSubject(key: string): string {
-  return `${SYSTEM_SUBJECT_PREFIX}${key}`;
-}
-
 /** `topic:<id>` -> `<id>`, anything else -> null. */
 export function topicIdOfSubject(subject: string): string | null {
   return subject.startsWith(TOPIC_SUBJECT_PREFIX) ? subject.slice(TOPIC_SUBJECT_PREFIX.length) || null : null;
@@ -142,12 +134,3 @@ export function taskIdOfSubject(subject: string): string | null {
   return subject.startsWith(TASK_SUBJECT_PREFIX) ? subject.slice(TASK_SUBJECT_PREFIX.length) || null : null;
 }
 
-/** `terminal:<id>` -> `<id>`, anything else -> null. */
-export function terminalIdOfSubject(subject: string): string | null {
-  return subject.startsWith(TERMINAL_SUBJECT_PREFIX) ? subject.slice(TERMINAL_SUBJECT_PREFIX.length) || null : null;
-}
-
-/** A subject the attention store keeps a state for (not a `system:` notice). */
-export function isAttentionSubject(subject: string): boolean {
-  return [TOPIC_SUBJECT_PREFIX, TERMINAL_SUBJECT_PREFIX, TASK_SUBJECT_PREFIX, JOB_SUBJECT_PREFIX].some((p) => subject.startsWith(p) && subject.length > p.length);
-}

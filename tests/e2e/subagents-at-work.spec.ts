@@ -29,6 +29,8 @@ import { E2E_BASE, E2E_HOME, daemonAuthHeaders } from "./helpers/test-server";
 import { nativeRuntime, nativeTopic, openChat } from "./helpers/turn-end-sampler";
 import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
 import { videoAt } from "./video-evidence";
+import { openChatWork } from "./helpers/chat-work";
+import { interceptWebSocket } from "./helpers/ws-helpers";
 
 hermetic(test);
 test.use({ viewport: { width: 1440, height: 900 }, video: videoAt("on", { width: 1440, height: 900 }) });
@@ -103,24 +105,27 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     const childKey = await sessionKeyOfChild(request, childId);
     const grandchildId = await spawnNative(request, childKey, GRANDCHILD_NAME);
     stops.push([childKey, grandchildId]);
+    await openChatWork(page);
     const childRow = strip.locator(`[data-testid="subagent-row"][data-subagent-id="${childId}"]`);
     await expect(childRow).toHaveAttribute("data-state", "working", { timeout: 30_000 });
     await expect(tab.getByTestId("pane-tab-agents"), "the tab does not say two agents work").toHaveAttribute("data-agents", "2", { timeout: 30_000 });
 
-    // 2. The child closes its turn and waits on its grandchild: still at work, with 1 under it.
+    // 2. The child closes its turn and waits on its grandchild: it waits (the
+    // pending loader), with 1 at work under it; the grandchild works on its own row.
     const staged = await request.post(`${E2E_BASE}/api/test/subagent-phase`, { data: { id: childId, phase: "waiting-results" } });
     expect(staged.ok(), await staged.text()).toBe(true);
-    await expect(childRow, "a child whose grandchild works reads as waiting").toHaveAttribute("data-state", "working", { timeout: 15_000 });
+    await expect(childRow, "a child whose grandchild works does not read as waiting on it").toHaveAttribute("data-state", "awaiting", { timeout: 15_000 });
+    await expect(childRow).toHaveAttribute("data-loader-state", "pending");
     await expect(childRow).toHaveAttribute("data-agents", "1");
-    await expect(childRow.locator("canvas"), "no loader on a child at work through its grandchild").toHaveCount(1);
+    await expect(childRow.locator("canvas"), "no loader on a child waiting on its grandchild").toHaveCount(1);
     await expect(childRow.locator("svg.lucide-clock")).toHaveCount(0);
     await expect(childRow.getByTestId("live-work-preview")).toHaveText(/1 (sottoagente al lavoro|sub-agent at work)/);
     await expect(tab.getByTestId("pane-tab-agents")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
     await expect(tab.getByTestId("pane-tab-agents")).toHaveText("1");
     // The sidebar row of the parent: the loader, not the wait movement, and the number in words.
-    await expect(row.getByTestId("topic-waiting-on")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
+    await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("data-agents", "1", { timeout: 15_000 });
     // Work runs through the child, so the parent names both counts (13/12).
-    await expect(row.getByTestId("topic-waiting-on")).toHaveText(/1 (al lavoro tramite 1 sottoagente|at work through 1 sub-agent)/);
+    await expect(row.locator(".state-sign[data-waiting-on]")).toHaveAttribute("title", /1 (al lavoro tramite 1 sottoagente|at work through 1 sub-agent)/);
     await row.screenshot({ path: test.info().outputPath("row-parent.png") });
     // The parent's row IS the accordion (25/11): its chevron, no header row under it.
     const toggle = row.getByTestId("subagents-accordion");
@@ -133,17 +138,51 @@ test("a child waiting on a grandchild at work is drawn at work, and the parent's
     await page.getByRole("treeitem", { name: new RegExp(CHILD_NAME) }).first().screenshot({ path: test.info().outputPath("row-child.png") });
     await page.screenshot({ path: test.info().outputPath("at-work-1440.png") });
 
-    // 3. The grandchild stops: nothing runs under the child any more, the clock is back, the number leaves.
+    // 3. The grandchild stops: nothing runs under the child any more, it still waits (pending), the number leaves.
     await request.post(`${E2E_BASE}/api/sessions/${encode(childKey)}/agents/${grandchildId}/stop`, { headers: daemonAuthHeaders() });
-    await expect(childRow, "a child with nothing running under it still draws a loader").toHaveAttribute("data-state", "awaiting", { timeout: 30_000 });
-    await expect(childRow.locator("canvas")).toHaveCount(0);
-    await expect(childRow.locator("svg.lucide-clock")).toHaveCount(1);
+    await expect(childRow, "a child with nothing running under it is no longer awaiting").toHaveAttribute("data-state", "awaiting", { timeout: 30_000 });
+    await expect(childRow).toHaveAttribute("data-loader-state", "pending");
+    await expect(childRow.locator("svg.lucide-clock")).toHaveCount(0);
     await expect(tab.getByTestId("pane-tab-agents")).toHaveCount(0, { timeout: 15_000 });
     await page.screenshot({ path: test.info().outputPath("nothing-under-1440.png") });
   } finally {
     for (const [key, id] of stops.reverse()) {
       await request.post(`${E2E_BASE}/api/sessions/${encode(key)}/agents/${id}/stop`, { headers: daemonAuthHeaders() }).catch(() => {});
     }
+    await deleteTopic(request, topic.id).catch(() => {});
+  }
+});
+
+// On 26/12, on the row of a chat with a turn open and three sub-agents, the stop square sat on their count.
+test("the commands of a hovered row cover none of its counts", async ({ page, request }) => {
+  test.info().annotations.push({ type: "spec", description: "LAYOUT-45" });
+  const topic = await nativeTopic(request, "row-commands-clear");
+  const list = await request.get(`${E2E_BASE}/api/topics`, { ignoreHTTPSErrors: true });
+  const { topics } = (await list.json()) as { topics: Record<string, { sessionKey: string }> };
+  const sessionKey = topics[topic.id]?.sessionKey ?? "";
+  let childId = "";
+  try {
+    const ws = await interceptWebSocket(page);
+    await openChat(page, topic.name);
+    childId = await spawnNative(request, sessionKey, `${CHILD_NAME} row`);
+    // The parent's own turn comes from the wire: the row then offers Stop beside close.
+    ws.send({ type: "stream:start", sessionKey, topicId: topic.id, messageId: "msg_row_commands" });
+    const row = page.getByRole("treeitem", { name: new RegExp(topic.name) }).first();
+    const chip = row.getByTestId("subagents-chip");
+    await expect(chip).toBeVisible({ timeout: 30_000 });
+    await row.hover();
+    const commands = [row.getByTestId("topic-row-stop"), row.getByTestId("topic-row-close")];
+    for (const command of commands) await expect(command).toBeVisible({ timeout: 15_000 });
+    // A command is never over a count, and no count goes out for one (LAYOUT-46).
+    for (const count of await row.locator(".row-count").all()) {
+      const a = (await count.boundingBox())!;
+      const over = (await Promise.all(commands.map((c) => c.boundingBox()))).some((b) => b!.x < a.x + a.width - 0.5 && b!.x + b!.width > a.x + 0.5);
+      expect(over, "a command over a count").toBe(false);
+      await expect(count).toHaveCSS("opacity", "1");
+    }
+    await row.screenshot({ path: test.info().outputPath("row-hovered.png") });
+  } finally {
+    if (childId) await request.post(`${E2E_BASE}/api/sessions/${encode(sessionKey)}/agents/${childId}/stop`, { headers: daemonAuthHeaders() }).catch(() => {});
     await deleteTopic(request, topic.id).catch(() => {});
   }
 });

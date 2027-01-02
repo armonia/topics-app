@@ -50,6 +50,7 @@ function dispatcherSlot(): DispatcherSlot {
 interface Slot {
   value: unknown;
   deps?: readonly unknown[];
+  create?: () => (() => void) | void;
   cleanup?: (() => void) | void;
 }
 
@@ -105,6 +106,8 @@ export interface RenderPass {
    * here, what is read is what the component returned.
    */
   hosts: HostNode[];
+  /** The function components drawn, with what their parent passed them: for one whose body needs a real DOM. */
+  components: { name: string; props: Record<string, unknown> }[];
 }
 
 export interface HostNode {
@@ -124,6 +127,11 @@ export interface Harness {
    *  for an event handler. Without it every setState renders on its own, and
    *  a handler that sets the order and then the focus is seen half-done. */
   batch(fn: () => void): void;
+  /** Every call to a `useState` setter since the mount, the ones that change
+   *  nothing included. Real React 19 keeps a bailed-out update in the hook's
+   *  queue until the component renders again, so a setter called per socket
+   *  frame is a cost even when this harness renders nothing for it. */
+  stateWrites(): number;
 }
 
 /**
@@ -132,13 +140,23 @@ export interface Harness {
  * l'unico ordine sensato e' quello sincrono, e nessuno dei casi coperti qui
  * dipende dal rinvio.
  */
-export function mount(element: React.ReactNode): Harness {
+/** What a test may ask of the bench beyond the plain mount. */
+interface MountOptions {
+  /** A stand-in for the DOM node of a host element with a `ref`: attached on mount, out of the document on unmount. */
+  node?: (type: string) => { isConnected: boolean };
+  /** After the first pass every effect is cleaned up and run again with its node still in the document, as `StrictMode` does in dev. */
+  strict?: boolean;
+}
+
+export function mount(element: React.ReactNode, { node: makeNode, strict = false }: MountOptions = {}): Harness {
   const root = newFiber();
   const passList: RenderPass[] = [];
   let disposed = false;
   let rendering = false;
   let dirty = false;
   let batching = false;
+
+  const attached = new Map<string, { ref: { current: unknown }; node: { isConnected: boolean } }>();
 
   // Effetti da eseguire alla fine del giro corrente.
   let pending: Array<{ slot: Slot; create: () => (() => void) | void }> = [];
@@ -177,12 +195,14 @@ export function mount(element: React.ReactNode): Harness {
   };
 
   let idCounter = 0;
+  let writes = 0;
   const dispatcher = {
     useState<S>(initial: S | (() => S)): [S, (next: S | ((prev: S) => S)) => void] {
       const slot = nextSlot();
       if (slot.value === undefined) {
         const first = typeof initial === 'function' ? (initial as () => S)() : initial;
         const set = (next: S | ((prev: S) => S)): void => {
+          writes += 1;
           const pair = slot.value as [S, unknown];
           const value = typeof next === 'function' ? (next as (prev: S) => S)(pair[0]) : next;
           if (Object.is(value, pair[0])) return;
@@ -224,7 +244,12 @@ export function mount(element: React.ReactNode): Harness {
     useInsertionEffect: useEffectImpl,
     useSyncExternalStore<T>(subscribe: (cb: () => void) => () => void, getSnapshot: () => T): T {
       const value = getSnapshot();
-      useEffectImpl(() => subscribe(() => scheduleRender()), [subscribe]);
+      const latest = dispatcher.useRef({ value, getSnapshot });
+      latest.current = { value, getSnapshot };
+      // As React does: told of a change, it draws again only if the snapshot is another one.
+      useEffectImpl(() => subscribe(() => {
+        if (!Object.is(latest.current.getSnapshot(), latest.current.value)) scheduleRender();
+      }), [subscribe]);
       return value;
     },
     useDebugValue(): void { /* no-op, come in produzione fuori dai devtools */ },
@@ -253,7 +278,9 @@ export function mount(element: React.ReactNode): Harness {
       return;
     }
     if (Array.isArray(node)) {
-      node.forEach((child, i) => walk(child as React.ReactNode, `${path}.${i}`, fiber, pass));
+      // As in React, a `key` is the child's identity and its position is not: a row that
+      // leaves a list must not hand its state to the one that slides into its place.
+      node.forEach((child, i) => walk(child as React.ReactNode, React.isValidElement(child) && child.key !== null ? `${path}.$` : `${path}.${i}`, fiber, pass));
       return;
     }
     // A portal (`createPortal`, a popover drawn into <body>) is still this
@@ -263,6 +290,7 @@ export function mount(element: React.ReactNode): Harness {
       return;
     }
     if (!React.isValidElement(node)) return;
+    if (node.key !== null) path += `[${node.key}]`;
     const props = node.props as { children?: React.ReactNode; value?: unknown };
     // A `memo` component is its inner component, called on every pass like
     // every other one here (no bailout, see above). Unwrapped, it used to fall
@@ -271,6 +299,7 @@ export function mount(element: React.ReactNode): Harness {
 
     if (typeof type === 'function') {
       const name = (type as { displayName?: string; name?: string }).displayName ?? (type as { name?: string }).name ?? 'anonymous';
+      pass.components.push({ name, props: props as Record<string, unknown> });
       const key = `${path}:${name}`;
       let child = fiber.children.get(key);
       if (!child) { child = newFiber(); fiber.children.set(key, child); }
@@ -278,7 +307,11 @@ export function mount(element: React.ReactNode): Harness {
       cursor = { fiber: child, index: 0 };
       let out: React.ReactNode;
       try {
-        out = (type as (p: unknown) => React.ReactNode)(props);
+        // A class (an error boundary) draws from a fresh instance: its state does not outlive the pass.
+        const drawn = type as { prototype?: { render?: unknown } };
+        out = drawn.prototype?.render
+          ? new (type as unknown as new (p: unknown) => { render(): React.ReactNode })(props).render()
+          : (type as (p: unknown) => React.ReactNode)(props);
       } finally {
         cursor = prevCursor;
       }
@@ -297,7 +330,15 @@ export function mount(element: React.ReactNode): Harness {
       for (const [k, had, prev] of saved) { if (had) live.set(k, prev); else live.delete(k); }
       return;
     }
-    if (typeof type === 'string') pass.hosts.push({ type, props: props as Record<string, unknown> });
+    if (typeof type === 'string') {
+      pass.hosts.push({ type, props: props as Record<string, unknown> });
+      const ref = (props as { ref?: unknown }).ref;
+      if (makeNode && ref && typeof ref === 'object' && !attached.has(path)) {
+        const held = { ref: ref as { current: unknown }, node: makeNode(type) };
+        held.ref.current = held.node;
+        attached.set(path, held);
+      }
+    }
     walk(props.children, `${path}/c`, fiber, pass);
   };
 
@@ -306,12 +347,13 @@ export function mount(element: React.ReactNode): Harness {
     pending = [];
     for (const { slot, create } of queue) {
       if (typeof slot.cleanup === 'function') slot.cleanup();
+      slot.create = create;
       slot.cleanup = create();
     }
   };
 
   const renderOnce = (): void => {
-    const pass: RenderPass = { providerValues: [], text: '', hosts: [] };
+    const pass: RenderPass = { providerValues: [], text: '', hosts: [], components: [] };
     rendering = true;
     const slot = dispatcherSlot();
     const prev = slot.H;
@@ -341,16 +383,30 @@ export function mount(element: React.ReactNode): Harness {
     for (const slot of fiber.slots) if (typeof slot.cleanup === 'function') slot.cleanup();
     for (const child of fiber.children.values()) teardown(child);
   };
+  const setUpAgain = (fiber: Fiber): void => {
+    for (const slot of fiber.slots) if (slot.create) slot.cleanup = slot.create();
+    for (const child of fiber.children.values()) setUpAgain(child);
+  };
+  // React empties the refs before the cleanups, in the rehearsal and at the real end.
+  const detach = (): void => { for (const { ref } of attached.values()) ref.current = null; };
+
+  if (strict) {
+    detach();
+    teardown(root);
+    for (const { ref, node } of attached.values()) ref.current = node;
+    setUpAgain(root);
+  }
 
   return {
     rerender: () => { if (!disposed) runUntilQuiet(); },
     last: () => passList[passList.length - 1]!,
     passes: () => passList,
-    unmount: () => { if (disposed) return; disposed = true; teardown(root); },
+    unmount: () => { if (disposed) return; disposed = true; for (const { node } of attached.values()) node.isConnected = false; detach(); teardown(root); },
     batch: (fn) => {
       batching = true;
       try { fn(); } finally { batching = false; }
       if (dirty && !disposed) runUntilQuiet();
     },
+    stateWrites: () => writes,
   };
 }

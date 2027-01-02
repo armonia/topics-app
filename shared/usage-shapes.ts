@@ -123,36 +123,6 @@ export interface ProjectUsageResponse extends ProjectUsageResult {
   cachedAt: string;
 }
 
-/** One session's token totals, from the native runtime's in-memory registry. */
-export interface SessionUsageRow {
-  /** `topic:<first 8 chars>` for a chat; the terminal session id otherwise. */
-  sessionKey: string;
-  inputTokens: number;
-  outputTokens: number;
-  cacheWriteTokens: number;
-  /** A SUBSET of `cacheWriteTokens`, not another addend. */
-  cacheWrite1hTokens: number;
-  cacheReadTokens: number;
-  /** input + output + cacheWrite. Cache reads are excluded. */
-  billableTokens: number;
-}
-
-/**
- * What `GET /api/usage/sessions` answers.
- *
- * ABSENT IS NOT ZERO, and `absentMeansUnmeasured` is there to say so in the
- * payload. The registry is capped at 200 with oldest-out eviction and lives as
- * long as the process: a session evicted, or run before this boot, or never
- * routed through the native runtime, simply is not in the array. A row of zeros
- * would claim "measured, and it cost nothing", which is a different statement
- * and a false one.
- */
-export interface SessionUsageResponse {
-  sessions: SessionUsageRow[];
-  source: 'native-runtime';
-  absentMeansUnmeasured: true;
-}
-
 /**
  * One project's share of the weekly Claude quota (project quota
  *, USAGE-31): 100 points = one whole
@@ -162,8 +132,13 @@ export interface SessionUsageResponse {
 
 /** The unit a project's limit is written in: a share of one account's week, quota points, or money (cents). */
 export type QuotaLimitUnit = 'pct' | 'points' | 'currency';
-/** The units a person is OFFERED: `points` is the same number as `pct`, so it is only accepted (old rows, old clients), never listed. */
-export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct', 'currency'];
+/** The units a person is OFFERED: `points` is the same number as `pct`, and a `currency` limit is an old one that still holds until its owner writes a share. */
+export const QUOTA_LIMIT_UNITS: readonly QuotaLimitUnit[] = ['pct'];
+
+/** What a unit control lists: the share, and the old money limit only while it is the one in force. */
+export function offeredQuotaUnits(current: QuotaLimitUnit): readonly QuotaLimitUnit[] {
+  return current === 'currency' ? ['currency', ...QUOTA_LIMIT_UNITS] : QUOTA_LIMIT_UNITS;
+}
 
 /** The steps the project menu's limit selector offers per unit (`null` = no limit; currency in cents). One list for the route that validates and the menu that draws. */
 export const QUOTA_LIMIT_CHOICES: Record<QuotaLimitUnit, ReadonlyArray<number | null>> = {
@@ -189,19 +164,6 @@ export type QuotaSurface =
 
 /** The two families every usage view splits into: the person's own hand-driven harness, and all the work Topics runs on its own. */
 export type UsageFamily = 'personal' | 'topics';
-export const USAGE_FAMILIES: readonly UsageFamily[] = ['personal', 'topics'];
-
-/**
- * THE ONE RULE: a call is personal when a human opened the session and nothing
- * automatic started it (no card, cron, agent run or channel). A card or its
- * subagent is automatic by surface; a chat is automatic when the system made it
- * or a channel (Jarvis on a messaging app) drives it; a session Topics never
- * opened (a terminal, jcode, Codex) is the person's.
- */
-export function usageFamily(surface: QuotaSurface, automatedChat: boolean): UsageFamily {
-  if (surface === 'card' || surface === 'cardSubagent') return 'topics';
-  return automatedChat ? 'topics' : 'personal';
-}
 
 export const QUOTA_SURFACES: readonly QuotaSurface[] = ['card', 'chat', 'cardSubagent', 'chatSubagent', 'single', 'outside'];
 
@@ -253,6 +215,8 @@ export interface ProjectQuotaResult {
   quotaHistory: boolean;
   /** Registered projects (also the idle ones, so their limit shows) and the "outside" bucket, heaviest first. */
   projects: ProjectQuotaRow[];
+  /** Points of the last 24 h per chat (topic id); read by the consumption tree, not sent by the quota route. */
+  chatPoints24h?: Record<string, number>;
 }
 
 /** What `GET /api/usage/projects/quota` answers. */

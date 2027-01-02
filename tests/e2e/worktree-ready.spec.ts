@@ -42,11 +42,11 @@ async function openBoard(page: Page): Promise<void> {
   await expect(page.locator('[aria-label="Topics sidebar"]')).toBeVisible({ timeout: 20_000 });
   const projects = page.getByRole("button", { name: /sezione Progetti/ });
   if ((await projects.count()) && (await projects.getAttribute("aria-expanded")) === "false") await projects.click();
-  // The sidebar lists a project through its topics and names it after its folder.
-  await projectRow(page, new RegExp(PROJECT_DIR)).click();
+  // The sidebar lists a project through its topics and names it as registered; the suffix is a later stamp.
+  await projectRow(page, /e2e-worktree-ready-\d+/).click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 15_000 });
   if (!(await page.getByTestId("kanban-board").isVisible().catch(() => false))) {
-    const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+    const item = await openAddMenuItem(page, "new-tab-create-kanban");
     await item.click();
   }
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });

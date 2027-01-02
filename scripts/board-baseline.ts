@@ -17,7 +17,7 @@
  * è già "il reader, accumulato per turno".
  * Lato chat: `createTranscriptUsageReader()` sul JSONL della sessione, cioè
  * esattamente ciò che fa `scripts/token-live.ts`.
- * Dollari: `calculateCostWithCache` di `server/usage/pricing.ts`.
+ * Dollari: `calculateCostWithCache` di `scripts/lib/usage/pricing.ts`.
  *
  * ── Le due grandezze non si sommano MAI in silenzio ──────────────────────────
  * `work` = input + output + cache_creation (il chip della card, la semantica
@@ -65,8 +65,8 @@ import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createTranscriptUsageReader, type SessionUsage } from "../server/services/transcript-usage";
-import { calculateCostWithCache } from "../server/usage/pricing";
+import { createTranscriptUsageReader, type SessionUsage } from "./lib/usage/transcript-usage";
+import { calculateCostWithCache } from "./lib/usage/pricing";
 
 // ── Parametri dichiarati ─────────────────────────────────────────────────────
 
@@ -653,7 +653,7 @@ export function costSummary(costUsdValues: readonly number[]): CostSummary {
  * `agent_tokens` è input+output+cache_creation in un numero solo, e le tre voci
  * hanno tariffe da 1× a 5× l'input: un numero secco sarebbe una precisione che
  * il dato non ha. Sotto = tutto input fresco, sopra = tutto output; il vero sta
- * dentro, sempre. Il listino è quello vero (`server/usage/pricing.ts`): non c'è
+ * dentro, sempre. Il listino è quello vero (`scripts/lib/usage/pricing.ts`): non c'è
  * un secondo conto, solo due assunzioni estreme sulla stessa tariffa.
  *
  * Questa è l'UNICA definizione: `scripts/board-vs-chat.ts:bracketCost` delega
@@ -962,8 +962,8 @@ export function collectBaseline(
       method: {
         unitBoard: "un task della board = un agente dispatchato in un worktree dedicato; il costo è la somma dei delta di usage dei suoi turni (task-dispatcher.recordUsage → tasks.recordAgentUsage).",
         unitChat: "una chat = un topic Topics con una sessione CLI, NON legato a nessun task e senza worktree; il costo è il totale del reader sul suo JSONL.",
-        reader: "server/services/transcript-usage.ts — dedup per message.id, cache_read separata. Lo stesso modulo che alimenta la board e scripts/token-live.ts.",
-        pricing: "server/usage/pricing.ts calculateCostWithCache, con la quota a un'ora LETTA dall'usage (2×) e non inferita.",
+        reader: "scripts/lib/usage/transcript-usage.ts — dedup per message.id, cache_read separata. Lo stesso modulo che alimenta la board e scripts/token-live.ts.",
+        pricing: "scripts/lib/usage/pricing.ts calculateCostWithCache, con la quota a un'ora LETTA dall'usage (2×) e non inferita.",
         neverSummed: "workTokens (input+output+cache_creation) e cacheReadTokens restano separati ovunque; il totale compare solo come readTotalTokens.",
         classSignal: `classe decisa su segnali NON-token: files toccati dal commit di consegna (primario), agent_ms (esecuzione), turni umani. Soglie fisse: files ≤${THRESHOLDS.files.smallMax}/≤${THRESHOLDS.files.mediumMax}, durata ≤${THRESHOLDS.durationMs.smallMax / 60000}min/≤${THRESHOLDS.durationMs.mediumMax / 60000}min, turni ≤${THRESHOLDS.turns.smallMax}/≤${THRESHOLDS.turns.mediumMax}.`,
         notTertiles: "le soglie sono a priori, non terzili del campione: un terzile riempie sempre i tre gruppi e quindi non può falsificare niente.",

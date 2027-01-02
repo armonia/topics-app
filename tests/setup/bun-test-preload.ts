@@ -51,7 +51,7 @@
  * `tests/unit/test-default-timeout.test.ts`.
  */
 import { afterAll, beforeEach, setDefaultTimeout } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { acquireSlot, claimOutfile, slotCount, alreadyHeld, GATE_HELD_ENV } from "../../scripts/gate-slot.ts";
@@ -89,6 +89,8 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
   // single file or of `test:touched`, green on Linux CI where tmpdir is /tmp.
   ownTmpDir = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "topics-tt-"));
   process.env.TMPDIR = ownTmpDir;
+  // The signal guard reads it: while this process lives, the folder is in use (signal-guard.ts).
+  writeFileSync(join(ownTmpDir, ".owner-pid"), String(process.pid));
 }
 
 /**
@@ -98,11 +100,11 @@ if (!process.env[PRIVATE_SCRATCH_ENV]) {
  * chose none; a test that needs a home of its own still sets one.
  */
 process.env.TOPICS_HOME ||= join(tmpdir(), `topics-test-no-home-${process.pid}`);
-// A test never reads the real macOS keychain for the person's key (lib/person-key-store.ts): the file store, under the isolated home.
-process.env.TOPICS_PERSON_KEY_STORE ||= "file";
+// The root-owned anchor is for the real macOS install; tests use the file in their own home unless they say otherwise.
+(globalThis as Record<string, unknown>).__topicsTestNoRootAnchor = true;
 
 /**
- * The server's GitHub queue (server/services/github-gate.ts) paces every `gh`
+ * The server's GitHub queue (scripts/lib/git/github-gate.ts) paces every `gh`
  * and every git push/fetch/ls-remote at 1 per second by default. Tests push to
  * local bare repositories, never to GitHub: at that pace ci-evidence.test.ts
  * alone went from 4 s to 15 s. The suite runs with a wide bucket; the tests of
@@ -110,6 +112,10 @@ process.env.TOPICS_PERSON_KEY_STORE ||= "file";
  */
 process.env.TOPICS_GITHUB_RATE ||= "1000";
 process.env.TOPICS_GITHUB_BURST ||= "1000";
+
+// The dispatcher reads the five-hour quota from a separate history directory.
+// Tests that exercise quota limits seed their own history within the test.
+process.env.TOPICS_USAGE_HISTORY_DIR = join(tmpdir(), "quota-history");
 
 /**
  * THE LIVE AI BRIDGE STAYS OUT OF THE SUITE. A run started from inside a
@@ -121,6 +127,9 @@ process.env.TOPICS_GITHUB_BURST ||= "1000";
  */
 delete process.env.TOPICS_AI_BRIDGE;
 delete process.env.TOPICS_AI_BRIDGE_SOCKET;
+// With the broker on by default a provider under test would start a real turn
+// process; a file that wants one deletes this.
+process.env.TOPICS_NATIVE_DETACHED = "0";
 
 /**
  * 30s: sei volte il default di bun. Il numero e' una misura, non un gusto. Col
@@ -201,7 +210,7 @@ setDefaultTimeout(applicato);
  *
  * THE IDENTITY (`user.name` / `user.email`) DOES NOT GO IN HERE, and the first
  * version had put it there, breaking two tests.
- * `server/lib/git-identity.test.ts` simulates a machine WITHOUT an identity to
+ * `scripts/lib/git/git-identity.test.ts` simulates a machine WITHOUT an identity to
  * prove the fallback that unblocks the land: it does so with a fake
  * `GIT_CONFIG_GLOBAL` and `user.useConfigOnly`. The keys passed through
  * `GIT_CONFIG_*` beat that file, so an identity put here made the condition
@@ -426,7 +435,13 @@ function sweepTestTmpDirs(): void {
   beforeEach(() => removeFinishedTestTmpDirs(Bun.main));
   afterAll(() => {
     removeFinishedTestTmpDirs(null);
-    if (ownTmpDir) rmSync(ownTmpDir, { recursive: true, force: true });
+    try {
+      if (ownTmpDir) rmSync(ownTmpDir, { recursive: true, force: true });
+    } catch (err) {
+      // Busy only on Windows, while a handle is open: see `cleanupTestDataDir`.
+      if (process.platform !== "win32") throw err;
+      console.warn(`[test] could not remove ${ownTmpDir}: ${err}`);
+    }
   });
 }
 

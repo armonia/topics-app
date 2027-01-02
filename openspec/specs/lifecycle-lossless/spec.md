@@ -27,10 +27,22 @@ Al boot e nel giro da 10 s, una card `in_progress` con chip `starting`, senza co
 
 Il giro di `node-pool` SHALL rendere il riavvio del server del nodo senza perdite (broker attivo e processi staccati che sopravvivono a `systemctl restart`) prima di fidarsene, SHALL spostare `main` del nodo sul commit del Mac appena quel commit è su origin/main (prima il nodo aspetta senza checkout, riavvio né posti toccati: start-prod non serve un `main` con commit che origin non ha, né una testa staccata), e con un nodo senza perdite SHALL riallinearsi subito a posti pieni, anche con turni in volo.
 
+Prima di spostarsi il nodo SHALL avere già il server e la grafica di quel commit: il nodo non ha accesso a GitHub e non li può scaricare, quindi li porta il giro, e finché mancano il nodo resta sulla versione di prima coi suoi posti. Un server già partito con l'ambiente del broker SHALL NOT essere riavviato di nuovo, qualunque cosa risponda. Un nodo il cui server non risponde da 15 minuti SHALL essere detto una volta e SHALL far finire il giro in errore.
+
 #### Scenario: nodo indietro con un turno in volo
 - **GIVEN** il nodo di oggi, senza l'ambiente del broker, con turni in volo e il commit del Mac su origin/main
 - **WHEN** il giro gira
 - **THEN** il nodo SHALL arrivare al commit del Mac appena i turni di quel momento finiscono, e ogni riallineamento dopo SHALL avvenire subito senza abbassare i posti
+
+#### Scenario: il server della versione nuova non è ancora pronto
+- **GIVEN** un nodo fermo alla versione di prima e una versione nuova su origin/main il cui server la CI sta ancora costruendo
+- **WHEN** il giro gira
+- **THEN** il nodo SHALL restare sulla versione di prima coi suoi posti, e SHALL spostarsi al primo giro che gli ha consegnato server e grafica della versione nuova
+
+#### Scenario: il server del nodo è giù
+- **GIVEN** un nodo il cui server non risponde perché si sta costruendo o continua a cadere
+- **WHEN** i giri passano
+- **THEN** nessun giro SHALL riavviarlo, e dopo 15 minuti il giro SHALL dirlo una volta e finire in errore
 
 ### Requirement: LOSSLESS-04 — Il freno delle accensioni cede alla prova di vita
 
@@ -40,15 +52,6 @@ Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un bat
 - **GIVEN** due fallimenti d'accensione che hanno aperto il freno
 - **WHEN** il PC manda un battito
 - **THEN** il PC SHALL tornare a ricevere card al giro dopo
-
-### Requirement: LOSSLESS-05 — Una migrazione di un file vivo non perde righe
-
-Una migrazione che riscrive un file vivo SHALL rifiutarsi, senza scrivere niente, se una riga non vuota del file di prima non compare in nessuna destinazione dichiarata (il file nuovo, il file in cui sposta, la base), salvo uno scarto nominato. Lo scarto «è già nella base» SHALL valere solo per un testo uguale, non per un titolo uguale.
-
-#### Scenario: sezione che sparirebbe
-- **GIVEN** un SOUL con una sezione non tenuta e un preambolo con testo
-- **WHEN** la migrazione calcola il piano
-- **THEN** ogni riga SHALL finire in SOUL, RULES o base, oppure la migrazione SHALL fermarsi elencandola
 
 ### Requirement: LOSSLESS-06 — Il land in una cartella viva non perde e non chiede stash
 
@@ -76,3 +79,31 @@ Una mail rimasta `unknown` (server fermato a metà invio, o CLI oltre la scadenz
 - **GIVEN** una mail `delivering` quando il server si ferma, e la posta inviata di Gmail senza quella mail
 - **WHEN** il server riparte e passa l'attesa
 - **THEN** la mail SHALL partire esattamente una volta e la riga SHALL essere `delivered`
+
+### Requirement: LOSSLESS-09 — Il server dice se un riavvio adesso perde turni
+
+`losslessRestart` di `/__daemon/healthz` SHALL valere per il momento in cui è letto: `true` solo col broker acceso sia per i turni nativi sia per quelli della CLI e con ogni turno aperto dentro il broker, compresi quelli che l'ultimo riavvio ci ha lasciato. Un turno che gira dentro il server o in un suo figlio (un endpoint, Codex, Muse, un agente ACP) finisce col riavvio: finché è aperto la risposta SHALL essere `false`. Ciò che non si riesce a sapere SHALL contare come perdita. Il giro del nodo SHALL trattare come riavvio con perdite anche quello verso una versione che cambia i sorgenti del turn host: il nodo lo compila prima di avviare il server, più a lungo di quanto il broker aspetti.
+
+#### Scenario: un turno della CLI o nativo in corso
+- **GIVEN** il broker acceso e una chat che sta rispondendo con Claude Code o con un modello nativo
+- **WHEN** si legge `healthz`, prima e subito dopo un riavvio
+- **THEN** `losslessRestart` SHALL essere `true`, e la risposta SHALL arrivare intera una volta sola
+
+#### Scenario: un turno che il broker non tiene
+- **GIVEN** la stessa chat e una seconda che risponde da un endpoint
+- **WHEN** si legge `healthz`
+- **THEN** `losslessRestart` SHALL essere `false`
+
+#### Scenario: broker spento
+- **GIVEN** un server avviato con `TOPICS_AI_BRIDGE=0`
+- **WHEN** si legge `healthz`, anche senza turni
+- **THEN** `losslessRestart` SHALL essere `false`
+
+### Requirement: LOSSLESS-10 — Una card si giudica solo quando il suo motore c'è
+
+Dopo un riavvio il dispatcher SHALL decidere se una card al lavoro ha ancora il suo turno vivo solo quando tutte le aree sono partite e i motori sono registrati, al più dopo 60 secondi. Un motore non ancora registrato SHALL non valere come «nessun turno vivo»: la card ripartirebbe da capo accanto al turno che il broker sta ancora portando avanti.
+
+#### Scenario: il motore si registra tardi
+- **GIVEN** una card a metà turno, il server riavviato, e il motore nativo che si registra dopo qualche secondo
+- **WHEN** il dispatcher guarda le card del riavvio
+- **THEN** la card SHALL essere ripresa in diretta e il modello SHALL ricevere la domanda una volta sola

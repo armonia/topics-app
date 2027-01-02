@@ -1,6 +1,8 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, FolderInput, GitPullRequestArrow, Trash2 } from 'lucide-react';
 import { useT } from '../../hooks/useT';
+import { usePageRows } from '../Shared/rowLook';
 import { useConfirm } from '../../hooks/useConfirm';
 import { worktreesApi } from '../../lib/apiSystem';
 import { formatSize } from '../Browser/downloadsModel';
@@ -24,6 +26,7 @@ const tail = (p: string): string => p.split('/').filter(Boolean).slice(-2).join(
  */
 export function WorktreesPreview() {
   const t = useT();
+  const page = usePageRows();
   const confirm = useConfirm();
   const [plan, setPlan] = useState<WorktreePlanPayload | null>(null);
   const [shown, setShown] = useState(false);
@@ -71,6 +74,7 @@ export function WorktreesPreview() {
           body: t(`worktrees.${key}.body`, { from: check.from, to: check.to ?? '' }),
           confirmLabel: t(`worktrees.${key}`),
           tone: action === 'remove' ? 'danger' : 'default',
+          irreversible: action === 'remove',
         });
         if (!ok) return;
       }
@@ -84,12 +88,15 @@ export function WorktreesPreview() {
 
   const lines = plan ? [...plan.entries].sort(byWeight) : [];
   const visible = all ? lines : lines.slice(0, FIRST_LINES);
+  // A branch with no folder is a line of the list, not a folder of the count.
+  const folders = plan ? plan.entries.filter((e) => e.cls !== 'branch').length : 0;
 
   return (
-    <div className="space-y-2 border-t border-app-border pt-3" data-testid="worktrees-preview">
+    <div className={`space-y-2 ${page ? 'px-3.5 py-3' : 'border-t border-app-border pt-3'}`} data-testid="worktrees-preview">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 text-compact text-app-text-muted" data-testid="worktrees-preview-summary">
-          {plan ? t(plan.entries.length === 1 ? 'worktrees.preview.summaryOne' : 'worktrees.preview.summary', { n: String(plan.entries.length), foreign: String(plan.foreignCount) }) : ''}
+        <span className="min-w-0 flex-1 text-compact text-app-text-secondary" data-testid="worktrees-preview-summary">
+          {page && <span className="block text-prose leading-5 text-app-text">{t('worktrees.page.preview')}</span>}
+          {page ? t('worktrees.page.preview.hint') : plan ? t(folders === 1 ? 'worktrees.preview.summaryOne' : 'worktrees.preview.summary', { n: String(folders), foreign: String(plan.foreignCount) }) : ''}
         </span>
         <button
           type="button"
@@ -99,7 +106,7 @@ export function WorktreesPreview() {
           className="inline-flex items-center gap-1.5 rounded-sm border border-app-border px-2.5 py-1.5 text-compact text-app-text hover:bg-app-hover disabled:opacity-40 coarse:min-h-11"
         >
           {busy && shown ? <Spinner size="sm" box={14} tone="current" /> : <GitPullRequestArrow size={14} />}
-          {t('worktrees.preview.open')}
+          {t(page ? 'worktrees.page.preview.open' : 'worktrees.preview.open')}
         </button>
       </div>
       {failed && <div className="text-compact text-red-600 dark:text-red-400">{t('worktrees.preview.failed')}</div>}

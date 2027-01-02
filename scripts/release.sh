@@ -31,7 +31,12 @@
 # git does not track, exactly like scripts/live-checkout-fallback.sh, and the server is told
 # the root explicitly (start-prod.sh). Deleting a release deletes code only.
 #
+# With the Rust server on (~/.topics/server-engine says rust) a release also needs the program
+# built from its own sources (server-program.ts): until CI has a green one, `current` stays
+# where it is, the log says what is awaited, and the next round tries again.
+#
 # Exit: 0 ok · 2 usage/unknown rev · 3 build failed (`current` untouched) · 4 not ready
+#       · 5 the Rust program of the release is not there yet (`current` untouched)
 #       · 9 the server came back on another release (the boot check rolled the new one back)
 # A restart that is still waiting for the agents is NOT a failure: exit 0, `pending`.
 # The whole body is one { ... } block: bash parses it before running, so replacing this file
@@ -98,6 +103,16 @@ cmd_build() {
   say "node $("$node" --version) da $node"
   say "build ${sha:0:10} in $d"
 
+  # The program before anything long: until CI has built it there is nothing to boot.
+  local program=""
+  if git -C "$REPO" cat-file -e "$sha:server-rs" 2>/dev/null; then
+    program=$(server_program ensure "$REPO" "$sha") || {
+      say "WAITING, ${sha:0:10} not built (current stays on $(link_target current)): $program"
+      remove_release "$sha"
+      exit 5
+    }
+  fi
+
   # Dependencies: Bun's global cache makes a frozen install a few seconds of clonefile.
   ( cd "$d" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (root)"
   ( cd "$d/client" && "$bun" install --frozen-lockfile ) >>"$LOG" 2>&1 || fail "bun install (client)"
@@ -113,8 +128,11 @@ cmd_build() {
   if [ -f "$BUNDLE_CACHE/$key/index.html" ]; then
     out="$BUNDLE_CACHE/$key"; say "bundle di ${sha:0:10} dalla cache ($key)"
   else
+    # The build of Topics itself waits its turn like any heavy command of the machine (fails open).
+    local lease; lease=$(TOPICS_HEAVY_MAX_WAIT_MS=1800000 "$bun" "$d/scripts/heavy-slot.ts" acquire "release build" --pid $$ 2>>"$LOG") || lease=""
     ( cd "$d/client" && "$bun" x tsc -b && "$bun" x vite build --outDir ../.bundle --emptyOutDir ) >>"$LOG" 2>&1 \
       || fail "build del client"
+    [ -z "$lease" ] || "$bun" "$d/scripts/heavy-slot.ts" release "$lease" >>"$LOG" 2>&1 || true
     out="$d/.bundle"
   fi
   # The previous release's public/ goes first, so the chunks the open windows still load
@@ -139,13 +157,14 @@ cmd_build() {
 
   # Native artefacts git does not track (cargo builds): copied, so a rebuild in the checkout
   # never changes a release that is running.
-  for rel in desktop-tauri/src-tauri/binaries desktop-tauri/webrtc-bridge/target/release/webrtc-bridge native/topics_native.node; do
+  # The native addon is not here: `bun install` builds it from this tree (release/native-addon.ts).
+  for rel in desktop-tauri/src-tauri/binaries desktop-tauri/webrtc-bridge/target/release/webrtc-bridge; do
     [ -e "$STATE/$rel" ] && [ ! -e "$d/$rel" ] && mkdir -p "$(dirname "$d/$rel")" && cp -cR "$STATE/$rel" "$d/$rel"
   done
 
   # Boot smoke: the release's own isolated test server must come up and serve its bundle.
   if [ "${RELEASE_SMOKE:-1}" = 1 ]; then
-    smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
+    TOPICS_TEST_SERVER_BIN="$program" smoke "$d" "$bun" || fail "smoke: il server della release non parte o non serve il bundle"
   fi
 
   # State, linked after the smoke so the smoke never sees it: every top-level entry of the
@@ -246,17 +265,57 @@ mirror_when_live() { # mirror_when_live <sha>
   say "ATTENZIONE: dopo ${RELEASE_MIRROR_WAIT_S:-2700}s il server non gira ${sha:0:10}: public/ del checkout non aggiornato"
 }
 
+# A release whose migrations index a large table builds it during boot: with the database
+# cold that alone passed the boot window. Another process reads it first, while the old server
+# still serves (release-warm-indexes.ts). Never a reason to stop a release.
+warm_indexes() { # warm_indexes <sha>
+  local d=$RELEASES/$1 bun out
+  [ -f "$d/scripts/release-warm-indexes.ts" ] || return 0
+  bun=$("$d/scripts/pinned-bun.sh" 2>/dev/null) || bun=$(command -v bun)
+  if out=$(nice -n 10 "$bun" "$d/scripts/release-warm-indexes.ts" "$d" "$STATE/data/topics.db" 2>&1); then
+    [ -z "$out" ] || say "$out"
+  else
+    say "lettura del database prima dell'indice non riuscita, il rilascio prosegue: $(tail -1 <<<"$out")"
+  fi
+}
+
+# A release with the sources of the server needs the program built from them.
+has_server() { [ -d "$RELEASES/$1/server-rs" ]; }
+server_program() { # server_program <command> <args...>
+  local bun; bun=$("$(dirname "$0")/pinned-bun.sh" 2>/dev/null || command -v bun)
+  "$bun" "$(dirname "$0")/server-program.ts" "$@"
+}
+
 cmd_switch() {
   local sha cur
   sha=$(resolve_sha "${1:?usage: release.sh switch <sha>}") || die 2 "rev sconosciuta: $1"
   ready "$sha" || die 4 "${sha:0:10} non e' una release pronta: prima release.sh build"
   cur=$(link_target current)
+  if has_server "$sha"; then
+    local program
+    program=$(server_program ensure "$REPO" "$sha") || {
+      say "WAITING, ${sha:0:10} not switched on (current stays on ${cur:0:10}): $program"
+      # The rounds that wait build a folder each: they are pruned like the others.
+      cmd_prune; exit 5
+    }
+    say "Rust program of ${sha:0:10}: $program"
+    # A program the supervisor gave up on (server-way-back.ts) is not switched on again: it
+    # would be left at its first start, and `current` would not say what runs.
+    # `bun run server:retry` forgets it.
+    if [ "$cur" != "$sha" ] && grep -q "^$(basename "$(dirname "$program")") " "${TOPICS_HOME:-$HOME/.topics}/server-engine-rejected" 2>/dev/null; then
+      say "REFUSED, ${sha:0:10} has a server program that failed (current stays on ${cur:0:10}): bun run server:retry to try it again"
+      exit 5
+    fi
+  fi
   if [ "$cur" != "$sha" ]; then
     [ -n "$cur" ] && point previous "$cur"
     point current "$sha"
   fi
   say "current -> ${sha:0:10} (era ${cur:0:10})"
   [ "${RELEASE_NO_RESTART:-0}" = 1 ] && return 0
+  # Here and not where `current` moves: an older release.sh may have moved it already, and
+  # that release still has to boot.
+  warm_indexes "$sha"
   if restart_on "$sha"; then
     echo "$sha" >"$RELEASES/.healthy.tmp" && mv -f "$RELEASES/.healthy.tmp" "$RELEASES/.healthy"
     mirror_when_live "$sha"
@@ -299,6 +358,8 @@ cmd_prune() {
     [ -d "$RELEASES/$s" ] && [ ! -L "$RELEASES/$s" ] || continue
     [ "$s" = "$cur" ] || [ "$s" = "$prev" ] && continue
     in_use "$s" && { say "tengo ${s:0:10}: un processo vivo gira da li'"; continue; }
+    # The way back of the server starts on the folder its program was healthy on.
+    grep -qF "$RELEASES/$s" "${TOPICS_HOME:-$HOME/.topics}/server-engine-healthy" 2>/dev/null && continue
     if ready "$s"; then
       n=$((n + 1)); [ "$n" -le "$keep" ] && continue
     elif [ -z "$(find "$RELEASES/$s" -maxdepth 0 -mmin +60 2>/dev/null)" ]; then
@@ -306,6 +367,7 @@ cmd_prune() {
     fi
     remove_release "$s" && say "tolta ${s:0:10}"
   done
+  if [ -d "$RELEASES/$cur/server-rs" ]; then server_program prune "$REPO" "$RELEASES" >>"$LOG" 2>&1; fi
   return 0
 }
 

@@ -37,8 +37,9 @@ import { createTopic, deleteTopic, resetPaneStore, deleteTask } from "./helpers/
 import { mkdirSync, writeFileSync } from "fs";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
-import { projectIdForPath as boardIdForPath } from "../../shared/board";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
+import { boardCommand, chooseOnBoard, closeBoardSheet, pressOnBoard } from "./helpers/board-sheet";
 
 hermetic(test);
 
@@ -46,20 +47,20 @@ const BASE = E2E_BASE;
 const STAMP = Date.now();
 const PATH_A = `${canonicalTmpRoot()}/e2e-lane-alfa-${STAMP}`;
 const PATH_B = `${canonicalTmpRoot()}/e2e-lane-zeta-${STAMP}`;
-const ID_A = boardIdForPath(PATH_A);
-const ID_B = boardIdForPath(PATH_B);
+const ID_A = boardIdFor(PATH_A);
+const ID_B = boardIdFor(PATH_B);
 // Registered under a name that differs from the folder, and chosen so that the
 // two orders disagree: by folder it sits between alfa and zeta, by name before alfa.
 const PATH_C = `${canonicalTmpRoot()}/e2e-lane-gamma-${STAMP}`;
-const ID_C = boardIdForPath(PATH_C);
+const ID_C = boardIdFor(PATH_C);
 const NAME_C = `Aaa rinominato ${STAMP}`;
 // A project that exists but has no card: no lane until the composer's ghost asks for one.
 const PATH_D = `${canonicalTmpRoot()}/e2e-lane-vuoto-${STAMP}`;
-const ID_D = boardIdForPath(PATH_D);
+const ID_D = boardIdFor(PATH_D);
 // Registered, with cards, but in a folder the picker never offers (a `.topics`
 // dotdir): the Kanban index does not list it, the Plan names it from the registry.
 const PATH_E = `${canonicalTmpRoot()}/.topics/e2e-lane-nascosto-${STAMP}`;
-const ID_E = boardIdForPath(PATH_E);
+const ID_E = boardIdFor(PATH_E);
 const NAME_E = `Bbb nascosto ${STAMP}`;
 
 type Req = import("@playwright/test").APIRequestContext;
@@ -67,6 +68,7 @@ const createdTasks: { board: string; id: string }[] = [];
 const topics: string[] = [];
 
 async function createTask(request: Req, board: string, text: string, status: string, description?: string): Promise<string> {
+  await ensureBoardProject(request, board);
   const res = await request.post(`${BASE}/api/boards/${board}/tasks`, { data: { text, status, description } });
   expect(res.ok()).toBe(true);
   const { id } = (await res.json()) as { id: string };
@@ -75,7 +77,7 @@ async function createTask(request: Req, board: string, text: string, status: str
 }
 
 async function openGlobalBoard(page: Page) {
-  const item = await openAddMenuItem(page, "pane-add-menu-board");
+  const item = await openAddMenuItem(page, "new-tab-create-board");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
@@ -148,15 +150,14 @@ test.describe("Board per progetto e card compatte", () => {
     });
     await openGlobalBoard(page);
 
-    const group = page.getByTestId("board-group-by");
-    const doneToggle = page.getByTestId("board-done-toggle");
     const liveCard = page.locator(`[data-task-card="${live}"]`);
     const plainCard = page.locator(`[data-task-card="${plain}"]`);
     await expect(liveCard).toBeVisible({ timeout: 15000 });
 
     // ── 1. The default: flat board, full cards, the description is drawn ───
-    await expect(group).toContainText("Raggruppa per");
-    await expect(doneToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(await boardCommand(page, "board-group-by")).toContainText("Raggruppa per");
+    await expect(await boardCommand(page, "board-done-toggle")).toHaveAttribute("aria-pressed", "false");
+    await closeBoardSheet(page);
     await expect(page.getByTestId("kanban-column-done")).toHaveCount(0);
     await expect(page.getByTestId("board-lane")).toHaveCount(0);
     await expect(plainCard).toHaveAttribute("data-density", "full");
@@ -165,9 +166,10 @@ test.describe("Board per progetto e card compatte", () => {
     await page.screenshot({ path: testInfo.outputPath("prima.png") });
 
     // ── 2. Grouped: one lane per project, each with its counts ─────────────
-    await group.click();
+    await (await boardCommand(page, "board-group-by")).click();
     await page.getByRole("option", { name: "Progetto", exact: true }).click();
-    await expect(group).toContainText("Progetto");
+    await expect(await boardCommand(page, "board-group-by")).toContainText("Progetto");
+    await closeBoardSheet(page);
     const laneA = page.locator(`[data-testid="board-lane"][data-project-id="${ID_A}"]`);
     const laneB = page.locator(`[data-testid="board-lane"][data-project-id="${ID_B}"]`);
     await expect(laneA).toBeVisible();
@@ -188,10 +190,9 @@ test.describe("Board per progetto e card compatte", () => {
     await expect(page.getByTestId("kanban-draft-card")).toHaveCount(0);
 
     // ── 3. Done is out of the way by default and one click brings it back ──
-    await doneToggle.click();
-    await expect(doneToggle).toHaveAttribute("aria-pressed", "true");
+    await pressOnBoard(page, "board-done-toggle");
     await expect(page.getByTestId("kanban-column-done").first()).toBeVisible();
-    await doneToggle.click();
+    await pressOnBoard(page, "board-done-toggle");
     await expect(page.getByTestId("kanban-column-done")).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath("dopo.png") });
     const laneOrder = await page.getByTestId("board-lane").evaluateAll((els) => els.map((e) => e.getAttribute("data-project-id")));
@@ -204,11 +205,12 @@ test.describe("Board per progetto e card compatte", () => {
     // ── 5. All three choices survive a reload ─────────────────────────────
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId("board-group-by")).toContainText("Progetto");
+    await expect(await boardCommand(page, "board-group-by")).toContainText("Progetto");
+    await closeBoardSheet(page);
     await expect(page.locator(`[data-testid="board-lane"][data-project-id="${ID_B}"]`)).toHaveAttribute("data-collapsed", "true");
 
     // ── 6. The Plan: same fold, same compact card ─────────────────────────
-    await page.getByTestId("board-view-plan").click();
+    await chooseOnBoard(page, "board-view-plan");
     const plan = page.getByTestId("plan-view");
     await expect(plan).toBeVisible({ timeout: 15000 });
     await expect(plan.locator(`[data-testid="board-lane"][data-project-id="${ID_B}"]`)).toHaveAttribute("data-collapsed", "true");
@@ -255,7 +257,7 @@ test.describe("Board per progetto e card compatte", () => {
     await expect(laneC.getByTestId("board-lane-header")).not.toContainText("e2e-lane-gamma");
     const laneOrder = await page.getByTestId("board-lane").evaluateAll((els) => els.map((e) => e.getAttribute("data-project-id")));
 
-    await page.getByTestId("board-view-plan").click();
+    await chooseOnBoard(page, "board-view-plan");
     const plan = page.getByTestId("plan-view");
     const tileC = plan.locator(`[data-testid="board-lane"][data-project-id="${ID_C}"]`);
     await expect(tileC).toBeVisible({ timeout: 15000 });
@@ -281,7 +283,7 @@ test.describe("Board per progetto e card compatte", () => {
     await expect(laneE.getByTestId("board-lane-header")).toContainText(NAME_E);
     const laneOrder = await page.getByTestId("board-lane").evaluateAll((els) => els.map((e) => e.getAttribute("data-project-id")));
 
-    await page.getByTestId("board-view-plan").click();
+    await chooseOnBoard(page, "board-view-plan");
     const plan = page.getByTestId("plan-view");
     const tileE = plan.locator(`[data-testid="board-lane"][data-project-id="${ID_E}"]`);
     await expect(tileE).toBeVisible({ timeout: 15000 });
@@ -347,14 +349,12 @@ test.describe("Board per progetto e card compatte", () => {
     expect(posted.status(), await posted.text()).toBe(201);
 
     await freshGrouped(page, null);
-    await page.getByTestId("board-view-plan").click();
+    await chooseOnBoard(page, "board-view-plan");
     const card = page.getByTestId("plan-view").locator(`[data-task-card="${asked}"]`);
     await expect(card).toHaveAttribute("data-density", "compact");
-    const question = card.getByTestId("card-compact-question");
-    await expect(question).toContainText("Porto la modifica sul ramo principale?");
-    const answerButtons = question.getByTestId("card-compact-reply");
-    await expect(answerButtons).toHaveCount(2);
-    await expect(answerButtons.first()).toHaveText("Si, subito");
+    await expect(card.getByTestId("review-ask")).toContainText("Porto la modifica sul ramo principale?");
+    const answerButtons = card.getByTestId("review-answers").getByRole("button");
+    await expect(answerButtons).toContainText(["Si, subito", "No, aspetto", "Altro"]);
     await expect(answerButtons.first()).toBeEnabled();
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("card-compatta-domanda.png") });
@@ -369,12 +369,12 @@ test.describe("Board per progetto e card compatte", () => {
     expect(posted.status(), await posted.text()).toBe(201);
 
     await freshGrouped(page, null);
-    await page.getByTestId("board-view-plan").click();
+    await chooseOnBoard(page, "board-view-plan");
     const card = page.getByTestId("plan-view").locator(`[data-task-card="${asked}"]`);
     await expect(card).toHaveAttribute("data-density", "compact");
-    // The sentence is there; the reply that would duplicate the card's own choice is not.
-    await expect(card.getByTestId("card-compact-question")).toContainText("Landa su main?");
-    await expect(card.getByTestId("card-compact-reply")).toHaveCount(0);
+    // The only answer is the card's own choice: the card asks it in its own words, with no copy of the button beside it.
+    await expect(card.getByTestId("review-ask")).toContainText("lo approvi?");
+    await expect(card.getByTestId("review-answers")).toHaveCount(0);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("card-compatta-domanda-land.png") });
   });
@@ -452,16 +452,17 @@ test.describe("Board per progetto e card compatte", () => {
     const quiet = await createTask(request, ID_C, `Nessuna attesa ${STAMP}`, "todo");
 
     await freshGrouped(page, null);
-    await page.getByTestId("board-needs-me").click();
-    await expect(page.getByTestId("board-needs-me")).toHaveAttribute("aria-pressed", "true");
+    await pressOnBoard(page, "board-needs-me");
+    await expect(await boardCommand(page, "board-needs-me")).toHaveAttribute("aria-pressed", "true");
+    await closeBoardSheet(page);
     // Kanban (grid), then list, then cards: the same two cards, the same filter.
-    await page.getByTestId("board-view-grid").click();
+    await chooseOnBoard(page, "board-view-grid");
     await expect(page.locator(`[data-task-card="${asked}"]`).first()).toBeVisible();
     await expect(page.locator(`[data-task-card="${quiet}"]`)).toHaveCount(0);
-    await page.getByTestId("board-view-list").click();
+    await chooseOnBoard(page, "board-view-list");
     await expect(page.locator(`[data-task-card="${asked}"]`).first()).toBeVisible();
     await expect(page.locator(`[data-task-card="${quiet}"]`)).toHaveCount(0);
-    await page.getByTestId("board-view-plan").click();
+    await chooseOnBoard(page, "board-view-plan");
     const plan = page.getByTestId("plan-view");
     await expect(plan.locator(`[data-task-card="${asked}"]`)).toBeVisible({ timeout: 15000 });
     await expect(plan.locator(`[data-task-card="${quiet}"]`)).toHaveCount(0);

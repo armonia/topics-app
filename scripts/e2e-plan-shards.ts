@@ -45,40 +45,58 @@
 import { readFileSync, existsSync, writeFileSync, mkdirSync } from "fs";
 import { execFileSync } from "child_process";
 import { resolve } from "path";
+import { queueSpecs } from "./e2e-quarantine.ts";
 
 const DURATIONS_PATH = resolve(import.meta.dir, "e2e-durations.json");
+/** What each file took in the last merge groups (ci.yml, job `e2e-shadow`). Absent outside the CI. */
+const QUEUE_DURATIONS_PATH = resolve(import.meta.dir, "e2e-durations-queue.json");
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 type PwSuite = { file?: string; suites?: PwSuite[]; specs?: Array<{ file?: string }> };
 
 /** I file che il config di Playwright eseguirebbe ADESSO (tier compreso). */
-export function listSpecFiles(): string[] {
+export function listSpecFiles(root = REPO_ROOT): string[] {
   const raw = execFileSync("npx", ["playwright", "test", "--list", "--reporter=json"], {
-    cwd: REPO_ROOT,
+    cwd: root,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "ignore"],
   });
-  const json = JSON.parse(raw) as { suites?: PwSuite[] };
+  return specFilesFromList(JSON.parse(raw) as { suites?: PwSuite[] });
+}
+
+/**
+ * The files of a `--list` report: the ROOT suite of each, never `spec.file`. That one is where
+ * `test()` is written, a helper when a spec calls a function that declares tests, and no project
+ * takes a helper: its shard line matched nothing and the run stayed green (PR #5902, 12 tests of
+ * phone-page.spec.ts). Anything listed that is still not a spec stops the plan for the same reason.
+ */
+export function specFilesFromList(report: { suites?: PwSuite[] }): string[] {
+  const hasTests = (s: PwSuite): boolean => !!s.specs?.length || !!s.suites?.some(hasTests);
   const files = new Set<string>();
-  const walk = (s: PwSuite) => {
-    for (const child of s.suites ?? []) walk(child);
-    for (const spec of s.specs ?? []) {
-      const f = spec.file ?? s.file;
-      if (f) files.add(f);
-    }
-  };
-  for (const s of json.suites ?? []) walk(s);
+  for (const s of report.suites ?? []) if (s.file && hasTests(s)) files.add(s.file);
+  const strays = [...files].filter((f) => !f.endsWith(".spec.ts"));
+  if (strays.length) throw new Error(`listed files that are not specs, no shard would run them: ${strays.join(", ")}`);
   return [...files].sort();
 }
 
-export function loadDurations(): Record<string, number> {
-  if (!existsSync(DURATIONS_PATH)) return {};
+function readDurations(path: string): Record<string, number> {
+  if (!existsSync(path)) return {};
   try {
-    return JSON.parse(readFileSync(DURATIONS_PATH, "utf8")) as Record<string, number>;
+    return JSON.parse(readFileSync(path, "utf8")) as Record<string, number>;
   } catch {
     return {};
   }
+}
+
+/**
+ * The nightly runs more tests per file than the queue tier: on 30/12/2026 one spec weighed 1548 s there and 397 s in
+ * the queue, so it held a piece of the plan alone (7 minutes) while another took 34. For the queue tier the durations
+ * measured in the queue win; a file never seen there keeps the nightly's.
+ */
+export function loadDurations(tier = process.env.E2E_TIER, nightly = DURATIONS_PATH, queue = QUEUE_DURATIONS_PATH): Record<string, number> {
+  const base = readDurations(nightly);
+  return tier === "pr" ? { ...base, ...readDurations(queue) } : base;
 }
 
 /**
@@ -199,6 +217,9 @@ if (import.meta.main) {
     console.error("[plan] nessuna spec elencata.");
     process.exit(1);
   }
+  // The merge queue tier (E2E_TIER=pr) leaves out the quarantined specs (scripts/e2e-quarantine.json);
+  // the nightly has no tier and keeps them.
+  if (process.env.E2E_TIER === "pr") files = queueSpecs(files);
   if (only) files = restrictToOnly(files, only);
   // Più shard che file significherebbe secchi vuoti, e uno shard senza elenco
   // non ha modo di dire "non eseguire niente": tornerebbe alla ripartizione

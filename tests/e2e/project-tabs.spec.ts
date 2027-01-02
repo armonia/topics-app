@@ -99,13 +99,13 @@ test.describe("Project Tabs", () => {
     await expect(tabs.first()).toBeVisible({ timeout: 10000 });
     const initialCount = await tabs.count();
 
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
     await expect(addPaneBtn.first()).toBeVisible({ timeout: 5000 });
     await addPaneBtn.first().click();
 
-    const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+    const addMenu = page.locator('[data-testid="new-tab-create"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
-    const menuButtons = addMenu.locator("button");
+    const menuButtons = addMenu.locator('[role="option"]');
     expect(await menuButtons.count()).toBeGreaterThan(0);
 
     // Verify known pane types in menu
@@ -146,12 +146,12 @@ test.describe("Project Tabs", () => {
 
     // Add second pane if needed
     if ((await tabs.count()) < 2) {
-      const addPaneBtn = page.getByTitle("Add pane");
+      const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
       if ((await addPaneBtn.count()) > 0) {
         await addPaneBtn.first().click();
-        const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+        const addMenu = page.locator('[data-testid="new-tab-create"]').first();
         await expect(addMenu).toBeVisible({ timeout: 5000 });
-        const menuButtons = addMenu.locator("button");
+        const menuButtons = addMenu.locator('[role="option"]');
         for (let i = 0; i < (await menuButtons.count()); i++) {
           const text = ((await menuButtons.nth(i).textContent()) || "").trim();
           if (!/Chat/i.test(text)) {
@@ -184,12 +184,12 @@ test.describe("Project Tabs", () => {
     await expect(tabs.first()).toBeVisible({ timeout: 10000 });
 
     // Add a pane to close
-    const addPaneBtn = page.getByTitle("Add pane");
+    const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]');
     if ((await addPaneBtn.count()) > 0) {
       await addPaneBtn.first().click();
-      const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+      const addMenu = page.locator('[data-testid="new-tab-create"]').first();
       await expect(addMenu).toBeVisible({ timeout: 5000 });
-      const menuButtons = addMenu.locator("button");
+      const menuButtons = addMenu.locator('[role="option"]');
       for (let i = 0; i < (await menuButtons.count()); i++) {
         const text = ((await menuButtons.nth(i).textContent()) || "").trim();
         if (!/Chat/i.test(text)) {
@@ -235,12 +235,12 @@ test.describe("Project Tabs", () => {
     // (.last(); .first() is the top-level bar whose (+) spawns a STANDALONE pane
     // that does NOT persist to topics-project-panes-<hash>). Only the
     // project-internal (+) writes nonChatPanes (confirmed via diagnostic).
-    const addPaneBtn = page.getByTitle("Add pane").last();
+    const addPaneBtn = page.locator('[role="main"] [data-testid="new-tab-button"]').last();
     await expect(addPaneBtn).toBeVisible({ timeout: 10000 });
     await addPaneBtn.click();
-    const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+    const addMenu = page.locator('[data-testid="new-tab-create"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
-    const menuButtons = addMenu.locator("button");
+    const menuButtons = addMenu.locator('[role="option"]');
     for (let i = 0; i < (await menuButtons.count()); i++) {
       const text = ((await menuButtons.nth(i).textContent()) || "").trim();
       if (/Terminal|Shell/i.test(text) && !/Chat/i.test(text)) {
@@ -328,16 +328,16 @@ test.describe("Project Tabs", () => {
       .locator(
         '[data-testid="panel-tab-bar"]:not([data-group-id="standalone"]):not([data-group-id^="solo:"])'
       )
-      .getByTitle("Add pane");
+      .getByTestId("new-tab-button");
 
     // Build up to 2 project-internal panes in ONE group (Split Right needs a
     // 2-tab group to split out of).
     for (let n = await projectTabs.count(); n < 2; n++) {
       if ((await projectAdd.count()) === 0) break;
       await projectAdd.last().click();
-      const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+      const addMenu = page.locator('[data-testid="new-tab-create"]').first();
       await expect(addMenu).toBeVisible({ timeout: 5000 });
-      const menuButtons = addMenu.locator("button");
+      const menuButtons = addMenu.locator('[role="option"]');
       let clicked = false;
       for (let i = 0; i < (await menuButtons.count()); i++) {
         const text = ((await menuButtons.nth(i).textContent()) || "").trim();
@@ -359,7 +359,7 @@ test.describe("Project Tabs", () => {
     const tabs = projectBars.first().locator('[draggable="true"]');
     if ((await tabs.count()) >= 2) {
       await tabs.first().click({ button: "right" });
-      // The split commands are in the Layout level of the tab's sheet.
+      // The split commands are in the «This tab» level of the tab's sheet.
       const found = await findRowInTabSheet(page, "Dividi a destra");
       const splitBtn = found ?? page.getByText("Dividi a destra", { exact: true });
 
@@ -442,7 +442,7 @@ test.describe("Project Tabs", () => {
       .locator(
         '[data-testid="panel-tab-bar"]:not([data-group-id="standalone"]):not([data-group-id^="solo:"])'
       )
-      .getByTitle("Add pane");
+      .getByTestId("new-tab-button");
     // Files/Git are `addableScopes: ['project']`, so a project add menu MUST
     // offer them — assert (not skip) so this stays a real guard.
     await expect(projectAdd.first()).toBeVisible({ timeout: 10000 });
@@ -450,7 +450,8 @@ test.describe("Project Tabs", () => {
     // Add a PREVIEW pane (Files/Git — non-durable, born preview:true). It becomes
     // its group's ACTIVE tab.
     await projectAdd.last().click();
-    const addMenu = page.locator('[data-testid="pane-add-menu"]').first();
+    // Files and Git are places to go to, not things to create: their group is «Go to».
+    const addMenu = page.locator('[data-testid="new-tab-goto"]').first();
     await expect(addMenu).toBeVisible({ timeout: 5000 });
     // Si punta al `data-testid`, non al testo della riga.
     //
@@ -463,7 +464,7 @@ test.describe("Project Tabs", () => {
     // contratto dichiarato per le spec E2E in `addMenuItems.tsx` («da non
     // cambiare»), ed è quello che va usato.
     const previewBtn = addMenu
-      .locator('[data-testid="pane-add-menu-files"], [data-testid="pane-add-menu-git"]')
+      .locator('[data-testid="new-tab-create-files"], [data-testid="new-tab-create-git"]')
       .first();
     await expect(previewBtn).toBeVisible({ timeout: 5000 });
     await previewBtn.click();
@@ -597,8 +598,8 @@ test.describe("Project Tabs", () => {
     // creano qui: senza, il resto del test misurerebbe un progetto che non ha
     // nessun gruppo da appiattire — che è esattamente il modo in cui questo
     // test restava verde senza provare niente.
-    await addPaneInProject(page, "pane-add-menu-new-chat");
-    await addPaneInProject(page, "pane-add-menu-browser");
+    await addPaneInProject(page, "new-tab-create-new-chat");
+    await addPaneInProject(page, "new-tab-create-browser");
 
     // `[data-pane-id]` e non `[data-testid^="pane-tab-"]`: il prefisso pesca
     // anche `pane-tab-label`, che sta DENTRO ogni tab, quindi conterebbe due
@@ -680,8 +681,8 @@ test.describe("Project Tabs", () => {
     const projectWin = projectWindow(page);
     await expect(projectWin.locator(`[data-pane-id="${gitPaneId}"]`)).toHaveCount(1, { timeout: 10000 });
 
-    await addPaneInProject(page, "pane-add-menu-new-chat");
-    await addPaneInProject(page, "pane-add-menu-browser");
+    await addPaneInProject(page, "new-tab-create-new-chat");
+    await addPaneInProject(page, "new-tab-create-browser");
 
     const visibleIds = async (loc: import("@playwright/test").Locator) =>
       [...new Set(await loc.evaluateAll((els) =>
@@ -759,15 +760,17 @@ test.describe("Project Tabs", () => {
     // vuoto («No chats open»), e la sua barra è una striscia senza tab. Il menu
     // in esame è quello di una TAB, quindi la tab si crea qui invece di
     // sperare che qualcuno l'abbia lasciata aperta.
-    await addPaneInProject(page, "pane-add-menu-new-chat");
+    await addPaneInProject(page, "new-tab-create-new-chat");
     const tabBar = finestra.locator('[data-testid="panel-tab-bar"]:visible').first();
     // `[data-testid^="pane-tab-"]` e NON `[draggable="true"]`: dentro un
     // progetto le tab non sono trascinabili (il riordino non è cablato lì), e
     // il selettore per attributo di drag non ne trova nessuna — misurato.
-    const tab = tabBar.locator('[data-testid^="pane-tab-"]').first();
+    // The chat added here, not the first tab of the strip: an earlier test of the
+    // file leaves a Git tab in front of it, and a utility pane has no «pin this tab».
+    const tab = tabBar.locator('[data-testid^="pane-tab-"]').filter({ hasText: "Nuova chat" }).first();
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
-    // The pins live in the Tab level of the sheet (TABSHEET-03).
+    // The pins live in the «This tab» level of the sheet (TABSHEET-03).
     await findInTabSheet(page, "tab-menu-pin-project");
 
     // Due voci DISTINTE, non una: il progetto torna sotto mano con tutte le sue

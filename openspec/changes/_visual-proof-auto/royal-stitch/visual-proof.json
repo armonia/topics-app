@@ -1,0 +1,17 @@
+[
+  {
+    "component": "client/src/components/Board/AskBox.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "The review ask is now drawn by the chat deck card. Diagram in proof.svg; real shots come from tests/e2e/questions-deck-board.spec.ts, run on CI."
+  },
+  {
+    "component": "client/src/components/Board/CompactQuestion.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "Quick replies use the deck's answer component. Diagram in proof.svg."
+  },
+  {
+    "component": "client/src/components/Board/TaskThread.tsx",
+    "widths": { "375": "proof.svg", "768": "proof.svg", "1440": "proof.svg", "3440": "proof.svg" },
+    "reference": "The answer reads as question and choice in the thread. Diagram in proof.svg."
+  }
+]

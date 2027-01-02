@@ -56,6 +56,17 @@ function tallPage(stamp: number, inside: unknown[] = []): unknown[] {
   ];
 }
 
+/**
+ * A pane with no known address focuses its address bar and opens the menu over
+ * the page. The hosted address arrives a moment later, so on a slow runner the
+ * menu is left covering the mirror: close it before touching the page.
+ */
+async function closeAddressMenu(page: Page): Promise<void> {
+  const menu = page.getByText("https://example.com/hosted").first();
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached", timeout: 2_000 }).catch(() => {});
+}
+
 /** Open the fake host on `ctx` in `hostPage` and wait for the server's ack. */
 async function startFakeHost(hostPage: Page, ctx: string, events: unknown[] = RRWEB_EVENTS): Promise<void> {
   // Cut the way the native pane cuts them, so a large page takes the same road as on the Mac.
@@ -106,6 +117,20 @@ async function mirrorFrame(page: Page): Promise<Frame> {
   return frame;
 }
 
+/**
+ * Wait until the rebuilt page is tall enough to scroll. The text of the page can
+ * be in the DOM before its layout is: a wheel turned in that window finds nothing
+ * to move, and the mirror (rightly) stays put.
+ */
+async function mirrorOverflowing(page: Page): Promise<Frame> {
+  const frame = await mirrorFrame(page);
+  await expect.poll(
+    () => frame.evaluate(() => { const el = document.scrollingElement; return el ? el.scrollHeight - el.clientHeight : 0; }),
+    { message: "the mirror has laid its page out" },
+  ).toBeGreaterThan(0);
+  return frame;
+}
+
 async function hostFrames(hostPage: Page): Promise<{ type?: string; action?: string; url?: string; payload?: { x?: number; y?: number; deltaY?: number } }[]> {
   return hostPage.evaluate(() => (window as unknown as { __host: { frames: [] } }).__host.frames);
 }
@@ -150,6 +175,7 @@ test.describe("Native pane as the mirror host", () => {
     await expect(dom.frameLocator("iframe").locator("#hi")).toHaveText("DOM COBROWSE OK", { timeout: 10_000 });
     await expect.poll(async () => (await request.get(`${E2E_BASE}/api/browsers/${ctx}`)).json()).toMatchObject({ url: HOST_URL });
 
+    await closeAddressMenu(page);
     const overlay = page.locator('[data-testid="browser-dom-input-overlay"]').first();
     const box = await overlay.boundingBox();
     expect(box).not.toBeNull();
@@ -204,11 +230,11 @@ test.describe("Native pane as the mirror host", () => {
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
     expect(box).not.toBeNull();
     const scale = box!.width / 800;
+    const frame = await mirrorOverflowing(page);
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.wheel(0, 300);
 
     // The fake host never answers with a scroll: whatever moved the mirror was local.
-    const frame = await mirrorFrame(page);
     const scrolled = () => frame.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
     await expect.poll(scrolled, { timeout: 500 }).toBeGreaterThan(0);
     // WebKit keeps whole pixels: the mirror lands within one of the distance asked.
@@ -235,9 +261,9 @@ test.describe("Native pane as the mirror host", () => {
 
     const box = await page.locator('[data-testid="browser-dom-input-overlay"]').first().boundingBox();
     expect(box).not.toBeNull();
+    const frame = await mirrorOverflowing(page);
     await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
     await page.mouse.wheel(0, 300);
-    const frame = await mirrorFrame(page);
     const scrolled = () => frame.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
     await expect.poll(scrolled, { timeout: 500 }).toBeGreaterThan(0);
 
@@ -296,6 +322,7 @@ test.describe("Native pane as the mirror host", () => {
     await goToApp(page);
     const tall = page.locator('[data-testid="browser-dom-cobrowse"]').first().frameLocator("iframe").locator("#tall");
     await expect(tall).toContainText("TALL", { timeout: 10_000 });
+    await closeAddressMenu(page);
 
     // Frames the page asks for over `ms`, counted in the page.
     const framesAsked = (ms: number) => page.evaluate((ms) => new Promise<number>((resolve) => {

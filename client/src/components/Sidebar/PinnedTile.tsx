@@ -1,34 +1,46 @@
+import { useProjectNames } from '../../lib/projectLabel';
+import { folderIdOfPin } from '../../../../shared/sidebar-folders';
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, BarChart3, BookOpen, ChevronRight, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, type LucideIcon, Gauge, Blocks } from 'lucide-react';
+import { Activity, BarChart3, BookOpen, Workflow, Cpu, Globe, Kanban, LayoutGrid, MessageSquare, TerminalSquare, UserRound, Wrench, HardDrive, FileText, type LucideIcon, Gauge, Blocks, Folder, Settings } from 'lucide-react';
 import { sidebarItemPaneId, type SidebarItem } from '../../lib/buildSidebarItems';
 import { familyLabelForPath } from '../../lib/boardProjectsStore';
 import type { AttentionTier } from '../../types';
-import { attentionSurface, RESTING_SURFACE, ROW_CHEVRON, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL } from '../../lib/selectionStyles';
+import { RESTING_SURFACE, ROW_CHEVRON_SLOT, ROW_CHEVRON_SLOT_BARE, ROW_GAP, ROW_PX, SELECTED_SURFACE, TAB_LABEL, WIDE_TILE_ONLY } from '../../lib/selectionStyles';
 import { useMobile } from '../../hooks/useMobile';
+import { useT } from '../../hooks/useT';
+import { shownTabName } from '../../lib/browserTabLabel';
 import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
-import { NotificationBadge } from '../Shared/NotificationBadge';
+import { useTileNumbers, useTileWanting } from './rowNumbers';
+import { anyAsks, tierWith, wantingWords } from './rowTotals';
+import { StateSign } from '../Shared/StateSign';
+import { useAsked } from './useChatCounts';
+import { fillsRow, rowState } from '../../lib/rowState';
+import { useAskOfOwner, useStandsWaiting } from '../../state/chatStandsWaiting';
+import { useProjectLoaderState, useTopicLoaderState } from '../../state/agentActionHooks';
 import { getPaneConfig, getTerminalSessionFromPaneId } from '../../state/pane/adapters/paneConfig';
 import { useTerminalAttentionFill, useTopicAttentionFill } from '../../state/signals';
 import { rememberDraggedPane } from '../../lib/dragPayload';
 import { startDragPreview } from '../../lib/dragPreview';
 import { DND_TYPES } from '../../lib/dndTypes';
-import { cachedIconPalette, cachedIconTint, fromHex, sampleIconPalette, sampleIconTint } from '../../lib/iconTint';
+import { cachedIconPalette, fromHex, sampleIconPalette } from '../../lib/iconTint';
+import { useIconTint } from '../../hooks/useIconTint';
 import { PINNED_ALIGN, PINNED_GRID_CHEVRON_CLASS, PINNED_GRID_CLEAR_CLASS, PINNED_TILE_ACTION_SLOT, PINNED_TILE_H, type PinnedForm } from './pinnedTileMetrics';
 import { PinnedLabelMeasure } from './pinnedLabelFit';
 import { usePinnedLabelFit } from './usePinnedLabelFit';
+import { FolderGlyphOf } from './FolderGlyph';
 import { RowSplitMap } from './RowSplitMap';
 import { isCalendarPageUrl } from '../../../../shared/calendar';
 import { HOME_ANCHOR_ATTR } from '../../lib/openHome';
 import { TopicColorDot } from '../Shared/TopicColorDot';
 import { topicColorInk } from '../../lib/topicColor';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /**
  * Il glifo di TIPO, per le cose il cui titolo da solo non basta a
  * riconoscerle: quattro chat si chiamano tutte diversamente ma si somigliano.
- *
  * `project` non c'è, ed è una scelta: la cartella non diceva niente che il nome
  * non dicesse già — un progetto si chiama come la sua cartella — e rubava lo
  * spazio in cui invece serve dire l'unica cosa che il nome NON dice, cioè che
@@ -47,23 +59,17 @@ const TYPE_ICONS: Partial<Record<SidebarItem['type'], LucideIcon>> = {
  *  PANE_CONFIG — la stessa mappa che usano la riga nell'albero e la tab, così
  *  la tessera non può mostrare una chiave inglese al posto della board. */
 const UTILITY_ICONS: Record<string, LucideIcon> = {
-  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks,
+  Kanban, BarChart3, Activity, BookOpen, Cpu, Workflow, UserRound, LayoutGrid, Gauge, Blocks, HardDrive, FileText, Folder, Settings,
 };
 
 /** Il chevron di apertura — lo stesso delle righe dell'albero, stessa misura e
  *  stessa rotazione, così «si apre» si legge uguale ovunque.
- *
  *  The slot around it (`ROW_CHEVRON_SLOT`) and whether it sits in the flow or
  *  out of it belong to the WRAPPER below: they are decisions of the tile's
  *  form, not of the glyph. */
 function ExpandChevron({ expanded }: { expanded: boolean }) {
   return (
-    <ChevronRight
-      size={ROW_CHEVRON}
-      aria-hidden="true"
-      data-testid="pinned-expand-hint"
-      className={`flex-shrink-0 text-app-text-tertiary transition-transform duration-fast ${expanded ? 'rotate-90' : ''}`}
-    />
+    <FoldArrow open={expanded} testId="pinned-expand-hint" className="flex-shrink-0 text-app-text-tertiary" />
   );
 }
 
@@ -175,6 +181,9 @@ export function PinnedTile({
    *  which used to read as "row form" and left them all left-aligned. */
   form?: PinnedForm;
 }) {
+  useProjectNames();
+  const tr = useT();
+  const name = shownTabName(item.name, tr);
   const projectPath = item.type === 'project' ? (item.projectPath ?? '') : '';
   const icon = useProjectIcon(projectPath);
   const hasRealIcon = icon.status === 'has';
@@ -191,24 +200,7 @@ export function PinnedTile({
   const typeTint = item.type === 'chat' || item.type === 'terminal' || item.type === 'browser'
     ? getPaneConfig(item.type).color
     : undefined;
-  // L'esito è tenuto INSIEME alla sorgente da cui viene, e la tinta si DERIVA
-  // confrontando le due: così cambiare icona non ha bisogno di un setState di
-  // azzeramento nell'effetto (che sarebbe un render a cascata), e una tinta
-  // vecchia non può mai comparire su un'icona nuova.
-  const [sampled, setSampled] = useState<{ src: string; tint: string | null } | null>(
-    () => {
-      const known = icon.src ? cachedIconTint(icon.src) : undefined;
-      return icon.src && known !== undefined ? { src: icon.src, tint: known } : null;
-    },
-  );
-  useEffect(() => {
-    const src = icon.src;
-    if (!src) return;
-    let alive = true;
-    void sampleIconTint(src).then(tint => { if (alive) setSampled({ src, tint }); });
-    return () => { alive = false; };
-  }, [icon.src]);
-  const iconTint = icon.src !== null && sampled !== null && sampled.src === icon.src ? sampled.tint : null;
+  const iconTint = useIconTint(icon.src);
   const tint = iconTint ?? typeTint ?? null;
 
   // La PALETTE per settori: serve alla cornice, che non porta una tinta sola ma
@@ -286,23 +278,31 @@ export function PinnedTile({
     item.type === 'terminal' ? getTerminalSessionFromPaneId(item.id) ?? undefined : undefined,
   );
   const tier = attention ?? topicTier ?? termTier;
+  const { askingChats, shownCount } = useTileNumbers(item);
+  const wanting = useTileWanting(item);
+  // The five states of a row, with the same sign: a tile and a row of the same thing never say two different things.
+  const chatLoader = useTopicLoaderState(item.type === 'chat' ? item.id : undefined);
+  const projectLoader = useProjectLoaderState(item.type === 'project' ? item.projectPath ?? undefined : undefined);
+  const loader = chatLoader ?? projectLoader;
+  const asked = useAsked(askingChats);
+  const chatWaits = useStandsWaiting(item.type === 'chat' ? item.id : undefined);
+  const waitsOn = chatWaits || (item.type === 'project' && loader === 'pending');
+  const askOfOwner = useAskOfOwner(item.type === 'chat' ? item.id : undefined);
+  const going = (item.type !== 'chat' || loader !== null || waitsOn) && tier !== 'needs-you' && !asked.stopped && !wanting?.some((r) => r.wants === 'stopped');
+  const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader === 'working' || (loader === 'pending' && !waitsOn), waiting: waitsOn, asks: askingChats.length > 0 || askOfOwner !== null || chatLoader === 'waiting' || anyAsks(wanting ?? []), news: focused ? 0 : wanting?.length ?? shownCount });
 
+  const folderId = folderIdOfPin(item.id);
   const Glyph = (item.type === 'utility' ? UTILITY_ICONS[item.icon] : undefined) ?? TYPE_ICONS[item.type];
 
   const surface = useMemo(() => {
-    // Precedenza invariata rispetto alle righe: attenzione batte selezione,
-    // selezione batte riposo. La tinta d'identità vive SOTTO, come alone, così
-    // non compete mai con il segnale di stato.
-    //
     // Il riposo è `RESTING_SURFACE`, non una copia: qui c'era la stessa scala
     // riscritta a mano, e aveva GIÀ deviato di 0.01 sull'hover in tema scuro
     // (0.07 contro 0.08). Una tessera e un bottone della stessa famiglia si
     // accendevano di un soffio diverso sotto lo stesso dito — invisibile da
     // soli, visibile affiancati, che è come la sidebar si guarda.
-    if (tier) return attentionSurface(tier);
     if (focused) return SELECTED_SURFACE;
     return RESTING_SURFACE;
-  }, [tier, focused]);
+  }, [focused]);
 
   // COL DITO IL GESTO È UNO SOLO, e fa due cose: tieni premuto e RILASCI → il
   // menu (lo stesso del tasto destro); tieni premuto e MUOVI → la trascini.
@@ -341,7 +341,7 @@ export function PinnedTile({
   // state: the two widths, the observer and the first-paint timing live in
   // `pinnedLabelFit`, next to the box they read the name from.
   const { tileRef, measureRef, labelShown } = usePinnedLabelFit({
-    isRow, name: item.name, hasIcon: hasIdentityIcon, expandable: !!expandable,
+    isRow, name, hasIcon: hasIdentityIcon, expandable: !!expandable,
   });
 
   return (
@@ -349,16 +349,17 @@ export function PinnedTile({
       ref={tileRef}
       type="button"
       role="treeitem"
-      aria-label={item.name}
+      aria-label={name}
       aria-selected={focused}
       aria-expanded={expanded}
       data-pinned="true"
       data-pinned-tile={item.id}
+      data-tile-fill={fillsRow(state) ? state : undefined}
       data-testid="pinned-tile"
       // A pinned calendar page is the calendar's home (SETHOME-01): the
       // calendar form opens beside it, from its menu or from the palette.
       {...(item.type === 'browser' && isCalendarPageUrl(item.browser?.url) ? { [HOME_ANCHOR_ATTR]: 'calendar' } : {})}
-      title={item.name}
+      title={name}
       draggable={!isTouch}
       onDragStart={e => {
         // DUE tipi sullo stesso dataTransfer, di proposito: `PINNED_TILE` per la
@@ -372,15 +373,18 @@ export function PinnedTile({
         // `PANEL_ID` porta la chiave della PANE, che per un progetto è un'altra
         // stringa: chi lo riceve apre o sposta una pane, e con l'id della riga
         // il drop cadrebbe su una pane che non esiste — senza un errore.
-        e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
-        rememberDraggedPane(sidebarItemPaneId(item));
+        // A pinned folder is no pane: it only moves within the grid and out of it.
+        if (folderId === null) {
+          e.dataTransfer.setData(DND_TYPES.PANEL_ID, sidebarItemPaneId(item));
+          rememberDraggedPane(sidebarItemPaneId(item));
+        }
         e.dataTransfer.effectAllowed = 'move';
         // Qui non c'era nessuna `setDragImage`, quindi il fantasma lo sceglieva
         // macOS: l'icona generica di documento. La tessera è QUADRATA e spesso
         // mostra la sola icona, quindi il nome è proprio la cosa che sparisce
         // dallo schermo nel momento in cui la si prende in mano.
         startDragPreview(e, {
-          title: item.name,
+          title: name,
           // Per una tessera di PROGETTO il nome è già il nome della cartella:
           // sotto va il percorso intero, che è l'unica cosa che distingue due
           // progetti chiamati uguale.
@@ -409,7 +413,7 @@ export function PinnedTile({
         // stesso difetto che il commento su `ROW_PX` qui sotto racconta per
         // l'incasso, corretto a metà: allora era stato allineato il padding e
         // lasciato indietro il gap.
-        `group/tile relative flex items-center ${ROW_GAP}`,
+        `group/tile relative isolate flex items-center ${ROW_GAP}`,
         // ONE ALIGNMENT PER FORM, decided by `form` and by nothing else.
         // It used to be a scale of container-query thresholds — 54, 72, 104,
         // 200 — and between two of them the tile centred its NAME inside a box
@@ -580,7 +584,7 @@ export function PinnedTile({
             // goes is the HINT, not the behaviour: the tile still opens on
             // click, and the identity keeps the middle. The same number is
             // `PINNED_GRID_PX.chevronMin`, which the fit rule reads.
-            isRow ? '' : 'hidden @min-[76px]/tile:flex'
+            isRow ? '' : WIDE_TILE_ONLY
           }`}
         >
           <ExpandChevron expanded={expanded} />
@@ -608,14 +612,16 @@ export function PinnedTile({
           03/09 (card 058ea722) the owner reversed that trade for the whole
           sidebar: the name sits at the minimum distance and moves right only
           when there IS an icon (see `rowLeadGlyph.ts`). The probe placeholder
-          stays, for the one round trip in which the answer is in flight. */}
+          stays, for the one round trip in which the answer is in flight; not in
+          grid form, where what is drawn is centred: an empty box and its gap put
+          the name of a project with no icon 13px off, until the answer came. */}
       <span className={`relative ${
         // THE BOX COMES FROM THE FORM, and in row form it is the column's own
         // slot: sized on the glyph the tile's ink started 2px before the ink of
         // the row above it, because the column reserves 18px for every glyph
         // and the tile reserved 14 (measured by tests/e2e/sidebar-pinned-alignment).
         isRow ? PINNED_ALIGN.row.iconSlot : PINNED_ALIGN.grid.iconSlot
-      } ${hasIdentityIcon || iconProbing ? 'flex' : 'hidden'}`}>
+      } ${hasIdentityIcon || (iconProbing && isRow) ? 'flex' : 'hidden'}`}>
         {/* THE COLOUR THE PERSON CHOSE for a pinned chat (TOPIC-02), the same
             dot as its row and its tab. On the corner of the type glyph and out
             of the flow, like a marker on a favicon: in grid form the identity
@@ -624,12 +630,13 @@ export function PinnedTile({
         {item.type === 'chat' && (
           <TopicColorDot
             color={item.topic?.color}
-            onFill={!!tier}
-            className="absolute -top-0.5 -right-1"
+                        className="absolute -top-0.5 -right-1"
           />
         )}
         {hasRealIcon
           ? <ProjectFavicon path={projectPath} size={18} />
+          : folderId !== null
+            ? <FolderGlyphOf id={folderId} size={14} />
           : Glyph
             ? <Glyph size={14} className="text-app-text-secondary" aria-hidden="true" />
             // Un progetto la cui icona è ancora in volo tiene il POSTO che
@@ -641,7 +648,7 @@ export function PinnedTile({
 
       {/* THE MEASURING BOX (see `pinnedLabelFit`): the whole name in a box of
           no size, only in grid form, where the question is asked. */}
-      {!isRow && <PinnedLabelMeasure measureRef={measureRef} name={item.name} />}
+      {!isRow && <PinnedLabelMeasure measureRef={measureRef} name={name} />}
 
       {/* THE NAME LEAVES ONLY WHEN THERE IS ANOTHER IDENTITY TO READ.
           Below the threshold the tile is too narrow for the title to say
@@ -711,25 +718,16 @@ export function PinnedTile({
             }`
         }`}
       >
-        {item.name}
+        {name}
       </span>
 
-      {item.notificationCount > 0 && (
-        // IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW.
-        // In the middle of a row the count is one more thing on the line, and
-        // it belongs there. In a grid it would steal width from the identity
-        // and push it off axis, so it climbs into the corner like the badge of
-        // an icon: what is not identity does not weigh on the centre. It used
-        // used to be gated by a container query at 72px, which is the same
-        // rule written as a width instead of as a form.
-        // It disappears under the pointer because the "+" lands in that very
-        // spot, and two things on top of each other do not read.
-        <NotificationBadge
-          count={item.notificationCount}
-          className={`flex-shrink-0 group-hover/cell:invisible ${
-            isRow ? 'relative' : 'pinned-tile-count'
-          }`}
-        />
+      {/* IN ROW FORM IT IS IN LINE, IN GRID FORM IT LEAVES THE FLOW: in the middle of a row the sign is one more thing on
+          the line, in a grid it would push the identity off its axis, so it climbs into the corner like the badge of an
+          icon. It goes under the pointer, where the «+» lands. */}
+      {state !== 'still' && (
+        <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
+          <StateSign state={state} sign shape={state === 'waiting'} going={going} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />
+        </span>
       )}
 
       {/* LO SLOT DEL «+» — spazio VUOTO, e per una volta è il punto.

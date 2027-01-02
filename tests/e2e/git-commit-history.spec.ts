@@ -192,7 +192,7 @@ test.describe("cronologia dei commit", () => {
     // E il pannello non ha piu' un piede: ne' cronologia ne' remotes dentro.
     const pannello = win.locator('[data-testid="git-changes"]');
     await expect(pannello.locator('[data-testid="commit-history"]')).toHaveCount(0);
-    await expect(pannello.locator("button").filter({ hasText: /^Remotes|^Add remote/ })).toHaveCount(0);
+    await expect(pannello.locator("button").filter({ hasText: /^Remote|^Aggiungi remote/ })).toHaveCount(0);
   });
 
   test("la riga d'intestazione non trabocca a barra STRETTA", async ({ page, request }) => {
@@ -214,12 +214,18 @@ test.describe("cronologia dei commit", () => {
     const riga = win.locator('[data-testid="project-sidebar-git"]');
     await expect(riga).toBeVisible({ timeout: 15000 });
 
-    const sforo = await riga.evaluate((el: HTMLElement) => {
-      const cs = getComputedStyle(el);
-      const dentro = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const usato = [...el.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0);
-      return +(usato - dentro).toFixed(1);
-    });
+    // The row can be replaced while git status lands: a detached node has no computed style and
+    // reads NaN. Take the first reading of a mounted row, and judge that one.
+    let sforo = Number.NaN;
+    await expect.poll(async () => {
+      sforo = await riga.evaluate((el: HTMLElement) => {
+        const cs = getComputedStyle(el);
+        const dentro = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const usato = [...el.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0);
+        return +(usato - dentro).toFixed(1);
+      });
+      return Number.isFinite(sforo);
+    }).toBe(true);
     expect(sforo).toBeLessThanOrEqual(0.5);
   });
 

@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures/topic-management.fixture";
-import { createTopic, archiveTopic, cleanupAll, fetchTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, archiveTopic, cleanupAll, deleteTopic, fetchTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 
@@ -62,11 +62,11 @@ test.describe("Topic Management", () => {
 
     // Fill in topic name
     const topicName = `E2E-Created-${Date.now()}`;
-    const nameInput = dialog.locator('input[placeholder="Enter topic name..."]');
+    const nameInput = dialog.locator('input[placeholder="Scrivi il nome della chat"]');
     await nameInput.fill(topicName);
 
     // Click Create Topic
-    const createBtn = dialog.locator("button", { hasText: "Create Topic" });
+    const createBtn = dialog.locator("button", { hasText: "Crea la chat" });
     await expect(createBtn).toBeEnabled();
     await createBtn.click();
 
@@ -126,7 +126,7 @@ test.describe("Topic Management", () => {
 
     // Open command palette (sidebar search redirects here since c9d168e refactor)
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
-    const paletteInput = page.getByPlaceholder(/Cerca.*topic/i);
+    const paletteInput = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(paletteInput).toBeVisible({ timeout: 5000 });
 
     // Scope to the palette's result list (role=listbox / option, with the input's
@@ -174,12 +174,12 @@ test.describe("Topic Management", () => {
     // Click "Archivia" menu item (IT UI)
     await topicPage.clickMenuItem(menu, /Archivia/);
 
-    // Confirmation submenu appears with topic name
-    await expect(menu.getByText(/Archiviare il topic/)).toBeVisible({ timeout: 3000 });
-    await expect(menu).toContainText("E2E-Disposable");
-
-    // Click "Archivia" to confirm archival
-    await menu.locator("button", { hasText: "Archivia" }).click();
+    // The app's one dialog asks, with the menu gone.
+    const dialog = topicPage.archiveDialog;
+    await expect(dialog).toBeVisible({ timeout: 3000 });
+    await expect(menu).toHaveCount(0);
+    await expect(dialog).toContainText("E2E-Disposable");
+    await dialog.getByRole("button", { name: "Archivia" }).click();
 
     // Topic should disappear from active list
     await expect(topicPage.findTopic(/E2E-Disposable/)).toBeHidden({
@@ -216,11 +216,12 @@ test.describe("Topic Management", () => {
     // Open it from the ⌘K palette — it lists archived topics (labeled "chiuso")
     // and unarchives + opens on click (usePanelLifecycle de-archive-on-open).
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
-    const paletteInput = page.getByPlaceholder(/Cerca.*topic/i);
+    const paletteInput = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(paletteInput).toBeVisible({ timeout: 5000 });
     await paletteInput.fill(name);
     const palette = page.locator('[data-testid="command-palette"]');
-    const option = palette.getByText(new RegExp(name)).first();
+    // The chat's own row: the same words are offered as a new chat and as a search too.
+    const option = palette.locator('[data-testid="new-tab-row"][data-kind="chat"]').filter({ hasText: name }).first();
     await expect(option).toBeVisible({ timeout: 5000 });
     await option.click();
 
@@ -246,10 +247,12 @@ test.describe("Topic Management", () => {
   });
 
   // TOPIC-05: rename topic via context menu
-  test("TOPICUI-05: rename topic via context menu persists new name", async ({
+  test("TOPICUI-05: rename from the menu happens in the row: Esc keeps, Enter and leaving save", async ({
     topicPage,
+    page,
   }) => {
     test.info().annotations.push({ type: "spec", description: "TOPIC-01" });
+    test.info().annotations.push({ type: "spec", description: "MENU-03" });
     await topicPage.goto();
     await expect(
       topicPage.findTopic(new RegExp(`E2E-Gamma-${TS}`))
@@ -263,16 +266,38 @@ test.describe("Topic Management", () => {
     // Click "Rinomina" (IT UI)
     await topicPage.clickMenuItem(menu, /Rinomina/);
 
-    // Rename submenu appears with input pre-filled with current name
-    const input = menu.locator("input[type='text']");
-    await expect(input).toBeVisible({ timeout: 3000 });
+    // The field is in the row, focused, with the whole name selected.
+    const row = topicPage.findTopic(new RegExp(`E2E-Gamma-${TS}`));
+    const height = (await row.boundingBox())!.height;
+    const input = row.getByTestId("rename-field");
+    await expect(menu).toHaveCount(0);
+    await expect(input).toBeFocused({ timeout: 3000 });
+    await expect(input).toHaveValue(`E2E-Gamma-${TS}`);
+    expect(await input.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0))).toBe(`E2E-Gamma-${TS}`);
+    expect((await row.boundingBox())!.height, "the field moved the row").toBe(height);
 
-    // Clear and type new name
+    // Escape keeps the old name, and the focus goes back to the row.
+    await page.keyboard.type("never saved");
+    await page.keyboard.press("Escape");
+    await expect(input).toHaveCount(0);
+    await expect(row).toBeFocused();
+    await expect(row).toContainText(`E2E-Gamma-${TS}`);
+
+    // Enter saves.
+    const middle = `E2E-Middle-${TS}`;
+    await topicPage.clickMenuItem(await topicPage.openContextMenu(new RegExp(`E2E-Gamma-${TS}`)), /Rinomina/);
+    await expect(input).toBeFocused();
+    await page.keyboard.type(middle);
+    await page.keyboard.press("Enter");
+    await expect(topicPage.findTopic(new RegExp(middle))).toBeVisible({ timeout: 5000 });
+
+    // Leaving the field saves too.
     const newName = `E2E-Renamed-${TS}`;
-    await input.fill(newName);
-
-    // Click Salva (IT UI)
-    await menu.locator("button", { hasText: "Salva" }).click();
+    await topicPage.clickMenuItem(await topicPage.openContextMenu(new RegExp(middle)), /Rinomina/);
+    const again = topicPage.findTopic(new RegExp(middle)).getByTestId("rename-field");
+    await expect(again).toBeFocused();
+    await page.keyboard.type(newName);
+    await again.blur();
 
     // Verify renamed topic appears
     await expect(topicPage.findTopic(new RegExp(newName))).toBeVisible({
@@ -283,6 +308,40 @@ test.describe("Topic Management", () => {
     await expect(
       topicPage.findTopic(new RegExp(`E2E-Gamma-${TS}`))
     ).toBeHidden({ timeout: 3000 });
+  });
+
+  test("LAYOUT-TITLE-03g: a double click on a name in the column renames it there; one click only opens it", async ({ topicPage, page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "LAYOUT-TITLE-03" });
+    const name = `E2E-Doppio-${TS}`;
+    const topic = await createTopic(request, name);
+    try {
+      await topicPage.goto();
+      const row = topicPage.findTopic(new RegExp(name));
+      const label = row.locator('[data-row-name="chat"]');
+      const field = row.getByTestId("rename-field");
+      await expect(label).toBeVisible({ timeout: 10_000 });
+
+      // One click opens the chat and nothing else.
+      await label.click();
+      await expect(row).toHaveAttribute("aria-selected", "true");
+      await expect(field).toHaveCount(0);
+
+      await label.dblclick();
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(name);
+      await field.fill("never saved");
+      await field.press("Escape");
+      await expect(field).toHaveCount(0);
+      await expect(label).toHaveText(name);
+
+      await label.dblclick();
+      await field.fill(`${name}-nuovo`);
+      await field.press("Enter");
+      await expect(label).toHaveText(`${name}-nuovo`);
+      await expect.poll(async () => (await fetchTopic(request, topic.id))?.name).toBe(`${name}-nuovo`);
+    } finally {
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
   });
 
   // TOPIC-06: delete topic with confirmation dialog showing topic name (DEDICATED test)
@@ -309,13 +368,12 @@ test.describe("Topic Management", () => {
     await topicPage.clickMenuItem(menu, /Archivia/);
 
     // Verify confirmation shows topic name (per D-06)
-    await expect(menu).toContainText("E2E-DeleteMe");
-    await expect(menu).toContainText("Archiviare il topic?");
+    const dialog = topicPage.archiveDialog;
+    await expect(dialog).toContainText("E2E-DeleteMe");
 
     // Click Annulla -- topic should remain visible
-    await menu.locator("button", { hasText: "Annulla" }).click();
-
-    // Menu closes (Cancel calls onClose), topic still visible
+    await dialog.getByRole("button", { name: "Annulla" }).click();
+    await expect(dialog).toHaveCount(0);
     await expect(topicPage.findTopic(/E2E-DeleteMe/)).toBeVisible({
       timeout: 5000,
     });
@@ -323,8 +381,8 @@ test.describe("Topic Management", () => {
     // Re-open context menu and this time confirm archival
     menu = await topicPage.openContextMenu(/E2E-DeleteMe/);
     await topicPage.clickMenuItem(menu, /Archivia/);
-    await expect(menu).toContainText("E2E-DeleteMe");
-    await menu.locator("button", { hasText: "Archivia" }).click();
+    await expect(dialog).toContainText("E2E-DeleteMe");
+    await dialog.getByRole("button", { name: "Archivia" }).click();
 
     // Topic should disappear
     await expect(topicPage.findTopic(/E2E-DeleteMe/)).toBeHidden({
@@ -350,15 +408,15 @@ test.describe("Topic Management", () => {
     const dialog = topicPage.newTopicDialog;
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
-    // Click the "Code Review" template
-    await dialog.getByText("Code Review").first().click();
+    // Click the code review template
+    await dialog.getByText("Revisione del codice").first().click();
 
     // Verify the name input is pre-filled with template name
-    const nameInput = dialog.locator('input[placeholder="Enter topic name..."]');
-    await expect(nameInput).toHaveValue("Code Review", { timeout: 3000 });
+    const nameInput = dialog.locator('input[placeholder="Scrivi il nome della chat"]');
+    await expect(nameInput).toHaveValue("Revisione del codice", { timeout: 3000 });
 
     // Create Topic button should be enabled (template selected)
-    const createBtn = dialog.locator("button", { hasText: "Create Topic" });
+    const createBtn = dialog.locator("button", { hasText: "Crea la chat" });
     await expect(createBtn).toBeEnabled();
 
     // Click Create Topic
@@ -369,7 +427,7 @@ test.describe("Topic Management", () => {
 
     // New topic should appear in sidebar
     await expect(
-      topicPage.findTopic(/Code Review/).first()
+      topicPage.findTopic(/Revisione del codice/).first()
     ).toBeVisible({ timeout: 10000 });
 
     // Clean up: find the created topic via API
@@ -380,7 +438,7 @@ test.describe("Topic Management", () => {
       topics: Record<string, { id: string; name: string }>;
     };
     const templateTopic = Object.values(topicData.topics).find(
-      (t) => t.name === "Code Review" && !topicIds.includes(t.id)
+      (t) => t.name === "Revisione del codice" && !topicIds.includes(t.id)
     );
     if (templateTopic) topicIds.push(templateTopic.id);
   });
@@ -440,8 +498,7 @@ test.describe("Topic Management — Fissati archive interplay", () => {
     // Explicit archive via the context menu (Archivia → confirm, IT UI).
     const menu = await topicPage.openContextMenu(new RegExp(name));
     await topicPage.clickMenuItem(menu, /Archivia/);
-    await expect(menu.getByText(/Archiviare il topic/)).toBeVisible({ timeout: 3000 });
-    await menu.locator("button", { hasText: "Archivia" }).click();
+    await topicPage.archiveDialog.getByRole("button", { name: "Archivia" }).click();
 
     // The topic IS archived server-side (explicit archive is not blocked by
     // the pin — only the close-tab funnel is)… Asked by id: the boot list no

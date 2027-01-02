@@ -1,8 +1,10 @@
+import { ageText } from '../../../../shared/duration';
 import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Activity, Bot, Cpu, Tag } from 'lucide-react';
 import { getVersion, relaunch, reloadAllWindows } from '@/lib/shell/app';
 import { isDesktop } from '@/lib/shell';
+import { STATUS_INK } from '@/lib/statusVisual';
 import { useSystemStatus } from '@/hooks/useSystemStatus';
 import { usePerfMetrics } from '@/hooks/usePerfMetrics';
 import { useFps, useFpsActive } from '@/lib/fpsMonitor';
@@ -60,11 +62,9 @@ declare const __BUILD_SHA__: string;
  * connected, the "cached data" notice, the shell's degraded boot. Statistics
  * live behind a gesture, alarms cannot. See `SidebarStatusBar`.
  *
- * AND WHAT STAYED IN SIGHT IN THEIR PLACE: a dot next to the word «Topics»,
- * whose colour is the load (`TopicsLoadDot`). The numbers answer "how much";
- * the dot answers "is it fine", and only the second question gets asked all
- * day. This menu shows both: the dot's own colour rides on the first row, so
- * opening the menu after noticing a hot dot lands on the row that explains it.
+ * AND WHAT STAYED IN SIGHT IN THEIR PLACE: Topics' memory, CPU and frame rate
+ * on the user card, and on the phone a dot on the profile door whose colour is
+ * the Mac's load (`TopicsLoadDot`).
  *
  * ── WHO YOU ARE DOES NOT LIVE HERE ─────────────────────────────────────────
  * The account sat at the top of this menu for two days. It was behind a
@@ -110,18 +110,8 @@ function useLastChangeTime(): string {
   return time;
 }
 
-/** How long ago, in one or two characters: the chip has room for that much. */
-function formatChangeAge(iso: string): string {
-  try {
-    const d = new Date(iso);
-    const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
-    if (diffMin < 1) return 'now';
-    if (diffMin < 60) return `${diffMin}m`;
-    const diffH = Math.floor(diffMin / 60);
-    if (diffH < 24) return `${diffH}h`;
-    return `${Math.floor(diffH / 24)}d`;
-  } catch { return iso; }
-}
+/** How long ago the bundle changed: the chip has room for a figure and its unit. */
+const changeAge = (iso: string): string => ageText(Date.now() - Date.parse(iso)) || iso;
 
 const importSystemStatusPanel = async () => {
   const { SystemStatusPanel: Component } = await import('./SystemStatusPanel');
@@ -165,18 +155,15 @@ export interface SidebarSystemMenuProps {
   onNavigate?: () => void;
   /** A level asked for by a door (the palette, HUBBR-19): System opens on it. */
   openLevel?: UserMenuLevel | null;
-  /** Rows the host puts above «Performance and agents» (the desktop menu: the
-   *  «Sistema» door). Absent on the phone, whose sheet is unchanged. */
-  leading?: ReactNode;
   /** Rows the host puts between that level and the version, which stays last
-   *  (the desktop menu: devices and tools, then the app's own rows). */
+   *  (the desktop menu: the devices). */
   beforeVersion?: ReactNode;
   /** Where the version row is drawn, when the host pins it below its scrolling
    *  body (the desktop menu): the body scrolls, the last row stays in sight. */
   versionHost?: HTMLElement | null;
 }
 
-export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, leading, beforeVersion, versionHost = null }: SidebarSystemMenuProps) {
+export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals = [], onNavigate, openLevel = null, beforeVersion, versionHost = null }: SidebarSystemMenuProps) {
   const tr = useT();
   // The machine's Processes read the usage hub: without it the row does not exist (HUBBR-04).
   const hubPresent = useHubEverRead();
@@ -201,7 +188,9 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
   const waitingOnYou = agentRows.awaitingInput.length + useGateWaits();
   // Who works counts the hub's agents outside Topics too (Claude Code elsewhere, Codex, Muse,
   // sub-agents, workflow agents): the same number as the identity pill and the bell's foot (`state/atWork`).
-  const atWork = agentRows.working.length + useOutsideAgents();
+  // The ones that wait on their own work are said apart, beside the ones at work.
+  const pendingN = agentRows.working.filter((r) => r.pending).length;
+  const atWork = agentRows.working.length - pendingN + useOutsideAgents();
   const lastChange = useLastChangeTime();
   const { updateAvailable } = useServiceWorkerUpdate();
   // Only while the menu is open, which is the only time this component exists:
@@ -325,8 +314,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         icon={Tag}
         label={tr('statusBar.version.title')}
         testId="menu-version"
-        minWidth={260}
-        maxWidth={300}
         className="p-3 space-y-3"
         onOpenChange={setMostraVersione}
         tail={
@@ -339,7 +326,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               shellVersion={versioneGuscio}
               drift={drift}
               devInstall={devInstall}
-              hmrAge={isDev && lastChange ? formatChangeAge(lastChange) : undefined}
+              hmrAge={isDev && lastChange ? changeAge(lastChange) : undefined}
               desktop={isDesktop}
             />
           </span>
@@ -369,7 +356,6 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
 
   return (
     <div data-testid="sidebar-system-menu">
-      {leading}
       {/* ONE ROW FOR THE WORK AND ITS COST, and a LEVEL, not an accordion.
           «Active agents» and «performance» were two rows one above the other,
           and they are the same question at two zooms: who is working, and what
@@ -385,8 +371,7 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
         icon={Cpu}
         label={tr('userBar.activity')}
         testId="menu-system-status"
-        defaultOpen={openLevel === 'agents'}
-        minWidth={312}
+        defaultOpen={openLevel === 'agents' || openLevel === 'performance'}
         // The tallest level of the menu: the names of what is running, then
         // the numbers. On a short window the two together are more than the
         // screen, and the placement can only move a panel, not shrink it.
@@ -409,8 +394,8 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
               onFocus={showInventory}
               className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums"
             >
-              {/* No Mac load bar here any more (18/12): the card's laptop
-                  mark says it, and the row has to stay on one line. */}
+              {/* No Mac load here (18/12): it is the first line of the
+                  performance level, and the row has to stay on one line. */}
               {/* The card's own chips: same icons, same sentences (as the
                   accessible names; the tooltip here is the inventory's). */}
               <LoadFigureChips load={load} labelled={false} />
@@ -427,7 +412,8 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           icon={Activity}
           label={tr('statusBar.system.performance')}
           testId="menu-system-performance"
-          minWidth={300}
+          defaultOpen={openLevel === 'performance'}
+          width="panel"
           className="max-h-[min(78vh,560px)] overflow-y-auto"
         >
           <PerfSection />
@@ -453,19 +439,21 @@ export function SidebarSystemMenu({ onOpenChangelog, isMobile = false, signals =
           label={tr('agentsJobs.open')}
           testId="menu-system-agents"
           defaultOpen={openLevel === 'agents'}
-          minWidth={400}
-          maxWidth={420}
-          // On the phone the level covers the sheets it came from, as tall as a
-          // sheet can be: one sheet in sight, with its own way back and close.
-          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px))]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
+          width="panel"
+          // On the phone it has a header of its own (back, and close the whole
+          // menu) and the sheet at its full height: 2rem is the sheet's own frame.
+          ownBack={isMobile}
+          className={isMobile ? 'min-h-[calc(100dvh_-_max(3rem,_var(--sat)_+_12px)_-_2rem)]' : 'max-h-[min(80vh,640px)] overflow-y-auto'}
           tail={waitingOnYou > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex flex-shrink-0 items-center gap-1.5 text-app-text-secondary tabular-nums">
               <span className={`h-1.5 w-1.5 rounded-full ${PALLINO_ATTESA}`} />
               {waitingOnYou === 1 ? tr('agentsJobs.tail.waitingOne') : tr('agentsJobs.tail.waiting', { n: waitingOnYou })}
             </span>
-          ) : atWork > 0 ? (
+          ) : atWork > 0 || pendingN > 0 ? (
             <span data-testid="menu-system-agents-tail" className="flex-shrink-0 text-app-text-secondary tabular-nums">
-              {tr('agentsJobs.tail.working', { n: atWork })}
+              {atWork > 0 && tr('agentsJobs.tail.working', { n: atWork })}
+              {atWork > 0 && pendingN > 0 && ' · '}
+              {pendingN > 0 && <span className={STATUS_INK.pending}>{tr('agentsJobs.tail.pending', { n: pendingN })}</span>}
             </span>
           ) : undefined}
         >

@@ -40,6 +40,8 @@ pub struct Hub {
     upstream: Option<String>,
     http: reqwest::Client,
     bridge: Bridge,
+    /// The hub's config file as it is: project groups and the assistant's chats, for the names in `/api/mac`.
+    config: Value,
     /// Native system reads (machines, services, PC, trust); the rest of the system reads go through `bridge`.
     sys: std::sync::Arc<System>,
     /// Reads answered natively (alerts, forecast, automations summary); what they cannot read goes to the bridge.
@@ -100,6 +102,7 @@ impl Hub {
         let root = conf.root();
         Hub {
             bridge: Bridge::new(conf.hub_dir.clone()),
+            config: conf.raw().clone(),
             sys: std::sync::Arc::new(System::new(Paths::from_conf(&conf))),
             reads: Reads::new(conf.clone()),
             core: Api::live_with(upstream.clone(), ports.clone(), conf),
@@ -172,6 +175,12 @@ impl Hub {
                 return Some(json_reply(StatusCode::FORBIDDEN, &json!({"error": "scrittura rifiutata: origine esterna"})));
             }
             return Some(self.close_proc(body).await);
+        }
+        if !write && !self.has_upstream() && path == "/api/mac/cpu" {
+            return Some(match crate::reads::census_read::cpu_by_pid().await {
+                Ok(v) => json_reply(StatusCode::OK, &v),
+                Err(e) => json_reply(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "error": e })),
+            });
         }
         if !write && !self.has_upstream() && path == "/api/mac/procs" {
             let fresh = uri.query().is_some_and(|q| q.split('&').any(|kv| kv == "fresh=1"));
@@ -270,10 +279,7 @@ impl Hub {
         if path == "/api/mac" {
             // the backup is read from its file even when the rest of the Mac does not answer
             let backup = std::fs::read_to_string(self.root.join("state/backup-mac.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-            let mut v = match self.bridge.get(full).await {
-                Ok(f) if f.status == 200 => serde_json::from_str::<Value>(&f.body).unwrap_or_else(|_| json!({})),
-                _ => json!({}),
-            };
+            let mut v = self.mac(full).await;
             self.last_mac_read.store(now_ms(), Ordering::Relaxed);
             if self.ring.lock().unwrap_or_else(|e| e.into_inner()).0.is_empty() {
                 self.sample_once().await;
@@ -281,7 +287,8 @@ impl Hub {
             let verdict = self.ring.lock().unwrap_or_else(|e| e.into_inner()).verdict(now_ms());
             if let Some(o) = v.as_object_mut() {
                 o.insert("backup".into(), backup);
-                if let Some((pages, debt)) = verdict {
+                // the snapshot knows the rate only after 60 s of its own samples: until then the ring's one
+                if let Some((pages, debt)) = verdict.filter(|_| o.get("pagesReadBackPerS").is_none_or(Value::is_null)) {
                     o.insert("pagesReadBackPerS".into(), json!(pages));
                     o.insert("debtGBPerMin".into(), json!(debt));
                 }
@@ -291,6 +298,17 @@ impl Hub {
         match self.bridge.get(full).await {
             Ok(f) => raw_reply(f.status, f.body),
             Err(e) => json_reply(StatusCode::BAD_GATEWAY, &json!({ "error": "lettura non riuscita", "detail": e })),
+        }
+    }
+
+    /// `/api/mac` computed here; where `vm_stat` does not answer (not macOS) the bridge still does.
+    async fn mac(&self, full: &str) -> Value {
+        if let Some(v) = self.sys.mac(&self.config, &self.root).await {
+            return v;
+        }
+        match self.bridge.get(full).await {
+            Ok(f) if f.status == 200 => serde_json::from_str::<Value>(&f.body).unwrap_or_else(|_| json!({})),
+            _ => json!({}),
         }
     }
 
@@ -316,6 +334,10 @@ impl Hub {
         let full = uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
         if !uri.path().starts_with("/api/") {
             return json_reply(StatusCode::NOT_FOUND, &json!({"error": "not found"}));
+        }
+        // computed here on the main port: the bridge port answers the same, with no process
+        if method == Method::GET && uri.path() == "/api/mac" {
+            return self.bridged(uri).await;
         }
         let r = if method == Method::POST { self.bridge.post(full, body).await.map(|(s, b)| (s, b)) } else { self.bridge.get(full).await.map(|f| (f.status, f.body)) };
         match r {
@@ -360,6 +382,35 @@ mod tests {
         assert_eq!(r.status(), StatusCode::FOUND);
         assert_eq!(r.headers()[header::LOCATION], TOPICS_URL);
         assert_eq!(page_redirect(true).headers()[header::LOCATION], "https://127.0.0.1:3333/#accounts");
+    }
+
+    /// The tray sums these over the pids of a unit: without the route the app starts `ps` itself.
+    #[tokio::test]
+    async fn the_cpu_of_every_process_is_served() {
+        let h = Hub::at(None, vec![41360], reqwest::Client::new(), Some(std::env::temp_dir()));
+        let r = h.native(&Method::GET, &"/api/mac/cpu".parse().unwrap(), &HeaderMap::new(), &Bytes::new()).await.expect("native");
+        assert_eq!(r.status(), StatusCode::OK);
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap()).unwrap();
+        assert!(v["cpu"][std::process::id().to_string()].is_number(), "{v}");
+        let parsed = crate::reads::census_read::parse_cpu("    1   0.0\n  345  12,5\nbad line\n");
+        assert_eq!(Value::Object(parsed), json!({"1": 0.0, "345": 12.5}));
+    }
+
+    /// `/api/mac` is measured by the service: with no Node module to call it still has the whole answer.
+    /// Only macOS has the tools it reads.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_mac_is_read_without_node() {
+        let dir = std::env::temp_dir().join(format!("hub-mac-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let h = Hub::at(None, vec![41360], reqwest::Client::new(), Some(dir.clone()));
+        let r = h.native(&Method::GET, &"/api/mac".parse().unwrap(), &HeaderMap::new(), &Bytes::new()).await.expect("native");
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap()).unwrap();
+        for k in ["cores", "effort", "history", "mem", "hogs", "trees", "paused", "backup"] {
+            assert!(v.get(k).is_some(), "{k} missing: {v}");
+        }
+        assert!(!v["hogs"].as_array().unwrap().is_empty(), "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

@@ -8,6 +8,12 @@ import type { Pane, PaneType } from '../../../types';
 import { generateUUID } from '../../../utils/uuid';
 import { TAB_PANELS, type TabTarget } from '../../../../../shared/tab-link';
 import { parseUtilityPanelType } from './utilityPanelId';
+import { projectRootOf } from '../../projectRoots';
+import { resolveLocale, t } from '../../../lib/i18n';
+import { loadSettings } from '../../../lib/settings';
+
+/** A tab name in the person's language, read when the pane is drawn. */
+const paneWord = (key: string): string => t(key, resolveLocale(loadSettings().language));
 
 /**
  * Where a pane type can be added from via a tab bar's `+` menu.
@@ -44,39 +50,45 @@ export interface PaneConfig {
 export const PANE_CONFIG: Partial<Record<PaneType, PaneConfig>> = {
   chat:          { icon: 'MessageSquare', label: 'Chat',         color: '#0066ff' },
   file:          { icon: 'FileCode',      label: 'File',         color: '#f59e0b' },
-  files:         { icon: 'FolderTree',    label: 'Files',        color: '#f59e0b', singleton: true, addableScopes: ['project'] },
+  files:         { icon: 'FolderTree',    get label() { return paneWord('pane.files'); },        color: '#f59e0b', singleton: true, addableScopes: ['project'] },
   browser:       { icon: 'Globe',         label: 'Browser',      color: '#10b981', addableScopes: ['standalone', 'project'] },
   terminal:      { icon: 'Terminal',      label: 'Terminal',     color: '#8b5cf6', addableScopes: ['standalone', 'project'] },
   git:           { icon: 'GitBranch',     label: 'Git',          color: '#ef4444', singleton: true, addableScopes: ['project'] },
-  plan:          { icon: 'BookOpen',      label: 'Piano',        color: '#f97316' },
+  plan:          { icon: 'BookOpen',      label: 'Piano',        color: '#f97316' }, // allow-italian: a tab title the pane store keeps
   // Dashboard si apriva SOLO dal dropdown «Topics ▾», e lì si chiamava
   // «Statistics», un nome che nessun'altra superficie usava (la tab, la
   // sidebar e i permalink leggono di qui). Ora sta nel «+» come ogni altra
   // pane, col nome che ha davvero.
-  dashboard:     { icon: 'BarChart3',     label: 'Consumi',      color: '#f59e0b', singleton: true, addableScopes: ['standalone'] },
+  dashboard:     { icon: 'BarChart3',     label: 'Consumi',      color: '#f59e0b', singleton: true, addableScopes: ['standalone'] }, // allow-italian: a tab title the pane store keeps
   kanban:        { icon: 'Kanban',        label: 'Board',        color: '#10b981', singleton: true, addableScopes: ['project'] },
   // 'Board' secca anche qui: il gemello di progetto (`kanban`) porta lo stesso
   // nome, ma i due non compaiono mai nello stesso menu — `addableScopes` li
   // tiene su superfici diverse (standalone vs progetto), quindi «generale»
   // distingueva da una cosa che non era mai lì accanto.
   board:         { icon: 'Kanban',        label: 'Board',        color: '#10b981', singleton: true, addableScopes: ['standalone'] },
-  profile:       { icon: 'UserRound',     label: 'Profilo',      color: '#0066ff', singleton: true, addableScopes: ['standalone'] },
-  project:       { icon: 'FolderOpen',   label: 'Project',       color: '#10b981', singleton: false },
-  'process-log':    { icon: 'Terminal',     label: 'Process',       color: '#8b5cf6' },
+  profile:       { icon: 'UserRound',     label: 'Profilo',      color: '#0066ff', singleton: true, addableScopes: ['standalone'] }, // allow-italian: a tab title the pane store keeps
+  project:       { icon: 'FolderOpen',   get label() { return paneWord('pane.project'); },       color: '#10b981', singleton: false },
+  'process-log':    { icon: 'Terminal',     get label() { return paneWord('pane.process'); },       color: '#8b5cf6' },
   // The machine's Processes (usage hub). No `addableScopes`: it opens from
   // Sistema in the Topics menu and from the palette, only where the hub is.
-  processes:     { icon: 'Activity',      label: 'Processi',     color: '#0066ff', singleton: true },
+  processes:     { icon: 'Activity',      label: 'Processi',     color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps
   // Accounts and quotas (usage hub and Claude proxy): opened from the row with
   // your name and from the palette, only where the hub is.
-  accounts:      { icon: 'Gauge',         label: 'Account e quote', color: '#0066ff', singleton: true },
+  accounts:      { icon: 'Gauge',         label: 'Account e quote', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps
   // The hub's automations, which take the place of the Cron panel (HUBBR-14):
   // opened from the row above the Board and from the palette, only where the hub is.
-  automations:   { icon: 'Workflow',      label: 'Automazioni',  color: '#0066ff', singleton: true },
+  automations:   { icon: 'Workflow',      label: 'Automazioni',  color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps
   // The always-on agents' sessions by agent: opened from the row next to Automations.
   agents:        { icon: 'Bot',           label: 'Agenti',       color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps
+  // One channel of a project, to read: opened from its row in the column. The tab says the channel's name.
+  channel:       { icon: 'MessagesSquare', label: 'Canale',      color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps
   // The hub's feature map (HUBBR-18): opened from System and the palette only,
   // never from the «+» nor from a row of its own in the sidebar.
   'system-page': { icon: 'Stethoscope',   label: 'Sistema', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
+  settings:      { icon: 'Settings',      label: 'Impostazioni', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
+  // The files of this computer (HOME-FILE-07) and one of them. Named after the computer in front of the person.
+  'home-files':  { icon: 'HardDrive',     label: /mac/i.test(globalThis.navigator?.platform ?? '') ? 'File del Mac' : 'File del computer', color: '#0066ff', singleton: true, addableScopes: ['standalone'] }, // allow-italian: a tab title the pane store keeps, like every label above
+  'home-file':   { icon: 'FileText',      label: 'File',         color: '#f59e0b' },
   features:      { icon: 'Blocks',        label: 'Funzionalità', color: '#0066ff', singleton: true }, // allow-italian: a tab title the pane store keeps, like every label above
 };
 
@@ -117,7 +129,8 @@ export function getPaneConfig(type: PaneType): PaneConfig {
 
 export function createPaneId(type: PaneType, key?: string): string {
   if (type === 'chat' && key) return `chat:${key}`;
-  if (type === 'project' && key) return `project:${encodeURIComponent(key)}`;
+  // A worktree is never a project: whoever asks for its window gets its project's.
+  if (type === 'project' && key) return `project:${encodeURIComponent(projectRootOf(key))}`;
   if (type === 'browser' && key) return `browser:${key}`;
   if (type === 'terminal' && key) return `terminal:${key}`;
   // Use the polyfilled helper so non-secure contexts (HTTP dev servers,
@@ -154,6 +167,12 @@ export function isProjectSingletonPaneType(type: PaneType): boolean {
  */
 export function newBrowserContextId(): string {
   return `new-${generateUUID()}`;
+}
+
+/** A tab the person opened. An agent's page is named after its chat, terminal or
+ *  task instead. The desktop shell reads the same prefix (`browser_profile.rs`). */
+export function isPersonBrowserContext(contextId: string): boolean {
+  return contextId.startsWith('new-');
 }
 
 export function isProjectPaneId(id: string): boolean {
@@ -415,11 +434,22 @@ const KNOWN_PANE_PREFIXES = [
   'draft:',
   'chat:',
   'process-log:',
+  // A project's own tabs, when one is moved to a window of its own (WINDOW-06).
+  'file:',
+  'files:',
+  'git:',
+  'kanban:',
+  'dashboard:',
   '__',
 ];
 
 export function isKnownPanePrefix(id: string): boolean {
   return KNOWN_PANE_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
+/** A chat's pane: a bare topic id at the window's level, `chat:` inside a project, or a draft. */
+export function isChatPaneId(id: string): boolean {
+  return id.startsWith('chat:') || isDraftPaneId(id) || !isKnownPanePrefix(id);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

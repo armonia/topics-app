@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useState } from 'react';
 import { useDashboard } from '../../hooks/useDashboard';
 import { useHubEverRead } from '../../state/hubLive';
 import { useT } from '../../hooks/useT';
@@ -9,9 +9,12 @@ import type { UsageRange } from '../../hooks/useProjectUsage';
 import { KPICardGrid } from './KPICardGrid';
 import { TimeSeriesChart } from './TimeSeriesChart';
 import { RangeSelector } from './RangeSelector';
-import { BarChart3, Coins } from 'lucide-react';
+import { Gauge } from 'lucide-react';
 import type { WSMessage } from '../../types';
 import { Spinner } from '../Shared/Spinner';
+import { TitleCommands } from '../Layout/TitleCommands';
+import { lazyWarm } from '../../lib/lazyWarm';
+import { loadPeopleUsageBox, loadProjectUsagePanel } from '../../state/pane/panePreload';
 
 // The hub's half of «Consumi» and the usage per project: chunks of their own,
 // fetched only where they are drawn (HUBBR-12).
@@ -19,14 +22,8 @@ const HubUsageSection = lazy(async () => {
   const { HubUsageSection: Section } = await import('./HubUsageSection');
   return { default: Section };
 });
-const ProjectUsagePanel = lazy(async () => {
-  const { ProjectUsagePanel: Panel } = await import('../Sidebar/ProjectUsagePanel');
-  return { default: Panel };
-});
-const PeopleUsageBox = lazy(async () => {
-  const { PeopleUsageBox: Box } = await import('./PeopleUsageBox');
-  return { default: Box };
-});
+const ProjectUsagePanel = lazyWarm(loadProjectUsagePanel, (m) => m.ProjectUsagePanel);
+const PeopleUsageBox = lazyWarm(loadPeopleUsageBox, (m) => m.PeopleUsageBox);
 
 // The pane's strings travel with its chunk, before its first render.
 addCatalogue('it', DASHBOARD_IT);
@@ -41,6 +38,13 @@ interface DashboardPaneProps {
 export function DashboardPane({ onMessage }: DashboardPaneProps) {
   const tr = useT();
   const hubPresent = useHubEverRead();
+  // The pane's frame paints first; the cards, the chart and the usage boxes follow in a background
+  // render that React can interrupt. Mounting all of them in the click's own commit was most of the
+  // click-to-ink time of opening the pane (card f69a0e01).
+  const bodyReady = useDeferredValue(true, false);
+  // The spacer of the bottom keys comes with the body: drawn under an empty pane it sits near the top,
+  // and the body pushing it away is a layout shift on a phone.
+  const paneClass = `under-chrome under-chrome-scroll ${bodyReady ? 'scroll-under-chrome ' : ''}flex-1 flex flex-col min-h-0 overflow-auto`;
   // The usage per project's window outlives a refresh of the numbers: it is the person's choice.
   const [usageRange, setUsageRange] = useState<UsageRange>('all');
   const {
@@ -79,15 +83,18 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   );
   // WHAT EACH PROJECT HAS COST in Topics' own chats and board: it left the
   // System level and lives here, hub or not (HUBBR-12).
+  const usagePanel = (
+    <Suspense fallback={<div className="p-3 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
+      <ProjectUsagePanel range={usageRange} onRange={setUsageRange} />
+    </Suspense>
+  );
   const projectUsage = (
     <section data-testid="dashboard-project-usage" className="bg-surface border border-app-border rounded-lg">
       <div className="flex items-center gap-1.75 border-b border-app-border-subtle px-3 py-2.25">
-        <Coins size={13} className="text-app-text-muted" aria-hidden="true" />
+        <Gauge size={13} className="text-app-text-muted" aria-hidden="true" />
         <h2 className="m-0 flex-1 text-compact font-semibold text-app-text">{tr('usage.perProject')}</h2>
       </div>
-      <Suspense fallback={<div className="p-3 text-mini text-app-text-muted">{tr('common.loading')}</div>}>
-        <ProjectUsagePanel range={usageRange} onRange={setUsageRange} />
-      </Suspense>
+      {usagePanel}
     </section>
   );
 
@@ -98,18 +105,16 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
     </Suspense>
   );
 
-  // WITH THE HUB the Dashboard is «Consumi»: the hub's sections first, the
-  // board's numbers in one compact box, then the two cards above.
+  // WITH THE HUB the Dashboard is «Consumi»: three answers, and what is drawn
+  // above waits inside its closed technical details (USAGE-40).
   if (hubPresent) {
     return (
-      <div data-testid="dashboard-pane" className="scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
-        <Suspense fallback={null}>
-          <HubUsageSection kpis={kpis}>
-            {chartCard}
-            {peopleUsage}
-            {projectUsage}
-          </HubUsageSection>
-        </Suspense>
+      <div data-testid="dashboard-pane" className={paneClass}>
+        {bodyReady && (
+          <Suspense fallback={null}>
+            <HubUsageSection kpis={kpis} slots={{ chart: chartCard, people: peopleUsage, projects: usagePanel }} />
+          </Suspense>
+        )}
       </div>
     );
   }
@@ -124,25 +129,24 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
   // never moved. `useDashboard` seeds them from the local snapshot, so on a
   // return they are there on the first frame.
   return (
-    <div data-testid="dashboard-pane" className="scroll-under-chrome flex-1 flex flex-col min-h-0 overflow-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-app-border flex-shrink-0">
-        <div className="flex items-center gap-2">
-          <BarChart3 size={14} className="text-app-text-muted" />
-          <span className="text-prose font-semibold text-app-text">{tr('usage.open')}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {/* The refresh glyph keeps its box when it is not spinning. Mounting
-              it only while loading pushed the label sideways every 60 seconds,
-              and again on every WS update: a shift the size of an icon,
-              repeated for as long as the pane stays open. */}
-          {loading
-            ? <Spinner size="sm" tone="current" className="text-app-text-muted" />
-            : <span className="inline-block h-3 w-3 flex-shrink-0" aria-hidden="true" />}
-          <span className="text-mini text-app-text-muted">{tr('dashboard.autoRefresh')}</span>
-        </div>
-      </div>
+    <div data-testid="dashboard-pane" className={paneClass}>
+      <h1 className="sr-only">{tr('usage.open')}</h1>
+      <TitleCommands className="flex flex-shrink-0 items-center justify-end gap-1.5 px-4 pt-3">
+        {() => (
+          <>
+            {/* The refresh glyph keeps its box when it is not spinning. Mounting
+                it only while loading pushed the label sideways every 60 seconds,
+                and again on every WS update: a shift the size of an icon,
+                repeated for as long as the pane stays open. */}
+            {loading
+              ? <Spinner size="sm" tone="current" className="text-app-text-muted" />
+              : <span className="inline-block h-3 w-3 flex-shrink-0" aria-hidden="true" />}
+            <span className="whitespace-nowrap text-mini text-app-text-muted">{tr('dashboard.autoRefresh')}</span>
+          </>
+        )}
+      </TitleCommands>
 
+      {bodyReady && (
       <div className="flex flex-col gap-4 p-4">
         {/* The one banner, whether or not numbers had landed before the failure. */}
         {error && (
@@ -158,6 +162,7 @@ export function DashboardPane({ onMessage }: DashboardPaneProps) {
         {peopleUsage}
         {projectUsage}
       </div>
+      )}
     </div>
   );
 }

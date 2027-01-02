@@ -27,12 +27,17 @@
  * instead of walking off screen (`resolveMinRect`).
  */
 
+import { noteAgentPage } from './pageAudio';
 import { getTabId } from './pane/middleware/syncCrossTab';
 import { topicBrowserKeyFor as keyFor, topicIdFromKey } from './topicBrowserKey';
 import { createUiStatePersister } from './uiStatePersist';
+import { publishTopicPages } from './topicBrowserPages';
 import { apiFetch } from '../lib/shell/net';
 import { subscribeRestoredProjectBrowserPanes } from './pane/adapters/projectBrowserPanes';
 import { releaseArrivedSheetFromLayout } from '../components/Browser/reclaimFromLayout';
+import { isPaneOnScreen } from '../lib/paneOnScreen';
+import { topicWindowOnScreen } from '../lib/topicWindowDoor';
+import { askedFor } from '../lib/chatColumnLive';
 import { EXPANDED_WIDTH_BOUNDS, clampSize } from './topicBrowserWindowGeometry';
 
 // Sizes, bounds and where the minimized window sits live in their own module;
@@ -455,7 +460,7 @@ if (typeof window !== 'undefined') {
 
 const cache = new Map<string, TopicBrowserWindowState>();
 const loaded = new Set<string>();
-const loading = new Set<string>();
+const loading = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
 
 function notify(): void {
@@ -474,9 +479,17 @@ function notify(): void {
  * starts drawing it: the same order as the local return (`returnSheetToWindow`),
  * where the reclaim runs before the commit.
  */
-function announceArrivals(prev: TopicBrowserWindowState | undefined, next: TopicBrowserWindowState): void {
+function announceArrivals(
+  prev: TopicBrowserWindowState | undefined,
+  next: TopicBrowserWindowState,
+  firstReadOf?: string,
+): void {
   for (const id of sheetsArrived(prev, next)) {
-    try { releaseArrivedSheetFromLayout(id); } catch { /* ignore */ }
+    const openedBy = next.tabs.find((t) => t.contextId === id)?.openedBy;
+    // A first read is no news: an agent's page saved twice may be on screen
+    // while its chat is not, and it is let go once hidden (`reuniteDoubledPages`).
+    if (firstReadOf && openedBy === 'agent' && !topicWindowOnScreen(firstReadOf) && isPaneOnScreen(`browser:${id}`)) continue;
+    try { releaseArrivedSheetFromLayout(id, openedBy); } catch { /* ignore */ }
   }
 }
 
@@ -486,28 +499,41 @@ function announceArrivals(prev: TopicBrowserWindowState | undefined, next: Topic
 // project's restored list is checked against it.
 subscribeRestoredProjectBrowserPanes((contextIds) => {
   for (const id of contextIds) {
-    if (findTopicHoldingSheet(id)) releaseArrivedSheetFromLayout(id);
+    const holder = findTopicHoldingSheet(id);
+    if (holder) releaseArrivedSheetFromLayout(id, getTopicWindow(holder).tabs.find((t) => t.contextId === id)?.openedBy);
   }
 });
 
 /** Lazily hydrate a topic's window from ui-state (once). Safe to call often. */
-export async function ensureTopicWindowLoaded(topicId: string): Promise<void> {
-  if (!topicId || loaded.has(topicId) || loading.has(topicId)) return;
-  loading.add(topicId);
+export function ensureTopicWindowLoaded(topicId: string): Promise<void> {
+  if (!topicId || loaded.has(topicId)) return Promise.resolve();
+  // Every caller waits for the same read: one that went ahead would write onto
+  // a window that does not have the server's sheets yet.
+  let pending = loading.get(topicId);
+  if (!pending) {
+    pending = hydrate(topicId).finally(() => loading.delete(topicId));
+    loading.set(topicId, pending);
+  }
+  return pending;
+}
+
+async function hydrate(topicId: string): Promise<void> {
   const read = await uiGet<unknown>(keyFor(topicId));
-  loading.delete(topicId);
   loaded.add(topicId);
   // Don't clobber writes that landed while the GET was in flight.
   if (!cache.has(topicId)) {
     const sanitized = sanitizeTopicBrowserWindow(read?.value);
     if (sanitized) {
       cache.set(topicId, sanitized);
+      publishTopicPages(topicId, sanitized.tabs);
+      // A device that was not here when the agent opened it learns it now.
+      for (const t of sanitized.tabs) if (t.openedBy === 'agent') noteAgentPage(t.contextId);
       writes.noteApplied(keyFor(topicId), read?.seq ?? null);
       // A device that was away when another one took a page back still holds
       // that page in its layout record. If its project window has already
       // mounted, this read is what releases it; if not, the mount will be
       // checked against this value (`subscribeRestoredProjectBrowserPanes`).
-      announceArrivals(undefined, sanitized);
+      announceArrivals(undefined, sanitized, topicId);
       notify();
     }
   }
@@ -521,6 +547,7 @@ function commit(topicId: string, next: TopicBrowserWindowState, delayMs?: number
   const cur = getTopicWindow(topicId);
   if (next === cur) return;
   cache.set(topicId, next);
+  publishTopicPages(topicId, next.tabs);
   loaded.add(topicId);
   writes.put(keyFor(topicId), next, delayMs ?? (next.tabs.length || next.promoted.length ? 800 : 0));
   notify();
@@ -537,6 +564,7 @@ function adopt(topicId: string, value: unknown): boolean {
   const cur = cache.get(topicId);
   if (cur && JSON.stringify(cur) === JSON.stringify(sanitized)) return false;
   cache.set(topicId, sanitized);
+  publishTopicPages(topicId, sanitized.tabs);
   announceArrivals(cur, sanitized);
   return true;
 }
@@ -631,6 +659,7 @@ export async function reloadTopicWindowsFromServer(snapshot?: Record<string, unk
     if (writes.readIsStale(key, seen[i]!, read.seq)) return;
     if (read.value === null) {
       writes.noteApplied(key, read.seq);
+      publishTopicPages(id, []);
       if (cache.delete(id)) changed = true;
       return;
     }
@@ -653,6 +682,7 @@ async function rereadTopicWindow(topicId: string): Promise<void> {
   if (writes.wroteSince(key, token) || hasPendingWrite(topicId)) return;
   if (writes.readIsStale(key, seen, read.seq)) return;
   if (read.value === null) {
+    publishTopicPages(topicId, []);
     if (cache.delete(topicId)) notify();
     return;
   }
@@ -674,6 +704,7 @@ export function forgetTopicWindow(topicId: string): void {
   if (!topicId) return;
   writes.cancel(keyFor(topicId));
   loaded.delete(topicId);
+  publishTopicPages(topicId, []);
   if (cache.delete(topicId)) notify();
 }
 
@@ -696,23 +727,27 @@ export function __resetTopicWindows(): void {
 export const topicBrowserWindow = {
   ensureLoaded: ensureTopicWindowLoaded,
   get: getTopicWindow,
-  open: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }, mode?: TopicBrowserMode) =>
-    commit(topicId, open(getTopicWindow(topicId), sheet, mode)),
+  open: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }, mode?: TopicBrowserMode) => {
+    if (sheet.openedBy === 'agent') noteAgentPage(sheet.contextId, sheet.url);
+    else askedFor('window', topicId, 'opened');
+    commit(topicId, open(getTopicWindow(topicId), sheet, mode));
+  },
   activate: (topicId: string, contextId: string) => commit(topicId, activate(getTopicWindow(topicId), contextId)),
   updateSheet: (topicId: string, contextId: string, patch: { url?: string; title?: string }) =>
     commit(topicId, updateSheet(getTopicWindow(topicId), contextId, patch)),
   close: (topicId: string, contextId: string) => commit(topicId, close(getTopicWindow(topicId), contextId)),
-  setMode: (topicId: string, mode: TopicBrowserMode) => commit(topicId, setMode(getTopicWindow(topicId), mode)),
-  move: (topicId: string, pos: TopicBrowserPosition) => commit(topicId, move(getTopicWindow(topicId), pos)),
+  setMode: (topicId: string, mode: TopicBrowserMode) => {
+    if (mode !== 'exp') askedFor('window', topicId, mode === 'min' ? 'opened' : null);
+    commit(topicId, setMode(getTopicWindow(topicId), mode));
+  },
+  move: (topicId: string, pos: TopicBrowserPosition) => { askedFor('window', topicId, 'placed'); commit(topicId, move(getTopicWindow(topicId), pos)); },
   setWidth: (topicId: string, width: number | null) => commit(topicId, setWidth(getTopicWindow(topicId), width)),
-  resizeFloating: (topicId: string, size: TopicBrowserSize | null, pos?: TopicBrowserPosition) =>
-    commit(topicId, resizeFloating(getTopicWindow(topicId), size, pos)),
+  resizeFloating: (topicId: string, size: TopicBrowserSize | null, pos?: TopicBrowserPosition) => { askedFor('window', topicId, 'placed'); commit(topicId, resizeFloating(getTopicWindow(topicId), size, pos)); },
   promoteToTab: (topicId: string, contextId: string) => commit(topicId, promoteToTab(getTopicWindow(topicId), contextId)),
   releasePromoted: (topicId: string, contextId: string) => commit(topicId, releasePromoted(getTopicWindow(topicId), contextId)),
   reconcilePromoted: (topicId: string, isLive: (contextId: string) => boolean) =>
     commit(topicId, reconcilePromoted(getTopicWindow(topicId), isLive)),
-  returnFromTab: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }) =>
-    commit(topicId, returnFromTab(getTopicWindow(topicId), sheet)),
+  returnFromTab: (topicId: string, sheet: { contextId: string; url?: string; title?: string; openedBy?: TopicBrowserOpenedBy }) => { askedFor('window', topicId, 'opened'); commit(topicId, returnFromTab(getTopicWindow(topicId), sheet)); },
   /**
    * A page that leaves a layout for the window: taken back if it was lent,
    * opened as a sheet otherwise.
@@ -725,6 +760,7 @@ export const topicBrowserWindow = {
    * device saves the merged list back, handing the pane to this layout again.
    */
   takeFromLayout: (topicId: string, sheet: { contextId: string; url?: string; title?: string }) => {
+    askedFor('window', topicId, 'opened');
     const cur = getTopicWindow(topicId);
     const next = cur.promoted.includes(sheet.contextId) ? returnFromTab(cur, sheet) : open(cur, sheet);
     commit(topicId, next, 0);

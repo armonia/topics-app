@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { desiredInterval, graftChildren, ROOT_DEPTH, shareTree } from './useProjectFiles';
+import { desiredInterval, watchReloadDelayMs, WATCH_RELOAD_GAP_MS, graftChildren, ROOT_DEPTH, shareTree, applyWSMessage, getStore } from './useProjectFiles';
 import type { FileNode } from '../types';
 
 /**
@@ -11,6 +11,7 @@ import type { FileNode } from '../types';
  * che è la cosa che l'utente ha segnalato.
  *
  * @covers FILE-01
+ * @covers FILE-WATCH-01
  */
 
 const dir = (path: string, children?: FileNode[]): FileNode =>
@@ -156,5 +157,69 @@ describe('shareTree', () => {
     const out = shareTree(prev, listing());
     expect(out[1].children).toBeUndefined();
     expect(out[0]).toBe(prev[0]);
+  });
+});
+
+describe('watchReloadDelayMs', () => {
+  test('a push right after a read waits for the gap, a late one runs now', () => {
+    expect(watchReloadDelayMs(1_000, 0)).toBe(WATCH_RELOAD_GAP_MS - 1_000);
+    expect(watchReloadDelayMs(WATCH_RELOAD_GAP_MS, 0)).toBe(0);
+    expect(watchReloadDelayMs(5, 5)).toBe(WATCH_RELOAD_GAP_MS);
+  });
+});
+
+describe('applyWSMessage coalescing', () => {
+  test('N pushes inside the gap schedule a single trailing read', () => {
+    const path = '/tmp/coalesce-probe';
+    const store = getStore(path);
+    store.subscribers = 1;
+    store.lastWatchLoadAt = Date.now();
+    const realSetTimeout = globalThis.setTimeout;
+    let scheduled = 0;
+    globalThis.setTimeout = ((_fn: () => void, ms?: number) => {
+      scheduled++;
+      return realSetTimeout(() => {}, ms ?? 0);
+    }) as unknown as typeof setTimeout;
+    try {
+      for (let i = 0; i < 5; i++) applyWSMessage({ type: 'files:changed', projectPath: path } as never);
+      expect(scheduled).toBe(1);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      if (store.watchTimer) clearTimeout(store.watchTimer);
+      store.watchTimer = null;
+      store.subscribers = 0;
+    }
+  });
+
+  test('without seeding lastWatchLoadAt: push, timer fires, next push waits the gap', () => {
+    const path = '/tmp/coalesce-unseeded';
+    const store = getStore(path);
+    store.subscribers = 1;
+    const realSetTimeout = globalThis.setTimeout;
+    const realFetch = globalThis.fetch;
+    const timers: Array<{ fn: () => void; ms: number }> = [];
+    globalThis.fetch = (() => new Promise(() => {})) as unknown as typeof fetch;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      timers.push({ fn, ms: ms ?? 0 });
+      return realSetTimeout(() => {}, ms ?? 0);
+    }) as unknown as typeof setTimeout;
+    const push = () => applyWSMessage({ type: 'files:changed', projectPath: path } as never);
+    try {
+      push(); // first read runs at once and stamps lastWatchLoadAt
+      expect(timers.length).toBe(0);
+      push(); // inside the gap: one trailing read is scheduled
+      expect(timers.length).toBe(1);
+      expect(timers[0].ms).toBeGreaterThan(0);
+      timers[0].fn(); // the timer fires: that read must stamp the time too
+      push(); // so the next push waits the gap again
+      expect(timers.length).toBe(2);
+      expect(timers[1].ms).toBeGreaterThan(0);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.fetch = realFetch;
+      if (store.watchTimer) clearTimeout(store.watchTimer);
+      store.watchTimer = null;
+      store.subscribers = 0;
+    }
   });
 });

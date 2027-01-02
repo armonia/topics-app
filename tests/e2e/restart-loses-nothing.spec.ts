@@ -4,7 +4,7 @@
  * The native runtime (`topics`, the default for chats and cards) used to run
  * each turn inside the server: every restart aborted it, the chat showed the
  * restart notice and the card redid its turn. Each turn now runs in its own
- * process under the AI broker (`server/providers/native/turn-host.ts`), and the
+ * process under the AI broker (the Rust turn host, `native/turn-host`), and the
  * next server finds it again from the broker's journal.
  *
  * Three native turns are in flight at once: a chat streaming a long answer, a
@@ -53,7 +53,7 @@ const SCRIPTS: Record<string, FakeRound[]> = {
   ask: [{
     tools: [{
       name: "ask_user_question",
-      input: { questions: [{ question: "Quale strada prendo?", header: "Strada", options: [{ label: "Uno" }, { label: "Due" }], multiSelect: false }] },
+      input: { questions: [{ class: "decision", question: "Quale strada prendo?", header: "Strada", options: [{ label: "Uno" }, { label: "Due" }], multiSelect: false }] },
     }],
   }],
 };
@@ -207,7 +207,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     await send(askPage, askChat.id, "SCEN:ask scegli tu");
     const question = chatPanel(askPage, askChat.id).locator('[data-testid^="tool-call-row-"][data-status="waiting_for_input"]');
     await expect(question).toHaveCount(1, { timeout: 30_000 });
-    await expect(question.locator('[data-testid^="tool-input-form-"]')).toBeVisible();
+    await expect(askPage.locator('[data-testid^="tool-input-form-"]')).toBeVisible();
     const askRound0 = fake.requests.find((r) => r.scen === "ask" && r.round === 0);
     expect(askRound0?.toolUseIds, "the model asked with one tool_use").toHaveLength(1);
     const toolUseId = askRound0!.toolUseIds[0]!;
@@ -249,7 +249,10 @@ test("three native turns in flight survive a server restart, nothing redone and 
     test.info().annotations.push({ type: "restart-ms", description: String(backAfterMs) });
     expect(health.status, "the new server answers /__daemon/healthz").toBe(200);
     expect(health.body?.pid, "it is a new process").not.toBe(healthBefore.body?.pid);
-    expect(health.body?.losslessRestart, "the new server says a restart loses no turn").toBe(true);
+    // Asked again for a moment: while the dispatcher takes its card's turn up again the server says false, the safe side.
+    await expect.poll(async () => (await daemonHealth()).body?.losslessRestart, {
+      timeout: 3_000, intervals: [100], message: "the new server says a restart loses no turn",
+    }).toBe(true);
     expect(backAfterMs, "the server is back within 5 s of the SIGTERM").toBeLessThanOrEqual(5_000);
 
     // ── The chat: same row, every piece once, in order. ──
@@ -268,7 +271,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
 
     // ── The question: still there, answered now, delivered to the same tool_use. ──
     await expect(question, "the question panel is still open after the restart").toHaveCount(1, { timeout: 20_000 });
-    const form = question.locator('[data-testid^="tool-input-form-"]');
+    const form = askPage.locator('[data-testid^="tool-input-form-"]');
     await expect(form).toBeVisible();
     await form.locator('input[type="radio"][value="Due"]').check();
     await form.getByTestId("ask-submit").click();
@@ -321,7 +324,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     const bootLines = bootLog.join("").split("\n");
     console.log(`[restart-loses-nothing] new server:\n${bootLines.filter((l) => /partial sweep|chat-reattach|reattach|ripres|native-detached/i.test(l)).map((l) => `  ${l.slice(0, 240)}`).join("\n")}`);
     console.log(`[restart-loses-nothing] rounds served: ${JSON.stringify([...served])}`);
-    expect(bootLog.join(""), "the boot closed no partial row").toContain("partial sweep: reset 0,");
+    expect(bootLog.join(""), "the boot closed no partial row").toContain("[ripresa] boot: 0 half-written row(s) closed, 3 chat(s) kept");
     await didascalia(page, "Nessun turno interrotto, nessun Riprova: il riavvio non si è visto");
     await beat(page, 1200);
   } finally {

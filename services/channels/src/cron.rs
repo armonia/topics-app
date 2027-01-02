@@ -135,7 +135,7 @@ pub fn missed_occurrence(db: &Db, job: &str, s: &Schedule, now: DateTime<Utc>, b
         db.lock().unwrap().query_row("SELECT count(*) FROM cron_runs WHERE job = ?1 AND start >= ?2", (job, t.timestamp_millis() - 60_000), |r| r.get(0)).unwrap_or(1)
     };
     // Un'ora caduta prima del nostro primo avvio vero (non in ombra) l'ha già servita OpenClaw: recuperarla la
-    // rifarebbe (03/11, il controllo timbrature EI20 delle 22:30 del 02/11 rilanciato alle 16:11 del 03/11).
+    // rifarebbe (03/11, il controllo timbrature cliente delle 22:30 del 02/11 rilanciato alle 16:11 del 03/11).
     let live_since: Option<i64> = db
         .lock()
         .unwrap()
@@ -874,13 +874,11 @@ impl Scheduler {
             }
         }
         let mut deliver = self.destination(&j.deliver);
-        // un giro che scrive in un canale di un server sta nel thread del job: quello dei giri prima, finché nessuno lo
-        // chiude (Discord archiviato si riapre all'invio); il primo giro lo apre col nome del job (threads.rs). Fino al
-        // 04/12 ogni giro ne apriva uno nuovo: un thread al giorno per «Attività quotidiana LinkedIn»
+        // a round goes into the thread its job already has, until someone closes it (an archived one reopens on send);
+        // without one it writes in the channel: a scheduled round never opens a thread
         if let Some(d) = deliver.as_mut().filter(|d| crate::threads::opens_thread(&self.db, &d.channel, &d.chat, d.thread.as_deref())) {
             let now = self.clock.lock().unwrap().unwrap_or_else(Utc::now).timestamp_millis();
-            let reused = crate::threads::of_work(&self.db, &d.channel, &d.chat, &format!("cron:{}", j.id), now);
-            d.thread = Some(reused.unwrap_or_else(|| crate::threads::marker(&j.name, None)));
+            d.thread = crate::threads::of_work(&self.db, &d.channel, &d.chat, &format!("cron:{}", j.id), now);
         }
         let run = run_start(&self.db, &j.id);
         if let Some(s) = served {

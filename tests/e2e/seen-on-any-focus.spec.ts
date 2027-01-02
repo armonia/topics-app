@@ -31,6 +31,7 @@
  */
 import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
+import { boardCommand } from "./helpers/board-sheet";
 import { splitViaContextMenu } from "./helpers/layout";
 import { createTopic, deleteTerminalSession, deleteTopic, resetPaneStore, seedPaneStore, unarchiveTopic } from "./helpers/api-fixtures";
 import { installSlowTurnCli } from "./helpers/fake-claude-cli";
@@ -43,6 +44,7 @@ import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { terminalSubject, topicSubject } from "../../shared/attention";
 import { VIDEO_ON } from "./video-evidence";
+import { expectFinished } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -109,10 +111,13 @@ async function expectInboxIsServer(page: Page, frames: AttentionFrames, message:
   await expect
     .poll(async () => {
       const shown = await inboxNumber(page);
-      const lit = [...frames.rows().values()].filter((r) => r.lit).map((r) => r.subject);
-      return shown === lit.length ? "agree" : `inbox ${shown}, server lit ${JSON.stringify(lit)}`;
+      const lit = [...frames.rows().values()].filter((r) => r.lit);
+      const waiting = lit.filter((r) => r.state === "needs-you").length;
+      return shown === waiting ? "agree" : `inbox ${shown}, server lit ${JSON.stringify(lit.map((r) => r.subject))}`;
     }, { timeout: 15_000, message })
     .toBe("agree");
+  // A finished turn is no number: it is a row of «Cronologia», exactly the lit ones.
+  await expectFinished(page, () => [...frames.rows().values()].filter((r) => r.lit && r.state === "finished").map((r) => r.subject));
 }
 
 const tab = (page: Page, paneId: string) => page.locator(`[role="tab"][data-pane-id="${paneId}"]`);
@@ -267,11 +272,11 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     // The chat finishes while unfocused: blue on its tab and its row.
     await runChatTurn(request, doneChat.id, "first");
     await expect(tab(page, doneChat.id)).toHaveAttribute("data-attention-fill", "done", { timeout: 10_000 });
-    await expect(chatRow(page, doneChat.name)).toHaveAttribute("data-attention-fill", "done");
+    await expect(chatRow(page, doneChat.name)).toHaveAttribute("data-row-state", "unread");
     // Focused from inside: seen after the dwell, on both surfaces.
     await clickInside(page, doneChat.id);
     await expect(tab(page, doneChat.id)).not.toHaveAttribute("data-attention-fill", /.+/, { timeout: 10_000 });
-    await expect(chatRow(page, doneChat.name)).not.toHaveAttribute("data-attention-fill", /.+/);
+    await expect(chatRow(page, doneChat.name)).not.toHaveAttribute("data-row-state", "unread");
 
     // Still in front of the person, the chat ends a NEW turn: born seen.
     await focus.reported(topicSubject(doneChat.id), true);
@@ -282,7 +287,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
       .not.toBe(turnsBefore);
     await expectLit(frames, topicSubject(doneChat.id), false, "the focused chat's new turn lit it");
     await expect(tab(page, doneChat.id), "the focused chat's tab stays blue").not.toHaveAttribute("data-attention-fill", /.+/);
-    await expect(chatRow(page, doneChat.name), "the focused chat's row stays blue").not.toHaveAttribute("data-attention-fill", /.+/);
+    await expect(chatRow(page, doneChat.name), "the focused chat's row stays blue").not.toHaveAttribute("data-row-state", "unread");
 
     // The terminal, focused from inside, finishes a turn in front of you.
     await clickInside(page, termPane);
@@ -312,8 +317,9 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     // The TAB focuses it: the seen clears it.
     await tab(page, termPane).click();
     await expect(tab(page, termPane)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
-    await expectInboxIsServer(page, frames, "the tab click left the terminal in the inbox");
+    // The server first: the bell opened before the seen has come lists the row, and an open bell keeps it.
     await expectLit(frames, terminalSubject(term.id), false, "the tab click did not see the terminal");
+    await expectInboxIsServer(page, frames, "the tab click left the terminal in the inbox");
 
     // Away from it, a new turn of the same terminal (already seen once).
     await tab(page, focusChat.id).click();
@@ -324,6 +330,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     // The sidebar ROW focuses it: the same event clears it.
     await terminalRow(page, term.id).click();
     await expect(tab(page, termPane)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
+    await expectLit(frames, terminalSubject(term.id), false, "the row click did not see the terminal");
     await expectInboxIsServer(page, frames, "the row click left the terminal in the inbox");
   });
 
@@ -391,7 +398,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     await tab(page, board).click();
     await expect(tab(page, board)).toHaveAttribute("data-focused", "true", { timeout: 10_000 });
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId("board-open-orchestrator").click();
+    await (await boardCommand(page, "board-open-orchestrator")).click();
     const drawer = page.getByTestId("board-orchestrator-drawer");
     await expect(drawer.getByTestId("chat-panel")).toBeVisible({ timeout: 15_000 });
     const res = await request.get(`${BASE}/api/topics`);
@@ -456,7 +463,7 @@ test.describe("Seen on any focus: one event clears a pane's marks everywhere", (
     await expectLit(frames, subject, true, "a seen permission stopped asking");
     await expect(mainCard, "the group card dropped the permission wait").toHaveAttribute("data-attention", "needs-you", { timeout: 10_000 });
     await expect(tab(page, focusChat.id), "the focused chat's tab dropped the amber of a pending permission").toHaveAttribute("data-attention-fill", "needs-you");
-    await expect(chatRow(page, focusChat.name), "the focused chat's row dropped the amber of a pending permission").toHaveAttribute("data-attention-fill", "needs-you");
+    await expect(chatRow(page, focusChat.name), "the focused chat's row dropped the amber of a pending permission").toHaveAttribute("data-row-state", "needs-you");
 
     // The answer switches it off.
     const panel = page.locator(`[data-testid="tool-permission-${toolCallId}"]`);

@@ -1,10 +1,12 @@
 import { useState } from 'react';
+import { FACT_SIGNALS } from '../../lib/rowState';
 import { useT } from '../../hooks/useT';
 import { Check, Hash, MoreHorizontal, Pencil, Sigma } from 'lucide-react';
 import type { TaskStatus, TaskLabel, QueueReason, QueueTone } from '../../lib/board';
 import type { ProjectCounts } from '../../lib/projectTaskCounts';
 import type { LabelSource } from '../../../../shared/task-labels';
 import { STATUS_ICON_COLOR, DISPATCH_CHIP } from './constants';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { chipKey } from './chipKey';
 import { queueReasonText } from '../../../../shared/queue-reason-text';
 import { memorableId } from '../../lib/memorableId';
@@ -203,13 +205,14 @@ export function DispatchChip({ state, error, deliveredBy, hasWork = true }: { st
       // della card può pescarlo dal titolo o da un commento. Qui è indirizzabile.
       data-testid="dispatch-chip"
       data-state={state}
+      data-loader-state={chip.pending ? 'pending' : undefined}
       className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${chip.cls}`}
       // Il buco si dichiara: uno stato di park senza `dispatch_error` è una card
       // ferma di cui NESSUNO ha scritto il motivo, e un tooltip assente si legge
       // come «non c'è niente da sapere». C'è, e non lo sappiamo.
       title={chip.titleKey ? tr(chip.titleKey) : error ?? tr(state === 'needs_input' ? 'board.card.needsInputWhy' : 'task.dispatch.noReason')}
     >
-      {Icon && <Icon className="h-3 w-3" aria-hidden />}
+      {chip.pending ? <SparkLoader size={12} state="pending" className="shrink-0" /> : Icon && <Icon className="h-3 w-3" aria-hidden />}
       {tr(chip.textKey)}
     </span>
   );
@@ -220,15 +223,15 @@ export function DispatchChip({ state, error, deliveredBy, hasWork = true }: { st
  * conta guardando una colonna ferma: devo aspettare o devo fare qualcosa?
  *
  * `queued` neutro come la coda che scorre (non è un problema, è una fila);
- * `waiting` indaco, come il chip «in attesa» del ciclo di vita — riparte da
+ * `waiting` neutro con la clessidra, come ogni attesa (`lib/rowState`) — riparte da
  * sola; `stalled` ambra con anello, il solo che chiede te. Prima erano tutti la
  * stessa parola grigia, «in coda», e i due estremi — «aspetta uno slot» e «non
  * partirà mai» — si leggevano identici.
  */
 const QUEUE_TONE_CLS: Record<QueueTone, string> = {
   queued: 'bg-black/5 dark:bg-white/10 text-app-text-secondary',
-  waiting: 'bg-indigo-500/15 text-indigo-800 dark:text-indigo-300',
-  stalled: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 ring-1 ring-amber-400/30',
+  waiting: FACT_SIGNALS.waiting.chip,
+  stalled: `${FACT_SIGNALS['needs-you'].chip} ring-1 ${FACT_SIGNALS['needs-you'].ring}`,
 };
 
 /**
@@ -248,7 +251,8 @@ const QUEUE_TONE_CLS: Record<QueueTone, string> = {
  * the server sends `key` and `params`, the client writes them in the chosen
  * language, and whoever decided still decides.
  */
-export function QueueReasonChip({ reason }: { reason: QueueReason }) {
+/** `stateSaid`: the card's meter already says it is stopped, so a stall says here only why. */
+export function QueueReasonChip({ reason, stateSaid = false }: { reason: QueueReason; stateSaid?: boolean }) {
   const tr = useT();
   const { head, detail, title } = queueReasonText(reason, tr);
   return (
@@ -259,7 +263,7 @@ export function QueueReasonChip({ reason }: { reason: QueueReason }) {
       className={`inline-flex min-w-0 shrink items-center rounded px-1.5 py-0.5 text-compact leading-4 md:text-mini ${QUEUE_TONE_CLS[reason.tone]}`}
       title={title}
     >
-      <span className="truncate">{head} · {detail}</span>
+      <span className="truncate">{stateSaid && reason.kind === 'no_agent' && reason.tone === 'stalled' ? detail : <>{head} · {detail}</>}</span>
     </span>
   );
 }

@@ -8,7 +8,7 @@
  * the forecast, the 24 hours and the per-model windows, the bonus, the login
  * and who spent the last 24 hours.
  */
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Archive, ArrowDown, ArrowLeftRight, ArrowUp, Gauge, LogIn, Minus, MoreHorizontal, Plus, Power, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useConfirm } from '../../hooks/useConfirm';
@@ -39,8 +39,8 @@ function resetCaption(fiveH: QuotaWindow | null, week: QuotaWindow | null, tr: T
  * each, how much of the window went through the proxy and its trend; the
  * hub's pace, forecast and extra windows; the proxy's commands.
  */
-export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock }: {
-  account: ClaudeAccount; trail: AccountTrail | null; readAt: number; board: BoardAccount | null; money: (usd: number) => string; run: Run; clock: Clock;
+export function ClaudeCard({ account: a, trail, readAt, board, run, clock, resets }: {
+  account: ClaudeAccount; trail: AccountTrail | null; readAt: number; board: BoardAccount | null; run: Run; clock: Clock; resets: ReactNode;
 }) {
   const tr = useT();
   const confirm = useConfirm();
@@ -56,7 +56,7 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
 
   const archive = async () => {
     setMenu(false);
-    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm') });
+    const yes = await confirm({ title: tr('accounts.archive.title', { name: a.label }), body: tr('accounts.archive.body'), confirmLabel: tr('accounts.archive.confirm'), irreversible: false });
     if (yes) await act({ kind: 'archive', name: a.name });
   };
 
@@ -72,13 +72,14 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
         )}
       />
       {a.fiveH && <Bar label={tr('accounts.bar.fiveH')} pct={a.fiveH.pct} cap={a.cap.fiveH} testId="account-bar-5h" />}
-      {a.fiveH && trail && <WindowTrail window={trail.fiveH} trend={trail.history5h} span="fiveH" readAt={readAt} money={money} />}
+      {a.fiveH && trail && <WindowTrail window={trail.fiveH} trend={trail.history5h} span="fiveH" readAt={readAt} />}
       <Bar label={tr('accounts.bar.week')} pct={a.week?.pct ?? null} cap={a.cap.week} mark={weekElapsedPct(a.week?.resetsAtMs ?? null)} testId="account-bar-week" />
-      {trail && <WindowTrail window={trail.week} trend={trail.historyWeek} span="week" readAt={readAt} money={money} />}
+      {trail && <WindowTrail window={trail.week} trend={trail.historyWeek} span="week" readAt={readAt} />}
       {trail && (a.fiveH || a.week) && <TrailLegend />}
       {board && <BoardExtras board={board} />}
       {!a.fiveH && !a.week && <div className="mt-1 text-app-text-secondary" data-testid="account-no-windows">{tr(a.dormant ? 'accounts.dormant' : 'accounts.noLimits')}</div>}
       <div className={`mb-2.25 mt-1 min-h-4.25 leading-snug tabular-nums ${a.state === 'expired' ? DANGER_TEXT : 'text-app-text-secondary'}`} data-testid="account-caption">{caption}</div>
+      {resets}
       {/* The credit is a reserve beside the plan: after the window's own sentence, not between its forecast and it. */}
       {board?.api && <ApiCredit credit={board.api} />}
       {notes.map((n) => (
@@ -110,7 +111,7 @@ export function ClaudeCard({ account: a, trail, readAt, board, money, run, clock
         >
           <MoreHorizontal size={14} aria-hidden="true" />
         </button>
-        <Menu open={menu} anchorRef={more} onClose={() => setMenu(false)} align="right" minWidth={190} testId="account-menu" ariaLabel={tr('accounts.cmd.more', { name: a.label })}>
+        <Menu open={menu} anchorRef={more} onClose={() => setMenu(false)} align="right" testId="account-menu" ariaLabel={tr('accounts.cmd.more', { name: a.label })}>
           <MenuItem icon={ArrowUp} testId="account-cmd-up" onClick={() => void act({ kind: 'priority', name: a.name, priority: a.priority + 1 })}>{tr('accounts.cmd.up')}</MenuItem>
           <MenuItem icon={ArrowDown} testId="account-cmd-down" onClick={() => void act({ kind: 'priority', name: a.name, priority: a.priority - 1 })}>{tr('accounts.cmd.down')}</MenuItem>
           <MenuItem icon={SlidersHorizontal} testId="account-cmd-cap" onClick={() => { setMenu(false); setEditCap(true); }}>{tr('accounts.cmd.cap')}</MenuItem>
@@ -184,7 +185,7 @@ function CapEditor({ account: a, onDone, run }: { account: ClaudeAccount; onDone
     if (await run({ kind: 'cap', name: a.name, fiveH, sevenD })) onDone();
     setBusy(false);
   };
-  const field = 'h-6.5 w-14 rounded-sm border border-app-border-light bg-app-input px-1.5 text-right text-compact tabular-nums text-app-text outline-none focus:border-primary @max-2xl:h-9';
+  const field = 'h-6.5 w-14 rounded-sm border border-app-border-light bg-app-input px-1.5 text-right text-compact tabular-nums text-app-text @max-2xl:h-9';
   return (
     <div data-testid="account-cap-editor" className="mb-2 flex flex-col gap-1.5 rounded-sm border border-app-border-subtle bg-surface p-2">
       <div className="flex flex-wrap items-center gap-2">

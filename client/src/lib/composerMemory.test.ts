@@ -4,14 +4,17 @@
  *
  * @covers CCPROV-05
  */
+import { draftBirth } from '../state/draftPane';
 import { describe, it, expect } from 'bun:test';
 import {
   autonomyKey,
+  bornWith,
+  picksOf,
+  writeDraftPicks,
   effortKey,
   providerOnlyKey,
   providerOverrideKey,
   readLastProviderSelection,
-  rememberAutonomySelection,
   rememberEffort,
   rememberProviderSelection,
   sameSelection,
@@ -132,26 +135,14 @@ describe('seedAutonomy', () => {
     expect(seedAutonomy({ topicId: 't1', topicAutonomy: 'yolo', store })).toBe('yolo');
   });
 
-  it('la bozza riprende la sua, poi l\'ultima usata', () => {
+  it('la bozza riprende la sua, non l\'ultima usata', () => {
     const own = fakeStore({ [autonomyKey('draft:a')]: 'ask', 'autonomy:last': 'yolo' });
     expect(seedAutonomy({ topicId: 'draft:a', store: own })).toBe('ask');
-    expect(seedAutonomy({ topicId: 'draft:z', store: own })).toBe('yolo');
+    expect(seedAutonomy({ topicId: 'draft:z', store: own })).toBeNull();
   });
 
   it('una chat reale senza autonomia non eredita', () => {
     expect(seedAutonomy({ topicId: 't2', store: fakeStore({ 'autonomy:last': 'yolo' }) })).toBeNull();
-  });
-
-  it('rimettere il default cancella la memoria', () => {
-    const store = fakeStore({ 'autonomy:last': 'yolo' });
-    rememberAutonomySelection(store, null);
-    expect(seedAutonomy({ topicId: 'draft:n', store })).toBeNull();
-  });
-
-  it('la scelta appena fatta è quella che la chat dopo eredita', () => {
-    const store = fakeStore();
-    rememberAutonomySelection(store, 'yolo');
-    expect(seedAutonomy({ topicId: 'draft:e', store })).toBe('yolo');
   });
 });
 
@@ -161,5 +152,39 @@ describe('sameSelection', () => {
     expect(sameSelection({ ...CODEX }, { ...CODEX })).toBe(true);
     expect(sameSelection(CODEX, SONNET)).toBe(false);
     expect(sameSelection(CODEX, null)).toBe(false);
+  });
+});
+
+describe('what a chat is born with', () => {
+  const last = { 'providerOverride:last': JSON.stringify(SONNET), 'effort:last': 'low' };
+
+  it('a pick made for one draft beats the last choice and never replaces it', () => {
+    const store = fakeStore(last);
+    writeDraftPicks(store, 'draft:a', { provider: CODEX, effort: 'high' });
+    expect(draftBirth.read?.('draft:a', store)).toEqual({ ...CODEX, effort: 'high' });
+    expect(draftBirth.read?.('draft:b', store)).toEqual({ ...SONNET, effort: 'low' });
+    expect(readLastProviderSelection(store)).toEqual(SONNET);
+  });
+
+  it('the default asked for on purpose does not fall back to the last choice', () => {
+    const store = fakeStore(last);
+    writeDraftPicks(store, 'draft:a', { provider: null, effort: null });
+    expect(draftBirth.read?.('draft:a', store)).toEqual({});
+  });
+
+  it('an engine with no model of its own goes alone, and an unknown effort stays out', () => {
+    const store = fakeStore(last);
+    writeDraftPicks(store, 'draft:a', { provider: null, only: 'muse', effort: 'turbo' });
+    expect(draftBirth.read?.('draft:a', store)).toEqual({ provider: 'muse' });
+    expect(bornWith({ provider: null, effort: null })).toEqual({});
+  });
+
+  it('only the part chosen beside the field departs, and a project does not inherit', () => {
+    const store = fakeStore(last);
+    expect(picksOf({}, undefined, store)).toBeUndefined();
+    expect(picksOf({ effort: 'high' }, undefined, store)).toEqual({ provider: SONNET, effort: 'high' });
+    expect(picksOf({ model: { provider: CODEX } }, undefined, store)).toEqual({ provider: CODEX, effort: 'low' });
+    expect(picksOf({ model: { provider: CODEX } }, '/p', store)).toEqual({ provider: CODEX, effort: null });
+    expect(picksOf({ model: { provider: null } }, undefined, store)).toEqual({ provider: null, effort: 'low' });
   });
 });

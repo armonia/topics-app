@@ -14,7 +14,8 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-const PROXY_TIMEOUT: Duration = Duration::from_secs(300);
+// Total ceiling per forwarded request; a long streamed answer must not be cut at 5 minutes.
+const PROXY_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// The whole cause chain of an error: reqwest prints only "error sending request for url (...)" and hides whether it
 /// was a reset, a closed pooled connection, TLS or DNS, which is the one fact needed to cure a silence.

@@ -1,30 +1,57 @@
-import { Suspense, createContext, lazy, useContext, useCallback, useMemo, useEffect, type ReactNode } from 'react';
+import { useProjectNames } from '../lib/projectLabel';
+import { channelName, channelsWithNews } from '../lib/channelColumn';
+import { useProjectChannels } from '../state/channelColumn';
+import { createContext, useContext, useCallback, useMemo, useEffect, useState, type ReactNode } from 'react';
 import { attentionOf, useAttentionRows, useAttentionStore } from '../state/attention';
 import { boardLitCards, describeProjectAttention, projectAttention, projectAttentionChildren } from '../state/attentionRollups';
 import { chromeAttentionSubjects, notificationsToWithdraw, trayChatItems, type ChromeSubject } from '../state/attentionTotal';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { getTerminalSessionFromPaneId } from '../state/pane/adapters';
 import { isTauri } from '../lib/shell';
+import { LateNotice } from '../components/System/LateNotice';
+import { retryingChunk } from '../lib/chunkReloadGuard';
+import { lazyWarm } from '../lib/lazyWarm';
 import { tauriInvoke } from '../lib/shell/tauri';
 import { useBoardTasks } from '../lib/boardTasksStore';
 import { trayBoardGroups, trayAgentStates } from '../../../shared/tray-board';
 import { isMainWindow } from '../lib/windowRole';
 import { useT } from './useT';
-import { estimatesByProject } from '../../../shared/task-countdown';
-import { workLine } from '../lib/workLine';
+import { cardWork } from '../lib/meterReading';
+import { meterSentence } from '../lib/meterText';
 import { useMachinesOverview } from './useMachinesOverview';
 import { trayMachines } from '../lib/trayMachines';
 import { terminalSubject, topicSubject } from '../../../shared/attention';
 import { useDominantAction } from '../state/agentActionHooks';
 import { inboxModel, type InboxModel } from '../lib/inboxModel';
-import { NO_HUB, bellGroups, bellTone, bellTotal, type BellGroup, type BellOpenQuestion, type BellTone } from '../lib/bellGroups';
+import { NO_HUB, bellLayout, bellTone, questionsOfCards, questionsOfLiveChats, type BellLayout, type BellTone } from '../lib/bellGroups';
 import { useNeedsYou } from '../state/needsYou';
 import { dockNumber } from '../lib/dockCount';
 import { useAllOpenQuestions } from '../state/openQuestionsAll';
+import { useAsksByName } from '../state/asksByName';
+import { useQuestionsToAnswer } from './useQuestionsToAnswer';
+import { ChatQuestionsContext, questionsByChat, type QuestionsByChat } from '../state/chatQuestions';
+import { useSystemHealth } from '../state/systemHealth';
 import { useBellHubPart, type BellHubPart } from '../state/bellHubPart';
 
 /** The hub's part of the ledger runs in its own chunk: its parsers are not needed to paint the first frame. */
-const BellHubSource = lazy(() => import('./BellHubSource'));
+const BellHubSource = lazyWarm(retryingChunk('BellHubSource', () => import('./BellHubSource')), (m) => m.default);
+
+/**
+ * The time by the minute, for the menu of the tray: it is read with the window
+ * hidden, when the shared clock of the visible rows is stopped. Still with no
+ * card at work.
+ */
+function useMinuteClock(running: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const read = () => setNow(Date.now());
+    const first = setTimeout(read, 0); // `now` is as old as the last card at work
+    const timer = setInterval(read, 60_000);
+    return () => { clearTimeout(first); clearInterval(timer); };
+  }, [running]);
+  return now;
+}
 
 /**
  * THE BELL'S LEDGER: the rows of «Ora» and their total, computed once for the
@@ -33,16 +60,14 @@ const BellHubSource = lazy(() => import('./BellHubSource'));
  */
 export interface BellLedger {
   model: InboxModel;
-  groups: BellGroup[];
+  layout: BellLayout;
   total: number;
   tone: BellTone;
-  /** How many rows ask for an answer («Decidi tu»): the button's name says it. */
-  decide: number;
-  hub: Omit<BellHubPart, 'hub'>;
+  hub: Omit<BellHubPart, 'hub' | 'look'>;
 }
 
 const NO_LEDGER: BellLedger = {
-  model: { waiting: [], finished: [], working: [] }, groups: [], total: 0, tone: 'quiet', decide: 0,
+  model: { waiting: [], finished: [], working: [] }, layout: { top: [], failed: [], groups: [], other: [], finished: [], total: 0 }, total: 0, tone: 'quiet',
   hub: { present: false, answering: false, downSince: null, unread: [], jarvis: null },
 };
 
@@ -78,18 +103,22 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
     return 0;
   }, [attention]);
 
+  const channels = useProjectChannels();
   // Project tab badge = its lit children, computed centrally (no per-window
   // report-up). Children belong to a project via topic.projectPath or
   // terminal cwd: the same walk the sidebar's project row does.
   const getProjectBadgeCount = useCallback(
-    (projectPath: string): number => projectAttention(attention, projectPath, topics, terminalSessions).count,
-    [attention, topics, terminalSessions],
+    (projectPath: string): number => projectAttention(attention, projectPath, topics, terminalSessions).count + channelsWithNews(channels.get(projectPath) ?? []).length,
+    [attention, topics, terminalSessions, channels],
   );
 
   const describeProjectBadge = useCallback((projectPath: string): string => describeProjectAttention(
-    projectAttentionChildren(attention, projectPath, topics, terminalSessions),
+    [
+      ...projectAttentionChildren(attention, projectPath, topics, terminalSessions),
+      ...channelsWithNews(channels.get(projectPath) ?? []).map((channel) => ({ name: channelName(channel.name ?? '') || tr('channelRow.unnamed') })),
+    ],
     { lookAt: (n) => tr('attention.project.lookAt', { n }), more: (n) => tr('attention.project.more', { n }) },
-  ), [attention, topics, terminalSessions, tr]);
+  ), [attention, topics, terminalSessions, channels, tr]);
 
   // THE BOARD'S WORK, in the same call. The tray is the only surface left when
   // the window is hidden, and it used to list only the chats waiting for a reply:
@@ -100,16 +129,14 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   // the menu (order, exclusions, title cut) is decided and tested in
   // `shared/tray-board`. Here it is read and shipped.
   const boardTasks = useBoardTasks();
+  const now = useMinuteClock(boardTasks.some((t) => t.status === 'in_progress' && !!t.workSince));
   const boardGroups = useMemo(() => {
-    // The same countdown the cards draw, from the same history of closed cards.
-    const estimates = estimatesByProject(boardTasks);
     return trayBoardGroups(boardTasks, {
       lit: boardLitCards(attention, boardTasks, null).map((c) => ({ id: c.id, title: c.title, projectId: c.projectId ?? '', reason: c.reason })),
-      runningSuffix: (t) => workLine(tr, {
-        basis: estimates.get(t.projectId), elapsedMs: t.agentMs ?? 0, stepsDone: t.subtaskDoneCount, stepsTotal: t.subtaskCount,
-      }),
+      // The same countdown the cards draw, from the same clock.
+      runningSuffix: (t) => meterSentence(tr, cardWork(t), now),
     });
-  }, [boardTasks, attention, tr]);
+  }, [boardTasks, attention, tr, now]);
   // The agents by state, for the strip's left group: counted from the same rows.
   const agentStatesKey = useMemo(() => {
     const subjects = { working: 0, needsYou: 0, error: 0 };
@@ -134,21 +161,30 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
   const hubPart = useBellHubPart();
   const needsYou = useNeedsYou();
   const openQuestions = useAllOpenQuestions();
+  const asked = useQuestionsToAnswer(useMemo(() => [...questionsOfLiveChats(openQuestions, topics), ...questionsOfCards(boardTasks)], [openQuestions, topics, boardTasks]));
+  const named = useAsksByName();
+  // A chat with a question open is in the list with that question.
+  const byName = useMemo(() => new Map([...named].filter(([id]) => !asked.some((a) => a.question.topicId === id))), [named, asked]);
+  // A string first: every attention frame rebuilds the count, and the rows wake only when a number changes.
+  const questionsKey = JSON.stringify([...questionsByChat(asked, attention, (id) => !!topics[id] && !topics[id].archived, boardTasks, byName.keys())]);
+  const questions = useMemo((): QuestionsByChat => new Map(JSON.parse(questionsKey)), [questionsKey]);
+  // The agents' health problems: Topics' own, so they are listed with or without the hub.
+  const { problems } = useSystemHealth();
+  const projectNames = useProjectNames();
   const bell = useMemo((): BellLedger => {
-    const model = inboxModel(attention, topics, terminalSessions, boardTasks);
-    const asked = openQuestions.flatMap((question): BellOpenQuestion[] => {
-      const chat = Object.values(topics).find((t) => t.id === question.topicId && !t.archived);
-      return chat ? [{ question, chatName: chat.name, sessionKey: chat.sessionKey }] : [];
+    void projectNames;
+    const model = inboxModel(attention, topics, terminalSessions, boardTasks, byName);
+    const layout = bellLayout({
+      model, hub: hubPart?.hub ?? NO_HUB, cards: boardTasks, openQuestions: asked, health: problems ?? [],
+      needsYou: needsYou.mode === 'needs-you' ? needsYou.rows : null,
     });
-    const groups = bellGroups(model, hubPart?.hub ?? NO_HUB, needsYou.mode === 'needs-you' ? needsYou.rows : null, asked);
     return {
-      model, groups, total: bellTotal(groups), tone: bellTone(groups),
-      decide: groups.find((g) => g.key === 'decide')?.entries.length ?? 0,
+      model, layout, total: layout.total, tone: bellTone(layout),
       hub: hubPart
         ? { present: hubPart.present, answering: hubPart.answering, downSince: hubPart.downSince, unread: hubPart.unread, jarvis: hubPart.jarvis }
         : NO_LEDGER.hub,
     };
-  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, openQuestions]);
+  }, [attention, topics, terminalSessions, boardTasks, hubPart, needsYou, asked, byName, problems, projectNames]);
   const chromeCount = dockNumber(needsYou.mode, bell.total, needsYou.rows?.length ?? null);
   // The chat and terminal rows of the tray menu, from the subjects the glyph
   // counts, so the menu lists what the number says.
@@ -221,8 +257,9 @@ export function TabNotificationProvider({ children }: { children: ReactNode }) {
 
   return (
     <TabNotificationContext.Provider value={value}>
-      {children}
-      <Suspense fallback={null}><BellHubSource /></Suspense>
+      <ChatQuestionsContext.Provider value={questions}>{children}</ChatQuestionsContext.Provider>
+      {/* It draws nothing: if it does not arrive, the app around it stays. */}
+      <LateNotice><BellHubSource /></LateNotice>
     </TabNotificationContext.Provider>
   );
 }

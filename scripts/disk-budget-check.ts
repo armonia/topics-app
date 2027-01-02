@@ -2,16 +2,16 @@
 /**
  * MEASURES the real data folder against the real database and exits non-zero
  * when either the overall ratio or a per-folder cap is over budget — the
- * automatic half of G5 (`server/lib/disk-budget.ts` is the pure half it
+ * automatic half of G5 (`scripts/lib/retention/disk-budget.ts` is the pure half it
  * calls into, the one the tests drive with numbers instead of a disk).
  *
  * Before measuring, it also fights the two known growers:
  *   - LOGS: any file older than `TOPICS_LOG_RETENTION_DAYS` (default 14)
- *     under `~/.topics/logs` is deleted (`server/lib/log-retention.ts`).
+ *     under `~/.topics/logs` is deleted (`scripts/lib/retention/log-retention.ts`).
  *   - AGENT TRANSCRIPTS: the dominant grower on 2026-11-22 (26.89 GB) — every
  *     `.jsonl` under `<app data>/agents/*\/sessions` older than
  *     `TOPICS_TRANSCRIPT_COMPRESS_DAYS` (default 7) is gzipped IN PLACE, never
- *     deleted (`server/lib/transcript-retention.ts`).
+ *     deleted (`scripts/lib/retention/transcript-retention.ts`).
  *   - AUTOMATIC DB COPIES in `db-backups` (`topics-pre-<hash>[-<hash>]-<date>.db`): only the
  *     newest `TOPICS_BACKUP_KEEP` (default 3) stay, and only copies at least 7 days old expire;
  *     they are MOVED to `<home>/trash`, which empties itself after 7 days. Named copies and
@@ -19,7 +19,7 @@
  *   - PRE-RESTART DB COPIES in `<data>/backups` (`topics-YYYY-MM-DD-hhmm-pre-<hash>.db[.zst]`,
  *     written by the jarvis single-restart script): same rule, newest `TOPICS_BACKUP_KEEP` and never under
  *     7 days, moved to `<home>/trash`. The daily `topics-YYYY-MM-DD.db.zst` keep their own rule.
- *   - MEDIA stays opt-in (`server/lib/media-retention.ts`): a file here can be
+ *   - MEDIA stays opt-in (`scripts/lib/retention/media-retention.ts`): a file here can be
  *     referenced by a live message or task preview, and this script never
  *     opens the live database to check, so nothing is deleted unless an
  *     operator sets `TOPICS_MEDIA_RETENTION_DAYS` themselves.
@@ -29,20 +29,23 @@
  *         bun run scripts/disk-budget-check.ts --json
  *         bun run scripts/disk-budget-check.ts --dry-run   lists what it would prune, touches nothing
  *
- * Exit code: 0 within budget, 1 over budget.
+ * Exit code: 0 within budget, 90 over budget (a verdict already printed, which whoever
+ * watches the job tells apart from a failure); any other non-zero code is a failure of
+ * the check itself.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync, unlinkSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join } from "node:path";
-import { resolveAppDataDir, resolveDataDir, resolveStateDir, LIVE_REPO_ROOT } from "../server/lib/data-dir";
-import { topicsHome } from "../server/services/daemon-state";
-import { diskBudgetConfig, evaluateDiskBudget, type DiskBudgetFolder, type DiskBudgetSample } from "../server/lib/disk-budget";
-import { expiredLogFiles, logRetentionDays } from "../server/lib/log-retention";
-import { filesToCompress, transcriptCompressDays, type TranscriptFileStat } from "../server/lib/transcript-retention";
-import { backupKeepCount } from "../server/lib/backup-retention";
-import { pruneOldBackups, pruneRestartCopies, purgeTrash, TRASH_DAYS } from "../server/lib/backup-prune";
-import { expiredMediaFiles, mediaRetentionDays, type MediaFileStat } from "../server/lib/media-retention";
+import { resolveAppDataDir, resolveDataDir, resolveStateDir, LIVE_REPO_ROOT } from "./lib/state/data-dir";
+import { fileMtimes } from "./lib/retention/file-mtimes";
+import { topicsHome } from "./lib/state/daemon-state";
+import { diskBudgetConfig, evaluateDiskBudget, type DiskBudgetFolder, type DiskBudgetSample } from "./lib/retention/disk-budget";
+import { expiredLogFiles, logRetentionDays } from "./lib/retention/log-retention";
+import { filesToCompress, transcriptCompressDays, type TranscriptFileStat } from "./lib/retention/transcript-retention";
+import { backupKeepCount } from "./lib/retention/backup-retention";
+import { pruneOldBackups, pruneRestartCopies, purgeTrash, TRASH_DAYS } from "./lib/retention/backup-prune";
+import { expiredMediaFiles, mediaRetentionDays, type MediaFileStat } from "./lib/retention/media-retention";
 
 /** `--dry-run`: every prune only lists, so the first run of a freshly installed job can be read beforehand. */
 const DRY_RUN = process.argv.includes("--dry-run");
@@ -127,10 +130,11 @@ function walkFiles(dir: string): string[] {
 function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv): string[] {
   let agents: string[] = [];
   try { agents = readdirSync(agentsRoot); } catch { /* no agents folder, nothing to compress */ }
-  const files: TranscriptFileStat[] = agents
+  const transcripts = agents
     .flatMap((agent) => walkFiles(join(agentsRoot, agent, "sessions")))
-    .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"))
-    .map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs, compressed: path.endsWith(".gz") }));
+    .filter((path) => path.endsWith(".jsonl") || path.endsWith(".jsonl.gz"));
+  const files: TranscriptFileStat[] = fileMtimes(transcripts)
+    .map((file) => ({ ...file, compressed: file.id.endsWith(".gz") }));
   const compressDays = transcriptCompressDays(env);
   const toCompress = filesToCompress(files, Date.now(), compressDays);
   if (DRY_RUN) return toCompress;
@@ -144,11 +148,11 @@ function compressExpiredTranscripts(agentsRoot: string, env: NodeJS.ProcessEnv):
   return toCompress;
 }
 
-/** Opt-in only: see `server/lib/media-retention.ts`. Disabled (returns `[]`) unless `TOPICS_MEDIA_RETENTION_DAYS` is set. */
+/** Opt-in only: see `scripts/lib/retention/media-retention.ts`. Disabled (returns `[]`) unless `TOPICS_MEDIA_RETENTION_DAYS` is set. */
 function pruneExpiredMedia(mediaDir: string, env: NodeJS.ProcessEnv): string[] {
   const retentionDays = mediaRetentionDays(env);
   if (retentionDays <= 0) return [];
-  const files: MediaFileStat[] = walkFiles(mediaDir).map((path) => ({ id: path, mtimeMs: statSync(path).mtimeMs }));
+  const files: MediaFileStat[] = fileMtimes(walkFiles(mediaDir));
   const expired = expiredMediaFiles(files, Date.now(), retentionDays);
   if (DRY_RUN) return expired;
   for (const path of expired) {
@@ -266,4 +270,4 @@ if (process.argv.includes("--json")) {
   console.log(result.ok ? "\nwithin budget" : "\nOVER BUDGET");
 }
 
-process.exit(result.ok ? 0 : 1);
+process.exit(result.ok ? 0 : 90);

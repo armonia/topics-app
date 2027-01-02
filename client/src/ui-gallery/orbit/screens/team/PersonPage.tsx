@@ -1,5 +1,5 @@
 /**
- * orbit-person: one person or one agent of ORBIT.
+ * orbit-person: one person or one agent of VERDEA.
  *
  * A person: what they have in hand, what waits for their check, the contracts
  * they follow or approve (with their step), the obligations of those
@@ -230,7 +230,7 @@ function PersonView({ ctx, person }: { ctx: ScreenCtx; person: OrbitPersona }) {
             <button
               type="button"
               onClick={() => ctx.go(SP.teamOf(teamId))}
-              className="rounded-md text-prose text-app-text hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+              className="rounded-md text-prose text-app-text hover:underline"
             >
               {teamLabel(ctx, teamId)}
             </button>

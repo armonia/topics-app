@@ -10,7 +10,7 @@ export function ActorChip({ actor, copy }: { actor: ActorModel; copy: UiCopy }) 
   switch (actor.kind) {
     case 'trigger': return <Chip icon={Zap} strong>{copy.flows.trigger}</Chip>;
     case 'rule': return <Chip tone="blue" icon={Split} strong>{copy.flows.rule}</Chip>;
-    /* A named agent (the ORBIT edition) is the robot with its name; otherwise the product's AI chip. */
+    /* A named agent (the VERDEA edition) is the robot with its name; otherwise the product's AI chip. */
     case 'ai': return actor.name ? <Chip tone="pink" icon={Bot} strong>{actor.name}</Chip> : <Chip tone="pink" icon={Sparkles} strong>{copy.common.ai}</Chip>;
     case 'person': return <Chip tone="amber" icon={User} strong>{copy.flows.person}</Chip>;
     case 'program': return <Chip tone={actor.tone ?? 'green'} icon={Link} strong>{actor.name}</Chip>;
@@ -32,7 +32,7 @@ export function OpensChip({ target, copy, link, onOpen, wrap }: { target: string
         'inline-flex items-center gap-1 rounded-full bg-black/[0.05] px-2 text-mini dark:bg-white/10',
         wrap ? 'min-h-5 max-w-full py-0.5 text-left leading-4 [overflow-wrap:break-word]' : 'h-5 shrink-0 whitespace-nowrap',
         link ? 'text-primary hover:underline dark:text-primary-dark' : 'text-app-text-secondary',
-        onOpen && 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60',
+        onOpen && '',
       )}
     >
       <Eye size={12} aria-hidden="true" className="shrink-0" />

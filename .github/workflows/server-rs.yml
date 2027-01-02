@@ -1,0 +1,421 @@
+name: Rust server
+
+# The Rust front (server-rs/) is compiled here and never on the computer of who
+# uses the app. A workflow of its own, on path filters: it runs on the branch that
+# changes the crate, on the three systems, and costs the rest of the repo nothing.
+on:
+  push:
+    # Never on the branch of a single card: eighteen of them write the port at once, and three hosted
+    # jobs each would take the 20 GitHub gives the organization away from the merge queue (24/12).
+    branches: [main, topics/rust-port]
+    # Every path of the program key (scripts/server-program-key.sh): with the Rust server on, a
+    # release whose key no run has built is never switched on.
+    # The contract too: a program is taken only from a push whose contract is green, so an answer
+    # recorded anew with the same key needs a run of its own (01/01).
+    paths: ["server-rs/**", "native/**", "runtime/db/migrations/**", "services/admin-mac/**", "scripts/ops/ci-source-mtimes.py", "scripts/ops/ci-server-symbols.sh", "tests/contract/**", ".github/workflows/server-rs.yml"]
+  pull_request:
+    # A card that touches native/, server-rs/, the migrations or the contract must get a run here:
+    # the board takes its CI for green only with it (server/services/commit-ci-green.ts).
+    paths: ["server-rs/**", "services/admin-mac/**", "native/**", "runtime/db/migrations/**", "tests/gate-table/**", "tests/contract/**", "scripts/ops/ci-server-symbols.sh", ".github/workflows/server-rs.yml"]
+
+  # THE MERGE QUEUE runs the two contracts and nothing else (RUSTSRV-12), and only when the group
+  # changes server/ or shared/: the Bun side moves what the contract compares, and the pull request
+  # trigger above does not watch it. No path filter exists for this event: `scope` decides. Never on
+  # the pushes of the card branches, and no Mac or Windows build, which held the queue.
+  merge_group:
+    types: [checks_requested]
+
+  # By hand on any branch, all three systems: how a cure for Windows or macOS is
+  # proved before it is merged.
+  workflow_dispatch:
+
+concurrency:
+  group: server-rs-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: merge group scope
+    if: github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      contract: ${{ steps.diff.outputs.contract }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Does the group change runtime/ or shared/?
+        id: diff
+        env:
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$GROUP_BASE"
+          files=$(git diff --name-only "$GROUP_BASE" HEAD)
+          if grep -qE '^(runtime|shared)/' <<<"$files"; then answer=true; else answer=false; fi
+          echo "contract=$answer" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    name: build (${{ matrix.os }})
+    if: github.event_name != 'merge_group'
+    # The Intel Mac spends 40 minutes building, so its tests never ended within 75 (four runs on
+    # 25/12, all cancelled): it gets its own ceiling. So does Windows: 27 minutes for the two
+    # programs, 46 to compile the tests, then two tests a second (30/12: cancelled at 208 of 2592).
+    # A run started by hand on a branch finds no cache: the Mac took 61 minutes for the program and was
+    # still compiling the tests at 150 (run 52846715068).
+    # Linux with no cache was still at work after 56 minutes of 75, and the primary tests add a second build (31/12).
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 240 || matrix.os == 'windows-latest' && 130 || 110 }}
+    # One test binary per crate and per test file: with LTO the three systems spent their whole
+    # budget linking them and never ran a test (runs 51578709220, 51586057091).
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        # A pull request is judged on Linux. The whole organization shares five hosted Macs, and on 27/12
+        # these builds held 24 jobs in line for four hours; main and topics/rust-port still build all three.
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest"},{"os":"windows-latest"}]' || '[]') }}
+    # macOS on the Intel pool, as in ci.yml: the arm64 hosted pool left this job unclaimed (run 51470333966).
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      # The program says which sources it was built from, and a release runs no other one.
+      - name: Stamp the program
+        shell: bash
+        run: |
+          echo "TOPICS_PROGRAM_KEY=$(bash scripts/server-program-key.sh .)" >> "$GITHUB_ENV"
+          echo "TOPICS_PROGRAM_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: nextest
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: ${{ matrix.os }}
+          # A cold run that dies on the clock must still leave its work to the next one.
+          cache-on-failure: true
+          # A pull request reads main's entry and saves none. Its own entry serves it alone, and the
+          # repository has one 10 GB quota: on 27/12 pull requests uploaded 75 GB in 14 hours, and
+          # the Mac builds of main found no cache at all (44 and 36 minutes instead of 15).
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Build
+        run: cargo build --release --locked
+        working-directory: server-rs
+
+      # A test of the wiring drives a real turn host.
+      - name: Build the turn host
+        run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
+
+      # The trial on a copy of a real database runs on a Mac, which builds nothing itself.
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-latest'
+        with:
+          name: topics-server-rs-macOS
+          path: |
+            server-rs/target/release/topics-server-rs
+            native/turn-host/target/release/*turn-host*
+            !**/*.d
+          retention-days: 7
+
+      # Tests of the server run project scripts with Bun.
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          bun-version-file: .bun-version
+
+      - name: Dependencies of the tests
+        if: matrix.os == 'ubuntu-latest'
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # Every crate, found by name, in one workspace: one lock and one build for all of them.
+      - name: Tests of the server and of every crate
+        shell: bash
+        run: |
+          python3 scripts/rust-port/one-workspace.py
+          # The `primary_*` files of server-rs run unoptimized, in the step below: they sign with
+          # the bench key, which only a build with debug assertions reads.
+          cargo nextest run --release --workspace --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
+            -E 'not (package(topics-server-rs) & binary(/^primary_/))'
+
+      # Litestream 0.3 is the last line with age encryption, which the restore test reads and writes.
+      - name: Litestream and age for the primary's restore test
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          bash scripts/ci-apt-drop-microsoft.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq age
+          curl -fsSL -o /tmp/litestream.deb https://github.com/benbjohnson/litestream/releases/download/v0.3.14/litestream-v0.3.14-linux-amd64.deb
+          sudo dpkg -i /tmp/litestream.deb
+          litestream version
+
+      - name: Tests of the primary, unoptimized
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          TOPICS_REPLICA_TOOLS_REQUIRED: '1'
+          # Symbols of a second whole build do not fit beside the release one; the assertions stay on.
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          cargo nextest run --manifest-path server-rs/Cargo.toml --config-file server-rs/.config/nextest.toml \
+            --test primary_claim --test primary_hold --test primary_person --test primary_switch
+
+  # The Bun tests under native/ hold each Rust crate to the answers recorded from
+  # the Bun server, which is gone: Bun is only the test runner here (RUSTSRV-05).
+  parity:
+    name: parity (${{ matrix.shard }}/4)
+    if: github.event_name != 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: parity
+          cache-on-failure: true
+          save-if: ${{ github.event_name == 'push' }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Dependencies of the tests
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      - name: Rust against the recorded answers
+        run: python3 scripts/rust-port/native-parity.py ${{ matrix.shard }}/4
+
+  # The Macs people use are Apple Silicon, and the hosted arm64 pool leaves jobs
+  # unclaimed: cross-compiled on the Intel one.
+  macos-arm64:
+    name: build (macos arm64)
+    # The program a release runs is built from main or topics/rust-port, never from a pull request.
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
+    # A cold cross-compile of the two crates takes longer than 45 minutes: run 52035039648 was cut there.
+    timeout-minutes: 110
+    runs-on: macos-26-intel
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@v5
+
+      # The program says which sources it was built from, and a release runs no other one.
+      - name: Stamp the program
+        shell: bash
+        run: |
+          echo "TOPICS_PROGRAM_KEY=$(bash scripts/server-program-key.sh .)" >> "$GITHUB_ENV"
+          echo "TOPICS_PROGRAM_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        id: rust
+        with:
+          targets: aarch64-apple-darwin
+
+      # Both targets whole, our own crates too, and a new entry for every commit: rust-cache saves
+      # only when a lock file changes, so its copy of our crates aged until all of them rebuilt.
+      # This job runs on push only, so every entry it saves can be read by the next one.
+      - uses: actions/cache/restore@v4
+        id: cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            server-rs/target
+            native/turn-host/target
+          key: server-arm64-lines-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('server-rs/Cargo.lock', 'native/turn-host/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            server-arm64-lines-${{ steps.rust.outputs.cachekey }}-${{ hashFiles('server-rs/Cargo.lock', 'native/turn-host/Cargo.lock') }}-
+            server-arm64-lines-${{ steps.rust.outputs.cachekey }}-
+
+      # Without this a fresh checkout is newer than every artifact and cargo rebuilds our crates.
+      - name: Give unchanged sources the mtime of the cached build
+        run: python3 scripts/ops/ci-source-mtimes.py server-rs/target/source-mtimes.json
+
+      - name: Build
+        run: |
+          CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed \
+            cargo build --release --locked --target aarch64-apple-darwin --manifest-path server-rs/Cargo.toml
+          cargo build --release --locked --target aarch64-apple-darwin --manifest-path native/turn-host/Cargo.toml
+
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            server-rs/target
+            native/turn-host/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: topics-server-rs-macOS-arm64
+          path: |
+            server-rs/target/aarch64-apple-darwin/release/topics-server-rs
+            native/turn-host/target/aarch64-apple-darwin/release/*turn-host*
+            !**/*.d
+          if-no-files-found: error
+          retention-days: 7
+
+      # Function names for a profile of the running server, kept apart: the program carries none.
+      # A failed step here, when they are not of this very build, and never a release that stops:
+      # the program is already uploaded.
+      - name: Set the symbols aside
+        id: symbols
+        continue-on-error: true
+        run: bash scripts/ops/ci-server-symbols.sh server-rs/target/aarch64-apple-darwin/release/topics-server-rs symbols
+
+      # Fetched by hand when a profile is read, never by the app. Kept the longest GitHub allows:
+      # an installed program outlives its own artifact.
+      - uses: actions/upload-artifact@v4
+        if: steps.symbols.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: topics-server-rs-symbols-macOS-arm64
+          path: symbols
+          if-no-files-found: error
+          retention-days: 90
+
+  # Beside the tests, not behind them: one hanging test used to leave the contract unmeasured.
+  # It needs `sh` stubs and `ps`: Linux only, where its golden was recorded.
+  contract:
+    name: contract (${{ matrix.part }})
+    needs: [scope]
+    # `scope` is skipped outside the merge queue. A scope that failed answers nothing: the contract runs.
+    if: ${{ !cancelled() && (github.event_name != 'merge_group' || needs.scope.outputs.contract != 'false') }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [without-bun]
+    runs-on: ubuntu-latest
+    # Line tables, stripped by hand after the link (scripts/ops/ci-server-symbols.sh). On the job
+    # and not on the build step: rust-cache hashes them into its key, and saves a new entry.
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+      CARGO_PROFILE_RELEASE_STRIP: "false"
+    steps:
+      - uses: actions/checkout@v5
+
+      # The program says which sources it was built from, and a release runs no other one.
+      - name: Stamp the program
+        shell: bash
+        run: |
+          echo "TOPICS_PROGRAM_KEY=$(bash scripts/server-program-key.sh .)" >> "$GITHUB_ENV"
+          echo "TOPICS_PROGRAM_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: server-rs
+          key: ubuntu-latest
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Build
+        run: |
+          cargo build --release --locked --manifest-path server-rs/Cargo.toml
+          mkdir -p bin && cp server-rs/target/release/topics-server-rs bin/
+          strip --strip-all server-rs/target/release/topics-askpass
+
+      # It strips the program too, so it runs before the upload. When it fails the next step does it.
+      - name: Set the symbols aside
+        id: symbols
+        continue-on-error: true
+        run: bash scripts/ops/ci-server-symbols.sh bin/topics-server-rs symbols
+
+      - name: Strip the program its symbols step left whole
+        if: steps.symbols.outcome == 'failure'
+        run: strip --strip-all bin/topics-server-rs
+
+      # A contract file runs native turns, and a Rust server has no other place for them.
+      - name: Build the turn host
+        run: cargo build --release --locked --manifest-path native/turn-host/Cargo.toml
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun'
+        with:
+          name: topics-server-rs-Linux
+          path: bin/topics-server-rs
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun' && steps.symbols.outcome == 'success'
+        continue-on-error: true
+        with:
+          name: topics-server-rs-symbols-Linux
+          path: symbols
+          if-no-files-found: error
+          retention-days: 90
+
+      # Installed once with scripts/install-askpass.sh (CHAT-RUN-06).
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun'
+        with:
+          name: topics-askpass-Linux
+          path: server-rs/target/release/topics-askpass
+          retention-days: 7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Server dependencies
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          npm rebuild node-pty
+          bun run scripts/fix-node-pty-exec-bit.ts
+
+      # Every slice and every other contract file. It exits 1 on a failed case and on an entry
+      # that never ran.
+      - name: Contract without Bun
+        if: matrix.part == 'without-bun' && !cancelled()
+        shell: bash
+        run: |
+          TOPICS_CONTRACT_SERVER_CMD="[\"env\",\"TOPICS_RUST_SOLO=1\",\"$PWD/bin/topics-server-rs\"]" \
+            bun tests/contract/solo-count.ts | tee solo-count.log || code=$?
+          grep -E '^[a-z0-9-]+ +[0-9]+ / ' solo-count.log >> "$GITHUB_STEP_SUMMARY" || true
+          exit "${code:-0}"
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.part == 'without-bun' && !cancelled()
+        with:
+          name: contract-without-bun
+          path: solo-count.log
+          retention-days: 3
+
+  # A release.sh from before the Bun server was removed switches a release on only with a green
+  # job of this name (server-program.ts). It can go one release later.
+  contract-with-bun:
+    name: contract (with-bun)
+    needs: [contract]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: The contract of this run
+        env:
+          CONTRACT: ${{ needs.contract.result }}
+        run: test "$CONTRACT" = success || test "$CONTRACT" = skipped

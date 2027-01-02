@@ -7,24 +7,35 @@ import { X } from 'lucide-react';
  * shape, one place that draws the remove button, so a new token field does not
  * hand-roll its own chip.
  */
-export function TokenPill({ icon, label, onRemove, removeLabel, title, className }: {
+export function TokenPill({ icon, label, onRemove, removeLabel, onOpen, title, className, labelClassName, testId }: {
   icon?: React.ReactNode;
   label: string;
-  onRemove: () => void;
-  /** Accessible name of the remove button — the caller passes it translated
-   *  (see `FilePill`'s `ctx.removeFile`), TokenPill stays i18n-agnostic. */
-  removeLabel: string;
+  /** None on a label that is only read (a sent message). */
+  onRemove?: () => void;
+  /** Accessible name of the remove button — the caller passes it translated,
+   *  TokenPill stays i18n-agnostic. */
+  removeLabel?: string;
+  /** Makes the label a button that opens what it names. */
+  onOpen?: () => void;
   title?: string;
   className?: string;
+  labelClassName?: string;
+  testId?: string;
 }) {
+  const words = <span className={`truncate ${labelClassName ?? 'max-w-30'}`}>{label}</span>;
   return (
     <span
       title={title}
+      data-testid={testId}
       className={className ?? 'inline-flex items-center gap-1 shrink-0 bg-blue-100/80 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-md px-2 py-0.5 text-mini font-medium'}
     >
-      {icon}
-      <span className="truncate max-w-30">{label}</span>
-      <button
+      {onOpen ? (
+        <button type="button" onClick={(e) => { e.stopPropagation(); onOpen(); }} className="inline-flex min-w-0 items-center gap-1 rounded-sm text-left hover:underline">
+          {icon}
+          {words}
+        </button>
+      ) : <>{icon}{words}</>}
+      {onRemove && <button
         type="button"
         aria-label={removeLabel}
         onClick={(e) => { e.stopPropagation(); onRemove(); }}
@@ -40,10 +51,10 @@ export function TokenPill({ icon, label, onRemove, removeLabel, title, className
         // construction. Dropping the outline without putting the ring back
         // would leave this button - which is also the chat's @-mention pill -
         // with no visible focus at all.
-        className="ml-0.5 rounded-sm text-blue-400 hover:text-blue-600 dark:hover:text-blue-200 outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/70"
+        className="ml-0.5 rounded-sm text-blue-400 hover:text-blue-600 dark:hover:text-blue-200"
       >
         <X size={12} />
-      </button>
+      </button>}
     </span>
   );
 }

@@ -6,7 +6,9 @@
  * shard plan cannot split a file: it was the floor of every e2e job. Three
  * files of 150-210 s each let the plan spread them.
  */
-import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { expect, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { installFakeCli } from "./fake-claude-cli";
 import { goToApp, openTopic } from "../helpers";
@@ -17,6 +19,45 @@ import { E2E_BASE } from "./test-server";
 let removeCli: (() => void) | null = null;
 // allow-italian: the exact aria-label shipped in i18n-chat-it.ts.
 export const STOP = 'button[aria-label="Stop streaming"], button[aria-label="Ferma la risposta"]';
+
+/**
+ * The end of a silence, in the test's hand: `until` goes at the end of the
+ * message ("silent 44 ${release.until}"), `now()` ends it. The seconds in the
+ * message stay as the cap. `now(".1")` / `now(".2")` are the two of "pulse".
+ */
+export function turnRelease() {
+  const path = join(tmpdir(), `e2e-release-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  return { until: `until ${path}`, now: (step = "") => writeFileSync(`${path}${step}`, "") };
+}
+
+/**
+ * Runs the page's clock through `n` of its 15 s registry polls
+ * (`useSignalsSync`), each one answered by the real server before the next.
+ * Two misses in a row are what settles a turn the registry no longer lists.
+ * The page must have the clock installed (`openChat` does it).
+ */
+export async function registryPolls(page: Page, n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    const answered = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/topics/streaming", { timeout: 10_000 });
+    await page.clock.runFor(15_000);
+    await (await answered).finished();
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
+  }
+}
+
+/**
+ * Runs the page's clock until the page takes for over a turn the registry does not list. How many misses that takes is
+ * `reconcileOrphanStreams.test.ts`'s to say, and two reads can fall in one step (the one that follows a socket just
+ * opened), so they are not counted here: each round must be answered, and the Stop gone within a minute of the page's time.
+ */
+export async function registrySettles(page: Page): Promise<void> {
+  const stop = page.locator(STOP);
+  for (let round = 0; round < 4 && (await stop.count()) > 0; round++) {
+    await registryPolls(page, 1);
+    await expect(stop).toHaveCount(0, { timeout: 1_000 }).catch(() => {});
+  }
+  await expect(stop, "the registry's silence did not settle the turn").toHaveCount(0);
+}
 
 /** Puts the fake CLI in front of the test server's, from the next spawn on. */
 function installSilentToolCli(): void {
@@ -62,6 +103,8 @@ export async function openChat(page: Page, request: APIRequestContext, chatPage:
   const sessionKey = (await (await request.get(`${E2E_BASE}/api/topics/${topic.id}`)).json()).topic.sessionKey as string;
   if (warm) expect((await request.post(`${E2E_BASE}/api/chat`, { data: { sessionKey, messages: [{ role: "user", content: "hello" }] }, timeout: 60_000 })).ok()).toBe(true);
   await resetPaneStore(request, [topic.id]);
+  // The page's clock, so a test can run it forward to the registry polls.
+  await page.clock.install();
   await goToApp(page);
   await page.keyboard.press("Escape");
   await openTopic(page, new RegExp(topic.name));

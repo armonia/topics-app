@@ -10,7 +10,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { closestCorners, pointerWithin, type ClientRect, type UniqueIdentifier } from '@dnd-kit/core';
-import { boardCollision } from './format';
+import { boardCollision } from './boardCollision';
 import { invalidateSettledRects, settledRects } from './settledRects';
 
 /** A droppable rect shaped like dnd-kit's: measured once, shifted by a live scroll offset on every read. */

@@ -1,71 +1,66 @@
-import { lazy, Suspense, useState, type ComponentProps } from 'react';
-import { getLoadedCommandPalette, importCommandPalette } from './commandPaletteChunk';
+import { lazy, type ComponentProps, type ComponentType } from 'react';
+// Type-only: the menu stays in its own chunk.
+import type { ContextMenu as ContextMenuBody } from '../components/Modals/ContextMenu';
 import { lazyWarm } from '../lib/lazyWarm';
-import { retryingChunk } from '../lib/chunkReloadGuard';
+import { retryingNamed } from '../lib/chunkReloadGuard';
 import { loadTopicTree } from '../state/pane/panePreload';
 
 // Lazy-load components that are only shown on demand
+export const DeleteChatHost = lazy(() => import('../components/Modals/DeleteChatHost'));
 export const NewTopicModal = lazy(() => import('../components/Modals/NewTopicModal').then(m => ({ default: m.NewTopicModal })));
 // Shown once, to whoever opens Topics for the first time: its forms (the API key one comes from
 // Settings) stay out of the entry every start downloads.
-export const FirstRunHost = lazy(async () => {
-  const { FirstRunHost: F } = await import('../components/FirstRun/FirstRunHost');
-  return { default: F };
-});
+export const FirstRunHost = lazyWarm(retryingNamed('FirstRunHost', async () => {
+  const { FirstRunHost } = await import('../components/FirstRun/FirstRunHost');
+  return { FirstRunHost };
+}, 'FirstRunHost'), (m) => m.default);
 export const ChangelogModal = lazy(async () => {
   const { ChangelogModal: C } = await import('../components/ChangelogModal');
   return { default: C };
 });
-const CommandPalette = lazy(importCommandPalette);
-// THE FIRST ⌘K TOOK 320ms EVEN WITH THE CHUNK WARM. `lazy()` suspends on its
-// first render no matter what: the module promise settles a few microtasks
-// later, so React commits the `null` fallback, and React 19 holds the reveal
-// of a boundary that just showed a fallback for 300ms (FALLBACK_THROTTLE_MS).
-// Measured in WebKit, 4s after boot: 319/326ms from keydown to the palette in
-// the DOM, against 34-42ms when the same chunk was fetched on the keypress
-// itself. Once the idle warm-up has loaded the module, the palette renders it
-// directly: no Suspense, no fallback, no throttle.
-//
-// The branch is chosen ONCE, at mount. Read on every render, a palette opened
-// before the warm-up (Suspense path) switched to the direct path on the first
-// App re-render after the chunk landed: a different element type, so React
-// unmounted and remounted it and the query, the selection and the focus were
-// lost mid-typing. The host mounts only while the palette is open, so the
-// next open takes the direct path anyway.
-export function CommandPaletteHost(props: ComponentProps<typeof CommandPalette>) {
-  const [Loaded] = useState(getLoadedCommandPalette);
-  if (Loaded) return <Loaded {...props} />;
-  return (
-    <Suspense fallback={null}>
-      <CommandPalette {...props} />
-    </Suspense>
-  );
-}
 export const KeyboardShortcuts = lazy(() => import('../components/Shared/KeyboardShortcuts').then(m => ({ default: m.KeyboardShortcuts })));
 export const FileSearch = lazy(() => import('../components/Project/FileSearch').then(m => ({ default: m.FileSearch })));
 export const TopicTree = lazyWarm(loadTopicTree, (m) => m.TopicTree);
-export const Inbox = lazy(retryingChunk('Inbox', async () => {
-  const { Inbox: Component } = await import('../components/Sidebar/Inbox');
-  return { default: Component };
-}));
-export const PairingApproval = lazy(retryingChunk('PairingApproval', async () => {
-  const { PairingApproval: Component } = await import('../components/Auth/PairingApproval');
-  return { default: Component };
-}));
-export const InAppBanners = lazy(retryingChunk('InAppBanners', async () => {
-  const { InAppBanners: Component } = await import('../components/Notifications/InAppBanners');
-  return { default: Component };
-}));
-// The boot wait of this server as primary: shown only while writes are held.
-export const PrimaryHoldBanner = lazy(retryingChunk('PrimaryHoldBanner', async () => {
-  const { PrimaryHoldBanner: Component } = await import('../components/Layout/PrimaryHoldBanner');
-  return { default: Component };
-}));
-export const PushEnrollPrompt = lazy(retryingChunk('PushEnrollPrompt', async () => {
-  const { PushEnrollPrompt: Component } = await import('../components/Notifications/PushEnrollPrompt');
-  return { default: Component };
-}));
-export const TopicContextMenu = lazy(retryingChunk('ContextMenu', async () => {
-  const { ContextMenu: Component } = await import('../components/Modals/ContextMenu');
-  return { default: Component };
-}));
+export const Inbox = lazyWarm(retryingNamed('Inbox', async () => {
+  const { Inbox } = await import('../components/Sidebar/Inbox');
+  return { Inbox };
+}, 'Inbox'), (m) => m.default);
+export const PairingApproval = lazyWarm(retryingNamed('PairingApproval', async () => {
+  const { PairingApproval } = await import('../components/Auth/PairingApproval');
+  return { PairingApproval };
+}, 'PairingApproval'), (m) => m.default);
+export const InAppBanners = lazyWarm(retryingNamed('InAppBanners', async () => {
+  const { InAppBanners } = await import('../components/Notifications/InAppBanners');
+  return { InAppBanners };
+}, 'InAppBanners'), (m) => m.default);
+export const PushEnrollPrompt = lazyWarm(retryingNamed('PushEnrollPrompt', async () => {
+  const { PushEnrollPrompt } = await import('../components/Notifications/PushEnrollPrompt');
+  return { PushEnrollPrompt };
+}, 'PushEnrollPrompt'), (m) => m.default);
+export const TopicContextMenu: ComponentType<ComponentProps<typeof ContextMenuBody>> = lazyWarm(retryingNamed('ContextMenu', async () => {
+  const { ContextMenu } = await import('../components/Modals/ContextMenu');
+  return { ContextMenu };
+}, 'ContextMenu'), (m) => m.default);
+
+/** Only the installed app has a shell to update. */
+export const UpdaterToast = lazyWarm(retryingNamed('UpdaterToast', async () => {
+  const { UpdaterToast } = await import('../components/UpdaterToast');
+  return { UpdaterToast };
+}, 'UpdaterToast'), (m) => m.default);
+
+/** The computer's notice and its words arrive with the first heat. */
+export const HeatNotice = lazyWarm(retryingNamed('HeatNotice', async () => {
+  const { HeatNotice } = await import('../components/System/HeatNotice');
+  return { HeatNotice };
+}, 'HeatNotice'), (m) => m.default);
+
+/** The boot wait of this server as primary: shown only while writes are held. */
+export const PrimaryHoldNotice = lazyWarm(retryingNamed('PrimaryHoldNotice', async () => {
+  const { PrimaryHoldNotice } = await import('../components/System/PrimaryHoldNotice');
+  return { PrimaryHoldNotice };
+}, 'PrimaryHoldNotice'), (m) => m.default);
+
+export const PlanNotice = lazyWarm(retryingNamed('PlanNotice', async () => {
+  const { PlanNotice } = await import('../components/System/PlanNotice');
+  return { PlanNotice };
+}, 'PlanNotice'), (m) => m.default);

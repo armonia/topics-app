@@ -56,10 +56,10 @@
  *   bun run scripts/check-bloat.ts --max-lines=200      -> 1
  *   bun run scripts/check-bloat.ts --max-lines=999999   -> 0
  */
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { lstatSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { loadBaseline, loadBaselineAtRef, type Baseline, type BaselineEntry } from "./bloat-baseline-io";
+import { loadBaseline, loadBaselineAtRef, makeBaseLines, type Baseline, type BaselineEntry } from "./bloat-baseline-io";
 import { baseRegressions, exceptionIsLive, newlyExcepted, refusedEntries, type BloatException } from "./bloat-exceptions";
 
 const DEFAULT_ROOT = resolve(import.meta.dir, "..");
@@ -80,7 +80,6 @@ const GROWTH_FLOOR = 120;
  * generator is the thing to review.
  */
 const EXCLUDED = [
-  "server/db/migrations-embedded.ts", // written by scripts/gen-migrations-manifest.ts
   "client/src/lib/generated-shortcuts.ts", // written by scripts/gen-shortcuts.ts
   "desktop-tauri/src-tauri/src/tray_loader_frames.rs", // written by scripts/gen-tray-loader-frames.ts
 ];
@@ -493,7 +492,9 @@ function parseOptions(argv: string[]): { opts: Options; baseline: Baseline | nul
   let minCloneLines: number | null = null;
   let json = false;
   let updateBaseline = false;
-  let baseRef = "origin/main";
+  // In a merge group the base is the commit the group sits on (merge_group.base_sha,
+  // which holds the groups ahead of it), not main: CI passes it through this variable.
+  let baseRef = process.env.BLOAT_BASE_REF || "origin/main";
   let top = 20;
 
   for (const arg of argv) {
@@ -569,6 +570,8 @@ function main(): void {
   for (const p of paths) {
     let src: string;
     try {
+      // A link is a pointer to a tracked file that is measured at its own path.
+      if (lstatSync(join(opts.root, p)).isSymbolicLink()) continue;
       src = readFileSync(join(opts.root, p), "utf8");
     } catch {
       continue; // deleted between `git ls-files` and now
@@ -675,9 +678,14 @@ function main(): void {
 
   const tol = 1 + baseline.tolerance_pct / 100;
   const problems: string[] = [];
+  const baseLines = makeBaseLines(opts.root, opts.baseRef);
 
   for (const f of over) {
     const was = baseline.files[f.file];
+    const onBase = baseLines(f.file);
+    // Not grown by this change: main already had it at least this long. Whoever
+    // made it too long answers for it, not the next PR in the queue.
+    if (typeof onBase === "number" && f.lines <= onBase) continue;
     if (was === undefined) {
       problems.push(
         `NEW offender  ${f.file} is ${f.lines} lines (threshold ${opts.maxLines}).\n` +
@@ -689,6 +697,8 @@ function main(): void {
     // The floor matters more than the percentage on the small end: 5% of an
     // 810-line file is 40 lines, which is one honest bug fix. The gate is not
     // trying to stop a commit, it is trying to stop a file from doubling.
+    // The base never raises the ceiling: a change that grows a file past it is
+    // red in its own pull request, not later on main, where it blocks everybody.
     const ceiling = Math.max(was + GROWTH_FLOOR, Math.floor(was * tol));
     if (f.lines > ceiling) {
       problems.push(
@@ -736,6 +746,7 @@ function main(): void {
   // refactor would turn the file into the merge magnet the v2 format fights.
   for (const [file, was] of Object.entries(baseline.files)) {
     const now = sizes.find((s) => s.file === file);
+    if (now && baseLines(file) === now.lines) continue; // untouched by this change: not its debt
     if (!now) {
       problems.push(`STALE  ${file} is in the baseline (${was}) but gone (renamed or deleted). Run --update-baseline.`);
     } else if (now.lines <= opts.maxLines) {

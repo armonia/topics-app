@@ -21,74 +21,12 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { readDispatcherSource } from "../helpers/dispatcher-source";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
 function src(rel: string): string {
   return readFileSync(resolve(ROOT, rel), "utf8");
 }
-
-describe("PREVIEW_RULE nell'envelope dell'agente", () => {
-  test("buildKickoff in task-dispatcher.ts porta la riga di rinvio all'anteprima", () => {
-    const dispatcher = readDispatcherSource();
-    // La costante deve essere USATA dentro buildKickoff, non solo importata.
-    // Il modo piu' diretto e' cercare il letterale subito dopo l'import check.
-    // The kickoff carries a one-line pointer (D23 level 3): the full rule stays in the
-    // `preview_image` tool description and in the resume.
-    expect(dispatcher).toContain("CODE_GATES_RULE");
-    expect(dispatcher).toContain("PREVIEW_KICKOFF_LINE");
-    // Verifica che appaia all'interno della funzione buildKickoff (tra la firma
-    // e la chiusura della funzione successiva), non solo nell'import.
-    const kickoffStart = dispatcher.indexOf("function buildKickoff(");
-    const kickoffEnd = dispatcher.indexOf("\n  function ", kickoffStart + 1);
-    const kickoffBody = dispatcher.slice(kickoffStart, kickoffEnd > kickoffStart ? kickoffEnd : undefined);
-    expect(kickoffBody).toContain("PREVIEW_KICKOFF_LINE");
-  });
-
-  test("buildResume in task-dispatcher.ts referenzia PREVIEW_RULE", () => {
-    const dispatcher = readDispatcherSource();
-    const resumeStart = dispatcher.indexOf("function buildResume(");
-    const resumeEnd = dispatcher.indexOf("\n  function ", resumeStart + 1);
-    const resumeBody = dispatcher.slice(resumeStart, resumeEnd > resumeStart ? resumeEnd : undefined);
-    expect(resumeBody).toContain("PREVIEW_RULE");
-  });
-
-  test("buildResume in task-dispatcher.ts referenzia RECOMMENDED_OPTION_RULE", () => {
-    // Same shape as the case above, same failure: an agent that comes back has
-    // ONLY this message in front of it, and the recommended-option rule also
-    // lives in the schema of the two comment tools - which the model reads when
-    // it CALLS the tool, not while it decides whether the answer needs options
-    // at all. Rule 5-bis of docs/board-protocol.md: one string for the envelopes
-    // and for the two `options` descriptions.
-    const dispatcher = readDispatcherSource();
-    const resumeStart = dispatcher.indexOf("function buildResume(");
-    const resumeEnd = dispatcher.indexOf("\n  function ", resumeStart + 1);
-    const resumeBody = dispatcher.slice(resumeStart, resumeEnd > resumeStart ? resumeEnd : undefined);
-    expect(resumeBody).toContain("RECOMMENDED_OPTION_RULE");
-  });
-
-  test("promoteReviewPreview non scrive piu' il paragrafo operativo nel thread", () => {
-    // The barrel `shared.ts` is split into `shared-*.ts` modules: read the one that
-    // defines the function, and only that one (another module does contain the checked phrase).
-    const dir = resolve(ROOT, "server/services/tasks");
-    const tasks = readdirSync(dir)
-      .filter((f) => /^shared(-[a-z-]+)?\.ts$/.test(f))
-      .map((f) => readFileSync(resolve(dir, f), "utf8"))
-      .find((text) => text.includes("function promoteReviewPreview(")) ?? "";
-    // Cerca il corpo di promoteReviewPreview tra la sua firma e la funzione
-    // successiva.
-    const fnStart = tasks.indexOf("function promoteReviewPreview(");
-    expect(fnStart).toBeGreaterThan(-1);
-    const next = tasks.slice(fnStart + 1).search(/\n\s*function /);
-    const fnBody = tasks.slice(fnStart, next >= 0 ? fnStart + 1 + next : undefined);
-    // Il testo operativo «Consegna SENZA anteprima» non deve piu' comparire
-    // come stringa scritta nel thread.
-    expect(fnBody).not.toContain("Consegna SENZA anteprima");
-    // Stesso controllo per la forma piu' corta (anche cambiando maiuscole).
-    expect(fnBody.toLowerCase()).not.toContain("senza anteprima");
-  });
-});
 
 describe("PREVIEW_RULE e spec e2e", () => {
   test("indica lo spec e2e e non vieta ogni browser", async () => {

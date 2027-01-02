@@ -24,6 +24,37 @@ export function isVideoPath(path: string | null | undefined): boolean {
   return !!path && VIDEO_RE.test(path);
 }
 
+/**
+ * `url` of a clip that has to show its first frame while it is stopped.
+ *
+ * WebKit, the engine of the Mac app, loads only the metadata of a stopped
+ * `<video preload="metadata">` and paints it BLACK (`readyState` 1); Chromium
+ * paints the frame anyway, so a headless screenshot does not show the defect.
+ * A media fragment makes it seek, hence decode, that one frame, and costs less
+ * than `preload="auto"`. Anything that is not a clip comes back unchanged.
+ */
+export function withFirstFrame(url: string, path: string): string {
+  return isVideoPath(path) ? `${url}#t=0.001` : url;
+}
+
+/** A path as it is on disk: the markdown parser percent-encodes the addresses it hands over. */
+export function pathOfHref(href: string, decode = decodeURI): string {
+  try { return decode(href); } catch { return href; /* a stray `%`: taken as written */ }
+}
+
+/**
+ * The file on disk of a clip named by a markdown link or image, or null when it
+ * is not one: a web address, a file that is not a clip, any other route of the
+ * app. An agent may write the address the server gives the file instead of its
+ * path.
+ */
+export function localClipPath(href: string): string | null {
+  const served = /^\/api\/media\?path=([^&#]+)/.exec(href)?.[1];
+  let path = served ? pathOfHref(served, decodeURIComponent) : pathOfHref(href);
+  if (/^(\.\/)?uploads\//.test(path)) path = `/uploads/${path.split('uploads/').pop()}`;
+  return /^\/(?!\/|api\/|preview\/).*\.(webm|mp4|mov|m4v)$/i.test(path) ? path : null;
+}
+
 export function isImagePath(path: string | null | undefined): boolean {
   return !!path && IMAGE_RE.test(path);
 }

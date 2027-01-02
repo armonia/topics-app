@@ -30,7 +30,7 @@ const WIDTH_BLOCK = GEOMETRY.slice(GEOMETRY.indexOf('export const COLUMN_WIDTH')
 
 describe('il tasto della vista lista, accanto alla ricerca', () => {
   test('esiste, ed è un aria-pressed booleano su boardLayout', () => {
-    expect(PANE).toContain('<ViewSelector value={detail} onChange={setDetail} />');
+    expect(PANE).toContain('<ViewSelector value={detail} onChange={setDetail} named={named} />');
     expect(PANE).toContain("const boardLayout: BoardLayout = detail === 'list' ? 'list' : 'grid';");
   });
 
@@ -47,7 +47,7 @@ describe('il tasto della vista lista, accanto alla ricerca', () => {
 
 describe('Column in modalità lista', () => {
   test('una sezione vuota e senza bozza non disegna niente', () => {
-    expect(CARD).toContain("if (layout === 'list' && allTasks.length === 0 && !draft && !onShowAll) return null;");
+    expect(CARD).toContain("if (layout === 'list' && allTasks.length === 0 && !draft && !lead && !onShowAll) return null;");
   });
 
   test('piena larghezza fino a un tetto di lettura, non più la corsia fissa del carosello', () => {

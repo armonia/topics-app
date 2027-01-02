@@ -146,7 +146,7 @@ test.describe("Drawer del task — quello che mostra è quello che c'è", () => 
     await seedProjectPane(page.request, PROJECT_PATH);
   });
 
-  test("TRUTH-01: con l'accordion chiuso una descrizione da 2.578 caratteri non sembra assente", async ({ page }) => {
+  test("TRUTH-01: una descrizione da 2.578 caratteri si legge appena aperta la card, e dice quanto è lunga", async ({ page }) => {
 
     test.info().annotations.push({ type: "spec", description: "KANBAN-36" });
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -155,41 +155,25 @@ test.describe("Drawer del task — quello che mostra è quello che c'è", () => 
     const text = `Descrizione ricca ${Date.now()}`;
     await seedTask(page.request, text, { description: desc, status: "todo" });
 
-    // LO STATO IN CUI SI TROVA ATTILIO ADESSO: la chiave a '0'. È il punto del
-    // rilievo — non «apri il drawer e guarda», ma «l'hai chiusa una volta e da
-    // allora ogni card sembra vuota».
+    // The key an older build left at '0': the description was folded once and every card read as empty ever since.
     await page.goto("/");
     await page.evaluate(() => localStorage.setItem("board:taskDescOpen", "0"));
     await page.reload();
     await openProjectBoard(page);
     await openTaskDrawer(page, text);
-    await didascalia(page, "Descrizione CHIUSA (board:taskDescOpen = '0')");
+    await didascalia(page, "La descrizione appena aperta la card");
 
     const drawer = page.getByTestId("task-detail-drawer");
-    // Task metadata starts folded inside the conversation. Opening it must
-    // still distinguish a folded description from one that does not exist.
-    await expect(drawer.getByTestId("task-brief-scroll")).toHaveCount(0);
-    await drawer.getByTestId("task-details-toggle").click();
-    await expect(drawer.getByTestId("task-session-column").getByTestId("task-brief-scroll")).toBeVisible();
-    // Chiusa davvero: il corpo markdown non c'è.
-    const handle = drawer.getByRole("button", { name: /^Descrizione$/ });
-    await expect(handle).toBeVisible();
-    await expect(handle.locator("svg.lucide-chevron-right")).toHaveCount(1);
-
-    // IL FATTO: da chiusa la sezione porta la MISURA e la prima riga vera.
-    const summary = drawer.getByTestId("task-desc-summary");
-    await expect(summary).toBeVisible();
-    const testo = (await summary.innerText()).trim();
-    console.log(`[TRUTH-01] accenno da chiuso: ${JSON.stringify(testo)}`);
-    expect(testo).toContain("2.578 caratteri");
-    expect(testo).toContain("Il piano"); // la prima riga di prosa, senza i `##`
-    expect(testo).not.toContain("##");
+    await expect(drawer.getByTestId("task-brief-scroll"), "niente da aprire per leggerla").toHaveCount(0);
+    await expect(drawer.getByText(DESC_FIRST_LINE)).toBeInViewport();
+    // Cut, it says how much there is.
+    const more = drawer.getByTestId("task-desc-more");
+    await expect(more).toContainText("2.578 caratteri");
     await beat(page);
 
-    // E la maniglia apre ancora: l'accenno non ha rubato il gesto.
-    await handle.click();
-    await expect(drawer.getByTestId("task-desc-summary")).toHaveCount(0);
-    await expect(drawer.getByText(DESC_FIRST_LINE)).toBeVisible();
+    const short = (await drawer.getByTestId("task-desc-body").boundingBox())!.height;
+    await more.click();
+    await expect.poll(async () => (await drawer.getByTestId("task-desc-body").boundingBox())!.height).toBeGreaterThan(short * 2);
     await didascalia(page, "Un click: la descrizione intera");
     await beat(page);
   });
@@ -198,7 +182,8 @@ test.describe("Drawer del task — quello che mostra è quello che c'è", () => 
     await page.setViewportSize({ width: 1280, height: 800 });
     const text = `Anteprima ritirata ${Date.now()}`;
     const taskId = await seedTask(page.request, text, { status: "todo" });
-    await api(page.request, "post", `/api/boards/${PROJECT_ID}/tasks/${taskId}/comments`, { content: NOTA_RITIRO });
+    // `forPerson`: the note asks the person for a new preview, so it is not folded under «Details».
+    await api(page.request, "post", `/api/boards/${PROJECT_ID}/tasks/${taskId}/comments`, { content: NOTA_RITIRO, forPerson: true });
 
     await page.goto("/");
     await openProjectBoard(page);

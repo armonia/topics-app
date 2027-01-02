@@ -1,7 +1,6 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type MutableRefObject, type ReactNode } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Paperclip } from 'lucide-react';
-import type { Topic, ChatMessage, WSMessage, CompactionMarker } from '../../types';
+import type { Topic, ChatMessage, CompactionMarker } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { ScrollToBottom, NewMessageBanner } from '../Shared/ScrollToBottom';
 import { CompactionDivider } from './CompactionDivider';
@@ -9,7 +8,7 @@ import { LoadOlderDivider } from './LoadOlderDivider';
 import { countItemsAddedAbove } from './itemsAddedAbove';
 import { readerGesture } from './readerGesture';
 import { mergeAtRest, type MergeAtRest } from './mergeAtRest';
-import { placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
+import { coverUntilDrawn, holdRowAt, isJumpScroll, isJumpSettling, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
 import { OLDER_MERGE_SCREENS, OLDER_STAGE_SCREENS } from '../../../../shared/history-paging';
 import { CompactionHoistContext } from './compactionHoist';
 import { splitCompactionSummary } from '../../lib/compactionSummary';
@@ -17,14 +16,15 @@ import { partitionMarkers } from './partitionMarkers';
 import { loadSettings, SETTINGS_CHANGED_EVENT } from '../../lib/settings';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
-import { LiveTurnDock } from './LiveTurnDock';
-import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
+import { settleRows } from './settleRows';
 import { clampScrollOffset } from '../../state/pane/adapters';
 import {
   SCROLL_TO_MESSAGE_EVENT,
   peekScrollToMessage,
+  scrollToMessageHasFired,
   consumeScrollToMessage,
   markScrollToMessageFired,
+  scrollToMessageAlign,
 } from '../../state/scrollToMessage';
 import {
   reduceScroll,
@@ -37,7 +37,9 @@ import {
   type ScrollAuthorityState,
   type ScrollEvent,
 } from './scrollAuthority';
-import { coalesceToolRuns, itemHolds, type CoalescedMessage } from './coalesceToolRun';
+import { itemHolds, type CoalescedMessage } from './coalesceToolRun';
+import { replyCalls, type SessionRunItem } from './sessionRuns';
+import { LateRows } from '../Shared/LateRows';
 import { SkeletonChatMessages } from '../Shared/Skeleton';
 import { PreviewTail } from './PreviewTail';
 import { listPaintedAndWhole } from './listPaintedAndWhole';
@@ -52,16 +54,19 @@ import { hasQueuePersistError, type QueuedTurn } from '../../state/chatQueue';
 import { QueuedTurns } from './QueuedTurns';
 import { isMachineRow, lastConversationMessage } from './machineRow';
 import { ForkOriginDivider } from './ForkOriginDivider';
-import { BackgroundWorkLine } from './BackgroundWorkLine';
-import { CloseChatButton } from './CloseChatButton';
-import { isCloseReady } from '../../../../shared/close-ready';
 import { ROW_RESIZE_SLACK_MS, TranscriptRowResizeContext } from './transcriptRowResize';
+import type { LiveFloor } from './transcriptDisclosure';
 import { ANCHOR_SLACK_PROPERTY, TranscriptDisclosureContext, useDisclosureAnchor } from './useDisclosureAnchor';
+import { useSteadyTail, useTurnTail } from './useSteadyTail';
+import { CUT_BEHIND_FIELD, aboveChatNotice } from '../../lib/selectionStyles';
 import { CHAT_BOTTOM_GUTTER_PX, COMPOSER_HEIGHT_PROPERTY, type ComposerResizeHandler } from './useComposerDock';
 import { conversationViewKey } from '../../state/composerHandoff';
 import { useHiddenTurnReturn } from './useHiddenTurnReturn';
-import { endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap } from './bottomGap';
+import { arrivesAtBottom, endOfLoadingPinRoute, isParkedAtBottom, isVisibleGap, pastEndTarget } from './bottomGap';
 import { visibleMessage } from './visibleMessage';
+import { PromptNav } from './PromptNav';
+import { promptLandingOffset } from './promptLanding';
+import { DropFilesOverlay } from './DropFilesOverlay';
 
 /**
  * La LISTA di Virtuoso, cappata alla misura di lettura.
@@ -82,26 +87,16 @@ import { visibleMessage } from './visibleMessage';
  * (`ro.observe(lista)`, più sotto) usa per trovare questo elemento.
  */
 /**
- * LA FASCIA DIETRO L'INPUT NON È UN POSTO DOVE VA IL TESTO.
+ * THE TEXT ENDS BEHIND THE FIELD, and is never seen again below it.
  *
- * Il composer galleggia sopra il trascritto (`absolute bottom-0` in ChatPane) e
- * il trascritto ci passa sotto: è il punto dell'overlay. Il difetto era cosa
- * succedeva AL BORDO — la scatola opaca del composer tagliava di netto la riga
- * che gli scorreva dietro, e restava lì una mezza riga illeggibile: né presente
- * né assente.
- *
- * Qui il testo non viene tagliato: si SPEGNE. Una maschera sullo scroller porta
- * l'inchiostro a zero PRIMA del bordo superiore del composer, così la fascia
- * dietro l'input non contiene mai pittura — non è una tinta stesa sopra (che
- * dovrebbe indovinare il colore del vetro che ha dietro, e sbaglierebbe), è
- * l'alfa del contenuto stesso.
- *
- * La rampa vale ESATTAMENTE il varco che il Footer già riserva: da fermo, sotto
- * l'ultima riga, quei 24px sono vuoti per costruzione — quindi da fermo la
- * maschera non sbiadisce nulla, e si vede solo quando scorri. Allungarla
- * significherebbe scolorire l'ultima risposta di una chat ferma.
+ * The composer floats over the transcript and has a ground of its own, so the
+ * rows go behind it whole and nothing fades (30/12). What it does not cover is
+ * the strip under it, its margin and on a phone the home indicator's band:
+ * there the same rows would come out again as slices of text. So the list is
+ * cut on a line the field hides, one corner's radius above its lower edge.
  */
-const INK_FADE_RAMP_PX = CHAT_BOTTOM_GUTTER_PX;
+const LIST_STYLE: CSSProperties = { height: '100%', clipPath: CUT_BEHIND_FIELD };
+const LIST_STYLE_NO_FIELD: CSSProperties = { height: '100%' };
 
 const ChatList = forwardRef<HTMLDivElement, ComponentProps<'div'>>(
   function ChatList({ className, ...props }, ref) {
@@ -143,8 +138,9 @@ function ChatFooter() {
           `totalListHeightChanged`'s, like a row's. */}
       {footer?.strips && <div data-testid="chat-end-strips" className="chat-measure [&>:first-child]:mt-1.5">{footer.strips}</div>}
       <div style={{ height: `var(${ANCHOR_SLACK_PROPERTY}, 0px)` }} />{/* Room a fold closed near the end keeps below the last row (useDisclosureAnchor). */}
-      {/* The composer's height as a CSS variable, written by its observer before the paint (panes:F15). */}
-      <div style={{ height: `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${CHAT_BOTTOM_GUTTER_PX}px)` }} />
+      {/* The composer's height as a CSS variable, written by its observer before the paint (panes:F15),
+          and what a notice standing on it covers (useNoticeOverComposer). */}
+      <div style={{ height: aboveChatNotice(`var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${CHAT_BOTTOM_GUTTER_PX}px`) }} />
     </>
   );
 }
@@ -201,7 +197,6 @@ interface MessageListProps {
   onFork?: () => void;
   onDeleteMessage?: (msg: ChatMessage) => void;
   onSwitchBranch?: (messageId: string, branchIndex: number) => void;
-  onMessage?: (handler: (msg: WSMessage) => void) => () => void;
   onRetry?: () => void;
   inputAreaHeight?: number;
   /** Filled here and called by the composer's observer, in the frame it changes height (`useComposerDock`). */
@@ -240,6 +235,7 @@ interface MessageListProps {
   onClearQueue?: () => void;
   /** Ferma il turno in volo e fa partire la coda adesso. */
   onSendQueueNow?: () => void;
+  onSteerQueued?: () => void;
   /** Un turno è in volo: solo allora «invia subito» ha qualcosa da anticipare. */
   queueBusy?: boolean;
   /** The chat's strips, drawn after the last row inside the scroll (`ChatFooter`). */
@@ -270,7 +266,6 @@ export function MessageList({
   onFork,
   onDeleteMessage,
   onSwitchBranch,
-  onMessage,
   onRetry,
   inputAreaHeight = 0,
   composerResizeRef,
@@ -283,6 +278,7 @@ export function MessageList({
   onRemoveQueued,
   onClearQueue,
   onSendQueueNow,
+  onSteerQueued,
   queueBusy,
   footerStrips,
 }: MessageListProps) {
@@ -382,24 +378,8 @@ export function MessageList({
   }, []);
   const isCompact = settings.messageDensity === 'compact';
 
-  /**
-   * Lo stile dello SCROLLER, maschera compresa (vedi `INK_FADE_RAMP_PX`).
-   *
-   * La maschera sta sullo scroller e non sul contenuto perché il suo riquadro
-   * di riferimento è la scatola dell'elemento, non il contenuto: resta ferma in
-   * fondo alla viewport mentre i messaggi ci scorrono dentro. Sul contenitore
-   * esterno non si può: lì dentro vive anche il bottone «torna in fondo», che
-   * si spegnerebbe con lui.
-   *
-   * Niente maschera quando la fascia non esiste (composer al centro, altezza
-   * non ancora misurata): un `undefined` lascia lo scroller esattamente com'era.
-   */
-  const scrollerStyle = useMemo(() => {
-    const band = Math.round(inputAreaHeight);
-    if (composerCentered || band <= 0) return { height: '100%' };
-    const mask = `linear-gradient(to bottom, #000 0, #000 calc(100% - ${band + INK_FADE_RAMP_PX}px), transparent calc(100% - ${band}px))`;
-    return { height: '100%', maskImage: mask, WebkitMaskImage: mask };
-  }, [inputAreaHeight, composerCentered]);
+  // A centred composer (an empty chat, or one on its way down) hides no line: no cut.
+  const scrollerStyle = composerCentered ? LIST_STYLE_NO_FIELD : LIST_STYLE;
 
   // What the Footer draws (`ChatFooterContext`). None of it changes per
   // streaming token: the queue comes from `useChatQueue`, which keeps the same
@@ -410,7 +390,6 @@ export function MessageList({
   const queued = queuedTurns ?? NO_QUEUED;
   const footerHead = useMemo(() => (
     <>
-      <BackgroundWorkLine topicId={topic.id} sessionKey={topic.sessionKey} isMobile={isMobile} />
       <QueuedTurns
         turns={queued}
         isMobile={isMobile}
@@ -418,11 +397,12 @@ export function MessageList({
         onRemove={onRemoveQueued}
         onClear={onClearQueue}
         onSendNow={onSendQueueNow}
+        onSteer={onSteerQueued}
         busy={queueBusy}
         unsaved={queued.length > 0 && hasQueuePersistError(topic.sessionKey)}
       />
     </>
-  ), [queued, isMobile, onUpdateQueued, onRemoveQueued, onClearQueue, onSendQueueNow, queueBusy, topic.id, topic.sessionKey]);
+  ), [queued, isMobile, onUpdateQueued, onRemoveQueued, onClearQueue, onSendQueueNow, onSteerQueued, queueBusy, topic.id, topic.sessionKey]);
 
   /**
    * LA CODA VIVA SI SEPARA DAL RESTO — perché è l'unica cosa che cambia.
@@ -480,10 +460,7 @@ export function MessageList({
    * la corsa qui, il raggruppatore vede finalmente il gruppo e il vestito si
    * paga una volta. Vedi `coalesceToolRun.ts`.
    */
-  const { items: settledItems, carrierById } = useMemo(
-    () => coalesceToolRuns(visibleMessages),
-    [visibleMessages],
-  );
+  const { items: settledItems, carrierById } = useMemo(() => settleRows(visibleMessages), [visibleMessages]);
 
   /**
    * La lista da renderizzare: il prefisso fuso più, in fondo, la bolla viva.
@@ -496,21 +473,13 @@ export function MessageList({
    * il render a `MessageBubble`, che è `memo`.
    */
   const filteredMessages = useMemo(
-    () => (liveTail ? [...settledItems, liveTail as CoalescedMessage] : settledItems),
+    () => (liveTail ? [...settledItems, liveTail as SessionRunItem] : settledItems),
     [settledItems, liveTail],
   );
+  /** The calls of each answer that reply to another session. */
+  const answersOf = useMemo(() => replyCalls(filteredMessages), [filteredMessages]);
   /** The chat's last word, past a background notice after it: where Retry and a plan's buttons go. */
   const lastWord = useMemo(() => lastConversationMessage(filteredMessages), [filteredMessages]);
-  // The closing report may be followed by a retrospective turn: the verdict
-  // reads the last assistant message with words, so the button sits on the final one.
-  const closeReady = useMemo(() => {
-    for (let i = filteredMessages.length - 1; i >= 0; i--) {
-      const m = filteredMessages[i];
-      if (m.role !== 'assistant' || isMachineRow(m.blocks) || m.partial || !m.content?.trim()) continue;
-      return isCloseReady(m.content);
-    }
-    return false;
-  }, [filteredMessages]);
 
   /**
    * PREPENDING WITHOUT MOVING. The rest of the history lands ABOVE the rows on
@@ -754,6 +723,12 @@ export function MessageList({
   /** Quando abbiamo pinnato l'ultima volta: serve a distinguere «la vista è in
    *  fondo perché ce l'abbiamo portata noi» da «ci è saltata da sola». */
   const lastPinAtRef = useRef(0);
+  /** The room kept below the last row, filled by new output before a pin moves the view (`useDisclosureAnchor`). */
+  const consumeSlackRef = useRef<(el: HTMLElement) => void>(() => {});
+  const steadyTail = useSteadyTail();
+  const liveFloorRef = useRef<LiveFloor | null>(null);
+  /** Asked by a pin before it moves: recorded first, a list that had just got shorter became the new rest, and nothing was put back. */
+  const settleTailRef = useRef<(el: HTMLElement) => void>(() => {});
   const disclosureHoldingRef = useRef<() => boolean>(() => false); // a fold toggled by hand holds the view (useDisclosureAnchor)
   /** A pin the hold turned away, owed once it settles: see `onDisclosureSettled`. */
   const pinAfterHoldRef = useRef(false);
@@ -822,12 +797,16 @@ export function MessageList({
       // di Virtuoso non veniva più riconosciuto come `teleported`, cioè
       // `reached-bottom` riancorava chi stava leggendo indietro.
       lastPinAtRef.current = Date.now();
+      liveFloorRef.current?.measure();
+      settleTailRef.current(el);
+      consumeSlackRef.current(el);
       el.scrollTop = el.scrollHeight;
       // The next drop is measured from where the pin left the view, not from the
       // last `scroll`: a move the pin already followed (the browser clamping a
       // list that got shorter) can send its event late, and measured from the
       // event before it read as the reader going up (`onScroll`).
       lastScrollTopRef.current = el.scrollTop;
+      steadyTail.record(el);
       const residuo = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (residuo > 1 && attempts < (opts?.settleFrames ?? PIN_SETTLE_FRAMES)) {
         attempts++;
@@ -837,7 +816,7 @@ export function MessageList({
     if (opts?.now) run();
     else if (opts?.frames === 2) requestAnimationFrame(() => requestAnimationFrame(run));
     else requestAnimationFrame(run);
-  }, [jumpPending]);
+  }, [jumpPending, steadyTail]);
 
   /** Manda un evento all'autorità, applica il nuovo stato, e pinna se lo dice lei. */
   const dispatchScroll = useCallback((event: ScrollEvent, pinOpts?: { viaVirtuoso?: boolean; frames?: 1 | 2; settleFrames?: number; force?: boolean }) => {
@@ -860,7 +839,14 @@ export function MessageList({
     pinAfterHoldRef.current = false;
     if (owed && d > 1) pinToBottom({ now: true });
   }, [dispatchScroll, pinToBottom]);
-  const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled });
+  /** Down at the end the list cannot move, so no `scroll` says the reader is back: their hand does. */
+  const onPastEnd = useCallback(() => { if (authorityRef.current.userHeld) dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 }); }, [dispatchScroll]);
+  const disclosure = useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef: disclosureHoldingRef, onHold: onDisclosureHold, onSettled: onDisclosureSettled, onPastEnd });
+  useLayoutEffect(() => { consumeSlackRef.current = disclosure.consumeSlack; }, [disclosure]);
+  /** The view follows the bottom of a running turn, or of one that has just ended (`settling`). */
+  const followsTurn = useCallback((settling: boolean) => (streamingRef.current || settling) && shouldPin(authorityRef.current, { jumpPending: jumpPending() }), [jumpPending]);
+  const { settleTail, turnEnded, transcript } = useTurnTail({ steadyTail, disclosure, scrollerElRef, liveFloorRef, followsTurn });
+  useLayoutEffect(() => { settleTailRef.current = settleTail; }, [settleTail]);
 
   /**
    * While the reader holds the scroll, nobody takes the view to the bottom,
@@ -870,9 +856,13 @@ export function MessageList({
    * still at the bottom. A wheel up and a new row in the same frame trip it:
    * chat-scroll.spec :271 was red 4/10 on WebKit with that `scrollTo` in the
    * trace. Every scroll of Virtuoso goes through the scroller's `scrollTo`,
-   * so that is where a jump to the bottom is refused while `userHeld` holds
-   * (a palette jump excepted). None of our pins gets here in that state: they
-   * ask `shouldPin`, release the hold first, or stop on `userTouchedRef`.
+   * so that is where a move DOWN is refused while `userHeld` holds (a jump the
+   * reader asked for excepted). Any move down, not only one that ends near the
+   * bottom: Virtuoso aims at the last ROW, and under it lies the composer's
+   * height. A field grown by 330 px put that row 330 px from the bottom, the
+   * guard let it through, and a reader 30 px up was taken back (WebKit in CI,
+   * 23/12). None of our pins gets here in that state: they ask `shouldPin`,
+   * release the hold first, or stop on `userTouchedRef`.
    */
   useEffect(() => {
     const el = scrollerEl;
@@ -880,8 +870,8 @@ export function MessageList({
     const native = el.scrollTo.bind(el);
     const guarded = (optionsOrX?: ScrollToOptions | number, y?: number): void => {
       const top = typeof optionsOrX === 'object' ? optionsOrX?.top : y;
-      const toBottom = top != null && top > el.scrollTop && top >= el.scrollHeight - el.clientHeight - AT_BOTTOM_TOLERANCE_PX;
-      if (toBottom && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending()) return;
+      const down = top != null && top > el.scrollTop;
+      if (down && (authorityRef.current.userHeld || disclosureHoldingRef.current()) && !jumpPending() && !isJumpScroll(el)) return;
       if (typeof optionsOrX === 'object' || optionsOrX === undefined) native(optionsOrX);
       else native(optionsOrX, y ?? 0);
     };
@@ -1280,6 +1270,9 @@ export function MessageList({
   /** A list grown out of the empty state has nothing to settle behind a
    *  curtain (see `shownEmptyTopicRef`): its rows are the ones just sent. */
   const curtainUp = !listSettled && !grewFromEmpty;
+  /** Nothing to show yet and the emptiness is not known either: a chat the
+   *  device knows empty is already centred, and a skeleton under it would lie. */
+  const waitingForFirstRows = currentLoading && currentMessages.length === 0 && !composerCentered;
   /** Quando questa chat si è aperta. Lo scrive l'effetto qui sotto, che gira
    *  al montaggio e a ogni cambio di topic — cioè in tutti e soli i momenti in
    *  cui «apertura» vuol dire qualcosa. */
@@ -1288,15 +1281,26 @@ export function MessageList({
     openedAtRef.current = performance.now();
     setListSettled(false);
   }, [viewKey]);
+  // A chat that waited for its messages is still opening when they come, however late:
+  // past the arm window the loading rows went and left 200 ms of nothing (CHAT-OPENWAIT-01).
+  useEffect(() => (waitingForFirstRows ? () => { openedAtRef.current = performance.now(); } : undefined), [waitingForFirstRows]);
   /** Which rows play the entrance: only messages that arrived after the list
    *  settled (see `messageEntrance.ts`). Noted during render, before the rows
    *  of this render are drawn. */
   const entranceRef = useRef<MessageEntrance | null>(null);
   if (entranceRef.current === null) entranceRef.current = new MessageEntrance();
   const entrance = entranceRef.current;
+  // A chunk of the live reply changes only the tail object: the ids are the
+  // same, so the O(N) pass over the whole list runs only when the settled
+  // prefix, the tail id, the view or the settled flag changed (card b554cdb1).
+  const notedRef = useRef<{ view: string; settledItems: unknown; tailId: string | undefined; settled: boolean } | null>(null);
   useMemo(() => {
+    const tailId = liveTail?.id;
+    const n = notedRef.current;
+    if (n && n.view === viewKey && n.settledItems === settledItems && n.tailId === tailId && n.settled === listSettled) return;
+    notedRef.current = { view: viewKey, settledItems, tailId, settled: listSettled };
     entrance.note(viewKey, filteredMessages.map((m) => m.id), listSettled, performance.now());
-  }, [entrance, viewKey, filteredMessages, listSettled]);
+  }, [entrance, viewKey, filteredMessages, listSettled, settledItems, liveTail]);
   /** Mirror of `currentLoading` for the frame loop below: the loop is one
    *  closure per opening, and re-creating it on every loading flip would reset
    *  the frame count it is in the middle of. */
@@ -1427,6 +1431,8 @@ export function MessageList({
   // bottom-anchor effects above so, in the same commit, this scrollToIndex
   // runs last and wins over the default "open at bottom".
   const [jumpHighlightId, setJumpHighlightId] = useState<string | null>(null);
+  /** Lets go of the row a jump is still placing (`holdRowAt`). */
+  const jumpPlaceRef = useRef<(() => void) | null>(null);
   const jumpHighlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tryScrollToTarget = useCallback(() => {
     // NEVER jump (or consume) while this pane is hidden: keep-alive keeps
@@ -1454,7 +1460,9 @@ export function MessageList({
       // (0 messages, loading=false — the palette event fires against exactly
       // that), and a slow-machine mount window holding a non-empty STALE set
       // before loadHistory even started (CI-only). The TTL covers leaks.
-      if (sawLoadCompleteRef.current && !currentLoading && filteredMessages.length > 0) {
+      // A turn in flight keeps `currentLoading` up to its end: a partial thread
+      // is known to be partial all the same, and the jump does not wait for it.
+      if ((sawLoadCompleteRef.current && !currentLoading || historyPartial) && filteredMessages.length > 0) {
         // ...and only when the thread is WHOLE: after a tail-first open the
         // target may simply be in the part that is not here yet. Ask for it
         // (a jump is the reader's request, so the merge it causes is theirs)
@@ -1467,6 +1475,11 @@ export function MessageList({
       }
       return;
     }
+    // A jump that landed is run again to correct it, but never under the hand: the
+    // row moved between press and release, and the click on it was lost.
+    const landed = scrollToMessageHasFired(topic.id);
+    const underTheHand = () => landed && Date.now() < gestureUntilRef.current;
+    if (underTheHand()) return;
     // markFired, NOT consume: opening from the palette also fires a message
     // reload whose completion runs the bottom-anchor effects AFTER this jump —
     // with the target consumed their peek-guard is gone and the list snaps
@@ -1474,19 +1487,47 @@ export function MessageList({
     // fired entry keeps those guards active for a short grace and lets the
     // post-reload pass re-run this jump; the store purges it afterwards.
     markScrollToMessageFired(topic.id);
+    // The jump is the reader's hand on the view, as a wheel is: the opening's
+    // forced pins and the end of a turn stand down, and the authority holds the
+    // place after the grace above is over.
+    userTouchedRef.current = true;
+    openingUntilRef.current = 0;
+    lastGestureAtRef.current = performance.now();
+    disclosure.release();
+    dispatchScroll({ type: 'jumped' });
     // Niente guardia da armare: il veto del salto vive in `shouldPin`, in un
     // posto solo, e vale finché la grazia del salto non scade.
     // rAF so we land AFTER any bottom-anchor rAF a prior effect queued in this
     // same frame (belt to the peek-guards' suspenders — event-path timing).
-    requestAnimationFrame(() => {
-      virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
-    });
+    const rowNow = () => itemsRef.current.findIndex((m) => m.id === rowId);
+    if (scrollToMessageAlign(topic.id) === 'top') {
+      // Nothing reloads under a chat already open: the target is spent now, or
+      // the retries of its grace would pull back a reader who scrolls on.
+      if (!currentLoading || _currentStreaming) consumeScrollToMessage(topic.id);
+      jumpPlaceRef.current?.();
+      jumpPlaceRef.current = holdRowAt(
+        scroller,
+        virtuosoRef.current,
+        rowNow,
+        promptLandingOffset(chatContainerRef.current, isMobile),
+      );
+    } else {
+      // The retries of the grace come back here with the row in place: nothing to cover.
+      if (!scroller.querySelector(`[data-testid="virtuoso-item-list"] > [data-index="${index}"]`)) {
+        jumpPlaceRef.current?.();
+        jumpPlaceRef.current = coverUntilDrawn(scroller, rowNow);
+      }
+      requestAnimationFrame(() => {
+        if (underTheHand()) return;
+        virtuosoRef.current?.scrollToIndex({ index, align: 'center' });
+      });
+    }
     // Si evidenzia la RIGA, quindi l'id del portante: `jumpHighlightId` viene
     // confrontato con `msg.id` dell'item.
     setJumpHighlightId(rowId);
     if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
     jumpHighlightTimer.current = setTimeout(() => setJumpHighlightId(null), 2400);
-  }, [topic.id, topic.sessionKey, filteredMessages, currentLoading, historyPartial, carrierById]);
+  }, [topic.id, topic.sessionKey, filteredMessages, currentLoading, historyPartial, carrierById, _currentStreaming, chatContainerRef, isMobile, disclosure, dispatchScroll]);
   useEffect(() => {
     if (!currentLoading && filteredMessages.length > 0) tryScrollToTarget();
   }, [currentLoading, filteredMessages.length, tryScrollToTarget]);
@@ -1501,6 +1542,7 @@ export function MessageList({
   }, [topic.id, tryScrollToTarget]);
   useEffect(() => () => {
     if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
+    jumpPlaceRef.current?.();
   }, []);
   // Safety-net poll. The discrete triggers above (load transition, request
   // event) each have real race windows around a palette-driven open: the
@@ -1566,8 +1608,9 @@ export function MessageList({
   useLayoutEffect(() => {
     streamingRef.current = _currentStreaming;
     if (_currentStreaming && !prevStreamingRef.current) dispatchScroll({ type: 'stream-start' });
+    if (!_currentStreaming && prevStreamingRef.current) turnEnded();
     prevStreamingRef.current = _currentStreaming;
-  }, [_currentStreaming, dispatchScroll]);
+  }, [_currentStreaming, dispatchScroll, turnEnded]);
 
   // Auto-scroll during streaming: the last message content grows in-place
   // (no new items added), so Virtuoso's followOutput doesn't trigger.
@@ -1817,6 +1860,7 @@ export function MessageList({
           readerUp = gesto;
         }
       }
+      const from = lastScrollTopRef.current;
       lastScrollTopRef.current = st;
       disclosure.consumeSlack(el);
       // Kept for `completeOutOfSight`: once the pane is hidden its geometry
@@ -1832,9 +1876,12 @@ export function MessageList({
       // chi è risalito di 60px non l'ha mai fatta scattare, quindi non c'era
       // nessun `reached-bottom` a chiudere il giro — e la chat sarebbe rimasta
       // senza aggancio per il resto della sessione.
+      // Only by ARRIVING there: a `scroll` event of a view that has not moved
+      // yet (ours, to make Virtuoso render), or the first pixels of a climb, let go of the reader's hold.
       if (
         authorityRef.current.userHeld &&
-        el.scrollHeight - st - el.clientHeight <= BOTTOM_RELEASE_PX
+        !isJumpSettling(el) && // A jump passes by the bottom, it does not arrive there.
+        arrivesAtBottom({ from, to: st, distance: el.scrollHeight - st - el.clientHeight, byReader: gesto })
       ) {
         dispatchScroll({ type: 'reached-bottom', distanceFromBottom: 0 });
       }
@@ -1861,7 +1908,8 @@ export function MessageList({
     // Pinna solo se l'autorità dice che eri ancorato: chi aveva lasciato la
     // chat scrollata indietro la ritrova dove l'aveva lasciata.
     let wasHidden = el.clientHeight === 0;
-    const ro = new ResizeObserver(() => {
+    const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
+    const ro = new ResizeObserver((entries) => {
       const hidden = el.clientHeight === 0;
       if (wasHidden && !hidden) {
         wasHidden = hidden;
@@ -1912,8 +1960,12 @@ export function MessageList({
         completeOutOfSightRef.current();
         return;
       }
+      settleTail(el);
       disclosure.consumeSlack(el);
+      const back = pastEndTarget(el); // CHAT-SCROLL-03: also for a reader who scrolled up, never under a hand (rubber band)
+      if (back !== null && Date.now() >= gestureUntilRef.current) el.scrollTop = back;
       syncArrow(el);
+      if (entries.every((e) => e.target === lista?.nextElementSibling)) return; // the foot alone moves no view: the composer pins its own growth
       // L'ULTIMA crescita, quella che nessuno annuncia.
       //
       // `totalListHeightChanged` è la contabilità di Virtuoso e copre le righe;
@@ -1994,8 +2046,9 @@ export function MessageList({
     // scroller > viewport > lista, e il viewport ha altezza FISSA quanto la
     // finestra (misurato: 760px sempre). Osservare quello voleva dire osservare
     // un elemento che non cambia mai — l'osservatore c'era e non è mai scattato.
-    const lista = el.querySelector('[data-testid="virtuoso-item-list"]') ?? el.firstElementChild?.firstElementChild;
     if (lista) ro.observe(lista);
+    // The footer too: the strips and the composer's room shrink there, and the list does not hear it (`useSteadyTail`).
+    if (lista?.nextElementSibling) ro.observe(lista.nextElementSibling);
 
     return () => {
       ro.disconnect();
@@ -2026,7 +2079,7 @@ export function MessageList({
     // presenti qui invece di restare una closure stantia che misura la freccia
     // sulla geometria sbagliata. Se quel giorno arriva, la cura è stabilizzarla
     // di nuovo (ref), non toglierla da questa lista.
-  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure]);
+  }, [scrollerEl, viewKey, dispatchScroll, pinToBottom, OPEN_SETTLE_FRAMES, syncArrow, placeRowAt, disclosure, settleTail]);
 
   // A turn that ran while the pane was hidden: its bottom on the first frame back.
   useHiddenTurnReturn({ paneAlive, scrollerElRef, itemsRef, restoreAnchorRef, userTouchedRef, pinToBottom });
@@ -2202,9 +2255,8 @@ export function MessageList({
   const footerHeadWithClose = useMemo(() => (
     <>
       {footerHead}
-      <CloseChatButton topicId={topic.id} ready={closeReady} isMobile={isMobile} />
     </>
-  ), [footerHead, topic.id, closeReady, isMobile]);
+  ), [footerHead, topic.id, isMobile]);
   const footer = useMemo(() => ({ head: footerHeadWithClose, strips: footerStrips }), [footerHeadWithClose, footerStrips]);
 
   // data-testid on the outer wrapper ensures the selector is always queryable
@@ -2212,7 +2264,7 @@ export function MessageList({
   // [data-testid='chat-scroll-container']). The Virtuoso internal scroller is
   // targeted via scrollerElRef without a separate testid.
   return (
-    <TranscriptRowResizeContext.Provider value={onRowResize}><TranscriptDisclosureContext.Provider value={disclosure}><ChatFooterContext.Provider value={footer}>
+    <TranscriptRowResizeContext.Provider value={onRowResize}><TranscriptDisclosureContext.Provider value={transcript}><ChatFooterContext.Provider value={footer}>
     <div
       data-testid="chat-scroll-container"
       ref={chatContainerRef}
@@ -2225,12 +2277,7 @@ export function MessageList({
       onDrop={onFileDrop}
     >
       {fileDragOver && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-primary/5 border-2 border-dashed border-primary/30 rounded-lg pointer-events-none">
-          <div className="text-center">
-            <Paperclip size={20} className="mx-auto mb-1 text-primary/50" />
-            <p className="text-primary/70 font-medium text-compact">Drop files here</p>
-          </div>
-        </div>
+        <DropFilesOverlay />
       )}
 
       <NewMessageBanner show={showNewBanner} onClick={scrollToBottom} />
@@ -2242,13 +2289,16 @@ export function MessageList({
           e il passaggio dall'uno all'altra era esso stesso un salto. And ONE JSX
           position: two positions remounted it 25-70 ms after its first paint
           (UI audit 2026-09-29, core:F07). */}
-      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
-        <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
+        <LateRows key={viewKey} chat={topic.id}>
+          <SkeletonChatMessages isMobile={isMobile} bottomInset={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+        </LateRows>
       )}
-      {((currentLoading && currentMessages.length === 0) || (filteredMessages.length > 0 && curtainUp)) && (
-        <PreviewTail topicId={topic.id} isMobile={isMobile} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
+      {/* Outside the rows that wait: it is the last message, already here, and it is what a click paints first. */}
+      {(waitingForFirstRows || (filteredMessages.length > 0 && curtainUp)) && (
+        <PreviewTail topicId={topic.id} isMobile={isMobile} fontSize={settings.fontSize} bottom={inputAreaHeight + CHAT_BOTTOM_GUTTER_PX} />
       )}
-      {currentLoading && currentMessages.length === 0 ? null : filteredMessages.length === 0 ? (
+      {waitingForFirstRows ? null : filteredMessages.length === 0 ? (
         /* Niente. Il vuoto di una chat lo disegna `ChatEmptyState`, dentro il
            blocco del composer: i due si centrano insieme e scivolano insieme in
            fondo al primo messaggio. Stando qui — in cima al contenitore che
@@ -2397,7 +2447,7 @@ export function MessageList({
               // leggendo — non è il momento di riprendergli lo scroll.
               dispatchScroll({
                 type: 'reached-bottom',
-                teleported,
+                teleported: teleported || (!!el && isJumpSettling(el)),
                 distanceFromBottom: el ? el.scrollHeight - el.scrollTop - el.clientHeight : 0,
               });
               setNewMsgCount(0);
@@ -2471,8 +2521,9 @@ export function MessageList({
               <CompactionHoistContext.Provider value={hoistOwnSummary}>
               <div
                 data-row-body
+                data-row-key={msg.id}
                 className={
-                  (isMobile ? 'px-2' : 'px-4') +
+                  (isMobile ? 'px-2' : 'pl-4 pr-[var(--chat-gutter-end,--spacing(4))]') +
                   (msg.id === jumpHighlightId ? ' chat-msg-jump-highlight' : '')
                 }
                 data-jump-highlight={msg.id === jumpHighlightId ? 'true' : undefined}
@@ -2503,9 +2554,9 @@ export function MessageList({
                   onFork={isLastAssistant && !msg.partial && !isMachineRow(msg.blocks) ? onFork : undefined}
                   onDeleteMessage={onDeleteMessage}
                   onSwitchBranch={onSwitchBranch}
-                  onMessage={onMessage}
                   onRetry={isLastAssistant ? onRetry : undefined}
                   promptNumber={promptNumbers.get(msg.id)}
+                  answers={answersOf.get(msg.id)}
                   entering={entrance.isEntering(msg.id, performance.now())}
                 />
               </div>
@@ -2534,18 +2585,20 @@ export function MessageList({
       )}
 
       <div ref={messagesEndRef} />
-      <LiveTurnDock
-        messages={currentMessages}
-        streaming={_currentStreaming}
-        containerRef={chatContainerRef}
-        bottomInset={inputAreaHeight}
-        sessionKey={topic.sessionKey}
-        topicId={topic.id}
-        onMessage={onMessage}
-      />
-      {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}
-      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0)} />
+      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight} />
     </div>
+    <PromptNav
+      topicId={topic.id}
+      sessionKey={topic.sessionKey}
+      items={settledItems}
+      numbers={promptNumbers}
+      partial={historyPartial}
+      listRef={chatContainerRef}
+      scrollerEl={scrollerEl}
+      hidden={curtainUp || waitingForFirstRows || composerCentered}
+      bottomInset={inputAreaHeight}
+      isMobile={isMobile}
+    />
     </ChatFooterContext.Provider></TranscriptDisclosureContext.Provider></TranscriptRowResizeContext.Provider>
   );
 }

@@ -41,12 +41,13 @@ const refs = {
   inputAreaRef: { current: area },
   greetingRef: { current: { firstElementChild: face, getBoundingClientRect: () => box(200) } },
   textareaRef: { current: { focus() {} } },
+  arrivedFrom: { current: null },
 };
 
 let props = { topicId: 'draft-a', messageCount: 0 };
 let dock: ReturnType<typeof useComposerDock> | null = null;
 function Pane({ onDock }: { onDock: (value: ReturnType<typeof useComposerDock>) => void }) {
-  onDock(useComposerDock({ ...(refs as unknown as Parameters<typeof useComposerDock>[0]), topicId: props.topicId, isFocused: false, historyProbed: true, loading: false, messageCount: props.messageCount }));
+  onDock(useComposerDock({ ...(refs as unknown as Parameters<typeof useComposerDock>[0]), topicId: props.topicId, isFocused: false, historyProbed: true, knownEmpty: false, loading: false, messageCount: props.messageCount }));
   return null;
 }
 const pane = () => createElement(Pane, { onDock: (value) => { dock = value; } });

@@ -1,14 +1,14 @@
 /**
  * board-card-live-weight.spec.ts - a card in progress says what it weighs on
- * this machine, measured, on its own row; the load gauge says the sum.
+ * this machine, measured, in its panel; the load gauge says the sum.
  *
  * The live weights are served through `page.route` on
  * `/api/usage/live-weights` (the server samples them on the dispatcher's
  * beat from the real process table; here the reading is fixed so the words are
- * exact). The row's chip and the gauge's "Details" line are both read, and the
- * row is screenshotted for the card's preview.
+ * exact). The panel's lines and the gauge's "Details" line are both read. Not on
+ * the card's face: nobody acted on it there (KANBAN-WORK-METER-03).
  *
- * @covers MACHINE-44
+ * @covers MACHINE-44, KANBAN-WORK-METER-03
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -73,7 +73,7 @@ test.describe("The live weight of a card in progress", () => {
     await page.setViewportSize({ width: 1600, height: 900 });
   });
 
-  test("LIVE-01: the row shows memory and CPU measured; the gauge's details show the sum and the sampling cost", async ({ page, request }) => {
+  test("LIVE-01: the panel shows memory and CPU measured, the card does not; the gauge's details show the sum and the sampling cost", async ({ page, request }) => {
     const res = await request.post(`${BASE}/api/boards/${PROJECT_ID}/tasks`, { data: { text: "Rewrite the pricing page" } });
     expect(res.ok()).toBe(true);
     const task = (await res.json()) as { id: string };
@@ -86,32 +86,48 @@ test.describe("The live weight of a card in progress", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          cards: [{ taskId: task.id, memMB: 587, peakMB: 640, checkMB: 1024, checkPeakMB: 1500, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
+          cards: [{ taskId: task.id, memMB: 1611, peakMB: 2140, checkMB: 1024, checkPeakMB: 1500, cpuPct: 2.34, peakCpuPct: 9, diskBytesPerSec: 2048, peakDiskBytesPerSec: 4096, samples: 12, at: Date.now() }],
           cost: { samples: 12, cpuMsPerSample: 4.2, coreSharePct: 0.042, machinePct: 0.003 },
           intervalMs: 10_000,
         }),
       }));
+
+    // The branch of the same card says less: its slice of the server alone (USAGE-38).
+    let branch = true;
+    const row = {
+      id: `card:${task.id}`, kind: "card", title: "Rewrite the pricing page", cpuPct: 1.7, memMB: 147, startedAt: null, state: "working", reason: null,
+      quotaPct: null, elsewhere: null, count: null, open: { cardId: task.id }, children: [],
+    };
+    await page.route("**/api/usage/consumption/tree?session=*", (route) =>
+      route.fulfill({ json: { at: Date.now(), windowS: 4, root: branch ? row : null, overPct: null } }));
 
     await page.goto("/");
     await openProjectBoard(page);
 
     const card = page.locator(`[data-task-card="${task.id}"]`);
     await expect(card).toBeVisible({ timeout: 10000 });
-    const chip = card.getByTestId("card-live-weight");
-    // Session 587 MB plus its pre-review check tree 1024 MB: one chip, the sum.
-    await expect(chip).toHaveText("1.6 GB · 2.3% CPU", { timeout: 15000 });
-    await expect(chip).toHaveAttribute("title", /2\.1 GB/);
-    await expect(chip).toHaveAttribute("title", /check pre-review 1\.0 GB/);
-    // The BOARD with the card in progress and its chip, at the four widths of the proof.
-    const column = page.getByTestId("kanban-column-in_progress");
-    for (const width of [375, 768, 1440, 3440]) {
-      await page.setViewportSize({ width, height: 900 });
-      await expect(chip).toBeVisible();
-      await page.getByTestId("kanban-board").screenshot({ path: join(SHOTS, `board-${width}.png`) });
-    }
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await expect(column).toBeVisible();
-    await card.screenshot({ path: join(SHOTS, "01-card-row.png") });
+    await expect(card.getByText(/ GB|% CPU/)).toHaveCount(0);
+    await card.click();
+    const drawer = page.getByTestId("task-detail-drawer");
+    await drawer.getByTestId("task-details-toggle").click();
+    // Two readings of one card, 147 MB and 1611: the panel has the branch's, in the line as in the row, and no second processor.
+    const memory = drawer.getByTestId("session-weight-memory");
+    const line = drawer.locator("li", { has: page.getByTestId("session-weight-memory") });
+    await expect(memory).toHaveText("147 MB", { timeout: 15000 });
+    await expect(line).toHaveText(/^Memoria147 MB$/);
+    await expect(drawer.getByTestId("consumption-memory").first()).toHaveText("147 MB");
+    await expect(drawer.getByTestId("consumption-cpu").first()).toHaveText("1,7%");
+    await expect(drawer.getByTestId("session-weight-cpu")).toHaveCount(0);
+    await drawer.screenshot({ path: join(SHOTS, "02-panel-with-its-branch.png") });
+    // No branch: the other reading answers, under a name that says what it counts. The checks (1024 MB) are inside it, the hover names them.
+    branch = false;
+    await expect(memory).toHaveText("1,6 GB", { timeout: 15000 });
+    await expect(line).toContainText("Memoria, servizi di Topics compresi");
+    await expect(line).toHaveAttribute("title", /controlli prima della review 1\.0 GB/);
+    await expect(drawer.getByTestId("session-weight-cpu")).toHaveText("2,3%");
+    await drawer.screenshot({ path: join(SHOTS, "01-panel.png") });
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
 
     const gauge = page.getByTestId("kanban-column-in_progress").getByTestId("dispatch-load-gauge");
     await gauge.click();

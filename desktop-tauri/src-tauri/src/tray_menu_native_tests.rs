@@ -6,16 +6,85 @@ use super::*;
 use crate::tray_menu::Node;
 
 const ROW_H: f64 = 22.0;
-const WIDTH: f64 = 540.0;
+
+/// The three rows `os_integration` closes the menu with: their ⌘ keys take a column of every row's width.
+const CLOSING: [(&str, &str, &str); 3] = [("macwindow", "Apri Topics", "d"), ("arrow.clockwise", "Aggiorna", "r"), ("power", "Esci", "q")];
+
+/// Cards and rows are registered in process-wide maps: two tests building a menu at once would empty each other's.
+static MENU_LOCK: Mutex<()> = Mutex::new(());
+
+unsafe fn add_node(menu: id, node: &Node, prefix: &str, seq: &mut usize) {
+    let titled = |text: &str| format!("{prefix}{text}");
+    let (item, children): (id, &[Node]) = match node {
+        Node::Icon { icon, node } => return add_node(menu, node, &format!("{prefix}{}", icon_mark(icon)), seq),
+        Node::Sep => {
+            let sep: id = msg_send![class!(NSMenuItem), separatorItem];
+            let _: () = msg_send![menu, addItem: sep];
+            return;
+        }
+        Node::Item { label, enabled, .. } => {
+            let item = raw_item(menu, &titled(&crate::os_integration::tray_label(label)));
+            let _: () = msg_send![item, setEnabled: *enabled];
+            (item, &[])
+        }
+        Node::Sub { label, children } => (raw_item(menu, &titled(&crate::os_integration::tray_label(label))), children),
+        Node::Card { key, png, w, h, hover, children } => (raw_item(menu, &titled(&register_card(key, png, *w, *h, hover))), children),
+        Node::Row { cells, header, table, look, children, .. } => {
+            *seq += 1;
+            (raw_item(menu, &titled(&register_row(*seq, cells, *header, *table, *look))), children)
+        }
+    };
+    if !children.is_empty() {
+        let sub: id = msg_send![class!(NSMenu), new];
+        for c in children {
+            add_node(sub, c, "", seq);
+        }
+        let _: () = msg_send![item, setSubmenu: sub];
+    }
+}
+
+/// The NSMenu the app builds from `nodes`, decorated as the status item's hook does; `closing` adds the ⌘ rows
+/// of the top level. Never shown: only measured.
+unsafe fn native_menu(nodes: &[Node], closing: bool) -> id {
+    let _guard = MENU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    reset();
+    let menu: id = msg_send![class!(NSMenu), new];
+    let mut seq = 0;
+    for n in nodes {
+        add_node(menu, n, "", &mut seq);
+    }
+    for (symbol, title, key) in CLOSING.iter().filter(|_| closing) {
+        let item = raw_item(menu, &format!("{}{title}", icon_mark(&format!("sf:{symbol}"))));
+        let _: () = msg_send![item, setKeyEquivalent: ns(key)];
+        // NSEventModifierFlagCommand
+        let _: () = msg_send![item, setKeyEquivalentModifierMask: 1usize << 20];
+    }
+    decorate_menu(menu);
+    menu
+}
+
+/// The width AppKit gives the menu made of `nodes`: what the person sees, void included.
+pub(super) unsafe fn menu_width(nodes: &[Node], closing: bool) -> f64 {
+    let size: NSSize = msg_send![native_menu(nodes, closing), size];
+    size.width
+}
 
 /// Each node as a drawable line: icon spec, title kind, and whether a submenu arrow follows.
 struct Line {
     icon: Option<String>,
     row: Option<TableRow>,
     text: String,
+    enabled: bool,
     sep: bool,
     arrow: bool,
     card: Option<(Vec<u8>, f64, f64)>,
+    key: Option<String>,
+}
+
+impl Default for Line {
+    fn default() -> Self {
+        Line { icon: None, row: None, text: String::new(), enabled: true, sep: false, arrow: false, card: None, key: None }
+    }
 }
 
 fn lines_of(nodes: &[Node], out: &mut Vec<Line>) {
@@ -28,38 +97,57 @@ fn lines_of(nodes: &[Node], out: &mut Vec<Line>) {
                     l.icon = Some(icon.clone());
                 }
             }
-            Node::Sep => out.push(Line { icon: None, row: None, text: String::new(), sep: true, arrow: false, card: None }),
-            Node::Item { label, .. } => out.push(Line { icon: None, row: None, text: label.clone(), sep: false, arrow: false, card: None }),
-            Node::Sub { label, .. } => out.push(Line { icon: None, row: None, text: label.clone(), sep: false, arrow: true, card: None }),
-            Node::Card { png, w, h, children, .. } => out.push(Line { icon: None, row: None, text: String::new(), sep: false, arrow: !children.is_empty(), card: Some((png.clone(), *w as f64, *h as f64)) }),
-            Node::Row { cells, header, table, look, children, .. } => out.push(Line { icon: None, row: Some(TableRow { cells: cells.clone(), header: *header, tabs: table.tabs(), look: *look }), text: String::new(), sep: false, arrow: !children.is_empty(), card: None }),
+            Node::Sep => out.push(Line { sep: true, ..Line::default() }),
+            Node::Item { label, enabled, .. } => out.push(Line { text: crate::os_integration::tray_label(label), enabled: *enabled, ..Line::default() }),
+            Node::Sub { label, .. } => out.push(Line { text: crate::os_integration::tray_label(label), arrow: true, ..Line::default() }),
+            Node::Card { png, w, h, children, .. } => out.push(Line { arrow: !children.is_empty(), card: Some((png.clone(), *w as f64, *h as f64)), ..Line::default() }),
+            Node::Row { cells, header, table, look, children, .. } => out.push(Line { row: Some(TableRow { cells: cells.clone(), header: *header, tabs: table.tabs(), look: *look }), arrow: !children.is_empty(), ..Line::default() }),
         }
     }
 }
 
-/// A row with a second line (kind, owner, since, or the summary under a table's header) is two lines tall, as
-/// the real menu sizes it: a header sized as one line drew its second line over the first row of the table.
-fn line_h(l: &Line) -> f64 {
-    let two = l.row.as_ref().map_or(false, |r| r.cells.iter().enumerate().any(|(i, c)| (!r.header && i > 5) || c.starts_with('\n')));
-    l.card.as_ref().map_or(if l.sep { 9.0 } else if two { ROW_H + 14.0 } else { ROW_H }, |c| c.2)
+/// The title the menu gives this line, built by the same code.
+unsafe fn title_of(l: &Line) -> id {
+    match &l.row {
+        Some(r) => row_title(r),
+        None => plain_title(&l.text, l.enabled),
+    }
 }
 
-unsafe fn render(nodes: &[Node], dark: bool) -> Vec<u8> {
+/// A row is as tall as its title, as the real menu sizes it: a header sized as one line drew its second line
+/// over the first row of the table, and a summary that wraps has a third.
+fn line_h(l: &Line) -> f64 {
+    if let Some((_, _, h)) = l.card {
+        return h;
+    }
+    if l.sep {
+        return 9.0;
+    }
+    let size: NSSize = unsafe { msg_send![title_of(l), size] };
+    ROW_H.max(size.height.ceil() + 6.0)
+}
+
+/// Draws `nodes` at the width AppKit gives their menu: at a fixed one a menu wider than its cards looked right.
+pub(super) unsafe fn render(nodes: &[Node], closing: bool, dark: bool) -> Vec<u8> {
+    let width = menu_width(nodes, closing);
     let mut lines = Vec::new();
     lines_of(nodes, &mut lines);
+    for (symbol, title, key) in CLOSING.iter().filter(|_| closing) {
+        lines.push(Line { icon: Some(format!("sf:{symbol}")), text: title.to_string(), key: Some(format!("⌘{}", key.to_uppercase())), ..Line::default() });
+    }
     let height: f64 = lines.iter().map(|l| line_h(l)).sum::<f64>() + 8.0;
     let name = if dark { "NSAppearanceNameDarkAqua" } else { "NSAppearanceNameAqua" };
     let appearance: id = msg_send![class!(NSAppearance), appearanceNamed: ns(name)];
     let _: () = msg_send![class!(NSAppearance), setCurrentAppearance: appearance];
     let rep: id = msg_send![class!(NSBitmapImageRep), alloc];
-    let rep: id = msg_send![rep, initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(), pixelsWide: (WIDTH * 2.0) as isize, pixelsHigh: (height * 2.0) as isize, bitsPerSample: 8isize, samplesPerPixel: 4isize, hasAlpha: true, isPlanar: false, colorSpaceName: ns("NSDeviceRGBColorSpace"), bytesPerRow: 0isize, bitsPerPixel: 0isize];
-    let _: () = msg_send![rep, setSize: NSSize::new(WIDTH, height)];
+    let rep: id = msg_send![rep, initWithBitmapDataPlanes: std::ptr::null_mut::<*mut u8>(), pixelsWide: (width * 2.0) as isize, pixelsHigh: (height * 2.0) as isize, bitsPerSample: 8isize, samplesPerPixel: 4isize, hasAlpha: true, isPlanar: false, colorSpaceName: ns("NSDeviceRGBColorSpace"), bytesPerRow: 0isize, bitsPerPixel: 0isize];
+    let _: () = msg_send![rep, setSize: NSSize::new(width, height)];
     let ctx: id = msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: rep];
     let _: () = msg_send![class!(NSGraphicsContext), saveGraphicsState];
     let _: () = msg_send![class!(NSGraphicsContext), setCurrentContext: ctx];
     let bg: id = if dark { msg_send![class!(NSColor), colorWithCalibratedWhite: 0.16f64, alpha: 1.0f64] } else { msg_send![class!(NSColor), colorWithCalibratedWhite: 0.93f64, alpha: 1.0f64] };
     let _: () = msg_send![bg, set];
-    let full = NSRect::new(crate::mac::NSPoint::new(0.0, 0.0), NSSize::new(WIDTH, height));
+    let full = NSRect::new(crate::mac::NSPoint::new(0.0, 0.0), NSSize::new(width, height));
     let _: () = msg_send![class!(NSBezierPath), fillRect: full];
     let mut top = 4.0;
     for l in &lines {
@@ -68,7 +156,7 @@ unsafe fn render(nodes: &[Node], dark: bool) -> Vec<u8> {
         if l.sep {
             let c: id = msg_send![class!(NSColor), separatorColor];
             let _: () = msg_send![c, set];
-            let _: () = msg_send![class!(NSBezierPath), fillRect: NSRect::new(crate::mac::NSPoint::new(12.0, y + 4.0), NSSize::new(WIDTH - 24.0, 1.0))];
+            let _: () = msg_send![class!(NSBezierPath), fillRect: NSRect::new(crate::mac::NSPoint::new(12.0, y + 4.0), NSSize::new(width - 24.0, 1.0))];
         } else if let Some((png, w, ch)) = &l.card {
             let data: id = msg_send![class!(NSData), dataWithBytes: png.as_ptr() as *const std::ffi::c_void, length: png.len()];
             let img: id = msg_send![class!(NSImage), alloc];
@@ -83,22 +171,16 @@ unsafe fn render(nodes: &[Node], dark: bool) -> Vec<u8> {
                     let _: () = msg_send![img, drawInRect: NSRect::new(crate::mac::NSPoint::new(10.0 + (16.0 - s.width) / 2.0, y + (h - s.height) / 2.0), s)];
                 }
             }
-            let title: id = match &l.row {
-                Some(r) => row_title(r),
-                None => {
-                    let para: id = msg_send![class!(NSMutableParagraphStyle), new];
-                    let font: id = msg_send![class!(NSFont), systemFontOfSize: 13.0f64];
-                    let color: id = msg_send![class!(NSColor), labelColor];
-                    let s: id = msg_send![class!(NSAttributedString), alloc];
-                    msg_send![s, initWithString: ns(&l.text), attributes: attrs(font, color, para)]
-                }
-            };
-            let _: () = msg_send![title, drawInRect: NSRect::new(crate::mac::NSPoint::new(34.0, y + 3.0), NSSize::new(WIDTH - 60.0, h - 4.0))];
+            let title = title_of(l);
+            let _: () = msg_send![title, drawInRect: NSRect::new(crate::mac::NSPoint::new(34.0, y + 3.0), NSSize::new(width - 60.0, h - 4.0))];
+            if let Some(key) = &l.key {
+                let _: () = msg_send![plain_title(key, false), drawAtPoint: crate::mac::NSPoint::new(width - 38.0, y + 3.0)];
+            }
             if l.arrow {
                 let chev: id = msg_send![class!(NSImage), imageWithSystemSymbolName: ns("chevron.right"), accessibilityDescription: nil];
                 if chev != nil {
                     let s: NSSize = msg_send![chev, size];
-                    let _: () = msg_send![chev, drawInRect: NSRect::new(crate::mac::NSPoint::new(WIDTH - 20.0, y + (ROW_H - s.height) / 2.0), s)];
+                    let _: () = msg_send![chev, drawInRect: NSRect::new(crate::mac::NSPoint::new(width - 20.0, y + (ROW_H - s.height) / 2.0), s)];
                 }
             }
         }
@@ -150,14 +232,14 @@ fn native_rows() {
         let menu = crate::tray_menu_rich::build_menu_rich(&snap, crate::tray_menu::Prefs::default(), now, &machines, dark);
         // the top level, and the submenu of this computer (its first card)
         let first = menu.iter().find_map(|n| if let Node::Card { children, .. } = n { Some(children.clone()) } else { None }).unwrap_or_default();
-        std::fs::write(format!("{dir}/native-top-{name}.png"), unsafe { render(&menu, dark) }).unwrap();
-        std::fs::write(format!("{dir}/native-mac-{name}.png"), unsafe { render(&first, dark) }).unwrap();
+        std::fs::write(format!("{dir}/native-top-{name}.png"), unsafe { render(&menu, true, dark) }).unwrap();
+        std::fs::write(format!("{dir}/native-mac-{name}.png"), unsafe { render(&first, false, dark) }).unwrap();
         // every machine: its card alone and its submenu, side by side they must read the same
         for n in &menu {
             if let Node::Card { key, children, .. } = n {
                 if let Some(id) = key.strip_prefix("machine:") {
-                    std::fs::write(format!("{dir}/card-{id}-{name}.png"), unsafe { render(std::slice::from_ref(n), dark) }).unwrap();
-                    std::fs::write(format!("{dir}/sub-{id}-{name}.png"), unsafe { render(children, dark) }).unwrap();
+                    std::fs::write(format!("{dir}/card-{id}-{name}.png"), unsafe { render(std::slice::from_ref(n), false, dark) }).unwrap();
+                    std::fs::write(format!("{dir}/sub-{id}-{name}.png"), unsafe { render(children, false, dark) }).unwrap();
                 }
             }
         }
@@ -206,6 +288,7 @@ unsafe fn leaked_titles(menu: id, out: &mut Vec<String>) {
 /// tray-icon does on a click, and no title (submenus included) may keep a marker.
 #[test]
 fn the_menu_a_status_item_receives_is_decorated() {
+    let _guard = MENU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     reset();
     unsafe {
         // A stand-in with the status item's `setMenu:` shape: a real status item needs the main thread.

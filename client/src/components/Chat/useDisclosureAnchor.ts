@@ -115,11 +115,13 @@ export interface DisclosureAnchor extends TranscriptDisclosure {
   release(): void;
   /** Gives back the room kept below the last row once it is out of sight. */
   consumeSlack(el: HTMLElement): void;
+  /** Moves the view to `target`; what the list lacks to get there becomes room below the last row. */
+  moveTo(el: HTMLElement, target: number): void;
   /** Drops the room entirely: the view is about to be moved on purpose. */
   clearSlack(el: HTMLElement | null): void;
 }
 
-export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onHold, onSettled }: {
+export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onHold, onSettled, onPastEnd }: {
   scrollerElRef: RefObject<HTMLElement | null>;
   /** The same scroller, as state: its `scrollBy` is guarded while it lives. */
   scrollerEl: HTMLElement | null;
@@ -129,6 +131,8 @@ export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onH
   onHold: () => void;
   /** The hold ended by itself; `distanceFromBottom` is measured on the settled list. */
   onSettled: (distanceFromBottom: number) => void;
+  /** The reader scrolls down with the view already at the end. */
+  onPastEnd: () => void;
 }): DisclosureAnchor {
   const holdRef = useRef<Hold | null>(null);
   const slackRef = useRef(0);
@@ -250,11 +254,12 @@ export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onH
 
   /** A scroll down of `px` past the end: the room below the last row shrinks by as much. */
   const scrollPastEnd = useCallback((el: HTMLElement, px: number) => {
-    if (slackRef.current <= 0 || holdRef.current || px <= 0) return;
+    if (holdRef.current || px <= 0) return;
     // Only at the end: above it a scroll down is an ordinary scroll.
     if (el.scrollHeight - el.scrollTop - el.clientHeight > 1) return;
-    writeSlack(el, Math.max(0, Math.round(slackRef.current - px)));
-  }, [writeSlack]);
+    onPastEnd();
+    if (slackRef.current > 0) writeSlack(el, Math.max(0, Math.round(slackRef.current - px)));
+  }, [writeSlack, onPastEnd]);
 
   const clearSlack = useCallback((el: HTMLElement | null) => {
     if (slackRef.current <= 0) return;
@@ -268,6 +273,12 @@ export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onH
     markerRef.current?.remove();
     holdRef.current = null;
   }, []);
+
+  const moveTo = useCallback((el: HTMLElement, target: number) => {
+    const missing = Math.ceil(target - (el.scrollHeight - el.clientHeight));
+    if (missing > 0) writeSlack(el, slackRef.current + missing);
+    el.scrollTop = target;
+  }, [writeSlack]);
 
   const holding = useCallback(() => holdRef.current !== null, []);
   useLayoutEffect(() => {
@@ -316,7 +327,7 @@ export function useDisclosureAnchor({ scrollerElRef, scrollerEl, holdingRef, onH
   }, [scrollerEl, scrollerElRef, scrollPastEnd]);
 
   return useMemo(
-    () => ({ toggled, holding, release, consumeSlack, clearSlack }),
-    [toggled, holding, release, consumeSlack, clearSlack],
+    () => ({ toggled, holding, release, consumeSlack, moveTo, clearSlack }),
+    [toggled, holding, release, consumeSlack, moveTo, clearSlack],
   );
 }

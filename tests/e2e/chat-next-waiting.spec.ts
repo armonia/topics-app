@@ -27,6 +27,7 @@
  */
 import { mkdirSync, realpathSync } from "fs";
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { openPhoneColumn } from "./helpers/phone-column";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, cleanupFileProject, removeTmpDir, seedFileProject } from "./helpers/file-project";
@@ -78,14 +79,14 @@ async function turnInFlight(request: APIRequestContext, s: Seeded, ask: boolean)
     toolCalls: [{
       id: `ask-${Date.now()}`,
       name: "mcp__topics__ask_user_question",
-      args: { questions: [{ question, header: "Ramo", options }] },
+      args: { questions: [{ class: "decision", question, header: "Ramo", options }] },
       status: "waiting_for_input",
       startedAt: Date.now() - 2_000,
-      userInputSchema: { kind: "questions", questions: [{ question, header: "Ramo", options, multiSelect: false }] },
+      userInputSchema: { kind: "questions", questions: [{ class: "decision", question, header: "Ramo", options, multiSelect: false }] },
     }],
   });
   legUntilAnswered(request, `${E2E_BASE}/api/sessions/${encodeURIComponent(s.sessionKey)}/ask-user`, {
-    questions: [{ question, header: "Ramo", options, multiSelect: false }], legMs: 1000,
+    questions: [{ class: "decision", question, header: "Ramo", options, multiSelect: false }], legMs: 1000,
   });
 }
 
@@ -219,7 +220,7 @@ test.describe("⌘J, on the desktop", () => {
   });
 });
 
-test.describe("the «In attesa» door, on the phone", () => {
+test.describe("the «Chat ferme» door, on the phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
   const door = (page: Page) => page.locator('[data-testid="mobile-chrome-bar"] [data-testid="mobile-chrome-waiting"]');
@@ -242,7 +243,7 @@ test.describe("the «In attesa» door, on the phone", () => {
 
       await expect(door(page).locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "2", { timeout: 20_000 });
       // The badge is only drawn: the number has to be in the door's name too.
-      await expect(door(page)).toHaveAccessibleName("In attesa, 2");
+      await expect(door(page)).toHaveAccessibleName("Chat ferme ad aspettarti: 2");
       const queue = await awaitingOrder(page, [a, b, c]);
       expect([...queue].sort()).toEqual([a.id, b.id].sort());
 
@@ -251,6 +252,8 @@ test.describe("the «In attesa» door, on the phone", () => {
       await expect(focusedRow(page)).toHaveAttribute("aria-label", c.name);
 
       for (const expected of [queue[0], queue[1]]) {
+        // In a chat the door is behind the column (MOBILE-CHROME-17).
+        await openPhoneColumn(page);
         await door(page).tap();
         const name = [a, b].find((s) => s.id === expected)!.name;
         await expect(focusedRow(page)).toHaveAttribute("aria-label", name);
@@ -273,7 +276,7 @@ test.describe("the «In attesa» door, on the phone", () => {
       // a gesture that answers nothing, so with an empty queue it opens the
       // Inbox's Now instead of stepping.
       await expect(door(page)).toBeEnabled();
-      await expect(door(page), "zero is said, not left out").toHaveAccessibleName("In attesa, 0");
+      await expect(door(page), "with no chat stopped it is the bell's door, and says the bell's number").toHaveAccessibleName(/^Da guardare: \d+$/);
 
       const widths = () => page.evaluate(() =>
         Array.from(document.querySelectorAll('[data-testid="mobile-chrome-bar"] button')).map((el) => {
@@ -296,7 +299,7 @@ test.describe("the «In attesa» door, on the phone", () => {
       await permission(request, b);
       await expect(door(page).locator("[data-notification-count]")).toHaveAttribute("data-notification-count", "2", { timeout: 15_000 });
       await expect(door(page)).toBeEnabled();
-      await expect(door(page)).toHaveAccessibleName("In attesa, 2");
+      await expect(door(page)).toHaveAccessibleName("Chat ferme ad aspettarti: 2");
       expect(await widths()).toEqual(atZero);
     } finally {
       for (const s of [a, b]) await deleteTopic(request, s.id).catch(() => {});

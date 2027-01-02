@@ -53,8 +53,9 @@
  *
  * @covers UI-READ-01 CONTRAST-01 A11Y-01 GATE-14
  * The browser group also measures the tab's sheet opened by the right click
- * and its Tab level (TABSHEET-01), on both viewports.
+ * and its «This tab» level (TABSHEET-01), on both viewports.
  */
+import { openSettingsFromMenu } from "./helpers/user-menu";
 import { openPhoneHomeTools } from "./helpers/phone-home-tools";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 import { execFileSync } from "child_process";
@@ -70,6 +71,9 @@ import { fakeTauriShell } from "./helpers/fake-tauri-shell";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { projectIdForPath } from "../../shared/board";
 import { auditSurface, componentFilesFor, type SurfaceAudit } from "./helpers/usability-audit";
+import { openBoardSettings } from "./helpers/board-sheet";
+import { noticeBar, noticeDetail, noticePanel, openNotices } from "./helpers/system-notice";
+import { clickModel, openChatWork } from "./helpers/chat-work";
 
 hermetic(test);
 
@@ -92,6 +96,8 @@ interface Exception {
   why: string;
 }
 const EXCEPTIONS: Exception[] = [
+  { kind: "text-size", selector: /testid=app-picture$/, why: "a scale drawing of the app window (AppPreview, aria-hidden): its words are shapes of the picture, the choice they illustrate is named beside it" },
+  { kind: "contrast", selector: /testid=app-picture$/, why: "same drawing: it shows the colours of a theme, it is not text to read" },
   { kind: "text-size", selector: /identity-glyph/, why: "a monogram inside the fixed 14px avatar (IDENTITY_GLYPH_BOX): a picture of a name that is written out in the title, `text-nano` reserved by check:typography" },
   { kind: "target-size", selector: /group\/proj\.row-card\.flex > but/, floor: { w: 12, h: 34 }, why: "the accordion chevron of a project row, 12px column shared by every sidebar row (ROW_CHEVRON_SLOT); WCAG 2.5.8 «equivalent»: the project name beside it toggles the same accordion on a second click" },
   // `[^>]*`: with more than one project in the sidebar axe names the row by its classes too (`.group\/proj.mx-1\.5...`).
@@ -100,9 +106,10 @@ const EXCEPTIONS: Exception[] = [
   { kind: "target-size", selector: /topic-row-(archive|close)|row-close-tab|row-archive-closed|span\.row-actions/, viewport: "phone", floor: { w: 36, h: 44 }, why: "the command rail at the end of a row: two 36px commands side by side, a 44px area each would overlap and the last in the DOM would take the other's taps (index.css, `.tap-expand-y`)" },
   { kind: "target-size", selector: /topic-row-(archive|close)/, viewport: "desktop", floor: { w: 22, h: 28 }, why: "the sidebar resize handle (App.tsx, `left: sidebarWidth - 8`) covers the last 6px of the row's circle (archive, or close on an open tab): its band sits INSIDE the sidebar because a native WKWebView pane flush on the content side eats every pixel past the edge, so moving it out would leave nothing to grab next to a browser pane (pre-existing on main, seen once rows were measured hovered)" },
   { kind: "target-size", selector: /mobile-pane-find|sidebar-reopen/, viewport: "phone", floor: { w: 36, h: 36 }, why: "the pane's chrome row is 40 tall (CHROME-METRIC-01): a 44 box does not fit in it, and its overflow clips the projected area" },
-  // (The board toolbar's two phone exceptions - the 24px search input and the
-  // 36px glyphs - are gone since 05/10: under a finger the row's controls are
-  // 44 tall themselves, KANBAN-MOBILE-02.)
+  { kind: "target-steal", selector: /testid=scroll-to-bottom$/, viewport: "phone", why: "the arrow floats over the transcript: its 44px area takes that square from the full-width row under it, which stays tappable on both sides" },
+  { kind: "target-size", selector: /row-card\.@container\/row testid=sidebar-timeline$|testid=project-(chevron|toggle|board)-/, viewport: "phone", floor: { w: 44, h: 40 }, why: "drawn and answering 40 tall under a finger so a phone holds sixteen rows of the column (LAYOUT-47, sidebar-row-anatomy)" },
+  { kind: "target-size", selector: /testid=sidebar-(agents|board-generale)$/, viewport: "phone", floor: { w: 44, h: 39 }, why: "the column's two doors lie 2px over the first row, whose item then covers their last 5px; without the overlap a phone shows 15 rows of the column instead of 16 (LAYOUT-43, sidebar-row-anatomy)" },
+  // (No phone exception for the board toolbar: under a finger its controls are 44 tall, KANBAN-MOBILE-02.)
 ];
 
 interface Violation {
@@ -176,8 +183,8 @@ async function seedChat(request: APIRequestContext): Promise<void> {
   await seedMessage(request, { sessionKey, role: "user", content: "Set up the cache." });
   await seedMessage(request, {
     sessionKey, role: "assistant", content: answer,
-    toolCalls: [read, ask, bash],
-    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
+    toolCalls: [read, { ...read, id: "ux-fold-read-2" }, ask, bash], // two calls: one alone does not fold
+    blocks: [{ kind: "tool", toolCall: read }, { kind: "tool", toolCall: { ...read, id: "ux-fold-read-2" } }, { kind: "tool", toolCall: ask }, { kind: "tool", toolCall: bash }, { kind: "text", text: answer }],
   });
 }
 
@@ -323,8 +330,9 @@ class Recorder {
   }
 
   /** The banner's close glyph: its numbers, whatever the verdict. */
-  async measureBannerClose(surface: string, bannerTestid: string): Promise<void> {
-    const close = this.page.getByTestId(bannerTestid).getByRole("button", { name: "Ignora" });
+  async measureBannerClose(surface: string, notice: string): Promise<void> {
+    await openNotices(this.page);
+    const close = noticeDetail(this.page, notice).getByRole("button", { name: "Chiudi", exact: true });
     await expect(close).toBeVisible();
     const m = await close.evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -349,7 +357,7 @@ class Recorder {
       await setTheme(this.page, dark);
       await twoFrames(this.page);
       const slug = `banner-${this.report.group}-${this.vp.name}-${surface}-${dark ? "dark" : "light"}`.replace(/[^a-z0-9-]+/gi, "_");
-      await this.page.getByTestId(bannerTestid).screenshot({ path: resolve(OUT_DIR, "shots", `${slug}.png`) });
+      await noticePanel(this.page).screenshot({ path: resolve(OUT_DIR, "shots", `${slug}.png`) });
     }
   }
 
@@ -439,8 +447,8 @@ const isPhone = (vp: Viewport) => vp === PHONE;
  * which only passes the testid.
  */
 const SHARED_OWNER: Record<string, string> = {
-  "bundle-stale-toast": "client/src/components/Shared/SidebarUpdateBanner.tsx",
-  "updater-toast": "client/src/components/Shared/SidebarUpdateBanner.tsx",
+  "bundle-stale-toast": "client/src/components/DevBundleToast.tsx",
+  "updater-toast": "client/src/components/UpdaterToast.tsx",
 };
 
 /** Surfaces drawn in a portal with no testid on their rows: who draws them. */
@@ -506,16 +514,16 @@ function groups(vp: Viewport) {
       // The phone's bell sits at the head of the Profile pane (MOBILE-CHROME-07).
       const bell = isPhone(vp) ? (await openPhoneHomeTools(page)).getByTestId("inbox-button") : page.getByTestId("inbox-button").first();
       await bell.click();
-      const row = page.getByTestId("inbox-row").or(page.getByTestId("inbox-empty")).first();
+      const row = page.locator("[data-inbox-row]").or(page.getByTestId("inbox-empty")).first();
       await expect(row).toBeVisible({ timeout: 10_000 });
-      await recorder.measure("inbox popover", await markScope(page, '[data-testid="inbox-row"], [data-testid="inbox-empty"]', "inbox"));
+      await recorder.measure("inbox popover", await markScope(page, '[data-inbox-row], [data-testid="inbox-empty"]', "inbox"));
       await page.keyboard.press("Escape");
       await expect(page.locator('[data-usability-scope="inbox"]')).toHaveCount(0);
     });
     await recorder.step("banner: bundle rebuilt", async () => {
       await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:bundle-stale")));
       await recorder.measure("banner: bundle rebuilt", '[data-testid="bundle-stale-toast"]');
-      await recorder.measureBannerClose("banner: bundle rebuilt", "bundle-stale-toast");
+      await recorder.measureBannerClose("banner: bundle rebuilt", "build");
     });
     recorder.assertClean();
   });
@@ -554,17 +562,16 @@ function groups(vp: Viewport) {
       });
       await expect(toast).toBeVisible({ timeout: 10_000 });
       await recorder.measure("banner: update available", '[data-testid="updater-toast"]');
-      await recorder.measureBannerClose("banner: update available", "updater-toast");
+      await recorder.measureBannerClose("banner: update available", "release");
     });
     await recorder.step("banner: update error", async () => {
       await page.evaluate(() => {
         (window as unknown as { __updaterMode?: string }).__updaterMode = "error";
         window.dispatchEvent(new CustomEvent("topics:check-for-updates"));
       });
-      // The error tone is the card's own tint (`tone="error"` in SidebarUpdateBanner).
-      await expect(toast).toHaveClass(/bg-red-500/, { timeout: 10_000 });
+      await expect(noticeBar(page)).toHaveAttribute("data-tone", "danger", { timeout: 10_000 });
       await recorder.measure("banner: update error", '[data-testid="updater-toast"]');
-      await recorder.measureBannerClose("banner: update error", "updater-toast");
+      await recorder.measureBannerClose("banner: update error", "release");
     });
     recorder.assertClean();
   });
@@ -579,19 +586,10 @@ function groups(vp: Viewport) {
     });
     for (const [surface, row] of [
       ["system menu (status level)", "menu-system-status"],
-      ["settings: appearance", "topics-menu-appearance"],
-      ["settings: notifications", "topics-menu-notifications"],
-      ["settings: view", "topics-menu-view"],
       ["settings: devices", "profile-menu-devices"],
     ] as const) {
       await recorder.step(surface, async () => {
         await openProfileMenu(page);
-        // On the phone the topics rows live on the Topics floor (A1): walk
-        // down from the root before looking at them. Status and devices stay
-        // at the root and need nothing.
-        if (isPhone(vp) && row.startsWith("topics-menu-")) {
-          await page.getByTestId("user-menu-topics-entry").click();
-        }
         const trigger = page.getByTestId(row);
         await expect(trigger).toBeVisible({ timeout: 10_000 });
         await trigger.click();
@@ -603,6 +601,13 @@ function groups(vp: Viewport) {
         await page.keyboard.press("Escape");
         await page.keyboard.press("Escape");
         await expect(page.getByTestId("sidebar-system-menu")).toHaveCount(0, { timeout: 5_000 }).catch(() => {});
+      });
+    }
+    for (const name of ["appearance", "notifications", "view"] as const) {
+      await recorder.step(`settings: ${name}`, async () => {
+        const section = await openSettingsFromMenu(page, name);
+        await expect(section.locator("button, [role=switch], [role=radio]").first()).toBeVisible({ timeout: 15_000 });
+        await recorder.measure(`settings: ${name}`, '[data-testid="settings-pane"]');
       });
     }
     recorder.assertClean();
@@ -644,7 +649,7 @@ function groups(vp: Viewport) {
       await recorder.measure("chat (tools open)", '[data-testid="chat-panel"]');
     });
     await recorder.step("model selector", async () => {
-      await page.getByTestId("provider-model-picker").first().click();
+      await clickModel(page);
       await recorder.measure("model selector", '[data-testid="model-selector-panel"]');
       await page.keyboard.press("Escape");
     });
@@ -664,6 +669,7 @@ function groups(vp: Viewport) {
     await recorder.step("changes strip (diff open)", async () => {
       await page.goto(`/tab/chat/${stripTopicId}`);
       await freezeMotion(page);
+      await openChatWork(page);
       const chip = page.getByTestId("chat-changes-chip");
       await expect(chip).toBeVisible({ timeout: 20_000 });
       await chip.click();
@@ -707,7 +713,7 @@ function groups(vp: Viewport) {
       await page.keyboard.press("Escape");
     });
     await recorder.step("board settings popover", async () => {
-      await page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch").click();
+      await openBoardSettings(page);
       await expect(page.getByTestId("dispatch-chart").locator("svg text").filter({ hasText: /^14,\d GB$/ })).toBeVisible({ timeout: 15_000 });
       await recorder.measure("board settings popover", '[data-testid="board-settings-menu"]');
       await page.keyboard.press("Escape");
@@ -728,24 +734,24 @@ function groups(vp: Viewport) {
     await openApp(page, vp);
     await recorder.step("add-pane menu", async () => {
       await page.keyboard.press("Escape");
-      const trigger = page.getByTestId("pane-add-menu-trigger").first();
+      const trigger = page.getByTestId("new-tab-button").first();
       // On the phone the trigger is the pencil (A6): the tap opens the chat,
       // the menu opens with the second gesture — here the right button, which
       // opens the same menu as the long press (the gesture is covered in
       // mobile-chrome-feedback; here the surface is measured).
       if (isPhone(vp)) await trigger.click({ button: "right" });
       else await trigger.click();
-      await expect(page.getByTestId("pane-add-menu-browser")).toBeVisible({ timeout: 5_000 });
-      await recorder.measure("add-pane menu", await markScope(page, '[data-testid="pane-add-menu-browser"]', "add-pane-menu"));
+      await expect(page.getByTestId("new-tab-create-browser")).toBeVisible({ timeout: 5_000 });
+      await recorder.measure("add-pane menu", await markScope(page, '[data-testid="new-tab-create-browser"]', "add-pane-menu"));
     });
     await recorder.step("browser pane", async () => {
-      await page.getByTestId("pane-add-menu-browser").click();
+      await page.getByTestId("new-tab-create-browser").click();
       await expect(page.locator("[data-browser-pane]").first()).toBeVisible({ timeout: 10_000 });
       // The page layer, not `[role=main]`: the tab strip sits above main.
       await recorder.measure("browser pane (new tab)", ".content-flip-layer");
     });
     await recorder.step("browser pane (address typed)", async () => {
-      const address = page.locator("[data-browser-pane]").first().getByRole("textbox").first();
+      const address = page.locator("[data-browser-pane]").first().getByTestId("browser-new-tab-input");
       await address.fill("example.com");
       await address.press("Enter");
       await expect(page.locator("[data-browser-pane]").first()).toBeVisible();
@@ -769,19 +775,12 @@ function groups(vp: Viewport) {
     // title, which opens the same sheet from the bottom.
     await recorder.step("tab sheet (right click)", async () => {
       const tab = isPhone(vp) ? page.getByTestId("mobile-pane-title") : page.locator('[role="tab"][data-tab-extras]').first();
-      // A blank pane opens its sheet on the address by itself, and the focus
-      // is in the page's own field, which keeps its Escape: the right click on
-      // the tab is the door that closes it.
-      if (await page.getByTestId("tab-sheet").count()) {
-        await tab.click({ button: "right" });
-        await expect(page.getByTestId("tab-sheet")).toHaveCount(0);
-      }
       await tab.click({ button: "right" });
       await expect(page.getByTestId("tab-sheet")).toBeVisible({ timeout: 5_000 });
       await recorder.measure("tab sheet", '[data-testid="tab-sheet"]');
-      await page.getByTestId("tab-sheet-level-tab").click();
-      await expect(page.getByTestId("tab-sheet-level-tab-menu")).toBeVisible({ timeout: 5_000 });
-      await recorder.measure("tab sheet, Tab level", '[data-testid="tab-sheet-level-tab-menu"]');
+      await page.getByTestId("tab-sheet-level-this-tab").click();
+      await expect(page.getByTestId("tab-sheet-level-this-tab-menu")).toBeVisible({ timeout: 5_000 });
+      await recorder.measure("tab sheet, This tab level", '[data-testid="tab-sheet-level-this-tab-menu"]');
     });
     recorder.assertClean();
   });

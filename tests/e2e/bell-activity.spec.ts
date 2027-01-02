@@ -26,6 +26,7 @@
  * @covers HUBBR-06
  * @covers HUBBR-07
  */
+import { haloFaults } from "./helpers/halo-room";
 import { expect, request as playwrightRequest, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
 import { openMainChat, seedScene, type Scene as ShotScene } from "./helpers/shot-scene";
@@ -33,6 +34,7 @@ import { goToApp } from "./helpers";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openOther } from "./helpers/bell-panel";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -100,18 +102,18 @@ test.describe("the proxy's activity in the bell", () => {
     await goToApp(page);
     await openMainChat(page, shot!);
 
-    // Panel closed: the token not renewed and every account exhausted ten minutes ago light the button, grey.
+    // Panel closed: the token not renewed is the person's to fix, and lights the button. The exhausted accounts ask nothing.
     const count = page.getByTestId("inbox-count");
-    await expect(count).toHaveAttribute("data-notification-count", "2", { timeout: 20_000 });
-    await expect(page.getByTestId("inbox-button")).toHaveAttribute("data-tone", "quiet");
+    await expect(count).toHaveAttribute("data-notification-count", "1", { timeout: 20_000 });
+    await expect(page.getByTestId("inbox-button")).toHaveAttribute("data-tone", "needs-you");
 
     await page.getByTestId("inbox-button").click();
-    const quota = panel(page).getByTestId("bell-group-quota");
-    await expect(quota).toBeVisible({ timeout: 15_000 });
-    const row = (type: string) => quota.locator(`[data-source="account"][data-type="${type}"]`);
-    // The two rows the button counts, and nothing else: the same number open and closed.
-    await expect(quota.locator('[data-source="account"]')).toHaveCount(2);
-    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("2");
+    await openOther(page, "quota");
+    const row = (type: string) => panel(page).locator(`[data-source="account"][data-type="${type}"]`);
+    // The expired login on top, the one row the button counts; the exhausted accounts under «Other».
+    await expect(panel(page).getByTestId("inbox-waiting").locator('[data-source="account"]')).toHaveCount(1);
+    await expect(panel(page).getByTestId("bell-group-quota").locator('[data-source="account"]')).toHaveCount(1);
+    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("1");
     await expect(row("all-exhausted")).toContainText("Limite raggiunto: tutti gli account");
     // The proxy's error, and «Rinnova» beside it.
     await expect(row("refresh-failed").getByTestId("bell-account-note")).toHaveText("invalid_grant");
@@ -121,16 +123,17 @@ test.describe("the proxy's activity in the bell", () => {
     await page.screenshot({ path: testInfo.outputPath("vero-campanella-attivita-ora-scuro.png") });
 
     // From an account row to the whole week of the accounts.
+    await row("refresh-failed").hover();
     await row("refresh-failed").getByTestId("bell-account-history").click();
     await expect(panel(page).getByTestId("inbox-tab-history")).toHaveAttribute("aria-selected", "true");
     await expect(panel(page).getByTestId("bell-history-accounts")).toHaveAttribute("aria-pressed", "true");
     const events = panel(page).getByTestId("bell-proxy-row");
     await expect(events).toHaveCount(14);
     await expect(panel(page).getByTestId("bell-history-accounts")).toHaveAttribute("data-count", "14");
-    // Newest first, each under its day with its hour and minute.
+    // Newest first, each under its day: minutes under an hour, then the clock.
     await expect(events.first()).toHaveAttribute("data-type", "auto-switch");
     await expect(events.last()).toHaveAttribute("data-type", "upgrade");
-    for (const time of await events.getByTestId("bell-time").allTextContents()) expect(time).toMatch(/^\d{2}:\d{2}$/);
+    for (const time of await events.getByTestId("bell-time").allTextContents()) expect(time).toMatch(/^(\d{1,2} min|\d{2}:\d{2})$/);
     expect(await panel(page).getByTestId("bell-history-day").count()).toBeGreaterThanOrEqual(6);
     // The sentences of the hub's page, and its severity in colour and in words (allow-italian: the copy under test).
     const event = (type: string) => panel(page).locator(`[data-testid="bell-proxy-row"][data-type="${type}"]`);
@@ -159,6 +162,8 @@ test.describe("the proxy's activity in the bell", () => {
     await expect(events).toHaveCount(3);
     // The search reads the sentence.
     await panel(page).getByTestId("bell-history-accounts").click();
+    // The field has nothing that cuts its halo, and touches no chip above it (LAYOUT-FOCUS-01).
+    expect(await haloFaults(page, '[data-testid="inbox-panel"]')).toEqual({ read: 1, faults: [] });
     await panel(page).getByTestId("bell-history-search").fill("rinominato");
     await expect(events).toHaveCount(1);
     await panel(page).getByTestId("bell-history-search").fill("");

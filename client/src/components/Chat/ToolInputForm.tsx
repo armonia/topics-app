@@ -1,20 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePaneRoom } from '../../hooks/usePaneRoom';
+import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { useT } from '../../hooks/useT';
+import { isConsentQuestion } from '../../lib/answerKeys';
+import { ARIA_MOD_ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
+import { ButtonKey } from '../../ui/primitives/Chip';
+import { OptionEnter, OptionNumber } from './AnswerHints';
+import { SendAnswer } from '../Shared/SendAnswer';
 import { clearAskDraft, readAskDraft, writeAskDraft } from './askDraft';
 import { readRecommendation } from './questionAnswers';
-import { HelpCircle, Send, ChevronRight, ArrowRight } from 'lucide-react';
+import { RECOMMENDED_CHIP, recommendedFirst } from '../../lib/recommendedAnswer';
+import { Send, ChevronRight, ArrowRight } from 'lucide-react';
 import type { ToolUserResponse, UserInputSchema, AskUserQuestionItem } from '../../types';
 import { isActionsPanel, isPlanApprovalSchema, PLAN_EDIT_KEY } from '../../../../shared/plan-decision';
 import { Select } from '../Shared/Select';
 import { OptionImage, QuestionImages } from './AskImages';
+import { AskClassChip } from './AskClassChip';
+import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
+import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
+import { AskEnabledJobs } from './AskEnabledJobs';
+import '../../lib/i18n-surface-words';
+import { FACT_SIGNALS } from '../../lib/rowState';
+const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
 
-/** Extract a human-readable message from a rejected submit. `onSubmit`
- *  rejects with `{ status, message }` on HTTP errors, but a thrown Error or
- *  anything else is possible — pull a `message` string when present. */
+/** The message of a rejected submit: `{ status, message }` on HTTP errors, but anything can be thrown. */
 function errorMessage(err: unknown): string | undefined {
   if (err && typeof err === 'object' && 'message' in err) {
     const m = (err as { message?: unknown }).message;
@@ -24,6 +36,8 @@ function errorMessage(err: unknown): string | undefined {
 }
 
 interface Props {
+  /** Drawn inside the questions deck: the deck card already says who waits and frames the form. */
+  inDeck?: boolean;
   /** The structured request the provider made. Shape is one of three
    *  flavours; the form renders accordingly. */
   schema: UserInputSchema;
@@ -63,7 +77,7 @@ interface Props {
  * agent) is severe, so every branch is straightforward and tested
  * separately.
  */
-export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionKey }: Props) {
+export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionKey, inDeck }: Props) {
   const tr = useT();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +121,7 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionK
         toolCallId={toolCallId}
         sessionKey={sessionKey}
         planText={planText}
+        inDeck={inDeck}
         submitting={submitting}
         error={error}
         onSubmit={(response) => submitAndForget(response)}
@@ -154,12 +169,10 @@ const OTHER = 'Other';
 /** What it is called for whoever reads it: a key, so it follows the choice. */
 const OTHER_LABEL_KEY = 'ask.other';
 
-// Recognising the recommended option lives in `questionAnswers.ts`: the answer
-// already given needs the same clean label.
-
 function QuestionsForm({
-  questions, toolCallId, submitting, error, onSubmit, planText, sessionKey,
+  questions: asked, toolCallId, submitting, error, onSubmit, planText, sessionKey, inDeck,
 }: {
+  inDeck?: boolean;
   questions: AskUserQuestionItem[];
   toolCallId: string;
   sessionKey?: string;
@@ -169,6 +182,7 @@ function QuestionsForm({
   planText?: string;
 }) {
   const tr = useT();
+  const questions = useMemo(() => asked.map((q) => ({ ...q, options: recommendedFirst(q.options, (o) => readRecommendation(o).isRecommended) })), [asked]);
   // Selected option labels per question (keyed by question text). "Other" is a
   // sentinel entry resolved to `otherText`. A single-select question holds at
   // most one label; a `multiSelect` one holds any number — the wire format
@@ -254,65 +268,145 @@ function QuestionsForm({
   const formRef = useRef<HTMLFormElement>(null);
   const room = usePaneRoom(formRef);
 
-  const answered = (q: AskUserQuestionItem) => {
-    const cur = selections[q.question] || [];
+  const answered = (q: AskUserQuestionItem, chosen = selections) => {
+    const cur = chosen[q.question] || [];
     if (cur.length === 0) return false;
     if (cur.includes(OTHER) && (otherText[q.question] || '').trim().length === 0) return false;
     return true;
   };
-  const allAnswered = questions.every(answered);
+  /** Goes on, or sends at the last step. `chosen` is the option given in this same gesture. */
+  function advance(chosen = selections) {
+    if (submitting) return;
+    if (!isLast) {
+      if (answered(current, chosen)) setStep((s) => Math.min(s + 1, questions.length - 1));
+      return;
+    }
+    if (!questions.every((q) => answered(q, chosen))) return;
+    const resolved: Record<string, string> = {};
+    for (const q of questions) resolved[q.question] = resolveAnswerFor(q, chosen);
+    // The correction rides in `metadata`, never in `answers`: the row
+    // reprints every answer verbatim in its one-line recap.
+    void onSubmit({
+      kind: 'questions',
+      answers: resolved,
+      ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
+      submittedAt: '',
+    });
+  }
+
+  const allAnswered = questions.every((q) => answered(q));
   const canAdvance = answered(current);
 
-  function resolveAnswerFor(q: AskUserQuestionItem): string {
-    const cur = selections[q.question] || [];
+  function resolveAnswerFor(q: AskUserQuestionItem, chosen = selections): string {
+    const cur = chosen[q.question] || [];
     return cur
       .map((l) => (l === OTHER ? (otherText[q.question] || '').trim() : l))
       .filter(Boolean)
       .join(', ');
   }
 
+  // The last step sends every answer: it is a consent when any of them is.
+  const consent = isPlanApprovalSchema({ kind: 'questions', questions }) || (isLast ? questions : [current]).some(isConsentQuestion);
+  const marked = selections[current.question] ?? [];
+  const markedAt = marked[0] === OTHER ? current.options.length : current.options.findIndex((o) => o.label === marked[0]);
+  const recommended = current.options.findIndex((o) => readRecommendation(o).isRecommended);
+  const at = useAnswerKeys(formRef, {
+    id: `${toolCallId}:${step}`,
+    recommended: recommended < 0 ? null : recommended,
+    picked: current.multiSelect || markedAt < 0 ? null : markedAt,
+    multi: current.multiSelect,
+    consent,
+    canSend: isLast ? allAnswered : canAdvance,
+    busy: submitting,
+    blocking: true,
+    onPick: (i) => toggle(current, current.options[i]!.label),
+    onAnswer: (i) => {
+      const chosen = { ...selections, [current.question]: [current.options[i]!.label] };
+      setSelections(chosen);
+      advance(chosen);
+    },
+    onSend: () => advance(),
+  });
+
+  /* «Altro» — sempre disponibile, come vuole il contratto della SDK,
+                e con la casella SEMPRE APERTA: la risposta che le opzioni non
+                prevedono è quella che costa di più da dare, e farla precedere
+                da un pallino da spuntare è un ostacolo messo proprio lì.
+                Scrivere seleziona; svuotare annulla.
+
+                L'ECCEZIONE è la scelta su un piano. Lì dall'altra parte non c'è
+                nessun modello che legga la prosa: la risposta la interpretiamo
+                noi confrontandola con due etichette esatte
+                (`shared/plan-decision.ts`), quindi qualunque cosa scrivessi che
+                non sia «Approva ed esegui» varrebbe RIFIUTO — e il testo
+                scritto sparirebbe senza che nessuno lo legga. È la stessa
+                ragione per cui il composer non accetta prosa su questa domanda
+                (`answerFromText`): qui la si prende premendo.
+
+     In the deck it sits UNDER the scrolling list, never over it: no option
+     is covered, and on a narrow screen it stays within reach. */
+  function otherAnswer(q: AskUserQuestionItem) {
+    if (isPlanApprovalSchema({ kind: 'questions', questions: [q] })) return null;
+    const qIdx = questions.indexOf(q);
+    const inputType = q.multiSelect ? 'checkbox' : 'radio';
+    return (
+      <div data-testid="ask-other" data-answer-field="" key={`${toolCallId}-q-${qIdx}-other`} className="shrink-0">
+      <label className="flex min-w-0 break-words [overflow-wrap:anywhere] items-center gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+        <input
+          type={inputType}
+          name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
+          value={OTHER}
+          checked={picked(q.question, OTHER)}
+          onChange={() => toggle(q, OTHER)}
+          disabled={submitting}
+        />
+        <OptionNumber at={q.options.length} on={at === q.options.length} />
+        {/* The label of a confirmation is long: on a phone the field goes under it instead of shrinking to a column. */}
+        <div className={`flex flex-1 min-w-0 items-center gap-2 ${q.confirmation ? 'flex-wrap' : ''}`}>
+          <div className="text-app-text">{tr(q.confirmation ? 'ask.confirm.other' : OTHER_LABEL_KEY)}</div>
+          <textarea
+            value={otherText[q.question] || ''}
+            onChange={(e) => writeOther(q, e.target.value)}
+            disabled={submitting}
+            rows={1}
+            placeholder={tr('ask.answerPlaceholder')}
+            data-testid={`ask-other-input-${qIdx}`}
+            className={`${q.confirmation ? 'min-w-48' : 'min-w-0'} flex-1 [field-sizing:content] max-h-[6lh] text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none`}
+          />
+        </div>
+      </label>
+      </div>
+    );
+  }
+
   return (
     <form
       ref={formRef}
-      style={room !== null ? { maxHeight: room } : undefined}
+      style={inDeck ? { maxHeight: questionImageRefs(questions).length > 0 ? 'calc(var(--visible-h) * 0.65)' : 'min(26rem, calc(var(--visible-h) * 0.38))' } : room !== null ? { maxHeight: room } : undefined}
       onSubmit={(e) => {
         e.preventDefault();
-        if (submitting) return;
-        // Non è l'ultima: il tasto porta avanti, non invia. Un Invio dalla
-        // tastiera finisce qui dentro come il click, quindi il passo si fa in
-        // un posto solo.
-        if (!isLast) {
-          if (canAdvance) setStep((s) => Math.min(s + 1, questions.length - 1));
-          return;
-        }
-        if (!allAnswered) return;
-        const resolved: Record<string, string> = {};
-        for (const q of questions) resolved[q.question] = resolveAnswerFor(q);
-        // The correction rides in `metadata`, never in `answers`: the row
-        // reprints every answer verbatim in its one-line recap.
-        onSubmit({
-          kind: 'questions',
-          answers: resolved,
-          ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
-          submittedAt: '',
-        });
+        advance();
       }}
       // A column with a cap: header and buttons stay put, the questions scroll
       // in the middle. The cap is the pane's room (`usePaneRoom`); outside a
       // pane, the fallback one.
-      className="flex flex-col gap-3 max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={inDeck ? 'flex flex-col gap-3 outline-none min-h-0 min-w-0 max-w-full overflow-y-auto' : `flex flex-col gap-3 outline-none max-h-[min(32rem,80dvh)] min-w-0 max-w-full bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
       data-testid={`tool-input-form-${toolCallId}`}
     >
-      <div className="flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-        <HelpCircle size={12} />
-        <span>{tr('tool.agentWaits')}</span>
+      {/* In the deck the card header already says the agent waits: one title, so only the step counter stays. */}
+      {(!inDeck || stepped) && <div className={`flex shrink-0 items-center gap-1.5 text-mini font-medium uppercase tracking-wide ${ASKS.ink}`}>
+        {!inDeck && <ASKS.sign size={12} />}
+        {!inDeck && <span>{tr('tool.agentWaits')}</span>}
         {stepped && (
           <span className="ml-auto normal-case tracking-normal text-app-text-muted" data-testid="ask-step-progress">
-            {step + 1} di {questions.length}
+            {tr('ask.step', { n: step + 1, total: questions.length })}
           </span>
         )}
-      </div>
-      <div data-testid="ask-form-body" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1">
+      </div>}
+      {/* In the deck the end of the list fades while options are hidden below (ASK-14). */}
+      <div className={inDeck ? 'popover-more flex flex-col min-h-24 flex-1' : 'contents'}>
+      {/* Keyed on the step: each question opens at the top of its list. */}
+      <div key={step} data-testid="ask-form-body" className={`${inDeck ? 'min-h-24' : 'min-h-0'} flex-1 space-y-3 overflow-y-auto overscroll-contain -mx-1 px-1`}>
       {/* The plan, above the two choices: read it, correct it, approve it.
           Correcting is NOT answering: the decision stays the two buttons, and
           Enter in here breaks the line instead of approving. */}
@@ -342,7 +436,7 @@ function QuestionsForm({
         <div className="text-mini text-app-text-muted space-y-0.5" data-testid="ask-step-recap">
           {questions.slice(0, step).map((q, i) => (
             <div key={`${toolCallId}-recap-${i}`} className="truncate">
-              <span className="uppercase tracking-wide">{q.header || `Domanda ${i + 1}`}</span>
+              <span className="uppercase tracking-wide">{q.header || tr('ask.questionNumber', { n: i + 1 })}</span>
               <ArrowRight className="mx-1.5 inline-block w-3 h-3 align-[-2px]" aria-hidden="true" />
               <span className="text-app-text">{resolveAnswerFor(q) || '-'}</span>
             </div>
@@ -353,13 +447,13 @@ function QuestionsForm({
         const qIdx = questions.indexOf(q);
         const inputType = q.multiSelect ? 'checkbox' : 'radio';
         return (
-        <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5">
+        <fieldset key={`${toolCallId}-q-${qIdx}`} className="space-y-1.5 min-w-0 max-w-full">
           {/* Type scale: the question and its options are the CHAT's content —
               something to read and act on — so they sit at the message body
-              size (13px, see MessageBubble), not at the 10-11px log chrome the
-              surrounding tool row uses. Only the eyebrow/header/hint stay
+              scale (question `title`, options `body-lg`, descriptions `prose`),
+              not at the 10-11px log chrome the surrounding tool row uses. Only the eyebrow/header/hint stay
               small, because those are labels about the content, not content. */}
-          <legend className="text-prose leading-snug font-medium text-app-text">
+          <legend className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-title leading-snug font-semibold text-app-text">
             {/* Una domanda su più righe è una domanda più il suo CONTESTO: il
                 permesso mette sotto al nome dello strumento gli argomenti con
                 cui verrebbe eseguito. Renderizzate di fila collasserebbero in
@@ -370,8 +464,9 @@ function QuestionsForm({
                 {q.header}
               </span>
             )}
+            <AskClassChip askClass={q.class} className="ml-2 align-middle font-normal" />
             {q.multiSelect && (
-              <span className="ml-2 text-mini normal-case tracking-normal text-app-text-muted">(scelta multipla)</span>
+              <span className="ml-2 text-mini normal-case tracking-normal text-app-text-muted">{tr('ask.multiSelect')}</span>
             )}
             {q.question.includes('\n') && (
               <div
@@ -382,8 +477,9 @@ function QuestionsForm({
               </div>
             )}
           </legend>
-          {q.images && q.images.length > 0 && <QuestionImages images={q.images} />}
-          <div className="space-y-0.5">
+          <QuestionImages question={q} />
+          <div className="@container space-y-0.5">
+            <div className={optionsInRow(q) ? PHOTO_ROW : 'space-y-0.5'}>
             {(() => {
               // Il consiglio è UNO: la prima opzione marcata vince, le altre
               // tornano opzioni normali. Tre «consigliato» non consigliano.
@@ -393,8 +489,8 @@ function QuestionsForm({
                 const showRec = rec.isRecommended && !already;
                 if (showRec) already = true;
                 return (
-              <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`}>
-              <label className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
+              <div key={`${toolCallId}-q-${qIdx}-o-${oIdx}`} className={optionsInRow(q) ? 'shrink-0 @md:w-min @md:min-w-40' : undefined}>
+              <label className={`flex min-w-0 break-words [overflow-wrap:anywhere] items-start gap-2 text-body-lg cursor-pointer hover:bg-app-hover rounded px-1.5 py-1 ${opt.image ? 'flex-wrap' : ''}`}>
                 <input
                   type={inputType}
                   name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
@@ -403,15 +499,18 @@ function QuestionsForm({
                   onChange={() => toggle(q, opt.label)}
                   disabled={submitting}
                   className="mt-0.75"
+                  data-answer-option={oIdx}
+                  aria-keyshortcuts={oIdx < 9 ? String(oIdx + 1) : undefined}
                 />
+                <span className="flex h-[1lh] items-center"><OptionNumber at={oIdx} on={at === oIdx} /></span>
                 <div className="flex-1 min-w-0">
                   <div className="text-app-text flex items-center gap-1.5 flex-wrap">
-                    <span>{rec.label}</span>
+                    <span className="min-w-0 max-w-full break-words [overflow-wrap:anywhere]">{rec.label}</span>
                     {showRec && (
                       <span
                         data-testid="ask-recommended"
                         title={tr('ask.recommended.hint')}
-                        className="text-mini leading-none uppercase tracking-wide px-1.5 py-0.5 rounded bg-primary/12 text-primary"
+                        className={`text-mini leading-none uppercase tracking-wide px-1.5 py-0.5 rounded ${RECOMMENDED_CHIP}`}
                       >
                         {tr('ask.recommended')}
                       </span>
@@ -420,11 +519,17 @@ function QuestionsForm({
                   {/* Wraps instead of truncating: the description is often the
                       only thing that distinguishes two options. */}
                   {opt.description && (
-                    <div className="text-compact leading-snug text-app-text-muted">{opt.description}</div>
+                    <div className="text-prose leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
                   )}
-                  {opt.image && <OptionImage image={opt.image} label={rec.label} />}
                 </div>
+                {!q.multiSelect && !consent && <span className="flex h-[1lh] items-center"><OptionEnter on={at === oIdx} consent={false} /></span>}
+                {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
               </label>
+              {sessionKey && opt.enable_job_ids && opt.enable_job_ids.length > 0 && (
+                <div className="pl-7 pr-1.5 pb-1">
+                  <AskEnabledJobs sessionKey={sessionKey} toolCallId={toolCallId} jobIds={opt.enable_job_ids} />
+                </div>
+              )}
               {/* Outside the label: following a card's link must not pick the option. */}
               {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
                 <div className="pl-7 pr-1.5 pb-1">
@@ -435,50 +540,15 @@ function QuestionsForm({
                 );
               });
             })()}
-            {/* «Altro» — sempre disponibile, come vuole il contratto della SDK,
-                e con la casella SEMPRE APERTA: la risposta che le opzioni non
-                prevedono è quella che costa di più da dare, e farla precedere
-                da un pallino da spuntare è un ostacolo messo proprio lì.
-                Scrivere seleziona; svuotare annulla.
-
-                L'ECCEZIONE è la scelta su un piano. Lì dall'altra parte non c'è
-                nessun modello che legga la prosa: la risposta la interpretiamo
-                noi confrontandola con due etichette esatte
-                (`shared/plan-decision.ts`), quindi qualunque cosa scrivessi che
-                non sia «Approva ed esegui» varrebbe RIFIUTO — e il testo
-                scritto sparirebbe senza che nessuno lo legga. È la stessa
-                ragione per cui il composer non accetta prosa su questa domanda
-                (`answerFromText`): qui la si prende premendo. */}
-            {!isPlanApprovalSchema({ kind: 'questions', questions: [q] }) && (
-            <label className="flex items-start gap-2 text-prose cursor-pointer hover:bg-app-hover rounded px-1.5 py-1">
-              <input
-                type={inputType}
-                name={q.multiSelect ? undefined : `${toolCallId}-q-${qIdx}`}
-                value={OTHER}
-                checked={picked(q.question, OTHER)}
-                onChange={() => toggle(q, OTHER)}
-                disabled={submitting}
-                className="mt-0.75"
-              />
-              <div className="flex-1 min-w-0">
-                <div className="text-app-text">{tr(OTHER_LABEL_KEY)}</div>
-                <textarea
-                  value={otherText[q.question] || ''}
-                  onChange={(e) => writeOther(q, e.target.value)}
-                  disabled={submitting}
-                  rows={2}
-                  placeholder={tr('ask.answerPlaceholder')}
-                  data-testid={`ask-other-input-${qIdx}`}
-                  className="mt-1 w-full text-prose bg-surface border border-app-border rounded px-2 py-1.5 resize-none"
-                />
-              </div>
-            </label>
-            )}
+            </div>
+            {!inDeck && otherAnswer(q)}
           </div>
         </fieldset>
         );
       })}
       </div>
+      </div>
+      {inDeck && (stepped ? [current] : questions).map(otherAnswer)}
       {error && (
         <div className="shrink-0 text-compact text-red-500 bg-red-500/5 rounded px-2 py-1">{error}</div>
       )}
@@ -498,10 +568,13 @@ function QuestionsForm({
           type="submit"
           disabled={(isLast ? !allAnswered : !canAdvance) || submitting}
           data-testid={isLast ? 'ask-submit' : 'ask-step-next'}
+          data-answer-send=""
+          aria-keyshortcuts={ARIA_MOD_ENTER}
           className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:text-app-text-muted disabled:cursor-not-allowed transition-colors"
         >
           {submitting ? <Spinner size={11} box={13} tone="current" /> : isLast ? <Send size={13} /> : <ChevronRight size={13} />}
           {submitting ? tr('ask.sending') : isLast ? tr('ask.send') : tr('ask.next')}
+          <ButtonKey keys={MOD_ENTER} tone={(isLast ? allAnswered : canAdvance) && !submitting ? 'fill' : 'plain'} />
         </button>
       </div>
     </form>
@@ -527,11 +600,22 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
   const [jsonText, setJsonText] = useState(() => savedElicit?.jsonText ?? '');
   useEffect(() => { writeAskDraft(toolCallId, { values, jsonText }); }, [toolCallId, values, jsonText]);
 
+  const allRequiredFilled = (fields ?? []).every((f) => {
+    if (!f.required) return true;
+    const v = values[f.name];
+    if (f.type === 'boolean') return typeof v === 'boolean';
+    return v !== undefined && v !== '' && v !== null;
+  });
+
+  const formRef = useRef<HTMLFormElement>(null);
+  useAnswerKeys(formRef, { id: toolCallId, canSend: allRequiredFilled, busy: submitting, blocking: true, onSend: () => formRef.current?.requestSubmit() });
+
   // If we couldn't extract any fields, fall back to a raw JSON textarea —
   // the user can still answer, even if the form is less helpful.
   if (!fields) {
     return (
       <form
+        ref={formRef}
         onSubmit={(e) => {
           e.preventDefault();
           if (submitting) return;
@@ -540,7 +624,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
           catch { parsed = jsonText; /* fall back to raw string */ }
           onSubmit(parsed);
         }}
-        className="space-y-2 bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+        className={`space-y-2 outline-none bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
       >
         {message && <div className="text-prose leading-snug text-app-text">{message}</div>}
         <textarea
@@ -553,30 +637,21 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
         />
         {error && <div className="text-compact text-red-500">{error}</div>}
         <div className="flex justify-end">
-          <button type="submit" disabled={submitting} className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:cursor-not-allowed">
-            {submitting ? <Spinner size={11} box={13} tone="current" /> : <Send size={13} />}
-            {submitting ? tr('ask.sending') : tr('ask.send')}
-          </button>
+          <SendAnswer submitting={submitting} ready />
         </div>
       </form>
     );
   }
 
-  const allRequiredFilled = fields.every((f) => {
-    if (!f.required) return true;
-    const v = values[f.name];
-    if (f.type === 'boolean') return typeof v === 'boolean';
-    return v !== undefined && v !== '' && v !== null;
-  });
-
   return (
     <form
+      ref={formRef}
       onSubmit={(e) => {
         e.preventDefault();
         if (!allRequiredFilled || submitting) return;
         onSubmit(values);
       }}
-      className="space-y-2 bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={`space-y-2 outline-none bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
       data-testid={`tool-input-form-${toolCallId}`}
     >
       {message && <div className="text-prose leading-snug text-app-text">{message}</div>}
@@ -633,10 +708,7 @@ function ElicitationForm({ requestedSchema, message, toolCallId, submitting, err
       ))}
       {error && <div className="text-compact text-red-500">{error}</div>}
       <div className="flex justify-end">
-        <button type="submit" disabled={!allRequiredFilled || submitting} className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:cursor-not-allowed">
-          {submitting ? <Spinner size={11} box={13} tone="current" /> : <Send size={13} />}
-          {submitting ? tr('ask.sending') : tr('ask.send')}
-        </button>
+        <SendAnswer submitting={submitting} ready={allRequiredFilled} />
       </div>
     </form>
   );
@@ -695,17 +767,20 @@ function RawForm({
   const tr = useT();
   const [text, setText] = useState(() => readAskDraft(toolCallId)?.text ?? '');
   useEffect(() => { writeAskDraft(toolCallId, { text }); }, [toolCallId, text]);
+  const formRef = useRef<HTMLFormElement>(null);
+  useAnswerKeys(formRef, { id: toolCallId, canSend: !!text.trim(), busy: submitting, blocking: true, onSend: () => formRef.current?.requestSubmit() });
   return (
     <form
+      ref={formRef}
       onSubmit={(e) => {
         e.preventDefault();
         if (submitting || !text.trim()) return;
         onSubmit(text);
       }}
-      className="space-y-2 bg-app-hover/30 border border-amber-500/25 rounded-md px-3 py-2.5 mt-1.5"
+      className={`space-y-2 outline-none bg-app-hover/30 border ${ASKS.edge} rounded-md px-3 py-2.5 mt-1.5`}
     >
-      <div className="flex items-center gap-1.5 text-mini font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
-        <HelpCircle size={12} />
+      <div className={`flex items-center gap-1.5 text-mini font-medium uppercase tracking-wide ${ASKS.ink}`}>
+        <ASKS.sign size={12} />
         <span>{tr('tool.agentWaits')}</span>
       </div>
       <textarea
@@ -718,10 +793,7 @@ function RawForm({
       />
       {error && <div className="text-compact text-red-500">{error}</div>}
       <div className="flex justify-end">
-        <button type="submit" disabled={submitting || !text.trim()} className="flex items-center gap-1.5 px-3.5 py-1.5 text-prose font-medium rounded-md bg-primary text-white hover:bg-primary-hover disabled:bg-app-text-muted/30 disabled:cursor-not-allowed">
-          {submitting ? <Spinner size={11} box={13} tone="current" /> : <Send size={13} />}
-          {submitting ? tr('ask.sending') : tr('ask.send')}
-        </button>
+        <SendAnswer submitting={submitting} ready={!!text.trim()} />
       </div>
     </form>
   );

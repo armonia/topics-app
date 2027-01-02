@@ -103,13 +103,29 @@ export async function layoutViolations(
       ),
     ).filter((e) => visible(e) && !(e as HTMLButtonElement).disabled && !e.parentElement?.closest("button, a[href], [role=button]"));
 
+    /** Scrolled out of its own list: not drawn there, so no finger and no band
+     *  can meet it. A row still partly inside the list counts as before. */
+    const scrolledAway = (e: Element) => {
+      const r = e.getBoundingClientRect();
+      for (let p: Element | null = e; p && p !== document.body; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        // A fixed box is not cut by the lists around it.
+        if (s.position === "fixed") return false;
+        if (p !== e && (s.overflowY === "auto" || s.overflowY === "scroll")) {
+          const c = p.getBoundingClientRect();
+          if (r.bottom <= c.top || r.top >= c.bottom) return true;
+        }
+      }
+      return false;
+    };
+
     // What a finger can reach: a pane drawn under the phone's column is behind
     // it. Only the overlap rule is limited to these; size and safe area are
     // checked on every target on screen, covered or not, so a button hidden
     // under the island's veil is still red.
     // Any part on screen counts: a target pushed 2px above the top edge is in the
     // status bar, not off screen (the Profile's reopen button hid there, 10/12).
-    const onScreen = targets;
+    const onScreen = targets.filter((e) => !scrolledAway(e));
     const reachable = onScreen.filter((e) => {
       const r = e.getBoundingClientRect();
       if (r.top < 0 || r.bottom > vh || r.left < 0 || r.right > vw) return false;
@@ -248,12 +264,24 @@ export async function expectSoundLayout(page: Page, view: string, opts: { touch:
 }
 
 /**
+ * Whether a focused field with no ring is a defect. One exception: a field that
+ * declares itself the only one of its surface (`data-sole-field`) and really is
+ * the single visible text field of its dialog, where the caret is mark enough.
+ * `dialogFields` is null when no dialog holds it.
+ */
+export function lacksFocusRing(field: { ring: boolean; declaredSole: boolean; dialogFields: number | null }): boolean {
+  return !field.ring && !(field.declaredSole && field.dialogFields === 1);
+}
+
+const TEXT_FIELDS = "input:not([type=hidden]):visible, textarea:visible, [contenteditable=true]:visible";
+
+/**
  * The pictures are taken with nothing focused (the ring depends on timing), so
  * the keyboard focus is checked here instead: every visible text field shows an
- * outline or a ring when it takes focus from the keyboard.
+ * outline or a ring when it takes focus from the keyboard (see `lacksFocusRing`).
  */
 export async function expectVisibleFocus(page: Page, view: string): Promise<void> {
-  const fields = page.locator("input:not([type=hidden]):visible, textarea:visible, [contenteditable=true]:visible");
+  const fields = page.locator(TEXT_FIELDS);
   const missing: string[] = [];
   for (const field of await fields.all()) {
     await field.focus();
@@ -269,7 +297,10 @@ export async function expectVisibleFocus(page: Page, view: string): Promise<void
       }
       return outline || shadow || parentRing;
     });
-    if (!ring) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}] shows no focus ring`));
+    const declaredSole = (await field.getAttribute("data-sole-field")) !== null;
+    const dialog = field.locator('xpath=ancestor::*[@role="dialog"][1]');
+    const dialogFields = (await dialog.count()) > 0 ? await dialog.locator(TEXT_FIELDS).count() : null;
+    if (lacksFocusRing({ ring, declaredSole, dialogFields })) missing.push(await field.evaluate((e) => `${e.tagName.toLowerCase()}[${e.getAttribute("aria-label") ?? e.getAttribute("placeholder") ?? ""}] shows no focus ring`));
   }
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   const r = ratchet(view, missing, KNOWN.filter((k) => k.line.endsWith("shows no focus ring")));

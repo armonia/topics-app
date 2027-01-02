@@ -1,6 +1,6 @@
 import type { ReactNode, Ref, KeyboardEventHandler, MouseEventHandler, CSSProperties } from 'react';
 import { X } from 'lucide-react';
-import { atTopAttrs, doorSheetBox, useDoorSheetRadius } from '../../lib/doorSheet';
+import { doorSheetBox, useDoorSheetRadius } from '../../lib/doorSheet';
 import { Z_POPOVER } from '../../lib/popoverStyles';
 import { SheetGrabber } from './SheetGrabber';
 
@@ -17,7 +17,7 @@ import { SheetGrabber } from './SheetGrabber';
  *   - CONCENTRIC CORNERS: the bottom radius is the display's minus the inset,
  *     the same maths as the bar (`lib/safeAreaArc`), so the curves are parallel;
  *   - the same grabber, header (`DoorSheetHeader`) and scrolling body
- *     (`DoorSheetBody`, fading under the header like every other scroller).
+ *     (`DoorSheetBody`, from the header's line to the sheet's edge, no fade).
  *
  * The geometry lives here only; `e2e/door-sheets.spec.ts` fails if two doors
  * ever diverge.
@@ -25,7 +25,7 @@ import { SheetGrabber } from './SheetGrabber';
 
 export interface DoorSheetProps {
   panelRef?: Ref<HTMLDivElement>;
-  role?: 'menu' | 'listbox' | 'dialog';
+  role?: 'menu' | 'listbox' | 'dialog' | 'group' | 'tooltip';
   ariaLabel?: string;
   ariaModal?: boolean;
   testId?: string;
@@ -80,6 +80,7 @@ export function DoorSheetHeader({ title, actions, onClose, closeLabel }: {
           onClick={onClose}
           aria-label={closeLabel}
           data-testid="door-sheet-close"
+          data-dialog-close=""
           className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-md text-app-text-secondary hover:bg-app-hover hover:text-app-text"
         >
           <X size={20} aria-hidden="true" />
@@ -89,7 +90,7 @@ export function DoorSheetHeader({ title, actions, onClose, closeLabel }: {
   );
 }
 
-/** The scrolling part: it fades into its edges, like every scroller under chrome. */
+/** The scrolling part: it starts on the header's line and runs to the sheet's own edge. */
 export function DoorSheetBody({ children, className = '', bodyRef, role, ariaLabel, testId }: {
   children: ReactNode;
   className?: string;
@@ -99,7 +100,7 @@ export function DoorSheetBody({ children, className = '', bodyRef, role, ariaLab
   testId?: string;
 }) {
   return (
-    <div ref={bodyRef} role={role} aria-label={ariaLabel} data-testid={testId} {...atTopAttrs} className={`edge-fade min-h-0 flex-1 overflow-y-auto overscroll-contain ${className}`}>
+    <div ref={bodyRef} role={role} aria-label={ariaLabel} data-testid={testId} className={`door-sheet-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain ${className}`}>
       {children}
     </div>
   );

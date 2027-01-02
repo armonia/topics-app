@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { LAYOUT_MOBILE_WIDTH } from "../../../client/src/hooks/useMobile";
 import { openPhoneHomeTools } from "./phone-home-tools";
+import { pressUserCard } from "./user-card";
 
 /**
  * THE ONE DOOR OF THE CHROME, opened through the gesture a person makes.
@@ -43,14 +44,14 @@ export async function openProfileMenu(page: Page): Promise<void> {
     const onScreen = async () => ((await trigger.boundingBox())?.x ?? -1) >= 0;
     await trigger.waitFor({ state: "attached", timeout: 20_000 });
     if (!(await onScreen())) {
-      const reopen = page.locator('[data-testid="sidebar-reopen"], [title^="Expand sidebar"]').filter({ visible: true }).first();
+      const reopen = page.locator('[data-testid="sidebar-reopen"], [title^="Apri la colonna"]').filter({ visible: true }).first();
       if (await reopen.count()) await reopen.click();
       else await page.keyboard.press("ControlOrMeta+b");
       await expect.poll(onScreen, { timeout: 10_000 }).toBe(true);
     }
   }
   await expect(trigger).toBeVisible({ timeout: 15_000 });
-  await trigger.click();
+  await pressUserCard(trigger);
   await expect(rows).toBeVisible({ timeout: 15_000 });
 }
 
@@ -116,23 +117,15 @@ export async function closeProfileMenu(page: Page): Promise<void> {
 }
 
 /**
- * WHAT THE COLUMN SHOWS, one level in.
+ * WHAT THE COLUMN SHOWS: archived and order.
  *
- * «Show archived» and the view mode were two flat rows of the menu and are now
- * inside the row that groups them by subject (`topics-menu-view`), which
- * carries the current state in its tail. Both are still one component, so this
- * is the gesture, and the specs address them by testid rather than by the label
- * they happen to have in the current view: `topics-menu-archived` and
- * `topics-menu-view-mode`.
+ * They are on the «Sidebar» page of the Settings, two presses from anywhere.
+ * The specs address them by testid: `settings-archived` and `settings-order`.
  */
 export async function openColumnViewMenu(page: Page): Promise<void> {
   await openProfileMenu(page);
-  const row = page.locator('[data-testid="topics-menu-view"]');
-  await expect(row).toBeVisible({ timeout: 15_000 });
-  if ((await page.getByTestId("topics-menu-view-menu").count()) === 0) {
-    await row.click();
-  }
-  await expect(page.getByTestId("topics-menu-view-menu")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("topics-menu-settings-sidebar").click();
+  await expect(page.getByTestId("settings-section-sidebar")).toBeVisible({ timeout: 15_000 });
   await page.mouse.move(0, 0);
 }
 

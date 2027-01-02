@@ -85,9 +85,9 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
     await expect(breadcrumb).toBeVisible({ timeout: 5000 });
 
-    // Breadcrumb should show path segments including "src" and "index.ts"
+    // The folders are on the bar, the name is on the tab (CHROME-UNDER-04).
     await expect(breadcrumb).toContainText("src");
-    await expect(breadcrumb).toContainText("index.ts");
+    await expect(page.locator('[role="tab"][data-active="true"]').filter({ hasText: /index\.ts/ }).first()).toBeVisible();
 
     // Click on the "src" breadcrumb segment to open dropdown with sibling files
     const srcSegment = breadcrumb.getByRole("button", { name: "src" });
@@ -107,7 +107,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     // entrambi gli esiti» e «l'interazione e' verificata dal fatto che il click
     // non da' errore». Non era vero: un click che non fa NULLA non da' errore, e
     // il test sarebbe rimasto verde comunque.
-    const dropdownItems = page.locator('[class*="max-h-75"] button');
+    const dropdownItems = page.getByTestId("breadcrumb-menu").getByTestId("breadcrumb-choice");
     await expect
       .poll(async () => (await dropdownItems.allInnerTexts()).join(" "), {
         timeout: 10_000,
@@ -147,7 +147,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     // Only the active editor's breadcrumb is visible.
     const breadcrumb = page.locator('[data-testid="breadcrumb-nav"]:visible');
     await expect(breadcrumb).toBeVisible({ timeout: 5000 });
-    await expect(breadcrumb).toContainText("index.ts");
+    await expect(page.locator('[role="tab"][data-active="true"]').filter({ hasText: /index\.ts/ }).first()).toBeVisible();
 
     // Si apre il dropdown dell'ULTIMO segmento (`index.ts`), la cui directory
     // padre e' `src/`: dentro c'e' solo `index.ts`.
@@ -162,12 +162,12 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     // di provare: il dropdown della radice confrontato con... il dropdown della
     // radice. Due directory DIVERSE servono, o non c'e' nessuna cache da
     // invalidare.
-    const indexSegment = breadcrumb.getByRole("button", { name: "index.ts" });
+    const indexSegment = breadcrumb.getByTestId("breadcrumb-door").last();
     await indexSegment.click();
 
     // DropdownPortal renders at page level. Il segnale che l'API ha risposto è
     // la prima voce a schermo, non 500ms di attesa al buio.
-    const dropdownItems = page.locator('[class*="max-h-75"] button');
+    const dropdownItems = page.getByTestId("breadcrumb-menu").getByTestId("breadcrumb-choice");
     await expect
       .poll(async () => (await dropdownItems.allInnerTexts()).join(" "), { timeout: 10_000 })
       .toContain("index.ts");
@@ -187,7 +187,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     await readmeItem.click();
 
     // Wait for breadcrumb to update to the root-level file path
-    await expect(breadcrumb).toContainText("package.json");
+    await expect(page.locator('[role="tab"][data-active="true"]').filter({ hasText: /package\.json/ }).first()).toBeVisible();
 
     // The breadcrumb now shows a root-level path, so the directory context is different
     // Click the first segment (project root) to open its dropdown
@@ -202,7 +202,7 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     // Prima si contavano le voci e si pretendeva `>= 3`, e il conteggio del primo
     // dropdown veniva catturato in una variabile mai confrontata con niente — era
     // l'unico pezzo che avrebbe legato il controllo al nome del test.
-    const rootDropdownItems = page.locator('[class*="max-h-75"] button');
+    const rootDropdownItems = page.getByTestId("breadcrumb-menu").getByTestId("breadcrumb-choice");
     await expect
       .poll(async () => (await rootDropdownItems.allInnerTexts()).join(" "), { timeout: 10_000 })
       .toContain("package.json");
@@ -301,12 +301,12 @@ test.describe("File Explorer — breadcrumb e processi", () => {
     const devScript = scriptRunner.locator("span").filter({ hasText: "dev" }).first();
     await expect(devScript).toBeVisible();
 
-    // Verify running state: green pulse indicator
-    const runningIndicator = scriptRunner.locator('.animate-pulse');
+    // Verify running state: the working loader (a canvas), not a pulsing dot
+    const runningIndicator = scriptRunner.locator('canvas').first();
     await expect(runningIndicator).toBeVisible({ timeout: 5000 });
 
     // Click stop button
-    const stopBtn = scriptRunner.locator('button[title="Stop"]');
+    const stopBtn = scriptRunner.locator('button[title="Ferma"]');
     await expect(stopBtn).toBeVisible();
     await stopBtn.click();
 

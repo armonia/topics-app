@@ -10,11 +10,11 @@
  * trigger «+»), non solo dalla tessera: qui sono al loro posto, e nessuno deve
  * importare un componente per sapere quanto è alta una riga.
  */
-import { ROW_GLYPH_SLOT, ROW_H } from '../../lib/selectionStyles';
+import { ROW_GLYPH_SLOT } from '../../lib/selectionStyles';
 
 /**
  * L'altezza di una tessera — che è quella di una RIGA, perché una tessera è una
- * riga: {@link ROW_H}, 44 col dito e 34 col mouse.
+ * riga (`ROW_ONE`, 32 col mouse); col dito 44, il minimo di un bersaglio da solo.
  *
  * Era `h-9 max-md:h-11`, cioè 36/44: d'accordo col dito e due pixel più alta
  * col mouse. Due pixel nella stessa colonna, fra card impilate una sull'altra —
@@ -37,7 +37,7 @@ import { ROW_GLYPH_SLOT, ROW_H } from '../../lib/selectionStyles';
  * Tenendo insieme le due, l'invariante decideva l'ALTEZZA della tessera a
  * partire dal rientro del suo bottone: la coda che muove il cane.
  */
-export const PINNED_TILE_H = ROW_H;
+export const PINNED_TILE_H = 'h-11 md:h-8 coarse:h-11';
 
 /**
  * Il contenitore che la tessera MISURA per decidere se è una riga o un
@@ -99,7 +99,7 @@ export const PINNED_TILE_ACTION_SLOT = 'w-9 md:w-7';
  * `chromeRowInset(box)` sopra e sotto — 6 e 6. Stessa idea, un piano più giù:
  * qui l'aria verticale è `(altezza − box) / 2`, e il rientro destro la copia.
  *
- * Quindi **3 col mouse e 4 col dito**, e non è un ritorno alle due costanti di
+ * Quindi **2 col mouse e 4 col dito**, e non è un ritorno alle due costanti di
  * un tempo: allora erano due numeri per far tornare un'invariante scelta a
  * mano, adesso sono lo stesso calcolo su due altezze diverse. Il verso è quello
  * giusto — l'altezza la decide la RIGA, il rientro segue.
@@ -107,7 +107,7 @@ export const PINNED_TILE_ACTION_SLOT = 'w-9 md:w-7';
  * Letterali per la ragione di sempre (Tailwind legge il sorgente come testo), e
  * ricalcolati da `pinnedTileMetrics.test.ts` a partire da altezza e box.
  */
-export const PINNED_TILE_ACTION_INSET_CLASS = 'right-[4px] md:right-[3px]';
+export const PINNED_TILE_ACTION_INSET_CLASS = 'right-[4px] md:right-[2px]';
 
 /**
  * THE TWO FORMS OF A PINNED TILE, and the alignment each one implies.

@@ -1,6 +1,7 @@
 /**
  * @covers TABOPEN-01
  */
+import { REVEAL_LINKED_EVENT } from './revealLinked';
 import { describe, test, expect, beforeEach, afterAll } from 'bun:test';
 import {
   buildTabLinkForTarget,
@@ -54,6 +55,8 @@ class StubCustomEvent {
 
 function stubWindow(href: string) {
   const events: Array<{ type: string; detail: unknown }> = [];
+  // Every successful opening ends by saying so (`lib/revealLinked`): counted apart, or each sequence below would repeat it.
+  const reveals: string[] = [];
   const u0 = new URL(href);
   const sync = (url: string) => {
     const u = new URL(url);
@@ -64,14 +67,14 @@ function stubWindow(href: string) {
   };
   g.window = {
     location: { origin: u0.origin, href: u0.href, pathname: u0.pathname, search: u0.search },
-    dispatchEvent: (e) => { events.push({ type: e.type, detail: e.detail }); return true; },
+    dispatchEvent: (e) => { if (e.type === REVEAL_LINKED_EVENT) reveals.push(events.at(-1)?.type ?? ''); else events.push({ type: e.type, detail: e.detail }); return true; },
     history: { replaceState: (_s, _t, url) => sync(url) },
     // Niente localStorage: il lettore dei layout di progetto degrada a vuoto,
     // che è esattamente il caso "nessun progetto ospita questa pane".
     localStorage: undefined,
   };
   g.CustomEvent = StubCustomEvent;
-  return { events };
+  return { events, reveals };
 }
 
 /**
@@ -124,7 +127,13 @@ afterAll(() => {
   (globalThis as { CustomEvent: unknown }).CustomEvent = realCustomEvent;
 });
 
-/** Lascia sfilare le micro-task della verifica (e i timer a 0ms). */
+/**
+ * Lascia sfilare le micro-task della verifica (e i timer a 0ms).
+ *
+ * Never for an outcome that comes from a timer armed AFTER the check (the retry of an `unavailable`,
+ * the ack at its deadline): a process paused for a few ms between the two let this one fire first
+ * (merge group of 23/12, job 158437008356). Those cases wait for the outcome with `settleUntil`.
+ */
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
 /**
@@ -184,7 +193,9 @@ beforeEach(() => {
   __resetTabLinkStateForTests();
   // Il ritentativo esiste per coprire i ~2s del ricarico del server: nei test
   // aspettarli davvero significherebbe una suite che dorme.
-  __setTabLinkRetryDelayForTests(1);
+  // Longer than `settle` on purpose: a case that waits for the retry by the clock is red on every
+  // run, not once in a while on a loaded runner.
+  __setTabLinkRetryDelayForTests(20);
   // Idem per il flag di idratazione: è di modulo, e un test che marca idratato
   // renderebbe immediato il gate di quello dopo.
   __resetServerHydratedForTests();
@@ -298,6 +309,21 @@ describe('openTabInApp — un ramo per tipo, tutti su eventi che l’app già ge
       { type: 'topics:open-tab', detail: { paneId: `project:${encodeURIComponent('/work/x')}` } },
       { type: 'topics:open-project', detail: { projectPath: '/work/x' } },
     ]);
+  });
+
+  test('an opening says so once, after its thing; a repeat of the boot and a dead end say nothing', async () => {
+    const { reveals } = stubWindow(`${origin}/`);
+    stubResolver([{ kind: 'chat', key: 'topic-1' }, { kind: 'project', key: '/work/x' }]);
+    openTabInApp({ kind: 'chat', key: 'topic-1' });
+    await settle();
+    expect(reveals).toEqual(['topics:open-topic']);
+    openTabInApp({ kind: 'project', key: '/work/x' });
+    await settle();
+    expect(reveals).toEqual(['topics:open-topic', 'topics:open-project']);
+    openTabInApp({ kind: 'chat', key: 'topic-1' }, { reveal: false });
+    openTabInApp({ kind: 'panel', key: 'agents' });
+    await settle();
+    expect(reveals).toHaveLength(2);
   });
 
   test('panel: solo i tipi indirizzabili; un panel morto avvisa e NON emette niente', () => {
@@ -804,7 +830,7 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     stubResolverDown();
     const { notes, notify } = collectNotes();
     openTabInApp({ kind: 'project', key: '/work/x' }, { notify });
-    await settle();
+    await settleUntil(() => events.some((e) => e.type === 'topics:open-project'));
     expect(events.some((e) => e.type === 'topics:open-project')).toBe(true);
     expect(notes).toEqual([UNVERIFIED_TAB_MESSAGE]);
   });
@@ -814,7 +840,7 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     stubResolverBroken(503);
     const { notes, notify } = collectNotes();
     openTabInApp({ kind: 'chat', key: 'topic-1' }, { notify });
-    await settle();
+    await settleUntil(() => events.some((e) => e.type === 'topics:open-topic'));
     expect(events.some((e) => e.type === 'topics:open-topic')).toBe(true);
     expect(notes).toEqual([UNVERIFIED_TAB_MESSAGE]);
   });
@@ -833,7 +859,7 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     };
     const { notes, notify } = collectNotes();
     openTabInApp({ kind: 'chat', key: 'topic-1' }, { notify });
-    await settle();
+    await settleUntil(() => events.some((e) => e.type === 'topics:open-topic'));
     expect(colpi).toBe(2);
     expect(events.some((e) => e.type === 'topics:open-topic')).toBe(true);
     expect(notes).toEqual([]);
@@ -863,10 +889,10 @@ describe('openTabInApp — la guardia rifiuta il NOTO-CATTIVO, non ciò che non 
     // Se lo facesse, un blackout di due secondi diventerebbe il permesso a
     // materializzare quel ref per tutta la sessione — cioè la pane fantasma
     // rientrerebbe dalla finestra.
-    stubWindow(`${origin}/`);
+    const { events: whileDown } = stubWindow(`${origin}/`);
     stubResolverDown();
     openTabInApp({ kind: 'project', key: '/work/x' });
-    await settle();
+    await settleUntil(() => whileDown.some((e) => e.type === 'topics:open-project'));
 
     // Server tornato, e il ref NON esiste: dev'essere richiesto di nuovo, e
     // stavolta rifiutato.
@@ -911,8 +937,8 @@ describe('openTabInApp — l’ack di apertura (`topics:tab-opened`)', () => {
   test('la pane non compare mai: l’ack arriva comunque a scadenza, invece di lasciare accesi 8s', async () => {
     const { events } = stubWindow(`${origin}/`);
     stubResolver([{ kind: 'terminal', key: 'sess-in-un-progetto' }]);
-    openTabInApp({ kind: 'terminal', key: 'sess-in-un-progetto' }, { settleMs: 0 });
-    await settle();
+    openTabInApp({ kind: 'terminal', key: 'sess-in-un-progetto' }, { settleMs: 20 });
+    await settleUntil(() => events.some((e) => e.type === 'topics:tab-opened'));
     expect(events.filter((e) => e.type === 'topics:tab-opened')).toEqual([
       { type: 'topics:tab-opened', detail: { paneId: 'terminal:sess-in-un-progetto', dead: false } },
     ]);

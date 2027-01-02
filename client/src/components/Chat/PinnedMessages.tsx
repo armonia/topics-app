@@ -1,6 +1,7 @@
 import { Pin, PinOff } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { ChatMessage } from '../../types';
+import { readableAnswers } from '../../../../shared/open-questions';
 
 interface PinnedMessagesProps {
   show: boolean;
@@ -34,7 +35,7 @@ export function PinnedMessages({ show, pinnedMessages, notLoaded, onGoTo, onUnpi
             onClick={() => onGoTo(msg.id)}
             className="flex-1 min-w-0 text-left text-mini text-app-text-secondary bg-surface dark:bg-elevated rounded p-1.5 line-clamp-2 hover:text-app-text"
           >
-            {msg.content.slice(0, 100)}
+            {readableAnswers(msg.content).slice(0, 100)}
           </button>
           <button
             type="button"

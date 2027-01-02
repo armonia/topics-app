@@ -9,7 +9,11 @@
 export interface GateWait { key: string; title: string; reason: string | null; since: number | null }
 
 /** An automation waiting on the person; `gate` when it is a workflow stopped at an approval. */
-export interface AutomationWait extends GateWait { gate: boolean }
+export interface AutomationWait extends GateWait {
+  gate: boolean;
+  /** The job of Topics it is, when it is one. */
+  jobId?: string | null;
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);

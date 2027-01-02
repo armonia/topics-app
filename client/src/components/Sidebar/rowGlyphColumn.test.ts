@@ -72,9 +72,10 @@ describe('the leading-glyph column of the sidebar', () => {
     // rule is a pure function, and this is its whole truth table.
     expect(projectGlyphSlotShown('none')).toBe(false);
     expect(projectGlyphSlotShown('has')).toBe(true);
-    // In flight: the place is held for one round trip, so the name does not
-    // jump left when the answer lands.
-    expect(projectGlyphSlotShown('probing')).toBe(true);
+    // In flight, on a device that never saw this project: no place is held
+    // (23/12), or the names of all the projects without an icon jump left
+    // when the answer lands.
+    expect(projectGlyphSlotShown('probing')).toBe(false);
 
     // And the project row actually goes through that rule: the slot lives in
     // its own component, gated on the store's answer, and TopicTree draws
@@ -134,6 +135,6 @@ describe('the leading-glyph column of the sidebar', () => {
     // the live guard goes quietly green on an empty set, which is the failure
     // mode the chevron column already paid for once.
     expect(source('TopicItem.tsx')).toContain('data-row-name="chat"');
-    expect(source('TopicTree.tsx')).toContain('data-row-name="project"');
+    expect(source('ProjectRowFacts.tsx')).toContain('data-row-name="project"');
   });
 });

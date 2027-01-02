@@ -2,7 +2,7 @@
  * @covers GESTURE-05
  */
 import { describe, test, expect } from 'bun:test';
-import { computeMenuPosition, placeAtPoint } from './popoverPosition';
+import { computeMenuPosition, naturalHeight, placeAtPoint, placePanel } from './popoverPosition';
 
 // Fixed viewport so the math is deterministic without a DOM.
 const vp = { viewportWidth: 1000, viewportHeight: 800 };
@@ -165,10 +165,19 @@ describe('placeAtPoint (context menu at the pointer)', () => {
   test('flips on both axes in the bottom-right corner', () => {
     expect(placeAtPoint({ x: 990, y: 790 }, size, vp)).toEqual({ left: 790, top: 490 });
   });
-  test('clamps inside the margin when the flipped side does not fit either', () => {
-    // 150px from the top, 300px tall, 400px of window: neither side fits, the
-    // flipped top (-150) is clamped onto the margin and the menu stays whole.
-    expect(placeAtPoint({ x: 100, y: 150 }, size, { ...vp, viewportHeight: 400 }).top).toBe(8);
+  test('slides up by what is missing when the other side does not hold it either', () => {
+    // 150px from the top, 300px tall, 400px of window: 58px are missing below
+    // and above there are only 150. It ends on the bottom margin, not at y=8.
+    expect(placeAtPoint({ x: 100, y: 150 }, size, { ...vp, viewportHeight: 400 }).top).toBe(92);
+  });
+  test('a project menu 10px too tall for the room below rises 10px, not to the top', () => {
+    const at = { x: 40, y: 232 };
+    const win = { viewportWidth: 1440, viewportHeight: 900 };
+    expect(placeAtPoint(at, { width: 320, height: 660 }, win).top).toBe(232);
+    expect(placeAtPoint(at, { width: 320, height: 670 }, win).top).toBe(222);
+  });
+  test('the same on the other axis: a phone has no room on either side', () => {
+    expect(placeAtPoint({ x: 100, y: 100 }, { width: 320, height: 300 }, { viewportWidth: 375, viewportHeight: 812 }).left).toBe(47);
   });
   test('a menu taller than the viewport sits on the margin', () => {
     expect(placeAtPoint({ x: 100, y: 50 }, { width: 200, height: 900 }, vp).top).toBe(8);
@@ -196,5 +205,107 @@ describe('fits on neither side: one side for placement, top and ceiling (AC-10)'
     expect(p.placement).toBe('above');
     expect(p.maxHeight).toBe(420 - 4 - 8);
     expect(p.top + Math.min(600, p.maxHeight)).toBeLessThanOrEqual(420);
+  });
+});
+
+describe("side 'top': the dropdown of a control at the foot of its pane", () => {
+  const at = (top: number) => ({ top, bottom: top + 28, left: 100, right: 180, width: 80, height: 28 });
+  const view = { side: 'top', viewportWidth: 1440, viewportHeight: 900 } as const;
+
+  test('opens above although there is room below', () => {
+    expect(computeMenuPosition(at(480), { width: 320, height: 200 }, view)).toMatchObject({ placement: 'above', top: 276 });
+  });
+
+  test('taller than the room above, it stays above and the room is its ceiling', () => {
+    expect(computeMenuPosition(at(404), { width: 359, height: 450 }, view)).toMatchObject({ placement: 'above', top: 8, maxHeight: 392 });
+  });
+
+  test('with no usable height above it opens below', () => {
+    expect(computeMenuPosition(at(60), { width: 320, height: 200 }, view).placement).toBe('below');
+  });
+});
+
+describe('placePanel, a panel taller than the room on both sides', () => {
+  // The composer's «+» on an iPad lying down, the page scrolled and not yet
+  // laid out again: the button at 261-305, the keyboard's edge at 312, a menu of seven rows (336 px).
+  const plus = { top: 261, bottom: 305, left: 323, right: 367 };
+  const menu = { width: 240, height: 336 };
+  const keyboardUp = { viewportWidth: 1180, viewportHeight: 312, cuts: true };
+
+  test('above, it is cut to the room there and ends on its button, never under the keyboard', () => {
+    const p = placePanel(plus, menu, keyboardUp);
+    const bottom = p.top + Math.min(menu.height, p.maxHeight ?? Infinity);
+    expect(bottom).toBe(plus.top - 4);
+    expect(p.top).toBe(8);
+  });
+
+  test('in the room an iPad really leaves, 142 px, it still does not cover its button', () => {
+    const p = placePanel({ ...plus, top: 154, bottom: 198 }, menu, keyboardUp);
+    expect(p).toEqual({ top: 8, left: 323, maxHeight: 142 });
+  });
+
+  test('with room it is placed like any menu, uncut', () => {
+    const vpDown = { viewportWidth: 1180, viewportHeight: 734 };
+    const at = { top: 365, bottom: 409, left: 323, right: 367 };
+    expect(placePanel(at, menu, vpDown)).toEqual({ top: 25, left: 323, maxHeight: null });
+  });
+
+  test('with no keyboard it is never cut: it slides, and its own scroll and foot stay as it drew them', () => {
+    const p = placePanel({ top: 500, bottom: 530, left: 10, right: 50 }, { width: 200, height: 630 }, vp);
+    expect(p).toEqual({ top: 8, left: 10, maxHeight: null });
+  });
+
+  test('a list that gives up height hangs under its button, cut to the room there', () => {
+    const short = { viewportWidth: 1280, viewportHeight: 560 };
+    const button = { top: 260, bottom: 280, left: 100, right: 220 };
+    const branches = { width: 240, height: 320 };
+    expect(placePanel(button, branches, { ...short, cuts: true })).toEqual({ top: 284, left: 100, maxHeight: 268 });
+    // Without, it slides up over the button.
+    expect(placePanel(button, branches, short)).toEqual({ top: 232, left: 100, maxHeight: null });
+  });
+
+  test('with less than two rows on either side it keeps them, and slides by what is missing', () => {
+    const p = placePanel({ top: 60, bottom: 104, left: 10, right: 50 }, menu, { viewportWidth: 400, viewportHeight: 180, cuts: true });
+    expect(p).toEqual({ top: 76, left: 10, maxHeight: 96 });
+  });
+
+  test('below, it slides up into the window and keeps its height', () => {
+    const p = placePanel({ top: 300, bottom: 330, left: 10, right: 50 }, { width: 200, height: 500 }, vp);
+    expect(p).toEqual({ top: 292, left: 10, maxHeight: null });
+  });
+});
+
+describe('naturalHeight, a cut panel measured again at every redraw', () => {
+  /** Draw, measure, place, as the resize observer does: the cuts it goes through, for a panel `full` px tall. */
+  const redraws = (full: number, room: number, o: { list: boolean; cut?: number | null; whole?: number }): Array<number | null> => {
+    let cut = o.cut ?? null;
+    const whole = { height: o.whole ?? 0, max: Infinity };
+    return Array.from({ length: 12 }, () => {
+      const height = cut === null ? full : Math.min(full, cut);
+      if (cut === null) whole.height = height;
+      const natural = naturalHeight({ height, scroll: Math.round(o.list ? height : full) }, cut, whole);
+      cut = natural > room ? room : null;
+      return cut;
+    });
+  };
+
+  test('a list inside that gives way does not make it swing between cut and whole', () => {
+    expect(new Set(redraws(356, 142, { list: true }))).toEqual(new Set([142]));
+  });
+
+  test('nor does a height with a fraction just over the room', () => {
+    expect(new Set(redraws(142.4, 142, { list: false }))).toEqual(new Set([142]));
+  });
+
+  test('with the room back it is whole again, and stays so', () => {
+    expect(new Set(redraws(356, 600, { list: true, cut: 142, whole: 356 }))).toEqual(new Set([null]));
+  });
+
+  test('a content that got shorter than the cut takes it off', () => {
+    expect(new Set(redraws(90, 142, { list: true, cut: 142, whole: 356 }))).toEqual(new Set([null]));
+  });
+
+  test('a panel with a ceiling of its own is never asked for more than that', () => {
+    expect(naturalHeight({ height: 142, scroll: 1000 }, 142, { height: 400, max: 400 })).toBe(400);
   });
 });

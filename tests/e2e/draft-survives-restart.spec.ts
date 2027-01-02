@@ -8,11 +8,13 @@
 import { expect, test } from "@playwright/test";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { newEmptyChat } from "./helpers/new-chat";
 import { hermetic } from "./fixtures/hermetic";
+import { videoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe.serial("Draft survives a restart", () => {
   let topicId = "";
@@ -32,8 +34,8 @@ test.describe.serial("Draft survives a restart", () => {
   test("typed text is still there after a reload, and so is an unanswered first send", async ({ page }) => {
     await goToApp(page);
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Meta+t");
-    const composer = () => page.getByRole("textbox", { name: /Campo del messaggio per New Chat/ });
+    await newEmptyChat(page);
+    const composer = () => page.getByRole("textbox", { name: /Campo del messaggio per Nuova chat/ });
     await expect(composer()).toBeVisible({ timeout: 10_000 });
 
     await composer().fill("bozza da non perdere");

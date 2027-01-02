@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, rectangularSelection, crosshairCursor, gutter, GutterMarker } from '@codemirror/view';
-import { EditorState, Compartment, StateField, StateEffect, type Extension } from '@codemirror/state';
+import { Annotation, EditorState, Compartment, Transaction, StateField, StateEffect, type Extension } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching, foldGutter, indentOnInput } from '@codemirror/language';
 import { search, highlightSelectionMatches } from '@codemirror/search';
 import { createCodeMirrorFinder, findMarks, searchKeysWithoutPanel } from '../../lib/cmFind';
+import { codeMirrorUnderBar } from '../../lib/codeMirrorUnderBar';
+import { ownEchoes } from '../../lib/ownEchoes';
 import { registerFinder } from '../../state/findRegistry';
 import { autocompletion, closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { javascript } from '@codemirror/lang-javascript';
@@ -190,6 +192,8 @@ const darkThemeOverrides = EditorView.theme({
   },
 });
 
+const fromOutside = Annotation.define<boolean>();
+
 export function CodeEditor({ content, filename, readOnly = true, onSave, onChange, darkMode = false, initialLine, gitChanges, wordWrap = false, onCursorChange, findPaneId }: CodeEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -199,7 +203,12 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
   const wrapCompartment = useRef(new Compartment());
   const onCursorChangeRef = useRef(onCursorChange);
   onCursorChangeRef.current = onCursorChange;
+  // The view is made once per file name, and must not keep the first handlers:
+  // they would write the file that was open then.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const [currentContent, setCurrentContent] = useState(content);
+  const [echoes] = useState(ownEchoes);
 
   // Get current content from editor
   const getContent = useCallback(() => {
@@ -216,6 +225,8 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
       onSave(text);
     }
   }, [onSave, readOnly, getContent]);
+  const handleSaveRef = useRef(handleSave);
+  handleSaveRef.current = handleSave;
 
   // Create editor
   useEffect(() => {
@@ -236,6 +247,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
       indentOnInput(),
       history(),
       search(),
+      codeMirrorUnderBar,
       findMarks,
       highlightSelectionMatches(),
       autocompletion(),
@@ -258,7 +270,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
         {
           key: 'Mod-s',
           run: () => {
-            handleSave();
+            handleSaveRef.current();
             return true;
           },
         },
@@ -267,7 +279,11 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
         if (update.docChanged) {
           const text = update.state.doc.toString();
           setCurrentContent(text);
-          onChange?.(text);
+          // Text that comes from outside is not typed.
+          if (!update.transactions.some((tr) => tr.annotation(fromOutside)) && onChangeRef.current) {
+            echoes.told(text);
+            onChangeRef.current(text);
+          }
         }
         if (update.selectionSet || update.docChanged) {
           const head = update.state.selection.main.head;
@@ -316,15 +332,17 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
   // Update content when it changes externally
   useEffect(() => {
     const view = viewRef.current;
-    if (view) {
+    if (view && !echoes.isBack(content)) {
       const currentDoc = view.state.doc.toString();
       if (currentDoc !== content) {
         view.dispatch({
           changes: { from: 0, to: currentDoc.length, insert: content },
+          // Undo goes back over what was typed, never to the text before a load.
+          annotations: [fromOutside.of(true), Transaction.addToHistory.of(false)],
         });
       }
     }
-  }, [content]);
+  }, [content, echoes]);
 
   // Toggle readOnly
   useEffect(() => {
@@ -387,7 +405,7 @@ export function CodeEditor({ content, filename, readOnly = true, onSave, onChang
   return (
     <div
       ref={containerRef}
-      className="h-full w-full overflow-auto [&_.cm-editor]:h-full [&_.cm-editor]:outline-none [&_.cm-scroller]:overflow-auto"
+      className="h-full w-full overflow-hidden [&_.cm-editor]:h-full [&_.cm-editor]:outline-none [&_.cm-scroller]:overflow-auto"
     />
   );
 }

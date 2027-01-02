@@ -6,8 +6,8 @@
  * under the title, and at the end of the run the last row is entirely above
  * the buttons.
  *
- * MOBILE-LIST-01  at rest the first row starts one step under the safe area
- *                 (the home has no top row since MOBILE-CHROME-07) (mobile-sidebar-first-row.spec.ts)
+ * MOBILE-LIST-01  at rest the column's two doors stand flush under the safe area: their 44px are target with the
+ *                 air inside (the home has no top row since MOBILE-CHROME-07)
  * MOBILE-LIST-02  the scroller reaches the screen bottom, so rows travel behind
  *                 the button row (the column is not cut where the row begins)
  * MOBILE-LIST-03  scrolled to the end, the last row is entirely above the row
@@ -19,7 +19,6 @@ import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures
 import { E2E_BASE } from "./helpers/test-server";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
-import { COLUMN_GAP } from "../../client/src/lib/selectionStyles";
 
 hermetic(test);
 
@@ -101,9 +100,10 @@ test("MOBILE-LIST — la lista parte sotto il titolo e scorre sotto header e foo
   // (mobile-chrome-feedback A1 keeps it compact so that step is all the room
   // it costs), not behind it: the veil is for the rows that scroll.
   // Since the home lost its top row (MOBILE-CHROME-07) the step is under the
-  // safe area itself: no header in the column, the first row at sat + gap.
+  // safe area itself: no header in the column, and the doors 6px under it, or
+  // the ground of an open one touches the clock.
   expect(atRest.topRows, "the phone home has no top row").toBe(0);
-  expect(Math.abs(atRest.firstTop! - (atRest.columnTop + atRest.sat + COLUMN_GAP))).toBeLessThanOrEqual(1);
+  expect(Math.abs(atRest.firstTop! - (atRest.columnTop + atRest.sat + 6))).toBeLessThanOrEqual(1);
   // 02 — the scroller itself runs down to the glass, so rows pass behind the buttons.
   expect(atRest.overflow, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
   expect(atRest.scrollerBottom).toBeGreaterThanOrEqual(atRest.vh - 1);

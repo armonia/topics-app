@@ -8,6 +8,7 @@ import { MODAL_LAYER } from '../../lib/modalStyles';
 import { getMediaUrl } from '../../lib/api';
 import { isVideoPath } from '../../lib/mediaKind';
 import type { EvidenceSlide } from './taskMedia';
+import '../../lib/i18n-card-words';
 
 const MAX_SCALE = 8;
 
@@ -119,7 +120,7 @@ function ZoomStage({ path }: { path: string }) {
   }, [zoomBy]);
 
   if (isVideoPath(path)) {
-    return <video src={url} controls autoPlay playsInline onClick={(e) => e.stopPropagation()} className="max-h-[90vh] max-w-[94vw] rounded-lg shadow-2xl" />;
+    return <video src={url} controls muted preload="metadata" playsInline data-testid="evidence-video" onClick={(e) => e.stopPropagation()} className="max-h-[90vh] max-w-[94vw] rounded-lg shadow-2xl" />;
   }
   return (
     <div

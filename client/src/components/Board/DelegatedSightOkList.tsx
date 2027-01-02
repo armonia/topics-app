@@ -3,6 +3,8 @@
  * their place: who reviewed, with which verdict, on which proofs. The note
  * text comes from the server as written on the card.
  */
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-board-words';
 import { useEffect, useState } from 'react';
 import { boardApi, type DelegatedSightOkItem } from '../../lib/board';
 import { useT } from '../../hooks/useT';
@@ -36,8 +38,8 @@ export function DelegatedSightOkList({ projectId, fetchItems }: { projectId: str
     return () => { alive = false; };
   }, [projectId, fetchItems]);
   return (
-    <details className="mt-1">
-      <summary className="cursor-pointer">{tr('board.settings.delegatedList.title')}{items ? ` (${items.length})` : ''}</summary>
+    <details className="group mt-1">
+      <summary className="flex cursor-pointer list-none items-center gap-1"><FoldArrow />{tr('board.settings.delegatedList.title')}{items ? ` (${items.length})` : ''}</summary>
       <div className="mt-1"><DelegatedSightOkRows items={items} /></div>
     </details>
   );

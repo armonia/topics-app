@@ -1,19 +1,31 @@
 import { memo, useState, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
-import { useT } from '../../hooks/useT';
-import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
-import { backgroundNoticeOf, processExitOf, subagentResultOf } from './machineRow';
-import { SubAgentResultRow } from './SubAgentResultCard';
+import { useT, useLocale } from '../../hooks/useT';
+import { Copy, Check, Pin, Brain, Pencil, ChevronLeft, ChevronRight, Clock, RotateCw, Target, Trash2, GitBranch } from 'lucide-react';
+import { formatTimestamp, isSymbolsOnly } from './messageText';
+import { ReasoningOriginalButton } from './ReasoningOriginalButton';
+import { PreviousVersions, PreviousVersionsButton } from './PreviousVersions';
+import type { CoalescedMessage } from './coalesceToolRun';
+import { reasoningTextsOf } from './reasoningTexts';
+import { backgroundNoticeOf, cardBornOf, processExitOf, subagentResultOf } from './machineRow';
+import { CardBornLine } from './CardBornLine';
+import { ReceivedMessages } from './ReceivedMessages';
+import { ShownResultsLine } from './ShownResultsLine';
+import { ReplyCallsContext } from './replyCallsContext';
+import { getDateSeparator } from './dateSeparator';
+import { holdsSessionMessage, receivedEntries } from './sessionMessageEntry';
+import type { SessionRunItem } from './sessionRuns';
 import { ProcessExitRow } from './ProcessExitRow';
 import { BackgroundNoticeLine } from './BackgroundNoticeLine';
-import type { Topic, ChatMessage, WSMessage } from '../../types';
+import type { Topic, ChatMessage } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { MessageMetaFooter } from './MessageMetaFooter';
 import { isWorkOnlyAssistant } from './coalesceToolRun';
-import { MessageContent } from '../MessageContent';
-import { TurnActivityIndicator } from '../MessageParts';
-import { runningToolLabel } from './runningToolLabel';
-import { isAwaitingHuman } from '../../../../shared/types';
+import { MessageContent, markdownComponents } from '../MessageContent';
+import { MessageMarkdownContext } from './messageMarkdownContext';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
+import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
+import { isMeteredProvider, onClaudePlan, providerLabel } from '../../../../shared/provider-labels';
+import { friendlyModelLabel } from '../../lib/modelLabel';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
 import { hookNudgeOf, machineStopOf } from './machineRow';
@@ -31,6 +43,9 @@ import { hoverRevealClass } from '../../lib/hoverReveal';
 import { useLongPress } from '../../hooks/useLongPress';
 import { useDismissable } from '../../hooks/useDismissable';
 import { MediaSizesContext } from './mediaBox';
+import { askedCall, workedUntil } from './turnNow';
+import { useLiveFloor } from './useLiveFloor';
+import '../../lib/i18n-surface-words';
 
 // «Sono su un dispositivo touch?» si chiede a `useMobile`, e basta. Qui c'era
 // una costante di MODULO valutata una volta sola all'import: un valore che non
@@ -46,59 +61,8 @@ import { MediaSizesContext } from './mediaBox';
 // NASCONDE dietro l'hover e `isTouch` per ciò che si AGGIUNGE al dito, e sullo
 // stesso device possono convivere. Vedi il blocco in testa a `useMobile`.
 
-// Detect emoji-only messages (1-5 emojis/symbols with no other text).
-// ZWJ (\u200d) and VS16 (\ufe0f) are intentional allow-listed *filler*
-// codepoints so emoji ZWJ sequences (\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67) and variation-selector emoji (\u270c\ufe0f)
-// still pass \u2014 they are matched per-codepoint inside the quantified class, not
-// as a single grapheme. The lint flag is a false positive for this usage.
-// eslint-disable-next-line no-misleading-character-class
-const EMOJI_REGEX = /^[\p{Emoji_Presentation}\p{Extended_Pictographic}\u200d\ufe0f\u2713\u2714\u2715\u2716\u2718\u2022\s]{1,10}$/u;
-const isEmojiOnly = (content: string): boolean => {
-  const trimmed = content.trim();
-  if (trimmed.length === 0 || trimmed.length > 20) return false;
-  return EMOJI_REGEX.test(trimmed) && !/[a-zA-Z0-9]/.test(trimmed);
-};
-
-const formatTimestamp = (ts: string): string => {
-  try {
-    const date = new Date(ts);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMin = Math.floor(diffMs / 60000);
-    if (diffMin < 1) return 'just now';
-    if (diffMin < 60) return `${diffMin}m ago`;
-    const diffHr = Math.floor(diffMin / 60);
-    if (diffHr < 24) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    return date.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '';
-  }
-};
-
-const getDateSeparator = (ts: string, prevTs?: string): string | null => {
-  try {
-    const date = new Date(ts);
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const yesterday = new Date(today.getTime() - 86400000);
-    const msgDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-    if (prevTs) {
-      const prevDate = new Date(prevTs);
-      const prevMsgDate = new Date(prevDate.getFullYear(), prevDate.getMonth(), prevDate.getDate());
-      if (msgDate.getTime() === prevMsgDate.getTime()) return null;
-    }
-
-    if (msgDate.getTime() === today.getTime()) return 'Today';
-    if (msgDate.getTime() === yesterday.getTime()) return 'Yesterday';
-    return date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
-  } catch {
-    return null;
-  }
-};
-
 interface MessageBubbleProps {
-  msg: ChatMessage;
+  msg: SessionRunItem;
   prev?: ChatMessage;
   idx: number;
   topic: Topic;
@@ -122,7 +86,6 @@ interface MessageBubbleProps {
    *  handled locally (the button arms, then fires). */
   onDeleteMessage?: (msg: ChatMessage) => void;
   onSwitchBranch?: (messageId: string, branchIndex: number) => void;
-  onMessage?: (handler: (msg: WSMessage) => void) => () => void;
   onRetry?: () => void;
   /** True only for the last row in the list. The live turn-activity indicator
    *  is gated on this so a stale partial left earlier in the transcript (a
@@ -132,6 +95,8 @@ interface MessageBubbleProps {
   /** Which prompt of the person this bubble is in the whole thread («#50»),
    *  or undefined when it is not a person prompt or is not known yet. */
   promptNumber?: number;
+  /** The calls of this answer that reply to another session (`replyCalls`). */
+  answers?: string;
   /** The message just came in while the list was on screen: its row plays the
    *  entrance. False for every row of history (see `messageEntrance.ts`). */
   entering?: boolean;
@@ -144,9 +109,27 @@ interface MessageBubbleProps {
  */
 function FoldWork({ fold, msg, children }: { fold: boolean; msg: ChatMessage; children: ReactNode }) {
   if (!fold) return <>{children}</>;
-  return <TaskWorkAccordion msg={msg}>{children}</TaskWorkAccordion>;
+  // Flat rows inside: the fold already says «N actions», a second «N actions»
+  // group inside it would be the same count twice (CHAT-USAB-13).
+  return (
+    <TaskWorkAccordion msg={msg}>
+      <FlatToolRowsContext.Provider value={true}>{children}</FlatToolRowsContext.Provider>
+    </TaskWorkAccordion>
+  );
 }
 
+
+/** pointer-events-none: purely decorative; must never win hit-tests against the
+ *  floating message-action toolbars that overlap this row. */
+function DateDivider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 my-3 pointer-events-none">
+      <div className="flex-1 h-px bg-app-border" />
+      <span className="text-mini font-medium text-app-text-muted uppercase tracking-wider">{label}</span>
+      <div className="flex-1 h-px bg-app-border" />
+    </div>
+  );
+}
 
 export const MessageBubble = memo(function MessageBubble({
   msg,
@@ -166,15 +149,25 @@ export const MessageBubble = memo(function MessageBubble({
   onFork,
   onDeleteMessage,
   onSwitchBranch,
-  onMessage,
   onRetry,
   isLast,
   promptNumber,
+  answers,
   entering,
 }: MessageBubbleProps) {
   const tr = useT();
+  const locale = useLocale();
   // Only inside the chat of a board task, and only on wordless machine work.
   const foldWork = useTaskWorkFold() && isMachineWork(msg);
+  const turnHeader = useMemo<TurnHeaderInfo>(() => ({
+    agent: topic.provider ? providerLabel(topic.provider) : undefined,
+    model: msg.model ? friendlyModelLabel(msg.model) : undefined,
+    durationMs: msg.latencyMs ?? undefined,
+    metered: isMeteredProvider(topic.provider),
+    // A turn still streaming may not carry its model yet: the chat's own, or the share would flip in under the eyes.
+    onPlan: onClaudePlan(topic.provider, msg.model ?? topic.model),
+    failed: !!turnErrorOf(msg),
+  }), [topic.provider, topic.model, msg]);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =
@@ -186,19 +179,18 @@ export const MessageBubble = memo(function MessageBubble({
   // (a ghost partial left earlier by a lost stream:end must not paint a second
   // indicator under the real turn).
   const liveTurn = msg.role === 'assistant' && !!msg.partial && isLast !== false;
-  // Is the turn stopped on a question to the human? Both sources, as before:
-  // the `blocks` timeline and the legacy `toolCalls` bucket.
-  const awaitingInput = useMemo(
-    () => liveTurn && (
-      (msg.blocks ?? []).some((b) => b.kind === 'tool' && isAwaitingHuman(b.toolCall.status))
-      || (msg.toolCalls ?? []).some((tc) => isAwaitingHuman(tc.status))
-    ),
-    [liveTurn, msg.blocks, msg.toolCalls],
+  const asked = useMemo(() => (liveTurn ? askedCall(msg) : undefined), [liveTurn, msg]);
+  const wide = useMemo(
+    () => msg.role === 'assistant' && (messageHasView(msg.blocks, msg.toolCalls) || holdsSessionMessage(msg)),
+    [msg],
   );
 
-  const grouped = idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
-  const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp);
-  const emojiMsg = isEmojiOnly(msg.content);
+  // Its older wordings (CHAT-REWRITE-01) live behind its menu: such a message
+  // keeps its own, also right after the work of the reply it rewrote.
+  const replaced = (msg as CoalescedMessage).replaced;
+  const grouped = !replaced && idx > 0 && prev && prev.role === msg.role && msg.timestamp && prev.timestamp && (new Date(msg.timestamp).getTime() - new Date(prev.timestamp).getTime() < 120000);
+  const dateSep = getDateSeparator(msg.timestamp, prev?.timestamp, tr, locale);
+  const emojiMsg = isSymbolsOnly(msg.content);
   const { isTouch, hasHover } = useMobile();
 
   // Long-press state for touch devices
@@ -240,6 +232,7 @@ export const MessageBubble = memo(function MessageBubble({
   // (lib/popoverRegistry), quindi tenere premuto un ALTRO messaggio spegne
   // questo — che e' come si comporta ogni altra superficie dell'app.
   const bubbleRef = useRef<HTMLDivElement>(null);
+  const contentRef = useLiveFloor(liveTurn);
   useDismissable({ open: showActions, onClose: () => setShowActions(false), refs: [bubbleRef], restoreFocus: false });
 
   // Visibilità della barra azioni, in TRE rami e in quest'ordine — perché i due
@@ -265,6 +258,8 @@ export const MessageBubble = memo(function MessageBubble({
   // hit-test compreso) arriva dalla regola condivisa: `lib/hoverReveal`. Il
   // percorso col dito c'e' gia' — «tieni premuto» apre la barra.
   const actionsVisibility = showActions ? 'opacity-100' : hoverRevealClass(hasHover);
+
+  const reasoningTexts = reasoningTextsOf(msg);
 
   const actionBtnClass = "w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center text-app-text-muted hover:text-primary rounded";
   const isPinned = (topic.pinnedMessages || []).includes(msg.id);
@@ -317,6 +312,31 @@ export const MessageBubble = memo(function MessageBubble({
   const backgroundNotice = backgroundNoticeOf(msg.blocks);
   if (backgroundNotice) return <BackgroundNoticeLine notice={backgroundNotice} />;
 
+  const cardBorn = cardBornOf(msg.blocks);
+  if (cardBorn) return <CardBornLine card={cardBorn} />;
+
+  // The project pause holds this row's message: said under it, bubble or not.
+  const heldNote = msg.role === 'user' && msg.blocks?.some((b) => b.kind === 'held') && (
+    <div data-testid="message-held" className="text-mini text-amber-500 mt-0.5 text-right">
+      {tr('chat.message.heldPaused')}
+    </div>
+  );
+
+  // WHAT ANOTHER SESSION WROTE IS NOT THE PERSON'S EITHER: a chat, a card, a
+  // channel, a sub-agent's result, an automation. One row, the same for all of
+  // them, and never a bubble (CHAT-AGENTMSG-03).
+  if (msg.sessionRun || receivedEntries(msg)) {
+    return (
+      <div ref={bubbleRef}>
+        {dateSep && <DateDivider label={dateSep} />}
+        <MessageMarkdownContext.Provider value={markdownComponents}>
+          <ReceivedMessages msg={msg} fontSize={fontSize} answers={answers} pinned={isPinned} onTogglePin={onTogglePin} onReply={onReply} />
+        </MessageMarkdownContext.Provider>
+        {heldNote}
+      </div>
+    );
+  }
+
   // THE BOARD'S ENVELOPE TALKS, IT DOES NOT IMPERSONATE. The row itself lives
   // in `DispatchEnvelopeRow`, shared with the card's conversation: two surfaces
   // draw it, and a service line that looks different in each is a second thing
@@ -330,11 +350,9 @@ export const MessageBubble = memo(function MessageBubble({
   const processExit = processExitOf(msg.blocks);
   if (processExit) return <ProcessExitRow messageId={msg.id} block={processExit} content={msg.content} />;
 
-  // The results of the sub-agents this chat spawned: cards, whether the row
-  // woke the chat (`user`) or could not (`assistant`). See
-  // server/services/subagent-wake.ts.
-  const subagentResult = subagentResultOf(msg.blocks);
-  if (subagentResult) return <SubAgentResultRow messageId={msg.id} block={subagentResult} />;
+  // The late wake of a provider hold: its results are already above.
+  const shownResults = subagentResultOf(msg.blocks);
+  if (shownResults) return <ShownResultsLine messageId={msg.id} block={shownResults} />;
 
   return (
     <div
@@ -382,16 +400,7 @@ export const MessageBubble = memo(function MessageBubble({
       // perdono un clic.
       onClick={() => { if (longPress.consumeClick()) return; }}
     >
-      {/* Date separator */}
-      {dateSep && (
-        // pointer-events-none: purely decorative; must never win hit-tests
-        // against the floating message-action toolbars that overlap this row.
-        <div className="flex items-center gap-3 my-3 pointer-events-none">
-          <div className="flex-1 h-px bg-app-border" />
-          <span className="text-mini font-medium text-app-text-muted uppercase tracking-wider">{dateSep}</span>
-          <div className="flex-1 h-px bg-app-border" />
-        </div>
-      )}
+      {dateSep && <DateDivider label={dateSep} />}
 
       <div
         className={`group flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'} ${!grouped && entering ? 'message-appear' : ''} ${grouped && isCompact ? 'mt-0.5' : ''}`}
@@ -420,7 +429,7 @@ export const MessageBubble = memo(function MessageBubble({
           // Only the user's own messages are boxed into a bubble, so only
           // they need the 85% cap to look like a bubble; assistant replies
           // have no card to constrain and get the full row width instead.
-          className={`relative flex flex-col min-w-0 ${msg.role === 'assistant' && messageHasView(msg.blocks, msg.toolCalls) ? 'w-full' : ''}`}
+          className={`relative flex flex-col min-w-0 ${wide ? 'w-full' : ''}`}
           // Same cap on the phone. It used to be `calc(100vw - 5rem)` there,
           // from when the sidebar sat beside the chat on a phone: with the
           // sidebar now an overlay it only took 64px off every reply, and a
@@ -444,8 +453,14 @@ export const MessageBubble = memo(function MessageBubble({
               containing block, so on a short bubble flex-wrap stacked the buttons
               in rows that climbed under the pane header. The toolbar takes its own
               width and wraps only when the viewport (max-w) is narrower than it. */}
+          {/* A grouped reply has no toolbar of its own: only «Original» appears on it, and only when translated. */}
+          {grouped && msg.role === 'assistant' && msg.id && reasoningTexts.length > 0 && (
+            <div className={`absolute right-0 top-0 z-10 transition-opacity ${actionsVisibility}`}>
+              <ReasoningOriginalButton messageId={msg.id} texts={reasoningTexts} className={`${actionBtnClass} bg-elevated dark:bg-app-surface`} />
+            </div>
+          )}
           {!grouped && (
-            <div className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
+            <div data-testid="message-toolbar" className={`absolute bottom-full mb-1 ${msg.role === 'user' ? 'right-1' : 'left-1'} flex flex-wrap items-center gap-0.5 w-max max-w-[calc(100vw-1rem)] z-10 transition-opacity ${actionsVisibility} bg-elevated dark:bg-app-surface rounded-lg shadow-sm border border-app-border-light px-1 py-0.5`}>
               {msg.role === 'user' && onEdit && (
                 <button onClick={() => onEdit(msg)} className={actionBtnClass} title={tr('chat.message.edit')} aria-label={tr('chat.message.editAria')}>
                   <Pencil size={14} />
@@ -455,6 +470,12 @@ export const MessageBubble = memo(function MessageBubble({
               <button onClick={() => onCopy(msg)} className={actionBtnClass} title={tr('chat.message.copy')} aria-label={tr('chat.message.copyAria')}>
                 {copiedMsgId === msg.id ? <Check size={14} className="text-emerald-500" /> : <Copy size={14} />}
               </button>
+              {msg.role === 'assistant' && msg.id && reasoningTexts.length > 0 && (
+                <ReasoningOriginalButton messageId={msg.id} texts={reasoningTexts} className={actionBtnClass} />
+              )}
+              {replaced && (
+                <PreviousVersionsButton messageId={msg.id} count={replaced.length} className={actionBtnClass} />
+              )}
               <button onClick={() => onTogglePin(msg)} aria-pressed={isPinned} className={`w-7 h-7 coarse:w-11 coarse:h-11 flex items-center justify-center rounded ${isPinned ? 'text-yellow-500' : 'text-app-text-muted hover:text-yellow-500'}`} title={tr('chat.message.pin')} aria-label={tr('chat.message.pinAria')}>
                 <Pin size={14} />
               </button>
@@ -503,7 +524,7 @@ export const MessageBubble = memo(function MessageBubble({
               )}
             </div>
           )}
-          {isEmojiOnly(msg.content) ? (
+          {isSymbolsOnly(msg.content) ? (
             <div className="text-display-md leading-none py-0.5">
               {msg.content.trim()}
             </div>
@@ -526,20 +547,22 @@ export const MessageBubble = memo(function MessageBubble({
                 // blu è l'accento delle azioni e del caricamento, e un
                 // messaggio non è un'azione. Stessa regola per cui la
                 // selezione è neutra. Niente `shadow-sm`: su un grigio chiaro
-                // l'ombra sporca invece di staccare — basta il gradino di
-                // tinta.
+                // l'ombra sporca invece di staccare — basta il gradino di tinta.
                 ? `px-3 py-2 user-bubble bg-app-user-bubble text-app-text ${grouped ? 'rounded-2xl rounded-tr-md' : 'rounded-2xl'}`
                 : 'text-app-text'
             }`}
             style={{ fontSize: `${fontSize}px`, overflowWrap: 'break-word', wordBreak: 'break-word' }}
           >
-            <div className="message-content">
+            <div ref={contentRef} className="message-content">
+              {replaced && <PreviousVersions messageId={msg.id} versions={replaced} />}
               {/* In a task chat the machine work of the turn goes behind ONE
                   closed row; everywhere else this is the transcript as it has
                   always been. `isMachineWork` decides, and the accordion opens
                   onto exactly these same rows. */}
+              <TurnHeaderContext.Provider value={turnHeader}>
               <FoldWork fold={foldWork} msg={msg}>
               <MediaSizesContext.Provider value={msg.mediaSizes}>
+              <ReplyCallsContext.Provider value={answers}>
               <MessageContent
                 content={msg.content}
                 role={msg.role}
@@ -553,8 +576,10 @@ export const MessageBubble = memo(function MessageBubble({
                 messageId={msg.id}
                 runnable
               />
+              </ReplyCallsContext.Provider>
               </MediaSizesContext.Provider>
               </FoldWork>
+              </TurnHeaderContext.Provider>
             </div>
           </div>
           )}
@@ -592,9 +617,10 @@ export const MessageBubble = memo(function MessageBubble({
             </button>
           )}
           {/* Queued indicator for offline messages */}
+          {heldNote}
           {msg.role === 'user' && (msg.queued || msg.partial) && (
             <div className="text-mini text-amber-500 mt-0.5 text-right">
-              Queued
+              {tr('chat.message.queued')}
             </div>
           )}
           {/* Branch navigation arrows */}
@@ -653,82 +679,34 @@ export const MessageBubble = memo(function MessageBubble({
               Il confine è avere i numeri, non avere la prosa: un turno fermo su
               una domanda è senza prosa ma si CHIUDE come un messaggio finito,
               con la sua durata e il suo costo, e quella riga gli serve. */}
-          {/* THE LIVE TURN INDICATOR LIVES ON THIS SAME ROW, and that is the
-              whole point of where it sits. It used to be the last line INSIDE
-              the bubble and vanished at the end of the turn: the bubble lost
-              17px (576 -> 559, measured in WebKit on 23/09), the browser
-              clamped the pinned scroll 16px up and the pin brought it back 6px
-              a frame later. That is the "chat goes up and down" at the end of
-              every answer. Here the row is the same height in both states, so
-              the swap from "working" to "time, duration, cost" moves nothing.
-              While live it is always visible, not on hover: it is the only
-              sign that the turn is running. */}
-          {liveTurn && (
-            <div
-              data-testid="message-meta-row"
-              data-live="true"
-              // The loader inside has 8px padding above and below (27px tall); this
-              // box keeps the finished row's 14px footprint and lets it overflow,
-              // so the end of the turn moves nothing (chat-scroll-at-rest).
-              // Parked on a question, the closing strip (tokens, cache, cost)
-              // joins this row and wraps wherever the PANE is narrow (a phone,
-              // or a desktop pane resized thin): inside a 14px box those lines
-              // spilled over the goal bar below. So the waiting row grows with
-              // its content at every width, not under a viewport breakpoint,
-              // which a narrow pane on a wide screen never crosses. The fixed
-              // box is for the working <-> finished swap; entering and leaving
-              // the wait already moves the page (the question card arrives,
-              // the answer is appended), so growing here adds no jump of its own.
-              className={`text-mini mt-0.5 flex items-start justify-start${
-                awaitingInput ? ' min-h-3.5 flex-wrap' : ' h-3.5 whitespace-nowrap'
-              }`}
-            >
-              <TurnActivityIndicator
-                since={Date.parse(msg.timestamp)}
-                sessionKey={topic.sessionKey}
-                topicId={topic.id}
-                onMessage={onMessage}
-                awaitingInput={awaitingInput}
-                promptTokens={msg.usagePromptTokens}
-                completionTokens={msg.usageCompletionTokens}
-                costCents={msg.costCents}
-                cacheReadTokens={msg.cacheReadTokens}
-                cacheCreationTokens={msg.cacheCreationTokens}
-                cacheCreation1hTokens={msg.cacheCreation1hTokens}
-                model={msg.model}
-                runningTool={runningToolLabel(msg)}
-              />
-            </div>
-          )}
-          {!liveTurn && (!isWorkOnlyAssistant(msg) || hasTurnMetrics) && msg.timestamp && !(msg.role === 'user' && (msg.queued || msg.partial)) && (
+          {/* While the turn runs this row is empty and keeps its 14px: what the
+              turn is doing is said by the panel over the field, once
+              (CHAT-WORK-02), and the time, duration and cost that land here at
+              its end move nothing (`chat-turn-end-still`). Parked on a question it
+              closes like a finished message, with what it has spent (CHAT-WAIT-01). */}
+          {liveTurn && !asked && <div data-testid="message-meta-row" data-live="true" aria-hidden="true" className="mt-0.5 h-3.5" />}
+          {(asked || !liveTurn) && (asked || !isWorkOnlyAssistant(msg) || hasTurnMetrics) && msg.timestamp && !(msg.role === 'user' && (msg.queued || msg.partial)) && (
             <div
               data-testid="message-meta-row"
               // EXACTLY 14px, the live row's box: `min-h` let the 11px text's
               // inherited 16.5px line grow it, and the swap from the live row
               // pushed the transcript up 2.5px at every end of turn (card
               // 40ea050c, `chat-turn-end-still`).
-              className={`text-mini leading-[14px] mt-0.5 h-3.5 transition-opacity flex items-center gap-1.5 whitespace-nowrap overflow-x-auto scrollbar-none ${
+              // Time, duration and consumption are always visible (CHAT-USAB-05);
+              // the rest fades in on hover inside this same line, and on a touch
+              // screen it lives in the sheet a tap opens.
+              className={`text-mini leading-[14px] text-app-text-muted mt-0.5 h-3.5 flex items-center gap-x-3 whitespace-nowrap ${
                 msg.role === 'user' ? 'justify-end' : 'justify-start'
-              } ${
-                // La riga di servizio (ora, durata, costo) e' una delle cose che
-                // sul desktop si vedono AL PASSAGGIO DEL MOUSE: su touch stava
-                // sempre accesa a opacity-60 sotto ogni bolla. Segue lo stesso
-                // gesto della barra azioni — tieni premuto e compare tutto cio'
-                // che il mouse rivelerebbe, invece di due meta-informazioni
-                // stampate addosso a ogni messaggio.
-                // Qui e' TESTO, non un comando: il ramo senza puntatore non ha
-                // bisogno di `pointer-events-none` (non c'e' niente da colpire)
-                // e segue `showActions`.
-                hasHover
-                  ? hoverRevealClass(true)
-                  : showActions ? 'opacity-100' : 'opacity-0'
               }`}
             >
-              <span className="text-app-placeholder flex-shrink-0">{formatTimestamp(msg.timestamp)}</span>
-              {msg.role === 'assistant' && !msg.partial && (
+              <span data-testid="message-time" className="flex flex-shrink-0 items-center gap-1">
+                <Clock size={11} aria-hidden="true" />
+                {formatTimestamp(msg.timestamp, tr, locale)}
+              </span>
+              {msg.role === 'assistant' && (asked || !msg.partial) && (
                 <MessageMetaFooter
-                  variant="inline"
-                  latencyMs={msg.latencyMs}
+                  latencyMs={asked ? workedUntil(msg, asked) : msg.latencyMs}
+                  latencyTitle={asked ? tr('chat.meta.workedSoFar') : undefined}
                   promptTokens={msg.usagePromptTokens}
                   cacheReadTokens={msg.cacheReadTokens}
                   cacheCreationTokens={msg.cacheCreationTokens}
@@ -736,11 +714,13 @@ export const MessageBubble = memo(function MessageBubble({
                   model={msg.model}
                   completionTokens={msg.usageCompletionTokens}
                   costCents={msg.costCents}
+                  quotaPct={msg.quotaPct}
+                  provider={topic.provider}
+                  // The rate is the session's LAST turn: only its bubble says it.
+                  rate={isLast ? <StreamTokenRateIndicator sessionKey={topic.sessionKey} /> : null}
+                  onCopy={grouped ? () => onCopy(msg) : undefined}
+                  copied={copiedMsgId === msg.id}
                 />
-              )}
-              {msg.role === 'assistant' && !msg.partial && isLast && (
-                // The rate is the session's LAST turn: only its bubble says it.
-                <StreamTokenRateIndicator sessionKey={topic.sessionKey} />
               )}
             </div>
           )}

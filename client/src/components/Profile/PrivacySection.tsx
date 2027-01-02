@@ -1,6 +1,8 @@
+import '../../lib/i18n-settings-words';
 import { useCallback, useEffect, useState } from 'react';
 import { peopleApi, type ProfilePrivacy } from '@/lib/api';
 import { useT } from '@/hooks/useT';
+import { NotRead } from '../Shared/NotRead';
 import { useSelf } from './useSelf';
 import { Switch } from '../Shared/Switch';
 
@@ -64,10 +66,11 @@ function PrivacyRow({ on, onToggle, label, help, testId, disabled }: {
 
 export function PrivacySection() {
   const t = useT();
-  const { me, ready } = useSelf();
+  const { me, ready, error: selfError, reload } = useSelf();
   const [privacy, setPrivacy] = useState<ProfilePrivacy | null>(null);
   const [error, setError] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [round, setRound] = useState(0);
 
   const meId = me?.id ?? null;
 
@@ -79,7 +82,7 @@ export function PrivacySection() {
       () => { if (!canceled) setError(true); },
     );
     return () => { canceled = true; };
-  }, [meId]);
+  }, [meId, round]);
 
   const toggle = useCallback((field: keyof ProfilePrivacy) => async () => {
     if (!meId || !privacy || saving) return;
@@ -99,7 +102,14 @@ export function PrivacySection() {
     }
   }, [meId, privacy, saving]);
 
-  if (!ready) return null;
+  if (!ready || selfError !== null || (meId && !privacy)) {
+    const again = () => { if (selfError !== null) { reload(); return; } setError(false); setRound((n) => n + 1); };
+    return (
+      <div data-testid="privacy-not-read">
+        <NotRead source={{ state: selfError !== null || error ? 'failed' : 'reading', reread: again }} />
+      </div>
+    );
+  }
   if (!privacy) {
     return (
       <p data-testid="privacy-unavailable" className="text-compact text-app-text-muted">

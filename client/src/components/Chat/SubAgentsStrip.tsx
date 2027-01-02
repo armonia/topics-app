@@ -1,24 +1,21 @@
-import { memo, useState, type MouseEvent } from 'react';
-import { AlarmClock, Clock, ExternalLink, Server, Square, SquareTerminal, X } from 'lucide-react';
+import '../../lib/chatWorkWords';
+import { memo, useState } from 'react';
+import { AlarmClock, Bot, ExternalLink, Server, Square, SquareTerminal } from 'lucide-react';
+import { useLayoutMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
 import { scriptsApi } from '../../lib/api';
 import { useToast } from '../Shared/Toast';
 import { listenLabel, listenUrl, reachableFromNetwork } from '../../../../shared/background-work';
-import type { LiveAgentRow, LiveCommandRow, LiveWorkRow } from '../../../../shared/live-work';
-import { dismissSubAgent, useDismissedSubAgents } from '../../state/endedSubAgents';
+import type { LiveCommandRow, LiveWorkRow } from '../../../../shared/live-work';
+import { useDismissedSubAgents } from '../../state/endedSubAgents';
 import { useLiveWork, visibleRows } from '../../state/liveWork';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
-import { STATUS_ICON, STATUS_INK } from '../../lib/statusVisual';
+import { STATUS_INK } from '../../lib/statusVisual';
 import { openLink, isExternalLinkGesture } from '../../lib/openLink';
-import { WorkMeter } from '../Board/WorkMeter';
 import { DisclosureBody } from './DisclosureBody';
 import { ProcessTail } from './LiveShellTail';
 import { useDisclosureToggle } from './transcriptDisclosure';
-import { SparkLoader } from '../Layout/StreamingIndicator';
-import { loaderActivityForAction } from '../Layout/loaderState';
-import { useTerminalAction, useTopicAction } from '../../state/agentActionHooks';
-import { shownChildState, useAgentsAtWork } from '../../state/childWork';
-import { useTerminalBackgroundTasks, useTopicBackgroundTasks } from '../../state/signals';
+import { LIVE_NAME_PHONE, LIVE_ROW, SubAgentRow } from './SubAgentRow';
 import { useSubagentResultIds } from './subagentResult';
 
 /**
@@ -77,81 +74,24 @@ import { useSubagentResultIds } from './subagentResult';
  * line keeps the CLI's own work (a background Bash, a Monitor, an Agent),
  * which no row here lists.
  *
+ * ON THE PHONE a row is its name, on two lines, and the time left (a command
+ * has no estimate: its name alone). In one line the name had 40% of 375px and
+ * the last line two words. What the row drops is in what it opens: a
+ * sub-agent's chat or terminal, and under a command its address, «Open»,
+ * «Stop» and the log.
+ *
  * Every click stops at the row: the chat panel around the strip focuses ITSELF
  * on click (`ChatPanel` onClick={onFocus}), and left to bubble that focus
  * landed after the terminal's and took the front back.
  */
 
-const ROW = 'flex min-w-0 flex-1 items-center gap-1.5 px-2.5 py-1 text-left text-mini hover:bg-app-hover transition-colors';
 /** An open command's row and its log, one surface. */
 const OPEN_ROW = 'bg-app-hover/70';
 const SIDE_BUTTON = 'flex flex-shrink-0 items-center gap-1 rounded px-1.5 py-0.5 mr-1 text-mini text-app-text-secondary hover:bg-app-hover hover:text-app-text';
 
-function AgentRow({ row }: { row: LiveAgentRow }) {
-  const tr = useT();
-  const { id, name } = row;
-  // A native child's id is its chat, a CLI child's its terminal: the loader plays what it is doing.
-  const chatAction = useTopicAction(row.runtime === 'topics' ? id : undefined);
-  const terminalAction = useTerminalAction(row.runtime === 'cli' ? id : undefined);
-  // A child that closed its turn while agents or a command of its own still
-  // run is at work, with the number of agents: the same answer as its own tab
-  // and its sidebar row (`shownChildState`). Nothing running: the clock.
-  const agents = useAgentsAtWork(row.runtime === 'topics' ? id : undefined);
-  const chatTasks = useTopicBackgroundTasks(row.runtime === 'topics' ? id : undefined);
-  const terminalTasks = useTerminalBackgroundTasks(row.runtime === 'cli' ? id : undefined);
-  const state = shownChildState(row.state, agents, row.runtime === 'topics' ? chatTasks : terminalTasks);
-  const title = state === 'working' ? tr('subagent.busy', { name })
-    : state === 'waiting' ? tr('subagent.waiting', { name })
-    : state === 'awaiting' ? tr('subagent.awaiting', { name })
-    : tr('subagent.ended', { name });
-  const open = (e: MouseEvent) => {
-    e.stopPropagation();
-    // A native child has no terminal: its agentId is its chat's topic id.
-    if (row.runtime === 'topics') {
-      window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: id, mode: 'permanent', reveal: true } }));
-    } else {
-      window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: id, name } }));
-    }
-  };
-  // A child waiting on its own work says so: its last line is the report it
-  // already gave. At work only through its agents, it says how many.
-  const preview = state === 'ended' ? row.preview || tr('livework.finished')
-    : state === 'awaiting' ? tr('livework.awaiting')
-    : row.state === 'awaiting' && agents > 0 ? tr(agents === 1 ? 'topic.waitLine.agentsOne' : 'topic.waitLine.agentsMany', { n: agents })
-    : row.preview;
-  return (
-    <div data-testid="subagent-row" data-subagent-id={id} data-state={state} data-agents={agents || undefined} data-runtime={row.runtime} className="flex min-w-0 items-center">
-      <button type="button" onClick={open} title={title} aria-label={title} className={ROW}>
-        {state === 'working'
-          ? <SparkLoader size={12} activity={loaderActivityForAction(chatAction ?? terminalAction) ?? 'think'} className="flex-shrink-0" />
-          : state === 'waiting'
-            ? <STATUS_ICON.wait size={11} aria-hidden="true" className={`${STATUS_INK.wait} flex-shrink-0`} />
-            // Not the amber «your turn» mark: nobody has to act, its own work will wake it.
-            : state === 'awaiting'
-              ? <Clock size={11} aria-hidden="true" className="flex-shrink-0 text-app-text-muted" />
-              : <STATUS_ICON.ok size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />}
-        <span className={`max-w-[40%] flex-shrink-0 truncate ${state === 'ended' ? 'text-app-text-muted' : 'text-app-text'}`}>{name}</span>
-        {preview && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate text-app-text-tertiary">{preview}</span>}
-        {state !== 'ended' && <WorkMeter startedAt={row.startedAt} estimateMs={row.estimateMs} estimateHistoryMs={row.estimateHistoryMs} weight={row.weight} className="ml-auto" />}
-      </button>
-      {state === 'ended' && (
-        <button
-          type="button"
-          data-testid="subagent-dismiss"
-          onClick={(e) => { e.stopPropagation(); dismissSubAgent(id); }}
-          title={tr('subagent.dismiss', { name })}
-          aria-label={tr('subagent.dismiss', { name })}
-          className="flex-shrink-0 rounded-full p-1 mr-1 text-app-text-muted hover:bg-app-hover hover:text-app-text transition-colors"
-        >
-          <X size={11} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
-
-function CommandRow({ row, open, ended, onToggle, onStop }: {
+function CommandRow({ row, phone, open, ended, onToggle, onStop }: {
   row: LiveCommandRow;
+  phone: boolean;
   open: boolean;
   /** Its command is over: the row is still here only for its open log. */
   ended: boolean;
@@ -175,53 +115,71 @@ function CommandRow({ row, open, ended, onToggle, onStop }: {
   const logId = `live-command-log-${row.id}`;
   // Inside the button, the sign's own label is hidden by the button's: it describes the button instead.
   const wakesId = row.wakes && !ended ? `live-command-wakes-${row.id}` : undefined;
+  const wakesSign = wakesId && (
+    <span id={wakesId} data-testid="live-work-wakes" role="img" aria-label={wakes} title={wakes} className="flex flex-shrink-0 cursor-default text-app-text-tertiary">
+      <AlarmClock size={10} aria-hidden="true" />
+    </span>
+  );
+  const address = first && !ended && <span data-testid="live-work-address" className="flex-shrink-0 tabular-nums text-app-text-secondary">{row.listen.map(listenLabel).join(', ')}</span>;
+  const lan = first && !ended && row.listen.some(reachableFromNetwork) && (
+    <span data-testid="live-work-lan" title={tr('chat.service.lanTitle')} className="flex-shrink-0 rounded px-1 bg-amber-500/10 text-amber-600 dark:text-amber-400">
+      {tr('chat.service.lan')}
+    </span>
+  );
+  const actions = (
+    <>
+      {url && (
+        <button
+          type="button"
+          data-testid="live-work-open"
+          className={SIDE_BUTTON}
+          title={tr('chat.service.openTitle', { url })}
+          onClick={(e) => { e.stopPropagation(); openLink(url, { external: isExternalLinkGesture(e), origin: e.currentTarget }); }}
+        >
+          <ExternalLink className="h-3 w-3" aria-hidden="true" />{tr('chat.service.open')}
+        </button>
+      )}
+      {!ended && (
+        <button
+          type="button"
+          data-testid="live-work-stop"
+          className={`${SIDE_BUTTON} disabled:opacity-50`}
+          disabled={stopping}
+          title={tr('livework.stopTitle', { name: row.name })}
+          onClick={(e) => { e.stopPropagation(); void stop(); }}
+        >
+          <Square className="h-3 w-3" aria-hidden="true" />{tr('chat.service.stop')}
+        </button>
+      )}
+    </>
+  );
   return (
-    <div data-testid="live-command-row" data-process-id={row.id} data-open={open ? 'true' : 'false'} className={open ? OPEN_ROW : undefined}>
+    <div data-testid="live-command-row" data-process-id={row.id} data-open={open ? 'true' : 'false'} className={`col-span-full ${open ? OPEN_ROW : ''}`}>
       <div className="flex min-w-0 items-center" title={row.command}>
-        <button type="button" aria-expanded={open} aria-controls={open ? logId : undefined} aria-label={title} aria-describedby={wakesId} onClick={(e) => { e.stopPropagation(); onToggle(e.currentTarget); }} className={ROW}>
+        <button type="button" aria-expanded={open} aria-controls={open ? logId : undefined} aria-label={title} aria-describedby={phone ? undefined : wakesId} onClick={(e) => { e.stopPropagation(); onToggle(e.currentTarget); }} className={LIVE_ROW}>
           {first
             ? <Server size={11} aria-hidden="true" className={`${STATUS_INK.ok} flex-shrink-0`} />
             : <SquareTerminal size={11} aria-hidden="true" className="text-app-text-secondary flex-shrink-0" />}
-          <span className="max-w-[40%] flex-shrink-0 truncate text-app-text">{row.name}</span>
-          {wakesId && (
-            <span id={wakesId} data-testid="live-work-wakes" role="img" aria-label={wakes} title={wakes} className="flex flex-shrink-0 cursor-default text-app-text-tertiary">
-              <AlarmClock size={10} aria-hidden="true" />
-            </span>
-          )}
-          {first && !ended && <span data-testid="live-work-address" className="flex-shrink-0 tabular-nums text-app-text-secondary">{row.listen.map(listenLabel).join(', ')}</span>}
-          {first && !ended && row.listen.some(reachableFromNetwork) && (
-            <span data-testid="live-work-lan" title={tr('chat.service.lanTitle')} className="flex-shrink-0 rounded px-1 bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              {tr('chat.service.lan')}
-            </span>
-          )}
-          {!ended && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate font-mono text-app-text-tertiary">{row.preview}</span>}
+          <span data-testid="live-work-name" className={`${phone ? LIVE_NAME_PHONE : 'max-w-[40%] flex-shrink-0 truncate'} text-app-text`}>{row.name}</span>
+          {!phone && wakesSign}
+          {!phone && address}
+          {!phone && lan}
+          {!phone && !ended && <span data-testid="live-work-preview" className="min-w-0 flex-1 truncate font-mono text-app-text-tertiary">{row.preview}</span>}
         </button>
-        {url && (
-          <button
-            type="button"
-            data-testid="live-work-open"
-            className={SIDE_BUTTON}
-            title={tr('chat.service.openTitle', { url })}
-            onClick={(e) => { e.stopPropagation(); openLink(url, { external: isExternalLinkGesture(e), origin: e.currentTarget }); }}
-          >
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />{tr('chat.service.open')}
-          </button>
-        )}
-        {!ended && (
-          <button
-            type="button"
-            data-testid="live-work-stop"
-            className={`${SIDE_BUTTON} disabled:opacity-50`}
-            disabled={stopping}
-            title={tr('livework.stopTitle', { name: row.name })}
-            onClick={(e) => { e.stopPropagation(); void stop(); }}
-          >
-            <Square className="h-3 w-3" aria-hidden="true" />{tr('chat.service.stop')}
-          </button>
-        )}
+        {!phone && actions}
       </div>
       {/* Under its row, indented under the name: the line runs down from the row's icon. */}
       <DisclosureBody open={open} id={logId} testId="live-command-log" className="ml-3.75 mr-2.5 mb-1.5 border-l border-app-border pl-2.75">
+        {/* The phone's row is the name alone: the rest is read and pressed here. */}
+        {phone && !ended && (
+          <div data-testid="live-work-details" className="flex flex-wrap items-center gap-1.5 pb-1 text-mini">
+            {wakesSign}
+            {address}
+            {lan}
+            {row.wakes && <span className="text-app-text-secondary">{wakes}</span>}
+            <span className="ml-auto flex items-center">{actions}</span>
+          </div>
+        )}
         <ProcessTail processId={row.id} variant="row" />
       </DisclosureBody>
     </div>
@@ -234,17 +192,25 @@ function withEnded(rows: readonly LiveWorkRow[], gone: LiveCommandRow): readonly
   return at < 0 ? [...rows, gone] : [...rows.slice(0, at), gone, ...rows.slice(at)];
 }
 
-export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey }: { topicId: string; sessionKey?: string }) {
+export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey, agents: atWork, max = Infinity }: { topicId: string; sessionKey?: string; /** How many agents the title counts; none, no title. */ agents: number; /** The most rows shown before «n more». */ max?: number }) {
+  const tr = useT();
+  const [all, setAll] = useState(false);
   const dismissed = useDismissedSubAgents();
   // An ended child whose result card is already in the chat is told there, once, with how it really ended.
   const told = useSubagentResultIds(sessionKey);
   const live = visibleRows(useLiveWork(topicId), dismissed).filter((r) => !(r.kind === 'agent' && r.state === 'ended' && told.has(r.id)));
   const disclose = useDisclosureToggle();
+  const phone = useLayoutMobile();
   // The command whose log is open: ended with its log open, it keeps its row until the log closes.
   const [open, setOpen] = useState<LiveCommandRow | null>(null);
   const ended = !!open && !live.some((r) => r.id === open.id);
   const rows = open && ended ? withEnded(live, open) : live;
   if (rows.length === 0) return null;
+  // One row over the limit is shown: «one more» would take its place.
+  const shown = all || rows.length <= max + 1 ? rows : rows.slice(0, max);
+  // Two on a line where a finger needs tall rows and the strip is wide; one left over has the line to itself.
+  const agents = shown.filter((row) => row.kind === 'agent').length;
+  const inPairs = agents - (agents % 2);
 
   const toggle = (row: LiveCommandRow, anchor: HTMLElement) => {
     const wasOpen = open?.id === row.id;
@@ -254,20 +220,35 @@ export const SubAgentsStrip = memo(function SubAgentsStrip({ topicId, sessionKey
     setOpen(wasOpen ? null : row);
   };
 
+  // The section is drawn with its rows, and hidden by nobody: a `:has(:empty)` that hid it while it was empty stayed on
+  // in WebKit when the rows came, and the panel opened on nothing.
   return (
-    <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} overflow-hidden`}>
-      {rows.map((row) => (row.kind === 'agent'
-        ? <AgentRow key={row.id} row={row} />
+    <section>
+    {atWork > 0 && <h3 className="flex items-center gap-1.5 px-2.5 pb-1 text-mini text-app-text-secondary"><Bot size={12} aria-hidden="true" />{tr('chat.work.agentsTitle')} <span className="text-app-text">{atWork}</span></h3>}
+    <div className="work-flat">
+    <div data-testid="subagents-strip" className={`${CHAT_STRIP_NEUTRAL} @container overflow-hidden`}>
+      <div className="pointer-coarse:@lg:grid pointer-coarse:@lg:grid-cols-2">
+      {shown.map((row, at) => (row.kind === 'agent'
+        ? <SubAgentRow key={row.id} row={row} stacked phone={phone} paired={at < inPairs} />
         : (
           <CommandRow
             key={row.id}
             row={row}
+            phone={phone}
             open={open?.id === row.id}
             ended={ended && open?.id === row.id}
             onToggle={(anchor) => toggle(row, anchor)}
             onStop={() => { if (open?.id === row.id) setOpen(null); }}
           />
         )))}
+      </div>
+      {shown.length < rows.length && (
+        <button type="button" data-testid="subagents-more" onClick={() => setAll(true)} className="w-full py-1 pl-7.5 pr-2.5 text-left text-mini text-app-text-secondary hover:text-app-text coarse:min-h-11">
+          {tr('chat.work.moreAgents', { n: String(rows.length - shown.length) })}
+        </button>
+      )}
     </div>
+    </div>
+    </section>
   );
 });

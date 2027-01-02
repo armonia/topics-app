@@ -8,7 +8,7 @@
  * MOBILE-POLISH-03  a tap never opens a hover tooltip
  * MOBILE-POLISH-04  a pane stacked under another in the same cell is shown alone
  * MOBILE-POLISH-05  the empty chat names no keyboard shortcut on a phone
- * MOBILE-POLISH-06  a level opened from a sheet dims the sheet under it
+ * MOBILE-POLISH-06  a level opened from a sheet leaves none of its rows live
  *
  * @covers LAYOUT-02
  */
@@ -139,10 +139,13 @@ test("MOBILE-POLISH-04: a pane stacked under another in the same cell is shown a
   // Terminal first, then a browser from the same door: the browser lands
   // stacked under the terminal in its cell.
   await page.getByTestId("mobile-chrome-search").tap();
-  await page.getByText(/^Terminale$/).first().tap();
+  await page.getByTestId("new-tab-create-shell").tap();
   await expect(page.locator(".xterm").first()).toBeVisible({ timeout: 20_000 });
   await page.getByTestId("mobile-chrome-search").tap();
-  await page.getByText(/^Browser$/).first().tap();
+  // A web page is asked for by its address, in the same field.
+  await page.getByTestId("new-tab-create-browser").tap();
+  await page.getByTestId("command-palette").getByTestId("browser-new-tab-input").fill("example.com");
+  await page.getByTestId("command-palette").getByTestId("new-tab-row").filter({ hasText: "example.com" }).first().tap();
   await expect(page.getByTestId("browser-pane").first()).toBeVisible({ timeout: 20_000 });
   await waitForLayoutSettled(page);
   const visible = await page.evaluate(() => {
@@ -173,19 +176,23 @@ test("MOBILE-POLISH-05: the empty chat names no keyboard shortcut on a phone", a
   await expect(empty.locator("kbd")).toHaveCount(0);
 });
 
-test("MOBILE-POLISH-06: a level opened from a sheet dims the sheet under it", async ({ page, request }) => {
+test("MOBILE-POLISH-06: a level opened from a sheet leaves none of its rows live", async ({ page, request }) => {
   await resetPaneStore(request, []);
   await open(page);
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: "view" } })));
-  const level = page.getByTestId("topics-menu-view-menu");
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: "devices" } })));
+  const level = page.getByTestId("profile-menu-devices-menu");
   await expect(level).toBeVisible({ timeout: 15_000 });
   await waitForLayoutSettled(page);
-  // The point just above the level's top edge: what a finger lands on there is
-  // the level's veil, not a row of the sheet underneath still lit and live.
+  // The level takes the place of the sheet's rows (MENU-02), in the one sheet:
+  // the row that opened it is gone, not lit under a finger.
+  await expect(level).toHaveAttribute("data-level", "inside");
+  await expect(page.getByTestId("profile-menu-devices")).toBeHidden();
+  await expect(page.locator(".bottom-sheet:visible")).toHaveCount(1);
+  // And just above the sheet a finger lands on the veil, not on the page.
   const hitAbove = await level.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, Math.max(1, r.top - 12));
-    return hit ? { veil: hit.classList.contains("bg-scrim"), inLevel: el.contains(hit) } : null;
+    const sheet = el.closest(".bottom-sheet")!.getBoundingClientRect();
+    const hit = document.elementFromPoint(sheet.left + sheet.width / 2, Math.max(1, sheet.top - 12));
+    return hit?.classList.contains("bg-scrim") ?? null;
   });
-  expect(hitAbove).toEqual({ veil: true, inLevel: false });
+  expect(hitAbove).toBe(true);
 });

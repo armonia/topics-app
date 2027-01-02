@@ -41,6 +41,7 @@ import {
   ACT_ACTIONS,
   isStaleRefError,
   refAfterResnapshot,
+  capScriptResult,
   type Snapshot,
 } from '../../../../shared/browser-snapshot-core';
 import {
@@ -207,16 +208,16 @@ function parseSetCount(raw: unknown, batchSize: number): number {
  *  `set` count, so the batch path is honest on its own; the per-cookie retry
  *  covers only a whole-batch throw (e.g. the pane vanished mid-call). Returns
  *  how many actually landed. */
-async function setPaneCookies(id: string, invoke: Invoke, cookies: StorageCookie[]): Promise<number> {
+async function setPaneCookies(id: string, invoke: Invoke, cookies: StorageCookie[], keepSignedIn = false): Promise<number> {
   if (!cookies.length) return 0;
   try {
-    const raw = await invoke('browser_pane_set_cookies', { id, cookies });
+    const raw = await invoke('browser_pane_set_cookies', { id, cookies, ...(keepSignedIn && { keepSignedIn }) });
     return parseSetCount(raw, cookies.length);
   } catch {
     let n = 0;
     for (const c of cookies) {
       try {
-        const raw = await invoke('browser_pane_set_cookies', { id, cookies: [c] });
+        const raw = await invoke('browser_pane_set_cookies', { id, cookies: [c], ...(keepSignedIn && { keepSignedIn }) });
         n += parseSetCount(raw, 1);
       } catch {
         /* skip the offending cookie */
@@ -224,6 +225,14 @@ async function setPaneCookies(id: string, invoke: Invoke, cookies: StorageCookie
     }
     return n;
   }
+}
+
+const NOT_THERE = 'this tab belongs to the person and holds their sign-ins, so it stays on its own site. Open the address in a page of yours with open_browser_pane.';
+
+/** False for a tab of the person asked to leave its site: it holds their sign-ins
+ *  for every other. A shell without the command has no shared profile either. */
+async function mayGoTo(id: string, url: string, invoke: Invoke): Promise<boolean> {
+  return (await invoke<boolean>('browser_agent_may_open', { id, url }).catch(() => true)) !== false;
 }
 
 export async function executeNativeBrowserOp(
@@ -238,6 +247,7 @@ export async function executeNativeBrowserOp(
     switch (tool) {
       case 'browser_open': {
         const url = absolutizeMediaRef(typeof a.url === 'string' ? a.url : 'about:blank');
+        if (!(await mayGoTo(id, url, invoke))) return { error: `browser_open: ${NOT_THERE}` };
         // Stamp the CURRENT document before leaving it: a second opening on the
         // same origin would otherwise find the old page already past 'loading'
         // and report it as the new one. The new document has no stamp, so a
@@ -431,8 +441,16 @@ export async function executeNativeBrowserOp(
       }
       case 'browser_eval': {
         const expression = typeof a.expression === 'string' ? a.expression : '';
-        const r = await invoke<string>('browser_eval_js', { id, js: expression });
-        return { result: r };
+        // The native engine stringifies what it gets with the ObjC `description`
+        // (an object came back as `{ a = 1; }`, a boolean as `1`), so the page
+        // encodes the value itself. A `.then` chain and not `await`: the
+        // non-Apple wrapper evaluates this inside a sync function. The newlines
+        // keep a trailing `//` comment from swallowing the closing parens.
+        const js = `Promise.resolve((\n${expression}\n)).then(function(v){try{return JSON.stringify({v:v})}catch(e){return JSON.stringify({v:String(v)})}})`;
+        const raw = await invoke<string>('browser_eval_js', { id, js });
+        const { v } = JSON.parse(raw) as { v?: unknown };
+        // `{ result }` is the headless engine's answer shape.
+        return { result: { result: capScriptResult(v) } };
       }
       case 'browser_get_text': {
         const max = typeof a.max === 'number' && a.max > 0 ? Math.floor(a.max) : 50000;
@@ -540,13 +558,14 @@ export async function executeNativeBrowserOp(
           id,
           invoke,
           state.cookies.map(toCookieJson).filter((c): c is StorageCookie => c != null),
+          true, // weeks old, it must not sign the person out of a site in every tab
         );
 
         let originCount = 0;
         for (const o of Array.isArray(state.origins) ? state.origins : []) {
           if (!o?.origin || !Array.isArray(o.localStorage) || !o.localStorage.length) continue;
           // Do not navigate to non-web origins while seeding localStorage.
-          if (!isHttpUrl(o.origin)) continue;
+          if (!isHttpUrl(o.origin) || !(await mayGoTo(id, o.origin, invoke))) continue;
           try {
             await invoke('browser_navigate', { id, url: o.origin });
             await waitForPaneLoad(id, invoke, new URL(o.origin).origin, 8_000);
@@ -634,6 +653,7 @@ export async function executeNativeBrowserOp(
         clearNativeSnapshotCache(id);
         const marker = `verify-${Date.now()}-${Math.random()}`;
         await invoke('browser_eval_js', { id, js: `window.__topicsVerifyMark = ${JSON.stringify(marker)}` });
+        if (url && !(await mayGoTo(id, url, invoke))) return { error: `browser_verify: ${NOT_THERE}` };
         if (url) await invoke('browser_navigate', { id, url });
         else await invoke('browser_reload', { id });
         const loaded = await waitForPaneLoad(id, invoke, url ? originOf(url) : null, 15_000, marker);
@@ -702,4 +722,78 @@ function coerceExtractFields(a: Record<string, unknown>): Record<string, unknown
     return out;
   }
   return {};
+}
+
+/**
+ * The ops that follow a popup. A sized `window.open` is a window of its own
+ * (`page-popup-N`), so while one is open the reads and actions go to it, as
+ * they would to the window in front. Navigation, verify and the login-state ops
+ * stay on the pane.
+ */
+const POPUP_OPS = new Set([
+  'browser_observe',
+  'browser_act',
+  'browser_extract',
+  'browser_get_text',
+  'browser_eval',
+  'browser_screenshot',
+  'browser_status',
+  'browser_console',
+  'browser_network',
+  'browser_upload',
+]);
+
+const ON_POPUP_NOTE =
+  'This is the popup window the page opened, not the pane. browser_* reads and actions go to it until it closes; close it with browser_eval {"expression":"window.close()"}.';
+const POPUP_OPENED_NOTE =
+  'The page opened a popup window. browser_* reads and actions now go to it until it closes: call browser_observe.';
+
+/** A script that only asks to close the window it runs in. */
+const CLOSE_SCRIPT = /^\s*(window\.)?close\(\)\s*;?\s*$/;
+
+/** The popup in front of the pane, or null. A shell without the command has none. */
+async function activePopup(id: string, invoke: Invoke): Promise<string | null> {
+  try {
+    const label = await invoke<unknown>('browser_active_popup', { id });
+    return typeof label === 'string' && label ? label : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Add `popup` to an object result; lists and strings are left as they are. */
+function withPopupNote(outcome: NativeOpOutcome, note: string): NativeOpOutcome {
+  const r = outcome.result;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return outcome;
+  return { ...outcome, result: { ...r, popup: note } };
+}
+
+/** `executeNativeBrowserOp` on whatever is in front: the pane, or its popup. */
+export async function executeOnFrontWindow(
+  id: string,
+  tool: string,
+  args: unknown,
+  invoke: Invoke,
+  trustedPaneUrl?: string,
+): Promise<NativeOpOutcome> {
+  if (!POPUP_OPS.has(tool)) return executeNativeBrowserOp(id, tool, args, invoke, trustedPaneUrl);
+  const popup = await activePopup(id, invoke);
+  // The shell closes the window: run in the page, `close()` can leave behind an
+  // empty one that no later op can read.
+  const expression = (args as { expression?: unknown } | null)?.expression;
+  if (popup && tool === 'browser_eval' && typeof expression === 'string' && CLOSE_SCRIPT.test(expression)) {
+    try {
+      await invoke('browser_close_popup', { label: popup });
+    } catch (e) {
+      return { error: `could not close the popup: ${e instanceof Error ? e.message : String(e)}` };
+    }
+    return { result: { ok: true, popup: 'Popup closed. browser_* work on the pane again.' } };
+  }
+  const outcome = await executeNativeBrowserOp(popup ?? id, tool, args, invoke, trustedPaneUrl);
+  if (popup) return withPopupNote(outcome, ON_POPUP_NOTE);
+  // A click or a script may be what opened one: say so in the same answer.
+  if ((tool === 'browser_act' || tool === 'browser_eval') && (await activePopup(id, invoke))) {
+    return withPopupNote(outcome, POPUP_OPENED_NOTE);
+  }
+  return outcome;
 }

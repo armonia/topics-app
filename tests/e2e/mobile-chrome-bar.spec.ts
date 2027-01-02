@@ -141,13 +141,14 @@ test.describe.serial("La chrome del telefono", () => {
     // THE HOME HAS NO TOP ROW (09/12): nothing of it is left above the list.
     await expect(page.locator('[data-testid="sidebar-topics-menu"]')).toHaveCount(0);
     await expect(page.locator('[data-testid="inbox-button"]')).toHaveCount(0);
-    // The load dot rides on the Profile door, always mounted.
-    await expect(page.locator(`${PROFILO} [data-testid="connection-status"]`)).toHaveCount(1);
+    // Nothing on the face of the Profile door: the Mac's load is inside, in words.
+    await expect(page.locator('[data-testid="connection-status"]')).toHaveCount(0);
 
     // And nothing is lost: the Profile pane's head holds the menu and the bell.
     await page.locator(PROFILO).click();
     const tools = page.locator('[data-testid="profile-home-tools"]');
     await expect(tools).toBeVisible();
+    await expect(tools.locator('[data-testid="connection-status"]')).toContainText("Carico del Mac");
     await expect(tools.locator('[data-testid="inbox-button"]')).toBeVisible();
     await tools.locator('[data-testid="sidebar-topics-menu"]').click();
     // The targets stay a finger's: the Profile door, the menu and the bell.
@@ -231,11 +232,11 @@ test.describe.serial("La chrome del telefono", () => {
     // dell'animazione: la prima stesura leggeva il bordo inferiore 136px sotto
     // lo schermo, cioè il foglio a metà salita.
     await expect
-      .poll(async () => menu.evaluate((el) => Math.round(window.innerHeight - el.parentElement!.getBoundingClientRect().bottom)))
+      .poll(async () => menu.evaluate((el) => Math.round(window.innerHeight - el.closest(".bottom-sheet")!.getBoundingClientRect().bottom)))
       .toBe(0);
 
     const quota = await menu.evaluate((el) => {
-      const foglio = el.parentElement!.getBoundingClientRect();
+      const foglio = el.closest(".bottom-sheet")!.getBoundingClientRect();
       return { fondo: window.innerHeight - foglio.bottom, alto: foglio.top };
     });
     expect(Math.abs(quota.fondo)).toBeLessThanOrEqual(1);
@@ -262,7 +263,7 @@ test.describe.serial("La chrome del telefono", () => {
     // time until the hit stops reaching that button, and what is left is the
     // height a finger can actually land on.
     const righe = await page.evaluate(() => {
-      const foglio = document.querySelector('[data-testid="sidebar-system-menu"]')!.parentElement!;
+      const foglio = document.querySelector('[data-testid="sidebar-system-menu"]')!.closest('.bottom-sheet')!;
       const reaches = (b: Element, x: number, y: number) => {
         const el = document.elementFromPoint(x, y);
         return !!el && (el === b || b.contains(el));
@@ -319,7 +320,7 @@ test.describe.serial("La chrome del telefono", () => {
     await expect(page.locator('[data-testid="sidebar-system-menu"]')).toHaveCount(0);
   });
 
-  test("MOBILE-CHROME-09 — le tab scorrono sotto la safe area e sfumano", async ({ page, request }) => {
+  test("MOBILE-CHROME-09 — le tab scorrono sotto la safe area, dietro un vetro che a riposo non c'è", async ({ page, request }) => {
     // THE COLUMN LISTS THE OPEN TABS, so a list long enough to scroll is a
     // handful of open tabs. Last case of the file on purpose: it leaves the
     // column crowded.
@@ -343,8 +344,14 @@ test.describe.serial("La chrome del telefono", () => {
     // inside its scroll: at rest the first row sits one step under the notch.
     expect(riga.scrollerTop).toBeLessThanOrEqual(1);
     expect(Math.abs(riga.padding - (riga.sat + COLUMN_GAP))).toBeLessThanOrEqual(1);
-    // What climbs under the status bar fades out (MOBILE-CHROME-15).
-    expect(riga.mask).toContain("linear-gradient");
+    // What climbs under the status bar does not fade (MOBILE-CHROME-15): it goes behind a glass, there only then.
+    expect(riga.mask).toBe("none");
+    const glass = () => page.locator("[data-sidebar]").evaluate((el) => {
+      const s = getComputedStyle(el, "::after");
+      return { opacity: Number(s.opacity), height: parseFloat(s.height) };
+    });
+    await page.evaluate(() => document.documentElement.style.setProperty("--sat", "47px"));
+    expect(await glass()).toEqual({ opacity: 0, height: 47 });
 
     await page.setViewportSize({ width: 390, height: 420 });
     await expect
@@ -367,6 +374,7 @@ test.describe.serial("La chrome del telefono", () => {
     expect(travel.room, "the list must overflow, or there is nothing to scroll under").toBeGreaterThan(0);
     expect(travel.found, "no tab row in the column: nothing to follow").toBe(true);
     expect(travel.after).toBeLessThan(travel.before);
+    await expect.poll(glass, { message: "with rows behind the clock the glass is there, as tall as the safe area" }).toEqual({ opacity: 1, height: 47 });
     // The row passes UNDER the top chrome: its top climbs above the band.
     expect(travel.after).toBeLessThan(travel.chromeTop);
 

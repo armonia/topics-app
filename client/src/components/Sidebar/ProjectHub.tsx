@@ -24,37 +24,29 @@
  * answering drops its numbers (the live store keeps the error only), and the
  * row and the menu go back to what Topics alone shows.
  */
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Ban, Bot, Clock, Pause } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowDown, ArrowUp, Ban, Clock, Pause } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { addCatalogue } from '../../lib/i18n';
 import PROJECT_HUB_IT from '../../lib/i18n-project-hub-it';
 import PROJECT_HUB_EN from '../../lib/i18n-project-hub-en';
-import { apiFetch } from '../../lib/shell/net';
+import { writeHubProjectSettings } from '../../lib/hubProjectSettings';
 import { refreshHubLive, useHubLive } from '../../state/hubLive';
-import { POPOVER_DIVIDER, DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
+import { publishOutsideAgents } from '../../state/outsideAgents';
+import { DANGER_TEXT, WARNING_TEXT } from '../../lib/popoverStyles';
 import { Segmented } from '../Shared/Segmented';
 import { PALLINO_ATTESA } from './chromeSignals';
 import { ProjectHubAgents } from './ProjectHubAgents';
 import { spanWords } from './projectHubSpan';
 import {
   HUB_PRIORITY_LEVELS, PROVIDER_NAMES, budgetChoices, holdWhy, matchHubProject, overBudget, projectSettingsBody, providerShares, readHubProjects,
-  restartParts, shownShare, weekShare, working, workingOutside,
+  restartParts, weekShare, working, workingOutside,
   type HubPriority, type HubProject,
 } from '../../lib/projectHub';
 
 // The row's strings travel with its chunk, before its first render.
 addCatalogue('it', PROJECT_HUB_IT);
 addCatalogue('en', PROJECT_HUB_EN);
-
-/**
- * Room the hint leaves on its right for the command rail that shows on hover:
- * the rail sits 2px from the edge with a 28px box per command, the row pads
- * 8px, and 4px keep the two apart. One command (archive) on a closed project,
- * two (add and archive) on an open one. index.css caps the name's width with
- * the same sums (78px closed, 106px open): change one, change the other.
- */
-const railClear = (expanded: boolean): number => 28 * (expanded ? 2 : 1) + 2 + 4 - 8;
 
 function useHubProject(projectPath: string): HubProject | null {
   const data = useHubLive().projects?.data;
@@ -80,11 +72,6 @@ function holdWords(p: HubProject, tr: Tr, locale: string): string | null {
   return null;
 }
 
-/** Agents at work, in words. */
-function agentsWords(n: number, tr: Tr): string {
-  return n === 1 ? tr('projectHub.agentsOne') : tr('projectHub.agents', { n });
-}
-
 /** A project nobody works on: since when, and who was last, as the hub's row says it. */
 function idleWords(p: HubProject, tr: Tr, locale: string): string | null {
   if (working(p) > 0 || p.hold !== null) return null;
@@ -100,27 +87,31 @@ function weekWords(p: HubProject, tr: Tr): string {
 }
 
 /** The row's signals and its hover hint; direct children of the row, so the row's CSS can trade them on hover. */
-export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath: string; expanded: boolean; onFill: boolean }) {
+export function ProjectHubMark({ projectPath }: { projectPath: string }) {
   const tr = useT();
   const locale = useLocale();
   const p = useHubProject(projectPath);
+  const busy = p ? working(p) : 0;
+  const outside = p ? workingOutside(p) : 0;
+  // Their number is a pill among the row's others (`ProjectRowTail`).
+  const words = outside > 0 ? tr('projectHub.outside', { n: outside }) : '';
+  useEffect(() => {
+    publishOutsideAgents(projectPath, words ? { n: outside, label: words } : null);
+    return () => publishOutsideAgents(projectPath, null);
+  }, [projectPath, outside, words]);
   if (!p) return null;
   const over = overBudget(p);
-  const busy = working(p);
   // Agents at work come before the brake, as on the hub's row: it holds new jobs, not the running ones.
   const hold = busy > 0 ? null : holdWords(p, tr, locale);
-  const outside = workingOutside(p);
   const priority = p.priority === 'normale' ? null : tr(`projectHub.priorityIs.${p.priority}`);
-  const tone = onFill ? 'opacity-80' : '';
+  if (!over && !hold && !priority) return null;
   return (
-    <>
-      {(over || hold || outside > 0 || priority) && (
         <span
           data-testid="project-hub-mark"
           data-hold={p.hold && hold ? p.hold : undefined}
           data-over={over ? 'true' : undefined}
           data-working={busy > 0 ? String(busy) : undefined}
-          className={`project-hub-signals flex flex-shrink-0 items-center gap-1.5 ${tone}`}
+          className="flex flex-shrink-0 items-center gap-1.5"
         >
           {priority && (
             <span data-testid="project-hub-priority-mark" data-priority={p.priority} className="flex flex-shrink-0" title={priority} aria-label={priority} role="img">
@@ -136,12 +127,6 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
               aria-label={tr('projectHub.over')}
             />
           )}
-          {outside > 0 && (
-            <span data-testid="project-hub-working" className="flex flex-shrink-0 items-center gap-0.5 text-mini tabular-nums text-app-text-secondary" title={agentsWords(busy, tr)} aria-label={agentsWords(busy, tr)} role="img">
-              <Bot size={12} aria-hidden="true" />
-              <span aria-hidden="true">{outside}</span>
-            </span>
-          )}
           {hold && (
             <span className="flex flex-shrink-0" title={hold} aria-label={hold} role="img">
               {p.hold === 'held'
@@ -150,18 +135,6 @@ export function ProjectHubMark({ projectPath, expanded, onFill }: { projectPath:
             </span>
           )}
         </span>
-      )}
-      <span
-        data-testid="project-hub-week"
-        className="project-hub-hint text-mini tabular-nums text-app-text-tertiary whitespace-nowrap"
-        data-open={expanded ? '' : undefined}
-        style={{ marginRight: railClear(expanded) }}
-        title={[weekWords(p, tr), busy > 0 ? agentsWords(busy, tr) : hold ?? idleWords(p, tr, locale)].filter(Boolean).join('\n')}
-      >
-        <span className="flex-shrink-0">{weekShare(shownShare(p))}%</span>
-        <span className="project-hub-hint-words">{'\u00a0'}{tr(p.budgetPct !== null ? 'projectHub.weekTailClaude' : 'projectHub.weekTail')}</span>
-      </span>
-    </>
   );
 }
 
@@ -195,13 +168,8 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
     setBusy(true);
     setFailed(null);
     try {
-      const r = await apiFetch('/api/hub/project-settings', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: projectSettingsBody(p.name, change),
-      });
-      if (!r.ok) {
-        const body = (await r.json().catch(() => null)) as { error?: unknown } | null;
-        setFailed(typeof body?.error === 'string' ? body.error : `HTTP ${r.status}`);
-      }
+      const r = await writeHubProjectSettings(projectSettingsBody(p.name, change));
+      if (!r.ok) setFailed(r.personOnly ? tr('weeklyBudget.personOnly') : r.why);
       // The choice shown is the hub's, read back: the bridge reads the hub again before it answers.
       await refreshHubLive();
     } catch (e) {
@@ -213,10 +181,9 @@ export function ProjectHubMenu({ projectPath, onClose }: { projectPath: string; 
 
   const budgets = budgetChoices(p.budgetPct);
   return (
-    <div data-testid="project-hub-menu" data-project-hub={p.name} className="w-67 max-w-full coarse:w-full">
-      <div className={POPOVER_DIVIDER} />
+    <div data-testid="project-hub-menu" data-project-hub={p.name}>
       <div className="flex flex-col gap-1 px-3 py-1.5 text-mini leading-snug text-app-text-secondary">
-        {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary" title={p.what}>{p.what}</div>}
+        {p.what && <div data-testid="project-hub-menu-what" className="line-clamp-2 text-app-text-tertiary">{p.what}</div>}
         <div data-testid="project-hub-menu-week" className={`tabular-nums ${over ? WARNING_TEXT : ''}`}>{weekWords(p, tr)}</div>
         {providerShares(p).length > 0 && (
           <div data-testid="project-hub-shares" className="flex flex-col gap-0.5">

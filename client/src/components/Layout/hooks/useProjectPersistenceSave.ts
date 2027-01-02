@@ -17,7 +17,7 @@
  * needs; deps mirror the original inline effect exactly so behavior is
  * unchanged.
  */
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import type { Pane, PaneGroup, GroupLayoutRow } from '../../../types';
 import {
   savePersistedTabState,
@@ -25,6 +25,7 @@ import {
   selectNonChatPanesToPersist,
   rememberSessionOnlyPanes,
 } from './projectPersistence';
+import { reportProjectOpenFiles } from '@/state/projectOpenFiles';
 import { getBrowserContextFromPaneId, recordBrowserOrigin } from '../../../state/pane/adapters';
 
 export interface UseProjectPersistenceSaveArgs {
@@ -108,8 +109,15 @@ export function useProjectPersistenceSave(
       sidebarCollapsed,
       focusedGroupId,
     });
+  }, [panes, groups, rows, rowHeights, sidebarCollapsed, activeChatTopicId, focusedGroupId, projectPath]);
 
-    // Report open panes to parent for sidebar filtering
+  // Report open panes to parent for sidebar filtering. In the layout phase, or
+  // the column draws one frame with the tabs of before beside what one of them
+  // has just become (NEWTAB-ARC-05).
+  useLayoutEffect(() => {
     onOpenPanesChange?.(panes.map(p => p.id));
-  }, [panes, groups, rows, rowHeights, sidebarCollapsed, activeChatTopicId, focusedGroupId, projectPath, onOpenPanesChange]);
+  }, [panes, onOpenPanesChange]);
+
+  // The project's tab says how many files are open in here (LAYOUT-TABS-02).
+  useEffect(() => { reportProjectOpenFiles(projectPath, panes); }, [projectPath, panes]);
 }

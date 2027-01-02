@@ -26,7 +26,7 @@ import { resetPaneStore, seedPaneStore } from "./helpers/api-fixtures";
 import { testServerEnv } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { fakeTauriShell } from "./helpers/fake-tauri-shell";
-import { openSheetLevel, openTabSheet, tabSheet } from "./helpers/tab-sheet";
+import { openTabSheet, tabSheet } from "./helpers/tab-sheet";
 
 // Uploaded by the CI as `visual-proof-shots-<shard>`: the design-system gate wants
 // these four widths committed as the visual proof of the native Download menu.
@@ -91,7 +91,7 @@ const downloadServed = (page: Page) =>
  */
 async function openApp(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first())
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first())
     .toBeVisible({ timeout: 15_000 });
 }
 
@@ -115,12 +115,16 @@ async function openDownloadsList(page: Page): Promise<Locator> {
     await dots.click();
     await expect(tabSheet(page)).toBeVisible({ timeout: 5_000 });
   }
-  // The list lives in the Tools level. Opened straight: walking the levels in
-  // order leaves Page open, and on a phone its panel covers the Tools row.
-  if (!(await menu.count())) {
-    const tools = page.getByTestId("tab-sheet-level-tools-menu");
-    const level = (await tools.isVisible()) ? tools : await openSheetLevel(page, "tools");
-    await level.getByTestId("browser-tab-downloads").click();
+  // The list is a row of the first level. Opened from the dots with a download in
+  // it, the sheet asks the list to open itself ONE TASK after it mounts: clicking
+  // its row before that lands would toggle it shut again, so give the request
+  // time to land first and click only when the list is still not open.
+  if (!(await phoneTitle.count())) {
+    await menu.waitFor({ state: "visible", timeout: 2_000 }).catch(() => {});
+  }
+  if (!(await menu.isVisible())) {
+    const row = tabSheet(page).getByTestId("browser-tab-downloads");
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   }
   await expect(menu).toBeVisible({ timeout: 5_000 });
   return menu;

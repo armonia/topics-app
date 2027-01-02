@@ -1,3 +1,4 @@
+import '../../lib/i18n-settings-words';
 import { type AppBehaviorSettings } from '../../lib/api';
 import { BehaviorToggle } from './BehaviorToggle';
 
@@ -14,6 +15,7 @@ export function KeepAwakeChoice({
 }) {
   return (
     <BehaviorToggle
+      setting="keepAwake"
       i18nKey="settings.keepAwake"
       field="keepAwakeEnabled"
       value={settings.keepAwakeEnabled !== false}

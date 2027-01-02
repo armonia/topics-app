@@ -14,9 +14,9 @@
  * Which messages fold, and which never do, is decided by `taskWorkFold.ts` and
  * proven there.
  */
-import { useId, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, FileDiff, Users, Workflow, X } from 'lucide-react';
-import { useT } from '../../hooks/useT';
+import { useContext, useId, useMemo, useState, type ReactNode } from 'react';
+import { Check, FileDiff, Users, Workflow, X } from 'lucide-react';
+import { useT, useLocale } from '../../hooks/useT';
 import type { ChatMessage, ToolCall } from '../../types';
 import { formatDurationMs, formatToolCounts, isWhollyFailed } from './toolGrouping';
 import { useDisclosureToggle } from './transcriptDisclosure';
@@ -24,10 +24,19 @@ import { DisclosureBody } from './DisclosureBody';
 import { baseName, summarizeTools, summarizeWork } from './taskWorkFold';
 import { CHAT_STRIP_NEUTRAL } from '../../lib/chatStripStyles';
 import { BrowserMarkerChip } from './BrowserOpenMarker';
+import { TurnHeaderContext } from './turnHeaderContext';
 import { useFindFocusInFold } from '../../state/chatFindFocus';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 /** Up to this many file names spell themselves out; past it, a count. */
 const FILES_SPELLED = 2;
+
+/**
+ * Which folds the person opened, by message id, kept outside the component: the
+ * bubble can remount right after the click (full tool output read, turn data
+ * refreshed), and a state kept inside it came back closed (CHAT-USAB-09).
+ */
+const openedFolds = new Set<string>();
 
 export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-work-accordion', messageId, foldedTexts }: {
   /** The message whose work folds (the board task's per-message fold)... */
@@ -43,7 +52,17 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
   foldedTexts?: readonly string[];
 }) {
   const tr = useT();
-  const [open, setOpen] = useState(false);
+  const locale = useLocale();
+  // A finished turn draws one row per run of calls: each keeps its own state.
+  const foldKey = (msg?.id ?? messageId) ? `${msg?.id ?? messageId}:${testId}:${tools?.[0]?.id ?? ''}` : undefined;
+  const [open, setOpenState] = useState(() => (foldKey ? openedFolds.has(foldKey) : false));
+  const setOpen = (next: boolean | ((v: boolean) => boolean)) => {
+    setOpenState((v) => {
+      const value = typeof next === 'function' ? next(v) : next;
+      if (foldKey) { if (value) openedFolds.add(foldKey); else openedFolds.delete(foldKey); }
+      return value;
+    });
+  };
   // The chat find bar landed on a result inside the fold (CHAT-FIND-02): it
   // opens on that edge, as the rows inside do, and stays open.
   const findSeq = useFindFocusInFold({
@@ -56,6 +75,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
     setSeenFindSeq(findSeq);
     setOpen(true);
   }
+  const header = useContext(TurnHeaderContext);
   const disclose = useDisclosureToggle();
   const bodyId = useId();
   const summary = useMemo(() => (tools ? summarizeTools(tools) : summarizeWork(msg ? [msg] : [])), [msg, tools]);
@@ -95,11 +115,7 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
         className={`min-w-0 flex-1 ${label ? 'px-0 py-0.5' : 'px-2 py-1'} text-left text-app-text-secondary transition-colors hover:text-app-text coarse:min-h-11`}
       >
         <span className="flex items-center gap-2">
-          <span className="flex-shrink-0 inline-flex">
-            {open
-              ? <ChevronDown size={12} className="text-app-text-muted" />
-              : <ChevronRight size={12} className="text-app-text-muted" />}
-          </span>
+          <FoldArrow open={open} className="text-app-text-muted" />
           <Workflow size={13} className="flex-shrink-0 text-app-text-muted" />
           <span
             data-testid="task-work-title"
@@ -124,8 +140,14 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
               <Users size={11} /> {summary.subAgents}
             </span>
           )}
+          {!label && header?.agent && (
+            <span data-testid="turn-agent" className="flex-shrink-0 text-mini text-app-text-secondary">{header.agent}</span>
+          )}
+          {!label && header?.model && (
+            <span data-testid="turn-model" title={header.model} className="min-w-0 truncate whitespace-nowrap text-mini text-app-text-muted">{header.model}</span>
+          )}
           {!label && <span className="min-w-0 flex-1 truncate text-mini text-app-text-muted">
-            {formatToolCounts(summary.counts)}
+            {formatToolCounts(summary.counts, tr)}
           </span>}
           {!label && files && (
             <span
@@ -135,12 +157,19 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
               <FileDiff size={11} /> {files}
             </span>
           )}
-          {!label && summary.durationMs !== undefined && (
+          {!label && (header?.durationMs ?? summary.durationMs) !== undefined && (
             <span
               data-testid="task-work-duration"
               className="flex-shrink-0 tabular-nums text-mini text-app-text-muted"
             >
-              {formatDurationMs(summary.durationMs)}
+              {header?.durationMs !== undefined
+                ? formatDurationMs(header.durationMs, locale)
+                : tr('chat.meta.inTools', { duration: formatDurationMs(summary.durationMs!, locale) })}
+            </span>
+          )}
+          {!label && header && (
+            <span data-testid="turn-outcome" data-failed={header.failed ? 'true' : 'false'} className="flex-shrink-0 inline-flex">
+              {header.failed ? <X size={11} className="text-red-500" aria-label={tr('tool.failed')} /> : <Check size={11} className="text-green-500" aria-label={tr('chat.turnOutcome.ok')} />}
             </span>
           )}
         </span>
@@ -149,12 +178,13 @@ export function TaskWorkAccordion({ msg, tools, children, label, testId = 'task-
       </div>
       {/* Open: the same rows as always, indented under the line that summed
           them up. Mounted only when open (or closing), so a closed transcript
-          does not pay for the tool bodies it is not showing. */}
-      <DisclosureBody open={open} id={bodyId} testId="task-work-body" className="ml-2.25 mt-0.5 border-l border-app-border/50 pl-3">
+          does not pay for the tool bodies it is not showing. Under a finger the
+          rows keep a hairline gap, or the touch areas of two of them overlap. */}
+      <DisclosureBody open={open} id={bodyId} testId="task-work-body" className="ml-2.25 mt-0.5 border-l border-app-border/50 pl-3 coarse:space-y-0.25">
         {label
           // «Session details» of a board task opens onto the steps as ONE strip
           // (a single soft band, rows flat inside), not a stack of boxed tool cards.
-          ? <div data-testid="session-steps-strip" className={`${CHAT_STRIP_NEUTRAL} mx-0 px-1 py-0.5 [&_[data-testid^=tool-call-row-]]:rounded-none [&_[data-testid^=tool-call-row-]]:border-0 [&_[data-testid^=tool-call-row-]]:bg-transparent [&_[data-testid^=tool-call-row-]]:shadow-none`}>{children}</div>
+          ? <div data-testid="session-steps-strip" className={`${CHAT_STRIP_NEUTRAL} mx-0 px-1 py-0.5 coarse:space-y-0.25 [&_[data-testid^=tool-call-row-]]:rounded-none [&_[data-testid^=tool-call-row-]]:border-0 [&_[data-testid^=tool-call-row-]]:bg-transparent [&_[data-testid^=tool-call-row-]]:shadow-none`}>{children}</div>
           : children}
       </DisclosureBody>
     </div>

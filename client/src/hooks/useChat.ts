@@ -45,6 +45,7 @@ forgetStreamTokenRate,
 recordStreamText,
 } from '../state/streamTokenRate';
 import { cacheMessages, clearCachedMessages, getInitialMessages, pruneMessageCache } from './chatMessageCache';
+import { pruneBoardRowsCaches } from '../lib/boardRowsCache';
 import { SSE_FAILSAFE_MS, STREAM_TIMEOUT_MS, SWEEP_EVERY_MS, generateMessageId, getExpiredQueue, getOutboundQueue, isContextMessage, isSessionLoading, isSessionStreaming, isSessionThinking, loadingRef, messagesRef, setLoading, setStoppedByUser, setStreaming, setThinking, stoppedByUserRef, streamingRef, thinkingRef, wasSessionStopped, type LoadHistoryOptions, type SendMessageOptions, type StopSessionOptions } from './chatShared';
 import { HeldToolFacts, patchToolCallOrFollow, withAnnouncedToolCall } from './heldToolFacts';
 import { LiveTurnIds, frameTargetIndex, lateStartContent, liveAssistantIndex, queueLateDelta, shouldFillFromBroadcast, takeLateDeltas, type LateDelta } from './liveTurn';
@@ -54,6 +55,7 @@ type QueuedMessage
 import { insertBeside } from './ownBubble';
 import { shouldAdoptIntoPlaceholder } from './streamCatchupMerge';
 import { useQueueRetry } from './chatQueue';
+import { installQueueHandover } from './queueHandover';
 import { useBranchActions } from './chatBranches';
 import { useHistoryLoader } from './chatHistory';
 import { useSendPipeline } from './chatSend';
@@ -61,6 +63,8 @@ import { useStreamEvents } from './chatStreamEvents';
 import { TextPaintGate } from './textPaintGate';
 import { withPartialResult } from './toolUpdatePatch';
 import { useRefMirror } from './useRefMirror';
+import { connectionProgress, isServerUnreachable } from '../lib/connectionProgress';
+import { withoutNetworkFailures } from '../lib/chatNetworkError';
 
 export type { LoadHistoryOptions, QueuedMessage, SendMessageOptions, StopSessionOptions };
 
@@ -106,7 +110,7 @@ export function useChat() {
   // scritture future, ma cio' che e' gia' su disco resta li' — e con la quota
   // piena restano rotte la coda dei messaggi in uscita, le bozze e gli snapshot
   // delle pane.
-  useEffect(() => { pruneMessageCache(); }, []);
+  useEffect(() => { pruneMessageCache(); pruneBoardRowsCaches(); }, []);
 
   // Si dichiara alla sonda di memoria. `messages` e' UN oggetto indicizzato per
   // sessionKey che vive in `App`: il tetto di residenza smonta la pane, ma i
@@ -176,6 +180,15 @@ export function useChat() {
   // mounted ONCE for the whole app, so a single string here was painted under
   // EVERY composer on screen and cleared by whichever session sent next.
   const [error, setError] = useState<Record<string, string | null>>({});
+  // A dropped connection's line goes by itself when the server is back.
+  useEffect(() => {
+    let was = isServerUnreachable(connectionProgress.get());
+    return connectionProgress.subscribe(() => {
+      const now = isServerUnreachable(connectionProgress.get());
+      if (was && !now) setError(withoutNetworkFailures);
+      was = now;
+    });
+  }, []);
   const [gatewayConnected, setGatewayConnected] = useState(true); // Assume connected until told otherwise
   const [orphanedSessions, setOrphanedSessions] = useState<Set<string>>(new Set());
   const [pendingQueue, setPendingQueue] = useState<QueuedMessage[]>(getOutboundQueue);
@@ -1153,6 +1166,8 @@ export function useChat() {
       delete (window as unknown as { __topicsMessageSweep?: typeof sweep }).__topicsMessageSweep;
     };
   }, [forgetSessionCaches, pendingQueueRef]);
+  // A phone's waiting messages go to the server when the app is hidden (CHAT-QUEUE-12).
+  useEffect(() => installQueueHandover((sk) => drainTurnQueueRef.current?.(sk)), []);
   const { drainQueue, retryExpired, dismissExpiredSession } = useQueueRetry({ drainingRef, isSendLocked, setExpiredMessages, setPendingQueue, sendMessageRef });
 
   return {

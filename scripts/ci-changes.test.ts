@@ -29,10 +29,11 @@ import {
   previousPushIsGreen,
   pullRequestFiles,
   pushFiles,
+  playwrightBumped,
   renderOutputs,
   type Fetcher,
 } from "./ci-changes.ts";
-import { CI_CONFIG_PATH, readE2eEvidence, type GithubJob, type GithubRun } from "../server/services/ci-evidence.ts";
+import type { GithubJob } from "./lib/ci/github-types";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -65,6 +66,7 @@ describe("classify: what each kind of change reaches", () => {
 
   it("a server change reaches the shards and the Ubuntu leg of tauri, not the other systems", () => {
     expect(shape(["server/routes/tasks.ts"])).toEqual({ e2e: true, tauri: true, processGroups: true, systems: 1 });
+    expect(classify(["server/services/task-dispatcher-kickoff.ts"], OS_CLOSURE).tauriSystems).toEqual(["ubuntu-latest"]);
     expect(classify(["shared/board.ts"], OS_CLOSURE).tauriSystems).toEqual(["ubuntu-latest"]);
   });
 
@@ -73,7 +75,6 @@ describe("classify: what each kind of change reaches", () => {
       "desktop-tauri/src-tauri/src/lib.rs",
       "desktop-tauri/pty-bridge/src/main.rs",
       "native/src/lib.rs",
-      "server/sidecar-entry.ts",
       "scripts/build-server-sidecar.sh",
       "package.json",
       "bun.lock",
@@ -96,16 +97,8 @@ describe("classify: what each kind of change reaches", () => {
   it("the TypeScript the other systems EXECUTE with per-system branches reaches all three, whatever its name", () => {
     // Found by review: none of these was in the hand-written list, and only the macOS and Windows legs run them.
     for (const file of [
-      "server/lib/protected-app-data.ts",
-      "server/lib/git-porcelain.ts",
-      "server/lib/git-numstat.ts",
-      "server/lib/git-status.ts",
-      "server/lib/native-addon.ts",
-      "server/lib/file-tree.ts",
-      "server/lib/gitignore.ts",
-      "server/lib/path-containment.ts",
-      "server/pty-bridge.mjs",
-      "server/pty-bridge-platform.mjs",
+      "runtime/bridges/pty-bridge.mjs",
+      "runtime/bridges/pty-bridge-platform.mjs",
     ]) {
       expect(OS_CLOSURE.has(file), `${file} is in the closure`).toBe(true);
       expect(classify([file], OS_CLOSURE).tauriSystems, file).toEqual([...ALL_TAURI_SYSTEMS]);
@@ -119,6 +112,14 @@ describe("classify: what each kind of change reaches", () => {
 
   it("a Rust-only change does not wake the e2e shards: they never see the binary", () => {
     expect(shape(["desktop-tauri/src-tauri/src/lib.rs"])).toEqual({ e2e: false, tauri: true, processGroups: false, systems: 3 });
+  });
+
+  it("what a worktree birth or a chat's leftover processes are made of runs the macOS leg of process-groups", () => {
+    for (const file of ["native/turn-host/src/worktree_add.rs", "scripts/claude-hooks/worktree-hook.sh",
+      "native/turn-host/src/chat_procs.rs", "native/turn-host/src/shell/guard.sh"]) {
+      const verdict = classify([file], OS_CLOSURE);
+      expect([file, verdict.run.processGroups, verdict.macos]).toEqual([file, true, true]);
+    }
   });
 
   it("the workflow, and this file, re-judge everything", () => {
@@ -158,8 +159,8 @@ describe("classify: what each kind of change reaches", () => {
   });
 
   it("renders the outputs the workflow reads, and the systems as JSON", () => {
-    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false", "screens=false"]);
-    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false", "screens=false"]);
+    expect(renderOutputs(classify(["server/x.ts"], OS_CLOSURE))).toEqual(["e2e=true", "tauri=true", "process_groups=true", 'tauri_systems=["ubuntu-latest"]', "macos=false", "screens=false", "e2e_full=false"]);
+    expect(renderOutputs(classify(["docs/x.md"], OS_CLOSURE))).toEqual(["e2e=false", "tauri=false", "process_groups=false", "tauri_systems=[]", "macos=false", "screens=false", "e2e_full=false"]);
     expect(renderOutputs(classify(["client/src/App.tsx"], OS_CLOSURE))).toContain("screens=true");
   });
 
@@ -183,7 +184,7 @@ function fakeApi(replies: Array<{ match: string; ok?: boolean; body: unknown }>)
     asked.push(url);
     const reply = replies.find((r) => url.includes(r.match));
     if (!reply) throw new Error(`unexpected request: ${url}`);
-    return { ok: reply.ok ?? true, json: async () => reply.body };
+    return { ok: reply.ok ?? true, json: async () => reply.body, text: async () => String(reply.body) };
   };
   return { fetcher, asked };
 }
@@ -244,6 +245,47 @@ describe("pushFiles and previousPushIsGreen", () => {
     // a superseded run is green but judged nothing (scripts/ci-supersede.ts)
     expect(await asks([run({})], true, [{ context: "ci/superseded", state: "success" }])).toBe(false);
     expect(await asks([run({})], true, [{ context: "other", state: "success" }])).toBe(true);
+  });
+});
+
+/** @covers GATE-44 */
+describe("a Playwright bump in bun.lock (card 0c27b44f)", () => {
+  const lock = (v: string) => `"@playwright/test": ["@playwright/test@${v}", "", {}],\n"playwright-core": ["playwright-core@${v}", "", {}],\n"react": ["react@19.0.0", "", {}],`;
+  const payload = { pull_request: { number: 9, base: { sha: "base1" }, head: { sha: "head1" } } };
+  const ask = (files: string[], baseLock: string, headLock: string, ok = true) =>
+    judgeEvent(
+      { repo: "o/r", token: "t", event: "pull_request", payload },
+      fakeApi([
+        { match: "/pulls/9/files", body: files.map((filename) => ({ filename })) },
+        { match: "ref=base1", body: baseLock, ok },
+        { match: "ref=head1", body: headLock, ok },
+      ]).fetcher,
+    );
+
+  it("playwrightBumped sees a version change and ignores other packages", () => {
+    expect(playwrightBumped(lock("1.59.1"), lock("1.60.0"))).toBe(true);
+    expect(playwrightBumped(lock("1.59.1"), lock("1.59.1").replace("react@19.0.0", "react@19.1.0"))).toBe(false);
+  });
+
+  it("a PR that moves the Playwright pin in bun.lock runs the whole e2e tier", async () => {
+    const v = await ask(["bun.lock"], lock("1.59.1"), lock("1.60.0"));
+    expect(v.e2eFull).toBe(true);
+    expect(v.run.e2e).toBe(true);
+    expect(renderOutputs(v)).toContain("e2e_full=true");
+  });
+
+  it("a PR that moves only another package in bun.lock does not", async () => {
+    const v = await ask(["bun.lock"], lock("1.59.1"), lock("1.59.1").replace("react@19.0.0", "react@19.1.0"));
+    expect(v.e2eFull).toBe(false);
+  });
+
+  it("a PR that does not touch bun.lock never reads it", async () => {
+    const v = await ask(["docs/a.md"], "", "");
+    expect(v.e2eFull).toBe(false);
+  });
+
+  it("a lockfile that cannot be read counts as a bump", async () => {
+    expect((await ask(["bun.lock"], "", "", false)).e2eFull).toBe(true);
   });
 });
 
@@ -345,27 +387,13 @@ describe("the lists against the import closure of what each job runs", () => {
 
   const missing = (files: string[], patterns: readonly RegExp[]) => files.filter((f) => !patterns.some((re) => re.test(f)));
 
-  it("process-groups: every file the four tests import is a trigger", () => {
-    const files = closure([
-      "server/lib/command-process-groups.test.ts",
-      "server/lib/command-process.test.ts",
-      "server/routes/processes.command.test.ts",
-      "server/routes/tasks.process-groups.test.ts",
-      "tests/setup/bun-test-preload.ts",
-    ]);
-    expect(files.length).toBeGreaterThan(100);
-    // a file listed here is an input the job has and scripts/ci-changes.ts does not know
-    expect(missing(files, PROCESS_GROUPS_TRIGGERS)).toEqual([]);
-  });
-
   it("tauri: every file the sidecar and the tests of the job import is a trigger", () => {
     const files = closure([
-      "server/sidecar-entry.ts",
       "tests/tauri-shell/channel-throw.test.ts",
       ...OS_SENSITIVE_ENTRIES,
       "tests/setup/bun-test-preload.ts",
     ]);
-    expect(files.length).toBeGreaterThan(100);
+    expect(files.length).toBeGreaterThan(20);
     expect(missing(files, TAURI_TRIGGERS)).toEqual([]);
   });
 
@@ -375,15 +403,15 @@ describe("the lists against the import closure of what each job runs", () => {
       expect(OS_CLOSURE.has(entry), `${entry} is in its own closure`).toBe(true);
     }
     // A closure that quietly shrank to the entries would put every server file back on Ubuntu only.
-    expect(OS_CLOSURE.size).toBeGreaterThan(30);
+    expect(OS_CLOSURE.size).toBeGreaterThan(10);
     // Every file of it is inside the directories the `changes` job checks out (ci.yml, sparse-checkout).
-    const outside = [...OS_CLOSURE].filter((f) => !/^(native|scripts|server|shared|tests)\//.test(f) && f.includes("/"));
+    const outside = [...OS_CLOSURE].filter((f) => !/^(native|runtime|scripts|server|shared|tests)\//.test(f) && f.includes("/"));
     expect(outside).toEqual([]);
   });
 
   it("e2e: nothing a spec, the server or the client imports lives in a place declared inert", () => {
     const specs = [...new Glob("tests/e2e/**/*.ts").scanSync(ROOT)];
-    const files = closure([...specs, "server.ts", "client/src/main.tsx", "playwright.config.ts"]);
+    const files = closure([...specs, "client/src/main.tsx", "playwright.config.ts"]);
     expect(files.length).toBeGreaterThan(1000);
     const inert = files.filter((f) => E2E_INERT.some((re) => re.test(f)));
     expect(inert).toEqual([]);
@@ -579,7 +607,7 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     // The quarantine jobs run only on main: a PR never writes the state.
     // unit-shard, unit and gates-2 are skipped on every PR (ci-pr-jobs.test.ts).
     // No job of the e2e tier runs on a PR (18/12/2026): the merge group runs it.
-    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "light-placement", "pr-guards", "pr-unit", "unit-scope", "verdict"]);
+    expect(Object.keys(run).sort()).toEqual(["changes", "check", "gates", "ink-budget", "light-placement", "pr-guards", "pr-unit", "unit-scope", "verdict"]);
     expect(run["process-groups"]).toBeUndefined();
     expect(run.tauri).toBeUndefined();
   });
@@ -642,6 +670,11 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     const run = plan(judged, "push");
     expect(Object.keys(run).sort()).toEqual(["changes", "e2e", "e2e-shadow", "growth", "inherit-verdict", "light-placement", "prepare-e2e", "quarantine-cap", "quarantine-update"]);
     expect(run.e2e).toEqual([{ leg: "0", steps: [EXEMPT] }]);
+  });
+
+  it("a push the merge queue judged runs no suite and publishes the living doc", () => {
+    const run = Object.keys(plan({ ...changesOutputs(answerOf(["server/index.ts"]), "true"), queue_run: "42" } as Answer, "push"));
+    expect([run.includes("living-doc"), run.includes("unit")]).toEqual([true, false]);
   });
 
   it("the same push without that proof runs the suite", () => {
@@ -707,23 +740,6 @@ describe("ci.yml obeys the answer: the workflow is evaluated, not read", () => {
     for (const leg of queue.e2e!) expect(leg.steps).not.toContain(EXEMPT);
   });
 
-  it("the board reads the e2e row of every pull request as deferred to the merge group, never NOT MEASURED", () => {
-    const sha = "a".repeat(40);
-    const run: GithubRun = { id: 1, head_sha: sha, event: "pull_request", path: CI_CONFIG_PATH, status: "completed", conclusion: "success", html_url: "https://example.test/run/1" };
-    const finished = (name: string, conclusion: string): GithubJob => ({ id: 1, name, status: "completed", conclusion });
-
-    // The jobs GitHub reports for a PR run: every job of the plan, and `e2e` listed once,
-    // unexpanded and `skipped`, because its `if:` is false on a pull request.
-    for (const files of [["docs/board-protocol.md"], ["client/src/App.tsx"], ["server/routes/tasks.ts"]]) {
-      const jobPlan = plan(answerOf(files), "pull_request");
-      expect(jobPlan.e2e, files[0]).toBeUndefined();
-      const jobs = [...Object.keys(jobPlan).map((name) => finished(name, "success")), finished("e2e", "skipped")];
-      expect(readE2eEvidence(sha, [run], jobs).kind, files[0]).toBe("deferred");
-      // `changes` red: the e2e was skipped by a failure, not by the rule. That is still NOT MEASURED.
-      const broken = jobs.map((j) => (j.name === "changes" ? { ...j, conclusion: "failure" } : j));
-      expect(readE2eEvidence(sha, [run], broken).kind, files[0]).toBe("notMeasured");
-    }
-  });
 
   it("no step of the e2e family runs when the answer is `false`, whatever it is called", () => {
     // The property the board depends on: a step added tomorrow without the gate is red here.

@@ -124,21 +124,14 @@ describe('pairing · lo stato si vede, e non lampeggia', () => {
  * compiler between those two sides, so the check lives here.
  */
 describe('pairing · ogni provenienza ha una frase, in entrambe le lingue', () => {
-  test('locale, lan e internet si leggono in italiano e in inglese', () => {
+  test('locale, lan, internet e ignota si leggono in italiano e in inglese', () => {
     const italiane = new Set(chiaviDelCatalogo());
     const inglesi = EN as Record<string, string>;
-    for (const from of ['locale', 'lan', 'internet'] as const) {
+    for (const from of ['locale', 'lan', 'internet', 'ignota'] as const) {
       const chiave = `pair.origin.${from}`;
       expect(`${chiave} in it: ${italiane.has(chiave)}`).toBe(`${chiave} in it: true`);
       expect(`${chiave} in en: ${typeof inglesi[chiave] === 'string'}`).toBe(`${chiave} in en: true`);
     }
-  });
-
-  test('«ignota» NON ha una frase, ed è deliberato', () => {
-    // When we do not know where it comes from, the card stays quiet instead
-    // of inventing a fact: showing "unknown origin" would alarm over data we
-    // do not have. The key must not exist, or somebody would use it.
-    expect(new Set(chiaviDelCatalogo()).has('pair.origin.ignota')).toBe(false);
   });
 });
 

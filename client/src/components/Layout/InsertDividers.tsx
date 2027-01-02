@@ -1,5 +1,8 @@
 import { useCallback, useState } from 'react';
 import { DND_TYPES, dragMatchesScope, STANDALONE_SCOPE } from '../../lib/dndTypes';
+import { useT } from '../../hooks/useT';
+import { edgeGrip } from '../../lib/edgeGrip';
+import { EdgeGripMark } from './EdgeGripMark';
 
 /**
  * True for a PANE_TAB drag that belongs to a project window (any scope other
@@ -40,7 +43,7 @@ interface ColumnInsertDividerProps {
   colIdx: number;
   widths: number[];
   isDragActive: boolean;
-  onResizeStart: (e: React.MouseEvent) => void;
+  onResizeStart: (e: React.PointerEvent<HTMLElement>) => void;
   /** Double-click → equalize this row's column widths (1/n each). */
   onEqualize?: () => void;
   /**
@@ -68,6 +71,7 @@ export function ColumnInsertDivider({
   onInsertBetween,
   onClaimDropTarget,
 }: ColumnInsertDividerProps) {
+  const tr = useT();
   const [hoverDuringDrag, setHoverDuringDrag] = useState(false);
 
   const handleDragOver = useCallback(
@@ -117,8 +121,8 @@ export function ColumnInsertDivider({
       // dice ora con l'attributo del contratto. Sta sul DIVISORE e non su un
       // figlio, perché il divisore È il bersaglio.
       data-drop-active={hoverDuringDrag ? 'before' : undefined}
-      title={onEqualize ? 'Double-click to equalize widths' : undefined}
-      onMouseDown={onResizeStart}
+      title={onEqualize ? tr('names.equalWidths') : undefined}
+      {...edgeGrip('x', onResizeStart)}
       onDoubleClick={onEqualize}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -126,6 +130,7 @@ export function ColumnInsertDivider({
     >
       {/* Resize hit-box: 6px wide centered on the 1px line */}
       <div className="absolute inset-y-0 -left-0.75 -right-0.75" />
+      <EdgeGripMark axis="x" />
       {/* Drop hit-box: only renders during a drag, 30px wide centered */}
       {isDragActive && (
         <div
@@ -143,7 +148,7 @@ export function ColumnInsertDivider({
 interface RowInsertDividerProps {
   rowIdx: number;
   isDragActive: boolean;
-  onResizeStart: (e: React.MouseEvent) => void;
+  onResizeStart: (e: React.PointerEvent<HTMLElement>) => void;
   /** Double-click → equalize the grid's row heights (1/n each). */
   onEqualize?: () => void;
   /**
@@ -165,6 +170,7 @@ export function RowInsertDivider({
   onInsertBetween,
   onClaimDropTarget,
 }: RowInsertDividerProps) {
+  const tr = useT();
   const [hoverDuringDrag, setHoverDuringDrag] = useState(false);
 
   const handleDragOver = useCallback(
@@ -208,14 +214,15 @@ export function RowInsertDivider({
       // bersaglio (`data-drop-axis`, vedi index.css).
       data-drop-axis="y"
       data-drop-active={hoverDuringDrag ? 'before' : undefined}
-      title={onEqualize ? 'Double-click to equalize heights' : undefined}
-      onMouseDown={onResizeStart}
+      title={onEqualize ? tr('names.equalHeights') : undefined}
+      {...edgeGrip('y', onResizeStart)}
       onDoubleClick={onEqualize}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
       <div className="absolute inset-x-0 -top-0.75 -bottom-0.75" />
+      <EdgeGripMark axis="y" />
       {isDragActive && (
         <div
           data-insert-divider-row={rowIdx}

@@ -3,6 +3,9 @@ import type { PanelGridCellStack } from '../../types';
 import { equalizeWidths } from './gridWidths';
 import { MIN_PANE_FRACTION } from './constants';
 import { DRAG_SLOP_PX } from '../../hooks/useGridResize';
+import { useT } from '../../hooks/useT';
+import { holdsEdge, takeEdge } from '../../lib/edgeGrip';
+import { EdgeGripMark } from './EdgeGripMark';
 
 /**
  * Vertical stack of items inside a single grid cell. The PRIMARY item is
@@ -127,14 +130,14 @@ interface SubStackResizeDividerProps {
 }
 
 function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDividerProps) {
+  const tr = useT();
   const [active, setActive] = useState(false);
   // Teardown for the in-flight drag, so unmount-mid-drag can finish it.
   const cleanupRef = useRef<(() => void) | null>(null);
 
-  const handleMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  const startDrag = useCallback(
+    (e: React.PointerEvent<HTMLElement>) => {
       if (!onResize) return;
-      e.preventDefault();
       e.stopPropagation();
       setActive(true);
 
@@ -183,7 +186,8 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
       // Latest heights computed mid-drag; committed to React once on finish.
       let latestHeights: number[] | null = null;
 
-      const onMove = (ev: MouseEvent) => {
+      const onMove = (ev: PointerEvent) => {
+        if (!holdsEdge(ev)) return;
         // Lost-mouseup recovery: button no longer down (released over another
         // app / native view) — finish instead of leaving the overlay armed.
         if ((ev.buttons & 1) === 0) { finish(); return; }
@@ -209,13 +213,14 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
         latestHeights = next;
       };
       let finished = false;
-      const finish = () => {
-        if (finished) return;
+      const finish = (ev?: PointerEvent) => {
+        if (finished || (ev && !holdsEdge(ev))) return;
         finished = true;
         cleanupRef.current = null;
         setActive(false);
-        window.removeEventListener('mousemove', onMove);
-        window.removeEventListener('mouseup', finish);
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', finish);
+        window.removeEventListener('pointercancel', finish);
         if (aboveEl) aboveEl.style.transition = prevAboveTransition;
         if (belowEl) belowEl.style.transition = prevBelowTransition;
         if (overlay) {
@@ -229,8 +234,9 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
         if (latestHeights) onResize(latestHeights);
       };
       cleanupRef.current = finish;
-      window.addEventListener('mousemove', onMove);
-      window.addEventListener('mouseup', finish);
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', finish);
+      window.addEventListener('pointercancel', finish);
     },
     [heights, slotIdx, onResize],
   );
@@ -251,11 +257,14 @@ function SubStackResizeDivider({ slotIdx, heights, onResize }: SubStackResizeDiv
       className={`h-0.25 flex-shrink-0 cursor-row-resize relative bg-app-border hover:bg-primary transition-colors z-10 ${
         active ? 'bg-primary' : ''
       }`}
-      title="Double-click to equalize heights"
-      onMouseDown={handleMouseDown}
+      title={tr('names.equalHeights')}
+      data-edge-grip={onResize ? 'y' : undefined}
+      onPointerDown={onResize ? (e) => takeEdge(e, startDrag) : undefined}
+      onMouseDown={onResize ? (e) => { e.preventDefault(); e.stopPropagation(); } : undefined}
       onDoubleClick={handleDoubleClick}
     >
       <div className="absolute inset-x-0 -top-0.75 -bottom-0.75" />
+      <EdgeGripMark axis="y" />
     </div>
   );
 }

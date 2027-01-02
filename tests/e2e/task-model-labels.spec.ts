@@ -11,6 +11,8 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
+import { openBoardSettings } from './helpers/board-sheet';
+import { clickModel, modelDoor } from './helpers/chat-work';
 
 hermetic(test);
 const projectPath = canonicalTmpDir('e2e-task-model-labels');
@@ -38,19 +40,19 @@ async function mockModels(page: Page) {
 
 async function openProjectBoard(page: Page) {
   const row = page.getByTestId(`project-toggle-${projectName}`);
-  if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+  if (!await row.isVisible()) await page.getByRole('button', { name: 'Mostra o nascondi la colonna' }).click();
   await row.click();
   const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
   const opened = await projectWindow.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true).catch(() => false);
   if (!opened) {
-    if (!await row.isVisible()) await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    if (!await row.isVisible()) await page.getByRole('button', { name: 'Mostra o nascondi la colonna' }).click();
     await row.click();
   }
   await expect(projectWindow).toBeVisible();
-  const trigger = projectWindow.locator('[data-testid="pane-add-menu-trigger"]:visible').last();
+  const trigger = projectWindow.locator('[data-testid="new-tab-button"]:visible').last();
   await trigger.scrollIntoViewIfNeeded();
   await trigger.click();
-  const item = page.getByTestId('pane-add-menu-kanban');
+  const item = page.getByTestId('new-tab-create-kanban');
   // The entry is MISSING, not slow, when the project already holds a kanban
   // pane: Board is a singleton and `availableTypesForGroup` drops the types
   // already open in the group. Waiting longer here never produced it, which is
@@ -70,7 +72,7 @@ for (const device of [
       mkdirSync(projectPath, { recursive: true });
       const topic = await createTopic(request, `Model labels ${device.name}`);
       const chatTopic = await createTopic(request, `Model chat ${device.name}`);
-      const response = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: `Model labels ${device.name}`, status: 'review' } });
+      const response = await request.post(`/api/boards/${projectId}/tasks`, { data: { text: `Model labels ${device.name}`, status: 'backlog' } });
       expect(response.ok()).toBe(true);
       const task = await response.json();
       const taskUrl = `/api/boards/${projectId}/tasks/${task.id}`;
@@ -165,10 +167,9 @@ for (const device of [
 
         await openProjectBoard(page);
         const projectWindow = page.locator(`[data-testid="project-window"][data-project-path="${projectPath}"]`);
-        const settingsButton = projectWindow.getByRole('button', { name: /Auto-dispatch settings|Impostazioni auto-dispatch/ });
-        await expect(settingsButton).toBeVisible();
-        await settingsButton.scrollIntoViewIfNeeded();
-        await settingsButton.click();
+        await expect(projectWindow).toBeVisible();
+        const settingsButton = page.getByRole('button', { name: /Auto-dispatch settings|Impostazioni avvio automatico/ });
+        await openBoardSettings(page);
         await expect(settingsButton).toHaveAttribute('aria-expanded', 'true');
         // The per-board rows (the model among them) sit under «This board», closed by default.
         await openThisBoard(page);
@@ -186,18 +187,20 @@ for (const device of [
         if (device.hasTouch) {
           const settingsScrim = page.locator('div.fixed.inset-0.bg-scrim:visible').last();
           await settingsScrim.click({ position: { x: 8, y: 8 } });
+          // Outside both: the sheet the settings were opened from closes with them.
+          await expect(page.getByTestId('board-filters-sheet')).toHaveCount(0);
         } else {
           await settingsButton.scrollIntoViewIfNeeded();
           await settingsButton.click();
+          await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
         }
-        await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
         await expect(page.getByTestId('board-settings-panel')).toBeHidden();
 
         const card = projectWindow.locator(`[data-task-card="${task.id}"]`);
         await expect(card.getByTestId('card-foot')).toContainText('GPT-5.5');
         const longModel = 'codex:project-model-with-a-long-release-identifier-2026';
         const longResponse = await request.post(`/api/boards/${projectId}/tasks`, {
-          data: { text: `Long model ${device.name}`, status: 'review', model: longModel },
+          data: { text: `Long model ${device.name}`, status: 'backlog', model: longModel },
         });
         expect(longResponse.ok()).toBe(true);
         longTaskId = (await longResponse.json()).id;
@@ -210,14 +213,13 @@ for (const device of [
         // Not CUT, not only inside its box: a truncated label keeps its full text
         // and overflows its own box (scrollWidth > clientWidth); a wrapped one fits.
         expect(await longChip.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
-        await expect(longChip).toHaveAttribute('title', new RegExp(longLabel));
         await page.screenshot({ path: testInfo.outputPath('resolved-card-model.png') });
         // MSEL-01, variant `chip`: a card whose choice runs through Topics says so.
         // The id is the current Opus on purpose: the server refuses a retired
         // generation (MP-TASK-03), and the bench's Claude catalog is the CLI's
         // own shortlist, whose newest Opus is this one.
         const routedResponse = await request.post(`/api/boards/${projectId}/tasks`, {
-          data: { text: `Routed model ${device.name}`, status: 'review', model: 'claude-code:claude-opus-5', topicsRouting: true },
+          data: { text: `Routed model ${device.name}`, status: 'backlog', model: 'claude-code:claude-opus-5', topicsRouting: true },
         });
         expect(routedResponse.ok()).toBe(true);
         routedTaskId = (await routedResponse.json()).id;
@@ -227,14 +229,14 @@ for (const device of [
 
         await page.goto(`/topic/${chatTopic.id}`);
         await expect(page.getByTestId('chat-message-input')).toBeVisible();
-        const chatPicker = page.getByTestId('provider-model-picker').last();
-        await expect(chatPicker).toBeVisible();
-        await chatPicker.click();
-        const chatPopover = page.getByTestId('provider-model-popover');
+        const chatPicker = page.getByTestId('session-profile-pill').last();
+        await expect(modelDoor(page)).toBeVisible();
+        await clickModel(page);
+        const chatPopover = page.getByTestId('session-profile-panel');
         const codexRow = chatPopover.locator('[data-testid="model-row"][data-model="gpt-5.5"]');
         await codexRow.click();
         await expect(chatPicker).toHaveAttribute('data-model', 'gpt-5.5');
-        await chatPicker.click();
+        await clickModel(page);
         await expect(codexRow).toHaveAttribute('aria-pressed', 'true');
         await page.keyboard.press('Escape');
       } finally {

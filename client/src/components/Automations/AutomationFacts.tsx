@@ -9,13 +9,15 @@
  * code, the sources fused into the row, the exact command or prompt, and the
  * run on GitHub.
  */
-import { ChevronRight, ExternalLink } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { noIds } from '../../lib/automationGraph';
+import { isIdentifier } from '../../lib/automationNames';
 import { usageTotal } from '../../lib/automationsHead';
-import { systemOf, type AutomationRow } from '../../lib/automations';
+import { ifBrokenToYou, systemOf, type AutomationRow } from '../../lib/automations';
 import { durationWords, providerName, tokenWords, type Clock } from './automationsUi';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 const DT = 'text-app-text-muted';
 const DD = 'm-0 text-app-text-body';
@@ -69,7 +71,7 @@ export function Facts({ row, now, clock }: { row: AutomationRow; now: number; cl
       {usage && fact(tr('auto.facts.cost'), usage, 'automation-fact-usage')}
       {row.delivered && fact(tr('auto.facts.delivered'), tr(row.delivered === 'delivered' ? 'auto.facts.deliveredOk' : 'auto.facts.deliveredFailed'), 'automation-fact-delivered', row.delivered === 'failed' ? DANGER_TEXT : '')}
       {proof && fact(tr('auto.facts.proof'), proof.words, 'automation-fact-proof', proof.ok === false ? DANGER_TEXT : '')}
-      {row.votable && row.area && fact(tr('auto.facts.ifBroken'), row.ifBroken ? noIds(row.ifBroken) : tr('auto.facts.notWritten'), 'automation-fact-ifbroken', row.ifBroken ? '' : 'text-app-text-faint')}
+      {row.votable && row.area && fact(tr('auto.facts.ifBroken'), row.ifBroken ? ifBrokenToYou(noIds(row.ifBroken)) : tr('auto.facts.notWritten'), 'automation-fact-ifbroken', row.ifBroken ? '' : 'text-app-text-faint')}
       {row.who && fact(tr('auto.facts.who'), noIds(row.who), 'automation-fact-who')}
       {row.means && fact(tr('auto.facts.means'), noIds(row.means), 'automation-fact-means')}
       {row.area && fact(tr('auto.facts.area'), tr(`auto.area.${row.area}`))}
@@ -86,10 +88,11 @@ export function TechPart({ row, part, partTitle }: { row: AutomationRow; part: s
   return (
     <details className={`${part} group`} data-testid="automation-tech">
       <summary className={`${partTitle} mb-0 cursor-pointer list-none group-open:mb-2`}>
-        <ChevronRight size={12} className="group-open:rotate-90" aria-hidden="true" />{tr('auto.tech.title')}
+        <FoldArrow />{tr('auto.tech.title')}
       </summary>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-mini">
         <dt className={DT}>{tr('auto.tech.system')}</dt><dd className={DD}>{row.where ?? tr(`auto.source.${row.system}`)}</dd>
+        {isIdentifier(row.title) && <><dt className={DT}>{tr('auto.tech.label')}</dt><dd className={`${DD} break-all font-mono`} data-testid="automation-tech-label">{row.title}</dd></>}
         {t.schedule && <><dt className={DT}>{tr('auto.facts.when')}</dt><dd className={`${DD} font-mono`}>{t.schedule}</dd></>}
         {row.last.exit !== null && <><dt className={DT}>{tr('auto.tech.exit')}</dt><dd className={`${DD} tabular-nums`} data-testid="automation-tech-exit">{tr('auto.tech.code', { n: row.last.exit })}</dd></>}
         {row.sources.length > 1 && (

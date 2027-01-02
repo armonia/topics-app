@@ -48,7 +48,7 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 
 const BAR = '[data-testid="mobile-chrome-bar"]';
 const SEARCH = '[data-testid="mobile-chrome-search"]';
-const PENCIL = '[data-testid="pane-add-menu-trigger"]';
+const PENCIL = '[data-testid="new-tab-button"]';
 const WAITING = '[data-testid="mobile-chrome-waiting"]';
 const COLUMN = '[aria-label="Topics sidebar"]';
 const SCROLLER = `${COLUMN} .sidebar-column`;
@@ -140,7 +140,7 @@ test("MOBILE-CHROME-07: una misura sola, ferma o scorrendo, prima riga sotto il 
   await expect.poll(async () => (await read()).behind, { message: "rows travel behind the header" }).toBe(true);
 });
 
-test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ page }) => {
+test("MOBILE-CHROME-07b: il menu del titolo ha un piano solo", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-07" });
   await open(page);
 
@@ -149,21 +149,10 @@ test("MOBILE-CHROME-07b: il menu Topics si raggiunge dal menu utente", async ({ 
   const tools = page.locator('[data-testid="profile-home-tools"]');
   await expect(tools).toBeVisible();
   await tools.locator('[data-testid="sidebar-topics-menu"]').tap();
-  const entry = page.locator('[data-testid="user-menu-topics-entry"]');
-  await expect(entry).toBeVisible();
+  // ONE floor: the Settings row, the activity and the version are all here.
+  await expect(page.locator('[data-testid="topics-menu-settings-sidebar"]')).toBeVisible();
   await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
-  await expect(page.locator('[data-testid="user-menu-topics-back"]')).toHaveCount(0);
-
-  // The entry goes down to the Topics level: back + the rows.
-  await entry.tap();
-  await expect(page.locator('[data-testid="user-menu-topics-back"]')).toBeVisible();
-  await expect(page.locator('[data-testid="topics-menu-view"]')).toBeVisible();
-  await expect(entry).toHaveCount(0);
-
-  // And back climbs to the root.
-  await page.locator('[data-testid="user-menu-topics-back"]').tap();
-  await expect(entry).toBeVisible();
-  await expect(page.locator('[data-testid="menu-system-status"]')).toBeVisible();
+  await expect(page.locator('[data-testid="user-menu-topics-entry"]')).toHaveCount(0);
 });
 
 /** Rectangle, glyph centre, radii and word of every key in the row. */
@@ -269,7 +258,7 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   const sheet = page.locator('[data-testid="command-palette-sheet"]');
   await expect(sheet).toHaveAttribute("data-door-sheet", "");
   const m = await sheet.evaluate((panel) => {
-    const input = panel.querySelector("input")!;
+    const input = panel.querySelector('[data-testid="browser-new-tab-input"]')!;
     // Every node as SEEN must end above the indicator: a row scrolled past the
     // body's edge is clipped by its scroller, so it counts only up to that edge.
     const seenBottom = (el: Element): number => {
@@ -313,7 +302,7 @@ test("MOBILE-CHROME-10: Cerca nel design system e dentro la safe area", async ({
   await expect(pal).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-11: a coda vuota «In attesa» apre il Now", async ({ page }) => {
+test("MOBILE-CHROME-11: a coda vuota «Chat ferme» apre il Now", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-11" });
   await open(page);
 
@@ -329,8 +318,9 @@ test("MOBILE-CHROME-11: a coda vuota «In attesa» apre il Now", async ({ page }
   await expect(page.locator('[data-testid="inbox-panel"]')).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-14: «In attesa» non resta mai vuota", async ({ page }) => {
+test("MOBILE-CHROME-14: «Chat ferme» non resta mai vuota", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-14" });
+  test.setTimeout(90_000);
   // The panel is a chunk of its own: every fetch of it is held, then
   // dropped, until the test lets it through (the loader retries by itself
   // under a fresh URL, so one dropped fetch is not enough to fail).
@@ -349,7 +339,9 @@ test("MOBILE-CHROME-14: «In attesa» non resta mai vuota", async ({ page }) => 
   // Loading, said at once: an empty sheet here is the defect.
   await expect(sheet.locator('[data-loading="true"]')).toBeVisible({ timeout: 1_000 });
   release();
-  await expect(sheet.locator('[data-error="true"]')).toBeVisible();
+  // The loader tries again by itself for ~16 s (BUNDLE-TOAST-03): the sheet says so well before the error.
+  await expect(sheet.getByText("Ci mette più del solito: riprovo da solo.")).toBeVisible({ timeout: 8_000 });
+  await expect(sheet.locator('[data-error="true"]')).toBeVisible({ timeout: 40_000 });
   pass = true;
   await sheet.getByRole("button", { name: /Riprova|Retry/ }).tap();
   await expect(page.locator('[data-testid="inbox-panel-now"]')).toBeVisible();
@@ -379,10 +371,10 @@ test("MOBILE-CHROME-12: tap sulla matita apre la bozza, senza menu", async ({ pa
   await expect(page.locator(COLUMN)).toBeHidden();
   await expect.poll(() => visibleMessages(page)).toBe(0);
   await expect(page.locator('[data-testid="chat-message-input"]')).toBeVisible();
-  await expect(page.locator('[data-testid="pane-add-menu"]')).toHaveCount(0);
+  await expect(page.locator('[data-testid="browser-new-tab"]')).toHaveCount(0);
 });
 
-test("MOBILE-CHROME-12b: pressione lunga apre l'intero menu, senza chat", async ({ page }) => {
+test("MOBILE-CHROME-12b: pressione lunga apre il campo della nuova tab, senza chat", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "MOBILE-CHROME-12" });
   await open(page);
 
@@ -394,7 +386,7 @@ test("MOBILE-CHROME-12b: pressione lunga apre l'intero menu, senza chat", async 
   // a real finger (desktop WebKit), and React only needs the event to be named
   // `touchstart` and to carry the touches.
   await page.evaluate(() => {
-    const btn = document.querySelector('[data-testid="pane-add-menu-trigger"]') as HTMLElement;
+    const btn = document.querySelector('[data-testid="new-tab-button"]') as HTMLElement;
     const r = btn.getBoundingClientRect();
     const touch = { identifier: 1, target: btn, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
     const touchEvent = (type: string, touches: unknown[], changed: unknown[]) => {
@@ -414,13 +406,9 @@ test("MOBILE-CHROME-12b: pressione lunga apre l'intero menu, senza chat", async 
     });
   });
 
-  // The menu is there, populated (the same list as the desktop, not a subset),
-  // and no chat has opened: the drawer is still there.
-  const menu = page.locator('[data-testid="pane-add-menu"]');
-  await expect(menu).toBeVisible();
-  expect(await menu.locator("button").count()).toBeGreaterThanOrEqual(3);
-  await expect(page.locator(COLUMN)).toBeVisible();
-
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
+  // The field of a new tab is there with everything one can create, and no chat has opened.
+  const create = page.locator('[data-testid="new-tab-create"]:visible');
+  await expect(create).toBeVisible();
+  expect(await create.locator('[role="option"]').count()).toBeGreaterThanOrEqual(3);
+  await expect(page.locator('[data-testid="chat-message-input"]:visible')).toHaveCount(0);
 });

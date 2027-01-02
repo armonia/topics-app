@@ -159,10 +159,10 @@ test.describe("La riga di chrome subordinata", () => {
     await page.setViewportSize({ width: 1400, height: 900 });
     await apri(page, request, "-b");
 
-    await page.locator('[data-testid="pane-add-menu-trigger"]').last().click();
+    await page.locator('[data-testid="new-tab-button"]').last().click();
     // La chat e non il terminale: un terminale ha bisogno del bridge PTY, che
     // in questo ambiente non c'è — la voce si clicca e la tab non nasce.
-    await page.getByRole("menuitem").filter({ hasText: /^Chat/ }).first().click();
+    await page.getByTestId("new-tab-create-new-chat").filter({ visible: true }).click();
     await expect(page.locator('[data-testid="project-window"] .pane-chrome-bar [data-pane-id]'))
       .toHaveCount(1, { timeout: 15000 });
 
@@ -197,9 +197,12 @@ test.describe("La riga di chrome subordinata", () => {
 
     // Due pane, o non c'è niente da dividere.
     for (let i = 0; i < 2; i++) {
-      await win.locator('[data-testid="pane-add-menu-trigger"]').last().click();
-      await page.getByRole("menuitem").filter({ hasText: /^Chat/ }).first().click();
+      await win.locator('[data-testid="new-tab-button"]').last().click();
+      await page.getByTestId("new-tab-create-new-chat").filter({ visible: true }).click();
       await expect(win.locator(".pane-chrome-bar [data-pane-id]")).toHaveCount(i + 1, { timeout: 15000 });
+      // A new chat left empty is reused by the next request (CHAT-NEWEMPTY-01):
+      // write in it so it is a real chat and the second request opens another.
+      await win.getByRole("textbox").last().fill("x");
     }
     await chooseInTabSheet(page, win.locator(".pane-chrome-bar [data-pane-id]").first(), "Dividi a destra");
     await expect(win.locator(".pane-chrome-bar")).toHaveCount(2, { timeout: 15000 });
@@ -275,7 +278,7 @@ test.describe("La riga di chrome subordinata", () => {
     }
   });
 
-  test("SUB-3b: sul telefono il compositore sta sulla fila in basso, non sopra la fascia dell'home indicator", async ({ page, request }) => {
+  test("SUB-3b: sul telefono il compositore sta appena sopra la fascia dell'home indicator, senza il posto della fila in basso", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHROME-02" });
     // 09/12: the bar already covers the home indicator, so paying the band
     // again in the composer's margin left 34 of dead space under the input.
@@ -298,10 +301,11 @@ test.describe("La riga di chrome subordinata", () => {
         const forms = Array.from(document.querySelectorAll('[data-testid="chat-message-input"]'))
           .filter((e) => e.checkVisibility() && e.getBoundingClientRect().height > 0)
           .map((e) => e.closest("form")!.getBoundingClientRect().bottom);
-        const bar = document.querySelector('[data-testid="mobile-chrome-bar"]');
-        if (forms.length === 0 || !bar) return Number.NaN;
-        return Math.round(bar.getBoundingClientRect().top - Math.max(...forms));
-      }), { timeout: 15_000 }).toBeLessThanOrEqual(12);
+        // A chat keeps no room for the bottom row, which is over the list only (MOBILE-CHROME-17):
+        // what is left under the field is the indicator's band alone.
+        if (forms.length === 0) return Number.NaN;
+        return Math.round(innerHeight - Math.max(...forms));
+      }), { timeout: 15_000 }).toBe(34);
     } finally {
       await deleteTopic(request, chat.id).catch(() => {});
     }

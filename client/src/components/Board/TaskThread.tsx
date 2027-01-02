@@ -1,24 +1,28 @@
-import type { TaskCommentAcknowledgement } from '../../../../shared/task-comment-ack';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { STATUS_CHIP } from '@/lib/statusVisual';
-import { useMemo, memo } from 'react';
+import { Fragment, useMemo, memo } from 'react';
 import { useT } from '../../hooks/useT';
 import { Spinner } from '../Shared/Spinner';
 import { getMediaUrl } from '../../lib/api';
 import { MAX_ATTACHMENTS, type StagedAttachment, dragCarriesFiles, filesFromDrop, imagesFromClipboard } from '../../lib/attachments';
 import { isResolvedParkedQuestion } from '../../../../shared/parked-question';
 import { type TaskSessionState, canOpenTaskSession } from '../../lib/taskSession';
-import { isThreadSpeech, parseQuestionBlock, boardDrafts, type BoardTask, type TaskComment } from '../../lib/board';
+import { isThreadSpeech, parseQuestionBlock, type BoardTask, type TaskComment } from '../../lib/board';
 import { taskActionWord } from './taskActionWords';
 import { type TimelineItem } from './taskTimeline';
-import { ChevronRight, X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
+import { X, Paperclip, ArrowUp, Square, StickyNote } from 'lucide-react';
 import { COMPACT_MD_CLS, mediaPaneIdFor } from './constants';
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { isDoneThreadService, isServiceComment } from '../../../../shared/task-comment-service';
+import { OpenQuestionAnswer } from '../Chat/OpenQuestionAnswer';
+import { RecapLine } from '../Chat/QuestionAnswer';
+import { cardConsent, cardQuestion } from './cardQuestion';
+import { answeredQuestionOf } from './taskAnswerRecap';
 import { ThreadRuns } from './ThreadRuns';
 import { runningToolLabel } from '../Chat/runningToolLabel';
 import { emptyThreadKey } from './emptyThread';
 import { SessionLiveRow } from './SessionLiveRow';
-import { commentChip, commentChipTestId } from './chipKey';
+import { commentChip, commentChipTestId, type CommentChip } from './chipKey';
 import { isChronicleRow, liveToolRow } from './columnFilter';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { followChoiceMayChange } from '../../lib/taskConversationFollow';
@@ -28,20 +32,28 @@ import { markActiveComposer } from '../../lib/composerCursor';
 import { DictationButton } from '../Shared/DictationButton';
 import { ZoomableImage } from '../Shared/ImageLightbox';
 import { DeliveryEvidence } from './DeliveryEvidence';
+import { DeliveryChange, DeliveryDetails } from './DeliveryDigest';
+import { splitDeliverySummary } from '../../../../shared/board';
 import { COMPOSER_CARD, COMPOSER_ICON_BUTTON, COMPOSER_TEXTAREA } from '../Chat/composerStyles';
 import { BoardCommandHint } from './BoardCommandHint';
 import { MessageContent } from '../MessageContent';
+import { ReasoningOriginalButton } from '../Chat/ReasoningOriginalButton';
+import { reasoningTextsOf } from '../Chat/reasoningTexts';
 import { taskSessionSegments } from './taskSessionPresentation';
 import { type TaskSessionRunItem } from './taskSessionRuns';
 import { TaskWorkAccordion } from '../Chat/TaskWorkAccordion';
 import { TaskWorkFoldContext } from '../Chat/taskWorkFoldContext';
 import { machineStopOf, subagentResultOf, backgroundNoticeOf } from '../Chat/machineRow';
-import { SubAgentResultRow } from '../Chat/SubAgentResultCard';
+import { ReceivedMessages } from '../Chat/ReceivedMessages';
+import { ShownResultsLine } from '../Chat/ShownResultsLine';
+import { receivedEntries } from '../Chat/sessionMessageEntry';
 import { MachineStopLine } from '../Chat/MachineStopLine';
 import { BackgroundNoticeLine } from '../Chat/BackgroundNoticeLine';
 import type { Topic } from '../../types';
 import { StatusTrail, CommentBubble } from './TaskComments';
 import { TaskSessionUserRow } from './TaskSessionUserRow';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import '../../lib/i18n-card-words';
 
 /**
  * ONE STEP OF THE AGENT, drawn exactly as the topic chat draws it.
@@ -95,19 +107,24 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
   }, [items]);
   return <div className={`text-body-lg leading-5 text-app-text ${COMPACT_MD_CLS}`} data-testid="task-session-item" data-message-id={items[0].msg.id}>
     {groups.map(({ folded, parts, summary, key }) => {
-      const content = parts.map(({ message, originalId }) => subagentResultOf(message.blocks)
-        ? <SubAgentResultRow key={message.id} messageId={message.id} block={subagentResultOf(message.blocks)!} />
+      const content = parts.map(({ message, originalId }) => receivedEntries(message)
+        ? <ReceivedMessages key={message.id} msg={message} />
+        : subagentResultOf(message.blocks)
+        ? <ShownResultsLine key={message.id} messageId={message.id} block={subagentResultOf(message.blocks)!} />
         : machineStopOf(message.blocks)
         ? <MachineStopLine key={message.id} cause={machineStopOf(message.blocks)!} closed={backgroundNoticeOf(message.blocks)} />
         : backgroundNoticeOf(message.blocks)
         ? <BackgroundNoticeLine key={message.id} notice={backgroundNoticeOf(message.blocks)!} />
-        : <MessageContent
-        key={message.id}
-        content={message.content ?? ''} role={message.role}
-        thinking={message.thinking} toolCalls={message.toolCalls} blocks={message.blocks} media={message.media}
-        partial={message.partial}
-        sessionKey={sessionKey ?? undefined} messageId={originalId}
-      />);
+        : <Fragment key={message.id}>
+        {/* No message menu in the card: «Original» of a translated reasoning sits here (THINK-07). */}
+        {originalId && <ReasoningOriginalButton messageId={originalId} texts={reasoningTextsOf(message)} className="ml-auto flex text-app-text-muted hover:text-app-text" />}
+        <MessageContent
+          content={message.content ?? ''} role={message.role}
+          thinking={message.thinking} toolCalls={message.toolCalls} blocks={message.blocks} media={message.media}
+          partial={message.partial}
+          sessionKey={sessionKey ?? undefined} messageId={originalId}
+        />
+      </Fragment>);
       // The task drawer already folds the session's work into «Session
       // details»: the turn fold of the chat (`Chat/turnFold.ts`) would nest a
       // second closed row inside it, so it is switched off here the same way
@@ -123,7 +140,7 @@ export const SessionRun = memo(function SessionRun({ items, sessionKey }: {
     && item.hasThreadReply === next.items[index].hasThreadReply
     && item.foldProgress === next.items[index].foldProgress));
 
-export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, taskId, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
+export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursorKey, commentRef, composerAreaRef, composerPlaceholder, composerSendTitle, draft, error, fileDragOver, fileInputRef, canSendToAgent, sendToAgentWord, isAgentReview, isMobile, load, loadFailedMessage, onOpenTopic, saveCommentCursor, send, sending, sessionState, sessionTopic, setAttachments, setDraft, setError, setFileDragOver, shownEffort, stopAgent, task, tr, twoCol, uploadFiles, uploading, workspaceOpen }: {
   dock?: ReactNode;
   agentBusy: boolean;
   attachments: StagedAttachment[];
@@ -155,8 +172,8 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
   setFileDragOver: Dispatch<SetStateAction<boolean>>;
   shownEffort: string | null;
   stopAgent: () => Promise<void>;
-  task: BoardTask;
-  taskId: string;
+  /** Absent on a thread that is no card's (a version's): no card note, no effort row. */
+  task?: BoardTask;
   tr: (key: string, vars?: Record<string, string | number>) => string;
   twoCol: boolean;
   uploadFiles: (files: FileList | File[]) => Promise<void>;
@@ -176,7 +193,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
               `dragCarriesFiles`. */}
           <div
             ref={composerAreaRef}
-            className={`${workspaceOpen && !twoCol ? 'hidden' : ''} absolute bottom-0 left-0 right-0 chat-measure`}
+            className={`${workspaceOpen && !twoCol ? 'hidden' : ''} foot-ground absolute bottom-0 left-0 right-0 chat-measure`}
             style={{ padding: isMobile ? 8 : 12, paddingBottom: 'max(var(--composer-gap), var(--sab))' }}
             onDragOver={(e) => { if (!dragCarriesFiles(e.dataTransfer)) return; e.preventDefault(); e.stopPropagation(); setFileDragOver(true); }}
             onDragLeave={(e) => { if (e.currentTarget.contains(e.relatedTarget as Node | null)) return; setFileDragOver(false); }}
@@ -190,7 +207,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
             data-testid="task-thread-dropzone"
           >
             {dock}
-            {task.status === 'review' && !task.assignedTopicId && !task.parentTaskId && (
+            {task?.status === 'review' && !task.assignedTopicId && !task.parentTaskId && (
               <p data-testid="task-comment-note-context" className="mb-1 px-1 text-mini text-app-text-secondary">
                 {tr('board.task.unassignedNoteContext')}
               </p>
@@ -209,7 +226,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 moved and the drawer is still drawing the row from before. Said
                 next to the buttons, with the same retry: silence here reads as
                 a button that did nothing. */}
-            {task && loadFailedMessage && (
+            {loadFailedMessage && (
               <div
                 data-testid="task-stale-warning"
                 className="mb-2 flex items-start gap-2 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-mini text-amber-200"
@@ -237,7 +254,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
               text={draft}
               onOpenSession={onOpenTopic && canOpenTaskSession(sessionState) && task?.assignedTopicId ? () => onOpenTopic(task.assignedTopicId!) : undefined}
             />
-            <div data-testid="task-composer" className={COMPOSER_CARD}>
+            <div data-testid="task-composer" className={`focus-box ${COMPOSER_CARD}`}>
             {attachments.length > 0 && (
               <div className="flex flex-wrap gap-1.5 p-2">
                 {attachments.map((a) => (
@@ -270,10 +287,6 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 ref={commentRef}
                 data-testid="task-reply-input"
                 value={draft} onChange={(e) => {
-                  // A responsive remount can precede the save effect. Preserve
-                  // the edit in the local draft cache before that can happen;
-                  // network persistence remains debounced by boardDrafts.
-                  boardDrafts.putTaskDraft(taskId, e.target.value);
                   setDraft(e.target.value);
                   saveCommentCursor();
                 }} rows={1}
@@ -281,7 +294,7 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
                 onFocus={() => markActiveComposer(commentCursorKey)}
                 aria-label={composerPlaceholder}
                 placeholder={composerPlaceholder}
-                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) { e.preventDefault(); void send(); } }}
                 onPaste={(e) => {
                   const imgs = imagesFromClipboard(e.clipboardData);
                   if (imgs.length) { e.preventDefault(); void uploadFiles(imgs); }
@@ -311,29 +324,33 @@ export function TaskComposer({ dock, agentBusy, attachments, busy, commentCursor
             </div>
             </div>
             {/* Effort in force, under the field like the chat bar (card 067a1f5b). */}
-            <div className="mt-1 flex items-center justify-end gap-2">
-              <EffortBadge tier={shownEffort} overridden={!!(sessionTopic?.effort ?? task.effort)} testId="task-composer-effort-badge" />
-              {isAgentReview && (
-                <button type="button" onClick={() => void send({ quiet: true })}
-                  disabled={busy || sending || uploading || (!draft.trim() && attachments.length === 0)}
-                  title={tr('board.task.quietNoteTitle')} data-testid="task-reply-quiet-note"
-                  className="flex items-center gap-1.5 rounded px-2 py-1 text-compact leading-4 text-app-text-secondary hover:bg-app-hover disabled:opacity-50">
-                  <StickyNote className="h-3.5 w-3.5" />{tr('board.task.quietNote')}
-                </button>
-              )}
-            </div>
+            {task && (
+              <div className="mt-1 flex items-center justify-end gap-2">
+                <EffortBadge tier={shownEffort} overridden={!!(sessionTopic?.effort ?? task.effort)} testId="task-composer-effort-badge" />
+                {isAgentReview && (
+                  <button type="button" onClick={() => void send({ quiet: true })}
+                    disabled={busy || sending || uploading || (!draft.trim() && attachments.length === 0)}
+                    title={tr('board.task.quietNoteTitle')} data-testid="task-reply-quiet-note"
+                    className="flex items-center gap-1.5 rounded px-2 py-1 text-compact leading-4 text-app-text-secondary hover:bg-app-hover disabled:opacity-50">
+                    <StickyNote className="h-3.5 w-3.5" />{tr('board.task.quietNote')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 </>
   );
 }
 
-export function ThreadRows({ details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+export function ThreadRows({ mandate, details, agentBusy, answerOption, busy, children, commentReceipt, composerHeight, deliveryWord, detailsOpen, foldedDeliveryNotes, lastClientHeightRef, lastHeightRef, lastThreadComment, lastTopRef, openTaskPane, ownerName, mediaPaths, pending, replyOptions, sending, sessionKey, sessionRuns, stickRef, task, threadContentRef, threadScrollRef, timeline, tr, uploading }: {
+  /** What the card asks (`TaskMandate`): the first thing of the column, whatever follows. */
+  mandate?: React.ReactNode;
   details?: React.ReactNode;
   agentBusy: boolean;
   answerOption: (opt: string) => Promise<void>;
   busy: boolean;
   children: BoardTask[];
-  commentReceipt: { id: string; delivery: TaskCommentAcknowledgement['delivery'] | 'saved'; } | null;
+  commentReceipt: { id: string; delivery: CommentChip } | null;
   composerHeight: number;
   deliveryWord: TaskComment | null;
   detailsOpen: boolean;
@@ -359,6 +376,8 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
   uploading: boolean;
 }) {
     if (!task) return null;
+    // Whether the card already puts a question on screen: then the delivery's decision line stays under «Details».
+    const hasAsk = task.status === 'review' && !!(pending || task.humanAsk);
     /**
      * ONE ROW OF THE CONVERSATION, whichever list it came from.
      *
@@ -385,10 +404,28 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           && previous.comment.messageId === item.comment.messageId
           && previous.comment.author === item.comment.author
           && isThreadSpeech(previous.comment);
+        // The answer to a question of the card reads «question -> choice», as in
+        // the chat, never the bare words of the option.
+        // Status changes and session steps can sit between the question and the
+        // answer, so look back to the last spoken comment, not the previous row.
+        let asked: TaskComment | null = null;
+        for (let i = index - 1; i >= 0; i--) {
+          const earlier = timeline[i];
+          if (earlier.source === 'comment' && isThreadSpeech(earlier.comment)) { asked = earlier.comment; break; }
+        }
+        const answered = answeredQuestionOf(asked, item.comment);
+        if (answered) return <div key={item.id} className="pl-1 text-compact"><RecapLine testId="task-answer-recap" question={stripMarkdown(answered.question)} answer={stripMarkdown(answered.answer)} /></div>;
+        const summary = item.comment.kind === 'delivery' ? splitDeliverySummary(item.comment.content) : null;
+        if (summary) return (
+          <div key={item.id} className="space-y-1">
+            <DeliveryChange summary={summary} asked={hasAsk} />
+            <DeliveryDetails><CommentBubble comment={item.comment} ownerName={ownerName} /></DeliveryDetails>
+          </div>
+        );
         if (foldedDeliveryNotes.has(item.id)) return (
           <details key={item.id} data-testid="task-delivery-note" className="group rounded border border-app-border-subtle">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2 py-1 text-mini text-app-text-muted hover:text-app-text">
-              <ChevronRight className="h-3 w-3 shrink-0 group-open:rotate-90" />
+              <FoldArrow />
               <span className="shrink-0">{tr('board.task.deliveryNote')}</span>
               <span data-testid="task-delivery-note-preview" className="truncate text-app-text-secondary">{stripMarkdown(item.comment.content)}</span>
             </summary>
@@ -404,15 +441,17 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
               resolvedParked={isResolvedParkedQuestion(item.comment, children)}
               historicalQuestion={!!parseQuestionBlock(item.comment.content) && (!pending || item.comment.id !== lastThreadComment?.id)}
               questionActions={pending && item.comment.id === lastThreadComment?.id ? (
-                <div className="mt-2 flex flex-wrap gap-1.5" data-testid="task-question-options">
-                  {replyOptions.map((opt) => (
-                    <button key={opt} disabled={sending || busy || uploading}
-                      onClick={() => void answerOption(opt)}
-                      className="rounded border border-app-border bg-black/5 dark:bg-white/5 px-2.5 py-1.5 text-left text-compact leading-4 text-app-text hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50">
-                      {stripMarkdown(opt)}
-                    </button>
-                  ))}
-                </div>
+                <OpenQuestionAnswer
+                  className="mt-2 flex"
+                  question={cardQuestion(item.comment.id, '', replyOptions.map(stripMarkdown))}
+                  allowOther={false}
+                  consent={cardConsent(task, replyOptions, pending.question)}
+                  disabled={sending || busy || uploading}
+                  optionsTestId="task-question-options"
+                  // The buttons show plain words, the answer sent is the option as written
+                  // (markdown included), so the recap can match it to the question.
+                  onAnswer={async (answer) => { await answerOption(replyOptions[replyOptions.map(stripMarkdown).indexOf(answer)] ?? answer); }}
+                />
               ) : undefined}
               onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
             />
@@ -423,14 +462,14 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
               <p
                 data-testid={commentChipTestId(chip)}
                 role={receipt ? 'status' : undefined}
-                className="pr-1 text-right text-mini text-app-text-faint"
-              >{tr(chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
+                className={`pr-1 text-right ${chip.startsWith('over-') ? 'text-compact text-app-text' : 'text-mini text-app-text-faint'}`}
+              >{tr(chip === 'over-superseded' ? 'board.task.questionSuperseded' : chip === 'over-answered' ? 'board.task.questionAnswered' : chip === 'note' ? 'board.task.noteSaved' : chip === 'saved' ? 'board.task.commentSaved'
                 : chip === 'delivered' || chip === 'answered' ? 'board.task.delivered' : 'board.task.queuedForTurn')}</p>
             )}
           </div>
         );
       }
-      if (item.envelope) return <DispatchEnvelopeRow key={item.id} messageId={item.msg.id} content={item.msg.content} />;
+      if (item.envelope && !receivedEntries(item.msg)) return <DispatchEnvelopeRow key={item.id} messageId={item.msg.id} content={item.msg.content} />;
       // Typed into the topic itself, or a command's wake (`TaskSessionUserRow`).
       if (item.msg.role === 'user') return <TaskSessionUserRow key={item.id} message={item.msg} />;
       // Imported system/session notices remain readable too.
@@ -456,7 +495,22 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
     // transitions, envelopes, system lines) sits in the «Details» panel.
     const isChronicle = (item: TimelineItem) => isChronicleRow(item, { isService, hasQuestion: (c) => !!parseQuestionBlock(c) });
     const at = new Map(timeline.map((t, i) => [t.id, i]));
-    const words = timeline.filter((t) => !isChronicle(t));
+    // On a card to judge, or closed, a delivery with its five fields leads the column.
+    const leadSummary = (task.status === 'review' || task.status === 'done') && deliveryWord
+      ? splitDeliverySummary(deliveryWord.content) : null;
+    // What goes under «Details»: the notes between agents and, behind a lead, the older deliveries.
+    const isFolded = (item: TimelineItem) => item.source === 'comment' && !parseQuestionBlock(item.comment.content)
+      && (!!item.comment.agentNote || (!!leadSummary && item.comment.kind === 'delivery'));
+    const spoken = timeline.filter((t) => !isChronicle(t));
+    const words = spoken.filter((t) => !isFolded(t));
+    const folded = spoken.flatMap((t) => (t.source === 'comment' && isFolded(t) && t.id !== deliveryWord?.id ? [t.comment] : []));
+    const foldedRows = folded.map((c) => <CommentBubble key={c.id} comment={c} ownerName={ownerName} />);
+    const leadDetails = leadSummary && deliveryWord && (
+      <DeliveryDetails>
+        {foldedRows}
+        <CommentBubble comment={deliveryWord} ownerName={ownerName} onPreview={(p) => openTaskPane(mediaPaneIdFor(p))} />
+      </DeliveryDetails>
+    );
     const chronicle = timeline.filter(isChronicle);
     const wordRow = (item: TimelineItem) => row(item, at.get(item.id) ?? 0);
     const liveTool = liveToolRow(timeline);
@@ -479,16 +533,15 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           lastHeightRef.current = el.scrollHeight;
           lastClientHeightRef.current = el.clientHeight;
         }}
-        className="min-h-0 flex-1 overflow-y-auto py-3"
-        style={{
-          paddingBottom: composerHeight + 24,
-          maskImage: `linear-gradient(to bottom, #000 0, #000 calc(100% - ${composerHeight + 24}px), transparent calc(100% - ${composerHeight}px))`,
-          WebkitMaskImage: `linear-gradient(to bottom, #000 0, #000 calc(100% - ${composerHeight + 24}px), transparent calc(100% - ${composerHeight}px))`,
-        }}
+        className={`min-h-0 flex-1 overflow-y-auto py-3 ${leadSummary && task.status === 'review' ? '[container-type:size]' : ''}`}
+        style={{ paddingBottom: composerHeight + 24 }}
       >
         <div ref={threadContentRef} className="chat-measure space-y-2 px-3">
-        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} />}
+        {mandate}
+        {leadSummary && task.status === 'review' && <DeliveryChange summary={leadSummary} asked={hasAsk} />}
+        {mediaPaths.length > 0 && <DeliveryEvidence paths={mediaPaths} fit={!!leadSummary && task.status === 'review'} />}
         {details}
+        {task.status === 'review' && leadDetails}
         {detailsOpen && chronicle.length > 0 && (
           <div data-testid="task-chronicle" className="rounded-md border border-app-border-subtle px-2 py-2">
             <div className="mb-1 text-mini font-medium uppercase tracking-wide text-app-text-muted">{tr('board.task.chronicle')} · {chronicle.length}</div>
@@ -505,7 +558,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
             different things: the latter waits for you. The condition is now
             just the empty LIST: since the session lives in the same list, "has
             a topic" no longer says anything about what there is to read. */}
-        {words.length === 0 && (
+        {words.length === 0 && folded.length === 0 && !leadSummary && (
           <p data-testid="task-thread-empty" className="text-compact leading-4 text-app-text-muted">
             {tr(emptyThreadKey(task.status))}
           </p>
@@ -518,17 +571,20 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
         {task.status === 'done' && deliveryWord && (
           <div data-testid="task-delivery-band" className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 pb-1 pt-1.5">
             <div className="mb-1 text-mini font-medium uppercase tracking-wide text-emerald-300">{tr('board.task.deliveryBand')}</div>
-            <CommentBubble
-              comment={deliveryWord}
-              ownerName={ownerName}
-              onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
-            />
+            {leadSummary ? <div className="space-y-1"><DeliveryChange summary={leadSummary} asked={false} />{leadDetails}</div> : (
+              <CommentBubble
+                comment={deliveryWord}
+                ownerName={ownerName}
+                onPreview={(p) => openTaskPane(mediaPaneIdFor(p))}
+              />
+            )}
           </div>
         )}
         <ThreadRuns
           comments={words} renderRow={wordRow} renderStatusRun={statusRun}
           isService={() => false}
         />
+        {!leadSummary && folded.length > 0 && <DeliveryDetails>{foldedRows}</DeliveryDetails>}
         {/* THE LIVE ROW, at the tail: "how is it going" is asked where you
             write, and a composer with no sign of life above it reads as an
             agent that stopped. No preview any more, because the streaming row
@@ -537,7 +593,7 @@ export function ThreadRows({ details, agentBusy, answerOption, busy, children, c
           <SessionLiveRow
             phase={task.dispatchState === 'queued' ? tr('board.task.dispatch.queued') : task.dispatchState === 'starting' ? tr('board.task.dispatch.starting') : tr('board.task.dispatch.working')}
             since={task.dispatchState === 'working' ? sessionRuns.since : null}
-            tool={liveTool?.source === 'session' ? runningToolLabel(liveTool.msg) : null}
+            tool={liveTool?.source === 'session' ? runningToolLabel(liveTool.msg, tr) : null}
             taskId={task.id}
           />
         )}

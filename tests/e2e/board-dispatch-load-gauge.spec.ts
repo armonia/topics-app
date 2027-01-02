@@ -2,6 +2,11 @@
  * board-dispatch-load-gauge.spec.ts - the dispatcher load is READ in the "In
  * progress" header, always, not only once it is already a problem.
  *
+ * WHAT IS LEFT HERE. The real paths: the popover, the two brakes, the spend
+ * stop, geometry and phone width. What the gauge only DRAWS for a reading
+ * (GAUGE-01, 02, 03, 05, 08 and CQ0: word, fill, tone, absences) is in
+ * `client/src/components/Board/DispatchLoadGauge.test.tsx`.
+ *
  * WHAT IS MEASURED. The gauge is a ring plus ONE word beside the column count.
  * The ring's fill and tone are exposed on the button as `data-fill` and
  * `data-tone` (the SVG arc is drawn from the same reading, so the attribute is
@@ -40,11 +45,8 @@
  * fresh settings row says (asserted in GAUGE-04 before reading the line, so a
  * changed default is named instead of showing up as a missing node).
  *
- * The header of each state is also screenshotted at 3x, for the board card's
- * preview: the files are the proof that the three words are readable at badge
- * size, which no attribute can say.
- *
  * @covers KANBAN-79
+ * @covers MACHINE-60
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -55,8 +57,11 @@ import { join } from "path";
 import { hermetic } from "./fixtures/hermetic";
 import { openAdvanced, openCapMode } from "./helpers/open-cap-mode";
 import { openAddMenuItem } from "./helpers/add-menu";
+import { stubQuotaRate } from "./helpers/quota-rate";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 
 const STAMP = Date.now();
 const NAME = "loadgauge";
@@ -137,37 +142,11 @@ const column = (page: Page) => page.getByTestId("kanban-column-in_progress");
 const header = (page: Page) => column(page).locator(":scope > div").first();
 const gauge = (page: Page) => column(page).getByTestId("dispatch-load-gauge");
 const word = (page: Page) => gauge(page).getByTestId("dispatch-load-word");
-const gear = (page: Page) => page.getByTestId("kanban-board").getByTitle("Impostazioni auto-dispatch");
-
-/**
- * The header, for the preview. It must be WHOLLY in the viewport first: the
- * board scrolls sideways, and a column whose right end is past the edge comes
- * out with a grey box where the word should be (measured at 1280px).
- */
-async function shoot(page: Page, file: string) {
-  await expect(header(page)).toBeInViewport({ ratio: 1 });
-  await header(page).screenshot({ path: join(SHOTS, file) });
-}
-
-/** The whole reading on the button: word, ring, tone, and the meter semantics. */
-async function expectReading(page: Page, o: { running: number; limit: number; word: string; fill: string; tone: string }) {
-  const g = gauge(page);
-  await expect(word(page)).toHaveText(o.word);
-  await expect(g).toHaveAttribute("data-tone", o.tone);
-  await expect(g).toHaveAttribute("data-fill", o.fill);
-  await expect(g).toHaveAttribute("role", "meter");
-  await expect(g).toHaveAttribute("aria-valuenow", String(o.running));
-  await expect(g).toHaveAttribute("aria-valuemax", String(o.limit));
-  await expect(g).toHaveAttribute(
-    "aria-label",
-    `Carico del dispatcher: ${o.running} di ${o.limit} agent al lavoro. Apri per i numeri.`,
-  );
-}
+const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
 
 test.describe("Il carico del dispatcher si legge nell'header di In progress", () => {
   test.describe.configure({ timeout: 90_000 });
-  // 3x: the header is screenshotted for the preview, and a 10px word at 1x is
-  // not a proof of anything.
+  // 3x: the header is screenshotted, and a 10px word at 1x shows nothing.
   test.use({ deviceScaleFactor: 3 });
 
   test.beforeAll(async ({ request }) => {
@@ -188,34 +167,6 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await resetProjectPanes(page.request, DIR);
     await seedProjectPane(page.request, DIR);
     await page.setViewportSize({ width: 1600, height: 800 });
-  });
-
-  test("GAUGE-01: 2 su 4: mezzo anello, «leggero», tinta neutra", async ({ page }) => {
-    await stubMachine(page, 2);
-    await page.goto("/");
-    await openBoard(page);
-    await expectReading(page, { running: 2, limit: 4, word: "leggero", fill: "0.50", tone: "idle" });
-    await shoot(page, "01-leggero.png");
-    // The count is still there: the gauge sits beside it, never instead of it.
-    await expect(column(page).getByTestId("kanban-column-count-in_progress")).toHaveText("0");
-  });
-
-  test("GAUGE-02: 4 su 4: anello pieno, «pieno», tinta ambra", async ({ page }) => {
-    await stubMachine(page, 4);
-    await page.goto("/");
-    await openBoard(page);
-    await expectReading(page, { running: 4, limit: 4, word: "pieno", fill: "1.00", tone: "full" });
-    await shoot(page, "02-pieno.png");
-    await expect(gauge(page)).toHaveClass(/text-amber-300/);
-  });
-
-  test("GAUGE-03: 5 su 4: l'anello resta pieno, cambia la tinta, «oltre il limite»", async ({ page }) => {
-    await stubMachine(page, 5);
-    await page.goto("/");
-    await openBoard(page);
-    await expectReading(page, { running: 5, limit: 4, word: "oltre il limite", fill: "1.00", tone: "over" });
-    await shoot(page, "03-oltre.png");
-    await expect(gauge(page)).toHaveClass(/text-rose-300/);
   });
 
   test("GAUGE-04: il popover dice UN numero, «il Mac è occupato al 44%», e i dettagli tecnici restano chiusi", async ({ page }) => {
@@ -253,19 +204,6 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await expect(page.getByTestId("board-settings-menu")).toBeVisible();
     await openCapMode(page);
     await expect(page.getByTestId("global-cap-mode-auto")).toBeVisible();
-  });
-
-  test("GAUGE-05: il pannello delle impostazioni mostra la stessa lettura dell'header", async ({ page }) => {
-    await stubMachine(page, 2);
-    await page.goto("/");
-    await openBoard(page);
-    await expectReading(page, { running: 2, limit: 4, word: "leggero", fill: "0.50", tone: "idle" });
-
-    await gear(page).click();
-    const menu = page.getByTestId("board-settings-menu");
-    // The panel states the limit once ("al massimo 4"); the busy reading stays on the header ring.
-    await expect(menu.getByTestId("global-cap-atmost")).toContainText("al massimo 4");
-    await expect(menu.getByTestId("dispatch-load-summary")).toHaveCount(0);
   });
 
   test("GAUGE-06: a budget, l'anello si riempie sul budget e il popover dice il Mac in %", async ({ page }) => {
@@ -389,28 +327,6 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await expect(page.getByTestId("global-cap-mode-auto")).toBeVisible();
   });
 
-  test("GAUGE-08: niente misurato: «non misurabile», mai uno 0% inventato", async ({ page }) => {
-    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: null, load1: 3.2, running: 1,
-          oursCores: 0.6, budgetCores: 6, budgetShare: 0.6, budgetCoreUnits: 7.2, usableCoreUnits: 7.2,
-          usedCoreUnits: 0.6, usedMemGB: 1, otherCoreUnits: 1, frozen: 0,
-          machineCpuPct: null, machineMemPct: null,
-          reason: "12 core, base 4",
-        }),
-      }));
-    await page.goto("/");
-    await openBoard(page);
-    await gauge(page).click();
-    const busy = page.getByTestId("dispatch-load-popover").getByTestId("machine-busy-pct");
-    await expect(busy).toHaveText("Occupazione del Mac non misurabile");
-    await expect(busy).toHaveAttribute("data-tone", "unknown");
-    await expect(busy).not.toContainText("%");
-  });
-
   test("GAUGE-09: il Mac fermo per il pavimento con un nodo libero dice «altrove», non «niente spazio»", async ({ page }) => {
     const floorPayload = (nodes?: { id: string; name: string; kind: "cloud" | "node"; online: boolean; slots: number; used: number }[]) => ({
       recommended: 4, cores: 12, totalMemGB: 34, availableMemGB: 2, load1: 2, running: 2,
@@ -487,13 +403,13 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await routeSpendStop(page);
     await page.goto("/");
     await openBoard(page);
-    await expect(word(page)).toHaveText("fermo: tetto di spesa");
+    await expect(word(page)).toHaveText("fermo: tetto di consumo");
     await expect(word(page)).not.toHaveText("a budget");
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
 
     await gauge(page).click();
     const popover = page.getByTestId("dispatch-load-popover");
-    await expect(popover.getByTestId("dispatch-load-spend")).toContainText("31,82 su 30 USD");
+    await expect(popover.getByTestId("dispatch-load-spend")).toContainText("≈1,6% su ≈1,5% della settimana");
     await page.keyboard.press("Escape");
 
     await expect(header(page)).toBeInViewport({ ratio: 1 });
@@ -507,7 +423,7 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await openBoard(page);
     const band = page.getByTestId("board-brake-band");
     await expect(band).toBeVisible();
-    await expect(band).toContainText("Spesa 24 h");
+    await expect(band).toContainText("Consumo 24 h");
     await band.screenshot({ path: join(SHOTS, "10-spend-375.png") });
 
     // Mutation guard: widening to the two-column layout must drop the strip.
@@ -515,4 +431,42 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await expect(page.getByTestId("board-brake-band")).toHaveCount(0);
     await expect(page.getByTestId("board-brake-chip")).toHaveCount(0);
   });
+  test("GAUGE-CQ: heavy checks waiting show the queue chip beside the gauge", async ({ page }) => {
+    await stubMachine(page, 2);
+    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: 18, load1: 3.2, running: 2,
+          machineCpuPct: 41, machineMemPct: 44, oursCores: 1.2, budgetCores: 6,
+          budgetShare: 0.6, budgetCoreUnits: 7.2, usableCoreUnits: 7.2,
+          usedCoreUnits: 1.2, usedMemGB: 4, otherCoreUnits: 1, frozen: 0,
+          reason: "12 core, base 4",
+          checkQueue: { waiting: 3, running: 1, waitingMemMB: 3072 },
+        }),
+      }));
+    await page.goto("/");
+    await openBoard(page);
+    const chip = column(page).getByTestId("check-queue-weight");
+    await expect(chip).toHaveText("3 in coda · 3.0 GB"); // allow-italian: quotes the UI text
+    const box = await chip.boundingBox();
+    expect(box?.height ?? 99).toBeLessThan(24); // chip is one line
+    // The whole header, not just the chip: one row, label/gauge/count inside it, chip below it.
+    const head = await header(page).boundingBox();
+    expect(head?.height ?? 999).toBeLessThan(48);
+    const count = await column(page).getByTestId("kanban-column-count-in_progress").boundingBox();
+    expect((count?.x ?? 0) + (count?.width ?? 0)).toBeLessThanOrEqual((head?.x ?? 0) + (head?.width ?? 0) + 0.5);
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual((head?.y ?? 0) + (head?.height ?? 0) - 1);
+    // The proof shows header AND chip: clip from the header's top to the chip's bottom.
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    await expect(header(page)).toBeInViewport({ ratio: 1 });
+    const h = (await header(page).boundingBox())!;
+    const c = (await chip.boundingBox())!;
+    await page.screenshot({
+      path: join(SHOTS, "11-check-queue.png"),
+      clip: { x: h.x, y: h.y, width: h.width, height: c.y + c.height + 4 - h.y },
+    });
+  });
+
 });

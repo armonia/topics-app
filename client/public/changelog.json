@@ -1,5 +1,3861 @@
 [
   {
+    "version": "3.0.0",
+    "date": "2027-01-01",
+    "sections": {
+      "new": [
+        {
+          "it": "Topics 3.0: il server è tutto in Rust, la colonna dice chi aspetta chi, una scheda espansa ha una barra sola, e su Windows gli agenti chiedono prima di lanciare un comando. Su Windows l'aggiornamento chiude le sessioni Claude aperte (#6852)",
+          "en": "Topics 3.0: the server is all Rust, the sidebar says who waits for whom, an expanded tab has one bar, and on Windows agents ask before they run a command. On Windows the update closes the open Claude sessions",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "a page the app holds off screen opens the file asked for from the phone (#6724)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        },
+        {
+          "it": "dopo un riavvio la risposta in corso si vede intera, e in fondo alla colonna non si legge più la riga che passa dietro il tuo nome (#6859)",
+          "en": "after a restart the answer being written is shown whole, and the row passing behind your name at the foot of the sidebar is no longer read through it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una domanda che aspetta non resta più coperta, «Riporta» rimette la chat al suo posto, e la finestra non si gonfia più col passare delle ore",
+          "en": "a question that waits is no longer covered, «Bring back» puts the chat where it was, and the window no longer grows as the hours pass",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The Terminal-Bench round runs the Rust server on a chat, a card and a channel (#6722)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A Terminal-Bench round on the cloud node counts only its own spend (#6772)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A browser page that comes back is woken and resized, and a chip on a coloured row can be read (#6792)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The Bun server leaves the repository, and the last deliveries before 3.0 (#6817)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Everything 3.0 still needs: a lighter server, the new column, Windows agents that ask, and the line of the release (#6843)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.194",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Eighteen reviewed pieces of work: the phone's messages in order, a cut chat that resumes, the last pieces before Bun leaves (#6758)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-885d82c0-ad42-lrr0k4 (card 885d82c0) (#6773)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "The Rust server, the releases and the tools no longer read the Bun server's folder (#6781)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.193",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The seventh design group, a window that rests, and tabs that stay where you left them (#6705)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Attach the files a chat puts in its evidence folder (#6733)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Eight reviewed pieces of work, and a server that reads the board once (#6728)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.192",
+    "date": "2026-12-31",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Seven reviewed pieces of work after the phone, one round of checks (#6692)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.191",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a file opened from the phone shows in the Mac's pane instead of \"device not paired\" (#6673)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "the merge queue stops compiling from zero, ends when it is already red, and splits its tests by its own times (#6672)",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        },
+        {
+          "it": "stop filming the first attempt of every test (#6680)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "One train: the redesign, the sixth group and nine more reviewed pieces (#6638)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The phone redesign and nine reviewed pieces of work, one round of checks (#6669)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.190",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "archiving a card with two quotes no longer fails (#6626)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Fourth group: fourteen reviewed pieces of work, one round of checks (#6618)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.189",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "it": "an agent's pages are born muted, a window put back flies to its tab, and chats in line go on when the Mac is busy (#6576)",
+          "en": "",
+          "scope": "shell",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "one silent address of the relay no longer keeps the phone out (#6579)",
+          "en": "",
+          "scope": "relay",
+          "breaking": false
+        },
+        {
+          "it": "the pictures of a version no longer freeze the window (#6602)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "minimatch past its slow-compile advisory (#6600)",
+          "en": "",
+          "scope": "deps",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.188",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "messages that arrive together stay in line, a quick shutdown, the disk map on a busy Mac (#6567)",
+          "en": "",
+          "scope": "server,chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.187",
+    "date": "2026-12-30",
+    "sections": {
+      "new": [
+        {
+          "it": "tabs as wide as their name, one automations panel, one dialog, keyboard answers, clearer Usage (one train) (#6513)",
+          "en": "",
+          "scope": "app,server",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "an open version is again as complete as the card of a task (#6569)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.186",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "folders wrapped at every level, one row height, a colour for a new folder (#6525)",
+          "en": "",
+          "scope": "sidebar",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.185",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "one silent address of Discord no longer delays every message by 76 s (#6532)",
+          "en": "",
+          "scope": "channels",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": []
+    }
+  },
+  {
+    "version": "2.5.184",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The single train of 28/12: the design group, the Rust stop cured, project names, duplicates only proposed (#6278)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-a7a07baf-d5ae-9yfsgt (card a7a07baf) (#6523)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.183",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "two pieces of work never wait for each other without an end (#6439)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "a held message waits for a busy chat as long as it takes (#6449)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "seven small cures of the board, waits, previews and deliveries (#6453)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-d47a925d-317d (card d47a925d) (#6219)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.182",
+    "date": "2026-12-29",
+    "sections": {
+      "new": [
+        {
+          "it": "paste a list of connections, archive a project with a warning, and the Rust server no longer stops on itself (#6388)",
+          "en": "",
+          "scope": "connections",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "one git counts every branch outside main (#6408)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "three reads that held the server no longer walk whole tables (#6407)",
+          "en": "",
+          "scope": "db",
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "claude/card-e3439ee4-d82e-fotrz2 (card e3439ee4) (#6404)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the suite cannot spawn itself without end on Windows (#6289)",
+          "en": "",
+          "scope": "adopt-claude",
+          "breaking": false
+        },
+        {
+          "it": "An open version is as complete as the card of a task (#6333)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.181",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a reader who climbs slowly is not taken back to the bottom (#6337)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fifth train of 28/12: folders for the projects, the @ of chats and files, dependencies read from the index, model names in the channels (#6358)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.180",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "replies are short, plain and say what is up to the person (#6208)",
+          "en": "",
+          "scope": "context",
+          "breaking": false
+        }
+      ],
+      "fixes": [],
+      "perf": [],
+      "internal": [
+        {
+          "it": "The fourth train of 28/12, on its own: the Rust stop cured, project names, account resets, duplicates only proposed (#6349)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.179",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [
+        {
+          "it": "the train of 28/12, the last cures of the Rust server, the palette and the new tab (#6260)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "two false holds that stopped the cards of the Mac and of the cloud (#6184)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "a project closed long ago opens again, and stays open (#6170)",
+          "en": "",
+          "scope": "tabs",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "A browser pane gets current pages and shows no white before them (#6096)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The trains of 28/12: the delivered cards and five cures, in one round (#6262)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the steady transcript asks for frames per command, not for a fast machine (#6317)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.178",
+    "date": "2026-12-28",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the nightly sweep removes finished worktrees Topics had locked (#6079)",
+          "en": "",
+          "scope": "worktrees",
+          "breaking": false
+        },
+        {
+          "it": "a goal nudge that waited is dropped when its goal no longer runs (#6103)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "the transcript never goes back while commands run (#6063)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "what the Rust server lacked on 27/12, in one tree (#6153)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "a pull request builds the Rust server on Linux only (#6108)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "Design group 3: the column, a project's channels, the bell and the consumption tree (#6022)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.177",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "it": "an answer between chats stays after a reload, and the server says who wrote it (#6086)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "the owner's choice to do without the key holds, as with Bun (#6075)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "the letter after ⌘T is in the new field, always (#6067)",
+          "en": "",
+          "scope": "newtab",
+          "breaking": false
+        },
+        {
+          "it": "a folder created elsewhere shows up without a reload (#6084)",
+          "en": "",
+          "scope": "sidebar",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Agents, Automations and Usage tell reading, failed and empty apart (#6027)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the test of a server that hangs fits its limit on a loaded node (#6091)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-73778a5b-51b8-z8j7s6 (card 73778a5b) (#6078)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a job closed without a wake is still followed when its agent comes back (#6030)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.176",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "it": "the Rust server on main, switched off (#6053)",
+          "en": "",
+          "scope": "server-on-rust",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "the on-screen keyboard never covers the field you type in (#6029)",
+          "en": "",
+          "scope": "mobile",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "⌘K: no focus ring around its only field (#6026)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "eleven approved changes land together, after the Rust server (#6066)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-197ed276-ee42 (card 197ed276) (#6068)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5d46ee3e-f8c4-9uia4g (card 5d46ee3e) (#6069)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.175",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [
+        {
+          "it": "the subscription checkout asks for the person's signature (#5934)",
+          "en": "",
+          "scope": "billing",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "pages, clips and files show on a phone (#5902)",
+          "en": "",
+          "scope": "phone",
+          "breaking": false
+        },
+        {
+          "it": "a card with no project opens no investigation (#5986)",
+          "en": "",
+          "scope": "self-check",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-f6440271-cf51-0v0awz (card f6440271) (#5866)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-15f3ab16-be6f-nykiip (card 15f3ab16) (#5971)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-4f833076-f92f-td3mb8 (card 4f833076) (#5970)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "The runner basins test has the time a loaded node takes (#6033)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-e502d020-9b73-bh1rzc (card e502d020) (#5977)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-14f002bf-1716-y74t3d (card 14f002bf) (#5991)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "plan helper-declared tests under their spec, re-run a job whose checkout expired (#5992)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-bae48f14-20b4-9shtch (card bae48f14) (#5993)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ten approved cards land together (#6052)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.174",
+    "date": "2026-12-27",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "two pull requests no longer meet on the lists every branch appends to (#5822)",
+          "en": "",
+          "scope": "ci",
+          "breaking": false
+        },
+        {
+          "it": "a file grown past its baseline ceiling is red in its own PR (#5750)",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "a message to a child of a paused project is held, whoever sends it (#5921)",
+          "en": "",
+          "scope": "sub-agents",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-15c7d14a-d620-utspzv (card 15c7d14a) (#5825)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-437c6c43-8ee7-t2jhrv (card 437c6c43) (#5775)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "New tab: the page sits in the middle of its pane (#5891)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-5d84f320-820f-wwcibu (card 5d84f320) (#5870)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Node disk guard: stray cargo targets, smaller dev builds on the Topics node (#5792)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-ddaafea1-0178-03wk0p (card ddaafea1) (#5845)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Bloat baseline: record the eight files main had already grown past their ceiling (#5966)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-0cda81ee-5731 (card 0cda81ee) (#5947)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-cfab9c97-f176-h9lm1b (card cfab9c97) (#5949)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "an agent launched while answering any wake is followed for the chat (#5857)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.173",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the cloud's session limit keeps its measured cost and uses unused quota (#5806)",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Stop warning \"NOT merged\" on branches their merged pull request holds (#5787)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-3a7436d2-dd9d (card 3a7436d2) (#5816)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Bundle budget: follow the measure on main, and hold the opening shell where it is (#5893)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "a reply to the owner can be sent back before it leaves (#5802)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.172",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a chat moved while the page connects is no longer lost until a reload (#5795)",
+          "en": "",
+          "scope": "sidebar",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-c4ef3ea0-0464-mckz3v (card c4ef3ea0) (#5774)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f58faa87-dc32 (card f58faa87) (#5745)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f58faa87-8dd7-c18e75 (card f58faa87) (#5789)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Model menu: the model a chat runs by default is never folded away (#5791)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the sidebar motion proofs run on painted frames, not on the wall clock (#5796)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Fail a check when cloud quota renews unused with free seats and free backlog cards (#5794)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/padded-cocoon (card 47905cd4) (#5512)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Design group 2: readable reasoning and questions, useful hints, the files of this Mac, one field for a new tab, one meter for time and usage (#5615)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-bdd09c3f-9ef0-cg7oin (card bdd09c3f) (#5798)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.171",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a refused delivery wakes the agent once per run (#5737)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "the cloud's session limit no longer pays for the Mac (#5777)",
+          "en": "",
+          "scope": "dispatch",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-967570df-c7ad-9q041q (card 967570df) (#5731)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fb62f2d7-b362 (card fb62f2d7) (#5730)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0f3bdff6-7ea4-mfqiyq (card 0f3bdff6) (#5743)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-4484b31b-c570 (card 4484b31b) (#5747)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5d6f07a5-49e7 (card 5d6f07a5) (#5773)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f09d8773-6eff-qmz3di (card f09d8773) (#5780)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "what an agent brings after its job was closed still reaches the chat (#5756)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "re-run a starved run when the only other reds are summary jobs (#5753)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the mock of the browser's socket stops its frames with the socket (#5699)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-428342d9-6a6c-jo0ohw (card 428342d9) (#5698)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "measure the streaming bench again before calling it red (#5757)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.170",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a changed icon shows within seconds on a loaded machine too (#5720)",
+          "en": "",
+          "scope": "projects",
+          "breaking": false
+        },
+        {
+          "it": "a red version PR is re-run once, then closed (#5723)",
+          "en": "",
+          "scope": "release",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Video aperti fermi, muti e col primo fotogramma visibile (card 1aa95101) (#5677)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-de1f7edb-f79e (card de1f7edb) (#5711)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-e01c04bb-5eda-zxtbfh (card e01c04bb) (#5712)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-680c2aca-d17d (card 680c2aca) (#5717)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "bound and retry the Linux webview deps install (#5721)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the provider spec leaves the server's default model as it was (#5763)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c48cd8bb-6acb-44rqcq (card c48cd8bb) (#5673)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-35f3193b-338e-r0qf9g (card 35f3193b) (#5725)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.169",
+    "date": "2026-12-26",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a redelivery replaces the CI shot of the earlier commit (#5687)",
+          "en": "",
+          "scope": "board",
+          "breaking": false
+        },
+        {
+          "it": "Topics' own processes are never billed to one chat (#5714)",
+          "en": "",
+          "scope": "usage",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-a1ba7998-c9d4-p2uu3j (card a1ba7998) (#5686)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-8753d737-c471-m55mtq (card 8753d737) (#5683)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-3f3fe5c6-ea7d-5uzwpq (card 3f3fe5c6) (#5685)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-73f4b264-898f-71dj6b (card 73f4b264) (#5692)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-2ecdc1d6-0459 (card 2ecdc1d6) (#5695)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c205c23c-bd16-rw7oy0 (card c205c23c) (#5694)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a2ac8c24-212a-8xwcwr (card a2ac8c24) (#5701)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a4232e9f-6d71-oaeqct (card a4232e9f) (#5703)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-670c3e54-b44e-h451io (card 670c3e54) (#5684)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.168",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a site's camera and microphone requests ask first (#5629)",
+          "en": "",
+          "scope": "browser",
+          "breaking": false
+        },
+        {
+          "it": "the reset between spec files drops the cached health list (#5663)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-ec9cfa8d-c2d9-qsc2cm (card ec9cfa8d) (#5625)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-b8a1dce2-0cc4-3cfjo0 (card b8a1dce2) (#5637)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-e30a1a74-8263-qq4iz4 (card e30a1a74) (#5642)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-22ac9f2a-6bce-cqg0ai (card 22ac9f2a) (#5646)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Queued messages are saved even when the browser storage is full (#5644)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dopo un guasto di rete una chat archiviata ma viva riprende prima dell'esito del comando (#5651)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a74a8892-5e78 (card a74a8892) (#5656)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-2aecb557-baae-108f7a (card 2aecb557) (#5659)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-46ca9344-8792-t8pdfj (card 46ca9344) (#5661)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-9bfb831a-0c6f-mgte09 (card 9bfb831a) (#5657)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-2beccf16-b7b0-m5mcqp (card 2beccf16) (#5671)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/nimble-granite (card c2bd1c06) (#5640)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c4bb183f-53cc-j2foa6 (card c4bb183f) (#5666)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c9805651-7524-84x472 (card c9805651) (#5675)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-339a2777-3a43-11fhbv (card 339a2777) (#5672)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-8094c6f1-f0ae-b10z0n (card 8094c6f1) (#5678)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.167",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "a service up for 10 minutes is not in a crash loop (#5628)",
+          "en": "",
+          "scope": "machine-health",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/rugged-canary (card 6221856c) (#5598)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mindful-hive (card 913d0259) (#5621)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/frail-ballast (card 0666c573) (#5627)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.166",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the cleanup lets go of a folder that only holds files our scripts write again (#5626)",
+          "en": "",
+          "scope": "worktrees",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-55577730-f3d9-xi7ls1 (card 55577730) (#5600)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.165",
+    "date": "2026-12-25",
+    "sections": {
+      "new": [
+        {
+          "it": "Le cartelle dei lavori finiti e già salvati si puliscono da sole: il primo giro avvisa soltanto, poi vanno nel Cestino (#5500)",
+          "en": "Finished work folders that are already saved are cleaned up by themselves: the first round only tells you, then they go to the Trash",
+          "scope": "worktrees",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "a resumed chat gets its checkout back when its folder is occupied (#5530)",
+          "en": "",
+          "scope": "native-chat",
+          "breaking": false
+        },
+        {
+          "it": "text not saved comes back even when a file is read twice at once (#5581)",
+          "en": "",
+          "scope": "files",
+          "breaking": false
+        },
+        {
+          "it": "Esc cancels a tab drag however short the press (#5593)",
+          "en": "",
+          "scope": "windows",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-332ed4ef-196f-iewwhs (card 332ed4ef) (#5532)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 24/12 (6): nine approved pull requests (#5552)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-8f62e597-0fc3-2vkpn1 (card 8f62e597) (#5541)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the app waits for its stylesheet, and a link back within two seconds shows no notice (#5592)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a8938ac9-9d99-oca17u (card a8938ac9) (#5588)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 25/12 (8): project folders, closing a chat, cloud limit, faster build (#5590)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la chat archiviata ma viva tiene il suo turno, o lo riprende (#5599)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-73238721-1979-nmgimx (card 73238721) (#5609)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "run the sidebar folder drag tests on WebKit (#5607)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the all-boards route ceiling clears the slow GitHub runner (#5619)",
+          "en": "",
+          "scope": "perf",
+          "breaking": false
+        },
+        {
+          "it": "topics/majestic-lyre (card 35f9b839) (#5569)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0a566fd6-f1f0-0bgjrt (card 0a566fd6) (#5611)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "sample the archived row long enough for the rows below to close the gap (#5617)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Heap probe: a reload keeps the samples taken before it (#5555)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/primrose-trail (card 00dd5e54) (#5612)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the header and foot bars are rounded like the tabs (#5620)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "record the ten files that already outgrew their ceiling on main (#5622)",
+          "en": "",
+          "scope": "gates",
+          "breaking": false
+        },
+        {
+          "it": "claude/card-8a6718f0-1f4b-1u4lwf (card 8a6718f0) (#5624)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.164",
+    "date": "2026-12-24",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the icons of a row carry its columns too (#5323)",
+          "en": "",
+          "scope": "tray",
+          "breaking": false
+        },
+        {
+          "it": "a window reconnecting during a turn replay no longer shows its first pieces twice (#5331)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a copy of the database never resends a mail cut mid-send (#5445)",
+          "en": "",
+          "scope": "quiet",
+          "breaking": false
+        },
+        {
+          "it": "the translation helper ends with the server that started it (#5455)",
+          "en": "",
+          "scope": "chat",
+          "breaking": false
+        },
+        {
+          "it": "the command guard reads more of the shell grammar (#5454)",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        },
+        {
+          "it": "the Rust command guard reads the same shell grammar (#5470)",
+          "en": "",
+          "scope": "security",
+          "breaking": false
+        },
+        {
+          "it": "keep WebKit from recording on a Mac unless asked and unlocked (#5465)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "wait for a bridge that is still starting (#5493)",
+          "en": "",
+          "scope": "terminal",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "claude/card-a8d26d6a-b182-i20kmo (card a8d26d6a) (#5311)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5c4f9738-bae5-26qjmr (card 5c4f9738) (#5312)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-830891bd-5019-ues44y (card 830891bd) (#5280)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-ab174a6d-2c4f-uf1to2 (card ab174a6d) (#5306)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-98d49ba5-8253 (card 98d49ba5) (#5322)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Quarantine sw-navigation-preload.spec.ts until 27/12 (#5315)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Train 23/12 F: five reviewed PRs, cloud account choice, questions with pictures, CI governor and test cleanup (#5335)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "User bar: only you and Topics on the card, system problems in the bell (#5181)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-2604bf7b-8aed-857nc0 (card 2604bf7b) (#5309)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "integration tests remove their temp folders (#5326)",
+          "en": "",
+          "scope": "hub",
+          "breaking": false
+        },
+        {
+          "it": "Choose the cloud account at every launch by real room, brake only when none can take it (#5296)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The cap on hidden projects never drops unsaved work (#5305)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Keep the CI governor from waking paused runners while the node is overloaded (#5346)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "una retrospettiva per ogni lavoro finito, su una copia che non può scrivere (#5299)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-31239fb3-cbb4-pbbv3c (card 31239fb3) (#5353)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Disk space: a registry of what fills the disk, measured one entry at a time (#5343)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "A new chat asks nobody for a signature: only the person's gesture may (#5317)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-e2fa4102-4dc8-8vvycj (card e2fa4102) (#5355)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/prompt-flock (card 2a064bd3) (#5361)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "an e2e shard gets 40 minutes, a green merge group is not cut at 25 (#5375)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-899b3856-5c93-lzrops (card 899b3856) (#5363)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "node-pool: reach the Hetzner API through an ssh forward when the direct connection fails (#5364)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-b5ee95ea-af60-a4xuli (card b5ee95ea) (#5160)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "merge groups no longer lost with no test failing (#5382)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/weighty-channel (card bef0f196) (#5372)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 24/12: ten approved pull requests and a lighter start (#5396)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Access gate: align device role checks (#5405)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Cloud cards: a session started before a restart is collected again (#5433)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-c3b63d0e-c1c0-gk1axy (card c3b63d0e) (#5404)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un messaggio del proprietario senza tag non si perde se nessun altro agente lo prende (#5437)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 24/12 (2): seven approved pull requests, worktree salvage, disk space and board rules (#5463)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-bd29dda0-d950 (card bd29dda0) (#5450)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/dreamy-dock (card ac9318f4) (#5377)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Service worker: Safari asks the server for a page once, not twice (#5336)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Train 24/12 (3): five approved pull requests, address checks, signal guard and contract cases (#5476)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "refuse an empty agent message before any turn starts (#5464)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Menus read on any ground, and say when they go on below their edge (#5443)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Put jobs and channels under their project: proposed, confirmed by the person (#5350)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "renew the KANBAN-76 / WORKTREE-STD-03 pair exception until 2027-01-31 (#5503)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-8177e2a7-8820-shlouv (card 8177e2a7) (#5482)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-3b6e6ac2-e17b-i1fq3l (card 3b6e6ac2) (#5478)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the last rules in a normal voice (#5497)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 24/12 (4): eleven approved pull requests (#5510)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.163",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "the server inside the signed macOS app can start (#5147)",
+          "en": "",
+          "scope": "desktop",
+          "breaking": false
+        },
+        {
+          "it": "an unchanged git status is not sent again because its commit got older (#5223)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Move the launch-orphan case out of the remote-node test (#5137)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Titles, judges, plans and the cache keep-alive run in the Rust turn host (#5195)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/wooly-muse (card 9fc2f5fd) (#5145)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-b1e75300-842e-j70zo1 (card b1e75300) (#5166)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Fix delivery-check false alarms and card weight without an idle baseline (#5183)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "a spawned server keeps the test's temp folder (#5234)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 23/12 B: eight approved PRs, server, engine and scripts (#5262)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Train 23/12 A: nine approved PRs, client and interface (#5261)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-7407d32b-0956-zk7ksu (card 7407d32b) (#5245)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "A refusal of the API says its reason at once; three tests off the clock (#5274)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/weary-horse (card 2115cf27) (#5256)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 23/12 C: eleven reviewed PRs, boards, scheduled jobs, sidebar and the Rust turn host (#5294)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "dedup-worktree-clones: every file keeps its own mode and mtime (#5272)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/dusky-orbit (card 86063170) (#5152)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ink no longer measures on a self-hosted runner (#5290)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Board title rule and before/after: two false matches that lost a card (#5293)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/lyrical-stag (card 61f9d054) (#5240)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "steady reload when empty, a field that grows, readable queued answers (#5191)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Train 23/12 D: six reviewed PRs and two test cures, chat field, channels, native context and dispatch (#5314)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.160",
+    "date": "2026-12-23",
+    "sections": {
+      "new": [],
+      "fixes": [],
+      "perf": [
+        {
+          "it": "unchanged file trees answer 304 and repeated git:status frames stop (#5136)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "do not recompute the sidebar, board counts and inbox on equal data (#5148)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "internal": [
+        {
+          "it": "topics/prompt-buffalo (card 162b9a37) (#5045)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Override parse5 to 8.1.1 in client and landing (GHSA-wp8c-jm64-5g84) (#5059)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/royal-stitch (card 89609fdb) (#5042)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/vigilant-primrose (card 3ac85938) (#5030)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/fiery-millet (card fa009e72) (#5023)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/seething-cipher (card ba455dbe) (#5053)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Palette filter back in the ink budget's excluded list, judged on its own ceiling (#5069)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Chat nativa: un messaggio di soli caratteri di controllo non blocca più la chat (#5068)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "click-to-ink on a self-hosted node annotates instead of failing the merge group (#5075)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una cartella ignorata identica a quella del checkout principale non tiene il worktree (#5076)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mammoth-horn (card 8f43b445) (#5046)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Release mirror drops stale chunks the release no longer has and copies the generations ledger (#5078)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Topics follows new Claude releases: Opus/Sonnet 5.6, live model catalog, same-tier fallbacks (#5067)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Composer stops queueing a React update per socket frame (renderer memory) (#5081)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/global-cascade (card 8aec66f2) (#5031)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/earthy-hummingbird (card 6570019c) (#5074)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/primrose-earring (card f69a0e01) (#5022)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ashen-tremor (card 1c7fd76b) (#5070)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Stop memoized callbacks from retaining old topics maps (renderer memory) (#5088)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Unblock the gates: bloat exceptions expiring on 22/12 and the eager bundle ceiling (#5090)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "the project row cases hold their data and their place (#5074, #5083 groups) (#5093)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "Count the comment rows per loop turn in the sweep-lag test, not milliseconds (#5094)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/valiant-muse (card 2e4d42e3) (#4990)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/orange-flicker (card 81afdcea) (#5051)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Saved model choices follow the successor model on every engine (#5083)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Train 22/12: eight approved PRs in one merge group (#5103)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/olden-sigil (card e7c2d05d) (#5099)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Show chat images in the desktop shell and stop the false signing-key alarm (#5102)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "The default model follows the setting live, and the selector recognises chats on the Topics engine (#5113)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Native engine: no project file listing, working rules for chats with a project; causes of the three lost Terminal-Bench tasks (#5104)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Per-frame topic scans share one topic list per map (#5115)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la conferma risponde dal thread e non viene rimandata (#5117)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/glassy-dawn (card bf70eede) (#5063)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sidebar index: one pass, no copy of the archive at every topic change (#5119)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Desktop app: open the card or chat named by a Topics link (#5121)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Questions show their pictures large, pinned ones included (#5123)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Tell agents to label shell blocks, so the person gets Run (#5118)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Model follow: chats and cards reopened after the follow catch up (#5122)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "run the macOS legs on GitHub's Intel pool, which has runners now (#5131)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/jagged-poplar (card 4a1601aa) (#5065)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Square loader: no allocations per frame (#5133)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/mercurial-medal (card bf6fad99) (#5125)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "patch es-toolkit, domutils and postcss-selector-parser (#5146)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/pure-cairn (card b554cdb1) (#4982)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Slow SQLite queries: topic prompt last in the row, no run scans (rebased #5114) (#5134)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/winter-marsh (card 62adf7a0) (#5091)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "the sidecar smoke uses macOS only after the merge (#5143)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "ship the Rust turn host in the macOS package (#5140)",
+          "en": "",
+          "scope": "desktop",
+          "breaking": false
+        },
+        {
+          "it": "topics/bronze-basket (card 899b3856) (#5156)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/flickering-desert (card 7c11a7b6) (#5144)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Desktop release: resolve a short commit before checkout (#5129)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "CI dynamic server: keep the paid hour on an empty queue, create at once on a deep queue (#5150)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "time the tool command throttle with the test's own clock (#5173)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a pending script-registry save no longer fails the unit shard (#5167)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/icy-furrow (card 76c69af7) (#4926)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/pristine-eel (card abcf591b) (#4394)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Remove the Bun turn host: native turns run only in Rust (#5142)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-7b1f5079-4b0d-vvc5hr (card 7b1f5079) (#5170)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.153",
+    "date": "2026-12-21",
+    "sections": {
+      "new": [
+        {
+          "it": "coda dei check pesanti fuori dal Mac e peso misurato per card (#4778)",
+          "en": "",
+          "scope": "machines",
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "a job joining a work without an estimate reads the sibling's one (#4728)",
+          "en": "",
+          "scope": "channels",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "Router gratuiti: tolto il ramo di inoltro verso il vecchio endpoint sulla 18791 (dismesso) (#4688)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-7da4265e-5f27-0kt9n3 (card 7da4265e) (#4689)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/inert-pheasant (card 6fb9b4dd) (#4527)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/novel-fox (card 23c615c6) (#4545)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ultra-fox (card 8d323753) (#4686)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/boastful-fort (card f6c69a57) (#4660)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-84c236ca-331c-fl1zz3 (card 84c236ca) (#4684)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-cf1753f1-b5cf-ao68j9 (card cf1753f1) (#4682)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-505eaa67-187f (card 505eaa67) (#4694)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-806f17f3-6f97-gum34g (card 806f17f3) (#4710)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-8bcc8659-26a8-d8hrca (card 8bcc8659) (#4706)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-677f12d7-934f-dy1beu (card 677f12d7) (#4702)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-9716115b-3c24-tq0m3a (card 9716115b) (#4709)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/kinetic-mist (card 987a542f) (#4696)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/yielding-barnacle (card a023cafe) (#4654)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/hazel-treehouse (card f7060af5) (#4722)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Evita che un timeout del Portachiavi fermi l’ingest notturno (#4725)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-de179ba6-6c9b (card de179ba6) (#4724)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-b4344a62-b015-bwxwda (card b4344a62) (#4739)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-6eef80bb-6a97-shs06p (card 6eef80bb) (#4759)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/bronze-reverie (card 10e574ba) (#4752)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/flowing-dune (card e36720a5) (#4726)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-eac5f690-a7b2-2nj22w (card eac5f690) (#4809)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0e4d6cbf-7b2c-akip95 (card 0e4d6cbf) (#4781)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-34f1a0dd-1016-roj1zg (card 34f1a0dd) (#4787)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-083e02c7-ebfb-ym8i6e (card 083e02c7) (#4788)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/full-stork (card 62c7550d) (#4764)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/evident-cactus (card a9a78614) (#4733)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5e0fcfb3-f318-mygo0y (card 5e0fcfb3) (#4771)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-9b8eaf81-e8b4-j472f0 (card 9b8eaf81) (#4792)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ruby-skiff (card 6bf531bb) (#4307)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/curious-emerald (card 790c4185) (#4756)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-133bedb0-2daa-046qgw (card 133bedb0) (#4812)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "keep the file name whole and visible on narrow screens (#4820)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-cc80ab5a-82cc-rejiq3 (card cc80ab5a) (#4805)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Give each e2e run its own test-server port and judge only its own daemons (#4824)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "rm-guard: refuse commands whose command word is not a literal (#4823)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Run check:spec-append in gates:deliver so a requirement appended to spec.md fails before review (#4825)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/silent-marble (card 1e23ed90) (#4817)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ochre-selkie (card 3d6a0623) (#4735)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "session-consumption.spec.ts fino al 27/12 (card 1c7fd76b) (#4881)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ember-cabin (card cf1033f5) (#4819)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-c31f524e-d1ed-4tq0j0 (card c31f524e) (#4837)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fa0396a8-1e0d-1534vi (card fa0396a8) (#4855)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Test unit: due test non danno più per libera la porta 13334 (#4915)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/shimmering-fern (card 86df6134) (#4866)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-7e6e44ec-4651-tbsh5s (card 7e6e44ec) (#4869)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/cosmic-tamarind (card 3b1f876c) (#4697)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Run the whole e2e tier on a pull request that bumps Playwright in bun.lock (#4872)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-c5e4d006-75b6-wywqxw (card c5e4d006) (#4878)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sage-rampart (card 83439716) (#4850)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "stale agent threshold 6h, resume round is not a return (#4880)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Meno git insieme sul server: pausa tra repo, repo senza rami topics/* saltati, cache archivi, timer sfalsati (#4885)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Test del dispatcher isolati dalla quota reale e dai tempi del retry (l'adattatore PEC è già su main con #3539) (#3162)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/wanton-hickory (card 93706aba) (#4727)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0d5a1ccd-991d-h00q54 (card 0d5a1ccd) (#4913)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fec70571-5c63-lcb9aa (card fec70571) (#4914)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-5ca28d46-ded4-0utwlv (card 5ca28d46) (#4909)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fdd2fab5-eaa2-tuo305 (card fdd2fab5) (#4922)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f1df9534-65b6-k1pbmf (card f1df9534) (#4879)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-1c7fd76b-f46a-f7w9m3 (card 1c7fd76b) (#4884)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/transient-gem (card df4e63d5) (#4891)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-9245c296-cfba-dqr96w (card 9245c296) (#4945)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-fb7ba369-fee6-ecr74i (card fb7ba369) (#4950)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "«All N accounts rate limited» è quota, con l'ora di «Earliest reset» (#4960)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/rocky-moor (card 85900bf0) (#4955)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/nostalgic-basin (card 260bfab0) (#4954)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "riallinea i tetti di tasks.ts e task-dispatcher.test.ts (#4991)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Quarantena di due test del sidecar che cadono sui runner condivisi (#4983)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-b8011911-4a85-czvyq5 (card b8011911) (#4970)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/shiny-scribble (card e3107f53) (#4963)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la chat dice quando aspetta la sua card, una mail o un job schedulato (#4984)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/endless-sonnet (card f61606ed) (#4979)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/happy-mint (card 15b4404f) (#4958)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Account e quote: il pagamento fallito blocca la card e porta alla fattura (#4957)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/giant-opal (card 3f468723) (#4947)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ember-spire (card 5ca7cb20) (#4994)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/tame-raspberry (card d66920f7) (#4977)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/gruff-blaze (card bab67915) (#4959)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/hallowed-lantern (card bbb04eb2) (#4966)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-cd6d14ee-74b7-98w992 (card cd6d14ee) (#4995)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-735db2e7-948f-xthswq (card 735db2e7) (#4993)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/shifting-outpost (card b879e5ac) (#4985)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/primal-shell (card b08e24b5) (#4847)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/flaxen-oak (card 3147b3cf) (#4997)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-877dfde4-52a1-qpsh3a (card 877dfde4) (#5004)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/stout-vulture (card fbd5255e) (#5005)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cloud node: a 403 on the session's push refuses the account for that repo (#5008)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/jagged-thicket (card 1bc4902a) (#4927)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/rapid-feather (card 5b5e1a22) (#4829)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "scheduled-review waits on conditions, not fixed sleeps (#5011)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/unbroken-thistle (card af683036) (#5010)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/bashful-needle (card 9d832aa6) (#5009)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/olden-polestar (card de8d9be4) (#5007)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/keen-sheaf (card 4c25b5b8) (#5015)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "immagine Playwright degli scatti a 1.60.0, allineata a bun.lock (#5017)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "scenario (j) closes with toBe(0) so a forgotten empty chat fails (#5016)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "ci-pr-closed: key the group on the PR number so a merged PR no longer cancels the push run on main (#5019)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Daily check: overload voice for stalls excluded by load1 (#5002)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/solemn-branch (card 0fc3f0e4) (#5020)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/frigid-lime (card 37b02528) (#4952)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/round-node (card b9ad8ee1) (#5018)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/velvet-plume (card 7e654d95) (#5025)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Stato «aspetta» e icone di lavoro uniformi su ogni superficie (#4973)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Ink budget: measure project switch and pane drag on a seeded project (#5021)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "downloads-denied waits for the self-opening list before clicking its row (#5024)",
+          "en": "",
+          "scope": "e2e",
+          "breaking": false
+        },
+        {
+          "it": "topics/nutty-viscount (card 7843a323) (#4967)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Serve text types with charset=utf-8 (#5038)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/gruff-opal (card aa7a431e) (#5036)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Pre-review round runs check:spec-append so an appended requirement is red before CI (#5029)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Restart a runner left with an orphan worker after two rounds, only if GitHub shows no open job (#5035)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/earthy-raspberry (card 52dd6442) (#5048)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/boastful-wren (card feebaa55) (#5039)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/tranquil-crescent (card 6998e3ec) (#5040)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/brassy-snow (card 06563be8) (#5041)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Realign bloat baseline for five files grown on main, with written exceptions (#5043)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/marshy-chamber (card f2d093d7) (#4943)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/stalwart-umber (card f5e900e5) (#5032)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/viscous-mesa (card 04d55aed) (#5058)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/narrow-fig (card 07649241) (#5049)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/cheery-bobcat (card 67b79973) (#4512)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sepia-ingot (card e1a4c6e4) (#5047)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il cancello review_needs_commit accetta un ramo già in main (card 24128ecd) (#4941)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/malt-hailstone (card 553cbd7d) (#5054)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Quarantena del test della firma di public/ che cade su Windows (#5064)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/helpful-lyre (card 6d5d2aed) (#5034)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
+    "version": "2.5.152",
+    "date": "2026-12-19",
+    "sections": {
+      "new": [],
+      "fixes": [
+        {
+          "it": "una CLI disinstallata smette di risultare connessa (#3946)",
+          "en": "",
+          "scope": "provider",
+          "breaking": false
+        },
+        {
+          "it": "a measure waiting for a slot is queued, not measuring (#4441)",
+          "en": "",
+          "scope": "node-meter",
+          "breaking": false
+        },
+        {
+          "it": "a land-only delivery is no technical question to bounce (#4470)",
+          "en": "",
+          "scope": "review",
+          "breaking": false
+        }
+      ],
+      "perf": [],
+      "internal": [
+        {
+          "it": "topics/fine-shroud (card 0dd0bf19) (#3955)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/earthy-shell (card 0e0b3abf) (#3961)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "spec-flow 0.13.1, il messaggio di check-work-ref non manda più al corpo della PR (#3953)",
+          "en": "",
+          "scope": "deps",
+          "breaking": false
+        },
+        {
+          "it": "topics/pious-fable (card 6c9f53f7) (#3954)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/papery-pebble (card f3f2f6d7) (#3915)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il controllo della consegna non scambia piu' gli id di card per commit (#3966)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Le land unite dalla merge queue avviano il rilascio, una volta per commit di main (#3984)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "WORKTREE-STD-03 non conta le cartelle della radice condivisa (#3990)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Card legata a un topic archiviato: il binding si libera (#3949)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-57651c9e-43af-vvedtp (card 57651c9e) (#4009)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-765a92fe-1feb-h14g6g (card 765a92fe) (#4029)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/zealous-foal (card 1c829cfb) (#4021)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mighty-lamp (card 90e8dbc1) (#4044)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/petite-village (card 023cba88) (#3909)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sparkling-medal (card 84514a12) (#4043)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/blazing-olive (card 127bfd9d) (#4048)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/mossy-rapids (card 999bf9c6) (#4053)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il figlio resta sul Mac per cwd e 127.0.0.1, list_agents dice la macchina, il nodo muto torna come errore (#4058)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Guardia rm: cancellare cartelle rigenerabili dentro una copia di worktree è sempre permesso (#4028)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/mysterious-pumpkin (card d64ad36f) (#4062)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lucid-cloak (card 63b071f3) (#3952)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Lo smoke del rilascio non eredita le porte della produzione (#4060)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/subtle-village (card d3013a9f) (#4083)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/rasping-thorn (card 1e540e50) (#4041)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Una macchina dichiara strumenti fuori dalla lista fissa in TOPICS_DECLARED_TOOLS (#4069)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Sonda leggera per il contatto del check remoto (#4085)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-4b8145a0-bcb0-qx0a80 (card 4b8145a0) (#4093)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/clever-branch (card 3d513e9a) (#4035)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/winsome-meteor (card c0f58e4a) (#4001)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/pewter-breeze (card fce30db4) (#4118)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/gauzy-sonnet (card 9d752824) (#4103)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/groovy-capstone (card ee5c21ad) (#4134)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Keep resource investigations tied to the card’s current wait (#4092)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "La guardia del checkout vivo ferma anche chi ne riscrive indice e albero (#4139)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/silver-pewter (card 9c0a9b9c) (#4070)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/needful-desert (card dfdbc05a) (#4119)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/winter-pomelo (card a5e6cdeb) (#4116)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ultra-jewel (card c8e03ef1) (#4114)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/woolen-hatch (card 65ed253f) (#4010)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/wooly-manor (card 93647b59) (#4052)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/azure-fin (card f3d8ffb8) (#4156)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Guardiano disco: tetto ai target cargo offload; via il drop-in OOM di ssh (#4170)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-eb442933-0598-khtpif (card eb442933) (#4174)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Sonda leggera per il contatto del check remoto (#4186)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Nodo permanente: si riallinea solo se cambia codice che esegue, al massimo ogni 2 ore (#4177)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/kindred-drum (card faf52b24) (#4190)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/narrow-twig (card 4cc0e199) (#4216)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/neat-noon (card a9bd4d50) (#4227)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/plodding-field (card 6559c338) (#4225)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "request-registry: test that a Gemini timeout does not retire the provider (#4240)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/oaken-stave (card af506f72) (#4111)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "native-chat sweep: 12h idle window and 150 removals per run (#4094)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/yielding-console (card 3b4b54a4) (#4160)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-62532616-a095-ozj0sx (card 62532616) (#4259)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-a55845e5-6b73-avym1l (card a55845e5) (#4294)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Traduzioni del ragionamento: una alla volta e solo per i blocchi visibili (#4000)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "righe di avanzamento leggibili, con stima, blocco e immagine (#4015)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ruby-kingdom (card 5f72fa4e) (#4097)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sparkling-merlot (card bd36d83c) (#4051)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/jubilant-glow (card 09047c0e) (#4318)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/yielding-owl (card 7a61541d) (#4324)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Cache dei prompt: le chiamate una tantum non scrivono più l'ultimo messaggio (#3994)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Giudice degli obiettivi: sul motore nativo gira su Haiku 5.5, non su Opus (#3999)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "cron add non ripiega piu sul motore vecchio quando Topics non risponde (#4095)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Guardia sul grep ricorsivo: il test non dipende più dalla home della macchina (#4383)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Split nel progetto con le tab a lato: una tab per cella, non tutte (#4005)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/ready-crown (card cb776d9a) (#4358)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/merry-summit (card e126a59d) (#4353)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-7354187b-8d96-z0479a (card 7354187b) (#4384)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-650c1055-2093-3oajat (card 650c1055) (#4367)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Barra utente: numeri con icone e frase, FPS con lo storico, Sistema nel menu (#4017)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-251dc6be-06c4-pgewsd (card 251dc6be) (#4397)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la risposta a un messaggio unito al turno parte come messaggio nuovo (#4399)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-431c1fe7-26fe-y64ryk (card 431c1fe7) (#4327)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/evident-stable (card 22c58eed) (#4401)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/steely-drum (card 772402ea) (#4403)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "a card whose text or bar calls gh needs tool:gh (MACHINE-20) (#4413)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-06f34e5c-4bfe-fbddlm (card 06f34e5c) (#4423)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/oaken-bloom (card b59f9bc6) (#4312)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0e3bf737-b360-r9wmv1 (card 0e3bf737) (#4411)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-b2e3801a-36c6-vh7lxh (card b2e3801a) (#4395)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/comely-glacier (card 714cfe35) (#4416)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/solar-arrow (card d745c9ee) (#4419)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il test di worktree-discard non cade più quando la cartella temporanea contiene \"wt\" (#4463)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "Il rosso della riga gates nomina anche il passo fuori dai tre fissi (#4454)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-92de2897-d63f-2p68tk (card 92de2897) (#4436)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-2cca858b-eb59-yvu9kz (card 2cca858b) (#4460)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-9379e85b-f636-jelkqx (card 9379e85b) (#4471)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "la coda si confronta col punto in cui il ramo è partito da main, non con la punta (#4475)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-db88a122-a0b6-5pa1ky (card db88a122) (#4472)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/granite-ballad (card 9924dd6d) (#4218)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/trusty-selkie (card 2a0d258a) (#4488)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-30c63550-50bb-95db13 (card 30c63550) (#4490)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-b0fb391e-6e71-039o9c (card b0fb391e) (#4496)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-16f8711e-806c-ou2exs (card 16f8711e) (#4497)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/hidden-cable (card 3dd56c4d) (#4346)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-3fc64270-f53e-t914kq (card 3fc64270) (#4493)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il revisore automatico elenca ogni test e2e da aggiornare quando il diff sostituisce testi (card b714ace1) (#4500)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-249c87f7-147c-2xwo9k (card 249c87f7) (#4509)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-d4c2d428-1aa1-y79574 (card d4c2d428) (#4511)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-932e7d20-75ee (card 932e7d20) (#4513)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-2f8ece4c-e3f1-hwmag4 (card 2f8ece4c) (#4515)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/coastal-virgo (card 41bab30f) (#4517)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/rich-nest (card 9ef4b88e) (#4508)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lonely-lithos (card cc8a95af) (#4539)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/kindred-dock (card 0889901e) (#4408)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/northern-forest (card 3527618b) (#4533)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-f5a5dd2f-2a3d-n1h4oc (card f5a5dd2f) (#4524)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/lambent-bat (card 2912ee0e) (#4532)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/concise-passage (card 9c67893d) (#4504)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/sepia-ballast (card c8d017d0) (#4538)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/marshy-basket (card 85ac7b2f) (#4480)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/vexing-lion (card 4c870665) (#4555)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/nomadic-treehouse (card a7c14bc1) (#4557)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Il test del pavimento delle cure non dipende più dalla RAM del runner (#4570)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/decent-galaxy (card 5444ec4d) (#4574)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-978bcf9b-98b1-c4w50d (card 978bcf9b) (#4586)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ruby-wisp (card 2b82491e) (#4579)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-7a60e80e-76d8-8dcsgb (card 7a60e80e) (#4578)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ruby-kingdom (card 5f72fa4e) (#4396)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/transient-cobble (card a2073e3d) (#4522)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/ivory-papyrus (card e9bbfc4a) (#4185)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Router gratuiti: un 400 DEGRADED di NIM mette il canale in panchina e passa al successivo (#4614)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "topics/mint-beryl (card 233563bd) (#4481)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/unique-hood (card 1559e9fe) (#4376)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/dapper-fjord (card 468346c5) (#4143)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-0f08a812-1a97 (card 0f08a812) (#4625)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "topics/soaring-mesa (card 3a75b17a) (#4600)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "CI dynamic server: when the price list fails, skip the creation but still decide the deletion (#4650)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "la riga «Al lavoro» dice in parole cosa fa il turno, senza comandi né percorsi (#4647)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-ed860700-9bd7-f6pd0e (card ed860700) (#4663)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-3949410b-a01c-pa8d8d (card 3949410b) (#4645)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "claude/card-e7006998-1d8b-pw75tu (card e7006998) (#4665)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Instradamento unico dei messaggi di Jarvis: tabella di casi, thread senza riga, riepilogo a elenco rifiutato e diviso (#4641)",
+          "en": "",
+          "scope": null
+        },
+        {
+          "it": "claude/card-3c830339-d217-jdigxf (card 3c830339) (#4651)",
+          "en": "",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Versione 2.5.152 per il rilascio con la correzione della memoria (card c98b38e7) (#4675)",
+          "en": "",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "2.5.151",
     "date": "2026-12-17",
     "sections": {

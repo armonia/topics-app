@@ -32,7 +32,7 @@ describe('il corpo della colonna', () => {
     // Offscreen ids stay as lightweight sortable nodes, so keyboard and collision still have targets.
     const idsKey = src.slice(src.indexOf('const idsKey'), src.indexOf('\n', src.indexOf('const idsKey')));
     expect(idsKey).toContain('sortableRows');
-    expect(src).toContain('const sortableRows = virtualized ? [...readyTasks, ...waitingTasks] : slice.rows;');
+    expect(src).toContain('const sortableRows = virtualized ? [...(working?.yours ?? []), ...readyTasks, ...waitingTasks] : slice.rows;');
     expect(virtualized).toContain('function SortablePlaceholder');
     expect(virtualized).toContain('visibleVirtualIds(rows, viewport.top');
   });
@@ -78,7 +78,7 @@ describe('il chip dei checks distingue rosso da non-misurato', () => {
     // riusare `rose` avrebbe rimesso in piedi il difetto lasciando i test verdi.
     expect(src).toContain('data-testid="card-checks-unknown"');
     const chip = src.slice(src.indexOf('data-testid="card-checks-unknown"'));
-    expect(chip.slice(0, 400)).toContain('STATUS_CHIP.wait');
+    expect(chip.slice(0, 400)).toContain('NEUTRAL_CHIP');
     expect(chip.slice(0, 400)).not.toContain('rose');
   });
 
@@ -174,7 +174,6 @@ describe('the progress word', () => {
     expect(block.slice(0, 500)).not.toContain('line-clamp-[10]');
     // The line is the text that is drawn: emptying it in the render breaks this.
     expect(block.slice(0, 500)).toContain('>{progressLine}</p>');
-    expect(src).toContain('title={progressLine}');
   });
 
   test('la nota di sistema e\' ripiegata sotto «mostra», mai sola nel corpo', () => {
@@ -211,11 +210,15 @@ describe('la misura del turno sulla card', () => {
 
   test('il modello e il provider sono nel CONTENUTO della riga, non solo nel titolo', () => {
     // Guard against the model moving into `title` alone: the visible text must carry it.
-    expect(src).toContain('<span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>');
+    expect(src).toContain('<span className="min-w-32 flex-1 break-words">{measureLine}</span>');
     expect(live).toContain('<span className="min-w-0 break-words">{label ?? fmtModel(usage.model)}</span>');
     // The model label must never be cut: no truncate on it.
     expect(live).not.toContain('min-w-0 truncate">{label');
-    expect(live).toContain('{fmtLive(ms)}');
+    // The time is the meter's, under the band: a second clock here said another number.
+    expect(live.slice(live.indexOf('export function LiveEffortChip'))).not.toContain('fmtLive');
+    expect(src).toContain('<CardWork task={task} />');
+    // What the session weighs is in the panel: on the face it was a line nobody acted on.
+    expect(src).not.toContain('CardLiveWeightChip');
   });
 
   test('a 300 px non va in overflow: si accorcia dalla coda, prima i token', () => {
@@ -227,9 +230,9 @@ describe('la misura del turno sulla card', () => {
     // The model WRAPS (no truncate, no nowrap on its side): «Sonnet 5 · Claude …» was the cut.
     expect(src).not.toContain('<span className="min-w-0 truncate">{measureLine}</span>');
     expect(live).not.toContain('min-w-0 truncate">{label');
-    expect(src.slice(start, start + 1200)).toContain('<span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>');
+    expect(src.slice(start, start + 1200)).toContain('<span className="min-w-32 flex-1 break-words">{measureLine}</span>');
     // Tokens come AFTER the time in the text, so truncation drops them first.
-    const content = src.slice(src.indexOf('<span className="min-w-32 flex-1 break-words" title={measureLine}>{measureLine}</span>'), src.indexOf('<span data-testid="card-spend">'));
+    const content = src.slice(src.indexOf('<span className="min-w-32 flex-1 break-words">{measureLine}</span>'), src.indexOf('<span data-testid="card-spend">'));
     expect(content.indexOf('fmtMs(task.agentMs)')).toBeLessThan(content.indexOf('fmtTok(costo)'));
     expect(live).toContain('<span className="min-w-0 break-words">{label');
   });
@@ -259,11 +262,14 @@ describe('la misura del turno sulla card', () => {
     expect(src).toContain('{measureLine}</span>');
   });
 
-  // Il lato destro (durata e consumo) non va mai a capo né si taglia: si accorcia il sinistro.
-  test('a 300 px durata e consumo restano interi: il lato destro non va a capo né si taglia', () => {
-    expect(live).toContain('{fmtLive(ms)}');
+  // No figure is ever cut nor broken in two: where they do not all fit, a whole one goes under the others.
+  // The widths are measured in the browser, `board-card-measure.spec.ts`.
+  test('a 300 px durata e consumo restano interi: vanno sotto, non si tagliano né si spezzano', () => {
     const start = src.indexOf('data-testid="card-measure"');
-    expect(src.slice(start, start + 1200)).toContain('<span className="flex shrink-0 items-center gap-2 whitespace-nowrap">');
+    const band = src.slice(start, src.indexOf("updatedAgo('')}", start));
+    expect(band).toContain('<span className="flex min-w-0 flex-wrap items-center gap-x-2 whitespace-nowrap">');
+    expect(band).not.toContain('truncate');
+    expect(band).not.toContain('overflow-hidden');
   });
 
   // The last update sits INSIDE the band («ora» on a line of its own under it was a second row).
@@ -273,7 +279,9 @@ describe('la misura del turno sulla card', () => {
     const band = src.slice(start, src.indexOf("updatedAgo('')}", start) + 20);
     // While the card works the countdown speaks for the time: a bare «ora» next to the clock said nothing.
     expect(band).toContain("{task.status !== 'in_progress' && updatedAgo('')}");
-    expect(src).toContain("{!measureShown && updatedAgo('ml-auto text-app-text-muted')}");
+    expect(src).toContain("{!measureShown && !agoUp && updatedAgo('ml-auto text-app-text-muted')}");
+    // On a phone it closes the chips' row, and only without a band: the same time is never drawn twice.
+    expect(src).toContain("const agoUp = isMobile && density === 'full' && !measureShown;");
   });
 
   // The band text is the secondary token: the muted one falls under 4.5:1 on the band
@@ -333,7 +341,8 @@ describe('la review: faccia, menu e campo', () => {
  */
 describe('la review: parola dell\'agente nel corpo', () => {
   test('il corpo usa la parola dell\'agente quando l\'ultima voce è di sistema', () => {
-    expect(src).toContain('const bodyWord = notesOfMachine ? agentWord : lastComment;');
+    expect(src).toContain('const lastWord = notesOfMachine ? agentWord : lastComment;');
+    expect(src).toContain('const bodyWord = lastWord && delivered ? { ...lastWord, content: delivered.change } : lastWord;');
     expect(src).toContain('<ChatMarkdown components={{}}>{questionToProse(bodyWord.content)}</ChatMarkdown>');
   });
 
@@ -397,10 +406,11 @@ describe('the card is the containing block of its frost', () => {
  * back mute.
  */
 describe('la riga delle scelte e il menu', () => {
-  const row = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'TaskChoiceRow.tsx'), 'utf8');
+  const read = (name: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), name), 'utf8');
+  const row = read('TaskChoiceRow.tsx');
 
   test('il runner legge exclude, e lo passano sia la riga sia il menu', () => {
-    expect(row).toContain('const choices = taskChoices(task, { exclude, t: tr });');
+    expect(read('useTaskChoiceRunner.tsx')).toContain('const choices = taskChoices(task, { exclude, t: tr });');
     expect(row.split('useTaskChoiceRunner(task, { exclude, onDone, onError, onNeedText, pendingText, onLanding })').length - 1).toBe(2);
   });
 });

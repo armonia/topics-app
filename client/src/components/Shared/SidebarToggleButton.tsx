@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { PanelLeft } from 'lucide-react';
+import { useT } from '../../hooks/useT';
 import type { LucideIcon } from 'lucide-react';
 import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { ROW_ACTION_BOX, TAB_BUTTON, TAB_BUTTON_SQUARE, tabButton } from '../../lib/selectionStyles';
@@ -32,6 +34,9 @@ interface SidebarToggleButtonProps {
    *  hypothetical: LAYOUT-35 asserts the reopen command stays reachable while a
    *  cell is zoomed, and it lives inside the frame (D6). */
   testId?: string;
+  /** A number on the button (the phone's, in a chat). Its words go in `accessibleName`: drawn, it is not read. */
+  badge?: ReactNode;
+  accessibleName?: string;
 }
 
 /**
@@ -41,12 +46,16 @@ interface SidebarToggleButtonProps {
 export function SidebarToggleButton({
   onClick,
   size = 'md',
-  title = 'Toggle sidebar',
+  title,
   className = '',
   icon: Icon = PanelLeft,
   testId = 'sidebar-toggle',
   surface = tabButton(false),
+  badge,
+  accessibleName,
 }: SidebarToggleButtonProps) {
+  const tr = useT();
+  const name = title ?? tr('names.toggleColumn');
   // 'tab': the toggle in the sidebar header, a tab button beside the bell
   // (TAB_BUTTON, a row's height and square).
   const dim = size === 'tab' ? `${TAB_BUTTON} ${TAB_BUTTON_SQUARE}`
@@ -59,12 +68,13 @@ export function SidebarToggleButton({
   return (
     <button
       onClick={(e) => { e.stopPropagation(); onClick(e); }}
-      className={`${dim} ${hitArea} flex items-center justify-center rounded-lg ${surface} transition-colors app-no-drag flex-shrink-0 ${className}`} {...NO_DRAG_REGION}
-      title={title}
-      aria-label={title}
+      className={`relative ${dim} ${hitArea} flex items-center justify-center rounded-lg ${surface} transition-colors app-no-drag flex-shrink-0 ${className}`} {...NO_DRAG_REGION}
+      title={name}
+      aria-label={accessibleName ?? name}
       data-testid={testId}
     >
       <Icon size={iconSize} />
+      {badge}
     </button>
   );
 }

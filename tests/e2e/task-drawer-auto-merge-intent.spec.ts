@@ -8,14 +8,14 @@ import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { deleteTask } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
-import { projectIdForPath } from "../../shared/board";
 import { canonicalTmpRoot } from "./helpers/file-project";
+import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
 
 const STAMP = Date.now();
 const PROJECT_PATH = `${canonicalTmpRoot()}/e2e-auto-merge-intent-${STAMP}`;
-const PROJECT_ID = projectIdForPath(PROJECT_PATH);
+const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const WIDTHS = [375, 1440] as const;
 
 test.describe("Task drawer: per-card auto-merge intent", () => {
@@ -24,6 +24,7 @@ test.describe("Task drawer: per-card auto-merge intent", () => {
   let taskId = "";
 
   test.beforeEach(async ({ request }, testInfo) => {
+    await ensureBoardProject(request, PROJECT_ID);
     const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
       data: { text: `Auto-merge intent ${STAMP} ${testInfo.testId} r${testInfo.repeatEachIndex}` },
     });

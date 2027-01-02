@@ -23,7 +23,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, readlinkSync } from "node:fs";
 
 export const TEST_RUN_ENV = "TOPICS_TEST_RUN_ID";
 
@@ -84,8 +84,57 @@ export function aiBridgesOfRun(runId: string): StrayDaemon[] {
   if (!runId) return [];
   if (process.platform === "darwin") return daemonsOnDarwin(runId);
   if (process.platform === "linux") return daemonsOnLinux(runId);
-  // Windows starts no ai-bridge by default (`aiBridgeEnabled()`).
+  // Windows gives no way to read another process's environment, and the suite does not run there.
   return [];
+}
+
+/**
+ * The paths in `paths` that a live process of ANOTHER run is using.
+ *
+ * WHY. `/tmp/topics-test` is one folder per host, not per run. The check at the
+ * end of a unit run diffs it and calls whatever appeared "a test writes outside
+ * TMPDIR", but two runs on the same server write there at the same time: the
+ * merge queue of 20/12 failed `stray-ai-bridges.test.ts` on two runners with
+ * exit 1 and no stray daemon at all, because the entry the diff blamed was the
+ * scratch of a neighbour run. A process is another run's when it carries a
+ * run marker that is not `ownRunId`; it uses a path when the path is in its
+ * command line or is its working directory. A process with no marker (an
+ * editor, production, a system service) excuses nothing: only a run that is
+ * provably someone else's does, so a real leak of ours is still judged.
+ */
+function pathsHeldByOtherRuns(ownRunId: string, paths: readonly string[]): Set<string> {
+  const held = new Set<string>();
+  if (paths.length === 0) return held;
+  const claim = (text: string) => {
+    for (const p of paths) if (text.includes(p)) held.add(p);
+  };
+  if (process.platform === "linux") {
+    for (const name of readdirSync("/proc")) {
+      if (!/^\d+$/.test(name)) continue;
+      try {
+        const env = readFileSync(`/proc/${name}/environ`, "utf8").split("\0");
+        const mine = env.find((e) => e.startsWith(`${TEST_RUN_ENV}=`));
+        if (!mine || mine === `${TEST_RUN_ENV}=${ownRunId}`) continue;
+        claim(readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0").join(" "));
+        try { claim(readlinkSync(`/proc/${name}/cwd`)); } catch { /* no cwd to read */ }
+      } catch { /* gone between readdir and read, or not ours */ }
+    }
+  } else if (process.platform === "darwin") {
+    let out = "";
+    try {
+      out = execFileSync("ps", ["-E", "-ww", "-axo", "pid=,command="], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    } catch {
+      return held;
+    }
+    const own = ` ${TEST_RUN_ENV}=${ownRunId}`;
+    for (const line of out.split("\n")) {
+      if (!line.includes(` ${TEST_RUN_ENV}=`)) continue;
+      const at = line.indexOf(own);
+      if (at >= 0 && [undefined, "", " "].includes(line.charAt(at + own.length))) continue;
+      claim(line);
+    }
+  }
+  return held;
 }
 
 /**
@@ -119,7 +168,15 @@ function isAlive(pid: number): boolean {
  * died has launchd for a parent.
  */
 function aiBridgesSpawnedBy(parentPid: number): number[] {
-  if (process.platform === "win32") return [];
+  if (process.platform === "win32") {
+    // The parent's pid stays on the record after it dies, so this is the same double check as below.
+    const query = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${parentPid}' | Where-Object { $_.CommandLine -match 'ai-bridge' } | ForEach-Object { $_.ProcessId }`;
+    try {
+      return execFileSync("powershell", ["-NoProfile", "-Command", query], { encoding: "utf8" }).split(/\s+/).map(Number).filter((n) => n > 0);
+    } catch {
+      return [];
+    }
+  }
   let out = "";
   try {
     out = execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -137,6 +194,11 @@ function aiBridgesSpawnedBy(parentPid: number): number[] {
 
 /** SIGTERM, so each daemon takes its CLIs down with it; SIGKILL for one still there after `graceMs`. */
 async function endAiBridges(pids: number[], graceMs = 3_000): Promise<void> {
+  if (process.platform === "win32") {
+    // No signal handler runs there: the tree goes at once, hosts included.
+    for (const pid of pids) { try { execFileSync("taskkill", ["/T", "/F", "/PID", String(pid)], { stdio: "ignore" }); } catch { /* already gone */ } }
+    return;
+  }
   for (const pid of pids) { try { process.kill(pid, "SIGTERM"); } catch { /* already gone */ } }
   const deadline = Date.now() + graceMs;
   while (pids.some(isAlive) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
@@ -158,7 +220,7 @@ export async function stopOwnAiBridges(): Promise<void> {
   if (pids.length === 0) return;
   // The client first. Left connected, it takes the daemon's death for a crash
   // and spawns a new one.
-  const { __resetAiBridgeClientForTests } = await import("../server/lib/ai-bridge-client");
+  const { __resetAiBridgeClientForTests } = await import("./lib/bridge/ai-bridge-client");
   __resetAiBridgeClientForTests();
   await endAiBridges(pids);
 }
@@ -190,4 +252,10 @@ if (/stray-ai-bridges\.ts$/.test(process.argv[1] ?? "")) {
     await reportAndEndStrays(strays);
     process.exit(strays.length > 0 ? 1 : 0);
   })();
+}
+
+/** The paths no live process of another run is using: what is left is this run's leak. */
+export function withoutPathsOfOtherRuns(ownRunId: string, paths: readonly string[]): string[] {
+  const held = pathsHeldByOtherRuns(ownRunId, paths);
+  return paths.filter((path) => !held.has(path));
 }

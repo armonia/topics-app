@@ -25,6 +25,7 @@
  * renderer falls back to a generic JSON view instead of dropping the call.
  */
 
+import { isCommandCall } from "./agent-action";
 import type { ToolCallDetail } from "./types";
 import { isPlanFile } from "./plan-file";
 import { batchEditUnifiedDiff } from "./multi-edit-diff";
@@ -35,26 +36,95 @@ import { normalizeViewSpec, viewIdFromResult } from "./views";
  * The Topics bridge tools (`server/mcp/topics-mcp-server.ts`), as the native
  * provider names them: bare. A literal list because shared/ cannot import from
  * `server/`; `server/providers/claude/tool-detail.test.ts` pins it to the real
- * table.
+ * table. One name per line in alphabetical order (that test checks it), so two
+ * branches that each add a tool do not meet on the same line.
  */
 export const TOPICS_BRIDGE_TOOLS: ReadonlySet<string> = new Set([
-  "open_browser_pane", "request_login", "close_browser_pane", "browser_list_tabs", "browser_focus_tab", "import_chrome",
-  "run_script", "run_command", "list_processes", "read_process_output", "stop_process",
-  "list_tasks", "create_task", "get_task", "get_goal", "close_goal", "set_goal", "update_goal_steps", "ask_open_question", "withdraw_open_question",
-  "update_task", "wait_for_condition", "wait_for_mail", "cancel_mail_wait", "read_mail", "search_mail", "label_task", "comment_task",
-  "list_global_tasks", "get_global_task", "create_global_task", "update_global_task", "comment_global_task",
-  "move_session_to_project", "move_chat", "spawn_agent", "send_to_agent", "read_agent", "list_agents", "stop_agent",
-  "switch_topic", "new_topic", "create_project", "open_project", "send_chat_message", "read_chat_messages",
-  "resolve_tab", "send_mail", "google_call", "phone_test",
-  "create_scheduled_job", "list_scheduled_jobs", "run_scheduled_job", "pause_scheduled_job", "delete_scheduled_job",
+  "ask_open_question",
+  "big_card",
+  "browser_focus_tab",
+  "browser_list_tabs",
+  "cancel_local_wait",
+  "cancel_mail_wait",
+  "cancel_pr_wait",
+  "close_browser_pane",
+  "close_goal",
+  "comment_global_task",
+  "comment_task",
+  "create_global_task",
+  "create_project",
+  "create_scheduled_job",
+  "create_task",
+  "declare_close_state",
+  "delete_scheduled_job",
+  "disk_usage",
+  "get_global_task",
+  "get_goal",
+  "get_task",
+  "google_call",
+  "hand_card_to_person",
+  "import_chrome",
+  "label_task",
+  "list_agents",
+  "list_global_tasks",
+  "list_processes",
+  "list_scheduled_jobs",
+  "list_tasks",
+  "move_chat",
+  "move_session_to_project",
+  "new_topic",
+  "open_browser_pane",
+  "open_project",
+  "pause_scheduled_job",
+  "phone_test",
+  "read_agent",
+  "read_chat_messages",
+  "read_mail",
+  "read_process_output",
+  "request_login",
+  "resolve_tab",
+  "review_task",
+  "run_command",
+  "run_scheduled_job",
+  "run_script",
+  "search_mail",
+  "send_chat_message",
+  "send_mail",
+  "send_to_agent",
+  "set_goal",
+  "spawn_agent",
+  "stop_agent",
+  "stop_process",
+  "switch_topic",
+  "update_global_task",
+  "update_goal_steps",
+  "update_task",
+  "wait_for_condition",
+  "wait_for_local",
+  "wait_for_mail",
+  "wait_for_pr",
+  "withdraw_open_question",
 ]);
 
 /** The in-app browser tools (`server/browser-tool-spec.ts`), also bare. */
 export const TOPICS_BROWSER_TOOLS: ReadonlySet<string> = new Set([
-  "browser_open", "browser_observe", "browser_act", "browser_extract", "browser_get_text",
-  "browser_screenshot", "browser_verify", "browser_read_screen", "browser_console", "browser_network", "browser_eval",
-  "browser_save_state", "browser_load_state", "browser_point", "browser_import_chrome",
-  "browser_status", "browser_upload",
+  "browser_act",
+  "browser_console",
+  "browser_eval",
+  "browser_extract",
+  "browser_get_text",
+  "browser_import_chrome",
+  "browser_load_state",
+  "browser_network",
+  "browser_observe",
+  "browser_open",
+  "browser_point",
+  "browser_read_screen",
+  "browser_save_state",
+  "browser_screenshot",
+  "browser_status",
+  "browser_upload",
+  "browser_verify",
 ]);
 
 /** Lowercase + trim, for alias match. */
@@ -247,7 +317,9 @@ export function deriveToolDetail(
   }
 
   // Shell variants: Claude Code, Codex, MCP shell tools.
-  if (SHELL_NAMES.has(c)) {
+  // Codex names a command after itself: it is a shell call all the same, with
+  // the command, its running tail and what it is doing (CHAT-TOOL-08).
+  if (SHELL_NAMES.has(c) || isCommandCall(name, a)) {
     return {
       type: "shell",
       command: s(a.command) ?? s(a.cmd) ?? s(a.input) ?? "",
@@ -288,6 +360,7 @@ export function deriveToolDetail(
       ...((s(a.old_string) ?? s(a.old)) ? { oldString: (s(a.old_string) ?? s(a.old))! } : {}),
       ...((s(a.new_string) ?? s(a.new)) ? { newString: (s(a.new_string) ?? s(a.new))! } : {}),
       ...(s(a.unified_diff) ? { unifiedDiff: s(a.unified_diff)! } : {}),
+      ...(n(a.lines_above) != null ? { linesAbove: n(a.lines_above)! } : {}),
     };
   }
 
@@ -300,11 +373,13 @@ export function deriveToolDetail(
     // `ExitPlanMode` (checked on the wire: 29 tools, that one absent), so the
     // model writes the plan to `~/.claude/plans/<slug>.md` instead. There the
     // plan showed up as a `Write` row into a folder nobody opens.
-    if (content && isPlanFile(filePath)) return { type: "plan", text: content };
+    // Only once it is whole: a piece of it is a file being written (CHAT-TOOL-19).
+    if (content && n(a.lines_above) == null && isPlanFile(filePath)) return { type: "plan", text: content };
     return {
       type: "write",
       filePath,
       ...(content ? { content } : {}),
+      ...(n(a.lines_above) != null ? { linesAbove: n(a.lines_above)! } : {}),
     };
   }
 
@@ -403,6 +478,17 @@ export function deriveToolDetail(
       ...(result ? { result } : {}),
     };
   }
+  // Topics' own, bare (native runtime) or `mcp__topics__`.
+  const via = c.endsWith("send_chat_message") ? "send_chat_message" : c.endsWith("send_to_agent") ? "send_to_agent" : null;
+  if (via) {
+    const message = via === "send_chat_message" ? a.message : a.input;
+    return {
+      type: "agent_message", via,
+      to: s(via === "send_chat_message" ? a.topic_id : a.agent_id) ?? "",
+      ...(typeof message === "string" ? { message } : {}),
+      ...(result ? { result } : {}),
+    };
+  }
   if (c === "listagents" || c === "list_agents") {
     return { type: "agent_control", op: "list", ...(result ? { result } : {}) };
   }
@@ -478,6 +564,7 @@ export function deriveToolDetail(
       type: "sub_agent",
       ...(s(a.subagent_type) ? { subAgentType: s(a.subagent_type)! } : {}),
       ...(s(a.description) ? { description: s(a.description)! } : {}),
+      ...(s(a.model) ? { model: s(a.model)! } : {}),
       actions: [],
       ...(result ? { result } : {}),
     };

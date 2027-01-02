@@ -124,7 +124,7 @@ async function openProjectBoard(page: Page) {
     const expanded = await projectsSection.getAttribute("aria-expanded");
     if (expanded === "false") await projectsSection.click();
   }
-  const btn = projectRow(page, /topics-e2e-changespanel/);
+  const btn = projectRow(page, /e2e-changespanel/);
   await expect(btn).toBeVisible({ timeout: 10000 });
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10000 });
@@ -132,7 +132,7 @@ async function openProjectBoard(page: Page) {
   const alreadyOpen = page.getByTestId("kanban-board");
   if (await alreadyOpen.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false)) return;
 
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10000 });
 }

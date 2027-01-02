@@ -144,6 +144,11 @@ export function computeDetachedTopicMap(
   return map;
 }
 
+/** Is this chat open in another window, read now? */
+export function isTopicShownInAnotherWindow(topicId: string): boolean {
+  return computeDetachedTopicMap(useWindowPresenceStore.getState().windows, ownWindowId(), currentWindowLabel()).has(topicId);
+}
+
 /**
  * I GRUPPI che vivono in una finestra loro: `spaceId → windowLabel`.
  *

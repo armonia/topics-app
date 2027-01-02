@@ -30,7 +30,10 @@ import { BOX, Decided, Pyramid, SECTION, SECTION_COUNT, SECTION_REST } from './F
 import { PLAN_CHIP } from './featureStyles';
 import { HUB_FEATURES_DOC, useHubDoc } from '../../state/hubDocs';
 import { useHubEverRead } from '../../state/hubLive';
+import { DataFreshness } from '../Shared/DataFreshness';
+import { LoadingState } from '../../ui/primitives/States';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 addCatalogue('it', FEATURES_IT);
 addCatalogue('en', FEATURES_EN);
@@ -92,8 +95,8 @@ export function FeaturesPane() {
   const down = doc.state === 'down';
 
   return (
-    <div className="@container relative flex h-full min-h-0 bg-app-bg" data-testid="features-pane">
-      <section className="min-w-0 flex-1 overflow-auto px-5 pb-6 pt-4 @max-2xl:px-3 @max-2xl:pb-8 @max-2xl:pt-3">
+    <div className="under-chrome @container relative flex min-h-0 flex-1 bg-app-bg" data-testid="features-pane">
+      <section className="under-chrome-scroll min-w-0 flex-1 overflow-auto px-5 pb-6 pt-4 @max-2xl:px-3 @max-2xl:pb-8 @max-2xl:pt-3">
         <Verdict view={view} tr={tr} fmt={fmt} okAt={doc.okAt} down={down} />
         {down && (
           <div role="status" data-testid="features-hub-down" className="mt-2.5 flex min-h-7 items-center gap-1.5 rounded bg-app-hover py-1 pl-2.5 pr-1 text-compact text-app-text-secondary">
@@ -102,7 +105,7 @@ export function FeaturesPane() {
             <button type="button" className="inline-flex h-6.5 items-center rounded-sm border border-app-border bg-elevated px-2.5 text-mini text-app-text-body hover:bg-app-hover" onClick={() => { void doc.reread(); }}>{tr('feat.retry')}</button>
           </div>
         )}
-        {!view && !down && <p className="mt-4 text-compact text-app-text-secondary">{tr('feat.reading')}</p>}
+        {!view && !down && <div className={`mt-4 ${BOX}`} data-testid="features-reading"><LoadingState compact title={tr('freshness.reading')} /></div>}
         {view && (
           <>
             {pyramid && <Pyramid pyramid={pyramid} tr={tr} day={fmt.day} />}
@@ -125,7 +128,7 @@ export function FeaturesPane() {
                   </button>
                 ))}
               </div>
-              <label className="ml-auto inline-flex h-6.5 w-50 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:h-9 @max-2xl:w-full">
+              <label className="focus-box ml-auto inline-flex h-6.5 w-50 items-center gap-1.5 rounded-sm border border-app-border-input bg-app-input px-2 text-app-text-muted @max-2xl:mt-2 @max-2xl:h-9 @max-2xl:w-full">
                 <Search size={13} aria-hidden="true" />
                 <input
                   value={query}
@@ -133,7 +136,7 @@ export function FeaturesPane() {
                   placeholder={tr('feat.search')}
                   aria-label={tr('feat.search')}
                   data-testid="features-search"
-                  className="min-w-0 flex-1 bg-transparent text-mini text-app-text outline-none placeholder:text-app-text-muted @max-2xl:text-compact"
+                  className="min-w-0 flex-1 bg-transparent text-mini text-app-text placeholder:text-app-text-muted @max-2xl:text-compact"
                 />
               </label>
             </div>
@@ -167,10 +170,7 @@ function Verdict({ view, tr, fmt, okAt, down }: { view: FeaturesView | null; tr:
         {parts.length > 0 && <p className="m-0 mt-1 text-compact tabular-nums text-app-text-secondary">{parts.join(' · ')}</p>}
       </div>
       {okAt !== null && (
-        <span className="ml-auto inline-flex items-center gap-1.5 whitespace-nowrap pt-1.5 text-mini tabular-nums text-app-text-muted @max-2xl:hidden" data-testid="features-live">
-          <span className={`h-1.5 w-1.5 rounded-full ${down ? 'bg-amber-500' : 'bg-emerald-500 dark:bg-emerald-400'}`} />
-          {tr('feat.live', { time: fmt.time(okAt) })}
-        </span>
+        <DataFreshness testId="features-live" className="ml-auto pt-1.5 @max-2xl:hidden" at={okAt} stale={down} />
       )}
     </div>
   );
@@ -194,7 +194,7 @@ function Ranking({ view, tr, fmt }: { view: FeaturesView; tr: Tr; fmt: ReturnTyp
           return (
             <div key={s.id} data-testid="features-system" data-ours={ours} className="flex items-center gap-2 py-0.75 text-compact">
               <span className="w-5 flex-none text-right text-mini tabular-nums text-app-text-muted">{s.rank}</span>
-              <span className={`w-28 flex-none truncate ${ours ? 'font-semibold text-app-text' : 'text-app-text-body'}`} title={s.name}>{s.name}</span>
+              <span className={`w-28 flex-none truncate ${ours ? 'font-semibold text-app-text' : 'text-app-text-body'}`}>{s.name}</span>
               <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-app-border">
                 <span className={`block h-full rounded-full ${ours ? 'bg-primary' : 'bg-app-text-faint/60'}`} style={{ width: `${Math.max(2, s.pct ?? 0)}%` }} />
               </span>
@@ -281,7 +281,7 @@ function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fm
     <div {...leafMenu.target} data-testid="features-leaf" data-leaf={leaf.id} data-behind={leaf.behind} className="border-t border-app-border-subtle first:border-t-0">
       {leafMenu.menu}
       <button type="button" aria-expanded={open} onClick={onToggle} className={`flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-app-hover @max-2xl:flex-wrap @max-2xl:py-2.5 ${open ? 'bg-primary/[0.06]' : ''}`}>
-        {open ? <ChevronDown size={13} className="flex-none text-app-text-muted" aria-hidden="true" /> : <ChevronRight size={13} className="flex-none text-app-text-muted" aria-hidden="true" />}
+        <FoldArrow open={open} className="text-app-text-muted" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-compact text-app-text">{leaf.name}</span>
@@ -292,7 +292,7 @@ function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fm
               </span>
             )}
           </span>
-          {sub && <span className="mt-0.5 block truncate text-mini text-app-text-secondary" title={sub}>{sub}</span>}
+          {sub && <span className="mt-0.5 block truncate text-mini text-app-text-secondary">{sub}</span>}
         </span>
         <span className="flex flex-none items-center gap-2.5 @max-2xl:w-full @max-2xl:pl-5.75">
           <span data-testid="features-ours" className={`rounded-xs px-1.5 py-px text-mini font-medium ${STATUS_CHIP[leaf.ours]}`}>{tr('feat.ourStatus')}: {tr(`feat.status.${leaf.ours}`)}</span>
@@ -310,7 +310,7 @@ function Leaf({ leaf, tr, fmt, open, onToggle }: { leaf: FeatureLeaf; tr: Tr; fm
             {leaf.cells.map((c) => (
               <span key={c.name} data-testid="features-cell" data-status={c.status} className="flex min-w-0 items-center gap-1.5">
                 <span className={`w-13 flex-none truncate rounded-xs px-1 py-px text-center font-medium ${STATUS_CHIP[c.status]}`}>{c.status === 'unknown' ? '?' : tr(`feat.status.${c.status}`)}</span>
-                <span className="truncate text-app-text-body" title={c.name}>{c.name}</span>
+                <span className="truncate text-app-text-body">{c.name}</span>
               </span>
             ))}
           </div>

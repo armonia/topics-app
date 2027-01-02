@@ -179,7 +179,7 @@ test.describe.serial("Gruppi (Spazi)", () => {
     // ABILITATA: senza, una tab spostata non tornerebbe più indietro (il bug era
     // che il sottomenu leggeva una pane ricostruita, senza `spaceId`).
     await openTabSheet(page, tabAinSpace);
-    await openSheetLevel(page, "layout");
+    await openSheetLevel(page, "this-tab");
     // Scoped al LIVELLO: "Principale" è anche il nome sull'intestazione della
     // sua card, e senza lo scope il locator è ambiguo.
     const mainEntry = (await openSheetLevel(page, "move-to-group")).getByRole("menuitem", { name: "Principale", exact: true });
@@ -519,5 +519,48 @@ test.describe.serial("Gruppi (Spazi)", () => {
     await expect(
       page.getByTestId("space-row").filter({ hasText: "Gruppo 2" }).getByTestId("space-detached"),
     ).toBeVisible({ timeout: 5000 });
+  });
+
+  test("SPACE-15: a group is renamed in its own header", async ({ page }) => {
+    test.info().annotations.push({ type: "spec", description: "MENU-03" });
+    await openTwoStandaloneTabs(page);
+    await moveTabToNewGroup(page, idA);
+    const spaceId = await page.getByTestId("space-row").filter({ hasText: "Gruppo 2" }).getAttribute("data-space-id");
+    const header = page.locator(`[data-testid="space-row"][data-space-id="${spaceId}"]`);
+    const field = header.getByTestId("rename-field");
+    const rename = async (name: string) => {
+      await header.click({ button: "right" });
+      await page.getByTestId("space-rename").click();
+      await expect(page.getByTestId("space-menu")).toHaveCount(0);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(name);
+    };
+    const before = await header.boundingBox();
+
+    // Escape puts the old name back, and the header has not moved.
+    await rename("Gruppo 2");
+    expect(await header.boundingBox()).toEqual(before);
+    await page.keyboard.type("mai salvato");
+    await page.keyboard.press("Escape");
+    await expect(field).toHaveCount(0);
+    await expect(header).toContainText("Gruppo 2");
+    await expect(header.getByRole("button", { name: "Gruppo 2", exact: true })).toBeFocused();
+
+    // Enter saves, leaving the field saves, an empty name does not.
+    await rename("Gruppo 2");
+    await page.keyboard.type("Clienti");
+    await page.keyboard.press("Enter");
+    await expect(header).toContainText("Clienti");
+    await rename("Clienti");
+    await page.keyboard.type("Fornitori");
+    await field.blur();
+    await expect(header).toContainText("Fornitori");
+    await rename("Fornitori");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Enter");
+    await expect(field).toHaveCount(0);
+    await expect(header).toContainText("Fornitori");
+    // Renaming is not a visit: the window stays on its group.
+    await expect(page.getByTestId("space-row-active")).toContainText("Principale");
   });
 });

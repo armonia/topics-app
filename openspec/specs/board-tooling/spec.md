@@ -18,25 +18,6 @@ che nessun banco trova se si prova solo il caso che scatta.
 
 ## Requirements
 
-### Requirement: BENCH-01 — La replica dell'envelope si àncora al sorgente VERO, e i cache-read restano fuori dal lavoro
-
-La replica del messaggio di apertura usata dal banco è testo RICOPIATO da una
-funzione privata: le sue frasi-ancora SHALL essere cercate nel SORGENTE vero. Se
-l'originale cambia frase, la replica misura un messaggio che non esiste più, e il
-numero di quel braccio diventa una finzione senza che niente diventi rosso.
-
-Il conteggio del LAVORO SHALL comprendere ingresso, uscita e scrittura in
-memoria, e SHALL LASCIARE FUORI le riletture dalla memoria. Sommarle «per
-comodità» gonfia il totale di circa due volte e mezzo, e il confronto mente.
-
-#### Scenario: il messaggio di apertura cambia frase
-- **GIVEN** una frase-ancora non più presente nel sorgente
-- **THEN** il banco SHALL fallire
-
-#### Scenario: le riletture dalla memoria
-- **GIVEN** un consumo che le comprende
-- **THEN** NON SHALL entrare nel conteggio del lavoro
-
 ### Requirement: BENCH-02 — La statistica si verifica su valori calcolati A MANO
 
 Le funzioni statistiche del confronto SHALL essere verificate contro valori
@@ -60,28 +41,6 @@ condizioni diverse non si sottraggono.
 - **GIVEN** un insieme di valori noti
 - **THEN** il risultato SHALL coincidere col valore calcolato a mano
 
-### Requirement: BENCH-03 — Le prove della matrice DEVONO poter diventare rosse
-
-Una matrice di casi limite SHALL essere FALSIFICABILE, e le tre trappole che la
-rendono un verde eterno SHALL essere pinzate da un banco proprio:
-
-Un'asserzione che verifica l'ASSENZA di qualcosa dentro un elenco che si accorcia
-da solo SHALL essere riconosciuta come tale: quando l'elenco si svuota
-l'asserzione passa sempre.
-
-Un filtro di selezione che NON seleziona NESSUN caso SHALL essere un errore, non
-un successo con zero esecuzioni.
-
-Un caso che nessuno esegue NON SHALL contare come superato.
-
-#### Scenario: un filtro che non seleziona niente
-- **GIVEN** un filtro senza corrispondenze
-- **THEN** SHALL essere un errore
-
-#### Scenario: un elenco che si è svuotato
-- **GIVEN** un'asserzione di assenza su un elenco vuoto
-- **THEN** NON SHALL contare come prova
-
 ### Requirement: BENCH-04 — Il confronto a bracci dichiara costo, azioni e fallimenti
 
 Il confronto fra i modi di lavorare SHALL produrre, per ogni coppia, il COSTO
@@ -102,6 +61,11 @@ stessa media e varianze diverse non sono la stessa cosa.
 #### Scenario: due bracci con la stessa media
 - **GIVEN** varianze diverse
 - **THEN** SHALL essere dichiarate
+
+#### Scenario: un braccio di Terminal-Bench corso da solo
+- **GIVEN** una cartella di risultati con il solo braccio jcode o Codex
+- **THEN** l'aggregato SHALL riportare quel braccio sugli stessi compiti, senza
+  inventare gli altri, e dichiarare i compiti mancanti
 
 ### Requirement: DOCTOR-01 — Per OGNI controllo, un caso che scatta E uno che NON scatta
 
@@ -307,18 +271,30 @@ Con `TOPICS_HEAVY_CHECK_PROBE` impostato, il contatto SHALL usare quel comando i
 
 ### Requirement: CI-DYNAMIC-01 — Il secondo server della CI nasce con la coda lunga, dentro un budget mensile rigido
 
-Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti), cancellato a coda vuota, mai affiancato a un altro. Un solo budget mensile per i server a richiesta; la quota del giorno è il budget rimasto diviso i giorni che mancano, mai oltre il doppio della media, e il non speso passa ai giorni dopo. Ogni ora iniziata si conta intera, dal campo `created` e dal prezzo del tipo creato davvero, e le somme stanno in Hetzner, non in un file. Il tetto è rigido: si crea solo se un'altra ora sta nel mese e nel giorno, e un server acceso si cancella prima dell'ora che non ci starebbe. Se il tipo preferito non è disponibile si prova il successivo. Alla cancellazione i runner si deregistrano e un errore avvisa. I runner hanno un prefisso proprio. Token, location, tipi e prezzi vengono dalla configurazione.
+Il secondo server della CI SHALL essere creato solo quando l'attesa più lunga in coda di merge supera la soglia (45 minuti) o le PR in coda sono almeno `CI_DYNAMIC_QUEUE_DEPTH` (4), cancellato a coda vuota solo quando l'ora già pagata sta per finire, mai affiancato a un altro. Un solo budget mensile per i server a richiesta; la quota del giorno è il budget rimasto diviso i giorni che mancano, mai oltre il doppio della media, e il non speso passa ai giorni dopo. Ogni ora iniziata si conta intera, dal campo `created` e dal prezzo del tipo creato davvero, e le somme stanno in Hetzner, non in un file. Il tetto è rigido: si crea solo se un'altra ora sta nel mese e nel giorno, e un server acceso si cancella prima dell'ora che non ci starebbe. Quando l'ora successiva non ci sta, negli ultimi `CI_DYNAMIC_DRAIN_MIN` minuti (35) dell'ora pagata i suoi runner perdono le etichette: finiscono i lavori presi e non ne ricevono di nuovi, e la cancellazione resta allo stesso orario. Se il tipo preferito non è disponibile si prova il successivo. Alla cancellazione i runner si deregistrano e un errore avvisa. I runner hanno un prefisso proprio. Token, location, tipi e prezzi vengono dalla configurazione.
 
 #### Scenario: attesa sotto e sopra soglia
 - **WHEN** l'attesa più lunga è sotto, poi sopra la soglia
 - **THEN** il server è creato solo nel secondo caso
 
+#### Scenario: coda lunga
+- **WHEN** 4 PR sono appena entrate in coda, poi solo 3
+- **THEN** il server è creato subito solo nel primo caso, e mai oltre il budget
+
+#### Scenario: coda vuota dentro l'ora pagata
+- **WHEN** la coda si svuota con l'ora appena iniziata, poi l'ora sta per finire
+- **THEN** il server resta nel primo caso e si cancella nel secondo
+
 #### Scenario: tetto rigido e server già presente
 - **WHEN** un'altra ora non sta nel budget del mese o nella quota del giorno, oppure un server esiste già
 - **THEN** non si crea nulla; un server acceso si cancella prima dell'ora che non ci sta
 
+#### Scenario: drenaggio prima dell'ultima ora
+- **WHEN** l'ora successiva non ci sta e mancano 40, poi 30, poi 5 minuti alla fine di quella pagata
+- **THEN** a 40 il server prende lavori, a 30 (e a ogni giro dopo) i suoi runner restano senza etichette e il server resta acceso, a 5 si cancella; il log dice motivo, minuti che mancano e lavori ancora in corso, e alla creazione dice fino a che ora prenderà lavori
+
 #### Scenario: ripiego e cancellazione
-- **WHEN** il tipo preferito non è disponibile, poi la coda si svuota
+- **WHEN** il tipo preferito non è disponibile, poi la coda si svuota e l'ora pagata sta per finire
 - **THEN** si usa il tipo successivo col suo prezzo, e alla cancellazione si registra la spesa prima e si deregistrano i runner
 
 #### Scenario: 403 resource_limit_exceeded

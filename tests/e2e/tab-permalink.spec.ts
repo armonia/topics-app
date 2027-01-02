@@ -159,7 +159,7 @@ test.describe("Permalink di una tab — il produttore", () => {
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
 
-    // The copy-link row lives in the Tab level of the tab's sheet (TABSHEET-03).
+    // The copy-link row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
     const copyLink = await findRowInTabSheet(page, "Copia link");
     expect(copyLink, "the tab's sheet offers «Copia link»").not.toBeNull();
     await copyLink!.click();
@@ -438,6 +438,32 @@ test.describe("Permalink di una tab — il consumatore a freddo", () => {
     await expect(bystander).toHaveAttribute("data-active", "false");
   });
 
+  // `/topic/<id>` stays in the URL, and for the whole boot window it was opened
+  // again 400ms after any move: the chat opened next went back behind it.
+  test("a `/topic/<id>` link does not take the focus back from the chat opened next", async ({ page, request }) => {
+    const next = await createTopic(request, `E2E-TabNext-${TS}`);
+    topicIds.push(next.id);
+    await resetPaneStore(request, [targetId, next.id]);
+    await page.goto(`/topic/${targetId}`);
+    await expect(page.getByTestId(`pane-tab-${targetId}`)).toHaveAttribute("data-active", "true", { timeout: 15000 });
+
+    // The door of a row outside the pane: no click reaches the chat being left.
+    await page.evaluate((topicId) => window.dispatchEvent(new CustomEvent("topics:open-topic", { detail: { topicId, mode: "permanent", reveal: true } })), next.id);
+    const tab = page.getByTestId(`pane-tab-${next.id}`);
+    await expect(tab).toHaveAttribute("data-active", "true");
+    // Watched on every frame past the 400ms of quiet after which the link was opened again.
+    const lostFocus = await tab.evaluate((el) => new Promise<boolean>((done) => {
+      const start = performance.now();
+      const look = () => {
+        if (el.getAttribute("data-active") !== "true" || !el.isConnected) done(true);
+        else if (performance.now() - start > 1500) done(false);
+        else requestAnimationFrame(look);
+      };
+      look();
+    }));
+    expect(lostFocus).toBe(false);
+  });
+
   test("TABLINK-07: `/tab/panel/<tipo>` a freddo: un kind che NON passa dalle chat", async ({ page, request }) => {
     await resetPaneStore(request, [BYSTANDER]);
 
@@ -550,7 +576,7 @@ test.describe("Permalink di una tab — il consumatore a freddo", () => {
     await expect(tab).toBeVisible({ timeout: 10000 });
     await tab.click({ button: "right" });
 
-    // The copy-link row lives in the Tab level of the tab's sheet (TABSHEET-03).
+    // The copy-link row lives in the «This tab» level of the tab's sheet (TABSHEET-03).
     const copyLink = await findRowInTabSheet(page, "Copia link");
     expect(copyLink, "the tab's sheet offers «Copia link»").not.toBeNull();
     await copyLink!.click();

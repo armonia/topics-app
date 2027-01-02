@@ -42,6 +42,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -50,6 +51,7 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { defaultContextDoctor } from "./helpers/fake-hub-context";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -291,11 +293,11 @@ test.describe("agents' context and feature map", () => {
     await expect(pane.getByTestId("features-leaf")).toHaveCount(1);
 
     // The palette brings back the same single view.
-    const search = page.getByPlaceholder(/Cerca topic/);
+    const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await page.keyboard.press("ControlOrMeta+k");
     await expect(search).toBeVisible({ timeout: 5_000 });
     await search.fill("Funzionalità");
-    await page.getByTestId("palette-features").click();
+    await page.locator('[data-testid="new-tab-row"][data-kind="action"][data-value="features"]').click();
     await expect(page.getByTestId("features-pane")).toHaveCount(1);
     await expect(page.getByTestId("pane-tab-__features__")).toHaveCount(1);
   });
@@ -406,12 +408,12 @@ test.describe("agents' context and feature map", () => {
   test("phone, 390 px: the context opens in System › Harness, nothing wider than the screen", async ({ browser }, testInfo) => {
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
+      await showPhoneBar(page);
       await page.getByTestId("mobile-chrome-profile").tap();
       const tools = page.getByTestId("profile-home-tools");
       await expect(tools).toBeVisible();
@@ -464,10 +466,10 @@ test.describe("agents' context and feature map", () => {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     await page.keyboard.press("ControlOrMeta+k");
-    const search = page.getByPlaceholder(/Cerca topic/);
+    const search = page.getByTestId("command-palette").getByTestId("browser-new-tab-input");
     await expect(search).toBeVisible({ timeout: 5_000 });
     await search.fill("Funzionalità");
-    await expect(page.getByTestId("palette-features")).toHaveCount(0);
+    await expect(page.locator('[data-testid="new-tab-row"][data-kind="action"][data-value="features"]')).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 });

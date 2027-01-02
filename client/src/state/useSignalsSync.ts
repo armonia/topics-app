@@ -12,7 +12,10 @@ import type { TopicServices } from '../../../shared/background-work';
 import { attentionActions } from './attention';
 import { subscribeAllSessionFlags } from './sessionFlags';
 import { apiFetch } from '../lib/shell/net';
+import { subscribeLifecycle } from '../lib/wsFrameBus';
+import { createStreamingRefresh, STREAMING_FRAMES } from './streamingRefresh';
 import { agentActionActions, applyActionFrame, type ActionFrameLite } from './agentActions';
+import { topicBySessionKey, topicList } from '../lib/topicList';
 
 interface Args {
   topics: Record<string, Topic>;
@@ -53,6 +56,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
       const a = activity.get(ts.id);
       if (!a?.action) continue;
       agentActionActions.note(ts.id, a.action);
+      agentActionActions.noteTool(ts.id, a.tool);
       fed.add(ts.id);
     }
     for (const id of fedTerminals.current) if (!fed.has(id)) agentActionActions.clear(id);
@@ -67,14 +71,12 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   // when a turn's action changes. `stream:end` (global too) clears it.
   // Subscribed to the raw socket, not to the chat's own handler: that one skips
   // the frames of a turn this window streams over its own SSE.
-  const topicBySession = useRef(new Map<string, string>());
-  useEffect(() => {
-    const m = new Map<string, string>();
-    for (const t of Object.values(topics)) if (t.sessionKey) m.set(t.sessionKey, t.id);
-    topicBySession.current = m;
-  }, [topics]);
+  // The index by session key is the shared one (`topicBySessionKey`): a map of
+  // its own per topic change was 3.4 MB on 16,000 topics.
+  const topicsNow = useRef(topics);
+  useEffect(() => { topicsNow.current = topics; }, [topics]);
   useEffect(() => onWSMessage((msg) => {
-    applyActionFrame(msg as WSMessage & ActionFrameLite, (key) => topicBySession.current.get(key));
+    applyActionFrame(msg as WSMessage & ActionFrameLite, (key) => topicBySessionKey(topicsNow.current, key)?.id);
   }), [onWSMessage]);
 
   // "When did each session last actually do something" → unfiltered twin of
@@ -91,7 +93,7 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const publish = () => {
       const ids = new Set<string>();
-      for (const t of Object.values(topics)) {
+      for (const t of topicList(topics)) {
         if (t.sessionKey && isSessionStreaming(t.sessionKey)) ids.add(t.id);
       }
       signalsActions.setLiveStreamTopics(ids);
@@ -104,15 +106,19 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   // (the live WS stream only drives the foreground session, so a background
   // topic that was mid-reply when the page reloaded needs this to show its
   // spinner). Server reads its authoritative in-memory activeStreams registry.
-  // Refetched on stream lifecycle + a slow interval.
+  // Read again when a frame says so (streamingRefresh.ts), not on a clock.
+  const streamingHere = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    streamingHere.current = () => topicList(topics).some((t) => !!t.sessionKey && isSessionStreaming(t.sessionKey));
+  }, [topics, isSessionStreaming]);
   useEffect(() => {
     let cancelled = false;
-    const refresh = async () => {
+    const read = async (): Promise<boolean> => {
       try {
         const res = await apiFetch('/api/topics/streaming');
-        if (!res.ok) return;
+        if (!res.ok) return true;
         const body = (await res.json()) as { sessions?: StreamingRowInput[]; services?: TopicServices[] };
-        if (cancelled) return;
+        if (cancelled) return false;
         // Work a closed turn left running is not a turn: the reading rule keeps
         // it out of the streaming sets (and of the self-heal), in a state of its
         // own that the composer's Stop and the background glyphs read.
@@ -128,23 +134,21 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
         // show as streaming but the server doesn't is an orphaned flag (lost
         // stream:end). reconcileServerStreams clears it after ≥2 such polls.
         reconcileServerStreams(snap.streamingSessions);
-      } catch { /* live WS still drives in-session transitions */ }
+        return snap.streamingSessions.size > 0 || streamingHere.current();
+      } catch {
+        return true; // live WS still drives in-session transitions, the next round reads again
+      }
     };
-    refresh();
-    const interval = setInterval(refresh, 15_000);
-    let pending = false;
-    const schedule = () => {
-      if (pending) return;
-      pending = true;
-      setTimeout(() => { pending = false; refresh(); }, 400);
-    };
+    const refresh = createStreamingRefresh(read);
     // A task listed or gone, a Monitor armed mid-turn, a turn opened or
-    // closed: the hydrated set and the line's detail follow now, not at the
-    // next 15 s poll (BGVIS-06).
+    // closed, a server started: the hydrated set and the line's detail follow
+    // now (BGVIS-06).
     const unsub = onWSMessage((msg) => {
-      if (msg.type === 'background:changed' || msg.type === 'stream:start' || msg.type === 'stream:end') schedule();
+      if (STREAMING_FRAMES.includes(msg.type)) refresh.changed();
     });
-    return () => { cancelled = true; clearInterval(interval); unsub(); };
+    const offSocket = subscribeLifecycle((e) => { if (e === 'open') refresh.reopened(); });
+    const offFlags = subscribeAllSessionFlags(() => refresh.lit(() => streamingHere.current()));
+    return () => { cancelled = true; refresh.stop(); unsub(); offSocket(); offFlags(); };
   }, [onWSMessage, reconcileServerStreams]);
 
   // Server-tracked pty activity → terminal busy (loading). The "finished" of
@@ -167,8 +171,8 @@ export function useSignalsSync({ topics, claudeSessions, terminalSessions, isSes
   useEffect(() => {
     const byCsid = new Map<string, TerminalPhaseLite>();
     for (const st of claudeSessions.values()) byCsid.set(st.claudeSessionId, { phase: st.phase });
-    const { active, resting } = derivePhaseTerminals(terminalSessions, byCsid);
-    signalsActions.setClaudePhaseTerminals(active, resting);
+    const { active, resting, watching } = derivePhaseTerminals(terminalSessions, byCsid);
+    signalsActions.setClaudePhaseTerminals(active, resting, watching);
   }, [terminalSessions, claudeSessions]);
 
   // Reconcile busy against the authoritative session roster. The

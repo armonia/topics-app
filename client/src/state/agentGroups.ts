@@ -73,6 +73,9 @@ export function useAgentGroups(): AgentGroup[] {
       const p = getTopicPreview(id);
       if (p && p.role !== 'user' && isErrorText(p.text)) errored.add(id);
     }
-    return groupAgentSessions(topics, ids(rows.working), ids(rows.awaitingInput), errored, terminals);
+    // The ones that wait on their own work are their own state, not «at work».
+    const busy = rows.working.filter((r) => !r.pending);
+    const pending = rows.working.filter((r) => r.pending);
+    return groupAgentSessions(topics, ids(busy), ids(rows.awaitingInput), errored, terminals, ids(pending));
   }, [topics, rows, terminals]);
 }

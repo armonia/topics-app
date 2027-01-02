@@ -89,3 +89,19 @@ describe("an abandoned need is judged like a cancelled one", () => {
   it("mutation: no annotation, red", () => expect(verdict(leg(), [])).toBe("failure"));
   it("mutation: on a pull request, red", () => expect(verdict(leg(), [NOTE], "pull_request")).toBe("failure"));
 });
+
+// Run 51471407320 (merge_group, 24/12): the runner froze inside "Setup Node", no command of ours had started.
+describe("a macOS leg frozen during setup is not a red of the merge group", () => {
+  const TIMEOUT = "The job has exceeded the maximum execution time of 15m0s";
+  const step = (name: string, conclusion: string | null, started_at: string | null = "2026-12-24T00:19:48Z") => ({ name, conclusion, started_at });
+  const frozen = (more: unknown[] = []): RunJob => ({
+    ...starvedLeg(),
+    runner_name: "GitHub Actions 1000339982",
+    steps: [step("Set up job", "success"), step("Run actions/checkout@v5", "success"), step("Setup Bun", "success"), step("Setup Node (native bridge)", null), step("Command process tests", null, null), ...more],
+  });
+  it("cut at the job limit while Node was being set up: green with the leg set aside", () => expect(judge(frozen(), [TIMEOUT])).toBe("success"));
+  it("mutation: a step of ours had started, red", () => expect(judge(frozen([step("Install server deps", null)]), [TIMEOUT])).toBe("failure"));
+  it("mutation: a setup step failed, red", () => expect(judge(frozen([step("Setup Node (retry)", "failure")]), [TIMEOUT])).toBe("failure"));
+  it("mutation: cancelled by a person, red", () => expect(judge(frozen(), ["The operation was canceled."])).toBe("failure"));
+  it("mutation: on a pull request, red", () => expect(judge(frozen(), [TIMEOUT], "pull_request")).toBe("failure"));
+});

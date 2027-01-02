@@ -1,0 +1,32 @@
+[
+ {
+  "component": "client/src/components/Sidebar/PerfSection.tsx",
+  "widths": {
+   "375": "rust-front-375.jpg",
+   "768": "rust-front-768.jpg",
+   "1440": "rust-front-1440.jpg",
+   "3440": "rust-front-3440.jpg"
+  },
+  "reference": "rust-front-1440.jpg"
+ },
+ {
+  "component": "client/src/components/System/SystemHealth.tsx",
+  "widths": {
+   "375": "rust-front-health-375.jpg",
+   "768": "rust-front-health-768.jpg",
+   "1440": "rust-front-health-1440.jpg",
+   "3440": "rust-front-health-3440.jpg"
+  },
+  "reference": "Health keeps its layout; the only change is where the row's Open button is wired from. The shots show the row of a Rust front that is not running, taken by tests/e2e/system-page.spec.ts (RUSTSRV-03) with /api/system/agents-health faked."
+ },
+ {
+  "component": "client/src/components/System/ServerStartNotice.tsx",
+  "widths": {
+   "375": "server-down-375.jpg",
+   "768": "server-down-768.jpg",
+   "1440": "server-down-1440.jpg",
+   "3440": "server-down-3440.jpg"
+  },
+  "reference": "No earlier version: the desktop shell says its server cannot start, on the SystemNotice primitive, line and open box with «Try again». Taken by tests/e2e/server-notice.spec.ts (RUSTSRV-13) with the shell faked."
+ }
+]

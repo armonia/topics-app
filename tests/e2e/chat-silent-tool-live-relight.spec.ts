@@ -28,7 +28,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTopic } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
-import { STOP, serverStreaming, openChat, removeSilentToolCli } from "./helpers/silent-tool-live";
+import { STOP, serverStreaming, openChat, registrySettles, turnRelease, removeSilentToolCli } from "./helpers/silent-tool-live";
 
 hermetic(test);
 
@@ -47,8 +47,9 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
   test("a viewer that took a live turn for over is lit again by its next line and by its next tool", async ({ page, request, chatPage }) => {
     const { topic, sessionKey } = await openChat(page, request, chatPage, "relight");
     try {
+      const release = turnRelease();
       const turn = request.post(`${E2E_BASE}/api/chat`, {
-        data: { sessionKey, messages: [{ role: "user", content: "pulse 50 50" }] },
+        data: { sessionKey, messages: [{ role: "user", content: `pulse 50 50 ${release.until}` }] },
         timeout: 200_000,
       });
       const stop = page.locator(STOP).first();
@@ -56,15 +57,17 @@ test.describe("a turn silent in a tool for longer than the stale threshold", () 
       // The registry says nothing is running, to this page only: its reconciler
       // settles the live turn, as every window did before the server fix.
       await page.route("**/api/topics/streaming", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sessions: [] }) }));
-      await expect(page.locator(STOP)).toHaveCount(0, { timeout: 45_000 });
+      await registrySettles(page);
       expect(await serverStreaming(request, sessionKey)).toBe(true);
 
       // The turn's next line is a live frame of it.
+      release.now(".1");
       await expect(page.getByText("PULSE-TEXT").first()).toBeVisible({ timeout: 45_000 });
       await expect(stop, "a live line did not light the turn again").toBeVisible({ timeout: 3_000 });
 
       // Settled again, and its next tool call is a live frame too.
-      await expect(page.locator(STOP)).toHaveCount(0, { timeout: 45_000 });
+      await registrySettles(page);
+      release.now(".2");
       await expect(page.getByText("echo relit").first()).toBeVisible({ timeout: 45_000 });
       await expect(stop, "a live tool call did not light the turn again").toBeVisible({ timeout: 3_000 });
 

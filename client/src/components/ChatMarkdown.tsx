@@ -26,7 +26,13 @@ import { openDeepLinkFromClick } from '../lib/deepLinkClick';
 import { completePartialMarkdown, createTailGate, openFenceStart, splitMarkdownBlocks } from '../lib/markdownBlocks';
 import { rehypeStreamFade, useStreamArrivals } from '../lib/streamFade';
 import { MarkdownBlockContext } from './Chat/markdownBlockContext';
+import { MarkdownImage } from './MarkdownImage';
+import { FileLink } from './Chat/FileRefs';
+import { MediaRenderer } from './MediaBlocks';
+import { localClipPath } from '../../../shared/media-kind';
 import { useToast } from './Shared/Toast';
+import { MentionChip } from './Shared/MentionChip';
+import { parseMentionHref } from '../../../shared/mention';
 
 /**
  * Il renderer `a` di DEFAULT, per OGNI superficie markdown.
@@ -75,11 +81,12 @@ import { useToast } from './Shared/Toast';
  * Chi passa un proprio `a` nei `components` lo sovrascrive comunque (lo spread
  * più sotto mette i components del chiamante DOPO).
  */
-export function DeepLinkAnchor({ href, children }: { href?: string; children?: ReactNode }) {
+export function DeepLinkAnchor({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const toast = useToast();
   return (
     <a
       href={href}
+      title={title}
       target="_blank"
       rel="noopener noreferrer"
       className="text-blue-500 hover:text-blue-600 underline"
@@ -111,7 +118,18 @@ export function DeepLinkAnchor({ href, children }: { href?: string; children?: R
 }
 
 const DEFAULT_COMPONENTS: Components = {
-  a: ({ href, children }) => <DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>,
+  // A clip on the disk is not a page to open: its words stay in the sentence, the player comes under them.
+  a: ({ href, children }) => {
+    // A mention is a link whose words start with `@`: drawn as its label.
+    const words = Array.isArray(children) ? children.join('') : typeof children === 'string' ? children : '';
+    const mention = href && words.startsWith('@') ? parseMentionHref(href, words.slice(1)) : null;
+    if (mention) return <MentionChip mention={mention} />;
+    const clip = href && localClipPath(href);
+    return clip
+      ? <>{children}<MediaRenderer path={clip} /></>
+      : <FileLink href={href} otherwise={<DeepLinkAnchor href={href}>{children}</DeepLinkAnchor>}>{children}</FileLink>;
+  },
+  img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };
 
 interface MathMods {

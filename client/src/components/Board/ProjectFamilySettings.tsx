@@ -1,3 +1,4 @@
+import { Select } from '../Shared/Select';
 import { useT } from '../../hooks/useT';
 import type { useProjectFamily } from '../../hooks/useProjectFamily';
 import { projectDisplayName } from '../../lib/projectFamilyApi';
@@ -45,27 +46,21 @@ export function ProjectFamilySettings({ family }: { family: ReturnType<typeof us
   const options = [...choices.suggested, ...choices.others];
   if (options.length === 0) return null;
   return (
-    <label className="flex flex-col gap-1" data-testid="project-family-settings">
+    <div className="flex flex-col gap-1" data-testid="project-family-settings">
       <span className="text-app-text-secondary">{tr('family.merge')}</span>
-      <select
+      <Select
         disabled={busy}
         value=""
-        onChange={(e) => { if (e.target.value) void apply({ parentId: e.target.value, mergeMode: 'accorpa' }); }}
-        className="w-full rounded bg-black/5 dark:bg-white/5 px-1.5 py-1 text-compact text-app-text outline-none coarse:min-h-11"
-        data-testid="project-family-parent"
-      >
-        <option value="">{tr('family.panel.choose')}</option>
-        {choices.suggested.length > 0 && (
-          <optgroup label={tr('family.suggested')}>
-            {choices.suggested.map((r) => <option key={r.id} value={r.id}>{projectDisplayName(r)}</option>)}
-          </optgroup>
-        )}
-        {choices.others.length > 0 && (
-          <optgroup label={tr('family.others')}>
-            {choices.others.map((r) => <option key={r.id} value={r.id}>{projectDisplayName(r)}</option>)}
-          </optgroup>
-        )}
-      </select>
-    </label>
+        onChange={(id) => { void apply({ parentId: id, mergeMode: 'accorpa' }); }}
+        className="w-full"
+        testId="project-family-parent"
+        ariaLabel={tr('family.merge')}
+        placeholder={tr('family.panel.choose')}
+        options={[
+          ...choices.suggested.map((r) => ({ value: r.id, label: projectDisplayName(r), group: tr('family.suggested') })),
+          ...choices.others.map((r) => ({ value: r.id, label: projectDisplayName(r), group: tr('family.others') })),
+        ]}
+      />
+    </div>
   );
 }

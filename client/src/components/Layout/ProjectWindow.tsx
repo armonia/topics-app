@@ -1,13 +1,19 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { useStableCallback } from '../../hooks/useStableCallback';
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
-import { LazyPane } from './LazyPane';
+import { LazyPane, MissingChat } from './LazyPane';
+import { getProjectLabel } from '../../lib/projectLabel';
+import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
-import { loadBoard, loadBrowser, loadChatPane, loadDashboard, loadFileExplorer, loadFilePane, loadGitChanges, loadProcessLog, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
+import { ChatOpening } from './ChatOpening';
+import { loadChatPane, loadProjectSidebar, loadTerminal } from '../../state/pane/panePreload';
 import { useTopics, useTopicsPending } from '../../contexts/TopicsContext';
 import { readProjectSidebarWidth } from '../Project/projectSidebarHeights';
 import { GroupLayout } from './GroupLayout';
+import { useFingerNarrow } from '../../hooks/useFingerNarrow';
+import { useLayoutMobile } from '../../hooks/useMobile';
 import {
   createPaneId,
   getTerminalSessionFromPaneId,
@@ -27,23 +33,21 @@ import { useProjectLayout } from './hooks/useProjectLayout';
 import { useProjectChatSync } from './hooks/useProjectChatSync';
 import { useProjectPersistenceSave } from './hooks/useProjectPersistenceSave';
 import type { SendMessageOptions, StopSessionOptions } from '@/hooks/useChat';
+import { useRefMirror } from '../../hooks/useRefMirror';
 import { draftWithMission, missionPrompt, type Mission } from '../../lib/missions';
 import { pickMissionSession } from '../../lib/missionTarget';
+import { writeTypedText } from '../../lib/typedTextStorage';
 import { useConfirmTerminalStop } from '../../lib/subagentStopGuard';
 import { BrowserIsland } from '../Browser/BrowserIsland';
+import { BrowserPanel } from '../Browser/BrowserPanel';
+import '../../lib/i18n-surface-words';
+import { useT } from '../../hooks/useT';
 
 // The tiles are `lazyWarm`, not `lazy`: their chunks are asked for at boot from
 // the project's local tab record (`state/pane/panePreload`), and a warm chunk
 // renders in the same pass as the window, with no spinner. See `lib/lazyWarm`.
-const RemoteBrowserPanel = lazyWarm(loadBrowser, (m) => m.RemoteBrowserPanel);
 const SingleTerminalPane = lazyWarm(loadTerminal, (m) => m.SingleTerminalPane);
-const FileExplorer = lazyWarm(loadFileExplorer, (m) => m.FileExplorer);
-const FilePane = lazyWarm(loadFilePane, (m) => m.FilePane);
-const GitChanges = lazyWarm(loadGitChanges, (m) => m.GitChanges);
-const DashboardPane = lazyWarm(loadDashboard, (m) => m.DashboardPane);
-const KanbanBoardPane = lazyWarm(loadBoard, (m) => m.KanbanBoardPane);
 const TopicSettingsModal = lazy(() => import('../Modals/TopicSettingsModal').then(m => ({ default: m.TopicSettingsModal })));
-const ProcessLogPane = lazyWarm(loadProcessLog, (m) => m.ProcessLogPane);
 // THE COLUMN IS A CHUNK TOO, and it was not some rare corner: it was a STATIC
 // import, so it and `FileExplorer` sat in the eager entry - 52 kB parsed on
 // every boot with no project window open at all - and `loadFileExplorer` was a
@@ -77,11 +81,12 @@ export interface ProjectWindowPaneProps {
   chatError: Record<string, string | null>;
   sendWS: (msg: WSMessage) => void;
   onWSMessage: (handler: (msg: WSMessage) => void) => () => void;
-  onUpdateTopic: (id: string, data: UpdateTopicRequest) => Promise<Topic | null>;
+  onUpdateTopic: (id: string, data: UpdateTopicRequest, options?: import('../../lib/shell/personGesture').GestureOptions) => Promise<Topic | null>;
   pendingPane?: PaneType;
   pendingTerminalSessionId?: string;
   pendingTerminalType?: TerminalAgentType;
   pendingNearPaneId?: string;
+  pendingPaneRequest?: object | null; // by identity: served once however many times it is drawn
   onPendingPaneConsumed?: () => void;
   // groupId = the tab bar whose "+ new chat" was clicked, so the chat lands there
   onNewChat?: (groupId?: string) => void;
@@ -123,10 +128,34 @@ export interface ProjectWindowPaneProps {
    */
   chromeless?: boolean;
   titleSlot?: HTMLElement | null;
-  /** Where the browser in front puts its own tab on the title row, and the
+  /** Where the pane in front puts its own tab on the title row, and the
    *  call that tells the row (see `GroupLayout`'s `titleTabSlot`). */
   titleTabSlot?: HTMLElement | null;
   onTitleTab?: (taken: boolean) => void;
+}
+
+type SendMessage = ProjectWindowPaneProps['sendMessage'];
+
+/**
+ * One stable sender per preview pane, built at module level on purpose: a
+ * closure born inside the component shares its render's scope, which holds the
+ * whole `topics` map, and the chat's memoized callbacks then kept one old map
+ * alive per update. It reads the latest `pin` and `sendMessage` at the call.
+ */
+function createPreviewSenders(latest: { readonly current: { pin: (paneId: string) => void; sendMessage: SendMessage } }): (paneId: string) => SendMessage {
+  const senders = new Map<string, SendMessage>();
+  return (paneId) => {
+    let send = senders.get(paneId);
+    if (!send) {
+      send = (sk, content, options) => {
+        // Writing in a preview pane keeps it.
+        latest.current.pin(paneId);
+        return latest.current.sendMessage(sk, content, options);
+      };
+      senders.set(paneId, send);
+    }
+    return send;
+  };
 }
 
 export function ProjectWindowPane({
@@ -134,11 +163,12 @@ export function ProjectWindowPane({
   onFocusPanel, onClosePanel: _onClosePanel,
   getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
   sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, onPendingPaneConsumed, onNewChat,
+  pendingPane, pendingTerminalSessionId, pendingTerminalType, pendingNearPaneId, pendingPaneRequest, onPendingPaneConsumed, onNewChat,
   pendingFocusTopicId, pendingFocusTargetGroupId, pendingFocusPreview, onPendingFocusConsumed,
   onActiveTopicChange, onOpenPanesChange, onToggleFissato, isFissato, isVisible: windowVisible = true,
   chromeless = false, titleSlot = null, titleTabSlot = null, onTitleTab,
 }: ProjectWindowPaneProps) {
+  const tr = useT();
   // Load persisted state (fast-paint from localStorage; server fetch triggers onUpdate)
   const loaded = useProjectPersistenceLoad({ projectPath });
 
@@ -184,6 +214,11 @@ export function ProjectWindowPane({
   // tabs on the same site"). paneId absent = legacy broadcast, old behavior.
   const [browserNavigate, setBrowserNavigate] = useState<{ url: string; paneId?: string } | null>(null);
 
+  // Stable: born at every draw, they would keep that draw (and its map of all the
+  // chats) for as long as a memoized callback of the layout held them.
+  const focusWrapper = useStableCallback(() => onFocusPanel(wrapperPaneId));
+  const navigateBrowser = useStableCallback((url: string, paneId?: string) => setBrowserNavigate({ url, paneId }));
+
   // --- Layout (state + handlers + file events) ---
   const layout = useProjectLayout({
     projectPath,
@@ -192,8 +227,7 @@ export function ProjectWindowPane({
     focusedPanelId,
     pendingPane,
     pendingTerminalSessionId,
-    pendingTerminalType,
-    pendingNearPaneId,
+    pendingTerminalType, pendingNearPaneId, pendingPaneRequest,
     onPendingPaneConsumed,
     pendingFocusTopicId,
     pendingFocusTargetGroupId,
@@ -201,7 +235,7 @@ export function ProjectWindowPane({
     onPendingFocusConsumed,
     onWSMessage,
     claudeSkipPermissions,
-    onFocusPanel: () => onFocusPanel(wrapperPaneId),
+    onFocusPanel: focusWrapper,
     onNewChat,
     pushClosedTab,
     removeClosedTab,
@@ -210,9 +244,9 @@ export function ProjectWindowPane({
     stopSession,
     onOpenPaneSettings: setSettingsTopicId,
     gateRefs: loaded.gateRefs,
-    onBrowserNavigateUrl: (url, paneId) => setBrowserNavigate({ url, paneId }),
+    onBrowserNavigateUrl: navigateBrowser,
     // Without a bar of its own the surface in front can be the window's title:
-    // its close must not move it away mid-countdown (see `takesTheTitle`).
+    // its close must not move it away mid-countdown.
     frontOnlyOnTop: chromeless,
   });
   const { panes, groups, rows, rowHeights, focusedGroupId, sidebarCollapsed } = layout.state;
@@ -268,7 +302,22 @@ export function ProjectWindowPane({
   useEffect(() => () => publishProjectSplitMap(projectPath, undefined), [projectPath]);
   const { setRows, setRowHeights, setSidebarCollapsed } = layout.setters;
   const pinPaneById = layout.handlers.pinPaneById;
-  const handleOpenFile = layout.handlers.openFile;
+  const previewSendRef = useRefMirror({ pin: pinPaneById, sendMessage });
+  const [previewSenderFor] = useState(() => createPreviewSenders(previewSendRef));
+  const openFile = layout.handlers.openFile;
+  // Where the window is too narrow for the panel AND the work, the panel lies
+  // over the work and starts closed. Its own state, not the saved one: turned
+  // back on its side, the tablet has the panel as it was left there.
+  const [windowBox, setWindowBox] = useState<HTMLDivElement | null>(null);
+  const fingerNarrow = useFingerNarrow(windowBox);
+  const panelOver = !useLayoutMobile() && fingerNarrow;
+  const [panelOverOpen, setPanelOverOpen] = useState(false);
+  if (!panelOver && panelOverOpen) setPanelOverOpen(false);
+  const panelCollapsed = panelOver ? !panelOverOpen : sidebarCollapsed;
+  const handleOpenFile = useCallback((path: string) => {
+    setPanelOverOpen(false);
+    openFile(path);
+  }, [openFile]);
   const handleOpenProcessLog = layout.handlers.openProcessLog;
   const handleAddPaneToGroup = layout.handlers.addToGroup;
   const handleAddPaneWhenEmpty = layout.handlers.addWhenEmpty;
@@ -346,7 +395,7 @@ export function ProjectWindowPane({
     groups,
     focusedGroupId,
     applyChatReconciliation: layout.applyChatReconciliation,
-    reopenChatPane: layout.reopenChatPane,
+    reopenChatPane: layout.reopenChatPane, pendingFocusTopicId,
     gateRefs: loaded.gateRefs,
     markChatSyncDone: loaded.markChatSyncDone,
   });
@@ -449,12 +498,12 @@ export function ProjectWindowPane({
   const startMission = useCallback((mission: Mission): string | null => {
     const topicId = pickMissionSession({ projectPath, topics, panes, groups, focusedGroupId });
     if (!topicId) return 'Nessuna chat di progetto a cui dare la missione: aprine una e riprova.';
-    const text = missionPrompt(mission, projectPath.split('/').filter(Boolean).pop() || projectPath);
+    const text = missionPrompt(mission, getProjectLabel(projectPath));
     let seeded = text;
     try {
       const existing = localStorage.getItem(`draft:${topicId}`) || '';
       seeded = draftWithMission(existing, text);
-      localStorage.setItem(`draft:${topicId}`, seeded);
+      writeTypedText(seeded.length, () => localStorage.setItem(`draft:${topicId}`, seeded));
     } catch { /* private mode: la bozza vive comunque nell'evento qui sotto */ }
     // The pane may ALREADY be mounted on that topic, and a mounted pane reads
     // the draft only when it mounts or changes topic: without this event the
@@ -488,19 +537,14 @@ export function ProjectWindowPane({
     switch (pane.type) {
       case 'chat': {
         const topic = pane.topicId ? topics[pane.topicId] : null;
-        if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">Topic not found</div>;
-        const wrappedSendMessage = pane.preview
-          ? async (sk: string, content: string, options?: SendMessageOptions) => {
-              pinPaneById(pane.id);
-              return sendMessage(sk, content, options);
-            }
-          : sendMessage;
+        if (!topic) return <MissingChat />;
+        const wrappedSendMessage = pane.preview ? previewSenderFor(pane.id) : sendMessage;
         // Interacting with a provisional tab keeps it: a click or a key inside
         // the chat pins it, like typing in a VS Code preview editor.
         const pinOnInteract = pane.preview ? () => pinPaneById(pane.id) : undefined;
         return (
           <div className="contents" onPointerDownCapture={pinOnInteract} onKeyDownCapture={pinOnInteract} data-preview-tab={pane.preview ? 'true' : undefined}>
-          <Suspense fallback={<div className="flex-1 min-h-0" aria-busy="true" />}>
+          <Suspense fallback={<ChatOpening topicId={topic.id} sessionKey={topic.sessionKey} isMobile={window.innerWidth < 768} />}>
             <ChatPane
               topic={topic}
               // No `ChatPanel` above this one: the topic's browser window is
@@ -544,7 +588,7 @@ export function ProjectWindowPane({
                 consumed. Gated on `isVisible` so an inactive browser pane
                 doesn't steal navigation from the focused one. */}
             <BrowserIsland on={browserIsland} besideColumn={!sidebarCollapsed}>
-            <RemoteBrowserPanel
+            <BrowserPanel
               // The contextId MUST be the one encoded in the pane id (term-<id>
               // for a terminal-opened pane, topic.id for a chat-opened one) so the
               // native CDP target registers under the SAME id the agent's
@@ -581,8 +625,8 @@ export function ProjectWindowPane({
               // Same convention as the chat pane above: focused group AND this
               // project window is the focused panel.
               hasFocus={onScreen && isFocused && focusedPanelId === wrapperPaneId}
-              // A new-tab note lands in this window's own folder (NEWTAB-ARC-04).
               projectPath={projectPath}
+              newTab={{ paneId: pane.id, projectPath, replace: (next) => layout.handlers.replacePane(pane.id, next) }}
             />
             </BrowserIsland>
           </LazyPane>
@@ -596,64 +640,25 @@ export function ProjectWindowPane({
           </LazyPane>
         );
       }
-      case 'file':
-        return pane.filePath ? (
-          <LazyPane kind="file">
-            <FilePane
-              filePath={pane.filePath}
-              projectPath={projectPath}
-              diff={pane.diff}
-              diffProjectPath={pane.diffProjectPath}
-              onPin={pane.preview ? () => pinPaneById(pane.id) : undefined}
-            />
-          </LazyPane>
-        ) : null;
-      case 'files':
-        return (
-          <LazyPane>
-            <FileExplorer projectPath={projectPath} />
-          </LazyPane>
-        );
-      case 'git':
-        return (
-          <LazyPane>
-            <GitChanges projectPath={projectPath} />
-          </LazyPane>
-        );
-      case 'dashboard':
-        return (
-          <LazyPane kind="dashboard">
-            <DashboardPane onMessage={onWSMessage} />
-          </LazyPane>
-        );
-      case 'kanban':
-        return (
-          <LazyPane kind="board">
-            <KanbanBoardPane
-              projectPath={projectPath}
-              onMessage={onWSMessage}
-              loadHistory={loadHistory}
-              onOpenTopic={chatSync.reopenTopic}
-              onStartMission={startMission}
-            />
-          </LazyPane>
-        );
-      case 'process-log':
-        return pane.processId ? (
-          <LazyPane>
-            <ProcessLogPane processId={pane.processId} scriptName={pane.title} onMessage={onWSMessage} />
-          </LazyPane>
-        ) : null;
       default:
-        return null;
+        return (
+          <ProjectToolPane
+            pane={pane}
+            projectPath={projectPath}
+            onWSMessage={onWSMessage}
+            loadHistory={loadHistory}
+            onOpenTopic={chatSync.reopenTopic}
+            onStartMission={startMission}
+            onPin={pane.preview ? () => pinPaneById(pane.id) : undefined}
+          />
+        );
     }
   }, [
     topics, focusedPanelId, projectPath, wrapperPaneId,
     getSessionMessages, getCompactionMarkers, isSessionLoading, isSessionStreaming, wasSessionStopped, stopSession,
     sendMessage, editMessage, regenerateMessage, deleteMessage, switchBranch, loadHistory, chatError, sendWS, onWSMessage, onUpdateTopic,
-    handleOpenFile, pinPaneById, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane,
-    windowVisible, startMission, browserIsland, sidebarCollapsed,
-  ]);
+    handleOpenFile, pinPaneById, previewSenderFor, onFocusPanel, browserNavigate, chatSync.reopenTopic, updatePane, layout.handlers.replacePane,
+    windowVisible, startMission, browserIsland, sidebarCollapsed, tr]);
 
   return (
     <>
@@ -666,7 +671,7 @@ export function ProjectWindowPane({
           come «il diff è nella finestra giusta» non è nemmeno esprimibile —
           si può solo contare. È il gancio che rende verificabile lo scoping
           per progetto (tests/e2e/diff-project-scope.spec.ts). */}
-      <div data-testid="project-window" data-project-path={projectPath} className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative">
+      <div ref={setWindowBox} data-testid="project-window" data-project-path={projectPath} className="flex-1 flex min-h-0 min-w-0 overflow-hidden relative">
         {/* THE PLACEHOLDER HOLDS THE COLUMN, it is not a `null`. Collapsed,
             the bar takes no width at all (its controls live in a portal inside
             the tab row), so there the right placeholder really is nothing;
@@ -674,18 +679,19 @@ export function ProjectWindowPane({
             would make it appear by pushing everything sideways - the very
             shift this work exists to remove. The width comes from
             `readProjectSidebarWidth`, the same reader the column uses. */}
-        <Suspense fallback={sidebarCollapsed ? null : (
+        <Suspense fallback={panelCollapsed || panelOver ? null : (
           <div
             aria-hidden
-            className="chrome-glass flex-shrink-0 bg-app-chrome border-r border-app-border"
+            className={`chrome-glass flex-shrink-0 bg-app-chrome border-r border-app-border ${chromeless ? 'mt-chrome-bar' : ''}`}
             style={{ width: readProjectSidebarWidth(projectPath) }}
           />
         )}>
           <ProjectSidebar
             projectPath={projectPath}
             displayName={taskDisplayName}
-            collapsed={sidebarCollapsed}
-            onToggleCollapse={() => setSidebarCollapsed(prev => !prev)}
+            collapsed={panelCollapsed}
+            over={panelOver}
+            onToggleCollapse={() => (panelOver ? setPanelOverOpen(prev => !prev) : setSidebarCollapsed(prev => !prev))}
             onOpenFile={handleOpenFile}
             onWSMessage={onWSMessage}
             onOpenProcessLog={handleOpenProcessLog}
@@ -769,7 +775,7 @@ export function ProjectWindowPane({
             topic={topics[settingsTopicId]}
             isOpen={!!settingsTopicId}
             onClose={() => setSettingsTopicId(null)}
-            onUpdate={onUpdateTopic}
+            onUpdate={(id, data) => onUpdateTopic(id, data, { personGesture: true })}
           />
         </Suspense>
       )}

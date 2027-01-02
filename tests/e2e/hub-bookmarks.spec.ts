@@ -24,6 +24,7 @@ import { resetPaneStore } from "./helpers/api-fixtures";
 import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { E2E_BASE } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { openAutomations } from "./helpers/agents-door";
 
 hermetic(test);
 test.use({ video: VIDEO_ON });
@@ -59,16 +60,16 @@ test.describe("old bookmarks of the hub", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
-  test("#automations opens Automazioni and leaves the address", async ({ page }) => {
+  test("#automations opens the automations and becomes their own address", async ({ page }) => {
     await openBookmark(page, "#automations");
     await expect(page.getByTestId("automations-pane")).toBeVisible({ timeout: 20_000 });
-    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#agenti/~automazioni");
   });
 
   test("#automations/<key> opens Automazioni on that automation", async ({ page }) => {
     await openBookmark(page, `#automations/${encodeURIComponent("launchd:com.example.backup")}`);
     await expect(page.getByTestId("automation-detail")).toHaveAttribute("data-key", "launchd:com.example.backup", { timeout: 20_000 });
-    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("");
+    await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#agenti/~automazioni");
   });
 
   test("#accounts opens Account e quote", async ({ page }) => {
@@ -88,9 +89,9 @@ test.describe("old bookmarks of the hub", () => {
     await openBookmark(page, "#nowhere");
     // The bus a bookmark rides on is up once a sidebar row opens its view: by then a bookmark
     // would have fired, so the fragment must still be there and no bell must have opened.
-    await page.getByTestId("sidebar-automations").click();
-    await expect(page.getByTestId("automations-pane")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("inbox-panel")).toHaveCount(0);
+    await page.getByTestId("sidebar-agents").waitFor();
     expect(await page.evaluate(() => window.location.hash)).toBe("#nowhere");
+    await openAutomations(page);
+    await expect(page.getByTestId("inbox-panel")).toHaveCount(0);
   });
 });

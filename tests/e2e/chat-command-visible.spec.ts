@@ -28,12 +28,12 @@ import { installFakeCli } from "./helpers/fake-claude-cli";
 import { goToApp } from "./helpers";
 import { createTopic, deleteTopic, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { E2E_HOME } from "./helpers/test-server";
+import { openChatWork, WORK_LINE } from "./helpers/chat-work";
 
 /** The removal of the fake CLI the running test installed. */
 let removeCli: (() => void) | null = null;
 // allow-italian: the exact aria-label shipped in i18n-chat-it.ts.
 const STOP = 'button[aria-label="Stop streaming"], button[aria-label="Ferma la risposta"]';
-const LINE = '[data-testid="background-work-line"]';
 
 /** Puts the fake CLI in front of the test server's; its switches live in `dir`. */
 function installCommandCli(dir: string, cwd: string): void {
@@ -79,7 +79,7 @@ test.describe("a run_command in the chat", () => {
       await expect(page.locator(STOP).first()).toBeVisible({ timeout: 10_000 });
       await expect.poll(() => statusReads, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
       writeFileSync(join(dir, "run"), "");
-      const strip = page.getByTestId("subagents-strip");
+      const strip = (await openChatWork(page)).getByTestId("subagents-strip");
       const command = strip.locator('[data-testid="live-command-row"]').filter({ hasText: "CMDWATCH-JOB" });
       // A row of the strip, while its turn is open, sooner than the 15 s poll,
       // saying that its end wakes the chat.
@@ -87,8 +87,8 @@ test.describe("a run_command in the chat", () => {
       await expect(page.getByText("STARTED").first()).toBeVisible({ timeout: 30_000 });
       await expect(command.getByTestId("live-work-wakes")).toHaveAttribute("aria-label", /^(When this command ends, the chat wakes up and carries on by itself|Quando questo comando finisce, la chat si sveglia e va avanti da sola)$/);
       await expect(page.locator(STOP).first()).toBeVisible();
-      // Named once: the background line does not list it again.
-      await expect(page.locator(LINE)).toHaveCount(0);
+      // The line over the composer says what the turn does, and names who works besides it.
+      await expect(page.locator(WORK_LINE).getByTestId("chat-work-names")).toContainText("CMDWATCH-JOB");
 
       // The turn ends; the command still runs, its row has its own Stop, and
       // the composer offers none that would stop nothing.
@@ -115,7 +115,7 @@ test.describe("a run_command in the chat", () => {
       await expect(banner).toHaveCount(1, { timeout: 15_000 });
       await expect(banner).toContainText(/(Command ended|Comando terminato): CMDWATCH-JOB \(exit 0\)/);
       await expect(banner.getByTestId("woken-event")).toHaveText("CMDWATCH-LAST 42");
-      await expect(page.locator(LINE)).toHaveCount(0);
+      await expect(page.locator(`${WORK_LINE} [data-loader-state]`)).toHaveCount(0);
     } finally {
       await deleteTopic(request, topic.id).catch(() => {});
     }

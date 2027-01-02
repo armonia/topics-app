@@ -65,8 +65,8 @@ describe('the rollback button', () => {
   });
 
   test('every blocker code has a sentence in both catalogues', () => {
-    const en = readFileSync(join(import.meta.dir, '..', '..', 'lib', 'i18n-en.ts'), 'utf8');
-    const it = readFileSync(join(import.meta.dir, '..', '..', 'lib', 'i18n-it.ts'), 'utf8');
+    const en = readFileSync(join(import.meta.dir, '..', '..', 'lib', 'i18n-app-conversation-en.ts'), 'utf8');
+    const it = readFileSync(join(import.meta.dir, '..', '..', 'lib', 'i18n-app-conversation-it.ts'), 'utf8');
     for (const key of Object.values(BLOCKER_KEY)) {
       expect(en, `${key} missing in English`).toContain(`'${key}'`);
       expect(it, `${key} missing in Italian`).toContain(`'${key}'`);

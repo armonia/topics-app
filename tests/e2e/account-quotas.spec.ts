@@ -6,9 +6,8 @@
  * proxy with their commands, Codex and Muse read-only with the hub's unlock,
  * the reserve keys, the proxy's rotation and caps, the brake. Every command reaches the fake service it belongs to
  * (the proxy for the accounts, the hub for the unlock and the background stop)
- * and the view shows what it reads back. The card with your name carries the
- * hottest quota (92% of the week in the fixture), and so does the profile
- * door of the phone's bottom row («92%»); the row and the view's
+ * and the view shows what it reads back. The row that opens it carries the
+ * hottest quota (92% of the week in the fixture); the row and the view's
  * header count the same accounts (the proxy has one the hub's pace has not).
  * Past the bars, as the hub's page had them: the proxy's probes and queue in
  * the header, under each window its slices through the proxy or outside it,
@@ -49,6 +48,7 @@
  */
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
+import { showPhoneBar } from "./helpers/phone-column";
 import { resetPaneStore } from "./helpers/api-fixtures";
 import { openMainChat, openSceneInSidebar, seedScene, type Scene } from "./helpers/shot-scene";
 import { goToApp } from "./helpers";
@@ -57,8 +57,12 @@ import { startFakeHub, type FakeHub } from "./helpers/fake-hub";
 import { ARCHIVED_NOTE, CODEX_SUBSCRIPTION_SAY, MUSE_SUBSCRIPTION_SAY, apiCreditEnds, apiCreditRenews, fableReset } from "./helpers/fake-hub-accounts";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
 import { VIDEO_ON } from "./video-evidence";
+import { stubQuotaRate } from "./helpers/quota-rate";
+import { recordVideoIfAllowed } from "./helpers/recording";
 
 hermetic(test);
+
+test.beforeEach(({ page }) => stubQuotaRate(page));
 test.use({ video: VIDEO_ON });
 test.describe.configure({ mode: "serial", timeout: 150_000 });
 
@@ -153,7 +157,7 @@ test.describe("accounts and quotas", () => {
     await expect(week.getByTestId("account-spark")).toHaveAttribute("data-points", "7");
     await expect(week.getByTestId("account-figures")).toHaveAttribute("data-verdict", "measured");
     await expect(week.getByTestId("account-figures")).toContainText("60% interno · 40% esterno");
-    await expect(week.getByTestId("account-figures")).toContainText(/token interni · [\d,]+\s€ a listino · ultimi 7 giorni/);
+    await expect(week.getByTestId("account-figures")).toContainText(/token interni · ultimi 7 giorni/);
     await expect(week.getByTestId("account-figures")).toContainText(/I\/O · .* cache/);
     // Five hours measured on a tenth of the window: an estimate, said as one.
     await expect(a.locator('[data-testid="account-trail"][data-span="fiveH"]').getByTestId("account-figures")).toContainText("misurato sul 10% del periodo: circa 35% esterno");
@@ -249,8 +253,6 @@ test.describe("accounts and quotas", () => {
     await goToApp(page);
     await openMainChat(page, scene!);
 
-    // The card with your name carries the hottest quota of a plan in use.
-    await expect(page.getByTestId("identity-hot-quota")).toHaveText("Claude 92%", { timeout: 20_000 });
     await openProfileMenu(page);
     const tail = page.getByTestId("menu-account-quotas-tail");
     // Four proxy accounts (one off, absent from the hub's pace) plus Codex and Muse.
@@ -303,7 +305,7 @@ test.describe("accounts and quotas", () => {
       await expect(metered(page, p).getByTestId("account-card-use")).toHaveCount(0);
     }
     // Codex's subscription is active: the hub's unlock stays.
-    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca il freno per 2 ore");
+    await expect(metered(page, "codex").getByTestId("metered-unlock")).toHaveText("Sblocca 2 ore");
     await expect(metered(page, "codex").getByTestId("metered-subscription")).toHaveCount(0);
     // Muse's subscription expired: the chip and the hub's sentence say so, nothing to unlock.
     await expect(metered(page, "muse")).toHaveAttribute("data-braked", "true");
@@ -465,25 +467,22 @@ test.describe("accounts and quotas", () => {
     await cap.fill("97");
     await cap.press("Enter");
     await expect(cap).toHaveValue("97", { timeout: 10_000 });
-    expect(hub!.posts).toContainEqual({ path: "settings", usageCap7d: 97 });
+    await expect.poll(() => hub!.posts).toContainEqual({ path: "settings", usageCap7d: 97 });
     await cap.fill("90");
     await cap.press("Enter");
     await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.usageCap7d === 90)).toBe(true);
     // The cap of every account is the marker of the one with none of its own.
     await expect(card(page, "prof-b").getByTestId("account-bar-week").locator('[title^="Tetto"]')).toHaveAttribute("title", /Tetto 90%/);
     // Every rule says what it does; the strategy in force is explained under its menu.
-    await expect(pane.getByTestId("accounts-rules")).toContainText("Serve solo a mostrare gli importi in euro.");
+    // No amount is shown in money any more, so neither is the rate that converted it.
+    await expect(pane.getByTestId("accounts-rules")).toContainText("Tetto");
+    await expect(pane.getByTestId("accounts-rules")).not.toContainText(/euro|dollar/i);
     // The strategy is shared hub state: an earlier test of the file may have switched it to sticky.
     await expect(pane.getByTestId("accounts-rules")).toContainText(/più margine sul ritmo|Mai cambi in anticipo/);
     // The proxy's trials have a place: the session summary that Agents and jobs reads, the tokens in commits.
     await expect(pane.getByTestId("accounts-rule-sessionMonitor")).toHaveAttribute("aria-checked", "true");
     await pane.getByTestId("accounts-rule-commitTokenUsage").click();
     await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.commitTokenUsage === true)).toBe(true);
-    // The dollar to euro rate is saved as typed, with a comma or a point.
-    const rate = pane.getByTestId("accounts-rule-usdEur");
-    await rate.fill("0,95");
-    await rate.press("Enter");
-    await expect.poll(() => hub!.posts.some((p) => p.path === "settings" && p.usdEur === 0.95)).toBe(true);
     // The queue's pause shows with the queue on.
     await expect(pane.getByTestId("accounts-rule-serializeDelayMs")).toHaveCount(0);
 
@@ -497,7 +496,7 @@ test.describe("accounts and quotas", () => {
     expect(hub!.posts).toContainEqual({ path: "settings", autoSwitch: false });
 
     await openProfileMenu(page);
-    await page.getByTestId("topics-menu-notifications").click();
+    await page.getByTestId("topics-menu-settings-notifications").click();
     const alerts = page.getByTestId("notif-proxy-alerts");
     await expect(alerts).toHaveAttribute("aria-checked", "true", { timeout: 10_000 });
     await alerts.click();
@@ -513,21 +512,12 @@ test.describe("accounts and quotas", () => {
     await request.post(`${E2E_BASE}/api/hub/e2e-reset`);
     const ctx = await browser.newContext({
       baseURL: E2E_BASE, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: "dark", locale: "it-IT",
-      recordVideo: { dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } },
+      ...recordVideoIfAllowed({ dir: testInfo.outputPath("phone-video"), size: { width: 390, height: 844 } }),
     });
     const page = await ctx.newPage();
     try {
       await page.goto("/");
-      await expect(page.getByTestId("mobile-chrome-bar")).toBeVisible({ timeout: 30_000 });
-      // The profile door carries the hottest quota, as the desktop card does:
-      // the figure alone in the chip, the window and the account in its name.
-      const door = page.getByTestId("mobile-chrome-profile");
-      const chip = door.getByTestId("mobile-chrome-hot-quota");
-      await expect(chip).toHaveText("92%", { timeout: 20_000 });
-      await expect(door).toHaveAttribute("aria-label", /Quota più calda: Claude lavoro@example\.com, settimana 92%$/);
-      const [doorBox, chipBox] = await Promise.all([door.boundingBox(), chip.boundingBox()]);
-      expect(chipBox!.x).toBeGreaterThanOrEqual(doorBox!.x);
-      expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(doorBox!.x + doorBox!.width);
+      await showPhoneBar(page);
       // The menu with your name, the row and its tail, on the phone.
       await openProfileMenu(page);
       await expect(page.getByTestId("menu-account-quotas-tail")).toHaveText("Claude 92% · 6 account", { timeout: 20_000 });
@@ -588,7 +578,7 @@ test.describe("accounts and quotas", () => {
     }
   });
 
-  test("hub gone: the bars stay under the band; after a reload no row, no quota on the card", async ({ page, request }, testInfo) => {
+  test("hub gone: the bars stay under the band; after a reload no row", async ({ page, request }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await openMainChat(page, scene!);
@@ -605,7 +595,6 @@ test.describe("accounts and quotas", () => {
 
     await page.reload();
     await expect(page.getByTestId("identity-me-profile")).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("identity-hot-quota")).toHaveCount(0);
     await openProfileMenu(page);
     await expect(page.getByTestId("menu-account-quotas")).toHaveCount(0);
   });

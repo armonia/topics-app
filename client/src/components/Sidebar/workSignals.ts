@@ -26,7 +26,7 @@
  */
 
 /** The two things the tail counts, each with its own glyph in the chip. */
-export type SignalKind = 'working' | 'open';
+export type SignalKind = 'working' | 'pending' | 'open';
 
 export interface WorkSignal {
   kind: SignalKind;
@@ -41,12 +41,14 @@ export interface WorkSignal {
 export interface WorkCounts {
   /** Sessions that exist and are not archived. */
   openSessions: number;
-  /** Agents at work right now, background work included: the badge's number (`activeAgentCount`). */
+  /** Agents producing right now: the badge's number (`activeAgentCount`) less the pending ones. */
   workingSessions: number;
+  /** Agents whose turn is closed and that wait on their own work (`pendingAgentCount`). */
+  pendingSessions?: number;
 }
 
 /** Alive first, inventory last: what is happening is read before what exists. */
-const ORDER: SignalKind[] = ['working', 'open'];
+const ORDER: SignalKind[] = ['working', 'pending', 'open'];
 
 /**
  * The signals to draw, in reading order.
@@ -59,6 +61,7 @@ const ORDER: SignalKind[] = ['working', 'open'];
 export function workSignals(counts: WorkCounts): WorkSignal[] {
   const value: Record<SignalKind, number> = {
     working: counts.workingSessions,
+    pending: counts.pendingSessions ?? 0,
     open: counts.openSessions,
   };
   return ORDER.filter((kind) => value[kind] > 0).map((kind) => ({ kind, n: value[kind] }));

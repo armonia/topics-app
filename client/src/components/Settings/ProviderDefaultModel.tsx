@@ -8,6 +8,7 @@
  * The rows are the selector's own (`buildModelCatalog` with `onlyProvider`), so
  * labels, generations and the stale saved value read the same in both places.
  */
+import '../../lib/i18n-settings-words';
 import { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import type { ProvidersSnapshot } from '../../types';

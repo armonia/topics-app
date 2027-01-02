@@ -26,6 +26,7 @@ import { createTopic, deleteTopic, deleteTask, resetPaneStore, resetProjectPanes
 import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { E2E_BASE } from "./test-server";
+import { fetchWhole } from "./whole-answer";
 import { projectIdForPath as boardIdForPath } from "../../../shared/board";
 import { canonicalTmpRoot } from "./file-project";
 import { openAddMenuItem } from "./add-menu";
@@ -108,7 +109,7 @@ export async function stubProbes(page: Page, opts?: { running?: number }) {
   // closed via the API does not have one, so the debt has to be built in full
   // here.
   await page.route((url) => /\/api\/(all-boards|boards\/[^/]+)\/tasks$/.test(url.pathname), async (route) => {
-    const res = await route.fetch();
+    const res = await fetchWhole(route);
     const body = (await res.json()) as { tasks?: Array<{ text?: string; status?: string; landingState?: string | null; deliveryCommit?: string | null }> };
     for (const t of body.tasks ?? []) {
       if (t.status === "done" && unlandedTitles.includes(t.text ?? "")) {
@@ -153,7 +154,7 @@ export async function openProjectBoard(page: Page) {
   // filter: the "all projects" mode of the project board (which is also the
   // most crowded bar there is - it still has the project's work folders).
   await page.getByRole("button", { name: "Tutti i progetti" }).click();
-  await expect(page.getByTestId("filter-project-chip")).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId("board-filters-open")).toBeVisible({ timeout: 10000 });
 }
 
 /**
@@ -165,11 +166,14 @@ export async function openProjectBoard(page: Page) {
  * mode carries ~400px more controls, and with those the free space is already
  * zero at 1440 - which is the fallback, and that is what TOPBAR-07 measures.
  */
+/** The width at which the whole bar is on one row with the tabs: what is past it waits behind one button (CHROME-UNDER-04). */
+export const WIDE = { width: 2400, height: 900 };
+
 export async function openGlobalBoard(page: Page) {
-  await page.getByTestId("pane-add-menu-trigger").first().click();
-  await page.getByTestId("pane-add-menu-board").click();
+  await page.getByTestId("new-tab-button").first().click();
+  await page.getByTestId("new-tab-create-board").click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-  await expect(page.getByTestId("filter-project-chip")).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId("board-filters-open")).toBeVisible({ timeout: 10000 });
 }
 
 /** Where the page-side watcher of the strip's resizes keeps its state. */

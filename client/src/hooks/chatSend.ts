@@ -12,13 +12,15 @@ decideDrain,
 decideSend,
 dropStoredTurns,
 enqueueTurn,
-getQueue as getTurnQueue,
+getQueue,
 isHeld as isQueueHeld,
 liftedStop,
 releaseClaim,
 releaseHold,
-unshiftTurn
+unshiftTurn,
+waitingTurns
 } from '../state/chatQueue';
+import { awaitsConfirmation, isUnconfirmed } from '../state/handedOver';
 import {
 markHistoryComplete
 } from '../state/historyCompleteness';
@@ -46,6 +48,7 @@ type QueuedMessage
 import { afterUnfinishedSend, namedByServer, placeOwnBubble } from './ownBubble';
 import { toolCallFromSse, withSseToolResult, type SseToolCallDelta, type SseToolResultDelta } from './sseToolFrames';
 import { TextPaintGate } from './textPaintGate';
+import { chatFailure, isNetworkFailureText } from '../lib/chatNetworkError';
 
 
 
@@ -196,6 +199,7 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
       if (options?.fastMode) chatRequest.fastMode = true;
       if (options?.provider) chatRequest.provider = options.provider;
       if (options?.model) chatRequest.model = options.model;
+      if (options?.retry) chatRequest.retry = true;
 
       const stream = await chatApi.sendMessage(chatRequest, abortController.signal);
 
@@ -567,7 +571,10 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
       // failing: the message goes back under its key, alone (`mayBeStored`).
       if (backToQueue) restoreOnFailure(undefined, true);
 
-      setError(prev => ({ ...prev, [sessionKey]: err instanceof Error ? err.message : 'Failed to send message' }));
+      // A dropped connection here means the reply was cut (an unsent message was
+      // queued above): the retry reads the thread again, it never sends twice.
+      const failure = chatFailure(sessionKey, err, 'reply', 'Failed to send message', () => { void loadHistoryRef.current?.(sessionKey, { fresh: true }); });
+      setError(prev => ({ ...prev, [sessionKey]: failure }));
       leave(backToQueue ? 'withdraw' : 'keep');
 
       return false;
@@ -631,7 +638,9 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
     // The decision is `decideDrain`, pure and tested: the server's word on the
     // turn, never this window's `streaming` flag (see its header for the paths
     // that reset that flag in the middle of a turn).
-    const queue = getTurnQueue(sessionKey);
+    const queue = waitingTurns(sessionKey);
+    // What a phone handed over and never heard back about was written first.
+    if (queue.length > 0 && awaitsConfirmation(sessionKey, chatApi, () => drainTurnQueueRef.current?.(sessionKey))) return;
     const stop = lastStopOf(sessionKey);
     const verdict = decideDrain({
       held: isQueueHeld(sessionKey),
@@ -703,7 +712,8 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
         // prosegue per la sua strada. Gli altri errori li vede l'umano.
         const msg = e instanceof Error ? e.message : String(e);
         if (!/no pending input/i.test(msg)) {
-          setError(prev => ({ ...prev, [sessionKey]: `Risposta non consegnata: ${msg}` }));
+          const failure = isNetworkFailureText(msg) ? chatFailure(sessionKey, e, 'answer', msg) : `Risposta non consegnata: ${msg}`;
+          setError(prev => ({ ...prev, [sessionKey]: failure }));
           return false;
         }
       }
@@ -714,7 +724,9 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
     // waits for THAT turn: `waitsFor`, shared with every window.
     const waitsFor = openTurnRef(sessionKey);
     const busy = isSendLocked(sessionKey) || !!waitsFor;
-    const decision = decideSend({ busy, queued: getTurnQueue(sessionKey).length });
+    // Behind a handed-over message the server has not confirmed: sent now, it would overtake it.
+    const unconfirmed = getQueue(sessionKey).some(isUnconfirmed);
+    const decision = decideSend({ busy: busy || unconfirmed, queued: waitingTurns(sessionKey).length });
 
     if (decision === 'queue') {
       // The person writing again is the person's own send: it lifts a Stop's
@@ -725,6 +737,8 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
       if (content.trim()) releaseHold(sessionKey);
       enqueueTurn(sessionKey, content, options, waitsFor);
       withdrawWaitingBubble(sessionKey, options?.clientMessageId);
+      // No turn's end will ask: the drain asks for the confirmation, then sends.
+      if (unconfirmed) drainTurnQueueRef.current?.(sessionKey);
       return true;
     }
 
@@ -743,7 +757,7 @@ export function useSendPipeline(ctx: SendPipelineCtx) {
     }
 
     return performSend(sessionKey, content, options);
-  }, [performSend, isSendLocked, setError]);
+  }, [performSend, isSendLocked, setError, drainTurnQueueRef]);
 
   return { sendMessage };
 }

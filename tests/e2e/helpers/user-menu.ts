@@ -4,9 +4,11 @@ import { openProfileMenu } from "./open-perf-panel";
 /**
  * EVERY SETTING HAS ONE HOME, and these are its doors.
  *
- * The user menu keeps who you are and how the app looks: Plan, Devices (with
- * the Machines section inside), Appearance, Notifications, View (the user card
- * on the desktop, the title menu on the phone: `openProfileMenu` picks). The
+ * The user menu keeps what is daily: usage, people, devices (with the Machines
+ * section inside) as a level, activity, and ONE Settings row whose marks open
+ * the other pages (the user card on the desktop, the title menu on the phone:
+ * `openProfileMenu` picks). Appearance, notifications and the column are those
+ * pages; the plan is a row of the «Models and accounts» page. The
  * other forms live where they are used and one host draws them
  * (`openHomePanel`): AI providers beside the model selector, MCP tools beside
  * the composer's «+», the calendar beside its tile (SETHOME-01). The profile,
@@ -19,24 +21,32 @@ const LEVEL_ROW = {
   devices: "profile-menu-devices",
   /** The Machines section, a level inside Devices. */
   nodes: "devices-machines",
-  appearance: "topics-menu-appearance",
-  notifications: "topics-menu-notifications",
-  view: "topics-menu-view",
 } as const;
 
-export type UserMenuLevelName = keyof typeof LEVEL_ROW;
+/** What used to be a level and is a page of the Settings now. */
+const SETTINGS_PAGE = { appearance: "appearance", notifications: "notifications", view: "sidebar", agents: "agents" } as const;
 
-/** Opens the user menu and one of its levels; hands back the level's panel. */
-export async function openUserMenuLevel(page: Page, level: UserMenuLevelName): Promise<Locator> {
+export type UserMenuLevelName = keyof typeof LEVEL_ROW;
+export type SettingsPageName = keyof typeof SETTINGS_PAGE;
+
+/**
+ * Opens a page of the Settings through the user menu, the two presses of
+ * SETPAGE-08; hands back the page's section.
+ */
+export async function openSettingsFromMenu(page: Page, name: SettingsPageName): Promise<Locator> {
+  const section = SETTINGS_PAGE[name];
   await openProfileMenu(page);
-  // On the phone Appearance, Notifications and View live on the Topics floor
-  // (A1): when the entry down is there (sheet at the root), take it. On the
-  // desktop there is none and nothing happens — and it is by presence, not by
-  // viewport, that a sheet already down does not look for it twice.
-  if (level === "appearance" || level === "notifications" || level === "view") {
-    const entry = page.getByTestId("user-menu-topics-entry");
-    if ((await entry.count()) > 0) await entry.click();
-  }
+  await page.getByTestId(`topics-menu-settings-${section}`).click();
+  const panel = page.getByTestId(`settings-section-${section}`);
+  await expect(panel).toBeVisible({ timeout: 15_000 });
+  return panel;
+}
+
+/** Opens the user menu and one of its levels (the plan's is on its Settings
+ *  page); hands back the level's panel. */
+export async function openUserMenuLevel(page: Page, level: UserMenuLevelName): Promise<Locator> {
+  if (level === "plan") await openSettingsFromMenu(page, "agents");
+  else await openProfileMenu(page);
   // The Machines section is a level of Devices: Devices opens first.
   if (level === "nodes") {
     const devices = page.getByTestId(LEVEL_ROW.devices);
@@ -59,7 +69,7 @@ export async function openUserMenuLevel(page: Page, level: UserMenuLevelName): P
  * by the pane only once the pane is there.
  */
 async function requestProfilePage(page: Page, pagina: string, landed: Locator): Promise<void> {
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 20_000 });
   await expect(async () => {
     await page.evaluate((p) => {
       window.dispatchEvent(new CustomEvent("topics:open-utility", { detail: { type: "profile" } }));
@@ -74,7 +84,7 @@ async function requestProfilePage(page: Page, pagina: string, landed: Locator): 
  *  reason as above. */
 export async function requestUserMenuLevel(page: Page, level: UserMenuLevelName): Promise<Locator> {
   const panel = page.getByTestId(`${LEVEL_ROW[level]}-menu`);
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 20_000 });
   await expect(async () => {
     await page.evaluate((l) => {
       window.dispatchEvent(new CustomEvent("topics:open-user-menu", { detail: { level: l } }));
@@ -103,7 +113,7 @@ export async function openOrganizationPage(page: Page): Promise<Locator> {
 }
 
 /** The forms that live where they are used, drawn by `HomePanelHost`. */
-export type HomePanelName = "providers" | "tools" | "calendar" | "worktrees";
+export type HomePanelName = "providers" | "tools" | "calendar" | "worktrees" | "connections" | "disk";
 
 /**
  * Opens one of those forms the way a door with no anchor of its own does (the
@@ -121,7 +131,7 @@ export type HomePanelName = "providers" | "tools" | "calendar" | "worktrees";
 export async function openHomePanel(page: Page, home: HomePanelName): Promise<Locator> {
   const panel = home === "providers" ? page.getByTestId("ai-providers-settings") : page.getByTestId(`home-panel-${home}`);
   // The column, or on a phone the bottom row: the Profile pane covers the drawer.
-  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[aria-label="Topics sidebar"]:visible, [data-testid="mobile-chrome-bar"]:visible, [data-testid="sidebar-reopen"]:visible').first()).toBeVisible({ timeout: 20_000 });
   await expect(async () => {
     if (await panel.isVisible()) return;
     await page.evaluate((h) => {

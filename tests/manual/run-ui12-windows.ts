@@ -12,7 +12,7 @@
  * space instead of overlaying.
  *
  * Usage (see tests/manual/ui12-windows.js for the full setup):
- *   ssh -f -N -L 9555:127.0.0.1:9333 -L 8199:127.0.0.1:8199 user@<host>
+ *   ssh -f -N -L 9555:127.0.0.1:9333 -L 8199:127.0.0.1:8199 dev@<host>
  *   bun run tests/manual/run-ui12-windows.ts
  */
 import { readFileSync } from "node:fs";

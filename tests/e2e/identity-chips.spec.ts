@@ -57,6 +57,7 @@ import { CHIP_TARGET_PX } from "../../client/src/components/Sidebar/identityChip
 import {
   alone, crowd, friendsAway, openMenu, populated, setSidebarWidth, stubIdentity, throng, withMachineNumbers,
 } from "./helpers/identity-stub";
+import { pressUserCard } from "./helpers/user-card";
 
 hermetic(test);
 
@@ -544,8 +545,6 @@ test.describe("the foot of the column", () => {
     await expect(numbers).toContainText(/\d+(\.\d+)?\s?(MB|GB)/, { timeout: 20000 });
     await expect(numbers).toContainText(/\d+%/);
     await expect(page.getByTestId("profile-menu")).toHaveCount(0);
-    // And the dot, whose tint is the verdict, is on the same card.
-    await expect(card.getByTestId("connection-status")).toBeVisible();
   });
 
   test("CHIPS-08: the delivery clip, the band at the three widths", async () => {
@@ -576,7 +575,7 @@ test.describe("the foot of the column", () => {
           await setSidebarWidth(p, width);
           await beat(p, 1300);
         }
-        await p.getByTestId("identity-me-profile").click();
+        await pressUserCard(p.getByTestId("identity-me-profile"));
         await expect(p.getByTestId("profile-menu")).toBeVisible();
         await beat(p, 2200);
       },

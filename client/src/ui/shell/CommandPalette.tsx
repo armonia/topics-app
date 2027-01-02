@@ -1,4 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from 'react';
+import { isComposingKey } from '../../lib/isComposingKey';
 import { ChevronRight, CornerDownLeft, Search, type LucideIcon } from 'lucide-react';
 import clsx from 'clsx';
 import type { UiCopy } from '../copy/types';
@@ -83,7 +84,7 @@ export function CommandPalette({ query, onQuery, groups, words = NO_WORDS, activ
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       move(e.key === 'ArrowDown' ? 1 : -1);
-    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && !isComposingKey(e)) {
       e.preventDefault();
       if (active) onOpen(active);
     }
@@ -107,7 +108,7 @@ export function CommandPalette({ query, onQuery, groups, words = NO_WORDS, activ
       >
         <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-app-border px-4">
           <Search size={16} className="shrink-0 text-app-text-tertiary" aria-hidden="true" />
-          <input
+          <input data-sole-field=""
             ref={focusOnMount}
             role="combobox"
             aria-expanded={flat.length > 0}
@@ -122,7 +123,7 @@ export function CommandPalette({ query, onQuery, groups, words = NO_WORDS, activ
             placeholder={placeholder}
             spellCheck={false}
             autoComplete="off"
-            className="h-full min-w-0 flex-1 bg-transparent text-body-lg text-app-text outline-none placeholder:text-app-placeholder"
+            className="h-full min-w-0 flex-1 bg-transparent text-body-lg text-app-text placeholder:text-app-placeholder"
           />
         </div>
         <div id={listId} role="listbox" aria-label={p.results} className="min-h-0 flex-1 overflow-y-auto py-1.5">

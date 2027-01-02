@@ -3,8 +3,8 @@
 ; WHY THIS FILE EXISTS. Tauri's stock NSIS template looks for exactly ONE running
 ; process before it overwrites the install directory: CheckIfAppIsRunning, in the
 ; bundler's own utils.nsh, finds and kills "${MAINBINARYNAME}.exe" and nothing
-; else. Every sidecar declared in bundle.externalBin (topics-server, pty-bridge,
-; webrtc-bridge) keeps running: pty-bridge holds the terminals' named pipe open,
+; else. Every sidecar declared in bundle.externalBin (the server, its chat daemon,
+; pty-bridge, webrtc-bridge, turn-host) keeps running: pty-bridge holds the terminals' named pipe open,
 ; so Windows keeps its image file locked, the template's `File /a` cannot
 ; overwrite it, and a SILENT install skips that one file and still exits 0.
 ;
@@ -35,11 +35,17 @@
 Var TopicsSkippedSidecar
 
 ; Every file that must be replaced by an install. Keep in sync with
-; bundle.externalBin in tauri.conf.json (tests/unit/nsis-sidecar-hooks.test.ts
+; bundle.externalBin in tauri.conf.json (tests/unit/sidecar-freshness.test.ts
 ; fails when the two lists drift).
-!define TOPICS_SIDECAR_1 "topics-server.exe"
-!define TOPICS_SIDECAR_2 "pty-bridge.exe"
-!define TOPICS_SIDECAR_3 "webrtc-bridge.exe"
+!define TOPICS_SIDECAR_1 "topics-server-rust.exe"
+!define TOPICS_SIDECAR_2 "topics-ai-bridge.exe"
+!define TOPICS_SIDECAR_3 "pty-bridge.exe"
+!define TOPICS_SIDECAR_4 "webrtc-bridge.exe"
+!define TOPICS_SIDECAR_5 "turn-host.exe"
+; The server of earlier versions, no longer shipped. One still running holds the
+; data the new server needs, and nothing else would take its file away: it is
+; closed before the copy and then deleted.
+!define TOPICS_RETIRED_SIDECAR "topics-server.exe"
 
 ; Close one sidecar and wait, up to 5 s, for its file to become writable again.
 ; The wait is not paranoia: the process dies asynchronously and its image handle
@@ -88,9 +94,13 @@ Var TopicsSkippedSidecar
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro TopicsCloseSidecar "${TOPICS_RETIRED_SIDECAR}"
+  Delete "$INSTDIR\${TOPICS_RETIRED_SIDECAR}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_3}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_4}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_5}"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -98,6 +108,8 @@ Var TopicsSkippedSidecar
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_3}"
+  !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_4}"
+  !insertmacro TopicsVerifySidecar "${TOPICS_SIDECAR_5}"
   ${If} $TopicsSkippedSidecar != ""
     ; 5 is ERROR_ACCESS_DENIED, which is what actually happened.
     SetErrorLevel 5
@@ -110,7 +122,11 @@ Var TopicsSkippedSidecar
 ; appends /UPDATE to the stored UninstallString), and Delete on a locked file
 ; fails just as silently as File does.
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro TopicsCloseSidecar "${TOPICS_RETIRED_SIDECAR}"
+  Delete "$INSTDIR\${TOPICS_RETIRED_SIDECAR}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_1}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_2}"
   !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_3}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_4}"
+  !insertmacro TopicsCloseSidecar "${TOPICS_SIDECAR_5}"
 !macroend

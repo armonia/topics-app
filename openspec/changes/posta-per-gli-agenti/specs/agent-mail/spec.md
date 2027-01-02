@@ -40,6 +40,18 @@ A match SHALL be a conditional update on an open wait; the sender must match the
 - **WHEN** the sender matches but `dmarc` did not pass for the trusted `authserv-id`
 - **THEN** nothing matches and the reason is written on the wait
 
+A card SHALL have one live mail wait at a time: while the wait it is parked on is open, or its wake is not delivered yet, another one SHALL be refused, naming the one the card has. A timed wait asked on that card SHALL be refused the same way.
+
+#### Scenario: A second wait on the same card
+- **GIVEN** a card waiting for a mail
+- **WHEN** its agent asks to wait for another one
+- **THEN** the request is refused naming the first wait, and the first mail wakes the card once
+
+#### Scenario: A timed wait on a card waiting for a mail
+- **GIVEN** a card waiting for a mail
+- **WHEN** its agent asks to wait for some minutes
+- **THEN** the request is refused naming the mail wait, and the mail wakes the card once
+
 ### Requirement: MAIL-05 — The deadline is an outcome
 A wait past its deadline SHALL become `expired` through the same conditional update and wake its owner, even with reception stopped.
 

@@ -278,6 +278,8 @@ const renderModeMessageSchema = z.object({
   // would frame the url itself: an <iframe> would be a second, separate page.
   // Absent: the server's Chromium is the source.
   host: z.optional(z.literal('native')),
+  // The page was rebuilt under the viewer: a video peer is on the dead one.
+  restart: z.optional(z.boolean()),
 });
 
 const hostAwayMessageSchema = z.object({ type: z.literal('host_away') });
@@ -412,14 +414,6 @@ export function parseBrowserWsMessage(value: unknown): ParseResult {
   return { ok: false, error };
 }
 
-/** Serializza e spedisce: va bene sia sul ServerWebSocket di Bun sia sul WebSocket del browser. */
-export function sendBrowserWsMessage<T extends { send: (data: string) => void }>(
-  ws: T,
-  msg: BrowserWsMessage,
-): void {
-  ws.send(JSON.stringify(msg));
-}
-
 /**
  * `/ws/browser/:contextId?executor=1`: the socket says, at open, that it is a
  * native pane's executor and will send `register_native_executor`. Until the
@@ -427,6 +421,13 @@ export function sendBrowserWsMessage<T extends { send: (data: string) => void }>
  * a navigation sent in between would drive a headless context, not the pane.
  */
 export const NATIVE_EXECUTOR_PARAM = 'executor';
+/** An executor with no surface behind it: a real pane takes over from it. */
+export const BACKGROUND_HOST_PARAM = 'background';
+/**
+ * What it hosts. `card`: a card's tab nobody mounted, so not an attached pane.
+ * `filed`: a page kept in its chat's window, which counts as one.
+ */
+export type BackgroundHostKind = 'card' | 'filed';
 
 /** Viewer remembers that this context was hosted before the server restarted. */
 export const NATIVE_HOST_PARAM = 'host';

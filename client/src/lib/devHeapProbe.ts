@@ -43,7 +43,7 @@
  */
 
 import { collectFeatureWeights } from './featureWeight';
-import { fetchProbeState, readProbeArming, readProbeSnapshot, writeProbeState } from './devProbeProtocol';
+import { fetchProbeState, readProbeArming, writeProbeState } from './devProbeProtocol';
 import { DetachedTracker, observeDetached, type DetachedReport } from './detachedCensus';
 import { subscribeFrames } from './wsFrameBus';
 
@@ -366,10 +366,19 @@ export function initDevHeapProbe(): () => void {
     return [arming, previous];
   };
 
-  // The first look reads the boot snapshot (no request); a retry reads the live rows.
+  // The first look takes the flag from the boot snapshot, so an unarmed boot costs
+  // no request. The RESULT is never in that snapshot (the server leaves it out,
+  // `UI_STATE_INIT_EXCLUDED_PREFIXES`): reading it there made every reload start
+  // the series from zero and overwrite the samples already taken.
+  const readBoot = async (): Promise<[Record<string, unknown> | null, unknown]> => {
+    const arming = await readProbeArming(FLAG_KEY);
+    return [arming, arming ? await fetchProbeState(RESULT_KEY) : undefined];
+  };
+
+  // A retry reads both rows live: the snapshot is frozen at boot.
   const attempt = (live: boolean): void => {
     retry = null;
-    const read = live ? readLive() : Promise.all([readProbeArming(FLAG_KEY), readProbeSnapshot(RESULT_KEY)]);
+    const read = live ? readLive() : readBoot();
     void read.then(([arming, previous]) => {
       if (!arming || stopped) return;
       start(planRun(arming, previous, probeWindowId(), Date.now()));

@@ -96,6 +96,34 @@ const SENZA_CORPO = new Set([101, 204, 205, 304]);
  *  far crescere. */
 const MAX_CORPO = 16 * 1024 * 1024;
 
+/**
+ * The largest slice one ranged GET asks the machine for.
+ *
+ * A player opens a video with `bytes=0-`, which asks for the whole file: above
+ * `MAX_CORPO` that answer is refused, and the clip never starts. HTTP allows a
+ * 206 shorter than what was asked, and the player requests the rest from there.
+ * Well below the ceiling because `SCADENZA_MS` covers the whole slice, and a
+ * slow uplink has to get it through in time.
+ */
+const MAX_RANGE_BYTES = 4 * 1024 * 1024;
+
+/**
+ * A `range` header narrowed to at most `max` bytes. Anything that already fits,
+ * or is not a single well-formed range, comes back as it was: judging it is the
+ * machine's job.
+ */
+function capRange(value: string, max: number): string {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(value.trim());
+  if (!m) return value;
+  const [, first, last] = m;
+  // `-N`: the last N bytes.
+  if (!first) return Number(last) > max ? `bytes=-${max}` : value;
+  const start = Number(first);
+  const end = last ? Number(last) : Infinity;
+  if (!Number.isSafeInteger(start + max) || end - start < max) return value;
+  return `bytes=${start}-${start + max - 1}`;
+}
+
 /** Quante risposte possono essere in volo insieme. Una pagina apre decine di
  *  richieste in parallelo, quindi il tetto di serie del riassemblatore (64)
  *  sarebbe stretto proprio nel caso normale. */
@@ -106,6 +134,35 @@ const MAX_STREAM = 256;
  *  girare per sempre — che è il modo peggiore di guastarsi, perché non dice
  *  niente. */
 const SCADENZA_MS = 30_000;
+
+/** How long the machine wire may stay completely silent, with a ranged GET
+ *  pending, before the wire is presumed dead. A Durable Object that has been
+ *  moved or reset can keep serving its in-flight requests without ever being
+ *  told that the socket is gone: silence is then the only symptom. It is only a
+ *  symptom: a slow machine is silent too. */
+const SILENT_WIRE_MS = 2_500;
+
+/** How many times silence alone may have a request sent again. Each time the
+ *  threshold doubles, so a slow machine is not reset for ever; past this the
+ *  request waits for its normal deadline. */
+const MAX_SILENT_REPLAYS = 2;
+
+/** Response header of the bridge: the request may be sent again, because the
+ *  wire `dropped` or because it has been `silent`. Read and removed by the
+ *  Worker, which counts the two apart. */
+export const WIRE_LOST_HEADER = "x-relay-wire-lost";
+
+/** Request header the Worker puts on a further attempt: how many of the
+ *  earlier ones were given up for silence. Never forwarded to the machine. */
+export const REPLAY_HEADER = "x-relay-replay";
+
+/**
+ * Only a ranged GET is ever sent twice, or waits for the machine to come back:
+ * it reads a file, so it has no side effect and it answers quickly, and the
+ * player asking for it stalls on an error. Everything else fails at once.
+ */
+export const isReplayable = (req: Request) =>
+  req.method === "GET" && req.headers.has("range") && req.headers.get("upgrade") !== "websocket";
 
 /**
  * Quanti socket vivi insieme si portano su questa sessione.
@@ -195,7 +252,11 @@ export interface PonteOpts {
   max?: number;
   maxCorpo?: number;
   maxRisposta?: number;
+  /** Slice size for ranged GETs; never above the response ceiling. */
+  maxRangeBytes?: number;
   scadenzaMs?: number;
+  /** See `SILENT_WIRE_MS`. */
+  silentWireMs?: number;
   /** Quanti socket vivi insieme. Abbassabile nei test: provare un tetto
    *  aprendo sedici socket è un test che nessuno legge. */
   maxSocket?: number;
@@ -219,6 +280,14 @@ function dillo(stato: number, testo: string): Response {
       "x-robots-tag": "noindex, nofollow",
     },
   });
+}
+
+/** The wire to the machine went down, or went silent, while this request was
+ *  waiting. */
+function wireLost(req: Request, why: "dropped" | "silent"): Response {
+  const res = dillo(502, "The connection to the installation dropped.");
+  if (isReplayable(req)) res.headers.set(WIRE_LOST_HEADER, why);
+  return res;
 }
 
 /** La macchina non è collegata. Sta qui e non nel Durable Object perché è la
@@ -419,8 +488,13 @@ export function creaPonte(opts: PonteOpts) {
   const max = Math.min(opts.max ?? TUBO_BYTE_PER_FRAME, TUBO_BYTE_PER_FRAME);
   const maxCorpo = opts.maxCorpo ?? MAX_CORPO;
   const maxRisposta = opts.maxRisposta ?? MAX_CORPO;
+  const maxRangeBytes = Math.min(opts.maxRangeBytes ?? MAX_RANGE_BYTES, maxRisposta);
   const scadenzaMs = opts.scadenzaMs ?? SCADENZA_MS;
   const maxSocket = opts.maxSocket ?? MAX_SOCKET;
+  const silentWireMs = opts.silentWireMs ?? SILENT_WIRE_MS;
+  /** Restarts the silence timer of each watched request. Any frame from the
+   *  machine counts: a response queued behind another one is not a dead wire. */
+  const heard = new Set<() => void>();
 
   const prossimo = creaContatoreStream("guest");
   const rias = creaRiassemblatore({
@@ -430,7 +504,7 @@ export function creaPonte(opts: PonteOpts) {
   });
 
   /** Chi aspetta, per stream della RICHIESTA. */
-  const attese = new Map<number, (e: Esito | null) => void>();
+  const attese = new Map<number, (e: Esito | null | "lost") => void>();
   /** Da quale corsia di risposta si risale a quale richiesta. Serve perché una
    *  corsia può MORIRE, e allora chi aspetta va svegliato lo stesso: un `null`
    *  è una risposta, un'attesa per sempre no. */
@@ -588,7 +662,7 @@ export function creaPonte(opts: PonteOpts) {
     spegni(f, { versoBrowser: c });
   }
 
-  function consegna(re: number, e: Esito | null): void {
+  function consegna(re: number, e: Esito | null | "lost"): void {
     const risolvi = attese.get(re);
     if (!risolvi) return;
     attese.delete(re);
@@ -656,19 +730,21 @@ export function creaPonte(opts: PonteOpts) {
       // può vedere è la macchina, con le stesse regole della rete locale, e le
       // toglie lei quelle che non le spettano (`intestazioniRichiesta`).
       //
-      // UNA eccezione, e sta qui perché è l'unica cosa che la macchina non può
-      // decidere da sola: i cookie di un'ALTRA installazione. Di là non si
-      // distinguono dai propri (stesso nome, stessa origine), e girarglieli
-      // significherebbe mostrare a una macchina il gettone di sessione di
-      // un'altra. Vedi `soloCookieNostri`.
+      // Two exceptions. A `range` on a GET is narrowed to a slice that fits the
+      // response ceiling (see `MAX_RANGE_BYTES`), which only this end knows.
+      // And, the one the machine cannot decide on its own: the cookies of
+      // ANOTHER installation. Over there they look like its own (same name, same
+      // origin), and passing them on would show one machine the session token of
+      // another. See `soloCookieNostri`.
       const intestazioni: Intestazioni = [];
       for (const [n, v] of req.headers) {
+        if (n === REPLAY_HEADER) continue;
         if (n === "cookie") {
           const nostri = soloCookieNostri(v, installazione);
           if (nostri !== null) intestazioni.push([n, nostri]);
           continue;
         }
-        intestazioni.push([n, v]);
+        intestazioni.push([n, n === "range" && req.method === "GET" ? capRange(v, maxRangeBytes) : v]);
       }
 
       // L'indirizzo VERO di chi ha bussato. Qui e' l'unico posto che lo sa: la
@@ -683,7 +759,7 @@ export function creaPonte(opts: PonteOpts) {
         ...(vero ? { ip: vero } : {}),
       });
       const s = prossimo();
-      const risposta = new Promise<Esito | null>((res) => attese.set(s, res));
+      const risposta = new Promise<Esito | null | "lost">((res) => attese.set(s, res));
 
       for (const f of componiStream({ s, k: GENERE_RICHIESTA, h: testa, ...(corpo !== undefined ? { dati: corpo } : {}), max })) {
         manda(f);
@@ -693,10 +769,33 @@ export function creaPonte(opts: PonteOpts) {
       const attesa = new Promise<Esito | null | "scaduta">((res) => {
         scaduta = setTimeout(() => res("scaduta"), scadenzaMs);
       });
+      // A file read, so a long silence is not the machine thinking.
+      const silences = Number(req.headers.get(REPLAY_HEADER) ?? 0);
+      let silence: ReturnType<typeof setTimeout> | undefined;
+      let restart: (() => void) | undefined;
+      const silent = new Promise<"silent">((res) => {
+        if (!isReplayable(req) || !(silences < MAX_SILENT_REPLAYS)) return;
+        restart = () => {
+          clearTimeout(silence);
+          silence = setTimeout(() => res("silent"), silentWireMs * 2 ** silences);
+        };
+        heard.add(restart);
+        restart();
+      });
       const via = seNeVa(req);
-      const e = await Promise.race([risposta, attesa, via.andato]);
+      const e = await Promise.race([risposta, attesa, via.andato, silent]);
       if (scaduta !== undefined) clearTimeout(scaduta);
+      clearTimeout(silence);
+      if (restart) heard.delete(restart);
       via.stacca();
+
+      if (e === "lost") return wireLost(req, "dropped");
+      if (e === "silent") {
+        // The machine may well be there: tell it to stop serving this one.
+        attese.delete(s);
+        manda({ f: "reset", s, motivo: "aborted" });
+        return wireLost(req, "silent");
+      }
 
       // Le due rinunce fanno la STESSA cosa di là, e cambia solo chi ha smesso
       // di aspettare per primo: qui la scadenza, lì chi aveva chiesto. Ciò che
@@ -842,6 +941,7 @@ export function creaPonte(opts: PonteOpts) {
 
     /** Un `payload` in arrivo dalla macchina, per QUESTA sessione. */
     ricevi(payload: string): void {
+      for (const restart of heard) restart();
       const f = leggiFramePayload(payload);
       // Un frame storto non è un'eccezione a metà di un `onmessage`: è uno
       // stream che muore, e gli altri continuano.
@@ -915,7 +1015,7 @@ export function creaPonte(opts: PonteOpts) {
      * girerebbe mezzo minuto per dire alla fine la cosa che si sapeva già.
      */
     abbandona(): void {
-      for (const re of [...attese.keys()]) consegna(re, null);
+      for (const re of [...attese.keys()]) consegna(re, "lost");
       daRisposta.clear();
       // …e i socket non sono diversi: un filo che resta aperto verso una
       // macchina che non c'è più è la cosa che somiglia di più a funzionare

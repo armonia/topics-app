@@ -1,38 +1,49 @@
-import { CircleAlert } from 'lucide-react';
-import { useT } from '../../hooks/useT';
-import { SEGNALE_ATTESA } from '../Sidebar/chromeSignals';
+import { useMemo, useState } from 'react';
+import { answersText } from '../../../../shared/board';
+import { QuestionsDeck } from '../Chat/QuestionsDeck';
+import { cardQuestion } from './cardQuestion';
+
+interface Asked { question: string; options: readonly string[] }
 
 /**
- * «Ti chiede»: the one question a card in Review waits on, with its choices as
- * buttons (the recommended one first). Amber frame; renders
- * nothing when there is no open question, so «needs you» is never claimed
- * without one.
+ * What a card in Review waits on, drawn by the same deck card the
+ * chat uses (options, free answer, the same look). Renders nothing when there
+ * is no open question, so «needs you» is never claimed without one.
  */
-export function AskBox({ question, options, busy, onAnswer }: {
+export function AskBox({ taskId, question, options, more, busy, consent, onAnswer }: {
+  /** Whose question it is: the half-written answer is kept per card. */
+  taskId: string;
   question: string | null;
   options: readonly string[];
+  /** The other questions of the same ask: one after the other, and the answers leave together. */
+  more: readonly Asked[];
   busy: boolean;
-  onAnswer: (option: string) => void;
+  /** Any of the questions commits the person: the answers leave together. */
+  consent: boolean;
+  onAnswer: (answer: string) => void;
 }) {
-  const tr = useT();
+  const steps = useMemo<Asked[]>(() => (question ? [{ question, options }, ...more] : []), [question, options, more]);
+  const [given, setGiven] = useState<{ of: string | null; answers: string[] }>({ of: question, answers: [] });
+  const answers = given.of === question ? given.answers : [];
+  const step = Math.min(answers.length, Math.max(0, steps.length - 1));
+  const questions = useMemo(() => {
+    const now = steps[step];
+    return now ? [cardQuestion(`task-ask:${taskId}${step ? `:${step}` : ''}`, now.question, now.options, true)] : [];
+  }, [taskId, steps, step]);
   if (!question) return null;
-  const choices = options;
   return (
-    <div data-testid="task-ask-box" className="flex flex-col gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-2">
-      <span className={`flex items-center gap-1 text-mini font-medium ${SEGNALE_ATTESA}`}>
-        <CircleAlert className="h-3 w-3 shrink-0" aria-hidden />{tr('board.task.asksYou')}
-      </span>
-      <p className="break-words text-body-lg leading-5 text-app-text">{question}</p>
-      {choices.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {choices.map((opt, i) => (
-            <button key={opt} type="button" disabled={busy} data-testid="task-ask-option" onClick={() => onAnswer(opt)}
-              className={`rounded border px-2.5 py-1.5 text-left text-compact leading-4 text-app-text disabled:opacity-50 coarse:min-h-11 ${i === 0 ? 'border-amber-500/60 bg-amber-500/20 hover:bg-amber-500/30' : 'border-app-border bg-white/5 hover:bg-white/10'}`}>
-              {opt}
-            </button>
-          ))}
-        </div>
-      )}
+    <div data-testid="task-ask-box" className="-mx-2">
+      <QuestionsDeck
+        questions={questions}
+        consent={consent}
+        onAnswer={async (_q, answer) => {
+          if (busy) throw new Error('busy');
+          const all = [...answers, answer];
+          if (all.length < steps.length) { setGiven({ of: question, answers: all }); return; }
+          setGiven({ of: question, answers: [] });
+          onAnswer(steps.length > 1 ? answersText(steps.map((s, i) => ({ question: s.question, answer: all[i]! }))) : answer);
+        }}
+      />
     </div>
   );
 }

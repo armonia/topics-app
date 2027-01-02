@@ -4,7 +4,7 @@
  *
  *   - «Now»: the groups of `bellGroups`, in their one order: «Decide» (the
  *     waits of Topics and the hub's items together, deadlines first), «Broken»,
- *     «Quotas and accounts», «To look at», «Finished» (each with «Mark seen»,
+ *     «Quotas and accounts», «To look at», «System», «Finished» (each with «Mark seen»,
  *     and «Mark all seen» on its heading). An empty group is not drawn; a
  *     group of the hub's warnings shows five rows and «N more». A row of chips
  *     on top jumps to a group, a band says when the hub stopped answering.
@@ -24,15 +24,15 @@
  * targets, and a swipe to the left on a finished row marks it seen.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChildWorkMeter } from '../Board/ChildWorkMeter';
+import { AgentMeter } from '../Board/WorkMeter';
 import { DoorSheetHeader } from '../Shared/DoorSheet';
-import { atTopAttrs } from '../../lib/doorSheet';
 import {
-  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, ChevronDown, CircleAlert, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest, Hand,
-  MessageCircleQuestion, MessageSquare, PauseCircle, Settings, ShieldAlert, SquareCheck, TerminalSquare,
+  Bot, CalendarClock, Check, Copy, ExternalLink, Link, ShieldCheck, ShieldX, CircleAlert, Ellipsis, CircleCheck, CircleX, ClipboardCheck, CloudOff, Eye, Gauge, GitPullRequest,
+  MessageSquare, PauseCircle, Scale, Settings, ShieldAlert, SquareCheck, Stethoscope, TerminalSquare,
   type LucideIcon,
 } from 'lucide-react';
 import type { WSMessage } from '../../types';
+import '../../lib/i18n-bell-words';
 import { useT } from '../../hooks/useT';
 import { useMobile } from '../../hooks/useMobile';
 import { useNotificationHistory } from '../../hooks/useNotificationHistory';
@@ -41,29 +41,40 @@ import { useTabNotifications } from '../../hooks/useTabNotifications';
 import { rereadBellExtras } from '../../state/bellExtras';
 import { chatApi } from '../../lib/api';
 import { sendAttentionSeenItems } from '../../state/attention';
-import { markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
+import { isFailedRound, markAllSeenItems, quietItemsOf, type InboxItem, type InboxKind, type InboxModel, type InboxQuietItem } from '../../lib/inboxModel';
 import { useActiveAgentRows } from '../../state/signals';
+import { SparkLoader } from '../Layout/StreamingIndicator';
 import { useOutsideAgents } from '../../state/atWork';
 import { useAttentionRows } from '../../state/attention';
 import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
-import { BELL_GROUP_PREVIEW, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
+import { bellSum, numberWords, type BellEntry, type BellGroup, type BellGroupKey } from '../../lib/bellGroups';
 import type { HubLiveTopic } from '../../state/hubLive';
 import type { HistoryFilter } from '../../lib/bellHistory';
-import { openDeepLinkInApp } from '../../lib/deepLinkEntry';
+import { bellText } from '../../lib/bellText';
+import { channelName } from '../../lib/channelColumn';
+import { cleanPreviewText } from '../../state/topicPreviews';
+import { openSubject } from '../../lib/openSubject';
 import { openUserMenu } from '../../lib/openUserMenu';
-import { WARNING_TEXT, DANGER_TEXT } from '../../lib/popoverStyles';
-import { STATUS_CHIP, STATUS_DOT } from '../../lib/statusVisual';
+import { DANGER_TEXT } from '../../lib/popoverStyles';
+import { STATUS_DOT } from '../../lib/statusVisual';
+import { FACT_SIGNALS, NEUTRAL_CHIP, signOf } from '../../lib/rowState';
 import { useSharedNow } from '../../state/useSharedNow';
 import { BellTime, HubRow, RowShell, useBellButton } from './BellRows';
+import { RowActions } from './BellRowActions';
 import { History } from './BellHistory';
-import { MailWaitsList } from '../MailWaits/MailWaitsList';
+import { StaleList } from './BellStale';
+import { CardRow, QuestionRow } from './BellAskRows';
+import { FailedJobRow } from './BellFailedRow';
+import { AgentWaits, useAgentWaitsCount } from './BellWaits';
 import { EmptyState } from '../../ui/primitives/EmptyState';
 import { Button } from '../../ui/primitives/Button';
 import { useCopyWithToast, useObjectMenu } from '../Shared/ObjectMenu';
 import { WithObjectMenu } from '../Shared/WithObjectMenu';
+import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
+const ASKS = FACT_SIGNALS['needs-you'];
 const REASON_ICON: Record<string, LucideIcon> = {
-  question: MessageCircleQuestion,
+  question: ASKS.sign!,
   permission: ShieldAlert,
   plan: ClipboardCheck,
   review: GitPullRequest,
@@ -78,39 +89,22 @@ const KIND_ICON: Record<InboxKind, LucideIcon> = { chat: MessageSquare, terminal
 type Tab = 'now' | 'history';
 
 /** How each group is headed: its icon, its colour, its words. */
-const GROUP_HEAD: Record<BellGroupKey, { icon: LucideIcon; tone: string; label: string }> = {
-  decide: { icon: Hand, tone: WARNING_TEXT, label: 'inbox.section.waiting' },
-  broken: { icon: CircleX, tone: DANGER_TEXT, label: 'bell.group.broken' },
-  quota: { icon: Gauge, tone: 'text-app-text-muted', label: 'bell.group.quota' },
-  look: { icon: Eye, tone: 'text-app-text-muted', label: 'bell.group.look' },
-  finished: { icon: CircleCheck, tone: 'text-app-text-muted', label: 'inbox.section.finished' },
+const GROUP_HEAD: Record<BellGroupKey | 'waits', { icon: LucideIcon; label: string }> = {
+  waits: { icon: signOf('waiting')!, label: 'bell.group.waits' },
+  irreversible: { icon: ShieldAlert, label: 'bell.group.irreversible' },
+  chat: { icon: ASKS.going!, label: 'bell.group.chat' },
+  visual: { icon: Eye, label: 'bell.group.visual' },
+  decisions: { icon: Scale, label: 'bell.group.decisions' },
+  similar: { icon: Copy, label: 'bell.group.similar' },
+  sorted: { icon: Bot, label: 'bell.group.sorted' },
+  stale: { icon: CalendarClock, label: 'bell.group.stale' },
+  cards: { icon: SquareCheck, label: 'bell.group.cards' },
+  broken: { icon: CircleX, label: 'bell.group.broken' },
+  automations: { icon: CalendarClock, label: 'bell.group.automations' },
+  look: { icon: CircleAlert, label: 'bell.group.warnings' },
+  quota: { icon: Gauge, label: 'bell.chip.quota' },
+  system: { icon: Stethoscope, label: 'system.row' },
 };
-
-/** The chip of a group, in the row on top: its short name. */
-const GROUP_CHIP: Record<BellGroupKey, string> = {
-  decide: 'inbox.section.waiting',
-  broken: 'bell.group.broken',
-  quota: 'bell.chip.quota',
-  look: 'bell.group.look',
-  finished: 'inbox.section.finished',
-};
-
-/** The chips of the two groups that ask something carry their colour; the others are neutral. */
-const CHIP_TONE: Partial<Record<BellGroupKey, string>> = {
-  decide: STATUS_CHIP.wait,
-  broken: STATUS_CHIP.danger,
-};
-
-/** The testids the inbox's specs already read: the two groups of before keep theirs. */
-const GROUP_TEST_ID: Partial<Record<BellGroupKey, string>> = { decide: 'inbox-waiting', finished: 'inbox-finished' };
-
-/** Opens a subject where it waits: the chat, the card's drawer, the terminal's pane. */
-function openSubject(item: Pick<InboxItem, 'kind' | 'id' | 'title' | 'url'>): void {
-  if (item.url) { openDeepLinkInApp(item.url); return; }
-  if (item.kind === 'terminal') {
-    window.dispatchEvent(new CustomEvent('topics:open-terminal-pane', { detail: { sessionId: item.id, name: item.title } }));
-  }
-}
 
 export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = null }: {
   model: InboxModel;
@@ -127,10 +121,15 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   const history = useNotificationHistory(onWSMessage);
   const reloadHistory = history.reload;
   useEffect(() => { if (tab === 'history') reloadHistory(); }, [tab, reloadHistory]);
+  // One scroller for the two tabs: each starts from its top, not from where the other was left.
+  useEffect(() => { listRef.current?.scrollTo({ top: 0 }); }, [tab]);
   // THE LEDGER the button counts: the same groups, so «Ora» says the button's number.
   const { bell } = useTabNotifications();
-  const { groups, total: nowCount } = bell;
+  const { layout, total: nowCount } = bell;
+  const partial = bell.hub.present && !bell.hub.answering;
   const { present, answering, downSince, unread, jarvis } = bell.hub;
+  const agentWaits = useAgentWaitsCount();
+  const about = numberWords(layout, tr);
   // WHO IS AT WORK, the foot: the same rows and the same number as the identity
   // pill and System's «Agenti e lavori» (`state/atWork`), outside Topics included.
   const agentRows = useActiveAgentRows(useTerminalSessions(), useTopics());
@@ -172,10 +171,8 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
   }, [onClose]);
   const markSeen = useCallback((item: InboxItem) => sendAttentionSeenItems([item.seen]), []);
   const markAll = useCallback(() => sendAttentionSeenItems(markAllSeenItems(model)), [model]);
-  const jumpTo = useCallback((key: BellGroupKey) => {
-    listRef.current?.querySelector<HTMLElement>(`[data-bell-group="${key}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-  }, []);
-
+  // A focus moved by code after a click is no `:focus-visible` in WebKit, the engine of the Mac app: the row a key lands on says it is.
+  const focusByKey = (el: HTMLElement | null | undefined) => el?.focus({ preventScroll: false, focusVisible: true } as FocusOptions);
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const rows = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
     const at = rows.indexOf(document.activeElement as HTMLElement);
@@ -183,7 +180,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       e.preventDefault();
       if (!rows.length) return;
       const next = e.key === 'ArrowDown' ? Math.min(rows.length - 1, at + 1) : Math.max(0, at - 1);
-      rows[at === -1 ? 0 : next].focus();
+      focusByKey(rows[at === -1 ? 0 : next]);
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -191,22 +188,35 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       setTab((t) => (t === 'now' ? 'history' : 'now'));
       return;
     }
-    if ((e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey && !e.altKey && tab === 'now') {
+    if ((e.key === 'e' || e.key === 'E') && !e.metaKey && !e.ctrlKey && !e.altKey && tab === 'history') {
       e.preventDefault();
-      if (e.shiftKey) { markAll(); return; }
+      // The focus stays in the panel: on the row that takes the place of the marked one, or on the list.
+      const refocus = (from: number) => requestAnimationFrame(() => {
+        const after = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
+        focusByKey(after[Math.min(from, after.length - 1)] ?? listRef.current);
+      });
+      if (e.shiftKey) {
+        markAll();
+        // Now, not when the rows leave: a focused row that unmounts takes the keys with it.
+        listRef.current?.focus();
+        return;
+      }
       const subject = rows[at]?.dataset.subject;
       const item = model.finished.find((f) => f.subject === subject);
       if (!item) return;
       markSeen(item);
-      // The focus stays in the list: on the row that takes the place of this one.
-      requestAnimationFrame(() => {
-        const after = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-inbox-row]') ?? [])];
-        (after[Math.min(at, after.length - 1)] ?? listRef.current)?.focus();
-      });
+      refocus(at);
     }
   };
 
   // Tabs and settings: in the phone's door sheet header, or in the desktop card's head.
+  const row = (entry: BellEntry, first: boolean) => (entry.source === 'topics' && isFailedRound(entry.item)
+    ? <FailedJobRow key={entry.key} item={entry.item} first={first} onOpen={openItem} />
+    : entry.source === 'topics' ? <DecideRow key={entry.key} item={entry.item} first={first} onOpen={openItem} />
+    : entry.source === 'card' ? <CardRow key={entry.key} entry={entry} first={first} onNavigate={onClose} />
+    : entry.source === 'open-question' ? <QuestionRow key={entry.key} entry={entry} first={first} onNavigate={onClose} />
+    : <HubRow key={entry.key} entry={entry} first={first} onNavigate={onClose} onShowAccounts={showAccounts} jarvis={jarvis} />);
+
   const headerActions = (
     <>
         <div role="tablist" aria-label={tr('inbox.title')} className={`ml-auto flex items-center gap-0.5 rounded-md bg-app-fill-subtle ${isTouch ? '' : 'p-0.5'}`}>
@@ -224,7 +234,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
               }`}
             >
               {tr(t === 'now' ? 'inbox.tab.now' : 'inbox.tab.history')}
-              {t === 'now' && nowCount > 0 && <span className="text-app-text-muted tabular-nums" data-testid="inbox-now-count">{nowCount}</span>}
+              {t === 'now' && (nowCount > 0 || partial) && <span className="text-app-text-muted tabular-nums" title={about} data-testid="inbox-now-count">{nowCount}{partial ? '+' : ''}</span>}
             </button>
           ))}
         </div>
@@ -261,12 +271,11 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
       )}
       {tab === 'now' && present && !answering && <HubDownBand />}
       {tab === 'now' && unread.length > 0 && <HubUnreadBand topics={unread} />}
-      {tab === 'now' && groups.length > 1 && <GroupChips groups={groups} onPick={jumpTo} />}
 
-      <div ref={listRef} tabIndex={-1} role="tabpanel" {...(isMobile ? atTopAttrs : {})} className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'edge-fade flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
+      <div ref={listRef} tabIndex={-1} role="tabpanel" className={`overflow-y-auto overscroll-contain min-h-0 outline-none ${isMobile ? 'door-sheet-scroll flex-1' : ''}`} data-testid={`inbox-panel-${tab}`}>
         {tab === 'now' ? (
           <>
-            {groups.length === 0 && (isTouch ? (
+            {layout.total === 0 && (isTouch ? (
               // On a phone the sheet's empty place is the design system's one, as on every other phone view.
               <div data-testid="inbox-empty">
                 <EmptyState
@@ -285,43 +294,65 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
                   type="button"
                   tabIndex={-1}
                   onClick={() => setTab('history')}
-                  className="flex-shrink-0 font-medium text-primary hover:underline"
+                  className="tap-expand flex-shrink-0 font-medium text-blue-800 dark:text-blue-300 hover:underline"
                   data-testid="inbox-empty-history"
                 >
                   {tr('inbox.tab.history')}
                 </button>
               </div>
             ))}
-            {groups.map((g, gi) => (
-              <GroupSection
-                key={g.key}
-                group={g}
-                action={g.key === 'finished' ? (
-                  <button
-                    type="button"
-                    onClick={markAll}
-                    className={`ml-auto flex items-center gap-1 ${isTouch ? 'h-11 px-2 text-prose' : 'h-5 pr-0.5 text-compact'} normal-case tracking-normal font-medium text-app-text-secondary hover:text-app-text transition-colors`}
-                    data-testid="inbox-mark-all"
-                    title={tr('inbox.markAll.hint')}
-                  >
-                    {tr('inbox.markAll')}
-                  </button>
-                ) : null}
-              >
-                {(entry, i) => {
-                  const first = gi === 0 && i === 0;
-                  if (entry.source === 'topics') {
-                    return g.key === 'finished'
-                      ? <FinishedRow key={entry.key} item={entry.item} first={first} onOpen={openItem} onMarkSeen={markSeen} />
-                      : <DecideRow key={entry.key} item={entry.item} first={first} onOpen={openItem} />;
-                  }
-                  return <HubRow key={entry.key} entry={entry} first={first} onNavigate={onClose} onShowAccounts={showAccounts} jarvis={jarvis} />;
-                }}
-              </GroupSection>
-            ))}
-            <MailWaitsList />
+            {layout.top.length > 0 && (
+              <section data-testid="inbox-waiting" data-count={layout.top.length}>
+                <SectionHead label={tr('bell.top')} count={layout.top.length} />
+                <ul>{layout.top.map((entry, i) => row(entry, i === 0))}</ul>
+              </section>
+            )}
+            {layout.failed.length > 0 && (
+              <section data-testid="bell-failed" data-count={layout.failed.length}>
+                <SectionHead label={tr('bell.failed.section')} count={layout.failed.length} />
+                <ul>{layout.failed.map((entry, i) => row(entry, i === 0 && layout.top.length === 0))}</ul>
+              </section>
+            )}
+            {layout.groups.length > 0 && (
+              <section data-testid="bell-then" data-count={bellSum(layout.groups)}>
+                <SectionHead label={tr('bell.then')} count={bellSum(layout.groups)} />
+                {layout.groups.map((g) => <Fold key={g.key} group={g}>{() => <ul>{g.entries.map((e) => row(e, false))}</ul>}</Fold>)}
+              </section>
+            )}
+            {layout.other.length + agentWaits > 0 && (
+              <OtherSection count={`${bellSum(layout.other) + agentWaits}${partial ? '+' : ''}`}>
+                {layout.other.map((g) => (
+                  <Fold key={g.key} group={g}>
+                    {() => (
+                      <>
+                        <ul>{g.entries.filter((e) => g.key !== 'stale' || e.source !== 'waiting').map((e) => row(e, false))}</ul>
+                        {g.key === 'stale' && <StaleList entries={g.entries} />}
+                      </>
+                    )}
+                  </Fold>
+                ))}
+                {agentWaits > 0 && <Fold group={{ key: 'waits', count: agentWaits }}>{() => <AgentWaits />}</Fold>}
+              </OtherSection>
+            )}
           </>
         ) : (
+          <>
+          {layout.finished.length > 0 && (
+            <section data-testid="inbox-finished" data-count={layout.finished.length}>
+              <SectionHead label={tr('bell.history.finished')} count={layout.finished.length}>
+                <button
+                  type="button"
+                  onClick={markAll}
+                  className={`ml-auto flex items-center gap-1 ${isTouch ? 'h-11 px-2 text-prose' : 'h-5 pr-0.5 text-compact'} normal-case tracking-normal font-medium text-app-text-secondary hover:text-app-text transition-colors`}
+                  data-testid="inbox-mark-all"
+                  title={tr('inbox.markAll.hint')}
+                >
+                  {tr('inbox.markAll')}
+                </button>
+              </SectionHead>
+              <ul>{layout.finished.map((item, i) => <FinishedRow key={item.subject} item={item} first={i === 0} onOpen={openItem} onMarkSeen={markSeen} />)}</ul>
+            </section>
+          )}
           <History
             rows={history.rows}
             diary={diary.rows}
@@ -336,6 +367,7 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
             filter={historyFilter}
             setFilter={setHistoryFilter}
           />
+          </>
         )}
       </div>
       <QuietLine working={working} outside={outside} hubDown={present && !answering} downSince={downSince} onClose={onClose} />
@@ -344,79 +376,68 @@ export default function InboxPanel({ model, onWSMessage, onClose, tabRequest = n
 }
 
 /** The row of chips on top of «Now»: one per group, with its count, a click scrolls to it. */
-function GroupChips({ groups, onPick }: { groups: BellGroup[]; onPick: (key: BellGroupKey) => void }) {
-  const tr = useT();
+function SectionHead({ label, count, children }: { label: string; count: number; children?: ReactNode }) {
   const { isTouch } = useMobile();
   return (
-    <div className={`flex gap-1 overflow-x-auto flex-shrink-0 border-b border-app-border/60 ${isTouch ? 'px-2 py-1.5' : 'px-3 py-1.5'}`} style={{ scrollbarWidth: 'none' }} data-testid="bell-chips">
-      {groups.map((g) => (
-        <button
-          key={g.key}
-          type="button"
-          tabIndex={-1}
-          onClick={() => onPick(g.key)}
-          className={`flex items-center gap-1.25 whitespace-nowrap flex-shrink-0 ${isTouch ? 'h-11 px-2.5' : 'h-6 px-2'} rounded-xs text-compact font-medium transition-colors ${CHIP_TONE[g.key] ?? 'bg-app-fill-subtle text-app-text-secondary hover:text-app-text'}`}
-          data-testid="bell-chip"
-          data-group={g.key}
-          data-count={g.entries.length}
-        >
-          <span className={`tabular-nums font-semibold ${CHIP_TONE[g.key] ? '' : 'text-app-text'}`}>{g.entries.length}</span>
-          {tr(GROUP_CHIP[g.key])}
-        </button>
-      ))}
+    <h3 className={`flex items-center gap-1.5 ${isTouch ? 'h-8.5 px-3.5 pt-1 text-compact' : 'h-6.5 px-3 pt-0.5 text-mini'} font-semibold uppercase tracking-[.04em] text-app-text-muted`}>
+      {label}
+      <span className="tabular-nums font-medium tracking-normal">{count}</span>
+      {children}
+    </h3>
+  );
+}
+
+const FOLD_ROW = 'w-full flex items-center gap-2.5 text-left text-app-text hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors';
+
+/** A group closed to one line: its number is what it opens. */
+function Fold({ group, children }: { group: BellGroup | { key: 'waits'; count: number }; children: () => ReactNode }) {
+  const tr = useT();
+  const { isTouch } = useMobile();
+  const [open, setOpen] = useState(false);
+  const { icon: Icon, label } = GROUP_HEAD[group.key];
+  const count = 'entries' in group ? group.entries.length : group.count;
+  return (
+    <div data-testid={`bell-group-${group.key}`} data-bell-group={group.key} data-count={count}>
+      <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-fold">
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
+        <Icon size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
+        <span className="min-w-0 flex-1">{tr(label)}</span>
+        <span className="tabular-nums text-app-text-muted">{count}</span>
+      </button>
+      {open && children()}
     </div>
   );
 }
 
-/** One group: heading with icon and count, the first rows and «N more» for a group of the hub's warnings. */
-function GroupSection({ group, action, children }: {
-  group: BellGroup;
-  action: ReactNode;
-  children: (entry: BellGroup['entries'][number], index: number) => ReactNode;
-}) {
+/** Everything that asks nothing now, on one closed line at the foot. */
+function OtherSection({ count, children }: { count: string; children: ReactNode }) {
   const tr = useT();
   const { isTouch } = useMobile();
-  const [all, setAll] = useState(false);
-  const head = GROUP_HEAD[group.key];
-  const Icon = head.icon;
-  // Only the hub's own groups fold: a wait for the person is never one click away.
-  const capped = group.key !== 'finished' && group.key !== 'decide' && !all && group.entries.length > BELL_GROUP_PREVIEW;
-  const shown = capped ? group.entries.slice(0, BELL_GROUP_PREVIEW) : group.entries;
+  const [open, setOpen] = useState(false);
   return (
-    <section className="pt-px pb-0.75" data-testid={GROUP_TEST_ID[group.key] ?? `bell-group-${group.key}`} data-bell-group={group.key} data-count={group.entries.length}>
-      <h3 className={`flex items-center gap-1.5 ${isTouch ? 'h-8.5 px-3.5 pt-1 text-compact' : 'h-6.5 px-3 pt-0.5 text-mini'} font-semibold uppercase tracking-[.04em] ${head.tone}`}>
-        <Icon size={13} aria-hidden="true" />
-        {tr(head.label)}
-        <span className="tabular-nums font-medium tracking-normal">{group.entries.length}</span>
-        {action}
-      </h3>
-      <ul>{shown.map((entry, i) => children(entry, i))}</ul>
-      {capped && (
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={() => setAll(true)}
-          className={`w-full flex items-center gap-1.5 pl-10 ${isTouch ? 'h-11' : 'h-7'} text-mini font-medium text-app-text-secondary hover:text-app-text hover:bg-app-hover transition-colors`}
-          data-testid="bell-more"
-        >
-          <ChevronDown size={12} aria-hidden="true" />
-          {tr('bell.more', { n: group.entries.length - BELL_GROUP_PREVIEW })}
-        </button>
-      )}
+    <section className="mt-1 border-t border-app-border/60" data-testid="bell-other">
+      <button type="button" data-inbox-row="" tabIndex={-1} aria-expanded={open} onClick={() => setOpen((v) => !v)} className={`${FOLD_ROW} ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'}`} data-testid="bell-other-toggle">
+        <FoldArrow open={open} className="-mr-1 text-app-text-muted" />
+        <Ellipsis size={15} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
+        <span className="min-w-0 flex-1">{tr('bell.other')}</span>
+        <span className="tabular-nums text-app-text-muted">{count}</span>
+      </button>
+      {open && <div className="pl-3">{children}</div>}
     </section>
   );
 }
 
-/** The left edge of a row past which a swipe marks it seen. */
 const SWIPE_COMMIT_PX = 72;
 
 /** The words of a row of Topics that waits: what it asks on top, where it is under it. */
 function decideText(item: InboxItem, tr: ReturnType<typeof useT>): { title: string; detail: string | null } {
+  // A job's title is what it waits on: its name, and the step when it is a workflow.
+  if (item.kind === 'job') return { title: item.title, detail: tr(item.reason === 'parked' ? 'bell.topics.jobUnsigned' : 'bell.topics.jobAsks') };
   switch (item.reason) {
     case 'question':
-      return item.detail ? { title: item.detail, detail: item.title } : { title: item.title, detail: null };
+      return item.detail ? { title: bellText(item.detail, tr), detail: item.title } : { title: item.title, detail: null };
     case 'permission':
-      return item.detail ? { title: tr('bell.topics.permission', { tool: item.detail }), detail: item.title } : { title: item.title, detail: null };
+      return item.detail ? { title: tr('bell.topics.permission', { tool: bellText(item.detail, tr) }), detail: item.title } : { title: item.title, detail: null };
     case 'review':
       return { title: tr('bell.topics.review', { title: item.title }), detail: item.detail };
     case 'plan':
@@ -462,9 +483,10 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
     <RowShell
       attrs={{ 'data-testid': 'inbox-row', 'data-subject': item.subject, 'data-tier': item.tier }}
       icon={REASON_ICON[item.reason ?? ''] ?? KIND_ICON[item.kind]}
-      tint={WARNING_TEXT}
+      tint={ASKS.ink}
       first={first}
       onOpen={() => onOpen(item)}
+      wrap
       title={title}
       at={item.since}
       verbs={[
@@ -479,14 +501,15 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
         </>
       )}
       actions={permission ? (
-        <>
+        <RowActions main={(
           <button type="button" tabIndex={-1} disabled={busy} onClick={() => void decide('allow')} className={button.primary} data-testid="bell-allow">
             {tr('bell.action.allow')}
           </button>
+        )}>
           <button type="button" tabIndex={-1} disabled={busy} onClick={() => void decide('deny')} className={button.secondary} data-testid="bell-deny">
             {tr('bell.action.deny')}
           </button>
-        </>
+        </RowActions>
       ) : (
         <button type="button" tabIndex={-1} onClick={() => onOpen(item)} className={button.primary} data-testid="bell-answer">
           {tr(DECIDE_ACTION[item.reason ?? ''] ?? 'bell.open')}
@@ -495,6 +518,9 @@ function DecideRow({ item, first, onOpen }: { item: InboxItem; first: boolean; o
     />
   );
 }
+
+/** A chat's name without the state sign a channel wears in front of it, as the column writes it. */
+const finishedTitle = (name: string): string => channelName(name.replace(/^#\s*(?=\p{Extended_Pictographic})/u, '')).replace(/^[-\s]+(?=\S)/, '');
 
 /**
  * A row of «Finite»: one line (title, where and what, the time on the right)
@@ -508,11 +534,12 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const Icon = item.tier === 'error' ? CircleAlert : item.kind === 'card' ? SquareCheck : item.kind === 'terminal' ? TerminalSquare : CircleCheck;
   const tint = item.tier === 'error' ? DANGER_TEXT : 'text-app-text-tertiary';
-  const second = [
-    item.project,
-    item.detail,
-    item.unread > 1 ? tr('inbox.messages', { n: item.unread }) : null,
-  ].filter(Boolean).join(' · ') || tr(`inbox.reason.${item.reason ?? item.tier}`);
+  const title = finishedTitle(item.title);
+  const said = item.detail ? cleanPreviewText(item.detail) : '';
+  // A chat that ended with nothing to say is its name alone: how many messages it has is not what it said.
+  const second = said
+    ? [item.project, said, item.unread > 1 ? tr('inbox.messages', { n: item.unread }) : null].filter(Boolean).join(' · ')
+    : item.tier === 'error' ? tr('inbox.reason.error') : '';
 
   const swipe = {
     onPointerDown: (e: ReactPointerEvent) => { if (e.pointerType !== 'mouse') start.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; },
@@ -532,7 +559,7 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
   };
   const copy = useCopyWithToast();
   const rowMenu = useObjectMenu({
-    label: item.title,
+    label: title,
     testId: 'inbox-row-menu',
     items: [
       { id: 'open', label: tr('objectMenu.open'), icon: ExternalLink, run: () => onOpen(item) },
@@ -558,12 +585,13 @@ function FinishedRow({ item, first, onOpen, onMarkSeen }: { item: InboxItem; fir
           data-subject={item.subject}
           tabIndex={first ? 0 : -1}
           onClick={() => { if (dx === 0) onOpen(item); }}
-          className={`flex-1 min-w-0 flex items-center gap-2.5 text-left outline-none ${isMobile ? 'min-h-11 pl-3.5 pr-1' : 'min-h-7.5 pl-3 pr-1'}`}
+          className={`flex-1 min-w-0 flex items-center gap-2.5 text-left ${isMobile ? 'min-h-11 pl-3.5 pr-1' : 'min-h-7.5 pl-3 pr-1'}`}
         >
           <Icon size={isMobile ? 16 : 15} className={`flex-shrink-0 ${tint}`} aria-hidden="true" />
           <span className={`min-w-0 flex-1 ${isMobile ? 'block' : 'flex items-baseline gap-1.5'}`}>
-            <span className={`font-medium text-app-text truncate ${isMobile ? 'block text-body-lg leading-[19px]' : 'flex-shrink-0 max-w-[60%] text-compact'}`}>{item.title}</span>
-            <span className={`text-app-text-secondary truncate ${isMobile ? 'block text-prose' : 'flex-[1_1_auto] text-compact'}`}>{second}</span>
+            <span className={`font-medium text-app-text truncate ${isMobile ? 'block text-body-lg leading-[19px]' : `flex-[0_1_auto] min-w-0 text-compact ${second ? 'max-w-[80%]' : ''}`}`}>{title}</span>
+            {/* The name keeps its room: what was said takes what is left of the line. */}
+            {second && <span className={`text-app-text-secondary truncate ${isMobile ? 'block text-prose' : 'flex-[1_1_0%] min-w-0 text-compact'}`} data-testid="inbox-finished-said">{second}</span>}
           </span>
           <BellTime at={item.since} className={`ml-auto text-app-text-muted ${isMobile ? 'text-prose' : 'text-compact'}`} />
         </button>
@@ -624,7 +652,6 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
       {open && busy && (
         <ul className="py-1 border-b border-app-border/60 max-h-48 overflow-y-auto">
           {working.map((q) => {
-            const Icon = KIND_ICON[q.kind];
             return (
               <WithObjectMenu
                 key={q.subject}
@@ -642,12 +669,16 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                   data-inbox-row=""
                   tabIndex={-1}
                   onClick={() => openSubject(q)}
-                  className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
+                  className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover transition-colors`}
                   data-testid="inbox-quiet-row"
+                  data-loader-state={q.pending ? 'pending' : 'working'}
                 >
-                  <Icon size={13} className="flex-shrink-0 text-app-text-tertiary" aria-hidden="true" />
+                  {/* What it is doing, not what it is: the kind is in its title and its menu. */}
+                  <span className="flex-shrink-0 inline-flex">
+                    {q.pending ? <SparkLoader size={12} state="pending" /> : <SparkLoader size={12} activity="tool" />}
+                  </span>
                   <span className="text-compact text-app-text truncate">{q.title}</span>
-                  <ChildWorkMeter id={q.id} className="ml-2" />
+                  <AgentMeter id={q.id} className="ml-2" />
                   <span className="text-compact text-app-text-muted truncate ml-auto flex-shrink min-w-0">
                     {q.firstTask
                       ? KNOWN_TASK_KINDS.has(q.firstTask.kind) ? `${tr(`inbox.task.${q.firstTask.kind}`)}: ${q.firstTask.label}` : q.firstTask.label
@@ -667,7 +698,7 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
                 data-inbox-row=""
                 tabIndex={-1}
                 onClick={openOutside}
-                className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors`}
+                className={`w-full flex items-center gap-2 pl-5 pr-3 ${isTouch ? 'min-h-11' : 'min-h-8'} text-left hover:bg-app-hover focus-visible:bg-app-hover transition-colors`}
                 data-testid="inbox-quiet-outside"
                 data-count={outside}
               >
@@ -686,12 +717,12 @@ function QuietLine({ working, outside, hubDown, downSince, onClose }: {
         disabled={!busy}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={busy ? open : undefined}
-        className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover outline-none transition-colors disabled:cursor-default`}
+        className={`w-full flex items-center gap-2 ${isTouch ? 'min-h-11 px-3.5 text-prose' : 'min-h-8.5 px-3 text-compact'} text-left text-app-text-secondary enabled:hover:bg-app-hover focus-visible:bg-app-hover transition-colors disabled:cursor-default`}
       >
+        {busy && <FoldArrow up open={open} className="text-app-text-muted" />}
         <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${busy ? STATUS_DOT.ok : 'bg-app-text-muted'}`} aria-hidden="true" />
         <span className="flex-1 truncate tabular-nums">{busy ? tr('inbox.quiet.working', { n: total }) : tr('bell.footer.idle')}</span>
         {hubDown && <span className="flex-shrink-0 text-app-text-muted" data-testid="bell-footer-hub">{hubDownLabel(downSince, now, tr)}</span>}
-        {busy && <ChevronDown size={13} className={`flex-shrink-0 text-app-text-muted transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />}
       </button>
     </div>
   );
@@ -720,7 +751,7 @@ function HubDownBand() {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
+    <div className={`flex items-center gap-2 flex-shrink-0 ${NEUTRAL_CHIP} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-down">
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.hubDown')}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-hub-retry">
@@ -745,7 +776,7 @@ function HubUnreadBand({ topics }: { topics: HubLiveTopic[] }) {
     try { await retryHub(); } finally { setBusy(false); }
   };
   return (
-    <div className={`flex items-center gap-2 flex-shrink-0 ${STATUS_CHIP.wait} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
+    <div className={`flex items-center gap-2 flex-shrink-0 ${NEUTRAL_CHIP} ${isTouch ? 'py-2 pl-3.5 pr-2 text-prose' : 'py-1.5 pl-3 pr-2.5 text-compact'}`} role="status" data-testid="bell-hub-unread" data-topics={topics.join(',')}>
       <CloudOff size={14} className="flex-shrink-0" aria-hidden="true" />
       <span className="min-w-0 flex-1">{tr('bell.unread', { what: topics.map((t) => tr(`bell.unread.${t}`)).join(', ') })}</span>
       <button type="button" tabIndex={-1} disabled={busy} onClick={() => void retry()} className={button.secondary} data-testid="bell-unread-retry">

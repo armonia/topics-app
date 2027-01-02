@@ -77,7 +77,7 @@ async function apriBoard(page: Page): Promise<void> {
   await btn.click();
   await expect(page.getByTestId("project-window")).toBeVisible({ timeout: 10_000 });
 
-  const item = await openAddMenuItem(page, "pane-add-menu-kanban");
+  const item = await openAddMenuItem(page, "new-tab-create-kanban");
   await item.click();
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 10_000 });
 }
@@ -137,7 +137,18 @@ test.describe("L'ultimo scambio, visto dalla review", () => {
     //    regola, questa qui garantisce che la regola arrivi a schermo.
     const withQuestion = colonna.locator(`[data-task-card="${ids.domanda}"]`);
     await expect(withQuestion).toBeVisible({ timeout: 15_000 });
-    await expect(withQuestion).toContainText("separatori", { timeout: 10_000 });
+    // Since 28/12 a card that asks holds the question and its answers alone (KANBAN-REVIEW-CARD-01): the last word is one click away.
+    await expect(withQuestion).not.toContainText("separatori");
+    const openCard = async (card: typeof withQuestion, word: string) => {
+      await card.click();
+      const drawer = page.getByTestId("task-detail-drawer");
+      // A quiet word is chronicle: it sits under «Details».
+      await drawer.locator("summary", { hasText: "Dettagli" }).first().click();
+      await expect(drawer.getByText(word).filter({ visible: true }).first()).toBeVisible({ timeout: 10_000 });
+      await page.keyboard.press("Escape");
+      await expect(drawer).toHaveCount(0);
+    };
+    await openCard(withQuestion, "separatori");
 
     // 2. LA CRONACA SI VEDE. Anche qui c'è una parola in cima invece del solo
     //    titolo, ed è la meta' visibile del secondo difetto.
@@ -153,6 +164,6 @@ test.describe("L'ultimo scambio, visto dalla review", () => {
     //    disonesto simularlo qui firmando a mano righe che l'API non produce.
     const withLog = colonna.locator(`[data-task-card="${ids.cronaca}"]`);
     await expect(withLog).toBeVisible({ timeout: 15_000 });
-    await expect(withLog).toContainText("Fan-out chiuso", { timeout: 10_000 });
+    await openCard(withLog, "Fan-out chiuso");
   });
 });

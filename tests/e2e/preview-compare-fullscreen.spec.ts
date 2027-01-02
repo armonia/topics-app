@@ -36,7 +36,7 @@ test.beforeAll(async ({ request }) => {
   const t = await createTopic(request, 'E2E-Compare', { projectPath: PROJECT_PATH });
   topicId = t.id;
   const res = await request.post(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks`, {
-    data: { text: 'card con prima e dopo', status: 'review' },
+    data: { text: 'card con prima e dopo', status: 'backlog' },
   });
   taskId = ((await res.json()) as { id: string }).id;
   const rp = await request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, {
@@ -66,7 +66,7 @@ async function openBoard(page: Page): Promise<void> {
   await expect(page.getByTestId('project-window')).toBeVisible({ timeout: 20_000 });
 
   if (await page.locator('[data-testid^="kanban-column-"]').first().isVisible().catch(() => false)) return;
-  const kanbanEntry = await openAddMenuItem(page, 'pane-add-menu-kanban');
+  const kanbanEntry = await openAddMenuItem(page, 'new-tab-create-kanban');
   await kanbanEntry.click();
 }
 

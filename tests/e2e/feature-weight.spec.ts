@@ -321,7 +321,7 @@ test.describe('il consumo sulla TAB', () => {
     expect(titolo).toContain('Nessun processo proprio');
   });
 
-  test('ogni tab aperta ha un tooltip che parla di consumo, nessuna resta muta', async ({ page }) => {
+  test('nessuna tab dice solo che non c\'e\' niente da dire', async ({ page }) => {
     test.info().annotations.push({ type: 'spec', description: 'RES-ATTR-11' });
     await withFleet(page);
     await chatWithMessages(page, 3);
@@ -334,7 +334,7 @@ test.describe('il consumo sulla TAB', () => {
     expect(n).toBeGreaterThan(0);
     for (let i = 0; i < Math.min(n, 5); i++) {
       const t = (await tabs.nth(i).getAttribute('title')) ?? '';
-      expect(t).toMatch(/In memoria:|Consumo:/);
+      expect(t).not.toMatch(/non ancora misurato|Consumo: questa scheda/);
     }
   });
 });

@@ -98,6 +98,8 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     let _ = c.execute("ALTER TABLE turns ADD COLUMN error TEXT", []);
     // chi sta eseguendo il turno (pid): `resume` da riga di comando lo esegue nel suo processo e, se muore, il turno resta «pending» (05/11, turno 990388)
     let _ = c.execute("ALTER TABLE turns ADD COLUMN runner INTEGER", []);
+    // set to 'voluto' by a turn that ended in a silence it chose (NO_REPLY): a quiet end without it counts as lost in health
+    let _ = c.execute("ALTER TABLE turns ADD COLUMN silence TEXT", []);
     // quando il lavoro è entrato nel registro, cioè a fine del turno che l'ha lanciato: serve a dire se è finito prima o dopo di lui
     let _ = c.execute("ALTER TABLE bg_jobs ADD COLUMN registered INTEGER", []);
     // il pid del processo di un comando, letto da Topics finché lo vede: se poi sparisce dall'elenco, un processo ancora vivo non è perso (08/11)
@@ -145,14 +147,29 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     // hanno sessioni diverse nella stessa chat e non si vedevano. In #owner-with-jarvis il muro non sapeva che il proprietario
     // aveva autorizzato un ospite e ha taciuto al suo «fammi sapere». Il testo resta qui due giorni, non oltre
     let _ = c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS chat_log (channel TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT, t INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL);
+        "CREATE TABLE IF NOT EXISTS delivery_times (channel TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT, turn_id INTEGER, t INTEGER NOT NULL, due INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS chat_log (channel TEXT NOT NULL, chat TEXT NOT NULL, thread TEXT, t INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS chat_log_chat ON chat_log(channel, chat, t);",
     );
+    // One-off data fixes, each run once per database: the row in `once_done` is the marker.
+    let _ = c.execute("CREATE TABLE IF NOT EXISTS once_done (name TEXT PRIMARY KEY, t INTEGER NOT NULL)", []);
+    // The lost jobs the code before the self-relaunch already handled (told, or closed in silence: `notified` other than 1)
+    // must not get the new one line: with no round in their past it would read a false «non sono riuscito a rilanciarlo».
+    // A lost job still waiting for its round (`notified = 1`) gets the new flow like any later loss.
+    // Marker and fix in one transaction: a fix that fails or is cut short leaves no marker, and the next start runs it.
+    if let Ok(tx) = c.unchecked_transaction() {
+        let first = tx.execute("INSERT OR IGNORE INTO once_done (name, t) VALUES ('lost_told_backfill', ?1)", [now_ms()]).unwrap_or(0) == 1;
+        if first && tx.execute("INSERT OR IGNORE INTO bg_notes (job_id, mark) SELECT id, 'lost_told' FROM bg_jobs WHERE state = 'lost' AND COALESCE(notified, 0) <> 1", []).is_ok() {
+            let _ = tx.commit();
+        }
+    }
     // i thread aperti per un discorso nuovo (threads.rs, 09/11)
     crate::threads::init(&c);
     // the owner's Discord mentions, read by local apps (mentions.rs)
     crate::mentions::init(&c);
     crate::card_reply::init(&c)?;
+    crate::quiet::init(&c)?;
+    crate::retro::init(&c)?;
     Ok(Arc::new(Mutex::new(c)))
 }
 
@@ -398,9 +415,35 @@ pub struct TurnRow {
     pub meta: Option<String>,
 }
 
+/// The turn that took the message of turn `id`, or `id` itself when the row was not joined to another one. A merged row
+/// never runs, so whoever names it («jc s -t N» with the number of the latest message) means the turn that answers it.
+/// Merged while queued it says which one (`turno:N`); joined into the turn in flight (`steer:…`) it is the last row of
+/// the same conversation before it that was not joined itself. 29/12: the answer to turn 1003555, joined to 1003554
+/// six minutes before, was refused as «does not exist» and lost.
+pub fn taking_turn(db: &Db, id: &str) -> String {
+    let c = db.lock().unwrap();
+    let mut id = id.to_string();
+    // a chain only goes back to earlier rows: the bound is for a damaged table
+    for _ in 0..8 {
+        let Ok((row, key, error)) = c.query_row("SELECT id, key, error FROM turns WHERE id = ?1 AND status = 'unito'", [&id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))) else { break };
+        let error = error.unwrap_or_default();
+        let taker = match error.strip_prefix("turno:") {
+            Some(n) => n.parse::<i64>().ok(),
+            None if error.starts_with("steer:") => c.query_row("SELECT MAX(id) FROM turns WHERE key = ?1 AND id < ?2 AND status != 'unito'", (&key, row), |r| r.get::<_, Option<i64>>(0)).ok().flatten(),
+            None => None,
+        };
+        match taker.filter(|t| *t < row) {
+            Some(t) => id = t.to_string(),
+            None => break,
+        }
+    }
+    id
+}
+
 /// L'unico posto che risolve «il turno N»: vale per i turni in corso (sempre) e per quelli chiusi (fatti o falliti)
 /// da non più di `max_age_ms`. `turn_dest` e la registrazione dei lavori passano di qui, la regola è una.
 pub fn turn_row(db: &Db, id: &str, max_age_ms: i64) -> Option<TurnRow> {
+    let id = taking_turn(db, id);
     db.lock()
         .unwrap()
         .query_row(

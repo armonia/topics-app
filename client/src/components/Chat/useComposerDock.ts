@@ -14,9 +14,11 @@
  *    greeting grows its starters once the pane height is known, and a block
  *    measured before that drifted the composer 29 px after it appeared
  *    (panes:F2);
+ *  - a chat this device already saw empty is centred from the first frame,
+ *    while its history is still being read (`state/knownEmpty.ts`);
  *  - it only ever SLIDES DOWN. A saved chat whose emptiness is known only when
  *    its history answers climbed 350-620 px over 420 ms right when you start
- *    typing (core:F06). It now takes the centre in one step and fades in there;
+ *    typing (core:F06). It takes the centre in one step and fades in there;
  *  - the first send of a draft starts the descent ON THE KEY, not after the
  *    topic exists: see `state/composerHandoff.ts`;
  *  - the height of the block reaches the list's bottom gutter in the SAME
@@ -27,18 +29,23 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { animateEl, EASE, MOTION } from '../../lib/motion';
 import { hasNoBox } from '../../lib/hiddenBox';
+import { composerMayTakeFocus, phoneWaitsForTheFinger } from './composerFocus';
 import { beginDescent, cancelDescent, claimDescent } from '../../state/composerHandoff';
 
 /** The composer block's height, read by the list's bottom gutter (`MessageList` Footer). */
 export const COMPOSER_HEIGHT_PROPERTY = '--chat-composer-h';
+/** From the pane's foot to `px` over the composer's block, following it as the field grows. */
+export const overComposer = (px: number): string => `calc(var(${COMPOSER_HEIGHT_PROPERTY}, 0px) + ${px}px)`;
 
 /**
- * The breath between the last answer and the composer, in pixels. A number and
+ * The air between the last answer and the composer, in pixels: what the panel over
+ * the field needs for its two rows (48, less the 8 of its place), so it never
+ * covers the last words nor moves them (CHAT-WORK-02). A number and
  * not a class: it is height reserved INSIDE the scrolled content (the list's
  * Footer), which the position maths has to know. A row scrolled into view lands
  * above it too (`ToolCallRow`).
  */
-export const CHAT_BOTTOM_GUTTER_PX = 24;
+export const CHAT_BOTTOM_GUTTER_PX = 40;
 
 /** Told by the composer observer, in the frame the block changed height. */
 export type ComposerResizeHandler = (grew: boolean) => void;
@@ -47,7 +54,7 @@ export type ComposerResizeHandler = (grew: boolean) => void;
 const GREETING_LINGER_MS = 220;
 
 /** The air the centred greeting keeps above its title in a pane too short to centre the bar. */
-const GREETING_TOP_GAP = 16;
+export const GREETING_TOP_GAP = 16;
 
 /** The document timeline's clock, which `Animation.startTime` is expressed in. */
 function timelineNow(): number {
@@ -98,13 +105,17 @@ interface ComposerDockArgs {
   greetingRef: RefObject<HTMLDivElement | null>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   isFocused: boolean;
+  /** What held the focus when the pane became the focused one (`useCaretOnArrival`). */
+  arrivedFrom: RefObject<Element | null>;
   /** The history has answered once (a draft has none to ask for). */
   historyProbed: boolean;
+  /** The device knows the chat is empty (`state/knownEmpty.ts`): no need to wait for the history. */
+  knownEmpty: boolean;
   loading: boolean;
   messageCount: number;
 }
 
-export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, historyProbed, loading, messageCount }: ComposerDockArgs) {
+export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRef, textareaRef, isFocused, arrivedFrom, historyProbed, knownEmpty, loading, messageCount }: ComposerDockArgs) {
   const [inputAreaHeight, setInputAreaHeight] = useState(0);
   const [paneHeight, setPaneHeight] = useState(0);
   const [greetingHeight, setGreetingHeight] = useState(0);
@@ -158,7 +169,7 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
   }, [paneRootRef]);
 
   const claimed = useState(() => claimDescent(topicId))[0];
-  const composerCentered = historyProbed && !loading && messageCount === 0;
+  const composerCentered = messageCount === 0 && (knownEmpty || (historyProbed && !loading));
   // It is THE BAR that is centred, not the block: centring greeting plus
   // composer put the bar below the middle by half the greeting's height. The
   // greeting stays above as an overhang and does not count.
@@ -313,13 +324,20 @@ export function useComposerDock({ topicId, paneRootRef, inputAreaRef, greetingRe
     descentRef.current = null;
   }, []);
 
-  // A NEW chat is born to be written in: focusing its field steals nothing, an
-  // empty chat has nothing else the user could have focused on purpose.
+  // A NEW chat is born to be written in, but an empty one can already hold a
+  // question: whoever is writing the answer keeps the caret, or the words end
+  // in the message below. This comes when the history is known to be empty, which
+  // on a slow server is long after the arrival: whatever the person has put the
+  // focus on since then keeps it.
   useEffect(() => {
-    if (!isFocused || !composerCentered) return;
-    const frame = requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }));
+    if (!isFocused || !composerCentered || phoneWaitsForTheFinger()) return;
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      const untouched = !active || active === document.body || active === arrivedFrom.current || !!paneRootRef.current?.contains(active);
+      if (untouched && composerMayTakeFocus(active, paneRootRef.current)) textareaRef.current?.focus({ preventScroll: true });
+    });
     return () => cancelAnimationFrame(frame);
-  }, [isFocused, composerCentered, textareaRef]);
+  }, [isFocused, composerCentered, textareaRef, paneRootRef, arrivedFrom]);
 
-  return { inputAreaHeight, paneHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft: claimed !== null };
+  return { inputAreaHeight, paneHeight, greetingHeight, composerCentered, composerOffset, showGreeting, composerResizeRef, startDescent, settleDescent, bornFromDraft: claimed !== null };
 }

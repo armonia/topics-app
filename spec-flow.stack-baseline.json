@@ -1,0 +1,782 @@
+{
+  "languages": {
+    "bench/terminal-bench/aggregate.py": "python",
+    "bench/terminal-bench/keeper.sh": "shell",
+    "bench/terminal-bench/topics_agent.py": "python",
+    "deploy/cloud-node/claude-update": "shell",
+    "deploy/cloud-node/harness-sync": "python",
+    "deploy/cloud-node/logind-stale-sessions": "shell",
+    "deploy/cloud-node/node-pool": "python",
+    "deploy/cloud-node/test_harness_sync.py": "python",
+    "deploy/cloud-node/test_logind_stale_sessions.py": "python",
+    "deploy/cloud-node/test_model_wire.py": "python",
+    "deploy/cloud-node/test_node_pool.py": "python",
+    "deploy/cloud-node/test_node_pool_api_via.py": "python",
+    "deploy/dynamic-ci/bootstrap.sh": "shell",
+    "deploy/dynamic-ci/install-scheduler.sh": "shell",
+    "deploy/permanent-node/ci-governor.py": "python",
+    "deploy/permanent-node/ci-runners.sh": "shell",
+    "deploy/permanent-node/install-ci-governor.sh": "shell",
+    "deploy/permanent-node/install-node-disk-guard.sh": "shell",
+    "deploy/permanent-node/install-offload-docker.sh": "shell",
+    "deploy/permanent-node/install-oom-containment.sh": "shell",
+    "deploy/permanent-node/install-security-autopatch.sh": "shell",
+    "deploy/permanent-node/node-disk-guard.sh": "shell",
+    "deploy/permanent-node/security-autopatch.sh": "shell",
+    "deploy/permanent-node/test-job-cleanup.sh": "shell",
+    "deploy/permanent-node/test-node-disk-guard-cargo.sh": "shell",
+    "deploy/permanent-node/test-node-disk-guard-runners.sh": "shell",
+    "deploy/permanent-node/test-node-disk-guard.sh": "shell",
+    "deploy/permanent-node/test-security-autopatch.sh": "shell",
+    "deploy/primary/install.sh": "shell",
+    "deploy/windows-node/build-from-branch.sh": "shell",
+    "deploy/windows-node/card-jail.ps1": "powershell",
+    "deploy/windows-node/claude-update.ps1": "powershell",
+    "deploy/windows-node/install-node.ps1": "powershell",
+    "deploy/windows-node/node-prep": "python",
+    "deploy/windows-node/node-tunnel": "shell",
+    "deploy/windows-node/pc-tools.ps1": "powershell",
+    "deploy/windows-node/register-card-jail.ps1": "powershell",
+    "deploy/windows-node/register-node.ps1": "powershell",
+    "deploy/windows-node/restart-on-boot.ps1": "powershell",
+    "deploy/windows-node/start-node.ps1": "powershell",
+    "deploy/windows-node/test_node_prep.py": "python",
+    "deploy/windows-node/update-node.ps1": "powershell",
+    "deploy/windows-node/win-node-watchdog-install.ps1": "powershell",
+    "deploy/windows-node/win-node-watchdog-logic.ps1": "powershell",
+    "deploy/windows-node/win-node-watchdog.Tests.ps1": "powershell",
+    "deploy/windows-node/win-node-watchdog.ps1": "powershell",
+    "desktop-tauri/scripts/pane-cpu-probe.sh": "shell",
+    "desktop-tauri/scripts/tray-parity.sh": "shell",
+    "desktop-tauri/scripts/win-restore-check.ps1": "powershell",
+    "desktop-tauri/scripts/win-restore-check.sh": "shell",
+    "desktop-tauri/scripts/windows-paint-probe.ps1": "powershell",
+    "desktop-tauri/src-tauri/swift/person-key-helper.swift": "swift",
+    "docs/competitors/method/check-citazioni.py": "python",
+    "docs/competitors/method/check-dossier.sh": "shell",
+    "docs/competitors/method/guard-accenti.py": "python",
+    "harness/hooks/block-coauthor-test.sh": "shell",
+    "harness/hooks/block-coauthor.sh": "shell",
+    "harness/install-test.sh": "shell",
+    "harness/install.sh": "shell",
+    "native/gate/tests/live_parity.py": "python",
+    "native/server-fleet/src/commands/sh/drain.sh": "shell",
+    "native/server-fleet/src/commands/sh/drain_ignores_term.sh": "shell",
+    "native/server-fleet/src/commands/sh/listens_darwin.sh": "shell",
+    "native/server-fleet/src/commands/sh/listens_linux.sh": "shell",
+    "native/server-fleet/src/commands/sh/start_unless_stopping.sh": "shell",
+    "native/server-fleet/src/commands/sh/watchdog_term_handler.sh": "shell",
+    "native/server-system-around/parity.sh": "shell",
+    "native/server-system-around/src/integrations/apple_helper.swift": "swift",
+    "native/turn-host/src/shell/guard.sh": "shell",
+    "native/turn-host/src/shell/preamble-windows.sh": "shell",
+    "native/turn-host/src/shell/preamble.sh": "shell",
+    "native/turn-host/src/shell/refuse-windows.sh": "shell",
+    "openspec/changes/archive/2026-10-05-notifications-redesign/evidence/bgwait-4-measure-parent-session.py": "python",
+    "openspec/changes/archive/2026-11-20-e2e-stop-on-red/bar.py": "python",
+    "scripts/ai-review-screenshots.py": "python",
+    "scripts/ai-review-screenshots.sh": "shell",
+    "scripts/anti-bot/pane-bar.sh": "shell",
+    "scripts/apple-signing-setup.sh": "shell",
+    "scripts/apply-topics-host-plist.sh": "shell",
+    "scripts/assert-dev-overlay-stripped.sh": "shell",
+    "scripts/bench/cloud-vs-local/run.sh": "shell",
+    "scripts/bench/cloud-vs-local/sample.py": "python",
+    "scripts/bench/cloud-vs-local/summary.py": "python",
+    "scripts/bench/ide-footprint.sh": "shell",
+    "scripts/bench/native-concurrency.sh": "shell",
+    "scripts/bot-push-main.queue.test.sh": "shell",
+    "scripts/bot-push-main.sh": "shell",
+    "scripts/browser-orphan-bar.sh": "shell",
+    "scripts/build-native-addon.sh": "shell",
+    "scripts/build-node.sh": "shell",
+    "scripts/build-pty-bridge.sh": "shell",
+    "scripts/build-server-sidecar.sh": "shell",
+    "scripts/build-topics-host.sh": "shell",
+    "scripts/build-turn-host-sidecar.sh": "shell",
+    "scripts/build-webrtc-bridge.sh": "shell",
+    "scripts/bump-token-probe.sh": "shell",
+    "scripts/bump-version.sh": "shell",
+    "scripts/check-commit-trailers.sh": "shell",
+    "scripts/check-cross-shell.sh": "shell",
+    "scripts/ci-apt-drop-microsoft.sh": "shell",
+    "scripts/ci-cancel-superseded.sh": "shell",
+    "scripts/ci-cancel-superseded.test.sh": "shell",
+    "scripts/ci-permanent-reserve.sh": "shell",
+    "scripts/ci-permanent-reserve.test.sh": "shell",
+    "scripts/ci-quarantine-commit.sh": "shell",
+    "scripts/ci-rerun-starved.sh": "shell",
+    "scripts/ci-rerun-starved.test.sh": "shell",
+    "scripts/ci-state-file.sh": "shell",
+    "scripts/ci-stranded-booking.sh": "shell",
+    "scripts/ci-stranded-booking.test.sh": "shell",
+    "scripts/claude-hooks/post-hook.sh": "shell",
+    "scripts/claude-hooks/post-hook.test.sh": "shell",
+    "scripts/claude-hooks/worktree-hook.sh": "shell",
+    "scripts/claude-hooks/worktree-hook.test-lib.sh": "shell",
+    "scripts/claude-hooks/worktree-hook.test.sh": "shell",
+    "scripts/e2e-isolated-bundle.sh": "shell",
+    "scripts/e2e-lane.sh": "shell",
+    "scripts/e2e-lane.test.sh": "shell",
+    "scripts/e2e-placement.sh": "shell",
+    "scripts/e2e-placement.test.sh": "shell",
+    "scripts/e2e-shadow-commit.sh": "shell",
+    "scripts/e2e-shards.sh": "shell",
+    "scripts/e2e-stop-on-red.sh": "shell",
+    "scripts/e2e-stop-on-red.test.sh": "shell",
+    "scripts/ensure-turn-host.sh": "shell",
+    "scripts/git-hooks/live-checkout-post-checkout": "shell",
+    "scripts/git-hooks/post-checkout-register": "shell",
+    "scripts/git-hooks/post-commit": "shell",
+    "scripts/git-hooks/post-merge": "shell",
+    "scripts/git-hooks/pre-push": "shell",
+    "scripts/graphify-regen.sh": "shell",
+    "scripts/graphify-regen.test.sh": "shell",
+    "scripts/hooks/memory-recall": "shell",
+    "scripts/idle-cost.sh": "shell",
+    "scripts/in-quota.sh": "shell",
+    "scripts/install-bun.sh": "shell",
+    "scripts/install-cli.sh": "shell",
+    "scripts/install-graphify-hooks.sh": "shell",
+    "scripts/lib/server-env.sh": "shell",
+    "scripts/light-lane.sh": "shell",
+    "scripts/light-lane.test.sh": "shell",
+    "scripts/light-placement.sh": "shell",
+    "scripts/light-placement.test.sh": "shell",
+    "scripts/live-checkout-check.sh": "shell",
+    "scripts/live-checkout-fallback.sh": "shell",
+    "scripts/local-shell-swap.sh": "shell",
+    "scripts/measure-job-quota.sh": "shell",
+    "scripts/measure-server-spawns.py": "python",
+    "scripts/measure-webview.sh": "shell",
+    "scripts/monitor-woken-live.sh": "shell",
+    "scripts/ops/born-scan": "shell",
+    "scripts/ops/ci-failed-specs.py": "python",
+    "scripts/ops/dedup-clones": "python",
+    "scripts/ops/dedup-worktree-clones": "python",
+    "scripts/ops/dedup-worktree-clones-test.sh": "shell",
+    "scripts/ops/disk-basins-check": "shell",
+    "scripts/ops/finished-worktrees": "shell",
+    "scripts/ops/finished-worktrees-test.sh": "shell",
+    "scripts/ops/gates-ci-local": "python",
+    "scripts/ops/jcode-log-expire": "python",
+    "scripts/ops/jcode-log-expire-test.sh": "shell",
+    "scripts/ops/projects-check": "python",
+    "scripts/ops/projects-check-test.sh": "shell",
+    "scripts/ops/prune-worktrees": "shell",
+    "scripts/ops/rotate-logs.sh": "shell",
+    "scripts/ops/zombie-reap": "shell",
+    "scripts/pinned-bun.sh": "shell",
+    "scripts/playwright-install.sh": "shell",
+    "scripts/prep-lane.sh": "shell",
+    "scripts/prep-lane.test.sh": "shell",
+    "scripts/primary-precopy.sh": "shell",
+    "scripts/primary-update.sh": "shell",
+    "scripts/prove-live-checkout-fallback.sh": "shell",
+    "scripts/qa-gate.sh": "shell",
+    "scripts/release-boot-check.sh": "shell",
+    "scripts/release-ensure-deps.sh": "shell",
+    "scripts/release-mirror-public.sh": "shell",
+    "scripts/release-run-dir.sh": "shell",
+    "scripts/release.sh": "shell",
+    "scripts/reload-toast-proof/clip.py": "python",
+    "scripts/reload-toast-proof/probe.py": "python",
+    "scripts/rust-port/one-workspace.py": "python",
+    "scripts/server-program-key.sh": "shell",
+    "scripts/server-reload-gate.sh": "shell",
+    "scripts/server-watch-lock.sh": "shell",
+    "scripts/server-watch-supervisor.sh": "shell",
+    "scripts/server-watch.sh": "shell",
+    "scripts/set-discord-app.sh": "shell",
+    "scripts/ship.sh": "shell",
+    "scripts/specflow-evidence.sh": "shell",
+    "scripts/start-dev-qa.sh": "shell",
+    "scripts/start-prod.sh": "shell",
+    "scripts/start-test-server.sh": "shell",
+    "scripts/testdata/graphify-regen.origin-main.sh": "shell",
+    "scripts/topics-host/topics-host.c": "c",
+    "scripts/topics-worktree": "shell",
+    "scripts/topics-worktree.test.sh": "shell",
+    "scripts/untracked-files.sh": "shell",
+    "scripts/visual-known.sh": "shell",
+    "scripts/visual-lib.sh": "shell",
+    "scripts/visual-pr.sh": "shell",
+    "scripts/visual-refresh.sh": "shell",
+    "scripts/windows-ui-verify.sh": "shell",
+    "services/channels/scripts/cron-host-migrate.py": "python",
+    "services/channels/scripts/hidden-replies.py": "python",
+    "services/channels/scripts/masked-silences.py": "python",
+    "services/channels/scripts/principale-manifest.py": "python",
+    "services/channels/scripts/reliability.py": "python",
+    "services/channels/scripts/stalled-conversations.py": "python",
+    "services/channels/scripts/test_cron_host_migrate.py": "python",
+    "services/channels/scripts/test_reliability.py": "python",
+    "services/channels/scripts/undelivered-wakes.py": "python",
+    "services/channels/tools/cutover.sh": "shell",
+    "services/channels/tools/guest-paths.py": "python",
+    "services/channels/tools/gws-guard": "shell",
+    "services/channels/tools/mcp-oauth.py": "python",
+    "services/channels/tools/publish-test.sh": "shell",
+    "services/channels/tools/publish-which-test.sh": "shell",
+    "services/channels/tools/publish.sh": "shell",
+    "services/channels/tools/riavvio/bin/claude": "shell",
+    "services/channels/tools/riavvio/misura.py": "python",
+    "services/hub/scripts/hub-reload.sh": "shell",
+    "services/mcp/distilled/approve.sh": "shell",
+    "services/mcp/jarvis-browser/daemon.sh": "shell",
+    "services/mcp/jarvis-browser/start.sh": "shell",
+    "tools/call-history/export.sh": "shell",
+    "tools/desk/desk_agenda.py": "python",
+    "tools/desk/reminders_act.py": "python",
+    "tools/estimates/stime.py": "python",
+    "tools/request-registry/bar.py": "python",
+    "tools/request-registry/bar_outcomes.py": "python",
+    "tools/request-registry/config.py": "python",
+    "tools/request-registry/evidence.py": "python",
+    "tools/request-registry/linking.py": "python",
+    "tools/request-registry/outcomes.py": "python",
+    "tools/request-registry/registry.py": "python",
+    "tools/request-registry/tests/test_agent_brief.py": "python",
+    "tools/request-registry/tests/test_cache_partial.py": "python",
+    "tools/request-registry/tests/test_collect_window.py": "python",
+    "tools/request-registry/tests/test_d2.py": "python",
+    "tools/request-registry/tests/test_d3.py": "python",
+    "tools/request-registry/tests/test_d4.py": "python",
+    "tools/request-registry/tests/test_d5.py": "python",
+    "tools/request-registry/tests/test_desktop_turns.py": "python",
+    "tools/request-registry/tests/test_nightly_run.py": "python",
+    "tools/session-ledger/ledger.py": "python",
+    "tools/session-ledger/tests/test_unanswered.py": "python",
+    "tools/topwin": "shell",
+    "tools/win-browser-probe.ps1": "powershell",
+    "tools/win-browser-probe.sh": "shell",
+    "tools/win-desktop-check.ps1": "powershell",
+    "tools/win-desktop-check.sh": "shell",
+    "tools/win-desktop-install.ps1": "powershell",
+    "tools/win-typed-probe.ps1": "powershell",
+    "tools/win-typed-probe.sh": "shell",
+    "tools/wv2probe/run.ps1": "powershell"
+  },
+  "types": {
+    "bench/board-list-latency.ts": {
+      "any": 5
+    },
+    "native/server-browser/parity/compare.ts": {
+      "any": 4
+    },
+    "native/server-chat-api/sessions.parity-bun.ts": {
+      "any": 67
+    },
+    "native/server-chat/parity/driver.ts": {
+      "any": 1
+    },
+    "native/server-dispatcher/parity/flow.ts": {
+      "any": 7
+    },
+    "native/server-dispatcher/parity/helpers.ts": {
+      "any": 14
+    },
+    "native/server-dispatcher/parity/tick.ts": {
+      "any": 2
+    },
+    "native/server-fleet/parity/commands.ts": {
+      "any": 5
+    },
+    "native/server-fleet/parity/machine.ts": {
+      "any": 1
+    },
+    "native/server-fleet/parity/nodes.ts": {
+      "any": 1
+    },
+    "native/server-fleet/parity/primary.ts": {
+      "any": 1
+    },
+    "native/server-fleet/parity/processes.ts": {
+      "any": 2
+    },
+    "native/server-landing/parity/flow-world.ts": {
+      "any": 4
+    },
+    "native/server-landing/parity/github-driver.ts": {
+      "any": 1
+    },
+    "native/server-landing/parity/history-driver.ts": {
+      "any": 2
+    },
+    "native/server-landing/parity/records-bridge.ts": {
+      "any": 1
+    },
+    "native/server-landing/parity/records-preload.ts": {
+      "any": 1
+    },
+    "native/server-mcp/driver.ts": {
+      "any": 2
+    },
+    "native/server-native-agent/driver-access.ts": {
+      "any": 5
+    },
+    "native/server-native-agent/driver-engine.ts": {
+      "any": 2
+    },
+    "native/server-native-agent/driver-session.ts": {
+      "any": 3
+    },
+    "native/server-native-agent/driver-tools-hosted.ts": {
+      "any": 2
+    },
+    "native/server-native-agent/driver-tools.ts": {
+      "any": 1
+    },
+    "native/server-native-agent/parity-guard-dump.ts": {
+      "any": 7
+    },
+    "native/server-native-agent/refute-guard-holes.ts": {
+      "any": 5
+    },
+    "native/server-prompt/parity/run.ts": {
+      "any": 1
+    },
+    "native/server-providers/parity/registry-oracle.ts": {
+      "any": 4
+    },
+    "native/server-remote-agents/parity/acp-driver.ts": {
+      "any": 1
+    },
+    "native/server-remote-agents/parity/acp.ts": {
+      "any": 1
+    },
+    "native/server-remote-agents/parity/cloud-driver.ts": {
+      "any": 1
+    },
+    "native/server-remote-agents/parity/cloud.ts": {
+      "any": 1
+    },
+    "native/server-review/parity/ci-phase-support.ts": {
+      "any": 15
+    },
+    "native/server-review/parity/ci-support.ts": {
+      "any": 12
+    },
+    "native/server-review/parity/preview-driver.ts": {
+      "any": 2
+    },
+    "native/server-shared/parity/g3-outbound-bun.ts": {
+      "any": 2
+    },
+    "native/server-system-around/driver_housekeeping.ts": {
+      "any": 1
+    },
+    "native/server-system-around/driver_integrations.ts": {
+      "any": 1
+    },
+    "native/server-system-around/driver_processes.ts": {
+      "any": 23
+    },
+    "native/server-system-around/driver_product.ts": {
+      "any": 3
+    },
+    "native/server-system-around/driver_security.ts": {
+      "any": 2
+    },
+    "native/server-system-around/record_processes.ts": {
+      "any": 115
+    },
+    "native/server-tasks-api/driver.ts": {
+      "any": 1
+    },
+    "native/server-tasks-api/fakes.ts": {
+      "any": 6
+    },
+    "native/server-tasks-api/world.ts": {
+      "any": 8
+    },
+    "native/server-tasks/parity/status-bench.ts": {
+      "any": 1
+    },
+    "native/server-voice-call/driver.ts": {
+      "any": 1
+    },
+    "native/server-voice-call/parity/cases.ts": {
+      "any": 10
+    },
+    "native/server-voice-call/parity/fuzz.ts": {
+      "any": 3
+    },
+    "native/server-voice-call/parity/preload.ts": {
+      "any": 1
+    },
+    "native/server-voice-call/parity/recorder.ts": {
+      "any": 30
+    },
+    "native/server-voice-call/parity/session.ts": {
+      "any": 6
+    },
+    "native/server-voice-call/parity/tree.ts": {
+      "any": 1
+    },
+    "openspec/changes/archive/2026-10-04-model-selector/measurements/msel11-measure.ts": {
+      "any": 2
+    },
+    "openspec/changes/archive/2026-10-05-notifications-redesign/evidence/bgwait-5-measure-recorded-wakes.ts": {
+      "any": 2
+    },
+    "scripts/bench/concurrency.ts": {
+      "any": 1
+    },
+    "scripts/bench/session-memory.ts": {
+      "any": 2
+    },
+    "scripts/bench/turn-time.ts": {
+      "any": 2
+    },
+    "scripts/check-scroll-fluidity.ts": {
+      "any": 1
+    },
+    "scripts/heavy-slot-client.ts": {
+      "any": 1
+    },
+    "scripts/hooks/session-neighbours.ts": {
+      "any": 4
+    },
+    "scripts/mcp-cap-bench/bench.ts": {
+      "any": 1
+    },
+    "scripts/mcp-cap-bench/compact-bench.ts": {
+      "any": 2
+    },
+    "scripts/mcp-cap-bench/decompose.ts": {
+      "any": 2
+    },
+    "scripts/mcp-cap-bench/prefix-ladder.ts": {
+      "any": 3
+    },
+    "scripts/mcp-cap-bench/prefix-probe.ts": {
+      "any": 2
+    },
+    "scripts/offload-broker-core.ts": {
+      "any": 1
+    },
+    "scripts/offload-guard-hook.ts": {
+      "any": 1
+    },
+    "scripts/pr-overlap.ts": {
+      "any": 1
+    },
+    "scripts/preview-worktree.ts": {
+      "any": 1
+    },
+    "scripts/rust-port/load.ts": {
+      "any": 8
+    },
+    "scripts/rust-port/map.ts": {
+      "any": 6
+    },
+    "scripts/rust-port/probe.ts": {
+      "any": 10
+    },
+    "scripts/skill-listing-probe.ts": {
+      "any": 1
+    },
+    "scripts/webrtc-probe.ts": {
+      "any": 19
+    },
+    "server/app-context/message-thread-reads.ts": {
+      "any": 1
+    },
+    "server/boot/browser.ts": {
+      "any": 2
+    },
+    "server/browser-service.ts": {
+      "any": 28
+    },
+    "server/browser-snapshot.ts": {
+      "any": 9
+    },
+    "scripts/lib/bridge/ai-bridge-client.ts": {
+      "any": 10
+    },
+    "server/lib/browser-qos.ts": {
+      "any": 1
+    },
+    "server/lib/claude-session-repo.ts": {
+      "any": 1
+    },
+    "server/lib/claude-session-state.ts": {
+      "any": 6
+    },
+    "server/lib/claude-transcript-import.ts": {
+      "any": 5
+    },
+    "server/lib/claude-transcript-title.ts": {
+      "any": 2
+    },
+    "server/lib/codex-session.ts": {
+      "any": 1
+    },
+    "server/lib/codex-transcript-import.ts": {
+      "any": 3
+    },
+    "server/lib/codex-transcript-title.ts": {
+      "any": 1
+    },
+    "server/lib/external-claude-sessions.ts": {
+      "any": 1
+    },
+    "server/lib/subagent-runtime.ts": {
+      "any": 3
+    },
+    "server/lib/turno-troncato.ts": {
+      "any": 2
+    },
+    "server/lib/verdetto-turno-interrotto.ts": {
+      "any": 1
+    },
+    "server/providers/claude-code.ts": {
+      "any": 6
+    },
+    "server/providers/claude.ts": {
+      "any": 7
+    },
+    "server/providers/claude/cli-launch.ts": {
+      "any": 2
+    },
+    "server/providers/index.ts": {
+      "any": 11
+    },
+    "server/providers/native/agent-loop.ts": {
+      "any": 3
+    },
+    "scripts/lib/auth/auth.ts": {
+      "any": 3
+    },
+    "server/providers/native/tools.ts": {
+      "any": 1
+    },
+    "server/providers/openai.ts": {
+      "any": 1
+    },
+    "server/routes/agent-config.ts": {
+      "any": 3
+    },
+    "server/routes/app-settings.ts": {
+      "any": 5
+    },
+    "server/routes/browser.ts": {
+      "any": 4
+    },
+    "server/routes/chat-context.ts": {
+      "any": 2
+    },
+    "server/routes/chat-handler.ts": {
+      "any": 6
+    },
+    "server/routes/chat-prepare.ts": {
+      "any": 1
+    },
+    "server/routes/chat-run.ts": {
+      "any": 2
+    },
+    "server/routes/chat-timers.ts": {
+      "any": 2
+    },
+    "server/routes/chat-usage.ts": {
+      "any": 3
+    },
+    "server/routes/chat.ts": {
+      "any": 2
+    },
+    "server/routes/claude-hooks.ts": {
+      "any": 1
+    },
+    "server/routes/cron.ts": {
+      "any": 3
+    },
+    "server/routes/dashboard.ts": {
+      "any": 20
+    },
+    "server/routes/edit.ts": {
+      "any": 4
+    },
+    "server/routes/files.git-commit-harness.ts": {
+      "any": 1
+    },
+    "server/routes/files.ts": {
+      "any": 38
+    },
+    "server/routes/history.ts": {
+      "any": 7
+    },
+    "server/routes/machines.ts": {
+      "any": 1
+    },
+    "server/routes/media.ts": {
+      "any": 3
+    },
+    "server/routes/nodes.ts": {
+      "any": 3
+    },
+    "server/routes/open.ts": {
+      "any": 1
+    },
+    "server/routes/permission.ts": {
+      "any": 2
+    },
+    "server/routes/processes-detection.ts": {
+      "any": 1
+    },
+    "server/routes/processes-snapshot.ts": {
+      "any": 1
+    },
+    "server/routes/processes-state.ts": {
+      "any": 1
+    },
+    "server/routes/processes.ts": {
+      "any": 4
+    },
+    "server/routes/projects.ts": {
+      "any": 2
+    },
+    "server/routes/static-files.ts": {
+      "any": 1
+    },
+    "server/routes/tasks-board-feedback.ts": {
+      "any": 2
+    },
+    "server/routes/tasks-board-settings.ts": {
+      "any": 1
+    },
+    "server/routes/tasks-board.ts": {
+      "any": 5
+    },
+    "server/routes/tasks-guards.ts": {
+      "any": 1
+    },
+    "server/routes/tasks.ts": {
+      "any": 8
+    },
+    "server/routes/terminal-bridge-messages.ts": {
+      "any": 1
+    },
+    "server/routes/terminal-bridge-roster.ts": {
+      "any": 4
+    },
+    "server/routes/terminal-bridge-send.ts": {
+      "any": 1
+    },
+    "server/routes/terminal-bridge-socket.ts": {
+      "any": 2
+    },
+    "server/routes/terminal-registry.ts": {
+      "any": 1
+    },
+    "server/routes/terminal-state.ts": {
+      "any": 1
+    },
+    "server/routes/terminal.ts": {
+      "any": 14
+    },
+    "server/routes/topics-abort.ts": {
+      "any": 2
+    },
+    "server/routes/topics-commands.ts": {
+      "any": 4
+    },
+    "server/routes/topics-tool-response.ts": {
+      "any": 1
+    },
+    "server/routes/topics-ui-state.ts": {
+      "any": 16
+    },
+    "server/routes/topics.ts": {
+      "any": 5
+    },
+    "server/routes/ui-state.ts": {
+      "any": 3
+    },
+    "server/routes/usage.ts": {
+      "any": 1
+    },
+    "server/routes/worktrees.ts": {
+      "any": 2
+    },
+    "scripts/lib/state/daemon-state.ts": {
+      "any": 1
+    },
+    "server/services/machine-store.ts": {
+      "any": 5
+    },
+    "server/services/project-store.ts": {
+      "any": 1
+    },
+    "server/services/task-tab-persist.ts": {
+      "any": 3
+    },
+    "server/services/task-tab-teardown.ts": {
+      "any": 1
+    },
+    "server/services/tasks.ts": {
+      "any": 8
+    },
+    "server/services/tasks/land.ts": {
+      "any": 2
+    },
+    "server/services/tasks/list-filter.ts": {
+      "any": 2
+    },
+    "server/services/tasks/shared-card-read.ts": {
+      "any": 4
+    },
+    "server/services/tasks/shared-children.ts": {
+      "any": 3
+    },
+    "server/services/tasks/shared-core.ts": {
+      "any": 3
+    },
+    "server/services/tasks/shared-delivery-claims.ts": {
+      "any": 1
+    },
+    "server/services/tasks/shared-task-mapping.ts": {
+      "any": 9
+    },
+    "server/services/tasks/status.ts": {
+      "any": 4
+    },
+    "server/services/tasks/worktree.ts": {
+      "any": 2
+    },
+    "server/services/topic-browser-teardown.ts": {
+      "any": 1
+    },
+    "scripts/lib/usage/transcript-usage.ts": {
+      "any": 1
+    },
+    "server/services/ui-state-purge.ts": {
+      "any": 3
+    },
+    "server/services/worktree-gc-runner.ts": {
+      "any": 3
+    },
+    "server/services/worktree-manager.ts": {
+      "any": 4
+    },
+    "server/services/worktree-store.ts": {
+      "any": 6
+    },
+    "server/types.ts": {
+      "any": 3
+    },
+    "server/utils.ts": {
+      "any": 1
+    },
+    "server/webrtc-bridge.ts": {
+      "any": 1
+    },
+    "shared/browser-snapshot-core.ts": {
+      "any": 18
+    },
+    "shared/tool-call-detail.ts": {
+      "any": 2
+    }
+  },
+  "stubs": {}
+}

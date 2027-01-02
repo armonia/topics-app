@@ -9,8 +9,12 @@ name: CI of a closed pull request
 # cancels the CI run in progress of that pull request and evicts the one pending, at the moment
 # the PR closes: GitHub does it, no token, no API call, also for a fork's pull request.
 #
-# The group string MUST stay identical to ci.yml's for a pull request (checked by
-# scripts/ci-lane-superseded.test.ts). The job never runs (no runner, no minutes): the run
+# The key is built from the PR NUMBER, never from github.ref or github.sha: on a MERGED pull
+# request the closed event carries ref refs/heads/main and the merge commit, so a ref-based key
+# would equal the key of the push run on main for that commit and cancel it (21/12/2026, card
+# 9a38da8e: 133 of 140 main runs cancelled, no release). The string equals what ci.yml computes
+# for that pull request (refs/pull/<N>/merge, 'tip'); scripts/ci-lane-superseded.test.ts
+# evaluates both expressions in the two scenarios. The job never runs (no runner, no minutes): the run
 # exists only to enter the group. ci-cancel-superseded.yml stays the net for the rest (merge
 # groups of the PR, runs of other workflows, PRs whose branch predates this file: a
 # pull_request run reads the workflows of the PR's own merge commit).
@@ -21,7 +25,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}-${{ github.ref == 'refs/heads/main' && github.sha || 'tip' }}
+  group: ci-refs/pull/${{ github.event.pull_request.number }}/merge-tip
   cancel-in-progress: true
 
 jobs:

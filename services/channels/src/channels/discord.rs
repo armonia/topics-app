@@ -330,6 +330,12 @@ pub fn thread_created_line(author: &str, channel: &str, title: &str, first: Opti
     line
 }
 
+/// What the agent reads in place of an attachment that could not be downloaded.
+pub fn missing_attachment_line(filename: &str) -> String {
+    let name: String = filename.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect();
+    format!("[allegato \"{name}\" non scaricato: il file non è arrivato, va chiesto di nuovo]")
+}
+
 /// Records the event in the chat registry of the parent channel and of the new thread: the next turn of either shows it
 /// in `<chat-recente>`, with no turn opened for the event itself.
 pub fn note_thread_created(db: &crate::store::Db, key: &str, parent: &str, thread: &str, line: &str) {
@@ -862,7 +868,7 @@ mod live {
 
     impl Handler {
         /// Il corpo di `message`, con la provenienza: il recupero passa da qui, stesse regole e stessa coda del gateway.
-        async fn handle(&self, http: &Http, m: Message, origin: Origin) {
+        pub(super) async fn handle(&self, http: &Http, m: Message, origin: Origin) {
             let Some(own) = self.own_id.get() else { return };
             // il canale padre serve solo per i thread; la cache è spenta, quindi si chiede a Discord
             let fetched = m.channel(http).await.ok();
@@ -890,13 +896,25 @@ mod live {
             // i nostri allegati si contano e basta; quelli degli altri si scaricano per l'agente
             if !i.own {
                 for a in &m.attachments {
-                    match a.download().await {
+                    // a GET can be repeated: one fallen connection must not cost the file
+                    let got = match a.download().await {
+                        Err(_) => a.download().await,
+                        ok => ok,
+                    };
+                    match got {
                         Ok(bytes) => {
                             let ext = std::path::Path::new(&a.filename).extension().and_then(|e| e.to_str()).map(str::to_string);
                             let ext = ext.unwrap_or_else(|| crate::media::ext_for(a.content_type.as_deref(), "bin"));
                             i.media.extend(crate::media::save(&bytes, &ext));
                         }
-                        Err(e) => eprintln!("{}: allegato {} non scaricato: {e}", self.account, a.filename),
+                        Err(e) => {
+                            eprintln!("{}: allegato {} non scaricato: {e}", self.account, a.filename);
+                            // the agent must know there was a file: without the line it answered as if there were none
+                            if !i.text.is_empty() {
+                                i.text.push('\n');
+                            }
+                            i.text.push_str(&missing_attachment_line(&a.filename));
+                        }
                     }
                 }
             }
@@ -946,6 +964,33 @@ mod live {
                 Ok(id) => id,
                 Err(r) => return r,
             };
+            let closed = self.closed_and_archived(id).await;
+            let sent = self.post_text(id, text, delivery).await;
+            if closed {
+                self.rearchive(id).await;
+            }
+            sent
+        }
+
+        /// A thread closed on request and still archived: nobody wrote in it since, so what we post must not reopen it.
+        async fn closed_and_archived(&self, id: u64) -> bool {
+            let Some(rec) = &self.recovery else { return false };
+            if !crate::status_dots::was_closed(&rec.db, &id.to_string()) {
+                return false;
+            }
+            matches!(ChannelId::new(id).to_channel(&self.http).await, Ok(serenity::all::Channel::Guild(g)) if g.thread_metadata.is_some_and(|m| m.archived))
+        }
+
+        async fn rearchive(&self, id: u64) {
+            if let Err(e) = ChannelId::new(id).edit_thread(&self.http, serenity::builder::EditThread::new().archived(true)).await {
+                eprintln!("{}: thread {id} chiuso e rimasto aperto, ci riprova il giro dei pallini: {e}", self.account);
+                if let Some(rec) = &self.recovery {
+                    crate::status_dots::request_close(&rec.db, &id.to_string());
+                }
+            }
+        }
+
+        async fn post_text(&self, id: u64, text: &str, delivery: Option<&str>) -> SendResult {
             // dell'invio resta l'id del primo pezzo
             let mut first = None;
             for (i, c) in chunks(text, MAX).into_iter().enumerate() {
@@ -969,6 +1014,15 @@ mod live {
                 Ok(id) => id,
                 Err(r) => return r,
             };
+            let closed = self.closed_and_archived(id).await;
+            let sent = self.post_attachment(id, chat, path, caption, thread, delivery).await;
+            if closed {
+                self.rearchive(id).await;
+            }
+            sent
+        }
+
+        async fn post_attachment(&self, id: u64, chat: &str, path: &str, caption: &str, thread: Option<&str>, delivery: Option<&str>) -> SendResult {
             // il file sparito non torna: ritentare non serve
             let file = match CreateAttachment::path(path).await {
                 Ok(f) => f,
@@ -1043,6 +1097,12 @@ mod live {
 
         pub fn with_status_owners(mut self, owners: Vec<String>) -> Self {
             self.status_owners = owners;
+            self
+        }
+
+        #[cfg(test)]
+        pub(crate) fn with_http(mut self, http: serenity::all::Http) -> Self {
+            self.http = Arc::new(http);
             self
         }
 
@@ -1621,6 +1681,104 @@ mod tests {
         serenity::http::HttpBuilder::new("t").proxy(base).ratelimiter_disabled(true).build()
     }
 
+    /// A fake Discord holding one thread (id 5) the way the real one does: a message posted in it reopens it.
+    /// Returns its address, whether the thread is archived, and the writes it received in order.
+    #[cfg(feature = "discord")]
+    #[allow(clippy::type_complexity)]
+    fn fake_thread() -> (String, std::sync::Arc<std::sync::Mutex<(bool, String, Vec<String>)>>) {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let state = std::sync::Arc::new(std::sync::Mutex::new((false, "lavoro".to_string(), Vec::new())));
+        let shared = state.clone();
+        std::thread::spawn(move || {
+            for s in server.incoming().flatten() {
+                let mut reader = BufReader::new(s);
+                let (mut request, mut line, mut length) = (String::new(), String::new(), 0usize);
+                reader.read_line(&mut request).unwrap();
+                while reader.read_line(&mut line).unwrap() > 2 {
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                    line.clear();
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                let mut t = shared.lock().unwrap();
+                let answer = if request.starts_with("POST") && request.contains("/messages") {
+                    t.0 = false;
+                    t.2.push(format!("message {}", body["content"].as_str().unwrap_or("")));
+                    history_message(at_ms(crate::store::now_ms()), "5", "x", true)
+                } else {
+                    if request.starts_with("PATCH") {
+                        if let Some(a) = body["archived"].as_bool() {
+                            t.0 = a;
+                            t.2.push(format!("archived {a}"));
+                        }
+                        if let Some(n) = body["name"].as_str() {
+                            t.1 = n.to_string();
+                        }
+                    }
+                    serde_json::json!({ "id": "5", "guild_id": crate::status_dots::guild(), "type": 11, "name": t.1, "parent_id": "9", "position": 0, "permission_overwrites": [],
+                        "thread_metadata": { "archived": t.0, "auto_archive_duration": 1440, "archive_timestamp": "2026-12-26T00:00:00+00:00", "locked": false } })
+                };
+                drop(t);
+                let answer = answer.to_string();
+                let _ = write!(reader.into_inner(), "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{answer}", answer.len());
+            }
+        });
+        (base, state)
+    }
+
+    // @covers CHTHREAD-06
+    // 20/12 15:12: «thread chiudi» archived, then «Chiuso.» one second later reopened the thread; 26/12 22:22: an
+    // automatic notice did it again.
+    #[cfg(feature = "discord")]
+    #[tokio::test]
+    async fn a_close_asked_during_a_turn_happens_after_the_answer_and_holds() {
+        use crate::status_dots::{TEST_API, defer_close, run_pending_closes};
+        let (base, thread) = fake_thread();
+        TEST_API.with(|b| *b.borrow_mut() = base.clone());
+        let db = crate::store::open(":memory:").unwrap();
+        db.lock().unwrap().execute("INSERT INTO turns(key,channel,chat,thread,chat_type,text,status,created) VALUES('k','discord','9','5','group','chiudi','pending',0)", []).unwrap();
+        // more accounts than are connected: the close runs alone, without the dots round after it
+        let dots: crate::status_dots::Config = serde_json::from_value(serde_json::json!({ "enabled": true, "guildId": crate::status_dots::guild() })).unwrap();
+        let dots = crate::status_dots::Config { accounts: usize::MAX, ..dots };
+        let home = std::env::temp_dir().join(format!("jc-deferred-close-{}", std::process::id()));
+        let serve = || run_pending_closes(&db, &dots, "t", "default", &home);
+        let discord = super::live::Discord::new("default", "t")
+            .with_http(serenity::http::HttpBuilder::new("t").proxy(base).ratelimiter_disabled(true).build())
+            .with_recovery(Recovery { db: db.clone(), chats: vec![], all_in: vec![] });
+        let channels = std::collections::HashMap::from([("discord".to_string(), std::sync::Arc::new(discord) as std::sync::Arc<dyn Channel>)]);
+        let outbox = crate::outbox::Outbox::new(db.clone(), channels, None);
+        let say = |text: &str, origin: &str| {
+            outbox.enqueue(crate::outbox::Message { channel: "discord", chat: "9", thread: Some("5"), text, origin, media: None }).unwrap();
+        };
+
+        assert!(defer_close(&db, "5"));
+        serve();
+        say("Chiuso.", "turno:1");
+        db.lock().unwrap().execute("UPDATE turns SET status='done'", []).unwrap();
+        serve();
+        assert!(thread.lock().unwrap().2.is_empty(), "closed with the answer still queued");
+        outbox.tick().await;
+        serve();
+        assert_eq!(thread.lock().unwrap().2, ["message Chiuso.", "archived true"]);
+        assert!(thread.lock().unwrap().0);
+
+        say("È diventata una card.", "card:1");
+        outbox.tick().await;
+        assert!(thread.lock().unwrap().0, "an automatic notice reopened the closed thread");
+
+        // a person writes there (Discord reopens it): what we answer leaves it open
+        thread.lock().unwrap().0 = false;
+        say("Riprendo.", "turno:2");
+        outbox.tick().await;
+        assert!(!thread.lock().unwrap().0);
+        let _ = std::fs::remove_dir_all(home);
+    }
+
     #[cfg(feature = "discord")]
     fn history_message(id: u64, channel: &str, content: &str, bot: bool) -> serde_json::Value {
         serde_json::json!({
@@ -1688,6 +1846,45 @@ mod tests {
         let passes = logged(&rec.db, "recupero_buco");
         assert_eq!(passes.len(), 3, "{passes:?}");
         assert!(passes[0].contains("2 canali o elenchi non letti, 0 senza accesso") && passes[1].contains("riprova del recupero") && passes[2].contains("0 canali o elenchi non letti"), "{passes:?}");
+    }
+
+    // An attachment whose download falls once is taken at the second try; one that falls twice, or that Discord refuses
+    // twice, is named in the text, and the page of the refusal is not handed over as the file.
+    #[cfg(feature = "discord")]
+    #[tokio::test]
+    async fn an_attachment_is_tried_twice_and_a_lost_one_is_named_to_the_agent() {
+        use std::io::{Read, Write};
+        use std::sync::atomic::Ordering;
+        // set once per process: a folder of its own, never removed under another test
+        crate::media::set_dir(std::env::temp_dir().join(format!("jc-attachments-{}", std::process::id())).join("in"));
+        // drops the first `falls` connections, then answers `status` with a body
+        let files = |falls: usize, status: &'static str| {
+            let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/f", server.local_addr().unwrap());
+            let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let count = asked.clone();
+            std::thread::spawn(move || {
+                for mut s in server.incoming().flatten() {
+                    let _ = s.read(&mut [0u8; 4096]);
+                    if count.fetch_add(1, Ordering::SeqCst) >= falls {
+                        let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+                    }
+                }
+            });
+            (url, asked)
+        };
+        let ((once, once_asked), (gone, gone_asked), (refused, refused_asked)) = (files(1, "200 OK"), files(usize::MAX, "200 OK"), files(0, "404 Not Found"));
+        let id = at_ms(crate::store::now_ms());
+        let http = fake_discord(move |_, _| (200, server_channel("5", id).to_string()));
+        let mut m = history_message(id, "5", "guarda", false);
+        let file = |n: u64, name: &str, url: &str| serde_json::json!({ "id": n.to_string(), "filename": name, "size": 2, "url": url, "proxy_url": url });
+        m["attachments"] = serde_json::json!([file(1, "once.png", &once), file(2, "gone.pdf", &gone), file(3, "refused.png", &refused)]);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Inbound>();
+        super::live::Handler::for_test(tx).handle(&http, serde_json::from_value(m).unwrap(), Origin::RestServer).await;
+        let got = rx.recv().await.unwrap();
+        assert_eq!(got.text, format!("guarda\n{}\n{}", missing_attachment_line("gone.pdf"), missing_attachment_line("refused.png")));
+        assert_eq!([&once_asked, &gone_asked, &refused_asked].map(|n| n.load(Ordering::SeqCst)), [2, 2, 2]);
+        assert_eq!(got.media.len(), 1, "only the file that arrived: {:?}", got.media);
     }
 
     // La rete non torna entro le riprove, e intanto arriva altro: il recupero seguente riparte dallo stesso punto.

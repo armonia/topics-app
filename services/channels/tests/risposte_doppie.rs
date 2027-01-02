@@ -199,6 +199,109 @@ async fn a_message_of_owner_naming_nobody_goes_to_the_owner_of_the_channel_only(
     }
 }
 
+/// The chat is bound to Visione, which is off there, and Jarvis wants the tag.
+fn rules_jarvis_alone() -> Rules {
+    let mut r = rules(Era::Now);
+    r.groups.retain(|g| !(g.chat == CHAT && g.account.as_deref() == Some("visione")));
+    r
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// No other agent takes the untagged message of the owner in a bound chat: Jarvis does, once.
+#[tokio::test]
+async fn an_untagged_message_of_owner_nobody_would_take_goes_to_jarvis() {
+    for order in [["default", "visione"], ["visione", "default"]] {
+        let h = harness_with("ok", identities(), rules_jarvis_alone());
+        for a in order {
+            h.queue.receive(&seen_by(a, OWNER_ID, "mandala ora", "p1", &[], None));
+        }
+        h.queue.idle().await;
+        assert_eq!(agents(&h.db), vec!["main"], "arrivo {order:?}");
+    }
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Both want the tag: one answers, the owner of the chat. With Visione down Jarvis answers.
+#[tokio::test]
+async fn when_every_agent_wants_the_tag_only_one_takes_it() {
+    let mut r = rules(Era::Now);
+    for g in r.groups.iter_mut().filter(|g| g.chat == CHAT) {
+        (g.mention, g.mention_in_threads) = (true, Some(true));
+    }
+    for (visione_up, want) in [(true, "gtm"), (false, "main")] {
+        let ours = identities();
+        ours.set_alive("discord", "visione", visione_up);
+        let h = harness_with("ok", ours, r.clone());
+        for a in if visione_up { vec!["default", "visione"] } else { vec!["default"] } {
+            h.queue.receive(&seen_by(a, OWNER_ID, "??", "p2", &[], None));
+        }
+        h.queue.idle().await;
+        assert_eq!(agents(&h.db), vec![want], "Visione collegata: {visione_up}");
+    }
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Still left out: a colleague without the tag, the owner naming or answering a person, a role that is not ours,
+/// @everyone, and a WhatsApp group.
+#[tokio::test]
+async fn the_tag_still_counts_for_others_and_for_people() {
+    const PERSON: &str = "100000000000000077";
+    let mut r = rules_jarvis_alone();
+    r.owners.push("whatsapp:+39331".into());
+    r.groups.push(Group { channel: "whatsapp".into(), chat: "1@g.us".into(), active: true, mention: true, ..Default::default() });
+    let h = harness_with("ok", identities(), r);
+    let mut quiet_reply = seen_by("default", OWNER_ID, "va bene", "q3", &[], Some(PERSON));
+    (quiet_reply.mention_ids, quiet_reply.mentions_others) = (vec![], false);
+    let wa = Inbound { channel: "whatsapp".into(), space: None, chat: "1@g.us".into(), thread: None, user: "39331@s.whatsapp.net".into(), ..seen_by("default", OWNER_ID, "ciao a tutti", "q4", &[], None) };
+    let to_others = [("<@&1000000000000000099> ci siete?", "q5"), ("@everyone riunione", "q6"), ("riunione, @here", "q7")].map(|(text, id)| seen_by("default", OWNER_ID, text, id, &[], None));
+    let to_people = [seen_by("default", PERSON, "io ci sono", "q1", &[], None), seen_by("default", OWNER_ID, "<@100000000000000077> ci sei?", "q2", &[PERSON], None), quiet_reply, wa];
+    for m in to_people.into_iter().chain(to_others) {
+        assert!(!h.queue.receive(&m), "{}", m.text);
+    }
+    h.queue.idle().await;
+    assert!(agents(&h.db).is_empty());
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Chat bound to nobody: there the tag separates the agents from the people, and the owner writing to a colleague opens
+/// no turn. The same message in the bound chat is taken by exactly one agent, whichever account hears it first.
+#[tokio::test]
+async fn in_a_chat_bound_to_nobody_the_tag_is_still_needed() {
+    for (bound, want) in [(false, vec![]), (true, vec!["main"])] {
+        for order in [["default", "visione"], ["visione", "default"]] {
+            let mut r = rules_jarvis_alone();
+            if !bound {
+                r.agents.retain(|a| a.chat.is_none());
+            }
+            let h = harness_with("ok", identities(), r);
+            for a in order {
+                h.queue.receive(&seen_by(a, OWNER_ID, "ci vediamo alle tre", "u1", &[], None));
+            }
+            h.queue.idle().await;
+            assert_eq!(agents(&h.db), want, "bound: {bound}, order {order:?}");
+        }
+    }
+}
+
+/// @covers CHANNELS-UNTAGGED-01
+/// Answering an old message of our agent that is off, or naming it, is not talking to a person: Jarvis takes it. The
+/// account is off by rule (still connected) or down.
+#[tokio::test]
+async fn a_reply_to_our_agent_that_is_off_goes_to_the_one_left() {
+    for visione_up in [true, false] {
+        for (text, mentions, reply_to) in [("va bene, procedi", vec![], Some(VISIONE)), ("<@1000000000000000010> procedi", vec![VISIONE], None)] {
+            let ours = identities();
+            ours.set_alive("discord", "visione", visione_up);
+            let h = harness_with("ok", ours, rules_jarvis_alone());
+            for a in if visione_up { vec!["visione", "default"] } else { vec!["default"] } {
+                h.queue.receive(&seen_by(a, OWNER_ID, text, "u2", &mentions, reply_to));
+            }
+            h.queue.idle().await;
+            assert_eq!(agents(&h.db), vec!["main"], "{text}, connected: {visione_up}");
+        }
+    }
+}
+
 /// Nominato Jarvis (menzione o «@Jarvis» scritto): lo prende lui solo, anche dove Visione non vede la menzione altrui.
 #[tokio::test]
 async fn a_message_naming_jarvis_goes_to_jarvis_only() {

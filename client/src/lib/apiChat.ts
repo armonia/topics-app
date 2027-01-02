@@ -1,7 +1,10 @@
 import type { TopicsData, Topic, CreateTopicRequest, UpdateTopicRequest, LinkTopicRequest, ChatRequest, HistoryRequest, HistoryResponse, HistoryMessage, UploadResponse, SearchResult } from '../types';
 import { serverHttpBase, apiFetch } from './shell/net';
+import type { GestureOptions } from './shell/personGesture';
 import { HISTORY_FIRST_PAGE } from '../../../shared/history-paging';
+import { withFirstFrame } from '../../../shared/media-kind';
 import type { ChatFindResult } from '../../../shared/chat-find';
+import type { PromptEntry } from '../../../shared/prompt-index';
 import { adoptWarmRead, warmRead } from './warmReads';
 import type { ResumablePage } from '../../../shared/resumable-sessions';
 import type { SEND_NOW_STOP_CAUSE } from '../../../shared/types';
@@ -73,8 +76,9 @@ export const topicsApi = {
     await request<{ ok: boolean }>(`/topics/${encodeURIComponent(id)}/side-question`, { method: 'DELETE' });
   },
 
-  async update(id: string, data: UpdateTopicRequest): Promise<Topic> {
+  async update(id: string, data: UpdateTopicRequest, options: GestureOptions = {}): Promise<Topic> {
     return request<Topic>(`/topics/${id}`, {
+      ...options,
       method: 'PATCH',
       // The server lets only the interface change a board agent's model.
       headers: { 'X-Topics-Action-Origin': 'interface' },
@@ -89,10 +93,11 @@ export const topicsApi = {
     });
   },
 
-  async bulkArchive(projectPath: string, archived: boolean): Promise<{ ok: boolean; count: number; topics: Topic[] }> {
-    return request<{ ok: boolean; count: number; topics: Topic[] }>('/topics/bulk-archive', {
+  /** `remember` is stored with what the gesture closed and answered back by `restoreGesture` (PROJECT-16). */
+  async bulkArchive(projectPath: string, archived: boolean, opts?: { unpinContents?: boolean; unpinPaneIds?: string[]; root?: string; remember?: unknown; restoreGesture?: boolean }): Promise<{ ok: boolean; count: number; topics: Topic[]; remember?: unknown }> {
+    return request<{ ok: boolean; count: number; topics: Topic[]; remember?: unknown }>('/topics/bulk-archive', {
       method: 'POST',
-      body: JSON.stringify({ projectPath, archived }),
+      body: JSON.stringify({ projectPath, archived, ...opts }),
     });
   },
 
@@ -166,6 +171,76 @@ export const chatApi = {
   },
 
   /**
+   * Hands a message to the turn that is running (`steer: true`). `steerId` is
+   * null when the server took it with nothing to follow (the turn had just
+   * ended and it ran as its own turn): either way it is not ours to send.
+   */
+  async steer(data: ChatRequest): Promise<{ steerId: string | null; queued?: true }> {
+    const response = await apiFetch(`${API_BASE}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, steer: true }),
+    });
+    if (!response.ok) {
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
+    }
+    if (response.headers.get('content-type')?.includes('json')) {
+      // `queued`: the turn had stopped taking messages and the server holds it. It is followed all the same.
+      const body = await response.json() as { steered?: boolean; queued?: boolean; steerId?: string };
+      return { steerId: (body.steered || body.queued) && body.steerId ? body.steerId : null, ...(body.queued ? { queued: true as const } : {}) };
+    }
+    // A stream: read to its end, never cancelled, so the turn is not cut.
+    void (async () => {
+      const reader = response.body?.getReader();
+      if (reader) while (!(await reader.read()).done) { /* drain */ }
+    })().catch(() => {});
+    return { steerId: null };
+  },
+
+  /**
+   * Leaves a waiting message in the server's line, to be sent at the turn's end
+   * (CHAT-QUEUE-12). `keepalive`: the app is being suspended as this goes out.
+   * `steerId` null: `started` says it ran as its own turn, otherwise the server
+   * held it somewhere that cannot be followed.
+   */
+  async handOver(data: ChatRequest): Promise<{ steerId: string | null; started: boolean }> {
+    const body = JSON.stringify({ ...data, deliverWhenIdle: true, handedOver: true });
+    const response = await apiFetch(`${API_BASE}/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      // A browser refuses a keepalive body over 64 KiB.
+      keepalive: new TextEncoder().encode(body).length < 60_000,
+    });
+    if (!response.ok) {
+      const { message, extra } = readErrorBody(await response.text(), response.statusText);
+      throw new ApiError(response.status, message, extra);
+    }
+    if (response.headers.get('content-type')?.includes('json')) {
+      const answer = await response.json() as { queued?: boolean; steerId?: string };
+      return { steerId: answer.queued && answer.steerId ? answer.steerId : null, started: false };
+    }
+    // A stream: read to its end, never cancelled, so the turn is not cut.
+    void (async () => {
+      const reader = response.body?.getReader();
+      if (reader) while (!(await reader.read()).done) { /* drain */ }
+    })().catch(() => {});
+    return { steerId: null, started: true };
+  },
+
+  /** Whether the turn running on the session takes messages. */
+  async takesSteer(sessionKey: string): Promise<boolean> {
+    const res = await request<{ accepting?: boolean }>(`/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}`);
+    return res.accepting === true;
+  },
+
+  /** What became of a message handed to the running turn. */
+  async steerStatus(sessionKey: string, id: string): Promise<{ state: string; messageId?: string }> {
+    return request(`/chat/steer?sessionKey=${encodeURIComponent(sessionKey)}&id=${encodeURIComponent(id)}`);
+  },
+
+  /**
    * Ferma il turno in volo. `clearMessages` è una PROPOSTA: la chat si butta
    * solo se la risposta torna `cleared: true` — il server ricontrolla sul DB
    * (vedi `shared/clear-messages-policy.ts`) e vede anche le righe fuori dal
@@ -218,6 +293,7 @@ export const chatApi = {
           method: 'POST',
           // allow_always and allow_free loosen a guard: the server takes
           // them only from the person's interface (PERSON-SIG-09).
+          personGesture: true,
           headers: { 'X-Topics-Action-Origin': 'interface' },
           body: JSON.stringify({ toolCallId, decision }),
           signal: ac.signal,
@@ -237,6 +313,12 @@ export const chatApi = {
     return await request<{ cards: import('../../../shared/types').ApprovableCardView[] }>(`/chat/approvable-cards?${q.toString()}`, { signal });
   },
 
+  /** The scheduled jobs an option switches on, as they are now against when the question was asked (SCHED-16). */
+  async askableJobs(sessionKey: string, toolCallId: string, ids: string[], signal?: AbortSignal): Promise<{ jobs: import('../../../shared/types').AskableJobView[] }> {
+    const q = new URLSearchParams({ sessionKey, toolCallId, ids: ids.join(',') });
+    return await request<{ jobs: import('../../../shared/types').AskableJobView[] }>(`/chat/askable-jobs?${q.toString()}`, { signal });
+  },
+
   async toolResponse(
     sessionKey: string,
     toolCallId: string,
@@ -253,6 +335,7 @@ export const chatApi = {
     try {
       return await request<{ ok: boolean; submittedAt: string }>('/chat/tool-response', {
         method: 'POST',
+        personGesture: true,
         // The person's mark: an answer that names board cards is their ok on them only when it comes from the interface.
         headers: { 'X-Topics-Action-Origin': 'interface' },
         body: JSON.stringify({ sessionKey, toolCallId, response }),
@@ -370,6 +453,14 @@ export const searchApi = {
       signal,
     });
   },
+  /** The person's prompts of one conversation, an excerpt each (CHAT-MYPROMPTS-01). */
+  async historyPrompts(sessionKey: string): Promise<{ prompts: PromptEntry[] }> {
+    return request('/history-prompts', { method: 'POST', body: JSON.stringify({ sessionKey }) });
+  },
+  /** One prompt whole, when its row is not among the loaded ones. */
+  async promptText(sessionKey: string, id: string): Promise<{ text: string }> {
+    return request('/history-prompts', { method: 'POST', body: JSON.stringify({ sessionKey, id }) });
+  },
 };
 
 // Upload API
@@ -419,14 +510,26 @@ export const uploadApi = {
 
 // Media API
 export function getMediaUrl(path: string): string {
+  return withFirstFrame(mediaFileUrl(path), path);
+}
+
+function mediaFileUrl(path: string): string {
   // Absolute verso il data server: gli <img src> NON passano dal fetch shim
   // (riscrive solo fetch()), quindi sotto Tauri un URL relativo si risolve
   // contro tauri://localhost → 404 dell'asset protocol → immagine rotta "?".
   // serverHttpBase() = '' sul web (comportamento invariato), proxy loopback
   // sul desktop.
+  // A clip of the web named by a markdown image is its own address.
+  if (/^https?:/i.test(path)) return path;
   // /uploads/ paths are served directly by the Topics server
   if (path.startsWith('/uploads/')) return `${serverHttpBase()}${path}`;
   return `${serverHttpBase()}${API_BASE}/media?path=${encodeURIComponent(path)}`;
+}
+
+/** The `href` of a download link: always the file itself, never the player page a navigation gets. */
+export function getMediaDownloadUrl(path: string): string {
+  const url = mediaFileUrl(path);
+  return url.includes('/media?path=') ? `${url}&raw=1` : url;
 }
 
 /**
@@ -442,5 +545,5 @@ export function getMediaUrl(path: string): string {
  * is '' on the web, so that side is unchanged.
  */
 export function getPreviewUrl(path: string): string {
-  return `${serverHttpBase()}/preview${path}`;
+  return withFirstFrame(`${serverHttpBase()}/preview${path}`, path);
 }

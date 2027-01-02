@@ -29,13 +29,33 @@ export function readBoardLayout(): BoardLayout {
  * slide (`basis-full`), the phone's one-column-at-a-time board of the
  * approved mockup (hub-smistamento, board.html): a peek of the neighbours
  * left a working column floating between two cut-off edges.
+ *
+ * REVIEW IS WHOLE as soon as the board can hold the four columns (KANBAN-REVIEW-WHOLE-01).
+ * From 63.25rem of board (a 1280 window with the sidebar open) the floors give way
+ * before the row scrolls: a working column is worth `--work-col` (`BOARD_FRAME`),
+ * Review what is left, up to its usual basis. 63.25rem is 3 x 14.5 + 16 + the gaps
+ * and the end room (3.75rem): below it the four cannot fit, so the row scrolls and
+ * the comfortable widths come back. The query is on the BOARD: not on the window,
+ * because the sidebar is what eats the room, and not on the row, because an open
+ * card narrows the row and the columns must not move under it (PANELOAD-01).
+ * Up to 90rem Review also takes most of the room an empty column leaves.
  */
 export const COLUMN_WIDTH = {
   list: 'mx-auto w-full max-w-3xl',
-  working: 'min-w-0 grow basis-full sm:basis-72 max-w-[26rem]',
-  reviewWithWork: 'min-w-0 grow basis-full sm:basis-[24rem] max-w-[36rem] lg:basis-[35rem] lg:max-w-[44rem]',
-  review: 'min-w-0 grow basis-full sm:basis-[22rem] max-w-[34rem] lg:basis-[32rem] lg:max-w-[44rem]',
+  working: 'min-w-0 grow basis-full sm:basis-72 max-w-[26rem] @min-[63.25rem]/board:basis-(--work-col)',
+  reviewWithWork: 'min-w-0 grow basis-full sm:basis-[24rem] max-w-[36rem] lg:basis-[35rem] lg:max-w-[44rem] @min-[63.25rem]/board:basis-[clamp(16rem,calc(100cqw-3.75rem-3*var(--work-col)),35rem)] @min-[63.25rem]/board:@max-[90rem]/board:grow-3',
+  review: 'min-w-0 grow basis-full sm:basis-[22rem] max-w-[34rem] lg:basis-[32rem] lg:max-w-[44rem] @min-[63.25rem]/board:basis-[clamp(16rem,calc(100cqw-3.75rem-3*var(--work-col)),32rem)] @min-[63.25rem]/board:@max-[90rem]/board:grow-3',
+  // An empty column of «For you»: its head alone, one finger wide. Never on a
+  // phone, where a column is a whole slide.
+  folded: 'basis-11 grow-0',
 } as const;
+
+/**
+ * The board's outer box, in the board and in the skeleton. It is the container the
+ * columns measure to share the width: `--work-col` is a working column, 22.5% of the
+ * board between 14.5rem and its usual 18rem, in whole pixels so the end room is exact.
+ */
+export const BOARD_FRAME = 'relative flex flex-col overflow-hidden @container/board [--work-col:clamp(14.5rem,round(down,22.5cqw,1px),18rem)]';
 
 export function columnWidthClass(layout: BoardLayout, isReview: boolean, reviewHasWork: boolean): string {
   if (layout === 'list') return COLUMN_WIDTH.list;
@@ -77,7 +97,7 @@ export const SOFT_EDGE_CLASS = 'scroll-edge-fade';
 const COLUMNS_ROW_ROOM = `${SOFT_EDGE_CLASS} px-2 pb-6 sm:pb-4 scroll-px-2 [--edge-room:0.5rem] sm:px-3 sm:scroll-px-3 sm:[--edge-room:0.75rem]`;
 
 /** The columns row in the kanban grid (snap classes are added by the board). */
-export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
+export const COLUMNS_ROW_GRID = `under-chrome-pad flex h-full min-w-0 gap-2 overflow-x-auto pt-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /**
  * The columns row inside a project lane. It reaches the page edge (the negative
@@ -88,7 +108,7 @@ export const COLUMNS_ROW_GRID = `flex h-full min-w-0 gap-2 overflow-x-auto pt-3 
 export const COLUMNS_LANE_ROW = `flex min-w-0 gap-2 overflow-x-auto -mx-2 sm:-mx-3 sm:gap-3 ${COLUMNS_ROW_ROOM}`;
 
 /** The columns stack in the list view. */
-export const COLUMNS_ROW_LIST = 'scroll-under-chrome flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 scrollbar-standard sm:px-3';
+export const COLUMNS_ROW_LIST = 'scroll-under-chrome under-chrome-scroll under-chrome-pad flex h-full min-w-0 flex-col gap-2 overflow-y-auto px-2 pt-3 pb-36 max-md:scrollbar-standard sm:px-3';
 
 /** Where the board's grouping preference is kept: one flat board, or one lane per project. */
 export const BOARD_GROUP_BY_STORAGE_KEY = 'topics.board.groupBy';
@@ -98,7 +118,7 @@ export const BOARD_SHOW_DONE_STORAGE_KEY = 'topics.board.showDone';
 export const BOARD_COLLAPSED_PROJECTS_STORAGE_KEY = 'topics.board.collapsedProjects';
 
 /** What cards can be grouped by. `none` = flat. */
-export const GROUP_KEYS = ['none', 'project', 'status', 'assignee', 'owner', 'priority'] as const;
+export const GROUP_KEYS = ['none', 'project', 'status', 'assignee', 'owner', 'priority', 'area'] as const;
 export type BoardGroupBy = (typeof GROUP_KEYS)[number];
 /** Where the second grouping level («then by») is kept. */
 export const BOARD_THEN_BY_STORAGE_KEY = 'topics.board.thenBy';

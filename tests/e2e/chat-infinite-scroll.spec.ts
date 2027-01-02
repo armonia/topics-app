@@ -72,6 +72,8 @@ async function seedThread(request: APIRequestContext, sessionKey: string, count:
       sessionKey,
       role: user ? "user" : "assistant",
       content: user ? `${seededText(i)}\n\nA short question.` : `${seededText(i)}\n\n${REPLY_PROSE}`,
+      // The tail answers carry the usage the producer writes (raw prompt split by cache, completion, cost cents).
+      ...(!user && i >= count - 1 ? { latencyMs: 5300, usagePromptTokens: 88_000, cacheReadTokens: 87_000, cacheCreationTokens: 0, cacheCreation1hTokens: 0, usageCompletionTokens: 1_400, costCents: 3 } : {}),
     });
   }
 }
@@ -652,7 +654,128 @@ test.describe("Infinite scroll della chat", () => {
     const pill = page.getByTestId("scroll-to-bottom");
     await expect(pill, "far from the bottom, the arrow is there").toBeVisible();
     expect((await pill.innerText()).trim(), "no message arrived: the arrow carries no number").not.toMatch(/\d/);
-    await expect(page.getByRole("button", { name: /New messages/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Nuovi messaggi/ })).toHaveCount(0);
     expect(older()).toBe(1);
   });
+
+  // CHAT-USAB-16: the text passes behind the jump-to-bottom button, which has a ground of its own: none is read through it.
+  test("il pulsante vai in fondo ha un fondo suo, e il testo gli passa dietro senza sfumare", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-USAB-16" });
+    const { list } = await openOnTail(page, request);
+    await list.getByText(seededText(SEEDED - 1)).click();
+    const box = (await list.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -600);
+    const pill = page.getByTestId("scroll-to-bottom");
+    await expect(pill).toBeVisible();
+    expect(await list.evaluate((el) => getComputedStyle(el).maskImage || "none"), "nothing fades").toBe("none");
+    const ground = await pill.locator("span").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(ground, "an opaque ground").toMatch(/^rgb\(/);
+    await page.screenshot({ path: test.info().outputPath("vai-in-fondo.png") });
+  });
+
+  /** The test server has no quota history: the share is added to the page it serves, as the real server does. */
+  async function withQuotaShare(page: Page): Promise<void> {
+    await page.route("**/api/history/**", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json().catch(() => null);
+      for (const m of body?.messages ?? []) if (m.usagePromptTokens) Object.assign(m, { quotaPct: 0.31, model: "claude-opus-5-6" });
+      await route.fulfill({ response: res, ...(body ? { json: body } : {}) });
+    });
+  }
+
+  test("la riga di stato da tastiera: Tab la raggiunge, Invio apre i dettagli, Esc li chiude (tema scuro)", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await withQuotaShare(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openOnTail(page, request);
+    const row = page.locator(SCROLLER).first().locator('[data-testid="message-meta-row"]').last();
+    const figures = row.getByTestId("message-figures");
+    await expect(figures).toBeVisible();
+    await page.mouse.move(2, 2);
+    // Up from the composer, as a person at the keyboard reaches the last message.
+    await page.getByTestId("chat-input-area").locator("textarea").first().focus();
+    await expect.poll(async () => {
+      if (await figures.evaluate((el) => el === document.activeElement)) return true;
+      await page.keyboard.press("Shift+Tab");
+      return figures.evaluate((el) => el === document.activeElement);
+    }, { intervals: [50], timeout: 15_000, message: "Shift+Tab from the composer never reached the figures" }).toBe(true);
+    // Focus alone shows what the pointer would.
+    await expect(row.getByTestId("message-meta-extras")).toHaveCSS("opacity", "1");
+    await page.screenshot({ path: test.info().outputPath("riga-tastiera-scuro-1440.png") });
+    await page.keyboard.press("Enter");
+    const detail = page.getByTestId("message-meta-detail");
+    await expect(detail).toBeVisible();
+    await expect(figures).toHaveAttribute("aria-expanded", "true");
+    await page.screenshot({ path: test.info().outputPath("riga-dettaglio-scuro-1440.png") });
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+    await expect(figures).toBeFocused();
+  });
+
+  // CHAT-USAB-05: time, duration and consumption always in sight, the rest on hover in the same line, the account on click.
+  for (const [name, width, height] of [["1440", 1440, 900], ["375", 375, 812]] as const) {
+    test(`la riga di stato: poche cose a riposo, il resto al passaggio (${name})`, async ({ page, request }) => {
+      test.info().annotations.push({ type: "spec", description: "CHAT-USAB-05" });
+      await withQuotaShare(page);
+      // Open at desktop width (the pane tab does not exist in the phone layout), then narrow the viewport.
+      await openOnTail(page, request);
+      await page.setViewportSize({ width, height });
+      // The narrow layout may remount the chat: find the scroller again and ride to its tail.
+      const list = page.locator(SCROLLER).first();
+      await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      const row = list.locator('[data-testid="message-meta-row"]').last();
+      await expect(row).toHaveCount(1);
+      const pillBtn = page.getByTestId("scroll-to-bottom");
+      // The pill leaves by itself once the chat reaches the end: the position is what the next lines check.
+      if (await pillBtn.isVisible()) await pillBtn.click({ timeout: 2_000 }).catch(() => {});
+      await expect.poll(async () => {
+        await row.scrollIntoViewIfNeeded();
+        const b = await row.boundingBox();
+        return !!b && b.y >= 0 && b.y + b.height <= height;
+      }).toBe(true);
+      await page.mouse.move(2, 2);
+      // On a phone the field with the caret in it is a row taller, and gives it back at the first tap elsewhere (CHAT-FIELD-03).
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      const extras = row.getByTestId("message-meta-extras");
+      await expect(row.getByTestId("message-time")).toBeVisible();
+      await expect(row.getByTestId("message-duration")).toHaveText(/^5[.,]3 s$/);
+      await expect(row.getByTestId("message-usage")).toHaveText(/^≈0[.,]31% (sett\.|wk)$/);
+      await expect(row).not.toContainText("$");
+      await expect(row).not.toContainText("·");
+      await expect(extras).toHaveCSS("opacity", "0");
+      const boxes = () => row.evaluate((el) => [el, ...el.querySelectorAll('[data-testid="message-time"], [data-testid="message-figures"]')].map((e) => {
+        const r = e.getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height].map(Math.round);
+      }));
+      const atRest = await boxes();
+      expect(atRest[0]![3]).toBe(14);
+      for (const [left, , w] of atRest.slice(1)) expect(left! + w!).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`riga-riposo-${name}.png`) });
+
+      // Hover: the extras fade in where they already were, and nothing moves.
+      await row.hover();
+      await expect(extras).toHaveCSS("opacity", "1");
+      await expect(extras.getByTestId("message-model")).toHaveText(/Opus/);
+      await expect(extras.getByTestId("message-token-split")).toHaveText(/^88\s?k (token letti|tokens read)$/);
+      await expect(extras.getByTestId("message-token-out")).toHaveText(/^1[.,]4\s?k (token prodotti|tokens produced)$/);
+      // The toolbar above this message already copies it: the row does not offer it twice.
+      await expect(list.getByTestId("message-toolbar").last()).toHaveCount(1);
+      await expect(row.getByTestId("message-meta-copy")).toHaveCount(0);
+      expect(await boxes()).toEqual(atRest);
+      await page.screenshot({ path: test.info().outputPath(`riga-passaggio-${name}.png`) });
+
+      // Click: the whole account, a sheet on the phone.
+      await row.getByTestId("message-figures").click();
+      const detail = page.getByTestId("message-meta-detail");
+      await expect(detail).toContainText(/(Riletti dalla cache|Read back from cache)\s*87[.,]?\d*/);
+      const box = (await detail.boundingBox())!;
+      if (width < 768) expect(Math.round(box.width)).toBe(width);
+      expect(await boxes()).toEqual(atRest);
+      await page.screenshot({ path: test.info().outputPath(`riga-dettaglio-${name}.png`) });
+      await page.keyboard.press("Escape");
+      await expect(detail).toHaveCount(0);
+    });
+  }
 });

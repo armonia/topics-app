@@ -14,7 +14,9 @@
  * cresce col numero di cose misurate — applicata a una superficie nuova.
  */
 
+import './i18n-perf-words';
 import type { VocePeso } from './featureWeight';
+import { getProjectLabel } from './projectLabel';
 
 /** Le sessioni terminale come le riporta la flotta. */
 export interface MeasuredSession {
@@ -108,7 +110,7 @@ export function vociMisurate(x: IngressiMisurati): VocePeso[] {
       if (v.mb < MIN_MB) continue;
       out.push({
         id: `fleet.project.${path}`,
-        label: folderName(path),
+        label: getProjectLabel(path),
         natura: 'misurato',
         peso: {
           entries: group.length, memoryMB: v.mb, processCount: v.proc,
@@ -142,7 +144,7 @@ export function vociMisurate(x: IngressiMisurati): VocePeso[] {
     const mb = x.browser.reduce((a, b) => a + b.memoryMB, 0);
     if (mb >= MIN_MB) {
       out.push({
-        id: 'shell.browserPanes', label: 'Pannelli browser', natura: 'misurato',
+        id: 'shell.browserPanes', label: 'Pannelli browser', natura: 'misurato', // allow-italian: the name the feature report keeps
         peso: { entries: x.browser.length, memoryMB: mb, processCount: x.browser.length },
       });
     }
@@ -215,11 +217,4 @@ function sumSessions(group: readonly MeasuredSession[]): {
     if (s.memoryMB > maxMb) { maxMb = s.memoryMB; maggiore = s.name || s.sessionId; }
   }
   return { mb, proc, cpu: misurate > 0 ? Math.round(cpu * 10) / 10 : null, maggiore, maxMb };
-}
-
-/** The last segment of a path, which is what a project is called out loud.
- *  Both separators, because a Windows path reaches this the same way. */
-function folderName(path: string): string {
-  const parts = path.replace(/[\\/]+$/, '').split(/[\\/]/);
-  return parts[parts.length - 1] || path;
 }
