@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { coalescedFetch } from '../lib/coalesceFetch';
 import type { HealthSubsystem } from '../../../shared/system-health';
 import { getSystemHealth } from '../lib/api';
+import { startVisibleInterval } from '../state/documentVisibility';
 import { useT } from './useT';
 
 interface SystemHealth {
@@ -25,8 +26,7 @@ export function useSystemHealth(enabled = true, intervalMs = 30000) {
   useEffect(() => {
     if (!enabled) return;
     void Promise.resolve().then(refresh);
-    const id = setInterval(() => { if (!document.hidden) void refresh(); }, intervalMs);
-    return () => clearInterval(id);
+    return startVisibleInterval(() => { void refresh(); }, intervalMs);
   }, [enabled, intervalMs, refresh]);
 
   return { health, error, refresh };

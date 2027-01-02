@@ -17,7 +17,8 @@
 // nowhere near a browser pane must NOT touch it (the old global "any overlay hides
 // every pane" was over-broad).
 
-import { isWindowUnseen, onWindowAwakeChange } from '../../state/windowAwake';
+import { isWindowUnseen } from '../../state/documentVisibility';
+import { onWindowAwakeChange } from '../../state/windowAwake';
 import { isTauri } from './index';
 
 /** Selector matching any HTML overlay that can float over a browser pane.
