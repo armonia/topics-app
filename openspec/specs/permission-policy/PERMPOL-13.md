@@ -53,6 +53,10 @@ Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancor
 - **WHEN** il server parte con questa regola
 - **THEN** il suo testo è giudicato una volta: se passa il lavoro si accende da solo, altrimenti resta fermo e dice perché
 
-**Limiti noti.** Il giudizio legge il lavoro e non ciò che gli altri programmi faranno: un testo che rimanda a un file, o un comando che avvia uno script, mostrano al revisore il percorso e non il contenuto. Un lavoro legato a una macchina (`--host`) è letto dopo la creazione, e non lo è quando i canali girano su più macchine.
+**Limiti noti.**
+- I lavori accesi prima di questa regola non hanno un giudizio registrato e partono ancora da `cron-run`, che rilegge la definizione a ogni giro: chi ne cambia il testo non passa dal revisore. Il 2 gennaio 2027, sull'installazione su cui è stata misurata, erano 101.
+- Un testo che rimanda a un file, o un comando che avvia uno script, è giudicato dal percorso e non dal contenuto: chi cambia il file dopo cambia il lavoro.
+- Il programma dei canali è quello nella cartella del servizio, o il primo `jarvis-channels` fra le cartelle dei programmi: uno con lo stesso nome messo in `~/.local/bin` può passare per quello vero.
+- Un lavoro legato a una macchina (`--host`) è letto dopo la creazione, e non lo è quando i canali girano su più macchine.
 
 > Tests: `native/server-app/src/wire/metering/schedule/channel_tests.rs`, `native/server-metering/src/schedule/channel_job.rs`, `native/server-metering/src/schedule/tests.rs`, `services/channels/tests/topics_cron.rs`
