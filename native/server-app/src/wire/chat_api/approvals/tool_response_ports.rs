@@ -23,6 +23,7 @@ use super::permission_ports::{strings, Ports};
 use super::{cards, relay};
 use super::super::topics::host::Host;
 use crate::wire::chat_api::topics::provider_for;
+use crate::wire::chat_around::outbound::answered_on_card;
 use crate::wire::chat_around::person::Person;
 use crate::wire::metering::schedule::chat_switch;
 use crate::wire::tasks::Board;
@@ -208,6 +209,14 @@ impl ToolResponsePorts for Ports {
         // A row no tool call was found on is still owed, only not in the index.
         if let Some(owed) = relay::owed_of(&owed) {
             relay::enqueue(relay, &self.runtime, owed);
+        }
+    }
+
+    fn answered_without_asker(&self, session_key: &str, call: &Value) {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return };
+        let questions = call["args"]["questions"].as_array().cloned().unwrap_or_default();
+        if let Err(error) = answered_on_card(&self.host.ctx, &board, &asks, session_key, questions) {
+            eprintln!("[ask] {session_key}: the card was not told that its question has an answer: {error}");
         }
     }
 

@@ -315,7 +315,7 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
         "judge" => json!(landing_files::referenced_by_the_judge(git, repo, get("commit"), &texts(&a["files"]))),
         "squash" => {
             let input = SquashLanded { task_id: get("task"), branch: a["branch"].as_str(), own_commits: &texts(&a["own"]) };
-            json!(squash_landed::squash_landed_on_main(git, bridge, repo, &input, main_ref))
+            json!(squash_landed::squash_landed_with(git, bridge, repo, &input, main_ref, &squash_landed::Prints::default()))
         }
         "branchVerdict" => verdict(landing_verdict::classify_branch_landing(git, bridge, repo, get("branch"), main)),
         "commitVerdict" => verdict(landing_verdict::classify_commit_landing(git, bridge, repo, get("commit"), main)),
@@ -341,7 +341,8 @@ fn answer(bridge: &Bridge, memory: &PublishMemory, request: &Value) -> Value {
         }
         "audit" => {
             let projects = OneRepo(repo.into());
-            let wiring = landing_audit_pass::AuditWiring { runner: &LocalRunner, repos: bridge, text: bridge, board: bridge, projects: &projects };
+            let memory = Default::default();
+            let wiring = landing_audit_pass::AuditWiring { runner: &LocalRunner, repos: bridge, text: bridge, board: bridge, projects: &projects, memory: &memory };
             if let Some(one) = a["one"].as_str() {
                 landing_audit_pass::audit_one_landing(&wiring, one);
                 return Value::Null;

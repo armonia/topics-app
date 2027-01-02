@@ -375,7 +375,48 @@ struct State {
     detached_live: HashSet<String>,
     /// Sessions waiting for a turn nobody followed, with the Stop pressed meanwhile.
     stray_waits: HashMap<String, Option<StopCause>>,
+    /// Sessions whose turn is being prepared: its checkout is made, its history is read.
+    preparing: HashMap<String, Preparing>,
     sweeper: Option<oneshot::Sender<()>>,
+}
+
+/// How long a turn that prepares counts as alive: on a loaded Mac a checkout took minutes,
+/// and the chat read «timed out» for a turn that then ran to its end.
+const PREPARING_MAX_MS: i64 = 15 * 60_000;
+
+/// The Stop pressed while a send prepares: there is no turn to tell yet.
+type EarlyStop = Arc<Mutex<Option<StopCause>>>;
+
+#[derive(Default)]
+struct Preparing {
+    since: i64,
+    /// One each: a Stop frees the chat at once, and the message written after it is not stopped with it.
+    sends: Vec<EarlyStop>,
+}
+
+/// One send that prepares, until it has claimed its session or given up.
+struct Prepares<'a> {
+    provider: &'a NativeProvider,
+    session_key: &'a str,
+    stop: EarlyStop,
+}
+
+impl Prepares<'_> {
+    fn stopped(&self) -> Option<StopCause> {
+        *lock(&self.stop)
+    }
+}
+
+impl Drop for Prepares<'_> {
+    fn drop(&mut self) {
+        let mut state = self.provider.state();
+        if let Some(preparing) = state.preparing.get_mut(self.session_key) {
+            preparing.sends.retain(|stop| !Arc::ptr_eq(stop, &self.stop));
+            if preparing.sends.is_empty() {
+                state.preparing.remove(self.session_key);
+            }
+        }
+    }
 }
 
 struct Inner {
@@ -596,7 +637,21 @@ impl NativeProvider {
     }
 
     pub fn is_turn_process_alive(&self, session_key: &str) -> bool {
-        self.session(session_key).is_some_and(|s| lock(&s).running.is_some()) || self.state().detached_live.contains(session_key)
+        if self.session(session_key).is_some_and(|s| lock(&s).running.is_some()) {
+            return true;
+        }
+        let state = self.state();
+        state.detached_live.contains(session_key) || state.preparing.get(session_key).is_some_and(|p| js::now_ms() - p.since < PREPARING_MAX_MS)
+    }
+
+    fn prepares<'a>(&'a self, session_key: &'a str) -> Prepares<'a> {
+        let mut state = self.state();
+        let preparing = state.preparing.entry(session_key.into()).or_default();
+        preparing.since = js::now_ms();
+        let stop = EarlyStop::default();
+        preparing.sends.push(stop.clone());
+        drop(state);
+        Prepares { provider: self, session_key, stop }
     }
 
     /// The turn hosts of this provider's chats (`Detached::host_pids`).
@@ -687,6 +742,7 @@ impl NativeProvider {
             handler.event("onError", vec!["the global coordinator is Codex-only; reopen it from the Kanban".into()]);
             return true;
         }
+        let prepares = self.prepares(session_key);
         // Every turn: a checkout removed while the session lives is made again.
         if let Err(error) = deps.host.ensure_isolated_workspace(self.bound_workspace(session_key).as_deref(), session_key).await {
             handler.event("onError", vec![error.into()]);
@@ -700,7 +756,11 @@ impl NativeProvider {
             return false;
         }
         let (claim, signal) = loop {
-            self.supersede_live_turn(session_key, &session).await;
+            self.supersede_live_turn(session_key, &session, &prepares).await;
+            if let Some(cause) = prepares.stopped() {
+                handler.event("onAborted", vec![json!({ "turnEnd": cancelled(cause) })]);
+                return false;
+            }
             // A stopped engine starts no turn. No await from here to the claim.
             if self.state().stopped {
                 handler.event("onAborted", vec![json!({ "turnEnd": cancelled(StopCause::ServerShutdown) })]);
@@ -744,6 +804,11 @@ impl NativeProvider {
             drop(s);
             break (Claim { session: session.clone(), id, done }, signal);
         };
+        // A Stop between the last look and the claim found no turn to tell.
+        if let Some(cause) = prepares.stopped() {
+            signal.abort(Some(cause));
+        }
+        drop(prepares);
         self.drive_turn(session_key, &session, handler, &options, &signal).await;
         drop(claim);
         true
@@ -815,10 +880,14 @@ impl NativeProvider {
     }
 
     /// One turn per session: whatever still runs here is a zombie, aborted and awaited.
-    async fn supersede_live_turn(&self, session_key: &str, session: &Shared) {
+    async fn supersede_live_turn(&self, session_key: &str, session: &Shared, prepares: &Prepares<'_>) {
         loop {
             let live = lock(session).running.clone();
             let Some(mut live) = live else { return };
+            // Read after `running`: a message already stopped must not end the one written after it.
+            if prepares.stopped().is_some() {
+                return;
+            }
             eprintln!("[native] {session_key}: a turn is still in flight, superseding it before starting the next one");
             live.signal.abort(Some(StopCause::Superseded));
             let _ = live.done.wait_for(|done| *done).await;
@@ -1190,14 +1259,18 @@ impl NativeProvider {
     }
 
     pub async fn abort(&self, session_key: &str, reason: StopCause) {
-        let running = self.session(session_key).and_then(|s| lock(&s).running.clone());
         let followed = {
             let mut state = self.state();
             if let Some(waiting) = state.stray_waits.get_mut(session_key) {
                 *waiting = Some(reason);
             }
+            for stop in state.preparing.get(session_key).into_iter().flat_map(|p| &p.sends) {
+                *lock(stop) = Some(reason);
+            }
             state.detached_live.contains(session_key)
         };
+        // After the mark: a send that claims meanwhile is seen here, or sees the mark.
+        let running = self.session(session_key).and_then(|s| lock(&s).running.clone());
         // A turn found again after a restart has no controller here.
         if followed && running.is_none() {
             let signal = AbortSignal::default();

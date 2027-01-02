@@ -25,6 +25,7 @@ pub mod proxy;
 pub mod sign_of_life;
 pub mod slices;
 pub mod solo;
+mod trial_end;
 mod solo_static;
 mod solo_files;
 mod solo_hub;

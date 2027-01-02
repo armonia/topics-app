@@ -96,6 +96,11 @@ export interface TargetOptions {
   env?: Record<string, string>;
   /** Writes what the server has to find in its home at boot. */
   prepareHome?: (home: string) => void;
+  /**
+   * Listen beyond loopback too, for the cases that call as another machine does
+   * (`lanBase`). Without it the server is reachable from this machine only.
+   */
+  lan?: boolean;
   /** TLS on, with a certificate made for this run. Needs `openssl`. */
   tls?: boolean;
 }
@@ -126,7 +131,19 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
   // An allow list: a key or a switch exported by the caller would change the answers.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([name]) => INHERITED.test(name)));
   const command = JSON.parse(process.env.TOPICS_CONTRACT_SERVER_CMD ?? `["env","TOPICS_RUST_SOLO=1","server-rs/target/release/topics-server-rs"]`) as string[];
-  const launch = (): ChildProcess => spawn(command[0]!, command.slice(1), {
+  /**
+   * A run cut halfway never calls `stop`, and the server is in a group of its
+   * own: this watcher ends that group once the test process is gone, and leaves
+   * with the group otherwise. Windows has no groups and no watcher.
+   */
+  const endWithThisRun = (server: ChildProcess): ChildProcess => {
+    if (process.platform !== "win32") {
+      const watch = 'while kill -0 "$1" 2>/dev/null; do kill -s 0 -- "-$2" 2>/dev/null || exit 0; sleep 1; done; kill -s TERM -- "-$2" 2>/dev/null || exit 0; sleep 10; kill -s KILL -- "-$2" 2>/dev/null';
+      spawn("sh", ["-c", watch, "watch", String(process.pid), String(server.pid)], { detached: true, stdio: "ignore" }).unref();
+    }
+    return server;
+  };
+  const launch = (): ChildProcess => endWithThisRun(spawn(command[0]!, command.slice(1), {
     cwd: REPO,
     // A group of its own to be ended by; on Windows that would also lose its output.
     detached: process.platform !== "win32",
@@ -146,7 +163,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
       TOPICS_PUBLIC_DIR: publicDir,
       PORT: String(port),
       BUN_PORT: String(port),
-      SERVER_HOST: "0.0.0.0",
+      SERVER_HOST: options.lan ? "0.0.0.0" : "127.0.0.1",
       ...(options.tls ? { TOPICS_TLS_DIR: certificateDir } : { NO_TLS: "1" }),
       TOPICS_E2E: "1",
       TOPICS_AUTOMATION_GATE: "off",
@@ -164,7 +181,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
       ANTHROPIC_BASE_URL: "http://127.0.0.1:9",
       ...options.env,
     },
-  });
+  }));
   const child = launch();
   const relaunched: ChildProcess[] = [];
   let log = "";
@@ -242,7 +259,7 @@ export async function startTarget(options: TargetOptions = {}): Promise<Target> 
     await Bun.sleep(150);
   }
 
-  const lan = lanAddress();
+  const lan = options.lan ? lanAddress() : null;
   return {
     base,
     port,

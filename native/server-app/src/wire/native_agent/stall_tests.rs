@@ -13,9 +13,9 @@ use crate::wire::chat::{Headless, TurnEnds};
 
 const IDLE_MS: i64 = 1500;
 
-struct Bench {
-    base: PathBuf,
-    app: Arc<App>,
+pub(super) struct Bench {
+    pub base: PathBuf,
+    pub app: Arc<App>,
 }
 
 impl Drop for Bench {
@@ -27,7 +27,7 @@ impl Drop for Bench {
 
 /// The server on `url`, with a judge that finds every turn stuck and notes that
 /// it was asked.
-async fn bench(name: &str, url: &str) -> Bench {
+pub(super) async fn bench(name: &str, url: &str) -> Bench {
     let base = std::env::current_exe().unwrap().parent().unwrap().join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     for dir in ["work", "home/.claude", "root"] {
@@ -53,7 +53,7 @@ async fn bench(name: &str, url: &str) -> Bench {
 
 impl Bench {
     /// A turn as the dispatcher runs a card's, to its end.
-    async fn turn(&self) -> Value {
+    pub async fn turn(&self) -> Value {
         let headless = self.app.services.get::<Headless>();
         let options = HeadlessOptions { timeout_ms: 0, idle_ms: Some(IDLE_MS) };
         let turn = tokio::task::spawn_blocking(move || run_headless_turn(&*headless, "topic:s", "go", options, None, &[]));
@@ -65,7 +65,7 @@ impl Bench {
     }
 
     /// The text of the answer, and whether its row is still open.
-    fn answer(&self) -> (String, bool) {
+    pub fn answer(&self) -> (String, bool) {
         let read = |db: &topics_server_core::rusqlite::Connection| {
             db.query_row("SELECT content, partial FROM messages WHERE session_key = 'topic:s' AND role = 'assistant'", [], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0)))
         };

@@ -1,6 +1,6 @@
 //! One turn: request, stream, tool rounds, retry, journal (port of
 //! `runAgentTurn` in `agent-loop.ts`). The loop over the rounds is here, with
-//! the resume of a round cut by the output cap, the verdict on how a round
+//! the resume of a round cut by the output cap or a dropped connection, the verdict on how a round
 //! ended, steer at a round boundary and the order of permission, hook and tool.
 //!
 //! Its pieces: one round with its retries (`round.rs`, `sse.rs`, `retry.rs`,
@@ -15,9 +15,9 @@
 
 use crate::auth;
 use crate::compaction::{self, Calibration, Recovery};
-use crate::user_words::{self, PersonWord, MAX_TOKENS_RESUME_PROMPT};
+use crate::user_words::{self, PersonWord, DROPPED_RESUME_PROMPT, MAX_TOKENS_RESUME_PROMPT};
 use crate::retry::Failure;
-use crate::round::{model_max_output_tokens, round_with_retry, RoundErr, DEFAULT_MAX_TOKENS};
+use crate::round::{model_max_output_tokens, round_with_retry, wait_after_drop, RoundErr, DEFAULT_MAX_TOKENS};
 use crate::sse::Round;
 use crate::hooks;
 use crate::tools;
@@ -56,6 +56,24 @@ fn max_iterations() -> usize {
 const MAX_TOKENS_RETRIES: u32 = 3;
 /// The result of a call the cap cut while the model was writing it.
 const CUT_CALL: &str = "Tool call discarded: the output token limit cut it off; asking again.";
+const DROPPED_CALL: &str = "Tool call discarded: the connection dropped before it was complete; asking again.";
+
+/// Closes a round cut short. Its calls never ran and never will: closed on screen with
+/// `note`, or they would look done. Its prose was already streamed: it stays, and the model
+/// goes on from it after `resume` instead of writing it twice. Reasoning is left out: one
+/// cut in half has no signature, and the API refuses it. Returns the prose kept.
+fn keep_the_prose(round: &Round, note: &str, resume: &str, history: &mut Vec<Value>, emit: Emit<'_>) -> String {
+    for t in round.tool_uses() {
+        emit(json!({"e":"tool_result","id":t["id"],"r":note,"err":true}));
+    }
+    let kept: Vec<Value> = round.for_api().into_iter().filter(|b| b["text"].as_str().is_some_and(|t| !crate::js_text::is_blank_for_api(t))).collect();
+    let prose = kept.iter().filter_map(|b| b["text"].as_str()).collect();
+    if !kept.is_empty() {
+        history.push(json!({"role":"assistant","content":kept}));
+        history.push(json!({"role":"user","content":resume}));
+    }
+    prose
+}
 
 /// The directory a `bash` call runs in: its `cwd` under the workspace, else the workspace.
 fn bash_cwd(input: &Value, workspace: &Path) -> std::path::PathBuf {
@@ -112,8 +130,15 @@ impl Ctl {
     /// The controls of a turn nobody stops or steers.
     #[cfg(test)]
     pub fn idle() -> Ctl {
+        Self::piped().1
+    }
+
+    /// The controls of a turn and the pipe that drives them.
+    #[cfg(test)]
+    pub fn piped() -> (mpsc::UnboundedSender<Control>, Ctl) {
+        let (pipe, rx) = mpsc::unbounded_channel();
         let (abort_tx, _) = watch::channel::<Option<String>>(None);
-        Ctl { rx: mpsc::unbounded_channel().1, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None }
+        (pipe, Ctl { rx, abort_tx, abort_cause: None, steer: Vec::new(), cmd_tx: None })
     }
 
     /// Runs `fut` while still listening to the pipe.
@@ -313,7 +338,9 @@ async fn agent_loop(
     let mut max_tokens_retries = 0;
     // Compacted since the last answer, for the round's line in the log.
     let mut compacted = false;
-    // Prose of rounds cut by the cap and resumed: the turn's text is all of it, not the last piece.
+    // Connections dropped in a row halfway through an answer.
+    let mut drops = 0;
+    // Prose of rounds cut short and resumed: the turn's text is all of it, not the last piece.
     let mut resumed_text = String::new();
     let cap = spec["compactAtTokens"].as_f64();
     let mut delegation = crate::delegation::Tracker::from_spec(spec);
@@ -379,6 +406,21 @@ async fn agent_loop(
             ));
             emit(json!({"e":"api_ok","at":now_ms()}));
             emit(json!({"e":"usage","u":{"input":u.input,"output":u.output,"cacheRead":u.cache_read,"cacheWrite":u.cache_write,"cacheWrite1h":u.cache_write_1h}}));
+            if let Some(why) = &round.dropped {
+                drops += 1;
+                if drops >= crate::retry::MAX_DROPS {
+                    break 'turn Ending::Failed(why.clone());
+                }
+                resumed_text.push_str(&keep_the_prose(&round, DROPPED_CALL, DROPPED_RESUME_PROMPT, &mut history, &mut *emit));
+                if !resumed_text.is_empty() {
+                    final_text.clone_from(&resumed_text);
+                }
+                if let Err(cause) = wait_after_drop(drops, ctl, &mut *emit).await {
+                    break 'turn Ending::Aborted { text: final_text, cause, usage: Some(total.provider_usage()) };
+                }
+                continue; // the same round, from where it was cut
+            }
+            drops = 0;
             history.push(json!({"role":"assistant","content":round.for_api()}));
             let prose = round.text();
             if let Some(check) = estimate.as_mut() {
@@ -395,18 +437,8 @@ async fn agent_loop(
                 let raised = model_max_output_tokens(spec["model"].as_str().unwrap_or("")).min(max_tokens * 2);
                 if !tool_uses.is_empty() && raised > max_tokens {
                     max_tokens_retries += 1;
-                    // Announced when they started, they will never run: closed here, or they would look done.
-                    for t in &tool_uses {
-                        emit(json!({"e":"tool_result","id":t["id"],"r":CUT_CALL,"err":true}));
-                    }
                     history.pop();
-                    // Prose already streamed stays, and the model goes on from it instead of writing it twice.
-                    let kept: Vec<Value> = round.for_api().into_iter().filter(|b| b["text"].as_str().is_some_and(|t| !crate::js_text::is_blank_for_api(t))).collect();
-                    if !kept.is_empty() {
-                        resumed_text.extend(kept.iter().filter_map(|b| b["text"].as_str()));
-                        history.push(json!({"role":"assistant","content":kept}));
-                        history.push(json!({"role":"user","content":MAX_TOKENS_RESUME_PROMPT}));
-                    }
+                    resumed_text.push_str(&keep_the_prose(&round, CUT_CALL, MAX_TOKENS_RESUME_PROMPT, &mut history, &mut *emit));
                     max_tokens = raised;
                     continue; // the same round, with a higher cap
                 }

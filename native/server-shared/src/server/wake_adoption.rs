@@ -126,8 +126,17 @@ pub fn launched_since_retired(db: &Connection, topic_id: &str, session_key: &str
     }
 }
 
+/// A native child at work again in a chat its own earlier end archived: a goal or a
+/// wake opened the turn, which puts the row back to `running` and leaves the chat
+/// archived. A person's archive writes another reason.
+fn child_back_at_work(db: &Connection, topic_id: &str) -> bool {
+    let sql = "SELECT 1 FROM subagents s JOIN retirements r ON r.kind = 'topic' AND r.ref_id = s.id
+        WHERE s.id = ? AND s.runtime = 'topics' AND s.state = 'running' AND r.reason = 'subagent-end' LIMIT 1";
+    exists(db, sql, topic_id).unwrap_or(false)
+}
+
 /// May the server carry on, after a restart, the turn this chat has in flight?
-/// An open chat always. An archived one when its last message arrived after a
+/// An open chat always. A child back at work too ([`child_back_at_work`]). An archived one when its last message arrived after a
 /// person archived it: a channel chat is archived to stay out of the sidebar
 /// while people keep writing in it. Archived with the turn already in flight, it
 /// stays closed.
@@ -136,6 +145,9 @@ pub fn chat_takes_turns(db: &Connection, topic_id: Option<&str>, archived: bool,
         return true;
     }
     let Some(topic_id) = topic_id.filter(|id| !id.is_empty()) else { return false };
+    if child_back_at_work(db, topic_id) {
+        return true;
+    }
     let last = db
         .query_row("SELECT timestamp FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1", [session_key], |r| r.get::<_, Option<String>>(0))
         .optional();
@@ -220,5 +232,14 @@ mod chat_takes_turns_tests {
         assert_eq!(session_takes_turns(&db, "child"), Ok(false), "a stopped child is not woken by the wait it left open");
         mark_system_chat(&db, "t", "task", "2026-01-01T00:00:00.000Z");
         assert!(!takes(true), "a chat the system made was never archived by a person");
+
+        let child = |state: &str, reason: &str| {
+            db.execute_batch(&format!("UPDATE subagents SET state = '{state}'; DELETE FROM retirements WHERE ref_id = 'c'; INSERT INTO retirements VALUES ('topic', 'c', '{reason}', '2026-01-01T00:00:00.000Z');")).unwrap();
+            chat_takes_turns(&db, Some("c"), true, "child")
+        };
+        assert!(child("running", "subagent-end"), "archived by its own earlier end, then at work again");
+        assert!(!child("running", "archive"), "a person archived it");
+        assert!(!child("retired", "subagent-end"), "it is over");
+        assert!(!child("stopped", "subagent-end"), "it was stopped");
     }
 }
