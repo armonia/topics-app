@@ -96,12 +96,13 @@ test.describe("the tool row of the window that sent the message", () => {
 
       // CHAT-TOOL-13: what the silent command is doing.
       const silent = row.getByTestId("shell-silent-status");
-      await expect(silent).toBeVisible({ timeout: 5_000 });
+      // The body opens by itself after five seconds (CHAT-TOOL-03).
+      await expect(silent).toBeVisible({ timeout: 12_000 });
       await expect(silent).toContainText("L'uscita non è ancora arrivata");
       const sleepLeft = row.getByTestId("shell-sleep-countdown");
       await expect(sleepLeft).toBeVisible();
       const first = await secondsLeftShown(sleepLeft);
-      expect(first).toBeGreaterThan(20);
+      expect(first).toBeGreaterThan(12);
       expect(first).toBeLessThanOrEqual(30);
       await expect.poll(() => secondsLeftShown(sleepLeft), { timeout: 5_000 }).toBeLessThan(first);
       await row.screenshot({ path: test.info().outputPath("sleep30-running.png") });

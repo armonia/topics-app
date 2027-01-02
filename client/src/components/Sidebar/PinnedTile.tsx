@@ -13,7 +13,8 @@ import { openContextMenuAt } from '../../hooks/useLongPress';
 import { useTouchDrag } from '../../hooks/useTouchDrag';
 import { ProjectFavicon } from '../Shared/ProjectFavicon';
 import { useProjectIcon } from '../Shared/projectIconStore';
-import { useTileNumbers, useTileWanting } from './rowNumbers';
+import { useTileNumbers, useTileWaits, useTileWanting } from './rowNumbers';
+import { WaitSign } from './WaitSign';
 import { anyAsks, tierWith, wantingWords } from './rowTotals';
 import { StateSign } from '../Shared/StateSign';
 import { useAsked } from './useChatCounts';
@@ -286,7 +287,8 @@ export function PinnedTile({
   const loader = chatLoader ?? projectLoader;
   const asked = useAsked(askingChats);
   const chatWaits = useStandsWaiting(item.type === 'chat' ? item.id : undefined);
-  const waitsOn = chatWaits || (item.type === 'project' && loader === 'pending');
+  const rowsWait = useTileWaits(item);
+  const waitsOn = chatWaits || rowsWait || (item.type === 'project' && loader === 'pending');
   const askOfOwner = useAskOfOwner(item.type === 'chat' ? item.id : undefined);
   const going = (item.type !== 'chat' || loader !== null || waitsOn) && tier !== 'needs-you' && !asked.stopped && !wanting?.some((r) => r.wants === 'stopped');
   const state = rowState({ tier: tierWith(tier, wanting ?? []), working: loader === 'working' || (loader === 'pending' && !waitsOn), waiting: waitsOn, asks: askingChats.length > 0 || askOfOwner !== null || chatLoader === 'waiting' || anyAsks(wanting ?? []), news: focused ? 0 : wanting?.length ?? shownCount });
@@ -726,7 +728,7 @@ export function PinnedTile({
           icon. It goes under the pointer, where the «+» lands. */}
       {state !== 'still' && (
         <span className={`flex flex-shrink-0 items-center group-hover/cell:invisible ${isRow ? 'relative' : 'pinned-tile-count'}`}>
-          <StateSign state={state} sign shape={state === 'waiting'} going={going} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />
+          {state === 'waiting' ? <WaitSign name={name} chat={item.topic} /> : <StateSign state={state} sign going={going} count={wanting?.length || (state === 'needs-you' ? asked.n : 1)} label={wanting?.length && state !== 'working' ? wantingWords(tr, wanting) : undefined} />}
         </span>
       )}
 

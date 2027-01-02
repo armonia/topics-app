@@ -87,9 +87,11 @@ export function SystemDeliveryNotice({ task }: { task: BoardTask }) {
  * de-duplicator. Written twice, the two lists diverge, and the twin that
  * REJECTS comes back next to the real button (comment 2eff6a44).
  */
-export function ReviewDecisionRow({ task, busy, onAccept, onSendBack, onLand }: {
+export function ReviewDecisionRow({ task, busy, quiet = false, onAccept, onSendBack, onLand }: {
   task: BoardTask;
   busy: boolean;
+  /** No filled button: something above is the thing to answer. */
+  quiet?: boolean;
   onAccept: () => void;
   onSendBack?: () => void;
   onLand: () => void;
@@ -127,7 +129,7 @@ export function ReviewDecisionRow({ task, busy, onAccept, onSendBack, onLand }: 
     <>
       <div className="flex flex-wrap items-center gap-1.5">
         {ordered.filter((b) => b.id !== 'send-back' || onSendBack).map((b) => {
-          const isPrimary = b.id === d.primary;
+          const isPrimary = !quiet && b.id === d.primary;
           return (
             <button
               key={b.id}
@@ -152,7 +154,7 @@ export function ReviewDecisionRow({ task, busy, onAccept, onSendBack, onLand }: 
           data-testid="task-land"
           title={d.land.title}
           className={`flex items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-compact leading-4 disabled:opacity-50 coarse:min-h-11 ${
-            d.primary === 'accept' ? 'bg-sky-700 font-medium text-white hover:bg-sky-800' : neutralCls
+            !quiet && d.primary === 'accept' ? 'bg-sky-700 font-medium text-white hover:bg-sky-800' : neutralCls
           }`}
         ><GitMerge className="h-3.5 w-3.5" /> {d.land.label}</button>
       )}

@@ -153,6 +153,7 @@ fn run_report(report: &Value) -> NodeRunReport {
             cost_cents: number(&usage["costCents"]),
         }),
         alive_at: report["aliveAt"].as_f64(),
+        doing: None,
     }
 }
 

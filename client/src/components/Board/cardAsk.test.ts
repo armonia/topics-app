@@ -5,7 +5,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { questionBlock } from '../../../../shared/board';
-import { readAsk, readOpenQuestions, readRoutedQuestion, splitExplanation } from './cardAsk';
+import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, splitExplanation, stoppedQuestion, sendBackWhy } from './cardAsk';
 
 const block = (question: string, options: string[]) => ({ content: questionBlock(question, options) });
 
@@ -62,10 +62,42 @@ test('a question asked while the agent works is read from its row, the recommend
     options: [{ label: 'Cool grey', image: '/m/cool.png' }, { label: 'Warm grey', description: 'as the site', recommended: true }],
   }]);
   expect(step).toEqual({
-    question: 'Warm or cool?', consent: true, pictures: ['/m/both.png'],
+    question: 'Warm or cool?', askClass: 'money',
+    consent: true, pictures: ['/m/both.png'],
     options: [
       { words: 'Warm grey', label: 'Warm grey', recommended: true, why: 'as the site' },
       { words: 'Cool grey', label: 'Cool grey', recommended: false, picture: '/m/cool.png' },
     ],
+  });
+});
+
+describe('a question without its own answers', () => {
+  test('a card at work says whole what its turn is stopped on', () => {
+    const carried = block("Domanda a meta' turno:  Accendo i promemoria?  Classe: decisione", ['Sì', 'Non ora']);
+    expect(stoppedQuestion(carried, undefined)).toBe('Accendo i promemoria?');
+    expect(stoppedQuestion(null, "Domanda a meta' turno:  Accendo?")).toBe('Accendo?');
+    expect(stoppedQuestion(null, undefined)).toBeNull();
+  });
+
+  test('the answers of a delivery come with the recommended one first, and a merge asks for a pause', () => {
+    const [step] = readHumanAsk('Unisco?', ['Aspetto', 'Unisci (consigliata)'], 'decision');
+    expect(step!.options.map((o) => [o.label, o.recommended])).toEqual([['Unisci', true], ['Aspetto', false]]);
+    expect(readHumanAsk('Come chiudo?', ['Landa su main', 'No'])[0]!.consent).toBe(true);
+  });
+});
+
+/** @covers KANBAN-FOR-YOU-LIST-01 */
+describe('why send back comes first', () => {
+  const card = { asked: false, spent: false, correctFirst: true, unfinished: true };
+  test('a delivery the agent did not make is said where nothing is asked', () => {
+    expect(sendBackWhy(card)).toBe('unfinished');
+  });
+  test('a question that stands speaks alone', () => {
+    expect(sendBackWhy({ ...card, asked: true })).toBeNull();
+  });
+  test('red checks are said with or without a question; nothing is said when approving comes first', () => {
+    expect(sendBackWhy({ ...card, unfinished: false, asked: true })).toBe('checksRed');
+    expect(sendBackWhy({ ...card, correctFirst: false })).toBeNull();
+    expect(sendBackWhy({ ...card, spent: true })).toBeNull();
   });
 });

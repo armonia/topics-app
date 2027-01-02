@@ -7,7 +7,7 @@ import type { RowState } from '../../lib/rowState';
 import type { ProjectRowSignals } from './useProjectRowState';
 
 /** How many rows of a project have something for the person, in the most urgent colour, one step after its name, and how many of them work. */
-export function ProjectRowSign({ signals, state, atWork }: { signals: ProjectRowSignals; state: RowState; atWork: number }) {
+export function ProjectRowSign({ signals, state, name, atWork }: { signals: ProjectRowSignals; state: RowState; name: string; atWork: number }) {
   const tr = useT();
   const { here, wanting, folded } = signals;
   const { first } = useAsked(here);
@@ -16,6 +16,7 @@ export function ProjectRowSign({ signals, state, atWork }: { signals: ProjectRow
   return (
     <RowSign
       state={state}
+      name={name}
       count={wanting.length}
       going={signals.tier !== 'needs-you' && allGoing(wanting)}
       atWork={atWork}

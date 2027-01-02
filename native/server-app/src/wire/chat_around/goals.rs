@@ -16,6 +16,7 @@ use topics_server_chat_around::goals::{self, js_trim, LoopUpdate};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{card_questions, Ctx, Reply};
 
+use super::refused_question::{pin_told, refused_once};
 use super::http::{body_of, topic_by_session_key, with_db};
 use crate::wire::tasks::Board;
 use crate::App;
@@ -161,18 +162,29 @@ async fn pin_question(app: Arc<App>, ctx: Ctx, Path(key): Path<String>, bytes: B
         if question.is_empty() {
             return Ok(Reply::error(400, "question required"));
         }
-        let Some(class) = parse_person_ask_class(&body["class"]) else { return Ok(Reply::error(400, USER_ASK_REFUSAL)) };
-        let extras = QuestionBody {
-            class: Some(class),
-            images: Images.clean_image_refs(body.get("images")),
-            options: Value::Array(questions::normalize_options(&Images, &body["options"])),
-            declared: false,
-        };
+        // A question in a chat is read on its own hours later, with its risks and conditions: no length, only the forms
+        // and the shape. The one sentence and what a yes does are the asker's to add; on a card the sentence is required
+        // when the question does not open with one, for its row shows nothing else, and so are the answers. All of it is
+        // told once: asked again, the question is taken as it is.
         let card = card_questions::open_card_of_topic(db, &topic).map_err(text)?;
-        let options = extras.options.as_array().map(Vec::as_slice).unwrap_or_default();
-        if let Some(refusal) = card.as_ref().and_then(|_| card_questions::card_question_refusal(options)) {
-            return Ok(Reply::error(400, refusal));
+        let options = questions::normalize_options(&Images, &body["options"]);
+        let sent = |field: &str| body.get(field).filter(|v| !v.is_null());
+        let short = sent("short").and_then(|v| topics_server_tasks::short_refusal(v, options.len() < 2, question));
+        let yes = sent("yes").and_then(|v| topics_server_tasks::sentence_refusal(v, topics_server_tasks::MAX_ASK_YES_CHARS));
+        // A sentence nobody could be shown is left out of a question taken as it is.
+        let line = |field: &str, unfit: &Option<String>| sent(field).filter(|_| unfit.is_none()).and_then(Value::as_str).map(|v| js_trim(v).to_string());
+        let (said_short, said_yes) = (line("short", &short), line("yes", &yes));
+        let others = [("short", short), ("yes", yes)].into_iter().filter_map(|(field, reason)| Some(format!("{field}: {}", reason?))).collect();
+        let told = pin_told(&body, question, &options, card.is_some(), others);
+        let class = parse_person_ask_class(&body["class"]);
+        // Without its class it is refused every time, and hears the rest as well.
+        let why = told.why.join(" ");
+        let refused = refused_once(db, card.as_deref(), &topic, &[json!({ "question": question })], told);
+        let Some(class) = class else { return Ok(Reply::error(400, js_trim(&format!("{USER_ASK_REFUSAL} {why}")))) };
+        if let Some(refused) = refused {
+            return Ok(Reply::error(400, &refused));
         }
+        let extras = QuestionBody { class: Some(class), images: Images.clean_image_refs(body.get("images")), options: Value::Array(options), declared: false, short: said_short, yes: said_yes };
         let created = questions::ask_card_question(db, &Images, &topic, card.as_deref(), question, &extras).map_err(text)?;
         announce_questions(&announced, db, &topic)?;
         card.map(|card| asks.set(card));

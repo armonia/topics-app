@@ -47,6 +47,9 @@ export const TIER_BG: Record<AttentionTier, string> = { 'needs-you': TIER_INPUT_
    the white ink of the blue and the red down to 2:1. */
 export const AWAITING_INPUT_SURFACE =
   `${TIER_INPUT_BG} text-black [--fill-plate:rgb(255_255_255/0.3)] animate-awaiting-attention`;
+/** The same amber under a chip that stands alone, outside a tab or a row: no breath, and the plate only under the pointer. */
+export const ASKING_SIGNAL_SURFACE =
+  `${TIER_INPUT_BG} text-black [--fill-plate:transparent] hover:[--fill-plate:rgb(255_255_255/0.3)]`;
 export const DONE_UNSEEN_SURFACE =
   `${TIER_DONE_BG} text-white [--fill-plate:rgb(0_0_0/0.5)] animate-awaiting-pulse`;
 export const ERROR_UNSEEN_SURFACE =

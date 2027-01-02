@@ -18,7 +18,7 @@ import { useEffect, useState } from 'react';
 import { FACT_SIGNALS, signOf } from '../../lib/rowState';
 import { useT } from '../../hooks/useT';
 import { sayCall } from '../../lib/doing';
-import { useSessionActivity, useSubjectLastActivity, useTopicWaitingOn, type SessionActivitySignal } from '../../state/signals';
+import { useSessionActivity, useSubjectLastActivity, type SessionActivitySignal } from '../../state/signals';
 import { useTopicAction } from '../../state/agentActionHooks';
 import { loaderActivityForAction } from '../Layout/loaderState';
 import { minutesText } from '../../lib/minutesText';
@@ -28,10 +28,6 @@ import { useSubjectWork } from '../../state/subjectWork';
 import { WorkMeter } from '../Board/WorkMeter';
 import { deriveSubjectTime, formatElapsedShort } from '../../state/workLongevity';
 import { useTopicPreview, usePreviewsSettled } from '../../state/topicPreviews';
-import type { WaitingOn } from '../../state/backgroundWork';
-import { waitingText } from './useWaitingWords';
-import { useAgentsAtWorkBreakdown } from '../../state/childWork';
-import type { AgentsAtWork } from '../../../../shared/live-work';
 import { timeToneClass, timeVoice } from './timeTone';
 import { SparkLoader } from '../Layout/StreamingIndicator';
 import { TIER_BG } from '../../lib/selectionStyles';
@@ -52,8 +48,8 @@ interface SessionActivityProps {
  * it, and a hover does not exist on a phone. A line with nothing to say in its
  * place stays.
  */
-const waitsInWords = (work: MeterWork, activity: SessionActivitySignal | undefined, waitingOn: WaitingOn | null = null) =>
-  (work.state === 'still' && !!(activity || waitingOn)) || (!!activity && !activity.working && activity.tier === 'input');
+const waitsInWords = (work: MeterWork, activity: SessionActivitySignal | undefined) =>
+  (work.state === 'still' && !!activity) || (!!activity && !activity.working && activity.tier === 'input');
 
 /** A terminal's row of the column: its line against the estimate when it has one, else what it is doing. */
 export function TerminalStatusLine({ subjectId }: { subjectId: string }) {
@@ -189,17 +185,12 @@ export function TopicSubline({ topicId, className = '' }: {
   className?: string;
 }) {
   const activity = useSessionActivity(topicId);
-  // A closed turn that waits on work says WHAT, in words, where the last message would sit (BGVIS-10).
-  // A board agent's chat has no attention wait (rule 2): its agents at work say it.
-  const agents = useAgentsAtWorkBreakdown(topicId);
-  const waitingOn = useTopicWaitingOn(topicId) ?? (agents.atWork > 0 ? 'subagent' : null);
   const work = useSubjectWork(topicId);
   // The clock is stopped and says what for. When it asks the person, the session's own words below say it first.
   if (work?.held && !(activity && !activity.working)) return <HeldLine held={work.held} className={className} />;
   // Work with an estimate: where it stands says more than what it does this second, and the row's loader plays that.
-  if (work?.clock.plan && !waitsInWords(work, activity, waitingOn)) return <WorkMeter size="column" work={work} className={className} />;
+  if (work?.clock.plan && !waitsInWords(work, activity)) return <WorkMeter size="column" work={work} className={className} />;
   if (activity?.working) return <SessionActivityText subjectId={topicId} className={className} timeElsewhere />;
-  if (waitingOn) return <WaitingLine on={waitingOn} agents={agents} className={className} />;
   return <TopicPreviewLine topicId={topicId} className={className} />;
 }
 
@@ -211,17 +202,6 @@ function HeldLine({ held, className = '' }: { held: NonNullable<MeterWork['held'
   const text = tr(`topic.heldLine.${held.reason}`, { time: minutesText(tr, minutes) });
   return (
     <span className={`truncate-tight text-mini tabular-nums text-app-text-secondary ${className}`} title={text} data-testid="topic-held" data-reason={held.reason}>
-      {text}
-    </span>
-  );
-}
-
-/** What the closed turn waits on: the agents at work by number, when there are any, never «waiting» for work that runs. */
-function WaitingLine({ on, agents, className = '' }: { on: WaitingOn; agents: AgentsAtWork; className?: string }) {
-  const tr = useT();
-  const text = waitingText(tr, on, agents);
-  return (
-    <span className={`truncate-tight text-mini text-app-text-secondary ${className}`} data-testid="topic-waiting-on" data-waiting-on={on} data-agents={agents.atWork || undefined} data-via-children={agents.viaChildren || undefined}>
       {text}
     </span>
   );

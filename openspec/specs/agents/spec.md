@@ -1493,8 +1493,8 @@ suoi figli al lavoro.
 - La tab della chat SHALL mostrare quel numero dentro l'anello del loader
   (`pane-tab-agents`, `data-agents`), nell'inchiostro del loader, quando niente le
   chiede la persona; il numero di ciò che chiede la persona SHALL vincere (TABSLOT-02).
-- La riga della sidebar della chat che aspetta i figli SHALL dire «N sottoagenti al
-  lavoro» (BGVIS-10), e l'intestazione della fisarmonica dei sottoagenti SHALL dire
+- La riga della sidebar della chat che aspetta i figli SHALL dire
+  quanti ne aspetta nel suggerimento della clessidra (BGVIS-10), e l'intestazione della fisarmonica dei sottoagenti SHALL dire
   quanti lavorano (`subagents-accordion`, `data-agents`).
 - La riga della striscia di un figlio `awaiting` SHALL essere disegnata al lavoro,
   col loader e il numero dei suoi agenti al lavoro (`data-state="working"`,

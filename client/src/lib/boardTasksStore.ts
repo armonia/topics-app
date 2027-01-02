@@ -199,6 +199,8 @@ export function __resetBoardTasks(): void {
   error = null;
   refresher = null;
   listeners.clear();
+  answered = null;
+  marked = null;
 }
 
 /** Le righe della board, reattive. */
@@ -207,11 +209,30 @@ const noSubscription = () => () => {};
 const noTasks = () => EMPTY_TASKS;
 const notLoaded = () => false;
 
+/**
+ * The cards answered here and not yet seen by the server: marked on the rows every count is made of, so an answer
+ * leaves all the numbers at the same instant, and «Undo» puts it back in all of them.
+ */
+type AnsweredTest = (task: BoardTask) => boolean;
+let answered: AnsweredTest | null = null;
+let marked: { of: readonly BoardTask[]; by: AnsweredTest; rows: readonly BoardTask[] } | null = null;
+
+export function setAnsweredCards(test: AnsweredTest | null): void {
+  answered = test;
+  listeners.forEach((cb) => cb());
+}
+
+export function getCountedTasks(): readonly BoardTask[] {
+  if (!answered) return tasks;
+  if (marked?.of !== tasks || marked.by !== answered) marked = { of: tasks, by: answered, rows: tasks.map((t) => (answered!(t) ? { ...t, answeredHere: true } : t)) };
+  return marked.rows;
+}
+
 export function useBoardTasks(enabled = true): readonly BoardTask[] {
   return useSyncExternalStore(
     enabled ? subscribeBoardTasks : noSubscription,
-    enabled ? getBoardTasks : noTasks,
-    enabled ? getBoardTasks : noTasks,
+    enabled ? getCountedTasks : noTasks,
+    enabled ? getCountedTasks : noTasks,
   );
 }
 

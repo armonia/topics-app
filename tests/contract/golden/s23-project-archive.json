@@ -145,6 +145,7 @@
    "dispatchWeight",
    "doneActor",
    "effort",
+   "humanAskAuthor",
    "id",
    "kanbanOrder",
    "labels",

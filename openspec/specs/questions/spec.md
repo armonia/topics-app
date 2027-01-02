@@ -113,6 +113,42 @@ stessa domanda è ancora l'ultima cosa detta nel filo, il server SHALL riprender
 quel commento invece di scriverne un altro. Una domanda cambiata, risposta,
 chiusa o seguita da altro SHALL essere scritta di nuovo.
 
+Il riavvio dimentica anche una risposta che chi ha chiesto non ha ancora
+ritirato. Quando torna, il server SHALL consegnargliela rileggendola dal filo,
+senza scrivere un'altra domanda: la prima risposta della persona dopo quella
+domanda, se era la domanda che la card stava aspettando.
+
+Si rilegge SOLO una risposta che il server ha registrato come ancora dovuta nel
+momento in cui la persona l'ha data dalla board. Una risposta senza quel segno,
+comprese tutte quelle scritte prima che esistesse, NON SHALL essere riletta: la
+stessa domanda rifatta è una domanda nuova e SHALL essere scritta.
+
+Una risposta SHALL avere UNA consegna, qualunque strada prenda, anche attraverso
+due riavvii: letta dal filo da chi ha chiesto, il messaggio ordinario dello
+stesso commento NON SHALL partire, neppure se era già in coda; partito per primo
+il messaggio, chi torna SHALL ricevere solo l'avviso che la risposta gli è già
+arrivata, e NON SHALL restare in attesa.
+
+Il server NON SHALL rileggere una risposta: a una conferma di invio; a una domanda
+di classe `money`, `public` o `irreversible`; data a un'altra domanda; seguita
+da parole di un agente o del server; già letta da chi ha chiesto.
+In questi casi la domanda SHALL ricomparire, anche entro i dieci secondi in cui
+parole identiche di norma non si riscrivono.
+
+La domanda che ricompare per una conferma o per una classe che non si rilegge
+NON SHALL tornare muta: porta «La tua risposta non è partita: confermi?» con la
+scelta fatta, in italiano o in inglese secondo la lingua dell'installazione, e
+la risposta vecchia NON SHALL partire neanche come messaggio.
+
+Finché la risposta è ancora in mano al server, la gamba che torna SHALL
+riceverla prima che la domanda venga riscritta, anche oltre i dieci secondi: una
+riga sola di domanda, e nessuna riga che dica che è stata data dalla chat.
+
+Quando la stessa domanda riceve risposta dal pannello della chat, ciò che è stato
+premuto sulla card NON SHALL essere più dovuto: né riletto, né, se ancora in coda,
+spedito come messaggio. Se sulla card nessuno aveva risposto, la card SHALL dire
+che la risposta è arrivata dalla chat e smettere di chiederla.
+
 La risposta SHALL essere consegnata alla sessione che ha chiesto — che può essere
 una figlia e non il coordinatore — e il registro SHALL essere svuotato COMUNQUE,
 riuscita o no: una domanda che resta appesa dopo che si è risposto è peggio di
@@ -133,6 +169,18 @@ Una sessione che non appartiene a nessun task SHALL restare nella propria scheda
 - **WHEN** la stessa domanda viene riproposta
 - **THEN** il filo SHALL avere un solo commento
 - **AND** la risposta SHALL raggiungere chi aspetta
+
+#### Scenario: il server riparte dopo la risposta
+- **GIVEN** una risposta della persona che chi ha chiesto non ha ritirato
+- **WHEN** il server riparte e la stessa domanda viene riproposta
+- **THEN** la risposta SHALL essere consegnata e la domanda SHALL restare una
+- **AND** a un secondo ritorno NON SHALL essere consegnata di nuovo
+
+#### Scenario: una conferma dopo il riavvio
+- **GIVEN** la risposta a una conferma di invio o a una domanda di spesa
+- **WHEN** il server riparte e la stessa domanda viene riproposta
+- **THEN** NON SHALL essere consegnata niente
+- **AND** la domanda SHALL ricomparire nel filo
 
 #### Scenario: la stessa domanda dopo una risposta
 - **GIVEN** una domanda che ha già avuto risposta

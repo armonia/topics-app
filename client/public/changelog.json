@@ -1,5 +1,131 @@
 [
   {
+    "version": "3.1.0",
+    "date": "2027-01-02",
+    "sections": {
+      "new": [
+        {
+          "it": "La Board si apre su «Per te»: un elenco solo delle card che aspettano te, la più recente in alto. Rispondi e si apre la richiesta dopo, con 8 secondi per annullare. La board completa è a un clic, «Tutte le card»",
+          "en": "The Board opens on «For you»: one list of the cards that wait for you, the newest on top. Answer and the next request opens, with 8 seconds to cancel. The whole board is one click away, «All cards»",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Le domande che non si capiscono da sole stanno a parte, sotto «Da riscrivere», e dopo 24 ore tornano in elenco",
+          "en": "Questions that cannot be understood by themselves stand apart, under «To be rewritten», and after 24 hours they are back in the list",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "fixes": [
+        {
+          "it": "una risposta data su una card poco prima di un riavvio di Topics arriva all'agente, una volta sola; se riguarda soldi o qualcosa che non si annulla, la domanda torna",
+          "en": "an answer given on a card just before Topics restarts reaches the agent, once; if it is about money or something that cannot be undone, the question comes back",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "nella colonna chi aspetta altro ha solo la clessidra accanto al nome: cosa aspetta si legge passandoci sopra",
+          "en": "in the sidebar a row that waits for something else has only the hourglass beside its name: what it waits for is read by pointing at it",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "sul computer, con tante tab in alto i nomi restano leggibili e la fila scorre, e un numero dice quante domande sono fuori vista",
+          "en": "on a computer, with many tabs on top the names can still be read and the strip scrolls, and a number says how many questions are out of sight",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i comandi al lavoro non si aprono e chiudono più di continuo nella chat",
+          "en": "commands at work no longer open and close all the time in the chat",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "i messaggi vocali si leggono anche nel tema chiaro, e i link si leggono dentro i tuoi messaggi",
+          "en": "voice messages can be read in the light theme too, and links can be read inside your own messages",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "con un abbonamento Claude (non con una tua chiave, né con OpenAI), se la connessione cade a metà la risposta riprende da sola dal punto in cui era; lì può ripetere o saltare una parola",
+          "en": "with a Claude subscription (not with your own key, nor with OpenAI), when the connection drops halfway the answer goes on by itself from where it was; there it may repeat or skip a word",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una risposta lenta a partire non dice più «tempo scaduto», e dopo un riavvio quell'avviso non copre più una risposta finita",
+          "en": "an answer slow to start no longer says «timed out», and after a restart that notice no longer covers a finished answer",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un riavvio del server non ferma più gli agenti che andavano avanti da soli verso il loro obiettivo",
+          "en": "a restart of the server no longer stops the agents that were going on by themselves towards their goal",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "il pulsante rimasto su una card dopo che hai risposto in chat non esegue più l'ordine",
+          "en": "a button left on a card after you answered in the chat no longer carries out the order",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un messaggio trattenuto perché la macchina è piena lo dice, invece di dire che il progetto è in pausa",
+          "en": "a message held because the machine is full says so, instead of saying the project is paused",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "una card in pausa rimessa in fila non finisce più come «fallita»",
+          "en": "a paused card put back in the queue no longer ends as «failed»",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "l'elenco dei terminali aperti non si svuota più quando una finestra di Terminale non risponde",
+          "en": "the list of open terminals no longer empties when one Terminal window does not answer",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "sulla board un tocco vale per il pulsante che hai toccato, anche se la colonna si sposta in quell'istante",
+          "en": "on the board a press counts for the button you touched, even when the column moves in that instant",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "Stop ferma la risposta giusta, anche premuto all'ultimo momento",
+          "en": "Stop stops the right answer, even when pressed at the last moment",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "un agente che sta ripartendo non resta più muto, e un lavoro ripreso da un comando finito non resta appeso per sempre",
+          "en": "an agent that is starting again no longer goes silent, and work taken up by a finished command no longer hangs for ever",
+          "scope": null,
+          "breaking": false
+        },
+        {
+          "it": "su Discord un thread non resta più su «sto rispondendo»",
+          "en": "on Discord a thread no longer stays on «answering»",
+          "scope": null,
+          "breaking": false
+        }
+      ],
+      "perf": [
+        {
+          "it": "il server rilegge molto meno: una consegna si giudica di nuovo solo quando qualcosa si è mosso",
+          "en": "the server reads much less: a delivery is judged again only when something moved",
+          "scope": null,
+          "breaking": false
+        }
+      ]
+    }
+  },
+  {
     "version": "3.0.1",
     "date": "2027-01-02",
     "sections": {

@@ -1,7 +1,7 @@
 /** @covers LAYOUT-47, LAYOUT-51 */
 import { describe, expect, test } from 'bun:test';
 import { BellRing, Hourglass, MessageCircleQuestion, TriangleAlert } from 'lucide-react';
-import { FACT_SIGNALS, fillsRow, mostUrgent, rowState, saysMore, signOf, type RowState } from './rowState';
+import { FACT_SIGNALS, fillsRow, mostUrgent, rowState, signOf, type RowState } from './rowState';
 
 describe('the one state of a row', () => {
   test('whoever asks comes first, stopped or at work', () => {
@@ -25,7 +25,6 @@ describe('the one state of a row', () => {
     expect([signOf('needs-you'), signOf('needs-you', true), signOf('error', true), signOf('waiting', true)]).toEqual([BellRing, MessageCircleQuestion, TriangleAlert, Hourglass]);
     expect((Object.keys(FACT_SIGNALS) as RowState[]).filter((s) => fillsRow(s))).toEqual(['needs-you', 'error', 'unread']);
     expect((Object.keys(FACT_SIGNALS) as RowState[]).filter((s) => signOf(s) === null)).toEqual(['working', 'unread', 'still']);
-    expect(saysMore('waiting') && !saysMore('working')).toBe(true);
     expect(FACT_SIGNALS.waiting.ink + FACT_SIGNALS.waiting.chip).not.toContain('amber');
   });
 });

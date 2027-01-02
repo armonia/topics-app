@@ -6,6 +6,7 @@
  * restarts anything: two views of the same machine, one with a restart button
  * the other lacks, was the mess this panel used to be.
  */
+import '../../lib/i18n-system-health-words';
 import { ageText } from '../../../../shared/duration';
 import { useState, useEffect } from 'react';
 import { Gauge, Layers, MessageSquare, RefreshCw } from 'lucide-react';

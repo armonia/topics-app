@@ -114,6 +114,14 @@ export function tapePlayer(cases: ReturnType<typeof recordedCases>, hidden: (tex
 
   const port: PortHandler = (name, args) => {
     still(name);
+    // The rules and writes on a person's question (`service/ask_fields.rs`) are newer than the tape: here they
+    // refuse nothing and write nothing.
+    if (name === "delivery_ask_refusal" || name === "comment_ask_refusal" || name === "store_comment_ask" || name === "comment_as_question") return null;
+    if (name === "ask_patch_errors") return [];
+    if (name === "write_ask_fields") return { ok: true };
+    // A card that runs on another computer is looked up there first (MACHINE-87), newer than the tape: here none does.
+    if (name === "dispatcher_node_run_doing") return null;
+    if (name === "host_has" && args[0] === "dispatcher" && playing[0]?.name !== "host_has") return false;
     asked.push([name, args]);
     const got = hidden(JSON.stringify(compared(name, args)));
     const same = (c: Call) => c.name === name && hidden(JSON.stringify(c.args)) === got;

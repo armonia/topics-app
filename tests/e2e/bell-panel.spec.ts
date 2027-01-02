@@ -87,7 +87,7 @@ test(`five on top, groups, «Other», still-valid closed by hand, 200 rows${whol
     await page.setViewportSize({ width: 1440, height: 900 });
     await goToApp(page);
     await ensureBoardProject(request, boardId);
-    for (const [cls, ask] of [["money", "Pay the yearly plan?"], ["people", "Ask the client for the files?"], ["public", "Publish the release notes?"], ["irreversible", "Delete the old backups?"], ["visual", "Is the new header right?"], ["visual", "Is the empty state right?"], ["decision", "Which library for charts?"]] as const) {
+    for (const [cls, ask] of [["money", "Do I pay the yearly plan?"], ["people", "Ask the client for the files?"], ["public", "Do I publish the release notes?"], ["irreversible", "Do I delete the old backups?"], ["visual", "Is the new header right?"], ["visual", "Is the empty state right?"], ["decision", "Which library draws the charts?"]] as const) {
       const made = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: `Sample card ${cls} ${cards.length}`, status: "todo" } });
       expect(made.ok(), await made.text()).toBe(true);
       const id = ((await made.json()) as { id: string }).id;
@@ -99,12 +99,12 @@ test(`five on top, groups, «Other», still-valid closed by hand, 200 rows${whol
 
     await open(page);
     const waiting = panel(page).getByTestId("inbox-waiting");
-    await expect(waiting).toContainText("Pay the yearly plan?", { timeout: 60_000 });
+    await expect(waiting).toContainText("Do I pay the yearly plan?", { timeout: 60_000 });
     await expect(waiting.locator("li")).toHaveCount(5, { timeout: 60_000 });
     await expect(panel(page).getByTestId("bell-group-decisions")).toBeVisible({ timeout: 60_000 });
     const total = await oneNumber(page);
     await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", String(total));
-    await expect(panel(page)).not.toContainText("Which library for charts?");
+    await expect(panel(page)).not.toContainText("Which library draws the charts?");
     // The number never rises above its button (the window's edge cut it) and leaves the bell in sight.
     const chip = (await page.getByTestId("inbox-count").boundingBox())!;
     const button = (await page.getByTestId("inbox-button").boundingBox())!;

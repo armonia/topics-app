@@ -185,7 +185,7 @@ const ProjectRowHeadView = memo(function ProjectRowHeadView({
         <ProjectGlyphSlot path={pp} />
         <ProjectRowName signals={signals} state={state} name={name} lastActivity={lastActivity} />
       </button>
-      <ProjectRowSign signals={signals} state={state} atWork={totals.working} />
+      <ProjectRowSign signals={signals} state={state} name={name} atWork={totals.working} />
       {/* The empty stretch between the name and the counts answers like the name. Never under 8px: with none, the
           gaps it takes back drew the first sign over the last letters (LAYOUT-46). */}
       <span aria-hidden className="flex-1 self-stretch min-w-2 -mx-2" onClick={pressName} />

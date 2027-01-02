@@ -150,3 +150,17 @@ async fn a_child_answers_its_parent_in_silence_and_still_lights_for_what_only_th
     light(&app, "the answer to the person", |state, _| state == "finished").await;
     assert_eq!(waits(&app, "b").await.1, ["person", "question"], "this one is asked of them");
 }
+
+/// @covers KANBAN-REVIEW-OPTIONS-01
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pinned_question_that_asks_nothing_is_refused_with_every_reason_and_nobody_waits() {
+    let app = world("unreadable-question").await;
+    let told = json!({ "question": "The margins of #437 go up.", "short": "The margins go up" });
+    let (status, said) = ask(&app, "POST", "/api/sessions/topic%3Ab/open-questions", &person(), told).await;
+    let error = said["error"].as_str().unwrap_or_default();
+    assert_eq!(status, 400, "{said}");
+    for reason in ["declare its `class`", "question: holds a card or pull request number", "question: asks nothing", "short: asks nothing"] {
+        assert!(error.contains(reason), "{reason}: {error}");
+    }
+    assert!(!waits(&app, "b").await.1.contains(&"question".to_string()));
+}

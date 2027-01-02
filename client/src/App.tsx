@@ -101,6 +101,7 @@ import { FirstRunAndUpdates } from './app/FirstRunAndUpdates';
 import { tabsPlacement } from './lib/tabsPlacement';
 import { watchContentUnder } from './lib/contentUnderBar';
 import { useChatInFront } from './state/chatInFront';
+import { useImmersiveDetail } from './state/immersiveDetail';
 import { MOBILE_CHROME_H_VAR } from './components/Sidebar/MobileChromeBar';
 import { registerOpenQuestionSender } from './lib/openQuestionAnswer';
 import { loadAllOpenQuestions, setChatOpenQuestions } from './state/openQuestionsAll';
@@ -728,7 +729,9 @@ function App() {
   // A chat has no row of buttons (MOBILE-CHROME-17). With the drawer open the row is
   // back, for the list: the chat behind keeps its room, and its field one position.
   const chatInFront = useChatInFront(focusedPanelId ?? visiblePanels[0]) && isMobile;
-  const footHeight = chatInFront ? MOBILE_CHAT_FOOT_HEIGHT : MOBILE_FOOT_HEIGHT;
+  // A delivery read full screen on the phone takes the bottom row away, as a chat does.
+  const immersive = useImmersiveDetail() && isMobile;
+  const footHeight = chatInFront || immersive ? MOBILE_CHAT_FOOT_HEIGHT : MOBILE_FOOT_HEIGHT;
   const handleMobileBoardToggle = useCallback(() => {
     if (boardInFront) setSidebarCollapsed(false);
     else { handleOpenBoard(); setSidebarCollapsed(true); }
@@ -1088,7 +1091,7 @@ function App() {
           paddingTop: isMobile && visiblePanels.length > 0 && !activeSpaceWindow ? 0 : 'var(--sat)',
           // The row of buttons is over the drawer, never over a chat: what is
           // in here does not make room for it when the drawer opens.
-          ...(chatInFront ? { [MOBILE_CHROME_H_VAR]: '0px' } : null),
+          ...(chatInFront || immersive ? { [MOBILE_CHROME_H_VAR]: '0px' } : null),
           // The room for the lights (`contentChromeInset`, above), consumed two
           // levels down by the chrome row that owns the sidebar toggle
           // (StandaloneChatGroup) as its own padding-left, on the slide's clock.

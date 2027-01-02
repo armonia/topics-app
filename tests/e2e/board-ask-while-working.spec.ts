@@ -25,7 +25,7 @@ const SIZES = [
 
 const COLORS = [{ label: "Blu notte" }, { label: "Grigio caldo", description: "come il sito", recommended: true }];
 const BACKGROUND: AskedQuestion = { question: "Quale sfondo tengo per il tema scuro?", class: "visual", options: COLORS };
-const TEXT: AskedQuestion = { question: "E per il testo?", class: "visual", options: COLORS };
+const TEXT: AskedQuestion = { question: "Quale colore tengo per il testo?", class: "visual", options: COLORS };
 
 let agent: AskingAgent | null = null;
 test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
@@ -64,7 +64,7 @@ for (const size of SIZES) {
       // A second question: two things to answer, on one card, asked in the same place and sent together.
       await agent.goOn();
       await expect(yours(page).getByTestId("working-yours-count")).toHaveText("2", { timeout: 20_000 });
-      await card(page).getByRole("button", { name: "Blu notte", exact: true }).click();
+      await card(page).getByRole("button", { name: /^Blu notte( · consigliata)?$/ }).click();
       await expect(card(page).getByTestId("review-ask")).toContainText(TEXT.question);
       expect((await agent.read()).task.openQuestions, "nothing leaves after the first").toHaveLength(2);
       const rounds = agent.rounds();
@@ -108,7 +108,7 @@ test("«Change» replaces the answer the agent has not received: it hears only t
   await openSceneBoard(page, "all");
   await agent.goOn();
   await agent.goOn();
-  await card(page).getByRole("button", { name: "Blu notte", exact: true }).click();
+  await card(page).getByRole("button", { name: /^Blu notte( · consigliata)?$/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await card(page).getByTestId("review-change").click();
   await answers(page).first().click();
@@ -122,7 +122,7 @@ test("«Change» replaces the answer the agent has not received: it hears only t
 });
 
 test("a question withdrawn while it is answered takes nothing", async ({ page, request }) => {
-  agent = await startAskingAgent(request, "Colori del tema scuro", [{ ...BACKGROUND, question: "Pubblico i colori nuovi?", class: "public" }]);
+  agent = await startAskingAgent(request, "Colori del tema scuro", [{ ...BACKGROUND, question: "Pubblico adesso i colori nuovi?", class: "public" }]);
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
   await agent.goOn();
@@ -147,13 +147,14 @@ test("the board counts the cards that wait, the bell the one only the person can
   for (let i = 0; i < 3; i++) await agent.goOn();
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all");
-  const saysEverywhere = async (n: number, things: number) => {
-    await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(n - 1), { timeout: 20_000 });
-    await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(n));
+  // One number of cards, on the bell and on the Board button (ATTN-16); the list says every thing asked.
+  const saysEverywhere = async (cards: number, things: number) => {
+    await expect(page.getByTestId("inbox-button").locator("[data-notification-count]")).toHaveAttribute("data-notification-count", String(cards), { timeout: 20_000 });
+    await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", String(cards));
     expect((await (await request.get("/api/needs-you")).json()) as unknown[]).toHaveLength(things);
   };
-  // Two questions of one card, and a finished one: that one asks nothing, so the bell leaves it to «Other».
-  await saysEverywhere(2, 3);
+  // Two questions of one card, and a finished one: that one asks nothing, so it is in no number.
+  await saysEverywhere(1, 3);
   await expect(yours(page).getByTestId("working-yours-count")).toHaveText("2");
 
   await page.getByTestId("inbox-button").click();
@@ -169,5 +170,5 @@ test("the board counts the cards that wait, the bell the one only the person can
   await row.getByRole("button", { name: /Blu notte/ }).click();
   await expect.poll(owed).toEqual(["Blu notte"]);
   await page.keyboard.press("Escape");
-  await saysEverywhere(2, 2);
+  await saysEverywhere(1, 2);
 });
