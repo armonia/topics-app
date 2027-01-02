@@ -1,0 +1,14 @@
+[package]
+name = "topics-server-session-replay"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Replays recorded sessions on the real server against a model that answers from the recording: tokens, cache and time, no quota."
+
+[[bin]]
+name = "session-replay"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
