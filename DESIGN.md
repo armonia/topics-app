@@ -546,8 +546,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
-- 23/12 «con la linea sempre anche nella colonna» → chi lavora ha sul bordo basso la linea del tempo sulla stima, tutta a puntini
-  senza stima; mai sulle righe colorate, e l'altezza non cambia (KANBAN-WORK-METER-02).
+- 23/12 «con la linea sempre anche nella colonna» → chi lavora ha sul bordo basso la linea del tempo sulla stima; mai sulle righe
+  colorate, e l'altezza non cambia (KANBAN-WORK-METER-02).
+- 02/01 «mi è comparsa una linea strana sotto le tab tratteggiate che non capisco il senso» → senza stima la linea non c'è:
+  a puntini da un capo all'altro non misurava niente.
 - 17, 21 e 22/12, i numeri della Board divisi per stato → una pillola sola con al più due numeri: chi aspetta te, chi lavora (LAYOUT-47).
 - 31/12 «gli allineamenti comunque non mi piacciono, lo stato loading etc potrebbe essere direttamente a fine del nome.
   [...] dovrebbero essere visibili anche dalla cartella e parent i totali» → il segno dello stato sta un passo dopo il nome,
