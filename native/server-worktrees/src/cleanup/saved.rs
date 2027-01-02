@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use topics_server_core::rusqlite::{self, params_from_iter, Connection};
@@ -436,17 +436,33 @@ pub fn nested_checkout(f: &CleanupFolder) -> Option<String> {
 /// clone, a bare one or a copy git has lost: their commits may be nowhere else.
 /// `Err` when a folder cannot be read.
 pub fn nested_checkout_under(dir: &Path) -> std::io::Result<Option<String>> {
-    if dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
+    repository_under(dir, true, None)
+}
+
+/// The same inside a folder that may be a checkout itself: its own `.git` is not the
+/// answer. Past `until` it gives up with an error, and whoever asked keeps the folder.
+pub fn nested_repository_inside(dir: &Path, until: Instant) -> std::io::Result<Option<String>> {
+    repository_under(dir, false, Some(until))
+}
+
+fn repository_under(dir: &Path, itself: bool, until: Option<Instant>) -> std::io::Result<Option<String>> {
+    if until.is_some_and(|until| Instant::now() >= until) {
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "la cartella non si è letta in tempo"));
+    }
+    if itself && dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
         return Ok(Some(format!("contiene un repository git: {}", dir.display())));
     }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_name() == ".git" {
+            if !itself {
+                continue;
+            }
             let registered = worktree_admin_dir(dir).is_some_and(|admin| admin.exists());
             let what = if registered { "un'altra copia registrata in git" } else { "un repository git" };
             return Ok(Some(format!("contiene {what}: {}", dir.display())));
         } else if entry.file_type()?.is_dir() {
-            if let Some(inner) = nested_checkout_under(&entry.path())? {
+            if let Some(inner) = repository_under(&entry.path(), true, until)? {
                 return Ok(Some(inner));
             }
         }

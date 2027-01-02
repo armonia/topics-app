@@ -1,8 +1,9 @@
 //! Topics' own Trash, for the systems that have none: a folder goes in whole but
 //! for what can be rebuilt, says where it came from, and is deleted for good only
 //! from in there, only when Topics wrote it, after 7 days (or after one, when the
-//! disk is short), and never while the clock of the computer has just jumped. It
-//! goes back where it was, registered in git again, or stays whole in there.
+//! disk is short), and never while the clock of the computer has just jumped. What
+//! only it holds is written down as it goes in. It goes back where it was,
+//! registered in git again, or stays whole in there.
 //!
 //! @covers WORKTREE-09
 
@@ -124,6 +125,66 @@ fn a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from() {
     assert_eq!(fs::read_to_string(folder.join("build/notes.docx")).expect("whole"), "only here");
     assert!(!folder.join("node_modules").exists(), "it can be rebuilt");
     assert!(entry.bytes > 0);
+    assert_eq!(entry.only_here.as_deref(), Some("file ignorato suo: build/"));
+}
+
+/// The slimming takes `node_modules` without looking inside, and no question about ignored
+/// files enters it: a repository in there is found before either.
+#[test]
+fn a_repository_inside_is_found_before_anything_is_taken_out() {
+    let (b, lib) = (Bench::new(), "node_modules/lib");
+    fs::remove_dir_all(b.wt.join("build")).expect("rm");
+    write(b.wt.join(lib).join("code.rs"), "never published");
+    sh(&b.wt.join(lib), &["init", "-q"]);
+    sh(&b.wt.join(lib), &["add", "-A"]);
+    sh(&b.wt.join(lib), &["commit", "-qm", "never published"]);
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    let entry = own_trash_entries(&b.trash).remove(0).1;
+    let why = entry.only_here.expect("found");
+    assert!(why.starts_with("contiene un repository git: ") && why.contains("lib"), "{why}");
+    let inside = b.trash.join(&entry.id).join("folder").join(lib);
+    assert_eq!(sh(&inside, &["log", "--format=%s"]), "never published");
+}
+
+/// What can be rebuilt is no reason: a folder with nothing of its own still goes in time.
+#[test]
+fn a_folder_with_only_what_can_be_rebuilt_waits_for_nobody() {
+    let b = Bench::new();
+    fs::remove_dir_all(b.wt.join("build")).expect("rm");
+    write(b.repo.join(".git/info/exclude"), "target\n.next\n");
+    write(b.wt.join("target/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55");
+    write(b.wt.join("target/debug/app"), "built");
+    write(b.wt.join(".next/build-id"), "built");
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    let entry = own_trash_entries(&b.trash).remove(0).1;
+    assert_eq!(entry.only_here, None);
+    assert!(!b.trash.join(&entry.id).join("folder/target").exists());
+}
+
+/// Nobody could tell is an answer like the others: git that does not read the folder, a
+/// search that runs out of time, a card written by somebody who did not look.
+#[test]
+fn a_doubt_about_what_is_only_there_counts_as_something_found() {
+    let b = Bench::new();
+    write(b.repo.join(".git/worktrees/work/index"), "not an index");
+    b.put(&b.wt, now_ms()).expect("in the Trash");
+    let (_, entry) = own_trash_entries(&b.trash).remove(0);
+    assert_eq!(entry.only_here.as_deref(), Some("git non risponde"));
+
+    let late = nested_repository_inside(&b.repo, std::time::Instant::now()).expect_err("no time at all");
+    assert_eq!(late.kind(), std::io::ErrorKind::TimedOut);
+
+    let at = b.trash.join(&entry.id).join("entry.json");
+    let mut card: serde_json::Value = serde_json::from_slice(&fs::read(&at).expect("card")).expect("json");
+    let mut said = |only_here: Option<serde_json::Value>| {
+        let fields = card.as_object_mut().expect("a card");
+        fields.remove("only_here");
+        fields.extend(only_here.map(|answer| ("only_here".to_owned(), answer)));
+        fs::write(&at, card.to_string()).expect("write");
+        own_trash_entries(&b.trash).remove(0).1.only_here
+    };
+    assert!(said(None).is_some(), "silent");
+    assert_eq!(said(Some(serde_json::Value::Null)), None, "looked, and found nothing");
 }
 
 #[test]
@@ -183,6 +244,25 @@ fn on_a_short_disk_the_oldest_go_first_only_until_there_is_room() {
     assert_eq!(b.expire(now, Some(1.0)), 1);
     assert_eq!(b.left(), ["fresh"], "never before 24 hours");
     assert_eq!(b.expire(now + DAY / 2, None), 0, "a disk nobody could measure is not a short one");
+}
+
+/// A clock put forward by less than a day opens no hold, and makes an entry of an hour a
+/// day old: on a short disk it still waits until Topics has been on for a day.
+#[test]
+fn on_a_short_disk_a_day_is_a_day_of_topics_on() {
+    let (b, start) = (Bench::new(), now_ms());
+    // Rounds count from when there is a Trash to go through.
+    fs::create_dir_all(&b.trash).expect("mkdir");
+    b.on_for_almost_a_day(start);
+    assert_eq!(b.expire(start, None), 0);
+    b.plain("fresh", start, 0);
+    assert_eq!(b.expire(start + 30 * MINUTE, Some(1.0)), 0);
+    let ahead = start + DAY;
+    assert_eq!(b.clock.hold_left(&b.trash, ahead), None, "no hold sees it");
+    for half_hour in 0..48 {
+        assert_eq!(b.expire(ahead + half_hour * 30 * MINUTE, Some(1.0)), 0, "round {half_hour}");
+    }
+    assert_eq!(b.expire(ahead + DAY, Some(1.0)), 1);
 }
 
 #[cfg(unix)]

@@ -7,13 +7,15 @@
 //!
 //! In by rename only, never a copy: a folder on another disk stays where it is.
 //! Out back where it was (`own_trash_restore.rs`), or for good after 7
-//! days; sooner, the oldest first and never before 24 hours, while free disk is
-//! under the floor. Never for good while `why_entry_stays` has a reason, nor
-//! while the clock holds (`own_trash_clock.rs`).
+//! days; sooner, the oldest first and never before Topics was on for 24 hours, while
+//! free disk is under the floor. Never for good while `why_entry_stays` has a reason,
+//! nor while the clock holds (`own_trash_clock.rs`). What only the folder holds is
+//! looked for as it goes in, whatever road brings it: that entry waits for a person.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use topics_server_core::rusqlite::OptionalExtension;
@@ -24,7 +26,7 @@ use super::own_trash_clock::OwnTrashClock;
 use super::own_trash_restore::given_back;
 use super::process_cwds::refuses_to_move;
 use super::salvage::ARCHIVE_REF_PREFIX;
-use super::saved::{unpublished_commit, SavedMemo};
+use super::saved::{file_only_in_folder, nested_repository_inside, unpublished_commit, SavedMemo};
 use super::slim::{directory_size_bytes, slim_by_name};
 use crate::api::git;
 use crate::lifecycle::random;
@@ -33,6 +35,8 @@ pub(super) const KEEP_MS: i64 = 7 * DAY_MS;
 const SHORT_DISK_KEEP_MS: i64 = DAY_MS;
 const CARD_VERSION: u8 = 1;
 const LEAVING: &str = ".deleting";
+/// How long a folder is searched for repositories.
+const SEARCH_TIME: Duration = Duration::from_secs(60);
 
 /// What is written beside a folder, and what the command that puts it back reads.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -50,8 +54,16 @@ pub struct OwnTrashEntry {
     /// An evidence folder (screenshots and test files), not a working copy.
     #[serde(default)]
     pub files: bool,
+    /// What only this folder holds, or why nobody could tell: no round deletes it then.
+    /// A card that is silent about it was written by somebody who did not look.
+    #[serde(default = "nobody_looked")]
+    pub only_here: Option<String>,
     pub at: String,
     pub bytes: u64,
+}
+
+fn nobody_looked() -> Option<String> {
+    Some("nessuno ha guardato che cosa c'è solo lì".into())
 }
 
 /// What the server knows of a folder as it goes in: afterwards the tie is gone.
@@ -145,6 +157,12 @@ fn checkout_facts(path: &Path) -> [Option<String>; 3] {
     ]
 }
 
+/// A repository inside the folder, whose commits may be published nowhere. A folder
+/// that could not be read through counts as one.
+fn repository_inside(path: &Path) -> Option<String> {
+    nested_repository_inside(path, Instant::now() + SEARCH_TIME).unwrap_or_else(|error| Some(format!("lettura fallita: {error}")))
+}
+
 /// The folder goes in there, or stays whole where it is with the reason. `label`
 /// is for whoever looks for it, not a condition of the move.
 pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: i64) -> Result<(), String> {
@@ -167,12 +185,18 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
         if let Some(why) = refuses_to_move(path) {
             return Err(why);
         }
+        // Before the slimming, which looks for none and would take the one under `node_modules`.
+        let mut only_here = repository_inside(path);
         if let Some((repo, head)) = held() {
             if !git(Path::new(repo), &["update-ref", &trash_ref(&id), head]).ok() {
                 return Err("il commit della cartella non è stato fissato".into());
             }
-            // Asked to git while the folder is still a checkout: afterwards nobody could say what is ignored.
-            slim_by_name(path);
+            // Both asked to git while the folder is still a checkout: afterwards nobody could say what
+            // is ignored. What can be rebuilt goes first, or a `target` would keep every folder.
+            if only_here.is_none() {
+                slim_by_name(path);
+                only_here = file_only_in_folder(path, Path::new(repo));
+            }
         }
         let card = OwnTrashEntry {
             version: CARD_VERSION,
@@ -185,6 +209,7 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
             task: label.task,
             title: label.title.filter(|title| !title.trim().is_empty()),
             files: label.files,
+            only_here,
             at: js::iso_time(now_ms),
             bytes: directory_size_bytes(path),
         };
@@ -212,6 +237,8 @@ pub enum OwnTrashKeptBy {
     Card,
     /// Its commit is not published, or nobody can tell.
     Work,
+    /// It holds something git does not, and nothing else has it: a person decides.
+    Files,
     /// The clock of the computer jumped.
     Clock,
     /// The cleanup is switched off.
@@ -235,11 +262,14 @@ fn card_open(db: &Db, task: &str) -> Option<String> {
 }
 
 /// Why an entry stays however old it is or short the disk, `None` when nothing holds
-/// it: its card first, then the remotes. The ends of a card put in here folders whose
-/// commits are only in their repository.
+/// it: its card first, then what its own card says of its files, last the remotes. The
+/// ends of a card put in here folders whose commits are only in their repository.
 pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, memo: &SavedMemo) -> Option<OwnTrashHold> {
     if let Some(why) = entry.task.as_deref().and_then(|task| card_open(db, task)) {
         return Some(OwnTrashHold { by: OwnTrashKeptBy::Card, why });
+    }
+    if let Some(why) = entry.only_here.clone() {
+        return Some(OwnTrashHold { by: OwnTrashKeptBy::Files, why });
     }
     let work = match (&entry.repo, &entry.head) {
         (Some(repo), Some(head)) => unpublished_commit(db, repo, head, now_ms, memo),
@@ -281,18 +311,21 @@ pub fn expire_own_trash(
         return 0;
     }
     finish_deletions(dir);
-    if !clock.round(dir, now_ms) {
+    let entries = own_trash_entries(dir);
+    if !clock.round(dir, now_ms, entries.iter().map(|(_, entry)| entry.id.as_str())) {
         return 0;
     }
     let short_disk = || free_gb().is_some_and(|free| free < floor_gb);
-    let mut gone = 0;
-    for (since, entry) in own_trash_entries(dir) {
+    let (mut gone, mut staying) = (0, 0);
+    for (since, entry) in entries {
         let age = now_ms - since;
-        if age < SHORT_DISK_KEEP_MS || (age < KEEP_MS && !short_disk()) {
+        // The clock may have been put forward by less than a hold notices: a day of Topics on too.
+        let a_day = || age >= SHORT_DISK_KEEP_MS && clock.on_for(&entry.id) >= SHORT_DISK_KEEP_MS;
+        if age < KEEP_MS && !(a_day() && short_disk()) {
             continue;
         }
-        if let Some(held) = kept(&entry) {
-            eprintln!("[topics-trash] {} ({}) stays: {}", entry.from, entry.id, held.why);
+        if kept(&entry).is_some() {
+            staying += 1;
             continue;
         }
         let _turn = own_trash_turn();
@@ -313,6 +346,10 @@ pub fn expire_own_trash(
         }
         println!("[topics-trash] deleted {} ({}), there since {}", entry.from, entry.id, entry.at);
         gone += 1;
+    }
+    // One line, not one each: what waits for a person is there at every round. Its reason is in the list.
+    if staying > 0 {
+        println!("[topics-trash] {staying} folder(s) past their time stay");
     }
     gone
 }
