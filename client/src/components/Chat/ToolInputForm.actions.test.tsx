@@ -91,12 +91,9 @@ describe('ToolInputForm, actions variant', () => {
       schema: { kind: 'questions', questions: [{ question: 'Delete?', options: [{ label: 'Yes', approve_command: command, approve_command_cwd: '/work/here' }, { label: 'No' }] }] },
       toolCallId: 'c', onSubmit: async () => {},
     }));
-    const shown = html.split('data-testid="ask-command"');
-    expect(shown.length).toBe(2);
-    expect(shown[1]).toContain('>/work/here</code>');
-    expect(shown[1]).toContain(`>${command.replace('<', '&lt;').replace('>', '&gt;').replaceAll('"', '&quot;')}</code>`);
-    expect(shown[1]!.split('<code')[1]).toContain('whitespace-pre-wrap');
-    expect(shown[1]!.split('</code>')[1]).not.toContain('truncate');
+    const shown = [...html.matchAll(/<code class="([^"]*)">([^<]*)<\/code>/g)].map((m) => [m[1], m[2]]);
+    const whole = 'block whitespace-pre-wrap break-all';
+    expect(shown).toEqual([[whole, '/work/here'], [whole, command.replace('<', '&lt;').replace('>', '&gt;').replaceAll('"', '&quot;')]]);
   });
 
   test('a click sends the label keyed by the question', () => {

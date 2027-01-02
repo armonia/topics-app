@@ -72,14 +72,3 @@ export function AskApprovedCards({ sessionKey, taskIds }: { sessionKey: string; 
     </div>
   );
 }
-
-/** The command picking the option lets run once (AGENT-PERMIT-01), whole and as written: a shortened one is another command. */
-export function AskApprovedCommand({ command, cwd }: { command: string; cwd?: string }) {
-  const tr = useT();
-  return (
-    <div className="pl-7 pr-1.5 pb-1 text-compact leading-snug" data-testid="ask-command">
-      <div className="text-mini uppercase tracking-wide text-app-text-muted">{tr('ask.approves.heading')}</div>
-      {[cwd, command].map((text, i) => text && <code key={i} className="block whitespace-pre-wrap break-all">{text}</code>)}
-    </div>
-  );
-}

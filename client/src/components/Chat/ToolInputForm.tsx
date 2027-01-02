@@ -20,7 +20,7 @@ import { PHOTO_ROW, optionsInRow } from './askPhotoLayout';
 import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
-import { AskApprovedCards, AskApprovedCommand } from './AskApprovedCards';
+import { AskApprovedCards } from './AskApprovedCards';
 import { AskEnabledJobs } from './AskEnabledJobs';
 import '../../lib/i18n-surface-words';
 import { FACT_SIGNALS } from '../../lib/rowState';
@@ -520,7 +520,7 @@ function QuestionsForm({
                       only thing that distinguishes two options. */}
                   {opt.description && (
                     <div className="text-prose leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
-                  )}
+                  )}{/* Whole and as written (AGENT-PERMIT-01) */ opt.approve_command && [opt.approve_command_cwd, opt.approve_command].map((text, i) => text && <code key={i} className="block whitespace-pre-wrap break-all">{text}</code>)}
                 </div>
                 {!q.multiSelect && !consent && <span className="flex h-[1lh] items-center"><OptionEnter on={at === oIdx} consent={false} /></span>}
                 {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
@@ -530,7 +530,7 @@ function QuestionsForm({
                   <AskEnabledJobs sessionKey={sessionKey} toolCallId={toolCallId} jobIds={opt.enable_job_ids} />
                 </div>
               )}
-              {opt.approve_command && <AskApprovedCommand command={opt.approve_command} cwd={opt.approve_command_cwd} />}{/* Outside the label: following a card's link must not pick the option. */}
+              {/* Outside the label: following a card's link must not pick the option. */}
               {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
                 <div className="pl-7 pr-1.5 pb-1">
                   <AskApprovedCards sessionKey={sessionKey} taskIds={opt.approve_task_ids} />
