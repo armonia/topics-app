@@ -408,9 +408,15 @@ hours: an interval from one round to the next counts only when it is at most fou
 (two hours), a longer one had Topics closed or the computer asleep and SHALL count nothing; a new jump
 while the hold is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
 so that the hold ends while the server is on even if the note cannot be written.
-Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give,
-for each folder, its id, name, where it was, its card, when it went in, and either when it may be deleted
-(7 days after, sooner on a full disk) or why it stays; `POST /api/removed-folders/{id}/restore` SHALL put
+Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give
+`own`, true where folders go to Topics' own Trash, and for each folder its id, name, where it was, its card,
+its `title`, whether it holds evidence (`files`), when it went in, and either when it may be deleted (7 days
+after, sooner on a full disk) or why it stays: the sentence, a code (`keptBy`: `card`, `work`, `clock`, `off`)
+and, with `clock`, the hours Topics still has to be on (`holdHours`). The title SHALL be taken as the folder
+goes in, since the tie is lost afterwards: of a checkout the title of its card, else the name of its chat; of a
+card's evidence the title of the card; of a chat's evidence the name of the chat. A hold of the clock SHALL be
+said only of an entry whose 7 days are over, and its sentence SHALL NOT claim the clock was changed: a hold
+also opens on a new installation and after a day with the computer off. `POST /api/removed-folders/{id}/restore` SHALL put
 it back where it was. Both SHALL be the owner's alone. A checkout SHALL come back registered in git, on
 its branch when that still points at its commit and git gives it (no other checkout holds it), else detached
 on the commit; with the project's folder no longer there it SHALL come back as it is, unregistered; the restore SHALL refuse when
@@ -422,6 +428,7 @@ who took it back and when: the rounds take up finished work again. Every gate of
 first, its preview too: for a folder somebody wanted back no process is stopped, no archive script run and, on
 Windows, no name tried. A note that cannot be read SHALL count as empty; one that cannot be written SHALL NOT
 stop the restore. The answer to a restore SHALL say when git no longer knows the folder (`outOfGit`).
+The notice of the first round SHALL NOT say that the computer has no Trash.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
@@ -622,6 +629,12 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** it SHALL be where it was with every file, not registered in git, and the answer SHALL say so
 
 > Tests: `native/server-worktrees/tests/own_trash.rs`, `a_project_that_moved_still_gives_the_folder_back`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`.
+
+#### Scenario: what the list of Topics' own Trash says of a folder
+- **GIVEN** a checkout and the evidence of a chat with no card, and a hold of the clock with one entry over its 7 days and one not
+- **THEN** both folders of the chat SHALL go in under its name, and only the entry over its time SHALL be kept by `clock`
+
+> Tests: `native/server-app/src/wire/worktrees/tests.rs`, `a_chats_folders_go_in_under_the_name_of_the_chat`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`; `native/server-worktrees/tests/own_trash.rs`, `what_is_shown_says_when_a_folder_goes_or_why_it_stays`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
