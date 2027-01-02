@@ -634,6 +634,7 @@ pub fn run() {
             browser_panes::popups::browser_active_popup,
             browser_panes::popups::browser_close_popup,
             browser_panes::nav_events::browser_take_nav_state,
+            browser_panes::nav_events::browser_page_state,
             browser_panes::downloads::browser_download_progress,
             sidecar_boot::updater_check,
             sidecar_boot::updater_install,

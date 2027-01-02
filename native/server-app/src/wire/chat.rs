@@ -16,10 +16,12 @@ use crate::App;
 pub(crate) mod git;
 pub(crate) mod hub_ports;
 mod keepers;
-mod orphans;
+pub(crate) mod orphans;
 pub(crate) mod ports;
 mod reattach;
 pub(crate) mod resume;
+#[cfg(test)]
+pub(crate) use reattach::closed_chat;
 pub(crate) use resume::PROVIDERS_BOOT;
 pub(crate) mod route;
 mod stale;

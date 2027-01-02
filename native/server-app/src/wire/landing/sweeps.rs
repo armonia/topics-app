@@ -14,6 +14,7 @@ use topics_server_attention::api::{is_on_published_main, UnpushedCard};
 use topics_server_attention::ports::LandedState;
 use topics_server_core::js;
 use topics_server_core::rusqlite::Connection;
+use topics_server_landing::history::audit_memory::AuditMemory;
 use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::api::LandingState;
 use topics_server_landing::history::delivery_ref_keep::{keep_delivery_commit, prune_delivery_refs, DeliveryRefLife};
@@ -54,12 +55,14 @@ pub(super) struct Sweeps {
     app: Arc<App>,
     desk: Arc<LandingDesk>,
     board: Arc<Board>,
+    judged: AuditMemory,
 }
 
 impl Sweeps {
     /// `None` until the board and the desk are installed.
     pub(super) fn of(app: &Arc<App>) -> Option<Arc<Self>> {
-        Some(Arc::new(Self { app: app.clone(), desk: app.services.find::<LandingDesk>()?, board: app.services.find::<Board>()? }))
+        let judged = AuditMemory::at(topics_server_core::dirs::state_dir(&app.root).join(".state/landing-audit.json"));
+        Some(Arc::new(Self { app: app.clone(), desk: app.services.find::<LandingDesk>()?, board: app.services.find::<Board>()?, judged }))
     }
 
     /// One pass, on the calling thread. Blocks.
@@ -139,6 +142,10 @@ impl AuditBoard for Sweeps {
             delivery_commit: text("deliveryCommit"),
             frame,
         })
+    }
+    fn landing_state_of(&self, task_id: &str) -> Option<LandingState> {
+        let written: Option<String> = self.read(|db| db.query_row("SELECT landing_state FROM tasks WHERE id = ?", [task_id], |r| r.get(0)))?;
+        serde_json::from_value(Value::String(written?)).ok()
     }
     fn record_landing_state(&self, task_id: &str, state: LandingState, checked_at: &str) -> Result<(), String> {
         self.landing_state(task_id, state, checked_at, false)
@@ -258,7 +265,7 @@ impl CardPullRequests for Sweeps {
 impl BootPasses for Sweeps {
     fn audit(&self) {
         let runner = self.desk.runner().as_ref();
-        let wiring = AuditWiring { runner, repos: &self.desk.host, text: &self.desk.host, board: self, projects: self };
+        let wiring = AuditWiring { runner, repos: &self.desk.host, text: &self.desk.host, board: self, projects: self, memory: &self.judged };
         let list = || {
             let now = js::iso_time(js::now_ms());
             self.app.ctx.db.read_blocking(|db| Ok(list_landing_audit_candidates(db, &now))).map_err(|e| e.to_string())?

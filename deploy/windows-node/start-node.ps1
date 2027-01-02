@@ -78,7 +78,9 @@ while ($true) {
   # The installed server. A release older than the Rust sidecar has only
   # topics-server.exe, and the node may still be on one until node-prep updates it.
   $exe = if (Test-Path "$inst\topics-server-rust.exe") { "$inst\topics-server-rust.exe" } else { "$inst\topics-server.exe" }
-  Say "starting: $exe"
+  # The server cannot read its own version: whoever starts it says it (else it answers "dev").
+  $env:TOPICS_APP_VERSION = "$((Get-Item "$inst\app.exe" -ErrorAction SilentlyContinue).VersionInfo.FileVersion)"
+  Say "starting: $exe $env:TOPICS_APP_VERSION"
   $t0 = Get-Date
   & $exe *>> "$Dir\logs\server.log"
   $elapsed = [int]((Get-Date) - $t0).TotalSeconds

@@ -473,15 +473,17 @@ impl SharedProjectQuota {
 
     /// The last reading, at once; a stale one is recomputed behind.
     pub fn shared(&self, now: f64) -> Option<Reading> {
+        self.look(now).0
+    }
+
+    /// The last reading and, when it is missing or stale, the run started behind it.
+    fn look(&self, now: f64) -> (Option<Reading>, Option<u64>) {
         let (hit, fresh) = {
             let slot = self.lock();
             let fresh = slot.reading.as_ref().is_some_and(|r| !slot.stale && now >= r.at && now - r.at < PROJECT_QUOTA_TTL_MS);
             (slot.reading.clone(), fresh)
         };
-        if !fresh {
-            self.start(now);
-        }
-        hit
+        (hit, (!fresh).then(|| self.start(now)))
     }
 
     /// A reading started after this call.
@@ -498,7 +500,11 @@ impl SharedProjectQuota {
 
     /// The shared reading, waiting for the first one if there is none.
     pub fn shared_or_wait(&self, now: f64) -> Option<Reading> {
-        self.shared(now).or_else(|| self.refresh(now))
+        // The run `look` started, not a second one: it may be over before the wait.
+        match self.look(now) {
+            (None, Some(run)) => self.wait(run),
+            (hit, _) => hit,
+        }
     }
 
     /// After a unit change: the limits applied again now, a recount behind.
@@ -538,5 +544,16 @@ mod tests {
         // Stale: the old one now, a new count behind.
         assert_eq!(shared.shared(4_000.0).map(|r| r.data), Some(Value::from(1)));
         assert_eq!(shared.fresh(5_000.0).map(|r| r.at), Some(5_000.0));
+    }
+
+    #[test]
+    fn the_first_reading_is_counted_once_however_fast_it_is() {
+        for _ in 0..500 {
+            let runs = Arc::new(AtomicUsize::new(0));
+            let counted = runs.clone();
+            let runner: QuotaRunner = Arc::new(move |_| Ok(Counted { data: Value::from(counted.fetch_add(1, Ordering::SeqCst)), rates: None }));
+            assert_eq!(SharedProjectQuota::new(runner, Arc::new(Ok)).shared_or_wait(1_000.0).map(|r| r.data), Some(Value::from(0)));
+            assert_eq!(runs.load(Ordering::SeqCst), 1);
+        }
     }
 }

@@ -33,3 +33,14 @@ Una chat dichiara `wait_for_local` con uno solo fra `path` (il file esiste, cont
 #### Scenario: annullata dopo lo scatto
 - **WHEN** l'attesa è scattata, il suo messaggio non è ancora in chat e la si annulla
 - **THEN** l'attesa è segnata `dropped`, lo strumento risponde che la sveglia non arriverà e nessun messaggio arriva (vale anche per l'attesa di una mail fatta da una chat)
+
+### Requirement: LOCALWAIT-02 - A wait for a process ends with that process, not with the clock
+
+A wait for a pid SHALL know its process by something no correction of the clock moves. On Linux
+that is the boot and the kernel tick it started at: the start time `ps` tells there follows the
+boot time, which is worked out from the clock again at every look.
+
+#### Scenario: the clock is corrected while a process is waited for
+- **GIVEN** a wait for a process that is running
+- **WHEN** the clock of the machine is corrected by seconds
+- **THEN** nobody SHALL be woken until the process ends, or its pid is another process's

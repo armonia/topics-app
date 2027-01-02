@@ -125,6 +125,14 @@ pub trait HeadlessHost {
     fn abort(&self, session_key: &str, cause: &str) -> Result<(), String>;
     /// `takeTurnEnd` of the turn-end registry.
     fn take_turn_end(&self, session_key: &str) -> Option<Value>;
+    /// Waits for the end of the turn another stream of this server follows, and gives it.
+    /// `None`: there is no such turn, and none ended since `since_ms`.
+    /// The stall watch of `idle_ms` is armed on it: a wake that opened the turn arms none, and
+    /// the clocks of a stream never close one whose process is alive.
+    /// `row`: the one the refusal named, whose stream may be closed already.
+    fn follow_live(&self, _session_key: &str, _row: Option<&str>, _since_ms: i64, _idle_ms: i64) -> Option<Value> {
+        None
+    }
     fn arm_stall(&self, session_key: &str, idle_ms: i64) -> Box<dyn StallWatch>;
     /// `isSseCommentOnly` of `lib/sse-ping.ts`.
     fn is_sse_comment_only(&self, chunk: &[u8]) -> bool;

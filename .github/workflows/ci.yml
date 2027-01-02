@@ -2915,6 +2915,11 @@ jobs:
       - name: Prepare the Rust turn host
         uses: ./.github/actions/prepare-turn-host
 
+      # The test server the touched specs start. Compiled inside the global setup it outlasts
+      # the wait, and no spec of the pull request runs.
+      - uses: ./.github/actions/build-test-server
+        if: ${{ github.event_name == 'pull_request' }}
+
       # The pull request's diff against its base, as the PR `e2e (0)` did until 18/12/2026.
       # Exit 2 (no merge base) or 1 (a red spec) is a warning here, never the verdict.
       - name: E2E dei file toccati (pull request, per gli scatti)

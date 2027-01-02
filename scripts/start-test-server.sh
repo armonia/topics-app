@@ -291,20 +291,49 @@ export TOPICS_PUBLIC_DIR="${TOPICS_PUBLIC_DIR:-}"
 mkdir -p "$DATA_DIR" "$TOPICS_HOME" "$APP_DATA_DIR" "$HOME"
 
 cd "$REPO_ROOT"
-# A test server must not outlive its run. A card that ends without cleaning up
-# (killed, crashed, session cut) left servers alive for days, 16.7 GB in all.
-# `exec` keeps this PID, so a detached sleeper can end the server after a fixed
-# lifetime. It checks the command line before the kill, so a reused PID is safe.
-# 0 turns it off; the default is far above any single e2e run.
+# @covers E2E-ISO-03
+# Loopback only. The server's own default is `::`, every interface, which is
+# right for the real one (the phone reaches it) and wrong for a trial with the
+# reset routes armed. A test name of its own and not `SERVER_HOST`: a preview is
+# started by the live server and would inherit that one's.
+export SERVER_HOST="${TOPICS_TEST_SERVER_HOST:-127.0.0.1}"
+# @covers E2E-ISO-02
+# A test server must not outlive its run. A run cut halfway (killed, crashed,
+# session closed) left servers alive for days, 16.7 GB in all. The server ends
+# itself when whoever started it is gone, or after a fixed lifetime (the two
+# arguments below, server-rs/src/trial_end.rs). `exec` keeps this PID, and a
+# detached watcher does the same for a server program older than those arguments
+# (a preview may run one). The owner is the caller of this script; a caller that
+# restarts the server from a shorter-lived process names the real one, and 0
+# means none (the lifetime alone). It leaves as soon as the server does, so no
+# sleeper stays behind. The command line is checked before the kill, so a reused
+# PID is safe. MAX_AGE 0 turns the lifetime off; the default is far above any
+# single e2e run.
+OWNER_PID="${TOPICS_TEST_SERVER_OWNER_PID:-$PPID}"
 MAX_AGE_SEC="${TOPICS_TEST_SERVER_MAX_AGE_SEC:-10800}"
-if [ "$MAX_AGE_SEC" -gt 0 ] 2>/dev/null; then
-  SERVER_PID=$$
-  ( sleep "$MAX_AGE_SEC"
-    if ps -p "$SERVER_PID" -o command= 2>/dev/null | grep -q "start-test-server"; then
+SERVER_PID=$$
+is_server() { ps -p "$SERVER_PID" -o command= 2>/dev/null | grep -q "start-test-server"; }
+owner_gone() {
+  [ "$OWNER_PID" -gt 1 ] 2>/dev/null || return 1
+  kill -0 "$OWNER_PID" 2>/dev/null || return 0
+  # Dead and not yet collected by its own parent: `kill -0` still says yes.
+  case "$(ps -o stat= -p "$OWNER_PID" 2>/dev/null)" in Z*) return 0 ;; esac
+  return 1
+}
+( trap '' HUP
+  born=$SECONDS
+  while is_server; do
+    if owner_gone || { [ "$MAX_AGE_SEC" -gt 0 ] 2>/dev/null && [ $((SECONDS - born)) -ge "$MAX_AGE_SEC" ]; }; then
       kill -TERM "$SERVER_PID" 2>/dev/null
-    fi ) </dev/null >/dev/null 2>&1 &
-fi
-# The argument is a name tag, and the server ignores it: after `exec` this
+      for _ in 1 2 3 4 5 6 7 8 9 10; do is_server || exit 0; sleep 1; done
+      kill -KILL "$SERVER_PID" 2>/dev/null
+      # No exit here: a refused signal (the guard of a Topics chat) leaves the
+      # server up, and the loop ends only with it.
+    fi
+    sleep 1
+  done ) </dev/null >/dev/null 2>&1 &
+# The first argument is a name tag, and the server ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
-exec env TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" --started-by=start-test-server
+exec env TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" --started-by=start-test-server \
+  --exit-with="$OWNER_PID" --exit-after="$MAX_AGE_SEC"

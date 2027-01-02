@@ -300,6 +300,8 @@ impl Broker for MemoryBroker {
 pub struct Host {
     strays: Mutex<Vec<String>>,
     turn_ends: AtomicUsize,
+    /// While set, a chat's checkout is not ready until it is notified.
+    pub checkout: Mutex<Option<Arc<tokio::sync::Notify>>>,
 }
 
 impl Host {
@@ -355,6 +357,10 @@ impl SessionHost for Host {
         bound.map(str::to_owned)
     }
     async fn ensure_isolated_workspace(&self, _: Option<&str>, _: &str) -> Result<(), String> {
+        let wait = self.checkout.lock().unwrap().clone();
+        if let Some(wait) = wait {
+            wait.notified().await;
+        }
         Ok(())
     }
     fn host_guards(&self) -> Value {

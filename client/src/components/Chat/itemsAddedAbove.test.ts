@@ -2,7 +2,7 @@
  * @covers CHAT-HIST-01
  */
 import { describe, expect, test } from 'bun:test';
-import { countItemsAddedAbove } from './itemsAddedAbove';
+import { countItemsAddedAbove, countItemsArrivedBelow } from './itemsAddedAbove';
 import type { CoalescedMessage } from './coalesceToolRun';
 
 const item = (id: string): CoalescedMessage => ({ id, role: 'user', content: id, timestamp: '2026-09-05T00:00:00.000Z' });
@@ -42,5 +42,18 @@ describe('countItemsAddedAbove: what firstItemIndex has to decrease by', () => {
     const next = [a, item('b')];
     // A carrier map that would lie if it were consulted.
     expect(countItemsAddedAbove(prev, next, new Map([['a', 'b']]))).toBe(0);
+  });
+});
+
+describe('countItemsArrivedBelow: what the jump button counts', () => {
+  const tail = [item('c'), item('d')];
+  const merged = [item('a'), item('b'), ...tail];
+
+  test('the history merged above the reader is not news', () => {
+    expect(countItemsArrivedBelow(tail.length, tail, merged, none)).toBe(0);
+  });
+
+  test('a row that arrived below in the same render as the merge counts alone', () => {
+    expect(countItemsArrivedBelow(tail.length, tail, [...merged, item('e')], none)).toBe(1);
   });
 });
