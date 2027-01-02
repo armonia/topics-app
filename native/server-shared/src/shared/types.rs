@@ -1925,6 +1925,9 @@ pub struct TopicsData {
     pub workspace_projects: Option<Vec<String>>,
     #[serde(rename = "worktreeRoots", default, skip_serializing_if = "Option::is_none")]
     pub worktree_roots: Option<IndexMap<String, String>>,
+    /// The answer holds the chats asked for and no more (`?ids=`, `?sample=1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<bool>,
     /// Keys the TypeScript type does not name: kept, so nothing is lost on the way out.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
