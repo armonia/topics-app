@@ -6,7 +6,7 @@ Ciò che è giudicato e ciò che parte SHALL essere lo stesso testo: il lanciato
 
 Con qualunque policy, un esito che va a qualcuno che non è la proprietaria SHALL far aspettare il lavoro (PERSON-SIG-16). È della proprietaria la destinazione scritta in Topics (`scheduledDelivery.owner`) e ogni chat che il servizio dei canali conosce come sua.
 
-Quando nel servizio la definizione cambia dopo il giudizio, il server SHALL rigiudicarla da sé, una volta per ogni testo. Se passa, il lavoro resta acceso o si riaccende con la prossima ora; se non passa SHALL spegnersi e aspettare la persona, e SHALL NOT girare né il testo nuovo né quello di prima. Lo stesso SHALL valere, una volta, per i lavori dei canali che aspettavano la persona da prima di questa regola, tranne quelli scaduti e quelli che la persona ha spento. Se il revisore tace il server SHALL NOT scrivere niente, e SHALL riprovare dopo qualche minuto. Un lavoro che la persona ha acceso prima di questa regola SHALL continuare come prima.
+Quando nel servizio il lavoro cambia dopo il giudizio (il testo, il comando, chi riceve l'esito), il server SHALL rigiudicarlo da sé, una volta per ogni testo. Un nome nuovo non è un altro lavoro, e l'ora è giudicata dove cambia (PERMPOL-08): da soli SHALL NOT far rigiudicare il lavoro né togliere un'approvazione. Se passa, il lavoro resta acceso o si riaccende con la prossima ora; se non passa SHALL spegnersi e aspettare la persona, e SHALL NOT girare né il testo nuovo né quello di prima. Lo stesso SHALL valere, una volta, per i lavori dei canali che aspettavano la persona da prima di questa regola, tranne quelli scaduti, quelli che la persona ha spento e quelli che il servizio dei canali esegue già da sé, che partirebbero due volte. Con `agentJobs` su `ask` il server SHALL NOT accendere niente: un lavoro in attesa SHALL solo prendere il testo nuovo, così la persona accende ciò che girerà. Se il revisore tace il server SHALL NOT scrivere niente, e SHALL riprovare dopo qualche minuto. Un lavoro che la persona ha acceso prima di questa regola SHALL continuare come prima.
 
 Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancora aperto) SHALL chiudere `skipped` con il motivo: non è riuscito e non è un guasto.
 
@@ -27,6 +27,11 @@ Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancor
 - **GIVEN** un lavoro dei canali giudicato e acceso
 - **WHEN** `cron edit` ne cambia il testo in uno dubbio, e poi in uno innocuo
 - **THEN** prima il lavoro si spegne e aspetta, poi torna acceso da solo con la prossima ora
+
+#### Scenario: un nome nuovo
+- **GIVEN** un lavoro dei canali approvato dalla persona, con `agentJobs` su `ask`
+- **WHEN** `cron edit` ne cambia solo il nome, e poi il testo
+- **THEN** dopo il nome il lavoro resta acceso, dopo il testo si spegne e aspetta la persona
 
 #### Scenario: un esito per un'altra persona
 - **WHEN** il lavoro manda il suo esito a una chat che non è della proprietaria, anche con la policy `auto-apply`

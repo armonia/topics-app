@@ -37,8 +37,18 @@ fn only(value: &Value, fields: &[&str]) -> Value {
     Value::Object(kept.map(|(k, v)| (k.clone(), v.clone())).collect::<Map<_, _>>())
 }
 
-/// The definition with only what the service reads of it: two that run the same compare equal.
-pub fn definition_of(job: &Value) -> Value {
+/// Do these two do the same work and tell the same people? The name is a label, and the
+/// hour is the one Topics keeps, judged when it is changed there.
+pub fn same_work(one: &Value, other: &Value) -> bool {
+    let work = |job: &Value| {
+        let job = definition_of(job);
+        ["id", "run", "deliver", "host"].map(|part| job[part].clone())
+    };
+    work(one) == work(other)
+}
+
+/// The definition with only what the service reads of it.
+fn definition_of(job: &Value) -> Value {
     let mut out = only(job, &JOB);
     for (part, fields) in [("run", run_fields(&job["run"])), ("deliver", &DELIVER[..])] {
         if job[part].is_object() {
@@ -89,16 +99,22 @@ mod tests {
 
     /// The service writes the notes and the empty fields of a job its own way: none of them is a change.
     #[test]
-    fn two_definitions_that_run_the_same_are_the_same() {
+    fn two_definitions_that_do_the_same_work_are_the_same() {
         let action = json!({ "kind": "command", "argv": ["/opt/jc", "cron-run", "j"], "cwd": "/", "timeoutSec": 7500 });
         let fired = fire(&action, &written(), "/home/agent");
         assert_eq!((&fired["argv"], &fired["cwd"], &fired["timeoutSec"]), (&json!(["/opt/jc", "job-fire"]), &json!("/home/agent"), &json!(7500)));
         let carried: Value = serde_json::from_str(fired["stdin"].as_str().unwrap()).unwrap();
         assert_eq!(carried["paused"], false, "the launcher refuses a definition without it");
-        assert_eq!(definition_of(&carried), definition_of(&written()));
+        assert!(same_work(&carried, &written()));
         let mut other = written();
+        other["name"] = json!("Evening");
+        other["schedule"] = json!({ "kind": "every", "minutes": 60 });
+        assert!(same_work(&carried, &other));
         other["run"]["prompt"] = json!("Send the notes");
-        assert_ne!(definition_of(&carried), definition_of(&other));
+        assert!(!same_work(&carried, &other));
+        let mut other = written();
+        other["deliver"] = json!({ "channel": "c", "chat": "x" });
+        assert!(!same_work(&carried, &other));
         other["run"] = json!({ "kind": "command", "argv": ["true"], "timeoutSeconds": 12_000 });
         assert_eq!(fire(&action, &other, "/")["timeoutSec"], 15_900);
     }

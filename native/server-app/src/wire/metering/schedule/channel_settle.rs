@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
-use topics_server_metering::schedule::channel_job::{definition_of, FIRE};
+use topics_server_metering::schedule::channel_job::{same_work, FIRE};
 use topics_server_metering::schedule::store::{all, exists, parse_job, Fail, JobRow};
 
 use super::channel_jobs::Channels;
@@ -49,7 +49,8 @@ pub async fn settle(schedule: Arc<Schedule>) {
             return None;
         }
         let channels = Channels::of(&app);
-        let changes = me.db.run(|db| changes(db, &channels, me.host.now_ms()));
+        let starts = me.jobs.hooks.agent_job_mode() == "auto";
+        let changes = me.db.run(|db| changes(db, &channels, starts, me.host.now_ms()));
         Some((file, changes.unwrap_or_else(|error| {
             eprintln!("[schedule] the jobs of the channels could not be read: {error}");
             (Vec::new(), true)
@@ -70,7 +71,9 @@ pub async fn settle(schedule: Arc<Schedule>) {
 }
 
 /// What to rewrite now, and whether a job is left for later because it is at work.
-fn changes(db: &Connection, channels: &Channels, now: i64) -> Result<(Vec<Change>, bool), Fail> {
+/// `starts`: a held job may be switched on by this. Where only the person does it, the
+/// text alone follows, so that what they switch on is what runs.
+fn changes(db: &Connection, channels: &Channels, starts: bool, now: i64) -> Result<(Vec<Change>, bool), Fail> {
     let definitions = channels.definitions();
     let sql = "SELECT * FROM scheduled_jobs WHERE deleted_at IS NULL AND shadow = 0 AND (enabled = 1 OR (awaiting_owner = 1 AND COALESCE(switched_off_by, '') != 'user'))";
     let at_work = "SELECT 1 FROM scheduled_job_runs WHERE job_id = ? AND status IN ('pending', 'starting', 'running')";
@@ -79,10 +82,12 @@ fn changes(db: &Connection, channels: &Channels, now: i64) -> Result<(Vec<Change
         let Ok(job) = parse_job(&row) else { continue };
         let Some((definition, verb)) = definitions.get(&job.id).zip(channels.verb(&job.action)) else { continue };
         let carried: Value = serde_json::from_str(job.action["stdin"].as_str().unwrap_or_default()).unwrap_or_default();
-        let same = verb == FIRE && definition_of(&carried) == definition_of(definition);
+        let same = verb == FIRE && same_work(&carried, definition);
         // The person let this one run whatever its definition says, before launchers carried any.
         let signed = verb != FIRE && unsigned::record_of(db, &job.id).is_none();
-        if same || signed || (!job.enabled && job.schedule.is_spent_one_time(now)) {
+        // Not paused in the service, it runs from there: on here too, it would start twice.
+        let runs_there = definition["paused"] != json!(true);
+        if same || signed || (!job.enabled && (runs_there || job.schedule.is_spent_one_time(now))) {
             continue;
         }
         if exists(db, at_work, [&job.id])? {
@@ -91,7 +96,7 @@ fn changes(db: &Connection, channels: &Channels, now: i64) -> Result<(Vec<Change
         }
         let Some(action) = channels.carrying(&job.action, definition) else { continue };
         let mut body = json!({ "action": action });
-        if !job.enabled {
+        if !job.enabled && starts {
             body["enabled"] = json!(true);
         }
         out.push(Change { job_id: job.id, updated_at: row.updated_at, body });

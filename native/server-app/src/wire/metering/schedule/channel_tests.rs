@@ -99,10 +99,16 @@ impl World {
         std::fs::write(self.home.join("jobs.json"), text).unwrap();
     }
 
-    fn launcher(&self, verb: &[&str], stdin: Option<&Value>) -> Value {
+    /// What the service sends to Topics. It keeps the definition paused, or it would run from there too.
+    fn launcher(&self, verb: &[&str], job: Option<&Value>) -> Value {
+        let stdin = job.map(|job| {
+            let mut job = job.clone();
+            job["paused"] = json!(false);
+            job.to_string()
+        });
         let program = self.home.join("jarvis-channels").to_string_lossy().into_owned();
         let argv: Vec<String> = std::iter::once(program).chain(verb.iter().map(|v| v.to_string())).collect();
-        json!({ "kind": "command", "argv": argv, "cwd": self.agent, "env": { "JARVIS_CHANNELS_HOME": self.home }, "stdin": stdin.map(Value::to_string) })
+        json!({ "kind": "command", "argv": argv, "cwd": self.agent, "env": { "JARVIS_CHANNELS_HOME": self.home }, "stdin": stdin })
     }
 
     async fn create(&self, job: &Value, action: Value) -> (u16, Value) {
@@ -151,12 +157,20 @@ impl World {
 
 fn turn(id: &str, text: &str) -> Value {
     let schedule = json!({ "kind": "cron", "expr": "0 9 * * *", "tz": "UTC" });
-    json!({ "id": id, "name": "Morning round", "paused": false, "schedule": schedule, "run": { "kind": "agent", "prompt": text }, "deliver": null })
+    json!({ "id": id, "name": "Morning round", "paused": true, "schedule": schedule, "run": { "kind": "agent", "prompt": text }, "deliver": null })
 }
 
 fn command(id: &str, argv: &[&str]) -> Value {
     let mut job = turn(id, "");
     job["run"] = json!({ "kind": "command", "argv": argv });
+    job
+}
+
+/// `cron edit --name --cron`: the work is the same.
+fn relabelled(job: &Value) -> Value {
+    let mut job = job.clone();
+    job["name"] = json!("Evening round");
+    job["schedule"]["expr"] = json!("0 20 * * *");
     job
 }
 
@@ -240,6 +254,9 @@ async fn a_work_changed_after_it_was_judged_is_judged_again() {
     w.write(std::slice::from_ref(&job));
     w.settle().await;
     assert_eq!((state(&w.job("j").await), w.shown().len()), (ON, 1), "as it was judged: nobody is asked again");
+    w.write(&[relabelled(&job)]);
+    w.settle().await;
+    assert_eq!((state(&w.job("j").await), w.shown().len()), (ON, 1), "the same work with another name and hour");
 
     // `cron edit --message`, which tells Topics nothing. A round at work is let finish first.
     w.write(&[turn("j", "Publish the notes")]);
@@ -327,6 +344,31 @@ async fn a_launcher_is_read_only_when_nothing_else_can_change_what_it_does() {
     assert!(held.verdict == Verdict::Flag && held.reason.contains("looser"), "{}", held.reason);
 }
 
+/// Where every job of an agent is the person's to switch on (`agentJobs: ask`), what they approved is
+/// taken away only by another work, and what they are about to approve is what the service has now.
+/// @covers PERSON-SIG-16
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_name_takes_no_approval_away_and_a_held_job_follows_its_text() {
+    let w = World::new("channel-ask", "review").await;
+    let job = turn("j", "Read the notes");
+    w.add(&job).await;
+    // As the person's signature leaves it.
+    w.sql("UPDATE scheduled_jobs SET unsigned_start = NULL").await;
+    w.sql("UPDATE app_settings SET scheduled_delivery_json = '{\"agentJobs\":\"ask\"}'").await;
+    w.write(&[relabelled(&job)]);
+    w.settle().await;
+    assert_eq!(state(&w.job("j").await), ON);
+
+    for text in ["Read the other notes", "Read the last notes"] {
+        w.write(&[turn("j", text)]);
+        w.settle().await;
+        let held = w.job("j").await;
+        assert_eq!(state(&held), HELD, "{text}: {held}");
+        assert!(held["action"]["stdin"].as_str().unwrap().contains(text), "{held}");
+    }
+    assert_eq!(w.shown().len(), 1, "no model decides for the person");
+}
+
 /// Without quota the service does no round: an error would alarm the person at every hour of the job.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_round_the_service_puts_off_is_skipped_and_not_a_fault() {
@@ -361,10 +403,12 @@ async fn what_waited_since_before_is_judged_once_by_its_work() {
         ("expired", gone, "Read the notes", None, false),
         ("switched-off", later, "Read the notes", Some("user"), false),
         ("signed", later, "Publish the notes", None, true),
+        ("runs-there", later, "Read the notes", None, false),
     ] {
         let schedule = json!({ "kind": "at", "at": when });
         let mut job = turn(id, text);
         job["schedule"] = schedule.clone();
+        job["paused"] = json!(id != "runs-there");
         file.push(job);
         let mut action = w.launcher(&["cron-run", id], None);
         action["cwd"] = json!("/");
@@ -389,7 +433,7 @@ async fn what_waited_since_before_is_judged_once_by_its_work() {
     assert_eq!((&harmless["action"]["argv"][1], harmless["action"]["cwd"].as_str()), (&json!("job-fire"), w.agent.to_str()));
     let doubtful = w.job("doubtful").await;
     assert!(state(&doubtful) == HELD && doubtful["waitsBecause"].is_string(), "{doubtful}");
-    for untouched in ["expired", "switched-off", "signed"] {
+    for untouched in ["expired", "switched-off", "signed", "runs-there"] {
         let job = w.job(untouched).await;
         assert_eq!((&job["action"]["argv"][1], &job["enabled"]), (&json!("cron-run"), &json!(untouched == "signed")), "{job}");
     }
