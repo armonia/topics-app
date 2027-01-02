@@ -59,7 +59,27 @@ const barsOf = (page: Page) => page.evaluate(() => {
   const lights = new URLSearchParams(location.search).get("windowChrome") === "mac" && document.getElementById("main-content")!.dataset.columnToggle === "content";
   const wrong: string[] = [];
   const pieces = bars.flatMap((bar) => Array.from(bar.querySelectorAll("button, [role=tab]"))).filter((el) => seen(el) && getComputedStyle(el).opacity !== "0" && getComputedStyle(el).pointerEvents !== "none");
-  const boxes = pieces.map((el) => ({ el, r: el.getBoundingClientRect() }));
+  // A full strip scrolls and ends before the «+» (LAYOUT-TABS-02): of a tab past its end, what is on screen is what the strip shows.
+  const shown = (el: Element): DOMRect => {
+    const r = el.getBoundingClientRect();
+    const strip = el.closest("[data-tab-list]")?.getBoundingClientRect();
+    if (!strip) return r;
+    const left = Math.max(r.left, strip.left);
+    return new DOMRect(left, r.top, Math.max(0, Math.min(r.right, strip.right) - left), r.height);
+  };
+  const boxes = pieces.map((el) => ({ el, r: shown(el) })).filter(({ r }) => r.width > 1);
+  // And each tab the strip cuts is whole once scrolled to, with the click its own.
+  for (const list of bars.flatMap((bar) => Array.from(bar.querySelectorAll<HTMLElement>("[data-tab-list]")))) {
+    const rest = list.scrollLeft;
+    for (const tab of Array.from(list.querySelectorAll('[role="tab"]'))) {
+      if (shown(tab).width >= tab.getBoundingClientRect().width - 1) continue;
+      tab.scrollIntoView({ inline: "nearest", block: "nearest", behavior: "instant" });
+      const r = shown(tab);
+      if (r.width < tab.getBoundingClientRect().width - 1) wrong.push(`${name(tab)} is cut wherever the strip is scrolled`);
+      if (!tab.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) wrong.push(`${name(tab)} is covered once scrolled to`);
+      list.scrollTo({ left: rest, behavior: "instant" });
+    }
+  }
   for (const { el, r } of boxes) {
     if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5) wrong.push(`${name(el)} is out of the window`);
     if (lights && r.left < 70 && r.top < 40) wrong.push(`${name(el)} is under the lights`);
