@@ -20,11 +20,24 @@ export const topicsApi = {
   /**
    * The ARCHIVED topics, same list shape, asked for apart from the boot: on
    * a workspace of 1,554 topics they were 1,535 of them, 872 KB the first
-   * frame never drew. Loaded in idle, or when a surface needs them (the
-   * archived section of the sidebar, the search palette).
+   * frame never drew. Loaded while a surface needs them (the archived section
+   * of the sidebar, a search, a mention).
    */
   async getArchived(signal?: AbortSignal): Promise<TopicsData> {
     return request<TopicsData>('/topics?archived=1', { signal });
+  },
+
+  /** What stands for the archive in a window that is not searching it: of each folder the latest closed chats. */
+  async getArchiveSample(): Promise<TopicsData> {
+    return request<TopicsData>('/topics?archived=1&sample=1');
+  },
+
+  /** These chats alone, open or closed, by id or session key. One missing from the answer does not exist. */
+  async getNamed(names: readonly string[]): Promise<Record<string, Topic>> {
+    const { topics, part } = await request<TopicsData>(`/topics?ids=${names.map(encodeURIComponent).join(',')}`);
+    // A server from before this question answers the live list: a chat it leaves out is not gone.
+    if (!part) throw new Error('the server cannot answer chats by name');
+    return topics;
   },
 
   /**

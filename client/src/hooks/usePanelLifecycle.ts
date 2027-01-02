@@ -1366,8 +1366,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // messaggio nuovo — cioè per sempre, che è esattamente il buco da chiudere.
   // UNA richiesta per tutte le chat: il server risponde con una query batch.
   //
-  // THE LIVE ONES ONLY. The archived previews come with the archived list,
-  // from `ensureArchivedTopics` (useTopics): the boot draws open rows.
+  // THE LIVE ONES ONLY: the boot draws open rows. The archived previews are asked
+  // with the archived rows (App).
   useEffect(() => { void hydrateTopicPreviews(); }, []);
 
   // WS Cluster 2: message sync (notifications, media, clear, agents-spawned)
@@ -1742,7 +1742,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     };
     const onUnarchive = (e: Event) => {
       const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
-      if (id && !topicsRef.current[id]?.isGlobalOrchestrator) void archiveTopic(id, false);
+      if (!id) return;
+      const t = topicsRef.current[id];
+      // A closed chat this window does not hold: read first, it may be the coordinator.
+      if (!t) void ensureTopic(id, { reopen: true });
+      else if (!t.isGlobalOrchestrator) void archiveTopic(id, false);
     };
     window.addEventListener('topic-archive-on-close', onArchive);
     window.addEventListener('topic-unarchive-on-open', onUnarchive);
@@ -1750,7 +1754,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       window.removeEventListener('topic-archive-on-close', onArchive);
       window.removeEventListener('topic-unarchive-on-open', onUnarchive);
     };
-  }, [archiveTopic, topicsRef, closePolicyRef]);
+  }, [archiveTopic, ensureTopic, topicsRef, closePolicyRef]);
 
   // A closed chat whose record falls off the bounded closed stack is archived
   // (`agedOutChats`): without it the chat had neither a closed row nor an

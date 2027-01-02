@@ -180,6 +180,7 @@ const CHAT_IT: Dict = {
   'mention.header': 'Menziona',
   'mention.hint': '↑↓ scorri · Invio sceglie · Esc chiude',
   'mention.kind.terminal': 'Terminale',
+  'mention.archiveWait': 'Cerco anche fra le chat chiuse…',
   'mention.empty': 'Nessun risultato',
   'mention.insert': 'Inserisci la menzione',
   'mention.filesCut': 'Elenco dei file tagliato: qualcuno può mancare.',

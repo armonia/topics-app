@@ -3,6 +3,7 @@ import { useTopics } from '../../contexts/TopicsContext';
 import { useT } from '../../hooks/useT';
 import { topicBySessionKey } from '../../lib/topicList';
 import { useLocalWaits } from '../../state/localWaits';
+import { useNeedTopics } from '../../state/topicNeeds';
 import { LocalWaitRow } from './LocalWaitRow';
 import '../../lib/i18n-local-waits-words';
 
@@ -10,6 +11,7 @@ export function LocalWaitsList() {
   const tr = useT();
   const topics = useTopics();
   const { waits, cancel, cancelling, failed } = useLocalWaits();
+  useNeedTopics(waits.map((w) => w.sessionKey));
   if (!waits.length) return null;
   return (
     <section className="border-t border-app-border/60 pt-px pb-0.75" data-testid="local-waits-list" aria-labelledby="local-waits-list-title">

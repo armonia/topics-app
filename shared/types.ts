@@ -1624,6 +1624,8 @@ export interface TopicsData {
   workspaceProjects?: string[];
   /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
   worktreeRoots?: Record<string, string>;
+  /** The answer holds the chats asked for and no more (`?ids=`, `?sample=1`): a server that does not know the two answers a whole list. */
+  part?: boolean;
 }
 
 /** Uno snapshot salvato di un topic (`server/routes/checkpoints.ts`). */

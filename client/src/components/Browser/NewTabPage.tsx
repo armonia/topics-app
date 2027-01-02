@@ -69,6 +69,8 @@ import { useFieldActions } from '../../hooks/useFieldActions';
 import { useMessageSearch } from '../../hooks/useMessageSearch';
 import { useMobile } from '../../hooks/useMobile';
 import { useTopics } from '../../contexts/TopicsContext';
+import { useArchive } from '../../state/topicNeeds';
+import { useEnterThatWaits } from './useEnterThatWaits';
 import { requestScrollToMessage } from '../../state/scrollToMessage';
 import { readableAnswers } from '../../../../shared/open-questions';
 import { openTopicFromPalette, prefetchTopicTail } from '../Shared/paletteOpenTopic';
@@ -163,6 +165,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   // The tab ⇧⌘T reopens, by reference: the head of the list the chord reads (HISTORY-05).
   const lastClosed = useClosedTabs().closedTabs[0];
   const messages = useMessageSearch(text, !!over && !asked);
+  // The closed chats are in the window only while somebody searches them.
+  const archive = useArchive(!asked && (!!over || (active && !!text.trim())));
   const { isMobile } = useMobile();
   // The count kept on the device until the board has answered.
   const waitingCards = useBoardWorkCounts(projectPath).find((c) => c.kind === 'needsYou')?.n ?? 0;
@@ -233,9 +237,11 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
   const [wideRank, setWideRank] = useState<{ on: string; rank: Map<string, number> | null }>({ on: '', rank: null });
   const [shown, setShown] = useState({ on: sameText, from: fresh, rows: fresh });
   let candidates = shown.rows;
-  if (shown.on !== sameText || shown.from !== fresh) {
-    candidates = shown.on === sameText ? mergeLateRows(shown.rows, fresh, asked ? Infinity : undefined) : fresh;
-    setShown({ on: sameText, from: fresh, rows: candidates });
+  // Ranked again once the closed chats are in: the one called like the text goes first.
+  const rankedOn = archive.pending ? `${sameText}\n…` : sameText;
+  if (shown.on !== rankedOn || shown.from !== fresh) {
+    candidates = shown.on === rankedOn ? mergeLateRows(shown.rows, fresh, asked ? Infinity : undefined) : fresh;
+    setShown({ on: rankedOn, from: fresh, rows: candidates });
   }
 
   // ── What a choice does ────────────────────────────────────────────────────
@@ -522,10 +528,10 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     rows.push({ key: 'project-folder', kind: 'project-folder', value: '', enter: tr('newTab.does.folder'), icon: <FolderOpen size={ICON} />, verb: tr('newTab.projectFolder.verb'), text: tr('newTab.projectFolder.text'), run: () => goTo(() => emit('topics:open-project-picker', {})) });
   }
   const inShort = new Set(candidates.map((c) => c.key));
-  const wide = over && !asked && !hasImages ? wideResults(text, index, inShort).map((g) => ({ id: g.id, rows: keepOrder(g.rows.map((c) => ({ id: c.key, c })), wideRank.on === sameText ? wideRank.rank : null).map(({ c }) => ({ ...wording(c), mark: text })) })) : [];
+  const wide = over && !asked && !hasImages ? wideResults(text, index, inShort).map((g) => ({ id: g.id, rows: keepOrder(g.rows.map((c) => ({ id: c.key, c })), wideRank.on === rankedOn ? wideRank.rank : null).map(({ c }) => ({ ...wording(c), mark: text })) })) : [];
   // A chat that moves while the text stays the same (a turn that ends) must not
   // move under the eyes: the first order given to a text is kept.
-  if (wideRank.on !== sameText && over) setWideRank({ on: sameText, rank: rankOf(wide.flatMap((g) => g.rows.map((r) => ({ id: r.key })))) });
+  if (wideRank.on !== rankedOn && over) setWideRank({ on: rankedOn, rank: rankOf(wide.flatMap((g) => g.rows.map((r) => ({ id: r.key })))) });
   const said: NewTabRow[] = messages.hits.map((hit, i) => ({
     key: `message:${hit.sessionKey}:${hit.messageId ?? i}`, kind: 'message', value: hit.topicId!, icon: <MessageSquare size={ICON} />,
     text: readableAnswers(hit.content).slice(0, 160).replace(/\s+/g, ' '), mark: text, aside: hit.topicName ?? undefined, enter: tr('newTab.does.message'), verb: `${tr(hit.role === 'user' ? 'newTab.said.you' : 'newTab.said.agent')}:`,
@@ -576,6 +582,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
     else submit();
   });
 
+  const heldEnter = useEnterThatWaits(archive.pending, submit);
   const boxOf = (i: number) => document.getElementById(optionId(choices[i].key))?.getBoundingClientRect();
   /** The choice above or below, as they are drawn: short ones share a line, and
    *  up and down keep their column. Past the last line it starts again. */
@@ -605,7 +612,8 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       ask(candidates.find((c) => c.kind === 'ask'));
     } else if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      submit();
+      if (archive.pending && chosen < 0 && choices[activeAt]?.kind === 'ask') heldEnter.hold();
+      else submit();
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && choices.length > 0 && (!text.includes('\n') || chosen >= 0)) {
       e.preventDefault();
       const step = e.key === 'ArrowDown' ? 1 : -1;
@@ -707,7 +715,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
       field={{
         ref: inputRef,
         value: text,
-        onChange: (e) => setText(e.target.value),
+        onChange: (e) => { heldEnter.takeBack(); setText(e.target.value); },
         onKeyDown,
         placeholder,
         'aria-label': placeholder,
@@ -739,6 +747,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
           )}
           {asked === 'history' && <HistoryFilters {...historyFilter} isMobile={isMobile} onChange={(next) => { setHistoryFilter(next); if (!isMobile) focusField(); }} />}
           {!over && listed}
+          {archive.slow && !empty && <p role="status" className="px-3.5 pb-2 text-mini text-app-text-muted" data-testid="new-tab-archive-wait">{tr('newTab.archiveWait')}</p>}
         </>
       }
     >
@@ -752,7 +761,7 @@ export function NewTabPage({ onNavigate, projectPath: ownProject, seat, active =
             {listed}
             {wide.map((g) => group(g.id, tr(WIDE_TITLE[g.id]), g.rows))}
             {group('messages', tr('palette.section.messages'), said)}
-            {!asked && !hasImages && wide.length === 0 && said.length === 0 && !messages.loading && !messages.failed && rows.every((row) => row.verb) && (
+            {!asked && !hasImages && wide.length === 0 && said.length === 0 && !archive.pending && !messages.loading && !messages.failed && rows.every((row) => row.verb) && (
               <p className="px-2 pt-3 text-compact text-app-text-muted" data-testid="new-tab-no-match">{tr('newTab.noMatch')}</p>
             )}
           </div>

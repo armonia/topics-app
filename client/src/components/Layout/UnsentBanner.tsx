@@ -24,6 +24,7 @@ import { useMemo } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTopics } from '../../contexts/TopicsContext';
+import { useNeedTopics } from '../../state/topicNeeds';
 import { openUnsentChat, useOnScreenSessions, useUnsent } from '../../state/unsentMessages';
 import { groupUnsentBySession, previewLine, type UnsentGroup } from './unsentGroups';
 
@@ -37,6 +38,7 @@ export function UnsentBanner({ className = '' }: UnsentBannerProps) {
   const tr = useT();
   const topics = useTopics();
   const { messages, retrySession, dismissSession } = useUnsent();
+  useNeedTopics([...messages].map((m) => m.sessionKey));
   const onScreen = useOnScreenSessions();
   const groups = useMemo(
     () => groupUnsentBySession([...messages], topics).filter((g) => !onScreen.has(g.sessionKey)),

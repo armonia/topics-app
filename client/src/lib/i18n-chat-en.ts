@@ -161,6 +161,7 @@ const CHAT_EN: Dict = {
   'mention.header': 'Mention',
   'mention.hint': '↑↓ move · Enter picks · Esc closes',
   'mention.kind.terminal': 'Terminal',
+  'mention.archiveWait': 'Searching the closed chats too…',
   'mention.empty': 'No matches',
   'mention.insert': 'Insert the mention',
   'mention.filesCut': 'The file list is cut: a file may be missing.',

@@ -1,6 +1,7 @@
 import { pickPlanComment } from './planPanel';
 import { DANGER_TEXT } from '@/lib/popoverStyles';
 import { useTopics as useTopicMap } from '../../contexts/TopicsContext';
+import { useNeedTopics } from '../../state/topicNeeds';
 import { useProvidersSnapshot } from '@/hooks/useProvidersSnapshot';
 import { resolveShownEffortTier } from '@/lib/effortTiers';
 import { reconcileAcknowledgedComments } from './acknowledgedComments';
@@ -728,6 +729,8 @@ export function TaskDetail({ projectId, taskId, initialStatus, initialTitle, bum
   const drawerRouting = surfaceTopicsRoutingEnabled(task ?? {}, boardTopicsRoutingDefault, boardDispatchModel);
   // Same value the chat bar shows: topic override, else the tier its provider imposes.
   const topicMap = useTopicMap();
+  // A card's chat is closed as soon as it works: this window holds it only if asked by name.
+  useNeedTopics([task?.assignedTopicId]);
   const { snapshot: providersSnapshot } = useProvidersSnapshot();
   const sessionTopic = task?.assignedTopicId ? topicMap[task.assignedTopicId] : undefined;
   const shownEffort = resolveShownEffortTier(

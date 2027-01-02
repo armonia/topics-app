@@ -2,7 +2,8 @@ import { useCallback, useEffect, type RefObject } from 'react';
 import { selectDirectory } from '../lib/shell/app';
 import { openTaskInApp } from '../lib/openTaskLink';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
-import type { Topic } from '../types';
+import type { TerminalSessionInfo, Topic } from '../types';
+import { useRefMirror } from '../hooks/useRefMirror';
 import { isInProject } from '../state/projectRoots';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
@@ -16,6 +17,8 @@ interface AppEventBusArgs {
   handleOpenBoard: () => void;
   claudeSkipPermissions: boolean;
   topicsRef: RefObject<Record<string, Topic>>;
+  terminalSessions: readonly TerminalSessionInfo[];
+  ensureTopic: (topicId: string) => Promise<Topic | null>;
 }
 
 /**
@@ -26,8 +29,9 @@ interface AppEventBusArgs {
  */
 export function useAppEventBus({
   handleProjectClick, handleTerminalClick, handleTopicClick, handleQuickCreateTopic,
-  handleQuickCreateTerminal, handleOpenBoard, claudeSkipPermissions, topicsRef,
+  handleQuickCreateTerminal, handleOpenBoard, claudeSkipPermissions, topicsRef, terminalSessions, ensureTopic,
 }: AppEventBusArgs) {
+  const terminalsRef = useRefMirror(terminalSessions);
   // Open / create a project via the native folder picker (select an existing
   // folder OR create a new one in the OS dialog). The field asks for it
   // with a window event, so nothing is threaded down to it. Shell-resolved: Electron IPC dialog OR Tauri dialog plugin; no-op
@@ -56,20 +60,24 @@ export function useAppEventBus({
   // handler is the exact same one the sidebar sub-agent rows use, so a click
   // from inside the topic lands on the identical (now non-blank) terminal pane.
   useEffect(() => {
-    const handler = (e: Event) => {
+    const handler = async (e: Event) => {
       const detail = (e as CustomEvent).detail as { sessionId?: string; name?: string } | undefined;
       if (!detail?.sessionId) return;
       // A native sub-agent has no terminal: its agentId is its chat's topic id.
       // Opening it as a terminal made a dead terminal tab; it opens as the chat.
-      if (topicsRef.current[detail.sessionId]?.subagentOf) {
+      // A closed one may not be in this window: then the server says which it is.
+      const isTerminal = terminalsRef.current.some((t) => t.id === detail.sessionId);
+      const chat = topicsRef.current[detail.sessionId] ?? (isTerminal ? null : await ensureTopic(detail.sessionId));
+      if (chat?.subagentOf) {
         window.dispatchEvent(new CustomEvent('topics:open-topic', { detail: { topicId: detail.sessionId, mode: 'permanent', reveal: true } }));
         return;
       }
       handleTerminalClick(detail.sessionId, detail.name || '');
     };
-    window.addEventListener('topics:open-terminal-pane', handler as EventListener);
-    return () => window.removeEventListener('topics:open-terminal-pane', handler as EventListener);
-  }, [handleTerminalClick, topicsRef]);
+    const onOpen = (e: Event) => { void handler(e); };
+    window.addEventListener('topics:open-terminal-pane', onOpen);
+    return () => window.removeEventListener('topics:open-terminal-pane', onOpen);
+  }, [handleTerminalClick, topicsRef, terminalsRef, ensureTopic]);
 
   // «Open in terminal» under a code block of a reply (CHAT-RUN-05): a shell
   // where that chat's agent works, with the command typed and not run. Same

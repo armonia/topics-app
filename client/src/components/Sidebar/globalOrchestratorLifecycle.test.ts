@@ -19,7 +19,9 @@ describe('global Kanban coordinator lifecycle', () => {
   test('keeps the durable coordinator outside every close, reopen, and project-window archive transition', () => {
     expect(lifecycle).toContain('!resolvedTopic.isGlobalOrchestrator');
     expect(lifecycle).toContain('!t.isGlobalOrchestrator');
-    expect(lifecycle).toContain('!topicsRef.current[id]?.isGlobalOrchestrator');
+    expect(lifecycle).toContain('else if (!t.isGlobalOrchestrator) void archiveTopic(id, false);');
+    // One this window does not hold is read from the server first, which never reopens the coordinator.
+    expect(lifecycle).toContain('if (!t) void ensureTopic(id, { reopen: true });');
     expect(lifecycle).toContain('!closingTopic.isGlobalOrchestrator');
     expect(lifecycle).toContain('!topicsRef.current[pane.topicId]?.isGlobalOrchestrator');
   });

@@ -114,6 +114,7 @@ import { SpaceGroupCard } from './SpaceGroups';
 import { useGoToSpace, useSpaceCards } from './useSpaceCards';
 import { useSidebarRowFlip } from './useSidebarRowFlip';
 import { useArchivedSidebarPages } from './useArchivedSidebarPages';
+import { useArchive } from '../../state/topicNeeds';
 import { ProjectUsageLevel } from './ProjectUsageLevel';
 import { useFoldMergedProjects, useMergedParentPath } from './useFoldMergedProjects';
 import { useSidebarFolderRows } from './useSidebarFolderRows';
@@ -795,6 +796,7 @@ export function TopicTree({
     return ids;
   }, [topics, focusedTopicId, activePaneByProject, projectActiveTopics]);
 
+  const archive = useArchive(showArchived);
   const { page: archivePage, showMore: showMoreArchived, pagedRows } = useArchivedSidebarPages(showArchived, !!searchQuery.trim(), activeTopicIds);
 
   // The rows in the hand order (lib/listOrder.ts): new ones on top, the rest
@@ -2565,7 +2567,10 @@ export function TopicTree({
           </div>
         )}
 
-        {filteredItems.length === 0 && folderRows.roots.length === 0 && (
+        {archive.slow && (
+          <div role="status" data-testid="sidebar-archive-wait" className="px-4 py-2 text-mini text-app-text-muted">{tr('sidebar.archiveWait')}</div>
+        )}
+        {filteredItems.length === 0 && folderRows.roots.length === 0 && !archive.pending && (
           <div className="px-4 py-8 text-center text-compact text-app-text-muted">
             {tr(searchQuery ? 'sidebar.noResults' : 'sidebar.empty')}
           </div>
