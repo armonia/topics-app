@@ -192,6 +192,19 @@ async fn a_slowed_process_gets_its_speed_back_and_a_stranger_with_its_pid_does_n
     assert_eq!((moved, slowed()), (vec![(10, true), (10, false), (10, true)], 0));
 }
 
+/// `ps` that fails has an empty answer, and the line goes with it: nobody would try again.
+///
+/// @covers PROC-CLOCK-02
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slowed_process_missing_from_the_answer_gets_its_speed_back() {
+    let (_at, app) = built("heat-speed-silence").await;
+    let host = Host::new(&app);
+    let mut moved = Vec::new();
+    host.move_process(10, true, &|_| Some(Some("monday".into())), &mut |pid, on| moved.push((pid, on)));
+    host.move_process(10, false, &|_| Some(None), &mut |pid, on| moved.push((pid, on)));
+    assert_eq!((moved, host.levers.with_ledger(|ledger| ledger.slowed().len()).unwrap()), (vec![(10, true), (10, false)], 0));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_switch_and_the_past_durations_are_read_back() {
     let (_at, app) = built("heat-switch").await;

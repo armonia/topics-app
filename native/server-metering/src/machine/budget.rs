@@ -191,6 +191,9 @@ pub struct FreezeTarget {
     pub id: String,
     pub kind: FreezeKind,
     pub started_at: f64,
+    /// For how long it may be held now, in ms.
+    #[serde(default)]
+    pub hold: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -212,6 +215,9 @@ pub struct FreezePlan {
     pub thaw: Option<String>,
 }
 
+/// The checks of the cards before the commands; then who may be held for longest, or a row of
+/// short ones would keep the brake busy for a minute each while the long ones load the
+/// computer; then the youngest.
 fn next_victim<'a>(targets: &'a [FreezeTarget], frozen: &[String]) -> Option<&'a FreezeTarget> {
     let taken: HashSet<&str> = frozen.iter().map(String::as_str).collect();
     let mut free: Vec<&FreezeTarget> = targets.iter().filter(|t| !taken.contains(t.id.as_str())).collect();
@@ -223,7 +229,7 @@ fn next_victim<'a>(targets: &'a [FreezeTarget], frozen: &[String]) -> Option<&'a
         FreezeKind::AgentCommand => 1,
         FreezeKind::Agent => 2,
     };
-    free.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.started_at.total_cmp(&a.started_at)));
+    free.sort_by(|a, b| rank(a).cmp(&rank(b)).then(b.hold.total_cmp(&a.hold)).then(b.started_at.total_cmp(&a.started_at)));
     free.first().copied()
 }
 

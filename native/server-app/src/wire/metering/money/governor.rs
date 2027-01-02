@@ -220,13 +220,21 @@ fn continue_pid(pid: i64) -> Result<(), String> {
 
 /// Which process each pid is, as the freezer's ledger writes it and a boot compares it.
 /// On Linux the mark of the kernel: with the time `ps` tells, a correction of the clock
-/// made a stopped command another process, and nobody continued it.
+/// made a stopped command another process, and nobody continued it. Elsewhere the instant in
+/// UTC, in the words of `started_of`: in local time a flight did the same.
 pub(in crate::wire) fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
+    if pids.is_empty() {
+        return Some(HashMap::new());
+    }
     if cfg!(target_os = "linux") {
         return Some(pids.iter().filter_map(|pid| Some((*pid, started_of(u32::try_from(*pid).ok()?)?))).collect());
     }
+    dated_by_ps(pids)
+}
+
+fn dated_by_ps(pids: &[i64]) -> Option<HashMap<i64, String>> {
     let list = pids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-    let answer = capture_with_deadline(&["/bin/ps", "-o", "pid=,lstart=", "-p", &list], 4_000, &[("LC_ALL", "C")])?;
+    let answer = capture_with_deadline(&["/bin/ps", "-o", "pid=,lstart=", "-p", &list], 4_000, &[("LC_ALL", "C"), ("TZ", "UTC")])?;
     Some(parse_start_times(&answer.text))
 }
 
@@ -234,7 +242,7 @@ fn parse_start_times(text: &str) -> HashMap<i64, String> {
     text.lines()
         .filter_map(|line| {
             let (pid, start) = line.trim().split_once(char::is_whitespace)?;
-            Some((pid.parse().ok()?, start.trim().to_string()))
+            Some((pid.parse().ok()?, start.split_whitespace().collect::<Vec<_>>().join("_")))
         })
         .collect()
 }
@@ -343,8 +351,51 @@ mod tests {
     fn a_ps_answer_gives_the_start_of_each_pid() {
         let got = parse_start_times("  12 Mon Jan  5 10:00:00 2026\n\n junk\n7 Tue Jan  6 11:00:00 2026\n");
         assert_eq!(got.len(), 2);
-        assert_eq!(got[&12], "Mon Jan  5 10:00:00 2026");
+        assert_eq!(got[&12], "Mon_Jan_5_10:00:00_2026");
         assert!(cargo_is_shared(None) && cargo_is_shared(Some("odd")) && !cargo_is_shared(Some(" Per-Worktree ")));
+    }
+
+    /// A command stopped in Rome, and a server that starts after a flight: it runs again,
+    /// whoever wrote of it. An earlier server wrote a local date with no zone, which proves
+    /// nothing against it; what is written now reads the same everywhere. Another process that
+    /// holds the pid gets no signal.
+    ///
+    /// @covers PROC-CLOCK-02
+    #[cfg(unix)]
+    #[test]
+    fn a_command_paused_in_another_time_zone_runs_again_at_boot() {
+        use std::os::unix::process::CommandExt;
+        use std::process::Command;
+        use std::time::Duration;
+
+        let ps = |column: &str, zone: &str, pid: u32| {
+            let out = Command::new("ps").args(["-o", column, "-p", &pid.to_string()]).env("LC_ALL", "C").env("TZ", zone).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        let base = std::env::temp_dir().join(format!("governor-zone-{}", std::process::id()));
+        let mut child = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+        let (id, pid) = (child.id(), i64::from(child.id()));
+        let stopped = || ps("stat=", "UTC", id).starts_with('T');
+        let (rome, now) = (ps("lstart=", "Europe/Rome", id), dated_by_ps(&[pid]).unwrap()[&pid].clone());
+        let mut wrong = Vec::new();
+        for (name, written, wakes) in [("another", format!("{now}0"), false), ("earlier", rome, true), ("now", now, true)] {
+            let io = || FileLedgerIo { path: base.join(name).join("freeze.json"), log: |_: &str| {} };
+            let it = LedgerPidRef { pid, lstart: written.clone() };
+            let mut earlier = SwapFreezeLedger::new(io());
+            earlier.begin(LedgerTree { tree_id: "a".into(), session_key: "s".into(), frozen_at: 5.0, root: it.clone() });
+            earlier.add_batch("a", &LedgerBatch { groups: vec![(pid, written)], pids: vec![it] }).unwrap();
+            assert!(Command::new("kill").args(["-STOP", &pid.to_string()]).status().unwrap().success());
+            assert!((0..100).any(|_| stopped() || { std::thread::sleep(Duration::from_millis(20)); false }));
+            SwapFreezeLedger::new(io()).thaw_at_boot(dated_by_ps, continue_pid, |_| {}).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+            if stopped() == wakes {
+                wrong.push(name);
+            }
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(&base).unwrap();
+        assert!(wrong.is_empty(), "wrong: {wrong:?}");
     }
 
     /// What the governor writes of a command it stops is what the guard of that command reads:
