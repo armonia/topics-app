@@ -906,7 +906,23 @@ async fn disk_auto(Extension(m): St, ctx: Ctx, method: Method, uri: Uri, headers
     if method != Method::PUT || !is_entry_id(&id) {
         return not_found();
     }
-    let Some(on) = read_json(&body).as_ref().and_then(|b| b["auto"].as_bool()) else {
+    let asked = read_json(&body);
+    if let Some(hours) = asked.as_ref().and_then(|b| b.get("quietHours")) {
+        let chosen = hours.as_f64().filter(|h| h.fract() == 0.0 && (1.0..=720.0).contains(h));
+        let (Some(hours), true) = (chosen, asked.as_ref().is_some_and(|b| b.get("auto").is_none())) else {
+            return answer(400, json!({ "error": "quietHours must be a whole number from 1 to 720, alone" }));
+        };
+        if let Some(refused) = not_the_person(&m, &ctx, &method, &uri, &headers, &body, "choosing when disk space is freed") {
+            return refused;
+        }
+        return match m.disk.set_quiet_hours(&id, hours as u64) {
+            Ok(true) => ok(m.disk.state()),
+            Ok(false) => disk_refusal(Choice::NotSaved),
+            Err("unknown") => disk_refusal(Choice::Unknown),
+            Err(word) => answer(409, json!({ "error": word })),
+        };
+    }
+    let Some(on) = asked.as_ref().and_then(|b| b["auto"].as_bool()) else {
         return answer(400, json!({ "error": "auto must be true or false" }));
     };
     // Turning one off removes nothing and stays open.
@@ -1020,6 +1036,12 @@ mod disk_tests {
         assert_eq!(ask(Method::POST, "nope", interface(), "").await, 404);
         assert_eq!(ask(Method::POST, "npx", interface(), "").await, 409);
         assert_eq!(ask(Method::POST, "Npm", interface(), "").await, 404);
+        // The quiet hours are the person's too; refused values and entries write nothing.
+        assert_eq!(ask(Method::PUT, "rust-builds", HeaderMap::new(), r#"{"quietHours":12}"#).await, 403);
+        assert_eq!(ask(Method::PUT, "rust-builds", interface(), r#"{"quietHours":721}"#).await, 400);
+        assert_eq!(ask(Method::PUT, "rust-builds", interface(), r#"{"quietHours":2,"auto":true}"#).await, 400);
+        assert_eq!(ask(Method::PUT, "npm", interface(), r#"{"quietHours":12}"#).await, 409);
+        assert_eq!(ask(Method::PUT, "nope", interface(), r#"{"quietHours":12}"#).await, 404);
     }
 
     /// Behind the root anchor (macOS) with no key enrolled, a click of the
