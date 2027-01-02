@@ -129,6 +129,42 @@ async fn a_moment_leaves_when_it_passes_and_a_person_never_does() {
     assert_eq!(kinds(&w.of("a")), ["person"]);
 }
 
+/// @covers CHAT-CLOSE-02
+/// 02/01: a chat that waited for its owner by name kept its row amber after they had answered,
+/// one of them for six days: only a new declaration took the wait away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays() {
+    let mut w = World::new("owner");
+    w.run("INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'Sam Rossi', 1, 1)", []);
+    w.run("INSERT OR REPLACE INTO installation_owners (person_id, is_default, added_at) VALUES ('me', 1, 1)", []);
+    let waits = json!({ "state": "waiting", "reason": "r", "waits": [
+        { "kind": "person", "who": "Sam", "note": "look at the page" }, { "kind": "person", "who": "Samuel", "note": "sends the logo" },
+    ] });
+    // The people it waits for: a row nobody answered yet adds a wait of its own.
+    let labels = |state: Value| state["waits"].as_array().into_iter().flatten().filter(|w| w["kind"] == "person").map(|w| w["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let both = ["Sam: look at the page", "Samuel: sends the logo"];
+    for (id, marks) in [("new-turn", None), ("open-turn", Some(r#"[{"kind":"steered","into":"m"}]"#)), ("channel", Some(r#"[{"kind":"dispatched-envelope","byPerson":true}]"#))] {
+        w.chat(id, &[("user", "Build the page"), ("assistant", "It is online.")]);
+        w.declare(id, waits.clone()).unwrap();
+        assert_eq!(labels(w.of(id)), both);
+        // Neither another agent, nor a wake, nor somebody else of a channel is the owner.
+        w.say(id, "user", "<messaggio da=\"Ann\">Any news?</messaggio>", Some(r#"[{"kind":"dispatched-envelope"}]"#), None); // allow-italian: the tag the channels write
+        w.say(id, "user", "The build is green.", Some(r#"[{"kind":"steered","byAgent":true}]"#), None);
+        w.say(id, "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
+        assert_eq!(labels(w.of(id)), both, "{id}");
+
+        w.say(id, "user", "The clouds are too small", marks, None);
+        w.working.insert(id.into());
+        assert_eq!(labels(w.of(id)), both[1..], "{id}: while the agent works on the answer");
+        w.working.clear();
+        w.say(id, "assistant", "Bigger now.", None, Some("done"));
+        assert_eq!(labels(w.of(id)), both[1..], "{id}: and after");
+        w.now += 1_000;
+        w.declare(id, waits.clone()).unwrap();
+        assert_eq!(labels(w.of(id)), both, "{id}: asked again");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_declaration_the_records_decide() {
     let mut w = World::new("records");

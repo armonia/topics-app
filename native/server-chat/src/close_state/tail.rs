@@ -314,6 +314,29 @@ pub fn person_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusql
     Ok(false)
 }
 
+/// Did an owner of the install write after this moment? Their words count also when they joined a
+/// turn already open; a channel row counts only when its envelope says it is theirs.
+pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<bool> {
+    let mut query = db.prepare_cached(
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END FROM messages WHERE session_key = ? AND role = 'user' AND timestamp > ?",
+    )?;
+    let mut rows = query.query([session_key, at])?;
+    while let Some(row) = rows.next()? {
+        let (content, marks) = (text(row, 0)?, text(row, 1)?);
+        let blocks: Value = marks.as_deref().and_then(|m| serde_json::from_str(m).ok()).unwrap_or(Value::Null);
+        let list = blocks.as_array().map(Vec::as_slice).unwrap_or_default();
+        let theirs = match list.iter().find(|b| b["kind"] == "steered" || b["kind"] == "dispatched-envelope") {
+            Some(b) if b["kind"] == "steered" => !list.iter().any(is_agent_block),
+            Some(envelope) => envelope["byPerson"] == true,
+            None => opener_of(content.as_deref(), marks.as_deref()) == Opener::Person,
+        };
+        if theirs {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

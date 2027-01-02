@@ -35,6 +35,9 @@ quelle domande; la dichiarazione registrata NON SHALL cambiare.
 Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chiusa, quella su
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
 su una persona, o una scritta senza un riferimento verificabile, SHALL NOT sciogliersi da sola.
+Un'attesa dichiarata che nomina il proprietario dell'installazione SHALL finire quando il proprietario
+scrive in quella chat, anche a turno aperto: la riga non resta accesa dopo la sua risposta. Ciò che serve
+ancora lo dichiara di nuovo l'agente; le attese su altre persone e le domande appuntate restano.
 
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).
 Un riferimento scritto in un «non chiuderla» SHALL contare solo se è certo (URL della pull
@@ -84,6 +87,12 @@ finita non ha stato: la chiude la board.
 - **THEN** la sua riga dice che la segue la chat madre, per nome, e non chiede niente alla persona
 - **WHEN** appunta una domanda, o la chat madre viene archiviata
 - **THEN** l'attesa torna sulla persona
+
+#### Scenario: Il proprietario ha risposto
+- **GIVEN** una chat che ha dichiarato di aspettare il proprietario, per nome, e un collega
+- **WHEN** il proprietario scrive nella chat
+- **THEN** la riga, la tab e la campanella non chiedono più niente al proprietario, già mentre l'agente lavora
+- **AND** l'attesa sul collega resta
 
 #### Scenario: Attesa su una persona
 - **GIVEN** una chat che ha dichiarato di aspettare una persona

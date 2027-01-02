@@ -10,8 +10,8 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
-use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
-use super::tail::{agent_spoke_last, follow_up_done, person_wrote_after, read_tail, ChatTail};
+use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
+use super::tail::{agent_spoke_last, follow_up_done, owner_wrote_after, person_wrote_after, read_tail, ChatTail};
 use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
 use crate::external::util::parse_iso_ms;
 
@@ -134,6 +134,8 @@ impl Moved {
 struct Answers {
     /// Did the person write after a declaration made at this moment?
     person_wrote: Option<(String, bool)>,
+    /// Did an owner of the install, when that declaration waits for them by name?
+    owner_wrote: Option<(String, bool)>,
     /// Did an agent, and not the person, write to it last?
     for_agent: Option<bool>,
     /// Is the end-of-work turn on record, for a declaration made at this moment?
@@ -163,6 +165,19 @@ fn waits_on_parent(d: &Declaration, parent: &ParentChat) -> Declaration {
         _ => w.clone(),
     };
     Declaration { waits: d.waits.iter().map(read).collect(), ..d.clone() }
+}
+
+/// Is it one of the install's owners this wait names? It is written «who: what», and the client
+/// tells the same way whose turn it is (`askOfOwner`).
+fn names_owner(wait: &CloseWait, owners: &HashSet<String>) -> bool {
+    let who = wait.label.split(':').next().unwrap_or_default().to_lowercase();
+    wait.kind == WaitKind::Person && who.split(|c: char| !c.is_alphanumeric()).next().is_some_and(|first| owners.contains(first))
+}
+
+/// What is left of a declaration once an owner wrote in the chat: they had their say, and the agent
+/// declares again what it still needs. A wait on anybody else stays.
+fn without_owner(d: &Declaration, owners: &HashSet<String>) -> Declaration {
+    Declaration { waits: d.waits.iter().filter(|w| !names_owner(w, owners)).cloned().collect(), ..d.clone() }
 }
 
 /// The one other chat that already follows everything `waits` names.
@@ -230,6 +245,7 @@ impl CloseStates {
         let declarations = read_declarations(db)?;
         let handed = handed_cards(&cards, &declarations);
         let followed = read_followed(db)?;
+        let owners = read_owner_names(db)?;
         let mut pending = read_pending(db, topics, &cards, &handed, external, &iso_time(pass.now))?;
         let (mut inputs, mut again) = (Vec::new(), None);
         for topic in topics {
@@ -284,6 +300,19 @@ impl CloseStates {
             // the person it says it waits for: one it asks nothing is whoever runs it.
             let asks_the_person = facts.iter().any(|f| f.wait.kind == WaitKind::Question);
             let read = parent.zip(declaration).filter(|_| for_agent && names_a_person && !asks_the_person).map(|(parent, d)| waits_on_parent(d, parent));
+            let owner_answered = match declaration.filter(|d| read.is_none() && d.waits.iter().any(|w| names_owner(w, &owners))) {
+                Some(d) => match &answers.owner_wrote {
+                    Some((at, wrote)) if *at == d.declared_at => *wrote,
+                    _ => {
+                        self.reads += 1;
+                        let wrote = owner_wrote_after(db, &topic.session_key, &d.declared_at)?;
+                        answers.owner_wrote = Some((d.declared_at.clone(), wrote));
+                        wrote
+                    }
+                },
+                None => false,
+            };
+            let read = read.or_else(|| declaration.filter(|_| owner_answered).map(|d| without_owner(d, &owners)));
             let verdict = close_verdict(CloseFacts {
                 working,
                 declaration: read.as_ref().or(declaration),
