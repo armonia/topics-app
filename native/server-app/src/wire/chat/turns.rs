@@ -151,6 +151,15 @@ pub(super) async fn abort_turn(app: &Arc<App>, session_key: &str, cause: &str) -
     if status.is_success() { Ok(()) } else { Err(format!("POST /api/chat/abort → HTTP {}", status.as_u16())) }
 }
 
+/// How a turn nobody deposited the end of finished: only a row that says `done` is a good end.
+fn end_on_row(app: &App, row: &str) -> Value {
+    let reason = app.ctx.db.read_blocking(|db| db.query_row("SELECT end_reason FROM messages WHERE id = ?", [row], |r| r.get::<_, Option<String>>(0)).optional());
+    match reason.ok().flatten().flatten().as_deref() {
+        Some("done") => json!({ "end": "end_turn" }),
+        reason => json!({ "end": "error", "cause": "provider-error", "detail": format!("the turn followed here closed without an end ({})", reason.unwrap_or("none on its row")) }),
+    }
+}
+
 impl HeadlessHost for Headless {
     fn post_chat(&self, body: &str) -> Result<Option<HeadlessResponse>, String> {
         let (app, handle) = self.here()?;
@@ -174,12 +183,19 @@ impl HeadlessHost for Headless {
         let (streams, ends) = (app.services.find::<PromptService>()?, app.services.find::<TurnEnds>()?);
         let began = std::time::Instant::now();
         let mut followed: Option<String> = None;
+        let mut gone: Option<std::time::Instant> = None;
         loop {
             let live = streams.streams().is_streaming(session_key).map(|s| s.message_id.clone());
             let end = ends.last(session_key).filter(|(_, at)| *at >= since_ms).map(|(end, _)| end);
-            if followed.is_some() {
-                if live != followed {
-                    return Some(end.unwrap_or_else(|| json!({ "end": "end_turn" })));
+            if let Some(row) = &followed {
+                if live.as_ref() != Some(row) {
+                    if end.is_some() {
+                        return end;
+                    }
+                    // The sweep of the silent streams closes one first and writes how it ended after.
+                    if gone.get_or_insert_with(std::time::Instant::now).elapsed() > ENDED_GRACE {
+                        return Some(end_on_row(&app, row));
+                    }
                 }
             } else if live.is_some() {
                 eprintln!("[chat-reattach] {session_key}: this server already follows the turn, waiting for its end");

@@ -200,6 +200,45 @@ async fn a_turn_already_followed_here_is_not_picked_up_a_second_time() {
     }
 }
 
+/// The stream that held the turn goes before its end is written, or writes none: who
+/// waited must not hear that a cut turn ended well.
+/// @covers TIMEDOUT-03
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_waits_for_a_followed_turn_never_takes_a_cut_for_a_good_end() {
+    use topics_server_chat::api::{run_headless_reattach, HeadlessOptions};
+    use topics_server_prompt::service::PromptService;
+    for (name, written, on_row, expected) in [
+        ("live-cut-late", true, "closed-outside", "cancelled"),
+        ("live-cut-mute", false, "error", "error"),
+        ("live-done-mute", false, "done", "end_turn"),
+    ] {
+        let (app, fake) = with_fake(name).await;
+        crate::wire::chat::start(&app);
+        *lock(&fake.alive) = Some(true);
+        *lock(&fake.reattached) = Some(0);
+        let turn = silent_turn(&app, 600_000, 600_000);
+        let headless = app.services.get::<crate::wire::chat::Headless>();
+        let dispatcher = tokio::task::spawn_blocking(move || run_headless_reattach(&*headless, "topic:b", HeadlessOptions::default(), Some("fake"), true));
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+
+        let row = turn.row_id().to_string();
+        let path = app.ctx.db.read_blocking(|db| Ok(db.path().unwrap_or_default().to_string())).expect("path");
+        {
+            let db = topics_server_core::rusqlite::Connection::open(path).expect("open");
+            db.execute("UPDATE messages SET partial = 0, end_reason = ? WHERE id = ?", [on_row, row.as_str()]).expect("row");
+            let prompt = app.services.get::<PromptService>();
+            prompt.end_stream(&prompt.thread(&db), "topic:b", &topics_server_prompt::EndStreamOpts::default());
+        }
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        assert!(!dispatcher.is_finished(), "{name}: it did not wait for the end to be written");
+        if written {
+            app.services.get::<crate::wire::chat::TurnEnds>().record("topic:b", serde_json::json!({ "end": "cancelled", "cause": "watchdog" }));
+        }
+        let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
+        assert_eq!(end["end"], expected, "{name}: {end}");
+    }
+}
+
 /// CHAT-REL-03, the hard cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_hard_cap_spares_a_live_process_and_closes_a_provider_that_cannot_tell() {
