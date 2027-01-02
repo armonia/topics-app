@@ -32,6 +32,8 @@ const FOLLOW_EVERY: Duration = Duration::from_millis(200);
 const OPENING_MAX: Duration = Duration::from_secs(60);
 /// How often its row is read for a sign of life: a tool leaves one there and no word.
 const ROW_EVERY: Duration = Duration::from_secs(5);
+/// How long before the wait began the end of a turn refused as followed may have been written.
+const JUST_ENDED_MS: i64 = 10_000;
 
 struct Rows<'a> {
     app: &'a App,
@@ -179,9 +181,9 @@ struct Followed {
 }
 
 impl Followed {
-    fn of(app: &App, row: String, started_at: &str) -> Followed {
+    fn of(app: &App, row: String, opened_at: i64) -> Followed {
         let turn = app.ctx.db.read_blocking(|db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [&row], |r| r.get(0)).optional()).ok().flatten().flatten();
-        Followed { row, turn, opened_at: activity_ms(started_at) as i64 }
+        Followed { row, turn, opened_at }
     }
 
     fn owns(&self, end: &Value, at: i64) -> bool {
@@ -208,11 +210,12 @@ impl HeadlessHost for Headless {
         self.app.upgrade()?.services.find::<TurnEnds>()?.take(session_key)
     }
 
-    fn follow_live(&self, session_key: &str, since_ms: i64, idle_ms: i64) -> Option<Value> {
+    fn follow_live(&self, session_key: &str, row: Option<&str>, since_ms: i64, idle_ms: i64) -> Option<Value> {
         let app = self.app.upgrade()?;
         let (streams, ends) = (app.services.find::<PromptService>()?, app.services.find::<TurnEnds>()?);
         let began = std::time::Instant::now();
-        let mut followed: Option<Followed> = None;
+        // The refusal names the row: its stream may be closed by the time it is looked for here.
+        let mut followed = row.map(|row| Followed::of(&app, row.to_string(), since_ms - JUST_ENDED_MS));
         let mut gone: Option<std::time::Instant> = None;
         let mut watch: Option<Box<dyn StallWatch>> = None;
         let (mut said, mut on_row, mut read_at) = ((0, 0), None, began);
@@ -223,6 +226,12 @@ impl HeadlessHost for Headless {
         };
         loop {
             let live = streams.streams().is_streaming(session_key).map(|s| (s.message_id.clone(), s.started_at.clone(), (s.content.len(), s.thinking.len())));
+            // Its stream is here to see: an end from before it opened is of an earlier try of the same message.
+            if let (Some(turn), Some((row, started_at, _))) = (&mut followed, &live) {
+                if turn.row == *row {
+                    turn.opened_at = activity_ms(started_at) as i64;
+                }
+            }
             let end = ends.last(session_key).filter(|(end, at)| followed.as_ref().map_or(*at >= since_ms, |turn| turn.owns(end, *at))).map(|(end, _)| end);
             if let Some(Followed { row, .. }) = &followed {
                 let words = live.filter(|live| live.0 == *row).map(|live| live.2);
@@ -238,6 +247,9 @@ impl HeadlessHost for Headless {
                     if gone.get_or_insert_with(std::time::Instant::now).elapsed() > ENDED_GRACE {
                         return Some(real_end(&watch, end_on_row(&app, row)));
                     }
+                } else if gone.take().is_some() || watch.is_none() {
+                    // Named by the refusal; or a wake had opened its stream over it, and that is gone.
+                    watch = Some(self.arm_stall(session_key, idle_ms));
                 } else if let Some(watch) = &mut watch {
                     let mut moved = words.is_some_and(|words| std::mem::replace(&mut said, words) != words);
                     if read_at.elapsed() > ROW_EVERY {
@@ -252,7 +264,7 @@ impl HeadlessHost for Headless {
             } else if let Some((row, started_at, _)) = live {
                 eprintln!("[chat-reattach] {session_key}: this server already follows the turn, waiting for its end");
                 watch = Some(self.arm_stall(session_key, idle_ms));
-                followed = Some(Followed::of(&app, row, &started_at));
+                followed = Some(Followed::of(&app, row, activity_ms(&started_at) as i64));
             } else if end.is_some() || began.elapsed() > OPENING_MAX {
                 return end;
             }

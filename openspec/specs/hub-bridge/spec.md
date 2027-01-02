@@ -423,6 +423,8 @@ A machine that takes the load (the PC) SHALL be able to show, full screen on its
 - **GIVEN** a loaded Windows machine whose PowerShell takes more than ten seconds to start
 - **WHEN** the page reads the programs for the first time
 - **THEN** the reading SHALL be waited for, up to thirty seconds, and one that still does not come SHALL leave the last list with the time it was read at, never an empty list
+- **AND** before that the same reading SHALL be asked of a PowerShell of its own, which ends after it; where a first answer never came, every reading SHALL be made that way until the server restarts
+- **AND** when that one does not answer either, the requests of the next five minutes SHALL get their answer at once, with no new PowerShell
 
 #### Scenario: The sleep keeper's own file, on the PC's ultrawide monitor
 - **GIVEN** the screen file exactly as the keeper writes it (`sospendeAlle` in epoch milliseconds) and a 3440x1440 screen

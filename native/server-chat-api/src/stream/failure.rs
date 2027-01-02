@@ -27,6 +27,13 @@ impl ChatStream {
         let session_key = self.input.session_key.clone();
         let row_id = self.row_id.clone();
         ports.stop_turn_body(&row_id);
+        // Without an end a headless driver reads the default `end_turn`: a card whose turn never
+        // started counted as delivered. One written already, a person's Stop, is the real one.
+        if ports.read_turn_end(&session_key).is_none_or(|end| end["atMs"].as_i64().is_none_or(|at| at < self.request_start_ms)) {
+            let mut end = ports.classify_turn_error(error);
+            super::js::spread(&mut end, &object([("turnId", self.turn_id.clone().map_or(Value::Null, Value::String))]));
+            ports.record_turn_end(&session_key, end);
+        }
         ports.end_stream(&session_key, &row_id, &[]);
         let row = ports.read_row_body(&row_id);
         let notice = ports.send_failure_notice(row.as_ref(), error);
