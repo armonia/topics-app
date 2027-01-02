@@ -2639,14 +2639,22 @@ input[type="range"]::-webkit-slider-thumb {
   .nav-tile:has(> .row-actions[data-pending]):has(.nav-tile-badge) .nav-tile-side { display: none; }
 }
 /* With a mouse the circle takes the place of the second figure. A tile with none in sight keeps that place free after the
- * number that asks for you while its tab is open, so the number is never covered and nothing moves under the pointer. One
- * rule for every tile of one line: the four lines below are the four ways the second figure is not there. */
+ * number that asks for you while its tab is open, so the number is never covered and nothing moves under the pointer. The
+ * group stays in the middle of its tile as long as the circle's place is free on the right of a centred group: two equal
+ * spacers, the right one never narrower than that place, and only a group too wide for it gives way to the left. One
+ * `--close-room` for every tile of one line: the four lines that set it are the four ways the second figure is not there. */
 @media (hover: hover) {
   .nav-tile > .row-actions { right: 0; }
-  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):is(:not(:has(.nav-tile-side)), :has(.nav-tile-split > *)) { padding-right: 24px; }
-  @container (width < 230px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { padding-right: 24px; } }
-  @container (width < 248px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="2"]) { padding-right: 24px; } }
-  @container (width < 260px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="3"]) { padding-right: 24px; } }
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::before,
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { content: ''; flex: 1 1 0; }
+  /* Neither spacer takes a gap of its own from the group. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::before { margin-right: calc(var(--spacing) * -1.5); }
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { order: 2; margin-left: calc(var(--spacing) * -1.5); min-width: var(--close-room, 0px); }
+  /* 17px and the tile's own 4px: the circle starts 20px before the tile's end. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):is(:not(:has(.nav-tile-side)), :has(.nav-tile-split > *)) { --close-room: 17px; }
+  @container (width < 230px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { --close-room: 17px; } }
+  @container (width < 248px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="2"]) { --close-room: 17px; } }
+  @container (width < 260px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="3"]) { --close-room: 17px; } }
   .row-card:hover:has(> .row-actions) .nav-tile-side,
   .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
