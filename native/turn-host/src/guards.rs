@@ -150,7 +150,7 @@ impl Lift {
         match self {
             Lift::OtherRule => "",
             Lift::Never => " Così com'è non lo sblocca nemmeno un sì: ogni percorso va scritto per intero, senza variabili, e ogni operazione va chiesta come comando a sé.",
-            Lift::ByPerson => " Per averlo, fai la domanda con ask_user_question e scrivi questo comando, identico, in approve_command dell'opzione che lo approva: dopo il clic passa una volta sola, entro un'ora.",
+            Lift::ByPerson => " Per averlo, fai la domanda con ask_user_question e scrivi questo comando, identico, in approve_command dell'opzione che lo approva (se passi un cwd, lo stesso in approve_command_cwd): dopo il clic passa una volta sola, entro un'ora.",
         }
     }
 }

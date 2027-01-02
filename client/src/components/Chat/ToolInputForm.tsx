@@ -530,8 +530,7 @@ function QuestionsForm({
                   <AskEnabledJobs sessionKey={sessionKey} toolCallId={toolCallId} jobIds={opt.enable_job_ids} />
                 </div>
               )}
-              {opt.approve_command && <AskApprovedCommand command={opt.approve_command} cwd={opt.approve_command_cwd} />}
-              {/* Outside the label: following a card's link must not pick the option. */}
+              {opt.approve_command && <AskApprovedCommand command={opt.approve_command} cwd={opt.approve_command_cwd} />}{/* Outside the label: following a card's link must not pick the option. */}
               {sessionKey && opt.approve_task_ids && opt.approve_task_ids.length > 0 && (
                 <div className="pl-7 pr-1.5 pb-1">
                   <AskApprovedCards sessionKey={sessionKey} taskIds={opt.approve_task_ids} />
