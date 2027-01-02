@@ -4,6 +4,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::history::audit_memory::AuditMemory;
+
 /// `STAGE_CI` of `shared/workflow.ts`.
 pub const STAGE_CI: &str = "ci";
 /// `SAME_TIP_BOUNCE_CAP` and `VISIBLE_PREVIEW_BOUNCE_CAP` of `tasks/shared-constants.ts`.
@@ -185,6 +187,14 @@ pub trait DeliverySources: Send + Sync {
     fn own_commit(&self, repo: &str, branch: &str, main_ref: &str) -> Option<OwnCommit>;
     fn diff_stat(&self, repo: &str, branch: &str) -> Option<DiffStat>;
     fn keep_commit(&self, repo: &str, task: &str, commit: &str);
+    /// Where the branch is now, told without a question for each card; `None` = not known.
+    fn branch_tip(&self, _repo: &str, _branch: &str) -> Option<String> {
+        None
+    }
+    /// What the rounds before found nothing for.
+    fn judged(&self) -> Option<&AuditMemory> {
+        None
+    }
 }
 
 /// How a card stands, for the pruning of its refs.

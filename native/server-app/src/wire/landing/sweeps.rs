@@ -17,7 +17,7 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_landing::history::audit_memory::AuditMemory;
 use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::api::LandingState;
-use topics_server_landing::history::delivery_ref_keep::{keep_delivery_commit, prune_delivery_refs, DeliveryRefLife};
+use topics_server_landing::history::delivery_ref_keep::{prune_delivery_refs, DeliveryRefLife};
 use topics_server_landing::history::land_carry::prune_land_carry_refs;
 use topics_server_landing::history::landing_audit_pass::{audit_one_landing, run_landing_audit, AuditWiring};
 use topics_server_landing::history::landing_candidates::list_landing_audit_candidates;
@@ -26,7 +26,7 @@ use topics_server_landing::history::merged_pr_settle::{close_card_merged_on_gith
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::history::{AuditBoard, AuditCard, CardPullRequest, CardPullRequests, LandedCards, ProjectPaths};
 use topics_server_landing::ports::{
-    timeouts, BootPasses, CardLife, Command, DeliveredBranch, DeliverySources, DiffStat, MergedCard, OnPushed, OwnCommit, QueueMode, Runner, UnpushedCardAsked, UnpushedVerdict,
+    timeouts, BootPasses, CardLife, Command, MergedCard, OnPushed, QueueMode, Runner, UnpushedCardAsked, UnpushedVerdict,
 };
 use topics_server_landing::records::boot::{check_production_checkout, ref_retention_days, timers, Pass, Refusals, Timer};
 use topics_server_shared::api::Env;
@@ -43,6 +43,8 @@ use super::super::tasks::Board;
 use super::{column, records, LandingDesk};
 use crate::App;
 
+mod backfill;
+
 /// `DELIVERY_REF_RETENTION_DAYS` and `LAND_CARRY_RETENTION_DAYS`.
 const DELIVERY_REF_RETENTION_DAYS: f64 = 90.0;
 const LAND_CARRY_RETENTION_DAYS: i64 = 14;
@@ -56,13 +58,15 @@ pub(super) struct Sweeps {
     desk: Arc<LandingDesk>,
     board: Arc<Board>,
     judged: AuditMemory,
+    /// The closed cards the backfill found nothing for.
+    measured: AuditMemory,
 }
 
 impl Sweeps {
     /// `None` until the board and the desk are installed.
     pub(super) fn of(app: &Arc<App>) -> Option<Arc<Self>> {
-        let judged = AuditMemory::at(topics_server_core::dirs::state_dir(&app.root).join(".state/landing-audit.json"));
-        Some(Arc::new(Self { app: app.clone(), desk: app.services.find::<LandingDesk>()?, board: app.services.find::<Board>()?, judged }))
+        let kept = |file: &str| AuditMemory::at(topics_server_core::dirs::state_dir(&app.root).join(".state").join(file));
+        Some(Arc::new(Self { app: app.clone(), desk: app.services.find::<LandingDesk>()?, board: app.services.find::<Board>()?, judged: kept("landing-audit.json"), measured: kept("delivery-backfill.json") }))
     }
 
     /// One pass, on the calling thread. Blocks.
@@ -166,7 +170,7 @@ impl AuditBoard for Sweeps {
         self.app.ctx.events.publish(frame);
     }
     fn backfill(&self) -> Result<(), String> {
-        records::run_on(&self.board, &records::own_readers(&self.board), |r| r.backfill_deliveries(self))
+        records::run_on(&self.board, &records::own_readers(&self.board), |r| r.backfill_deliveries(&backfill::Round::new(&self.desk, &self.measured)))
     }
     fn now(&self) -> String {
         self.board.now()
@@ -176,28 +180,6 @@ impl AuditBoard for Sweeps {
     }
     fn warn(&self, line: &str) {
         eprintln!("{line}");
-    }
-}
-
-impl DeliverySources for Sweeps {
-    fn delivered_branch(&self, task: &str) -> Option<DeliveredBranch> {
-        self.desk.delivery_ref(task).map(|found| DeliveredBranch { repo: found.repo_path, branch: found.branch })
-    }
-    fn main_ref(&self, repo: &str) -> Option<String> {
-        Some(trees::resolve_main_ref(Path::new(repo)))
-    }
-    fn own_commit(&self, repo: &str, branch: &str, main_ref: &str) -> Option<OwnCommit> {
-        let options = trees::OwnCommitsOptions { main_ref, ..Default::default() };
-        trees::delivery_pointer(Path::new(repo), branch, &options).map(|p| OwnCommit { branch: p.branch, commit: p.commit })
-    }
-    fn diff_stat(&self, repo: &str, branch: &str) -> Option<DiffStat> {
-        let found = trees::worktree_diff_stat(Path::new(repo), Some(branch), &work_branch::of(Path::new(repo)))?;
-        let count = |n: u64| i64::try_from(n).ok();
-        Some(DiffStat { files: count(found.files_changed)?, insertions: count(found.insertions)?, deletions: count(found.deletions)? })
-    }
-    fn keep_commit(&self, repo: &str, task: &str, commit: &str) {
-        // Best effort: a ref never blocks a backfill.
-        keep_delivery_commit(Git::query(self.desk.runner().as_ref()), repo, task, commit);
     }
 }
 
