@@ -116,11 +116,13 @@ fn file_stem(path: &str) -> String {
 /// The picture that shows the surface the card touched, or `None`: the card then
 /// says so instead of showing the generic example. The 1440 width wins among equals.
 /// When the card wrote or changed a related spec, only its specs are asked.
-pub fn pick_evidence_preview(pictures: &dyn Pictures, paths: &[String], touched: &[String], specs: &[SpecPick]) -> Option<String> {
+/// Names are read below `root`: the download folder has a random one, and a `1440` in it made every shot the wide one.
+pub fn pick_evidence_preview(pictures: &dyn Pictures, root: &Path, paths: &[String], touched: &[String], specs: &[SpecPick]) -> Option<String> {
     let ui: Vec<String> = touched.iter().filter(|f| f.starts_with("client/src/") && !f.contains(".test.") && !f.contains(".spec.")).cloned().collect();
     if ui.is_empty() {
         return None;
     }
+    let below = |p: &str| Path::new(p).strip_prefix(root).map_or_else(|_| p.to_string(), text);
     let mut pngs: Vec<&String> = paths.iter().filter(|p| is_png(p)).collect();
     pngs.sort_by(|a, b| js::compare(a, b));
     if !specs.is_empty() {
@@ -137,7 +139,7 @@ pub fn pick_evidence_preview(pictures: &dyn Pictures, paths: &[String], touched:
                 let matches = |p: &str| composed.iter().any(|re| re.is_match(&stem_of(p)) || re.is_match(&file_stem(p)));
                 mine = pngs.iter().filter(long_enough).filter(|p| matches(p)).collect();
             }
-            mine.iter().find(|p| p.contains("1440")).or(mine.first()).map(|p| (**p).clone())
+            mine.iter().find(|p| below(p).contains("1440")).or(mine.first()).map(|p| (**p).clone())
         });
     }
     let mut tokens: HashSet<String> = pictures.preview_view(&ui).map(|view| if view == "tabs" { "tab".into() } else { view }).into_iter().collect();
@@ -151,7 +153,7 @@ pub fn pick_evidence_preview(pictures: &dyn Pictures, paths: &[String], touched:
     tokens.extend(of_specs.chain(of_files).filter(|t| t.len() >= 5));
     let mut best: Option<(&String, f64)> = None;
     for path in pngs {
-        let name = fold(path);
+        let name = fold(&below(path));
         let mut score = tokens.iter().filter(|t| name.contains(t.as_str())).count() as f64;
         if score == 0.0 {
             continue;
@@ -204,7 +206,7 @@ impl CardPictures {
         }
         let specs = self.pictures.related_specs(cwd, touched).await;
         // Chosen over every file; the cap only trims what goes next to it.
-        let chosen = pick_evidence_preview(&*self.pictures, &all, touched, &specs);
+        let chosen = pick_evidence_preview(&*self.pictures, tmp.path(), &all, touched, &specs);
         let others = all.into_iter().filter(|f| Some(f) != chosen.as_ref());
         let files: Vec<String> = chosen.iter().cloned().chain(others).take(CARD_EVIDENCE_MAX_FILES).collect();
         std::fs::create_dir_all(out_dir)?;
@@ -286,5 +288,38 @@ impl CardPictures {
             say(if earlier { stale } else { "Nessuno scatto e2e mostra la parte di app toccata: l'anteprima resta quella automatica, che può essere il topic di esempio.".into() }).await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Nothing;
+    #[async_trait::async_trait]
+    impl Pictures for Nothing {
+        fn preview_view(&self, _: &[String]) -> Option<String> {
+            None
+        }
+        fn is_durable_preview(&self, _: Option<&str>) -> bool {
+            false
+        }
+        async fn related_specs(&self, _: &str, _: &[String]) -> Vec<SpecPick> {
+            Vec::new()
+        }
+    }
+
+    // PREVIEW-CI-SHOT-01: the folder a run is downloaded in has a random name, and one in two thousand holds a `1440`.
+    #[test]
+    fn a_1440_in_the_name_of_the_download_folder_makes_no_shot_the_wide_one() {
+        let touched = ["client/src/components/Board/BoardCard.tsx".to_string()];
+        let spec = SpecPick { file: "tests/e2e/board.spec.ts".into(), text: "board-card-390.png board-card-1440.png".into(), rank: 0.0 };
+        for folder in ["/tmp/card-evidence-0c5e7d", "/tmp/card-evidence-0c1440"] {
+            let shots = ["a/board-card-0390.png", "b/board-card-1440.png"].map(|n| format!("{folder}/{n}"));
+            for specs in [vec![], vec![spec.clone()]] {
+                let chosen = pick_evidence_preview(&Nothing, Path::new(folder), &shots, &touched, &specs);
+                assert_eq!(chosen.as_ref(), Some(&shots[1]), "{} specs", specs.len());
+            }
+        }
     }
 }
