@@ -782,7 +782,6 @@
       "topics_server_prompt::CardPeaks::live_tree_gb native/server-prompt/src/memory_gate/peaks.rs",
       "topics_server_prompt::MemoryStartController::clear_admitted_when_idle native/server-prompt/src/memory_gate/dispatch.rs",
       "topics_server_prompt::MemoryStartController::selected_task native/server-prompt/src/memory_gate/dispatch.rs",
-      "topics_server_prompt::Snapshots::turn_tools_size native/server-prompt/src/context/snapshots.rs",
       "topics_server_prompt::StreamRegistry::stream_content native/server-prompt/src/thread/streams.rs",
       "topics_server_prompt::Thread::finalize_last_message native/server-prompt/src/thread/writes.rs",
       "topics_server_prompt::Thread::get_sibling_messages native/server-prompt/src/thread/branches.rs",
