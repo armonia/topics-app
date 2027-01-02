@@ -202,6 +202,23 @@ impl AttentionPorts for StorePorts {
             .unwrap_or(0)
     }
 
+    fn turn_began(&self, subject: &str, last_end: Option<&str>) -> Option<String> {
+        // A turn picked up after a restart has its row already, the last of the chat and still open.
+        let open = topic_id_of_subject(subject).and_then(|topic| {
+            self.query(|db| {
+                db.query_row(
+                    "SELECT CASE WHEN role = 'assistant' AND partial = 1 THEN timestamp END FROM messages
+                     WHERE session_key = (SELECT session_key FROM topics WHERE id = ?) ORDER BY sort_order DESC LIMIT 1",
+                    [topic],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()
+            })
+        });
+        let open = open.flatten().flatten().filter(|at| last_end.is_none_or(|end| at.as_str() > end));
+        Some(open.unwrap_or_else(|| js::iso_time(js::now_ms())))
+    }
+
     fn unread_topics(&self) -> Option<HashSet<String>> {
         self.query(|db| db.prepare("SELECT topic_id FROM unread WHERE unread_count > 0")?.query_map([], |r| r.get(0))?.collect())
     }
