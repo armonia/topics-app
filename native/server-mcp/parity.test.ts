@@ -55,10 +55,11 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 /**
  * Rust only, on purpose: a sub-agent is told how to name whoever launched it (CHAT-CLOSE-02, ce3bc29e3b).
  * Bun's words go back in before the comparison, so every other byte is still held to them.
+ * `blocked_by_pr` was born after Bun was gone (KANBAN-PR-WAIT-01): its two schema entries come out the same way.
  */
 const asBun = (text: string) => {
   const added = / If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told\./g;
-  return text.replace(added, "");
+  return text.replace(added, "").replace(/,"blocked_by_pr":\{"type":"number","description":"[^"]*"\}/g, "");
 };
 
 /** What the server answered to each question of a port, by its arguments. */
@@ -229,7 +230,7 @@ add("list_tasks", [
 ]);
 add("create_task", [
   { args: {} }, { args: { text: "t", auto_merge_intent: "yes" } },
-  { args: { text: "t", description: "d", priority: 1, assignee: "a", idempotency_key: "k", parent_task_id: "p", blocked_by_task_id: "b", requires: ["x"], bar: "bar", auto_merge_intent: "no", allow_duplicate: true, wait_reason: "r", wait_minutes: 5 }, replies: [ok({ id: "n", status: "todo" })] },
+  { args: { text: "t", description: "d", priority: 1, assignee: "a", idempotency_key: "k", parent_task_id: "p", blocked_by_task_id: "b", blocked_by_pr: 12, requires: ["x"], bar: "bar", auto_merge_intent: "no", allow_duplicate: true, wait_reason: "r", wait_minutes: 5 }, replies: [ok({ id: "n", status: "todo" })] },
   { args: { text: "t" }, replies: [ok({ deduped: true })] },
   { args: { text: "t" }, replies: [refuse(409, { error: "duplicate", duplicates: [{ id: "d1", text: "old" }, { id: "d2" }, {}] })] },
 ]);
@@ -274,7 +275,7 @@ add("comment_task", [
 ]);
 add("update_task", [
   { args: {} }, { args: { task_id: "t" } },
-  { args: { task_id: "t", status: "review", summary: "s", priority: 1, assignee: "a", output_url: "u", text: "x", description: "d", bar: "b", source: "src", previewImage: "/p", human_ask: "q", human_ask_class: "c", blockedByTaskId: "", requires: [] }, replies: [ok({ pending: true }), ok({ status: "review", text: "Title" })] },
+  { args: { task_id: "t", status: "review", summary: "s", priority: 1, assignee: "a", output_url: "u", text: "x", description: "d", bar: "b", source: "src", previewImage: "/p", human_ask: "q", human_ask_class: "c", blockedByTaskId: "", blocked_by_pr: 0, requires: [] }, replies: [ok({ pending: true }), ok({ status: "review", text: "Title" })] },
   { args: { task_id: "t", summary: "s", priority: 2 } },
   { args: { task_id: "t", status: "done" }, replies: [refuse(403, { error: "people only" })] },
 ]);

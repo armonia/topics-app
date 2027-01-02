@@ -42,6 +42,7 @@ pub mod boot_launch;
 pub mod claim;
 pub mod core;
 pub mod events;
+mod pr_gate;
 pub mod fallback;
 pub mod fanout;
 pub mod heat_card_gate;

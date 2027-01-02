@@ -503,6 +503,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         sets.raw("overflow_skip_machine", &part("machineId"));
         sets.raw("overflow_skip_until", &part("until"));
     }
+    patch.blocked_by_pr.flatten().map(super::assert_pr_number).transpose()?.into_iter().for_each(|pr| sets.int("blocked_by_pr", pr));
     // A single id replaces the whole list, as it always did.
     let blockers: Option<Vec<String>> = match (&patch.blocked_by_task_ids, &patch.blocked_by_task_id) {
         (Some(list), _) => Some(deps::clean_list(list)),
@@ -706,9 +707,8 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
         &format!("UPDATE tasks SET {} WHERE id = ?", assignments.join(", ")),
         params_from_iter(sets.values.iter().map(|v| v as &dyn ToSql)),
     )?;
-    if let Some(list) = &blockers {
-        deps::set_extra_blockers(svc, task_id, list)?;
-    }
+    blockers.as_ref().map(|list| deps::set_extra_blockers(svc, task_id, list)).transpose()?;
+    super::settle_pr_wait(svc, task_id, patch.blocked_by_pr)?;
     if to == Some("todo") {
         deps::assign_agent_in_todo(svc, task_id)?;
     }
@@ -797,4 +797,3 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     }
     reread(svc, task_id)
 }
-

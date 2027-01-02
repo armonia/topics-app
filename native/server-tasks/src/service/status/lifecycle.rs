@@ -400,6 +400,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
     if let Some(card) = &until_card {
         apply_until_card_blocker(svc, task_id, card)?;
     }
+    super::tie_wait_to_pr(svc, task_id)?;
     to_todo(svc);
     reread(svc, task_id)
 }

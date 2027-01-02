@@ -199,6 +199,11 @@ pub(crate) fn create(svc: &TaskService, input: &CreateTaskInput) -> Result<Task>
             ..Default::default()
         });
     }
+    if let Some(pr) = input.blocked_by_pr.filter(|pr| *pr != 0) {
+        run(svc.db, "UPDATE tasks SET blocked_by_pr = ? WHERE id = ?", &[&crate::service::status::assert_pr_number(pr)?, &id])?;
+        // The chip from birth: the first read of the pull request may fail.
+        crate::service::status::paint_pr_wait(svc, &id)?;
+    }
     if let Some(stage) = birth_stage {
         run(svc.db, "UPDATE tasks SET stage = ? WHERE id = ?", &[&stage, &id])?;
     }
