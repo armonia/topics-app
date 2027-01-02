@@ -7,14 +7,14 @@
  * the junk verbatim (the spread over DEFAULT_STATE does NOT drop extra keys
  * at runtime). The web sidebar then read pinnedItems from the wrong nesting
  * level → "Fissati" empty on web while desktop showed its localStorage copy.
-  * @covers LAYOUT-20 @covers SIDEBAR-HYDRATE-01
+  * @covers LAYOUT-20 @covers SIDEBAR-HYDRATE-01 @covers SIDEBAR-CONFLICT-01
  */
 
 import { describe, expect, test } from "bun:test";
 import {
   SIDEBAR_VIEW_MODES,
   hydrateSidebarState,
-  mergeSidebarStates,
+  rebaseSidebarState,
   replaySidebarEdits,
   withPin,
   nextSidebarViewMode,
@@ -200,44 +200,28 @@ describe("hydrateSidebarState", () => {
   });
 });
 
-// ── mergeSidebarStates: cosa succede quando il server rifiuta la scrittura ───
+describe("rebaseSidebarState", () => {
+  const base = (over: Parameters<typeof hydrateSidebarState>[0]) => hydrateSidebarState(over);
 
-describe("mergeSidebarStates", () => {
-  const base = (over: Partial<ReturnType<typeof hydrateSidebarState>>) =>
-    hydrateSidebarState({ ...over });
-
-  test("i pin dei due lati si sommano, nessuno viene perso", () => {
-    const remote = base({ pinnedItems: ["a", "remoto"] });
-    const local = base({ pinnedItems: ["a", "locale"] });
-    const m = mergeSidebarStates(remote, local);
-    expect(m.pinnedItems.sort()).toEqual(["a", "locale", "remoto"]);
+  test("a pin made elsewhere stays, one removed here does not come back", () => {
+    const m = rebaseSidebarState(base({ pinnedItems: ["a", "b"] }), base({ pinnedItems: [] }), [(s) => withPin(s, "a", false)]);
+    expect(m.pinnedItems).toEqual(["b"]);
+    expect(m.pinnedLayout.flatMap((r) => r.keys)).toEqual(["b"]);
   });
 
-  test("ogni pin arrivato da fuori riceve comunque una cella", () => {
-    const remote = base({ pinnedItems: ["a", "remoto"] });
-    const local = base({ pinnedItems: ["a"] });
-    const m = mergeSidebarStates(remote, local);
-    expect(m.pinnedLayout.flatMap(r => r.keys).sort()).toEqual(["a", "remoto"]);
+  test("a pin made here joins the one made elsewhere, each in a cell", () => {
+    const m = rebaseSidebarState(base({ pinnedItems: ["a", "remote"] }), base({ pinnedItems: ["a", "local"] }), [(s) => withPin(s, "local", true)]);
+    expect(m.pinnedItems).toEqual(["a", "remote", "local"]);
+    expect(m.pinnedLayout.flatMap((r) => r.keys).sort()).toEqual(["a", "local", "remote"]);
   });
 
-  test("la disposizione locale comanda: chi ha appena trascinato è qui", () => {
-    const remote = base({ pinnedItems: ["a", "b"], pinnedLayout: [{ keys: ["a", "b"], widths: [0.5, 0.5] }] });
-    const local = base({ pinnedItems: ["a", "b"], pinnedLayout: [{ keys: ["b"], widths: [1] }, { keys: ["a"], widths: [1] }] });
-    const m = mergeSidebarStates(remote, local);
-    expect(m.pinnedLayout.map(r => r.keys)).toEqual([["b"], ["a"]]);
+  test("with nothing unsaved the pins are the server's: one removed elsewhere does not come back", () => {
+    expect(rebaseSidebarState(base({ pinnedItems: ["a"] }), base({ pinnedItems: ["a", "gone"] }), []).pinnedItems).toEqual(["a"]);
   });
 
-  test("i nodi espansi si sommano", () => {
-    const m = mergeSidebarStates(base({ expandedNodes: ["x"] }), base({ expandedNodes: ["y"] }));
-    expect(m.expandedNodes.sort()).toEqual(["x", "y"]);
-  });
-
-  test("le intenzioni di questo schermo restano locali", () => {
-    const remote = base({ viewMode: "timeline", showArchived: true });
-    const local = base({ viewMode: "state", showArchived: false });
-    const m = mergeSidebarStates(remote, local);
-    expect(m.viewMode).toBe("state");
-    expect(m.showArchived).toBe(false);
+  test("what this screen chose stays", () => {
+    const m = rebaseSidebarState(base({ viewMode: "timeline", showArchived: true }), base({ viewMode: "state", showArchived: false }), []);
+    expect([m.viewMode, m.showArchived]).toEqual(["state", false]);
   });
 });
 

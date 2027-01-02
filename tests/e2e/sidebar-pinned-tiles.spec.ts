@@ -1,5 +1,6 @@
 /**
  * @covers PINTILE-01 @covers PINTILE-02 @covers PINTILE-03 @covers SIDEBAR-HYDRATE-01
+ * @covers SIDEBAR-CONFLICT-01
  */
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
@@ -866,6 +867,53 @@ test.describe("Sidebar — tessere fissate", () => {
     await expect.poll(() => serverPins(page), { timeout: 15000 }).toEqual([kept.id, elsewhere.id]);
     await expect(page.locator(`[data-pinned-tile="${gone.id}"]`)).toHaveCount(0);
     await expect(tiles(page)).toHaveCount(2);
+  });
+
+  test("TILE-9d: one device pins while the other, not knowing it, unpins: the new pin stays and the removed one does not come back", async ({ page, browser, request }) => {
+    const gone = await createTopic(request, `E2E-ConflictGone-${Date.now()}`);
+    const added = await createTopic(request, `E2E-ConflictAdded-${Date.now()}`);
+    created.push(gone.id, added.id);
+    await page.request.put(`${E2E_BASE}/api/ui-state/panels`, { data: { openPanels: [added.id] } });
+    await setPins(page, [gone.id]);
+    const one = await browser.newContext({ baseURL: E2E_BASE, viewport: { width: 1280, height: 800 }, locale: "it-IT", reducedMotion: "reduce" });
+    try {
+      const other = await one.newPage();
+      for (const device of [page, other]) {
+        const known = device.waitForResponse((r) => r.url().endsWith("/api/ui-state/sidebar-state") && r.request().method() === "GET");
+        await gotoSidebar(device);
+        await (await known).finished();
+        await expect(tiles(device)).toHaveCount(1, { timeout: 15000 });
+        await waitForLayoutSettled(device, '[aria-label="Topics sidebar"]');
+      }
+
+      // This device's save leaves on the version it knows, and reaches the server after the other's.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const answers: number[] = [];
+      page.on("response", (r) => { if (r.request().method() === "PUT" && r.url().includes("/api/ui-state/sidebar-state")) answers.push(r.status()); });
+      await page.route("**/api/ui-state/sidebar-state?base=*", async (route) => {
+        if (route.request().method() === "PUT") await held;
+        await route.continue();
+      });
+      const leaving = page.waitForRequest((r) => r.method() === "PUT" && r.url().includes("/api/ui-state/sidebar-state"));
+      await page.locator(`[data-pinned-tile="${gone.id}"]`).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Togli pin" }).click(); // allow-italian: the label under test
+      await leaving;
+
+      await other.getByRole("treeitem", { name: new RegExp(added.name) }).click({ button: "right" });
+      await other.getByRole("menuitem", { name: "Fissa", exact: true }).click(); // allow-italian: the label under test
+      await expect.poll(() => serverPins(page), { timeout: 15000 }).toEqual([gone.id, added.id]);
+
+      release();
+      await expect.poll(() => serverPins(page), { timeout: 15000 }).toEqual([added.id]);
+      expect(answers[0], "the case is the refused save").toBe(409);
+      for (const device of [page, other]) {
+        await expect(device.locator(`[data-pinned-tile="${added.id}"]`)).toBeVisible({ timeout: 15000 });
+        await expect(device.locator(`[data-pinned-tile="${gone.id}"]`)).toHaveCount(0);
+      }
+    } finally {
+      await one.close();
+    }
   });
 
   test("TILE-10: riordinare dentro una riga mostra l'anteprima, non solo il risultato", async ({ page, request }) => {
