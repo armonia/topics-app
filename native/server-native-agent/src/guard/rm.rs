@@ -265,8 +265,9 @@ fn rm_verdict(args: &[Word], state: &State, cwd: Option<&str>, feeder: bool) -> 
 /// Every `$(…)`, backtick and `<(…)` in these words runs too.
 fn judge_nested(words: &[Option<&Word>], state: &State) -> Verdict {
     let mut scripts: Vec<&Script> = Vec::new();
+    let mut reread: Vec<U> = Vec::new();
     for word in words.iter().flatten() {
-        opaque::nested_scripts(word.parts().unwrap_or(&[]), &mut scripts);
+        opaque::nested_scripts(word.parts().unwrap_or(&[]), &mut scripts, &mut reread);
     }
     for script in scripts {
         if let Some(v) = judge_script(script, &mut state.clone()) {
@@ -274,7 +275,7 @@ fn judge_nested(words: &[Option<&Word>], state: &State) -> Verdict {
         }
     }
     let stranded: Vec<Option<U>> = words.iter().map(|w| w.and_then(opaque::stranded_substitution)).collect();
-    for source in stranded.into_iter().flatten() {
+    for source in reread.into_iter().chain(stranded.into_iter().flatten()) {
         if let Some(v) = judge_source(&source, state) {
             return Some(v);
         }

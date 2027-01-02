@@ -4,6 +4,7 @@
  * next few follow in two lines at most, and the rest is behind a count. Both
  * counts open where they are.
  */
+import '../../lib/chatWorkWords';
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronRight, Circle } from 'lucide-react';
 import { useT } from '../../hooks/useT';

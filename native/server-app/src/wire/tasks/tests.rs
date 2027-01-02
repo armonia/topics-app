@@ -451,6 +451,7 @@ fn waiting_on(branch: &str) -> Left {
     ("todo".into(), Some("waiting".into()), None, Some(branch.into()))
 }
 
+/// @covers WORKTREE-18
 /// @covers RUSTSRV-10
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
@@ -581,3 +582,41 @@ async fn a_nodes_mirror_never_waits_for_checks_here() {
     .await
     .unwrap();
 }
+
+/// Two reads of a queued card 30 s apart, the machine busy and its figures moving:
+/// the same bytes, so the board page answers "not modified".
+// @covers KANBAN-64
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_waiting_for_resources_reads_the_same_while_the_load_moves() {
+    use topics_server_capacity::api::BlockSignal;
+    let board = board("steady-wait");
+    let signal = match board.app.services.find::<BlockSignal>() {
+        Some(signal) => signal,
+        None => {
+            board.app.services.put(Arc::new(BlockSignal::default()));
+            board.app.services.get::<BlockSignal>()
+        }
+    };
+    tokio::task::spawn_blocking(move || {
+        let db = Connection::open(board.app.ctx.data_dir.join("topics.db")).unwrap();
+        let on = "INSERT OR IGNORE INTO app_settings (id, auto_dispatch) VALUES (1, 1); UPDATE app_settings SET auto_dispatch = 1;";
+        db.execute_batch(on).unwrap();
+        let service = TaskService::new(&db, &*board);
+        // No question on it: a card that asks the person says nothing about the machine.
+        let plain = serde_json::from_value(json!({ "projectId": "p", "text": "A card", "status": "backlog", "priority": 1 })).unwrap();
+        let task = service.create(&plain).unwrap();
+        service.update(&to_todo(&task.id)).unwrap();
+        service.set_dispatch_state(&task.id, Some("queued"), None).unwrap();
+        let read = || serde_json::to_string(&board.read(|svc| svc.get(&task.id, Some("p"))).unwrap().expect("the card").task).unwrap();
+        signal.publish(None, None, Some("Topics usa 5,0 dei 4,0 core"), None);
+        let first = read();
+        assert!(first.contains("resourcePressure") && first.contains("5,0"), "the card says why it waits: {first}");
+        signal.publish(None, None, Some("Topics usa 5,4 dei 4,0 core"), None);
+        assert_eq!(read(), first);
+        signal.publish(None, None, None, None);
+        assert_eq!(read(), first);
+    })
+    .await
+    .unwrap();
+}
+

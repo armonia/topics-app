@@ -170,9 +170,14 @@ pub fn aged_finished(rows: &[Value], now_ms: i64, after_hours: f64) -> Vec<Value
 }
 
 /// `badgeCount`: the push badge counts the one list of what waits, so the phone says the number of the bell and of the
-/// board. `needs-you` counts every row, `lit` (the default) the ones the bell counts.
+/// board. `needs-you` counts every row, `lit` (the default) the ones the bell counts, a card once whatever it asks.
 pub fn badge_count(mode: &str, rows: &[Value], now: i64) -> i64 {
-    rows.iter().filter(|r| mode == "needs-you" || super::needs_you::counts_on_bell(r, now)).count() as i64
+    if mode == "needs-you" {
+        return rows.len() as i64;
+    }
+    let one = |r: &&Value| r["taskId"].as_str().filter(|t| r["source"] == "card" && !t.is_empty()).or(r["key"].as_str()).unwrap_or("").to_string();
+    let counted = rows.iter().filter(|r| super::needs_you::counts_on_bell(r, now)).map(|r| one(&r));
+    counted.collect::<std::collections::HashSet<_>>().len() as i64
 }
 
 #[derive(Debug, Clone, Default)]
@@ -270,8 +275,20 @@ mod tests {
         let rows = [json!({ "state": "finished", "lit": true, "since": "1970-01-01T00:00:00.000Z" }), json!({ "state": "needs-you", "lit": true, "since": "1970-01-01T00:00:00.000Z" })];
         assert_eq!(aged_finished(&rows, 3_600_000, 1.0).len(), 1);
         assert!(aged_finished(&rows, 3_600_000, 0.0).is_empty());
-        let waits = [json!({ "source": "card", "reason": "question" }), json!({ "source": "card", "reason": "parked" }), json!({ "source": "entry", "reason": "decision", "since": 1, "due": null })];
-        assert_eq!(badge_count("needs-you", &waits, 700_000_000), 3);
-        assert_eq!(badge_count("lit", &waits, 700_000_000), 1);
+        let card = |key: &str, class: &str, task: &str| json!({ "source": "card", "reason": "question", "key": key, "class": class, "taskId": task, "since": 1 });
+        let waits = [
+            card("q1", "visual", "a"),
+            card("q2", "money", "a"),
+            card("task:b", "irreversible", "b"),
+            // Not the person's: a technical question, no class, a decision older than seven days, a park, a stale entry.
+            card("task:c", "technical", "c"),
+            json!({ "source": "card", "reason": "review", "key": "task:d", "class": null, "taskId": "d" }),
+            card("task:e", "decision", "e"),
+            json!({ "source": "card", "reason": "parked", "key": "task:f", "class": "money" }),
+            json!({ "source": "entry", "reason": "decision", "key": "entry:g", "since": 1, "due": null }),
+        ];
+        assert_eq!(badge_count("needs-you", &waits, 700_000_000), 8);
+        assert_eq!(badge_count("lit", &waits, 700_000_000), 2);
+        assert_eq!(badge_count("lit", &waits, 600_000_000), 4, "a decision and an entry not yet seven days old count");
     }
 }

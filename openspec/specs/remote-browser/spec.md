@@ -46,6 +46,12 @@ The system SHALL provide a remote browser panel with URL navigation, back/forwar
 - **THEN** the system SHALL send a navigate request to POST /api/browsers/:id/interact with action "navigate"
 - **AND** the panel SHALL display a loading indicator overlay
 
+#### Scenario: A localhost address opened while a remote web client is connected
+- **GIVEN** a web client reached through a host that is not this machine
+- **WHEN** a pane is asked to open `http://localhost:3000`
+- **THEN** the pane SHALL store, and send to whoever loads the page, `http://localhost:3000` unchanged
+- **AND** only that client's own <iframe>, framing probe and external open SHALL use the address rewritten to the host it was reached through
+
 #### Scenario: Page screenshot renders after navigation completes
 - **GIVEN** the user has navigated to a valid URL
 - **WHEN** the server returns a successful navigate response
@@ -458,6 +464,14 @@ the chat, and SHALL close the pane in live clients on a remote close.
 - **THEN** the route dispatches none of them — the BrowserService is not touched
 - **AND** the four calls are still shown in the transcript, since only the second execution is removed
 - **AND** on a passthrough provider (`claude`, `openai`), whose tool surface the route itself registered, all four are dispatched
+
+#### Scenario: A provider on a key of its own ends its turn while the browser is still at work
+- **GIVEN** a chat on a passthrough provider, whose turn ends as soon as the model has asked for `browser_open`
+- **WHEN** the page answers after that end
+- **THEN** the answer is on that call, in the message of the turn that asked, and is still there after a reload
+
+> Tests: `native/server-app/src/wire/chat_api/turn/own_key_tests.rs` (the provider against a stand-in of its API),
+> `native/server-chat-api/src/bin/stream_driver/restart.rs` (the answer after the end).
 
 #### Scenario: An agent at the wheel is said by the tab, not by a veil over the page
 - **GIVEN** a mounted browser pane connected to its socket
@@ -1551,6 +1565,10 @@ SHALL funzionare per uno stato salvato qui.
 Una memoria locale MANCANTE SHALL essere SEGNALATA, non taciuta: uno stato di
 accesso senza di essa somiglia a uno completo e non lo è.
 
+Il ripristino SHALL finire anche quando una pagina del sito tiene aperto il suo
+database, nella pane o in un'altra finestra, e la pane SHALL tornare sul sito già
+autenticata.
+
 Un nome sconosciuto SHALL valere NIENTE.
 
 La memoria locale salvata da una pane nativa SHALL appartenere solo all'origine
@@ -2635,7 +2653,10 @@ topic. La finestra SHALL stare in uno di questi stati:
 
 - **minimizzato**: flottante sopra l'area della topic, con dimensione predefinita,
   trascinabile e ridimensionabile da ogni bordo e angolo; la chat SHALL restare
-  larga e scorrere sotto;
+  larga. Se la persona non l'ha aperta adesso (ricarico, pagina aperta da un agente) NON SHALL
+  coprire il testo: va accanto, si stringe, o dove non c'è posto si riduce alla riga delle sue
+  pagine, che un clic riapre. Aperta o spostata a mano può coprire il testo finché non si chiude.
+  Una domanda che arriva dopo NON SHALL mai starle sotto (CHAT-WORK-01);
 - **espanso**: agganciata al lato destro dell'area della topic; la chat SHALL
   cedere lo spazio che la finestra occupa, e la larghezza SHALL regolarsi
   trascinando il bordo sinistro;
@@ -2647,7 +2668,9 @@ La barra della finestra SHALL elencare le schede della topic, con la scheda atti
 che mostra la pagina viva; le schede aperte da altre superfici del progetto SHALL
 essere raggiungibili dal «+», non elencate. Con più schede di quante ne stanno, la
 barra SHALL scorrere di lato invece di stringerle: ogni scheda SHALL restare larga
-almeno 88 px, il titolo leggibile accanto alla sua X; la scheda attiva SHALL essere
+almeno 88 px, il titolo leggibile accanto alla sua X; una scheda tagliata dal bordo SHALL
+essere sbiadita e senza X, che da sola chiuderebbe una pagina che non si legge; un file di
+questa macchina SHALL avere il nome del file, mai quello del trasporto («media …»); la scheda attiva SHALL essere
 in vista, anche quando la barra si stringe sotto di lei (la finestra minimizzata); il
 «+» SHALL restare intero (24 px) e visibile fuori dalla parte che scorre.
 

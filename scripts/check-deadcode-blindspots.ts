@@ -211,10 +211,6 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // Same shape again: CI's `changes` job runs `bun run scripts/ci-changes.ts`
   // to plan the jobs, and `scripts/ci-changes.test.ts` imports what it tests.
   { file: "scripts/ci-changes.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
-  // Same shape: the `unit` aggregator job runs `bun run
-  // scripts/merge-unit-junit.ts` to fold the shards' reports into one, and
-  // `scripts/merge-unit-junit.test.ts` imports what it tests.
-  { file: "scripts/merge-unit-junit.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // Same shape: .github/workflows/pr-overlap.yml runs `bun run scripts/pr-overlap.ts`;
   // the logic and its tests live in scripts/pr-overlap-lib.ts, which knip still sees.
   { file: "scripts/pr-overlap.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
@@ -224,10 +220,12 @@ export const KNOWN_BLIND: Array<{ file: string; reason: string }> = [
   // applies live in scripts/ci-quarantine-rules.ts and shared/ci-quarantine.ts, which knip still sees.
   { file: "scripts/ci-quarantine.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   { file: "scripts/ci-quarantine-queue.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  // Same shape: app-trial.yml and update-trial.yml run these two. Neither exports anything, and they
+  // only run on a GitHub-hosted runner, so nothing may import them.
+  { file: "scripts/app-trial/app-trial.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
+  { file: "scripts/update-trial/update-trial.ts", reason: "entry point: il workflow lo esegue, knip da' per usati gli export di un entry" },
   // server/boot/channels-ci-wiring.test.ts copies the whole export set of these two modules to
   // hand it back after mock.module (a namespace capture would restore nothing under Bun).
-  { file: "server/lib/machine-health.ts", reason: "test copies the whole namespace to restore mock.module" },
-  { file: "server/services/app-settings.ts", reason: "test copies the whole namespace to restore mock.module" },
 ];
 
 // ─── i candidati ─────────────────────────────────────────────────────────────

@@ -107,6 +107,7 @@ fn connectable(sock: &Path) -> bool {
     }
 }
 
+/// @covers PTYORPH-01
 #[test]
 fn ponte_con_padre_morto_si_ritira_e_si_porta_via_il_socket() {
     let sock = socket_path("orphan");

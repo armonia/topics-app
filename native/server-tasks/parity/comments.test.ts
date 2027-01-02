@@ -1,10 +1,11 @@
 /**
- * The thread of a card: answers, refusals and every row written, Bun against Rust.
+ * The thread of a card: answers, refusals and every row written, Rust held to what Bun
+ * answered (recorded in `comments.cases.json`).
  *
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, test } from "bun:test";
-import type { TaskService } from "../../../server/services/tasks";
+import { recordedCases } from "../../recorded";
 import { bench, card, comment, insert, PID } from "./query-bench";
 
 function seed(db: import("bun:sqlite").Database) {
@@ -23,12 +24,13 @@ function seed(db: import("bun:sqlite").Database) {
   insert(db, "messages", { id: "m", session_key: "sk", blocks: '[{"c":"handed"}]' });
 }
 
+const cases = recordedCases(import.meta.path);
 let b: Awaited<ReturnType<typeof bench>>;
-beforeAll(async () => { b = await bench(seed); });
+beforeAll(async () => { b = await bench(cases, seed); });
 afterAll(() => b?.stop());
 
-const add = (s: ReturnType<typeof b.open>, args: Parameters<TaskService["addComment"]>[0]) =>
-  s.same("comments.addComment", args as never, (v) => v.addComment(args));
+const add = (s: ReturnType<typeof b.open>, args: Record<string, unknown>) =>
+  s.same("comments.addComment", args);
 
 describe("addComment", () => {
   test("kinds, authors, attachments and refusals", async () => {
@@ -86,22 +88,22 @@ describe("addComment", () => {
 describe("restarts and nudges", () => {
   test("claimInterruption, claimNudge, markInterrupted, noteStranded, pendingReopen", async () => {
     const s = b.open();
-    const claim = (args: { taskId: string; note: string; by?: string; slot?: string }) => s.same("comments.claimInterruption", args, (v) => v.claimInterruption(args));
+    const claim = (args: { taskId: string; note: string; by?: string; slot?: string }) => s.same("comments.claimInterruption", args);
     await claim({ taskId: "plan", note: "interrupted", slot: "[cut]" });
     await claim({ taskId: "plan", note: "interrupted again" });
     s.at("2026-07-09T10:10:00.000Z");
     await claim({ taskId: "plan", note: "[cut] later", slot: "[cut]", by: "dispatcher" });
     await claim({ taskId: "plan", note: " " });
     await claim({ taskId: "nope", note: "x" });
-    for (const taskId of ["plan", "plan", "nope"]) await s.same("comments.claimNudge", { taskId, text: "go on" }, (v) => v.claimNudge({ taskId, text: "go on" }));
+    for (const taskId of ["plan", "plan", "nope"]) await s.same("comments.claimNudge", { taskId, text: "go on" });
     const ids = ["plan", "plan", "delivered", "", "nope", "back"];
-    await s.same("comments.markInterrupted", { taskIds: ids, by: "system" }, (v) => v.markInterrupted({ taskIds: ids, by: "system" }));
+    await s.same("comments.markInterrupted", { taskIds: ids, by: "system" });
     for (const taskId of ["cut", "cut", "delivered", "nope"]) {
-      await s.same("comments.noteStranded", { taskId, note: "left alone" }, (v) => v.noteStranded({ taskId, note: "left alone" }));
+      await s.same("comments.noteStranded", { taskId, note: "left alone" });
     }
-    for (const taskId of ["back", "plan", "nope"]) await s.same("comments.pendingReopen", { taskId }, (v) => v.pendingReopen({ taskId }));
+    for (const taskId of ["back", "plan", "nope"]) await s.same("comments.pendingReopen", { taskId });
     const sinceIso = "2026-07-01T00:00:00.000Z";
-    await s.same("comments.recheckRecentDeliveries", { sinceIso }, (v) => v.recheckRecentDeliveries(sinceIso));
+    await s.same("comments.recheckRecentDeliveries", { sinceIso });
     s.sameRows();
     s.close();
   });

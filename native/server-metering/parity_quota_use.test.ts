@@ -1,8 +1,9 @@
 /**
  * @covers RUSTSRV-05
  * @covers USAGE-40
- * The reading of the Usage page: the Rust count against Bun's own code, on the
- * same random worlds, and a day kept by one server read by the other.
+ * The reading of the Usage page: the Rust count on random worlds, against the
+ * answers recorded from the Bun server (`parity_quota_use.cases.json`), and a
+ * day kept by one server read by the other.
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
  *   bun test ./native/server-metering/parity_quota_use.test.ts
@@ -12,15 +13,17 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { recordedCases } from "../recorded";
 import { startDriver } from "./driver";
-import { HOUR, assistant, foldersAt, sec, seeded, wire } from "./parity-kit";
-import type { QuotaHistorySample } from "../../server/usage/person-usage";
-import { quotaUse } from "../../server/usage/quota-use";
-import { dayStoreAt } from "../../server/usage/quota-use-days";
-import { parseQuotaUseDays } from "../../shared/quota-use";
+import { HOUR, assistant, foldersAt, sec, seeded } from "./parity-kit";
 import { quotaUseDb, quotaUseSeed } from "../../tests/helpers/quota-use-db";
+import { bunShared } from "../bun-shared";
+
+const { parseQuotaUseDays } = bunShared(import.meta.path, "quota-use");
 
 setDefaultTimeout(60_000);
+
+type QuotaHistorySample = { t: number; s: Record<string, number> };
 
 const NOW = Date.parse("2026-11-26T12:00:00Z");
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-quota-use-")));
@@ -31,6 +34,9 @@ afterAll(() => {
 });
 const { rnd, pick, int } = seeded(7);
 let worlds = 0;
+const roots: Record<string, string> = { root, home: homedir() };
+const cases = recordedCases(import.meta.path, roots);
+const was = cases.take;
 
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`money.${op}`, args);
 const writeHistory = (name: string, samples: unknown[]) => {
@@ -67,6 +73,8 @@ describe("quota use", () => {
 
   function world(round: number, now: number) {
     const w = foldersAt(join(root, `ws-${++worlds}`));
+    // A project's id is a hash of its folder, which is born with the run.
+    for (const [name, path] of Object.entries(w.dirs)) roots[`id of ${name}`] = w.ids[path]!;
     const dir = join(w.base, "data");
     mkdirSync(dir, { recursive: true });
     const path = join(dir, "topics.db");
@@ -118,17 +126,8 @@ describe("quota use", () => {
     return { w, dir, path, files };
   }
 
-  function both(x: ReturnType<typeof world>, now: number, zone: string, history: string, firstDays: number | undefined) {
-    const bun = (storeDir: string | null) => {
-      const db = new Database(x.path, { readonly: true });
-      try {
-        return quotaUse(db, { now, timeZone: zone, historyFile: history, listTranscripts: () => x.files, worktreesRoot: x.w.worktreesRoot, store: storeDir ? dayStoreAt(storeDir) : null, firstDays });
-      } finally { db.close(); }
-    };
-    const native = (storeDir: string | null) =>
-      rust("quotaUse", { db: x.path, now, zone, history, files: x.files, home: homedir(), worktreesRoot: x.w.worktreesRoot, ids: x.w.ids, newestOpus: "claude-opus-5-6", storeDir, firstDays });
-    return { bun, native };
-  }
+  const reader = (x: ReturnType<typeof world>, now: number, zone: string, history: string, firstDays: number | undefined) => (storeDir: string | null) =>
+    rust("quotaUse", { db: x.path, now, zone, history, files: x.files, home: homedir(), worktreesRoot: x.w.worktreesRoot, ids: x.w.ids, newestOpus: "claude-opus-5-6", storeDir, firstDays });
 
   test("the window asked for", async () => {
     for (const raw of [null, "", "1", "7", "30", " 30 ", "30.0", "0x1e", "3", "-1", "week"]) expect(await rust("quotaUseDays", { raw }), `${raw}`).toEqual(parseQuotaUseDays(raw));
@@ -141,29 +140,40 @@ describe("quota use", () => {
       const zone = ZONES[round % 3]!;
       const x = world(round, now);
       const history = round === 7 ? join(root, "no-history") : writeHistory(`use-${round}.jsonl`, round === 11 ? [{ t: sec(now - HOUR), s: { "codex|z|7d": 3 } }] : longHistory(now));
-      const { bun, native } = both(x, now, zone, history, 7);
+      const native = reader(x, now, zone, history, 7);
       const stored = round % 2 === 0;
-      const dirs = stored ? [join(x.dir, "bun-days"), join(x.dir, "rust-days")] as const : [null, null] as const;
+      const dir = stored ? join(x.dir, "rust-days") : null;
       // With a store the first run counts seven days, the second all the others.
       for (let run = 0; run < (stored ? 3 : 1); run++) {
-        const expected = bun(dirs[0]);
-        expect(await native(dirs[1]), `round ${round} run ${run} ${zone}`).toEqual(wire(expected));
+        const expected = was(`world ${round} run ${run}`);
+        expect(await native(dir), `round ${round} run ${run} ${zone}`).toEqual(expected);
         if (stored && run === 1 && expected["30"].read) expect(expected["30"].pendingDays).toBe(0);
       }
-      for (const [name, view] of Object.entries(bun(null)["30"].views)) most[name] = Math.max(most[name] ?? 0, view.length);
+      for (const [name, length] of was<[string, number][]>(`world ${round} views`)) most[name] = Math.max(most[name] ?? 0, length);
     }
     // The comparison is worth something only on views with several rows.
     for (const name of ["project", "account", "model", "person"]) expect(most[name], name).toBeGreaterThan(1);
   });
+
+  function lay(dir: string, files: Record<string, string>) {
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  }
 
   test("a day kept by one server is read by the other", async () => {
     for (const writer of ["bun", "rust"] as const) {
       const now = NOW + 5 * HOUR;
       const x = world(writer === "bun" ? 100 : 101, now);
       const history = writeHistory(`use-${writer}.jsonl`, longHistory(now));
-      const { bun, native } = both(x, now, "Europe/Rome", history, undefined);
+      const native = reader(x, now, "Europe/Rome", history, undefined);
       const store = join(x.dir, "days");
-      const before = wire(writer === "bun" ? bun(store) : await native(store)) as any;
+      // The days Bun kept are recorded as files: they are laid down here for Rust to read.
+      let before: any;
+      if (writer === "bun") {
+        before = was("kept by bun: reading");
+        lay(store, was<Record<string, string>>("kept by bun: files"));
+      } else before = await native(store);
       expect(readdirSync(store).length).toBeGreaterThan(20);
       // With the calls gone, only the kept days can still name a model before today.
       const db = new Database(x.path);
@@ -172,11 +182,11 @@ describe("quota use", () => {
       db.run("DELETE FROM tasks");
       db.close();
       x.files.length = 0;
-      const read = writer === "bun" ? await native(store) : wire(bun(store));
+      const read = writer === "bun" ? await native(store) : was("kept by rust: read by bun");
       const items = (rows: any[]) => rows.filter((r) => r.kind === "item").map((r) => r.key);
       expect(items(read["30"].views.model).length).toBeGreaterThan(1);
       expect(items(before["30"].views.model)).toEqual(expect.arrayContaining(items(read["30"].views.model)));
-      expect(read).toEqual(wire(writer === "bun" ? bun(store) : await native(store)));
+      expect(read).toEqual(writer === "bun" ? was("kept by bun: read again") : await native(store));
     }
   });
 });

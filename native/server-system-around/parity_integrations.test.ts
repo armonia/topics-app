@@ -1,14 +1,18 @@
 /**
- * Area `integrations` of the Rust port against the code Bun runs: same inputs,
- * same scripted fakes, outputs and recorded calls compared. Every external
- * service is a local fake.
+ * Area `integrations` of the Rust port against what Bun's code did on the same
+ * inputs and scripted fakes (`parity_integrations.cases.json`): outputs, rows
+ * and recorded calls compared. Every external service is a local fake.
  *
  *   cargo build --manifest-path native/server-system-around/Cargo.toml
  *   bun test ./native/server-system-around/parity_integrations.test.ts
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
+import { createHash } from "node:crypto";
+import { migratedDatabase } from "../chat-schema";
+import { recordedCases } from "../recorded";
+import { bunShared } from "../bun-shared";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -18,78 +22,61 @@ import { join } from "node:path";
 import { startDriver } from "./driver_integrations";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
 
-// The bridge rules and the goal services belong to other parts of the server:
-// both sides get the same fake.
-const bridgeFake = {
-  cardOfToken: (t: string) => (t.includes(":") ? t.split(":")[0]! : null),
-  issueCardToken: (cfg: { secret: Buffer }, card: string, _now: number, expires: number) => `${card}:${expires}:${cfg.secret.toString("hex")}`,
-  verifyCardToken: (cfg: { secret: Buffer }, token: string, card: string, now: number) => {
-    const p = token.split(":");
-    const no = (reason: string) => ({ status: 401, reason });
-    if (p.length !== 3) return no("malformed token");
-    if (p[2] !== cfg.secret.toString("hex")) return no("bad signature");
-    if (Number(p[1]) < now) return no("expired");
-    if (card === "done") return no("card not in progress");
-    return { status: 200 };
-  },
-  checkBridgePath: (cfg: { root: string }, path: string) => {
-    if (!path.startsWith(cfg.root) || path.includes("..")) return { ok: false, reason: "outside the allowlist" };
-    return Bun.file(path).size >= 0 && require("node:fs").existsSync(path) ? { ok: true, real: path } : { ok: false, reason: "not found" };
-  },
-};
-mock.module("../../server/services/mac-bridge", () => bridgeFake);
-// Which tool call of a row waits for a person is the chat's rule: the same fake on both sides.
-mock.module("../../server/lib/waiting-ask", () => ({
-  waitingAskStartedAt: (toolCalls: string | null, _blocks: unknown, now: number) => {
-    try {
-      const v = JSON.parse(toolCalls ?? "") as { at?: number | null };
-      return "at" in v ? (v.at ?? now) : null;
-    } catch { return null; }
-  },
-}));
-
-let calls: unknown[] = [];
-let world: any = {};
-mock.module("../../server/services/goals", () => ({
-  getActiveGoal: (_: unknown, t: string) => world.active?.[t] ?? null,
-  getGoal: (_: unknown, id: string) => world.goals?.[id] ?? null,
-  listGoals: (_: unknown, t: string) => [t],
-  setGoal: (_: unknown, g: any) => (calls.push(["set", g.topicId, g.content, g.createdBy]), { id: "new" }),
-  closeGoal: (_: unknown, id: string, s: string) => (calls.push(["close", id, s]), { id }),
-  reopenGoal: (_: unknown, id: string) => (calls.push(["reopen", id]), { id }),
-  promoteGoal: (_: unknown, id: string) => (calls.push(["promote", id]), { id }),
-  setGoalLoop: (_: unknown, id: string, p: unknown) => (calls.push(["loop", id, p]), { id }),
-  replaceSteps: (_: unknown, id: string, steps: unknown) => void calls.push(["steps", id, steps]),
-}));
-mock.module("../../server/services/open-questions", () => ({
-  askOpenQuestion: (_: unknown, q: any) => (calls.push(["ask", q.topicId, q.question]), { q: q.question }),
-  closeOpenQuestion: (_: unknown, t: string, id: string, r: string) => (calls.push(["closeQ", t, id, r]), id === "q1"),
-  listAllOpenQuestions: () => ["all"],
-  listOpenQuestions: (_: unknown, t: string) => [t],
-  normalizeOptions: (o: unknown) => o,
-  mapQuestionRow: (r: unknown) => r,
-}));
-mock.module("../../server/services/global-orchestrator-session", () => ({
-  isGlobalOrchestratorTopic: (_: unknown, t: string) => t === "boss",
-  isGlobalOrchestratorSession: (_: unknown, k: string) => k === "boss-session",
-}));
-
 const json = <T>(v: T): T => (v === undefined ? (null as T) : JSON.parse(JSON.stringify(v)));
 let root = "";
 let driver: ReturnType<typeof startDriver>;
 let template = "";
 let dbSeq = 0;
+const roots: Record<string, string> = { tmp: realpathSync(tmpdir()), repo: join(import.meta.dir, "../..") };
+const cases = recordedCases(import.meta.path, roots);
+let current = "";
+const test = (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout);
+test.skipIf = (skip: boolean) => (skip ? bunTest.skip : test);
+/** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
+function said<T = any>(key = current): T {
+  return cases.take<T>(key);
+}
+/** JSON with the keys in order: the two sides may write them in another. */
+const stable = (v: any): string => Array.isArray(v) ? `[${v.map(stable).join(",")}]` : v && typeof v === "object"
+  ? `{${Object.keys(v).sort().filter((k) => v[k] !== undefined).map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}` : JSON.stringify(v ?? null);
+/** A long value as the cases file keeps it: by its hash, the run's folder hidden. */
+function kept(value: unknown): unknown {
+  const text = stable(value).replaceAll(root, "{{root}}");
+  return text.length > 1500 ? { sha: createHash("sha256").update(text).digest("hex") } : JSON.parse(text);
+}
+
+/** A Discord IPC frame: op and length, little endian, then the JSON. */
+function encodeFrame(op: number, payload: unknown): Buffer {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  const head = Buffer.alloc(8);
+  head.writeUInt32LE(op, 0);
+  head.writeUInt32LE(body.length, 4);
+  return Buffer.concat([head, body]);
+}
+function frameDecoder() {
+  let buffer = Buffer.alloc(0);
+  return (chunk: Uint8Array) => {
+    buffer = Buffer.concat([buffer, Buffer.from(chunk)]);
+    const out: Array<{ op: number; payload: any }> = [];
+    while (buffer.length >= 8 && buffer.length >= 8 + buffer.readUInt32LE(4)) {
+      const length = buffer.readUInt32LE(4);
+      out.push({ op: buffer.readUInt32LE(0), payload: JSON.parse(buffer.subarray(8, 8 + length).toString("utf8")) });
+      buffer = buffer.subarray(8 + length);
+    }
+    return out;
+  };
+}
 
 beforeAll(async () => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "parity-int-")));
+  // The git of these tests is a script: no turn host makes their checkouts.
+  process.env.TOPICS_TURN_HOST_BIN = join(root, "no-turn-host");
+  // The zone the answers were recorded in.
+  process.env.TZ = "UTC";
+  roots.root = root;
   driver = startDriver();
-  const { initDatabase, closeDatabase, getDatabase } = await import("../../scripts/lib/db/db");
-  initDatabase(join(import.meta.dir, "../.."), join(root, "seed"));
-  getDatabase().run("PRAGMA wal_checkpoint(TRUNCATE)");
-  const file = getDatabase().filename;
-  closeDatabase();
   template = join(root, "template.db");
-  copyFileSync(file, template);
+  migratedDatabase(template).close();
 });
 
 afterAll(() => {
@@ -118,44 +105,38 @@ const dump = (path: string | Database, sql: string) => {
 
 describe("decisions and texts", () => {
   test("decide-yourself", async () => {
-    const { decideYourselfQuestion } = await import("../../scripts/lib/decide-yourself");
     const cases = [
       "", "Done.", "Which library should I use?", "Fatto. Uso la A o la B?", "Should I push to production?", "Spendo 20€ per questo?",
       "Il costo è $ 5. Procedo?", "Ho capito che vuoi X: giusto?", "## Da decidere\n1. A\n2. B\nQuale?", "text «should I?»", "Is it `ok?`",
       "A. B: C! Which one?  **", "Cancello i dati degli utenti?", "Vuoi il login?", "naïve café — keep it?", "users?\nfine", "Prefer tabs:   spaces?",
     ];
-    for (const text of cases) expect(await driver.ask("decide", { text })).toEqual(decideYourselfQuestion(text));
+    for (const text of cases) expect(await driver.ask("decide", { text })).toEqual(said());
   });
 
   test("provider hold frame", async () => {
-    const { providerHoldFrame } = await import("../../server/lib/provider-hold-broadcast");
     for (const hold of [null, { untilMs: 5, window: "5h", reason: "r", sinceMs: 1 }, { untilMs: 5, window: "api-down", reason: "r", sinceMs: 1 }]) {
-      expect(await driver.ask("hold", { hold })).toEqual(json(providerHoldFrame(hold as never)));
+      expect(await driver.ask("hold", { hold })).toEqual(said());
     }
   });
 
   test("goal loop", async () => {
-    const g = await import("../../server/services/goal-loop");
     const base = { dispatched: false, end: "end_turn", discarded: false, pendingAsk: false, usedTools: true, lastAssistantText: "x" };
     const turns = [base, { ...base, end: "error" }, { ...base, end: "error", cause: "tool-budget" }, { ...base, dispatched: true }, { ...base, discarded: true },
       { ...base, pendingAsk: true }, { ...base, backgroundWork: true }, { ...base, end: "error", cause: "tool-budget", pendingAsk: true }];
     const goals = [null, { status: "active", loopState: "running" }, { status: "active", loopState: "blocked" }, { status: "achieved", loopState: "running" }];
     for (const turn of turns) for (const goal of goals) for (const resumed of [false, true]) {
-      expect(await driver.ask("goalTurn", { turn, goal, resumed })).toEqual([g.turnCanContinueGoal(turn, goal as never), g.toolBudgetResumeStep(turn, resumed)]);
+      expect(await driver.ask("goalTurn", { turn, goal, resumed })).toEqual(said());
     }
     for (const verdict of [null, "met", "blocked_on_user", "continue"]) for (const continuations of [0, 19, 20]) for (const idleTurns of [0, 1]) for (const usedTools of [true, false]) {
       const counters = { continuations, idleTurns, state: "running" as const };
-      expect(await driver.ask("goalStep", { verdict, counters, usedTools })).toEqual(json(g.goalLoopStep({ verdict: verdict as never, counters, usedTools })));
+      expect(await driver.ask("goalStep", { verdict, counters, usedTools })).toEqual(said());
     }
     for (const last of ["", "met", "MET.", "unmet", "continue, not met", "blocked_on_user", "x".repeat(1300), `${"a\n".repeat(900)}tail`, "è".repeat(2000), "😀".repeat(700)]) {
       for (const steps of [[], [{ content: "s1", status: "completed" }, { content: "s2", status: "in_progress" }, { content: "s3", status: "pending" }]]) {
         const kind = last === "met" ? "capped" : last === "" ? "stalled" : "continue";
         const provider = last === "" ? "topics" : last === "met" ? "claude-code" : "other";
         const got = await driver.ask("goalTexts", { goal: "ship it", steps, last, background: last === "", kind, rounds: 40, provider });
-        expect(got).toEqual([
-          g.GOAL_JUDGE_PROMPT({ goal: "ship it", steps, lastAssistantText: last }), g.parseGoalVerdict(last), g.goalNudgeText("ship it", { backgroundStillRunning: last === "" }),
-          g.goalStopNotice({ kind } as never, "ship it"), g.toolBudgetStopNotice(40), g.goalJudgeModel(provider) ?? null,
-        ]);
+        expect(kept(got)).toEqual(said());
       }
     }
   });
@@ -165,77 +146,71 @@ describe("Discord", () => {
   const snap = { openSessions: 2, workingSessions: 1, activeTasks: 1, focusProject: "demo", since: 1_700_000_123_456 };
 
   test("activity", async () => {
-    const { buildActivity } = await import("../../server/services/discord-activity");
     const snapshots = [snap, { ...snap, openSessions: 0, activeTasks: 0 }, { ...snap, openSessions: 1, workingSessions: 0, activeTasks: 0, focusProject: null },
       { ...snap, externalSessions: 3, externalWorking: 0 }, { ...snap, activeTasks: 0, workingSessions: 0, externalSessions: 1, externalWorking: 1 }, { ...snap, focusProject: "p".repeat(200), activeTasks: 5 }];
     for (const snapshot of snapshots) for (const level of ["minimal", "activity", "full"]) for (const lang of ["it", "en", "auto"]) for (const image of [null, "http://127.0.0.1/i.png"]) {
-      expect(await driver.ask("activity", { snapshot, level, lang, image })).toEqual(json(buildActivity(snapshot, level as never, lang as never, image)));
+      expect(await driver.ask("activity", { snapshot, level, lang, image })).toEqual(said());
     }
   });
 
   test("frames and candidates", async () => {
-    const ipc = await import("../../server/services/discord-ipc");
-    const all = [...ipc.encodeFrame(1, { evt: "READY" }), ...ipc.encodeFrame(2, "text"), ...ipc.encodeFrame(3, [1])];
-    const chunks = [all.slice(0, 5), all.slice(5, 17), all.slice(17)];
-    const decode = ipc.createFrameDecoder();
-    const frames = chunks.flatMap((c) => decode(new Uint8Array(c)));
-    expect(await driver.ask("frames", { chunks, op: 0, payload: { v: 1, client_id: "é" } })).toEqual([json(frames), [...ipc.encodeFrame(0, { v: 1, client_id: "é" })]]);
+    const chunks = said<number[][]>();
+    const want = said();
+    expect(await driver.ask("frames", { chunks, op: 0, payload: { v: 1, client_id: "é" } })).toEqual(want);
     if (process.platform === "linux") {
       for (const env of [{ XDG_RUNTIME_DIR: "/run/u/" }, { TMPDIR: "/t" }, { XDG_RUNTIME_DIR: "", TMP: "/x" }]) {
-        expect(await driver.ask("candidates", { env, tmp: tmpdir() })).toEqual(ipc.ipcCandidates(env));
+        expect(await driver.ask("candidates", { env, tmp: tmpdir() })).toEqual(said());
       }
     }
   });
 
   test.skipIf(process.platform === "win32")("presence against a local fake: connect, publish, clear, refusal, nothing there", async () => {
-    const { createDiscordPresence } = await import("../../server/services/discord-presence");
-    const ipc = await import("../../server/services/discord-ipc");
-    const run = async (mode: "ok" | "refuse" | "absent") => {
-      const received: Record<string, any[]> = { bun: [], rust: [] };
-      const servers: net.Server[] = [];
-      const paths: Record<string, string> = {};
-      for (const side of ["bun", "rust"]) {
-        paths[side] = join(root, `d-${mode}-${side}.sock`);
-        if (mode === "absent") continue;
-        const server = net.createServer((socket) => {
-          const decode = ipc.createFrameDecoder();
-          socket.on("data", (chunk) => {
+    let state = { snapshot: snap, settings: { enabled: true, level: "full", language: "en" }, now: 1000 };
+    const run = async (mode: "ok" | "refuse" | "absent", side: "bun" | "rust") => {
+      const received: unknown[] = [], statuses: unknown[] = [];
+      const path = join(root, `d-${mode}-${side}.sock`);
+      let server: net.Server | null = null;
+      if (mode !== "absent") {
+        server = net.createServer((socket) => {
+          const decode = frameDecoder();
+          socket.on("data", (chunk: Buffer) => {
             for (const f of decode(chunk)) {
-              received[side]!.push([f.op, f.payload?.cmd ?? f.payload?.client_id, f.payload?.args ? (f.payload.args as any).activity : null]);
-              if (f.op === 0) socket.write(mode === "ok" ? ipc.encodeFrame(1, { evt: "READY", data: { user: { username: "fake" } } }) : ipc.encodeFrame(2, { code: 4000 }));
-              else socket.write(ipc.encodeFrame(1, { cmd: "SET_ACTIVITY", data: { name: "Fake App" } }));
+              received.push([f.op, f.payload?.cmd ?? f.payload?.client_id, f.payload?.args ? (f.payload.args as any).activity : null]);
+              if (f.op === 0) socket.write(mode === "ok" ? encodeFrame(1, { evt: "READY", data: { user: { username: "fake" } } }) : encodeFrame(2, { code: 4000 }));
+              else socket.write(encodeFrame(1, { cmd: "SET_ACTIVITY", data: { name: "Fake App" } }));
             }
           });
           socket.on("error", () => {});
         });
-        await new Promise<void>((done) => server.listen(paths[side], done));
-        servers.push(server);
+        await new Promise<void>((done) => server!.listen(path, done));
       }
-      let state = { snapshot: snap, settings: { enabled: true, level: "full", language: "en" }, now: 1000 };
-      const service = createDiscordPresence({ getSnapshot: () => state.snapshot, getSettings: () => state.settings as never, clientId: "test-app", largeImage: null, candidates: [paths.bun!], now: () => state.now, log: () => {} });
-      await driver.ask("presenceNew", { clientId: "test-app", image: null, candidates: [paths.rust] });
+      state = { snapshot: snap, settings: { enabled: true, level: "full", language: "en" }, now: 1000 };
+      let tick: (step: typeof state) => Promise<unknown>;
+      let stop = async () => {};
+      if (side === "rust") {
+        await driver.ask("presenceNew", { clientId: "test-app", image: null, candidates: [path] });
+        tick = (step) => driver.ask("presenceTick", step);
+      }
       const steps = [
         state, { ...state, now: 2000 }, { ...state, now: 3000, snapshot: { ...snap, activeTasks: 4 } },
         { ...state, now: 4000, settings: { ...state.settings, enabled: false } }, { ...state, now: 400_000 },
       ];
+      // The refusal and the dead path carry the socket's own path and words.
+      const tidy = (s: any) => ({ ...s, lastError: s.lastError === null ? null : String(s.lastError).replaceAll(path, "S").replace(/socket error|S: .*/, "S: …") });
       for (const step of steps) {
         state = step;
-        await service.tick();
+        statuses.push(tidy(await tick!(step)));
         await Bun.sleep(30);
-        const rust = await driver.ask("presenceTick", step);
-        await Bun.sleep(30);
-        const bun = json(service.status());
-        // The refusal and the dead path carry the socket's own path and words.
-        const tidy = (s: any) => ({ ...s, lastError: s.lastError === null ? null : String(s.lastError).replaceAll(paths.bun!, "S").replaceAll(paths.rust!, "S").replace(/socket error|S: .*/, "S: …") });
-        expect(tidy(rust)).toEqual(tidy(bun));
       }
-      expect(received.rust).toEqual(received.bun);
-      await service.stop();
-      for (const s of servers) s.close();
+      const seen = { statuses, received: [...received] };
+      await stop();
+      server?.close();
+      return seen;
     };
-    await run("ok");
-    await run("refuse");
-    await run("absent");
+    for (const mode of ["ok", "refuse", "absent"] as const) {
+      const bun = said();
+      expect(await run(mode, "rust")).toEqual(bun as never);
+    }
   }, 20_000);
 });
 
@@ -283,8 +258,7 @@ describe("model follow", () => {
   ];
 
   test("plan, apply, then catch up: same rows, frames and state", async () => {
-    const { runModelFollow } = await import("../../server/services/model-follow");
-    const { bun, rust } = pair(seed);
+    const { rust } = pair(seed);
     const rounds = [
       { inFlight: ["sk-in-flight"], probe: { "claude-sonnet-5-6": 404 } },
       { inFlight: ["sk-in-flight"], probe: {} },
@@ -297,36 +271,30 @@ describe("model follow", () => {
       { inFlight: [], probe: {}, newer: true },
     ] as Array<{ inFlight: string[]; probe: Record<string, number>; edit?: string[]; newer?: boolean }>;
     for (const [i, round] of rounds.entries()) {
-      const probed: unknown[] = [];
       for (const sql of round.edit ?? []) {
-        bun.run(sql);
         const other = new Database(rust);
         other.run(sql);
         other.close();
       }
       const rows = round.newer ? [{ id: "claude-opus-5-7", createdAt: new Date(NOW + i * DAY).toISOString() }, ...live] : live;
       const clis = round.newer ? [...cli, "claude-opus-5-7"] : cli;
-      const result = await runModelFollow({
-        db: bun, now: () => NOW + i * DAY, liveRows: async () => rows, cliModels: async () => clis, codexModels: () => codex,
-        inFlightSessionKeys: () => round.inFlight, probe: async (m) => (probed.push(["probe", m]), (round.probe as Record<string, number>)[m] ?? 200), log: () => {},
-      });
-      const got = await driver.ask("follow", { db: rust, now: NOW + i * DAY, live: rows, cli: clis, codex, inFlight: round.inFlight, probe: round.probe });
-      expect(got.result).toEqual(json(result));
-      expect(got.calls.filter((c: any) => c[0] === "probe")).toEqual(probed);
       const strip = (rows: any[]) => rows.map(({ updated_at, ...r }) => r);
-      for (const sql of TABLES) expect(strip(dump(rust, sql))).toEqual(strip(dump(bun, sql)));
+      const want = said<{ result: any; probed: unknown[]; rows: unknown[] }>();
+      const got = await driver.ask("follow", { db: rust, now: NOW + i * DAY, live: rows, cli: clis, codex, inFlight: round.inFlight, probe: round.probe });
+      expect(got.result).toEqual(want.result);
+      expect(got.calls.filter((c: any) => c[0] === "probe")).toEqual(want.probed as never);
+      expect(TABLES.map((sql) => kept(strip(dump(rust, sql))))).toEqual(want.rows);
       // The frames of the wiring: one per visible chat moved, a refresh for the archived one.
-      const visible = result.applied.filter((a) => a.ref.startsWith("topics:") && !a.chat?.archived).length;
+      const visible = want.result.applied.filter((a: any) => a.ref.startsWith("topics:") && !a.chat?.archived).length;
       expect(got.calls.filter((c: any) => c.type === "topic:updated").length).toBe(visible);
     }
   });
 });
 
 describe("git work", () => {
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } }).trim();
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", GIT_AUTHOR_DATE: "1700000000 +0000", GIT_COMMITTER_DATE: "1700000000 +0000" } }).trim();
 
   test("change undone, whole and hunk by hunk", async () => {
-    const { changeUndoneOn, someHunkUndoneOn, splitIntoHunks } = await import("../../scripts/lib/git/change-undone");
     const repo = join(root, "undone");
     mkdirSync(repo);
     git(repo, "init", "-q", "-b", "main");
@@ -346,15 +314,14 @@ describe("git work", () => {
     const gone = put("a.txt", null, "gone");
     for (const main of [kept, half, back, gone, "nope"]) for (const paths of [["a.txt"], ["missing"]]) {
       const got = await driver.ask("changeUndone", { repo, base, tip, main, paths });
-      expect(got).toEqual([await changeUndoneOn(repo, base, tip, main), await someHunkUndoneOn(repo, base, tip, main, paths)]);
+      expect(got).toEqual(said());
     }
     expect(await driver.ask("changeUndone", { repo, base, tip: base, main: back, paths: [] })).toEqual([null, null]);
     const diff = git(repo, "diff", base, half) + "\ndiff --git a/b b/b\nBinary\n";
-    expect(await driver.ask("hunks", { diff })).toEqual(splitIntoHunks(diff));
+    expect(await driver.ask("hunks", { diff })).toEqual(said());
   });
 
   test("integration measure", async () => {
-    const { measureIntegration } = await import("../../server/services/integration-measure");
     const scratch = join(root, "scratch");
     mkdirSync(scratch);
     const cards = [{ taskId: "aaaaaaaa-1", commit: "c1" }, { taskId: "bbbbbbbb-2", commit: "c2" }];
@@ -375,31 +342,11 @@ describe("git work", () => {
     ];
     for (const v of variants) {
       const rules = [...(v.extra ?? []), ...script];
-      const seen: string[] = [];
-      let ci = 0;
       const tidy = (s: string) => s.replace(/\S*topics-integrazione-(?!zzz)\w+/g, "DIR");
-      const result = await measureIntegration("/r", cards, [{ name: "test", cmd: "t" }], {
-        git: async (_cwd, args) => {
-          const line = args.join(" ");
-          seen.push(`git ${line}`);
-          const rule = rules.find((r: any) => line.includes(r[0]))?.[1] as any;
-          return { code: rule?.code ?? 0, out: rule?.stdout ?? "", err: rule?.stderr ?? "" };
-        },
-        awaitCi: async (i) => {
-          seen.push(`ci ${i.sha} ${i.taskId}`);
-          const answer = v.ci[Math.min(ci++, v.ci.length - 1)];
-          if (answer.fault) i.onFault?.(answer.fault[0], answer.fault[1]);
-          return answer.runs;
-        },
-        closeDraft: async (i) => void seen.push(`closeDraft ${i.branch} ${i.reason}`),
-        rerunFailed: async () => (seen.push("rerun"), v.rerun === true),
-        describeRed: (runs, commit) => `red ${runs.length} ${commit}`,
-        log: (l) => void seen.push(`log ${l}`),
-        scratchRoot: scratch,
-      });
+      const want = said<{ result: unknown; calls: string[] }>();
       const got = await driver.ask("measure", { repo: "/r", cards, checks: [{ name: "test", cmd: "t" }], script: rules, ci: v.ci, rerun: v.rerun, scratch });
-      expect(got.result).toEqual(json(result));
-      expect(got.calls.map(tidy)).toEqual(seen.map(tidy));
+      expect(got.result).toEqual(want.result as never);
+      expect(got.calls.map(tidy)).toEqual(want.calls);
     }
   });
 });
@@ -408,7 +355,6 @@ describe("release", () => {
   const script = [["diff --name-only", { stdout: "server/x.ts\nclient/y.ts\n" }]];
 
   test("release to production, every outcome", async () => {
-    const { releaseToProduction } = await import("../../server/services/production-release");
     const busy = { working: true, unrecoverable: 1, lossless: false };
     const free = { working: false, unrecoverable: 0, lossless: true };
     const variants: any[] = [
@@ -425,45 +371,17 @@ describe("release", () => {
     let n = 0;
     for (const v of variants) {
       const works = [join(root, `rel-${++n}-bun`), join(root, `rel-${n}-rust`)];
-      const calls: string[] = [];
-      let clock = 0;
-      let reading = 0;
       const readings = v.readings ?? [free];
       const checkout = v.checkout === undefined ? "/co" : v.checkout;
-      const result = await releaseToProduction(
-        { checkout, commit: "abcdef0123456789", publish: () => (calls.push("publish"), { broken: v.broken ?? null }) },
-        {
-          run: async (argv) => {
-            const line = argv.join(" ");
-            calls.push(line);
-            if (line.startsWith("bun run scripts/build-client.ts") && v.index) {
-              mkdirSync(argv.at(-1)!, { recursive: true });
-              writeFileSync(join(argv.at(-1)!, "index.html"), "x");
-            }
-            const rule = (v.script ?? []).find((r: any) => line.includes(r[0]))?.[1];
-            return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "", stderr: rule?.stderr };
-          },
-          bootCommit: v.boot ?? null,
-          reading: async () => readings[Math.min(reading++, readings.length - 1)],
-          requestRestart: () => void calls.push("restart"),
-          sleep: async (ms) => void (clock += ms),
-          now: () => clock,
-          log: (l) => void calls.push(`log ${l}`),
-          workDir: works[0]!,
-          linkModules: () => void calls.push("link"),
-          windowCapMs: v.cap,
-        },
-      );
+      const want = said<{ result: unknown; calls: string[]; pending: string | null }>();
       const got = await driver.ask("release", { ...v, checkout, commit: "abcdef0123456789", work: works[1], readings, now: 0, stderr: "" });
-      expect(got.result).toEqual(json(result));
-      expect(got.calls.map((c: string) => c.replaceAll(works[1]!, "W"))).toEqual(calls.map((c) => c.replaceAll(works[0]!, "W")));
-      const pending = (w: string) => (require("node:fs").existsSync(join(w, "pending-release.json")) ? readFileSync(join(w, "pending-release.json"), "utf8").replaceAll(w, "W") : null);
-      expect(got.pending?.replaceAll(works[1]!, "W") ?? null).toBe(pending(works[0]!));
+      expect(got.result).toEqual(want.result as never);
+      expect(got.calls.map((c: string) => c.replaceAll(works[1]!, "W"))).toEqual(want.calls);
+      expect(got.pending?.replaceAll(works[1]!, "W") ?? null).toBe(want.pending);
     }
   });
 
   test("finishing at boot", async () => {
-    const { finishPendingRelease } = await import("../../server/services/production-release");
     const variants = [
       { marker: null, boot: "c1" }, { marker: "not json", boot: "c1" }, { marker: { commit: 1 }, boot: "c1" },
       { marker: { commit: "c1", checkout: "/co", staging: null }, boot: null }, { marker: { commit: "c1", checkout: "/co", staging: null }, boot: "c2" },
@@ -472,23 +390,19 @@ describe("release", () => {
     ];
     let n = 0;
     for (const v of variants) {
-      const [a, b] = ["bun", "rust"].map((side) => {
+      const [, b] = ["bun", "rust"].map((side) => {
         const work = join(root, `fin-${++n}-${side}`);
         mkdirSync(join(work, "S"), { recursive: true });
         writeFileSync(join(work, "S/index.html"), "x");
         if (v.marker !== null) writeFileSync(join(work, "pending-release.json"), typeof v.marker === "string" ? v.marker : JSON.stringify({ ...v.marker, staging: (v.marker as any).staging === "S" ? join(work, "S") : null }));
         return work;
       });
-      const calls: string[] = [];
-      const result = finishPendingRelease({ workDir: a!, bootCommit: v.boot, log: (l) => void calls.push(`log ${l}`) }, () => (calls.push("publish"), { broken: v.broken ?? null }));
-      const got = await driver.ask("finishRelease", { work: b, boot: v.boot, broken: v.broken ?? null });
-      expect(got).toEqual({ result: json(result), calls });
+      const want = said();
+      expect(await driver.ask("finishRelease", { work: b, boot: v.boot, broken: v.broken ?? null })).toEqual(want);
     }
   });
 
   test("release command of a self-hosted checkout", async () => {
-    const { releaseDeployArgv, requestMainRelease, resetMainReleaseMemory } = await import("../../server/lib/release-deploy");
-    resetMainReleaseMemory();
     const live = join(root, "live");
     const link = join(root, "live-link");
     const releases = join(root, "releases");
@@ -504,19 +418,9 @@ describe("release", () => {
     ];
     for (const [repo, commit, over] of [[link, "c1", {}], [live, "c1", {}], [live, null, {}], [live, "bad", {}], [root, "c1", {}], ["/nope", "c1", {}], [live, "c1", { TOPICS_RELEASE_CMD: "" }]] as const) {
       const e = { ...env, ...over };
-      const calls: unknown[] = [];
-      const result = await requestMainRelease(repo, commit, {
-        env: e,
-        git: async (_c, args) => {
-          const line = args.join(" ");
-          calls.push(`git ${line}`);
-          const rule = script.find((r) => line.includes(r[0] as string))?.[1] as any;
-          return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "" };
-        },
-        deploy: (_r, _e, rev) => (calls.push(["deploy", rev]), true),
-      });
+      const want = said();
       const got = await driver.ask("mainRelease", { env: e, script, repo, commit, home: root });
-      expect(got).toEqual({ result, calls, argv: releaseDeployArgv(repo, e) });
+      expect(got).toEqual(want as never);
     }
   });
 });
@@ -525,7 +429,6 @@ describe("pull request review", () => {
   const pr = { number: 7, title: "T", baseRefName: "main", headRefOid: "0123456789abcdef" };
 
   test("pure parts", async () => {
-    const r = await import("../../server/services/revisione-pr");
     const verdict = { reggono: [{ title: "a", severity: "high", file: "f.ts", line: 3, scenario: "s" }, { title: 1 }, null, { title: "b", file: "g", line: 0 }] };
     const raws = [JSON.stringify(verdict), JSON.stringify({ result: JSON.stringify(verdict) }), JSON.stringify({ result: verdict }), "noise {\"reggono\": []} tail", "{}", "nothing", "} {", JSON.stringify({ reggono: [{ title: "one" }] })];
     const urls = ["git@github.com:o/r.git", "https://github.com/o/r/", "https://github.com/o/r", "local", " ssh://x/o/r.git "];
@@ -534,16 +437,11 @@ describe("pull request review", () => {
       const url = urls[i % urls.length]!;
       const env = envs[i % envs.length]!;
       const context = i % 2 ? "ctx \"q\"" : undefined;
-      const defects = r.parseDefects(raw);
-      expect(await driver.ask("prPure", { pr, raw, url, env, context })).toEqual(json([
-        defects, r.buildCard("o/r", pr, defects ?? [], "/v.json"), r.repoFromRemoteUrl(url), r.readPrReviewConfig(env, "/data"),
-        r.buildReviewPrompt("/w.js", { repo: "o/r", base: "b", head: "h", context }),
-      ]));
+      expect(await driver.ask("prPure", { pr, raw, url, env, context })).toEqual(said());
     }
   });
 
   test("ticks: first start, review with defects, failures until it gives up, no board", async () => {
-    const r = await import("../../server/services/revisione-pr");
     const dirs = [join(root, "pr-bun"), join(root, "pr-rust")];
     const other = { ...pr, number: 3, headRefOid: "fff" };
     const bad = JSON.stringify({ reggono: [{ title: "bug" }] });
@@ -553,30 +451,17 @@ describe("pull request review", () => {
       { prs: [{ ...pr, number: 11 }], board: false }, { prs: [other] },
     ];
     for (const tick of ticks) {
-      const calls: unknown[] = [];
-      const result = await r.tickPrReview({ repo: "o/r", workflowPath: "/w.js", dataDir: dirs[0]!, intervalMs: 1 }, {
-        listOpenPrs: async () => tick.prs,
-        prepareRefs: async () => ({ base: "base", head: "head" }),
-        runReview: async (p) => {
-          calls.push(p);
-          if (typeof tick.reviews?.[0] !== "string") throw new Error("review failed");
-          return tick.reviews[0];
-        },
-        hasBoard: async () => tick.board !== false,
-        openCard: async (c) => void calls.push(c),
-        log: (m) => void calls.push(`log ${m}`),
-      });
-      const got = await driver.ask("prTick", { ...tick, dir: dirs[1] });
       const same = (v: unknown) => JSON.parse(JSON.stringify(v).replaceAll(dirs[0]!, "D").replaceAll(dirs[1]!, "D"));
-      expect(got.result).toEqual(result);
-      expect(same(got.calls)).toEqual(same(calls));
-      expect(got.state).toBe(readFileSync(join(dirs[0]!, "reviewed.json"), "utf8"));
+      const want = said<{ result: unknown; calls: unknown; state: string }>();
+      const got = await driver.ask("prTick", { ...tick, dir: dirs[1] });
+      expect(got.result).toEqual(want.result as never);
+      expect(same(got.calls)).toEqual(want.calls as never);
+      expect(got.state).toBe(want.state);
     }
   });
 });
 
 test("remote check: heavy goes to the node, light and unreachable stay here", async () => {
-  const { withRemoteFallback } = await import("../../server/lib/remote-check");
   const ok = { name: "x", cmd: "x", ok: true, code: 0, tail: "t" };
   const variants: any[] = [
     { cmd: "lint", template: "ssh n {cwd} {cmd}", runs: [ok] }, { cmd: "bun test", template: " ", runs: [ok] },
@@ -585,23 +470,14 @@ test("remote check: heavy goes to the node, light and unreachable stay here", as
     { cmd: "playwright", template: "q {cmd}", runs: ["spawn failed", ok] }, { cmd: "rebuilding", template: "q {cmd}", runs: [ok] },
   ];
   for (const v of variants) {
-    const calls: unknown[] = [];
-    let at = 0;
-    const exec = withRemoteFallback(async (check, opts) => {
-      calls.push([check.name, check.cmd, opts.timeoutMs]);
-      const run = v.runs[Math.min(at++, v.runs.length - 1)];
-      if (typeof run === "string") throw run;
-      return { ...run };
-    }, v.template, 30_000, v.probe ?? "");
     const check = { name: "c", cmd: v.cmd };
-    const result = await exec(check, { cwd: "/w t", timeoutMs: 1000, localGate: async (n) => (calls.push(`gate ${n}`), () => {}) });
+    const want = said();
     const got = await driver.ask("remote", { ...v, probe: v.probe ?? "", check, cwd: "/w t" });
-    expect(got).toEqual({ result: json(result), calls });
+    expect(got).toEqual(want as never);
   }
 });
 
 test("collisions before the push", async () => {
-  const c = await import("../../server/services/realign-collisions");
   const req = "### Requirement: ABC-01 name\n";
   const variants: any[] = [
     { script: [["diff --name-only", { stdout: "" }]] }, { script: [["diff --name-only", { code: 1 }]] },
@@ -616,19 +492,11 @@ test("collisions before the push", async () => {
     },
   ];
   for (const v of variants) {
-    const calls: string[] = [];
-    const git = async (_c: string, args: string[]) => {
-      const line = args.join(" ");
-      calls.push(`git ${line}`);
-      const rule = v.script.find((r: any) => line.includes(r[0]))?.[1];
-      return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "" };
-    };
-    const spec = await c.specIdCollision(git, "/r", "HEAD", "main");
-    const number = await c.migrationNumberCollision(git, "/r", "branch", "main");
+    const want = said();
     const { reqIdCollisions } = await import("../../scripts/pr-overlap-lib");
     const errors = reqIdCollisions(["a", "b"].map((d) => ({ path: `openspec/specs/${d}/spec.md`, text: req })), []);
     const got = await driver.ask("specCollision", { script: v.script, errors });
-    expect(got).toEqual({ result: [spec, number], calls });
+    expect(got).toEqual(want as never);
   }
 });
 
@@ -636,36 +504,25 @@ describe("project pause", () => {
   const top = [{ title: "one", surface: "card", points24h: 4.25, model: null }, { title: "two", surface: "chat", points24h: null, model: "m" }, { title: "three", surface: "chat", points24h: 1, model: "" }];
 
   test("texts and the alert command", async () => {
-    const a = await import("../../server/services/project-pause-alerts");
     for (const raw of [undefined, "", "x", "[]", "[1]", "[\"\"]", "[\"a\",\"b c\"]", "{}"]) {
-      for (const [n, unit, limit] of [[6.45, "points", 10], [null, "points", null], [1234, "currency", 5], [0.05, "points", 1.005], [2.5, "currency", 99.95]] as const) {
+      for (const [n, unit, limit, pointsPerUsd] of [[6.45, "points", 10], [null, "points", null], [1234, "currency", 5], [0.05, "points", 1.005], [2.5, "currency", 99.95],
+        [1234, "currency", 500, 0.4], [1, "currency", 100_000_000, 0.4], [null, "currency", 500, 0.4], [0, "currency", 500, 0.4], [1234, "currency", null, 0.4], [99_999_999, "currency", 249, 0.4]] as const) {
         const env = raw === undefined ? {} : { TOPICS_OWNER_ALERT_COMMAND: raw };
-        expect(await driver.ask("pauseTexts", { env, top, n, unit, limit })).toEqual([
-          a.parseOwnerAlertCommand(env), a.topChatsSummary(top as never), a.measureText(n, unit), a.pauseAlertText({ projectName: "P", points24h: n, limit, unit, link: "http://x", topChats: top as never }),
-        ]);
+        expect(await driver.ask("pauseTexts", { env, top, n, unit, limit, pointsPerUsd })).toEqual(said());
       }
     }
     for (const argv of [null, ["sh", "-c", "cat >/dev/null"], ["sh", "-c", "exit 3"], ["/no/such/bin"]]) {
-      expect(await driver.ask("ownerAlert", { argv, text: "hello 'world'\n" })).toBe(await a.sendOwnerAlert(argv, "hello 'world'\n"));
+      expect(await driver.ask("ownerAlert", { argv, text: "hello 'world'\n" })).toBe(said());
     }
   });
 
   test("announcing and the last resort", async () => {
-    const { announcePauseOpened } = await import("../../server/services/project-pause-announce");
-    const { deliverPauseToOwner } = await import("../../server/services/project-pause-fallback");
-    const { projectPauseActionBundle } = await import("../../shared/notify-actions");
+    const { projectPauseActionBundle } = bunShared(import.meta.path, "notify-actions");
     const realNow = Date.now;
     Date.now = () => 5000;
     try {
-      for (const v of [{ alert: true, delivered: 1 }, { alert: false, delivered: 0 }, { alert: false, delivered: 2 }, { alert: null, delivered: null }, { alert: false, delivered: null, unit: "currency" }]) {
-        const calls: unknown[] = [];
-        await announcePauseOpened({
-          baseUrl: "http://base", nameOf: (p) => `name-${p}`, limitOf: () => 10, unitOf: () => ((v as any).unit ?? "points"), topChats: () => top as never,
-          recordNotice: (n) => void calls.push(n),
-          sendAlert: (t) => (calls.push(["alert", t]), v.alert ?? undefined),
-          sendPush: (p) => (calls.push(["push", p]), v.delivered === null ? undefined : { delivered: v.delivered }),
-          onUnreached: (t) => void calls.push(["unreached", t]),
-        }, "a b/c", 12.34);
+      for (const v of [{ alert: true, delivered: 1 }, { alert: false, delivered: 0 }, { alert: false, delivered: 2 }, { alert: null, delivered: null }, { alert: false, delivered: null, unit: "currency" }, { alert: true, delivered: 1, unit: "currency", pointsPerUsd: 0.4 }]) {
+        const calls = said<unknown[]>();
         const got = await driver.ask("announcePause", { ...v, limit: 10, top, project: "a b/c", points: 12.34, now: 5000 });
         const bundle = projectPauseActionBundle("a b/c");
         const expected = json(calls) as any[];
@@ -678,29 +535,25 @@ describe("project pause", () => {
       Date.now = realNow;
     }
     for (const v of [{ adapter: "a", owner: { to: "me" }, state: "delivered" }, { adapter: "a", owner: { to: "me" }, state: "unknown" }, { adapter: "a", owner: { to: "me" }, state: "failed" }, { adapter: "", owner: { to: "me" } }, { adapter: "a", owner: null }]) {
-      const calls: unknown[] = [];
-      const result = await deliverPauseToOwner({ sender: async (r: unknown) => (calls.push(r), v.state as never), settings: () => v as never, now: () => 5000 }, "p1", "T", "body");
-      expect(await driver.ask("deliverPause", { ...v, now: 5000 })).toEqual({ result, calls });
+      const want = said();
+      expect(await driver.ask("deliverPause", { ...v, now: 5000 })).toEqual(want as never);
     }
   });
 });
 
 describe("rows", () => {
   test("retry ceiling", async () => {
-    const { sqliteRetryCeilingStore } = await import("../../server/services/retry-ceiling-store");
-    const { bun, rust } = pair((db) => {
+    const { rust } = pair((db) => {
       for (const c of ["rc_commit TEXT", "rc_tries INTEGER NOT NULL DEFAULT 0", "rc_at INTEGER NOT NULL DEFAULT 0"]) db.run(`ALTER TABLE tasks ADD COLUMN ${c}`);
       db.run("INSERT INTO tasks (id, project_id, text, status, created_at, updated_at) VALUES ('t', 'p', 'x', 'todo', 'a', 'a')");
     });
-    const store = sqliteRetryCeilingStore(bun, { commit: "rc_commit", tries: "rc_tries", at: "rc_at" });
     for (const [id, set] of [["t", null], ["none", null], ["t", { commit: "abc", tries: 2, at: 99 }], ["t", null]] as const) {
-      if (set) store.set(id, set);
-      expect(await driver.ask("retry", { db: rust, id, set })).toEqual(json(store.get(id)));
+      const want = said();
+      expect(await driver.ask("retry", { db: rust, id, set })).toEqual(want as never);
     }
   });
 
   test("owed answers, with the rows the route leaves", async () => {
-    const owed = await import("../../server/lib/owed-answers");
     const call = (id: string, relay: string) => ({
       id, name: "mcp__topics__ask_user_question", status: "success",
       args: { questions: [{ question: "Which?", options: [{ label: "main" }, { label: "next" }] }] },
@@ -718,22 +571,20 @@ describe("rows", () => {
       row("r-junk", "a", "{not json");
       db.run("INSERT INTO messages (id, session_key, role, content, tool_calls, timestamp) VALUES ('r-bad', 'a', 'assistant', '', ?, '2026-08-20')", [new Uint8Array([0x28, 0xb5, 0x2f, 0xfd, 1, 2, 3, 4, 5])]);
     };
-    const { bun, rust } = pair(seed);
+    const { rust } = pair(seed);
     const marks: [string, string, string, number][] = [
       ["t-new", "a", "r-new", 200], ["t-old", "a", "r-old", 100], ["t-old", "a", "r-old", 300], ["t-same", "chat", "r-chat", 400], ["t-same", "fork", "r-fork", 500],
       ["t-marked-sent", "a", "r-sent", 600], ["t-row-gone", "a", "r-deleted", 700], ["t-bad", "a", "r-bad", 50], ["t-junk", "a", "r-junk", 60], ["t-x", "a", "r-new", 1],
     ];
     const ids = (list: Array<{ toolCallId: string; rowId: string; sessionKey: string }>) => list.map((o) => [o.toolCallId, o.rowId, o.sessionKey]);
-    for (const [toolCallId, sessionKey, rowId, at] of marks) owed.markAnswerOwed(bun, { toolCallId, sessionKey, rowId }, at);
     const rows = "SELECT tool_call_id, session_key, row_id, created_at FROM owed_answers ORDER BY tool_call_id, session_key";
     for (const unmark of [[], [["fork", "t-same"]]] as Array<Array<[string, string]>>) {
-      for (const [sessionKey, id] of unmark) owed.markAnswerNotOwed(bun, sessionKey, id);
-      const expected = ids(owed.loadOwedAnswers(bun));
+      const want = said<{ owed: unknown; rows: unknown[] }>();
       const got = await driver.ask("owed", { db: rust, mark: unmark.length ? [] : marks, unmark });
-      expect(ids(got)).toEqual(expected);
-      expect(dump(rust, rows)).toEqual(dump(bun, rows));
+      expect(ids(got)).toEqual(want.owed as never);
+      expect(dump(rust, rows)).toEqual(want.rows);
     }
-    expect(dump(bun, rows).length).toBeGreaterThan(2);
+    expect(dump(rust, rows).length).toBeGreaterThan(2);
   });
 
   test("chats parked on a question, across a delta and a full scan", async () => {
@@ -751,9 +602,8 @@ describe("rows", () => {
     add("c", "s3", JSON.stringify({ at: now - 200_000 }));
     add("d", "s-arch", JSON.stringify({ at: null }));
     add("e", "s4", "{}");
-    const { chatsParkedOnQuestion } = await import("../../server/lib/parked-asks");
     const ask = async (at: number) => {
-      const bun = chatsParkedOnQuestion(db, (v) => (typeof v === "string" ? v : null), { now: at, ttlMs: 100_000, fastPathKeys: ["s-fast", "s-arch"] }).sort();
+      const bun = said<string[]>();
       expect(await driver.ask("parked", { db: paths.rust, now: at, ttl: 100_000, fast: ["s-fast", "s-arch"] })).toEqual(bun);
       return bun;
     };
@@ -767,27 +617,6 @@ describe("rows", () => {
 });
 
 test("goal and open-question routes, errors included", async () => {
-  const { createGoalsRouter } = await import("../../server/routes/goals");
-  const match = (pathname: string, pattern: string) => {
-    const want = pattern.split("/");
-    const have = pathname.split("/");
-    if (want.length !== have.length) return null;
-    const params: Record<string, string> = {};
-    for (let i = 0; i < want.length; i++) {
-      if (want[i]!.startsWith(":")) params[want[i]!.slice(1)] = decodeURIComponent(have[i]!);
-      else if (want[i] !== have[i]) return null;
-    }
-    return params;
-  };
-  const router = createGoalsRouter({
-    // No chat here works for a card.
-    db: { prepare: () => ({ get: () => null }) }, matchRoute: match,
-    json: (d: unknown, status = 200) => Response.json(d, { status }),
-    errorResponse: (status: number, error: string) => Response.json({ error }, { status }),
-    readJSON: async (req: Request) => { try { return await req.json(); } catch { return null; } },
-    broadcast: (f: unknown) => void calls.push(f),
-    getTopicBySessionKey: (k: string) => (world.sessions?.[k] ? { id: world.sessions[k] } : null),
-  } as never);
   const state = {
     active: { t1: { id: "g1", createdBy: "human", content: "do" }, t2: { id: "g2", createdBy: "agent", content: "same" } },
     goals: { g1: { id: "g1", topicId: "t1" }, gb: { id: "gb", topicId: "boss" } },
@@ -802,26 +631,16 @@ test("goal and open-question routes, errors included", async () => {
   ];
   const bodies = [null, {}, { content: " same ", createdBy: "agent", question: " q? ", state: "running", status: "achieved", steps: ["a", { content: 5, status: "done" }, null, { content: { x: 1 } }] }, { content: "other", steps: "no" }];
   for (const path of paths) for (const method of methods) for (const body of method === "GET" ? [null] : bodies) {
-    calls = [];
-    world = state;
-    const req = new Request(`http://x${path}`, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
-    let result: unknown = null;
-    try {
-      const res = await router(req, new URL(req.url), path, method);
-      if (res) result = [res.status, await res.json()];
-    } catch (err) {
-      result = { thrown: `URIError: ${(err as Error).message}` };
-    }
+    const want = said<{ result: unknown; calls: unknown }>();
     const got = await driver.ask("goals", { method, path, body, ...state });
-    expect({ path, method, body, ...got }).toEqual({ path, method, body, result: json(result), calls: json(calls) });
+    expect({ path, method, body, ...got }).toEqual({ path, method, body, ...want });
   }
 });
 
 describe("backlog triage", () => {
   test("verdicts and a full round", async () => {
-    const t = await import("../../server/services/backlog-triage");
     for (const answer of ["", "no json", "```json\n[{\"id\":\"a\",\"action\":\"todo\",\"reason\":5,\"proof\":\" card:x \"}]\n```", "[{\"id\":1},{\"id\":\"b\",\"action\":\"nope\"},null]", "][", "[1", `[{"id":"c","action":"ask","reason":"${"r".repeat(300)}","question":"q"}]`]) {
-      expect(await driver.ask("verdicts", { answer })).toEqual(json(t.parseVerdicts(answer)));
+      expect(await driver.ask("verdicts", { answer })).toEqual(said());
     }
     const now = Date.parse("2026-12-20T20:00:00Z");
     const old = "2026-11-01T00:00:00.000Z";
@@ -845,29 +664,19 @@ describe("backlog triage", () => {
       card("later", "p", "backlog", old, ["wake_at", fresh]);
       for (let i = 0; i < 11; i++) card(`many-${String(i).padStart(2, "0")}`, "q", "backlog", `2026-12-19T00:00:${String(i).padStart(2, "0")}.000Z`);
     };
-    const { bun, rust } = pair(seed);
+    const { rust } = pair(seed);
     const answers = [
       { id: "todo", action: "todo", reason: "" }, { id: "blocked", action: "todo", reason: "go" }, { id: "asks", action: "ask", reason: "r", question: "which?" },
       { id: "mute", action: "ask", reason: "" }, { id: "proved", action: "done", reason: "did", proof: "card:finished" }, { id: "unproved", action: "done", reason: "", proof: "commit:zzz" },
       { id: "parked", action: "stay", reason: "idea" }, { id: "ghost", action: "todo" }, { id: "many-00", action: "done", reason: "x", proof: "commit:abc1234" }, { id: "many-01", action: "stay", reason: "" },
     ];
     const script = { triage: [JSON.stringify(answers)], verify: ["yes indeed", "YES"] };
-    const seen: unknown[] = [];
-    const verify = [...script.verify];
-    const result = await t.runBacklogTriage(bun, {
-      update: (a: unknown) => void seen.push(["update", a]),
-      addComment: (a: unknown) => void seen.push(["comment", a]),
-      archive: (a: { taskId: string }) => void seen.push(["archive", a.taskId]),
-    } as never, {
-      now: () => now,
-      ask: async (prompt, tier) => (seen.push(["ask", tier, prompt]), tier === "triage" ? script.triage[0]! : (verify.shift() ?? "YES")),
-      commitOnMain: (_b, sha) => sha === "abc1234",
-    });
-    const got = await driver.ask("triage", { db: rust, now, ...script });
-    expect(got.result).toEqual(json(result));
-    expect(got.calls).toEqual(json(seen));
     const sql = "SELECT * FROM backlog_triage_runs ORDER BY board_id";
-    expect(dump(rust, sql)).toEqual(dump(bun, sql));
+    const want = said<{ result: unknown; calls: unknown; rows: unknown[] }>();
+    const got = await driver.ask("triage", { db: rust, now, ...script });
+    expect(got.result).toEqual(want.result as never);
+    expect(got.calls).toEqual(want.calls as never);
+    expect(dump(rust, sql)).toEqual(want.rows);
     // Claimed slot: a second round does nothing on either side.
     expect((await driver.ask("triage", { db: rust, now, ...script })).result).toEqual({});
   });
@@ -893,10 +702,7 @@ describe("backlog triage", () => {
 
 describe("reasoning translation", () => {
   test.skipIf(process.platform === "win32")("through a fake helper, cached, and when the helper misbehaves", async () => {
-    const { AppleReasoningTranslator } = await import("../../server/reasoning-translation/apple-adapter");
-    const { ReasoningTranslationService, sqliteTranslationStore } = await import("../../server/reasoning-translation/service");
-    const { APPLE_HELPER_SOURCE } = await import("../../server/reasoning-translation/apple-helper-source");
-    expect(await driver.ask("helperSource", {})).toBe(APPLE_HELPER_SOURCE);
+    expect(await driver.ask("helperSource", {})).toBe(said());
     const helper = join(root, "helper.js");
     writeFileSync(helper, `#!${process.execPath}
       const rl = require("node:readline").createInterface({ input: process.stdin });
@@ -914,18 +720,14 @@ describe("reasoning translation", () => {
       "unsure text that is long enough to be detected by it.", "This sentence makes the helper die right now ok. The next one comes back after it.", "This is a long enough reasoning block. It has sentences.",
     ];
     for (const target of ["it", "xx"]) {
-      const { bun, rust } = pair(() => {});
-      const translator = new AppleReasoningTranslator({ cacheDir: root, helperPath: helper });
-      const service = new ReasoningTranslationService({ translator, store: sqliteTranslationStore(bun), resolveTarget: () => target });
-      const results = [];
-      for (const text of texts) results.push(await service.translateText(text));
-      translator.stop();
+      const { rust } = pair(() => {});
+      const sql = "SELECT source_hash, target_language, source_language, translated_text FROM reasoning_translations ORDER BY source_hash";
+      const want = said<{ shapes: unknown; second: unknown; rows: unknown[] }>();
       // The sentence splitter is shared's: the driver's fake cuts at full stops.
       const got = await driver.ask("translate", { db: rust, helper, texts, target });
-      expect(got.map((r: any) => [r.available, r.target, r.sentences.length > 0])).toEqual(results.map((r) => [r.available, r.target, r.sentences.length > 0]));
-      expect(got[1]).toEqual(json(results[1]));
-      const sql = "SELECT source_hash, target_language, source_language, translated_text FROM reasoning_translations ORDER BY source_hash";
-      expect(dump(rust, sql)).toEqual(dump(bun, sql));
+      expect(got.map((r: any) => [r.available, r.target, r.sentences.length > 0])).toEqual(want.shapes as never);
+      expect(got[1]).toEqual(want.second as never);
+      expect(dump(rust, sql)).toEqual(want.rows);
     }
     const missing = await driver.ask("translate", { db: pair(() => {}).rust, helper: "/nope", texts: ["x"], target: "it" });
     expect(missing).toEqual([{ available: false, target: "it", sentences: [] }]);
@@ -934,15 +736,13 @@ describe("reasoning translation", () => {
 
 describe("relay", () => {
   test("switches", async () => {
-    const { relaySwitches } = await import("../../server/services/mac-bridge-relay");
     const all = { TOPICS_MAC_BRIDGE: "1", TOPICS_MAC_BRIDGE_RELAY: "1", TOPICS_MAC_BRIDGE_RELAY_URL: " ws://x ", TOPICS_MAC_BRIDGE_RELAY_SECRET: "s" };
     for (const env of [{}, all, { ...all, TOPICS_MAC_BRIDGE: "0" }, { ...all, TOPICS_MAC_BRIDGE_RELAY_URL: " " }]) {
-      expect(await driver.ask("relaySwitches", { env })).toEqual(relaySwitches(env));
+      expect(await driver.ask("relaySwitches", { env })).toEqual(said());
     }
   });
 
   test("the reader's rules and limits", async () => {
-    const { createRelayReader } = await import("../../server/services/mac-bridge-relay");
     const dir = join(root, "relay");
     mkdirSync(dir);
     writeFileSync(join(dir, "f.txt"), "0123456789");
@@ -955,23 +755,11 @@ describe("relay", () => {
     ];
     for (const options of [{}, { maxFile: 4, maxBytes: 9, maxReqs: 8 }, { enabled: false }]) {
       const o = options as any;
-      const seen: unknown[] = [];
-      const reader = createRelayReader({
-        cfg: { enabled: o.enabled ?? true, secret: Buffer.from("main-secret"), maxFileBytes: o.maxFile ?? 1000, root: dir } as never,
-        cardInProgress: () => true, audit: (a) => void seen.push(a), now: () => 1000, maxBytesPerCard: o.maxBytes, maxRequestsPerCard: o.maxReqs,
-      });
       const cards = ["a", "b", "done"];
       const got = await driver.ask("relay", { ...o, root: dir, now: 1000, cards, asks });
-      const keys = Object.fromEntries(cards.map((c) => [c, reader.issueKey(c)]));
-      // The nonce is random on the Bun side, so the key's signature differs: compare what each key does.
-      const answers = asks.map((raw: any) => {
-        if (raw.endRun) reader.endRun(raw.endRun);
-        if (typeof raw.id !== "string") return null;
-        const ask = { ...raw, key: raw.keyOf ? keys[raw.keyOf] : raw.key, args: raw.args ?? {} };
-        return reader.answer(ask);
-      });
-      expect(got.result.answers).toEqual(json(answers));
-      expect(got.calls).toEqual(json(seen));
+      const want = said<{ answers: unknown; calls: unknown }>();
+      expect(got.result.answers).toEqual(want.answers as never);
+      expect(got.calls).toEqual(want.calls as never);
     }
   });
 
@@ -1017,8 +805,8 @@ describe.skipIf(process.platform === "win32")("WebRTC sidecar", () => {
 
   test("offer, ice, errors and disconnect against a local fake sidecar, as Bun sees them", async () => {
     const stamp = Math.floor(require("node:fs").statSync("/bin/true").mtimeMs);
-    const run = async (side: "bun" | "rust") => {
-      const sock = join(root, `rtc-${side}.sock`);
+    const run = async () => {
+      const sock = join(root, "rtc-rust.sock");
       const lines: any[] = [];
       let conn: net.Socket | null = null;
       const server = net.createServer((s) => {
@@ -1034,28 +822,8 @@ describe.skipIf(process.platform === "win32")("WebRTC sidecar", () => {
       });
       await new Promise<void>((done) => server.listen(sock, done));
       const events: unknown[] = [];
-      let step: (what: string, peer: string, waitMs: number) => Promise<void>;
-      if (side === "bun") {
-        process.env.TOPICS_WEBRTC_BRIDGE_BIN = "/bin/true";
-        process.env.TOPICS_WEBRTC_SOCKET = sock;
-        const { createWebrtcBridge } = await import("../../server/webrtc-bridge");
-        const bridge = createWebrtcBridge();
-        delete process.env.TOPICS_WEBRTC_SOCKET;
-        delete process.env.TOPICS_WEBRTC_BRIDGE_BIN;
-        step = async (what, peer, waitMs) => {
-          if (what === "offer") bridge.offer(peer, "target", "sdp", {
-            onAnswer: (s) => events.push([peer, "answer", s]),
-            onIce: (c, mid, i) => events.push([peer, "ice", c, mid, i]),
-            onError: (m) => events.push([peer, "error", m]),
-          });
-          if (what === "ice") bridge.ice(peer, "cand", "0", 0);
-          if (what === "close") bridge.close(peer);
-          await Bun.sleep(waitMs);
-        };
-      } else {
-        await driver.ask("webrtcNew", { bin: "/bin/true", sock });
-        step = async (what, peer, waitMs) => void events.push(...(await driver.ask<unknown[]>("webrtcDo", { do: what, peer, target: "target", sdp: "sdp", candidate: "cand", waitMs })));
-      }
+      await driver.ask("webrtcNew", { bin: "/bin/true", sock });
+      const step = async (what: string, peer: string, waitMs: number) => void events.push(...(await driver.ask<unknown[]>("webrtcDo", { do: what, peer, target: "target", sdp: "sdp", candidate: "cand", waitMs })));
       await Bun.sleep(100);
       await step("offer", "p1", 300);
       await step("ice", "p1", 300);
@@ -1068,8 +836,8 @@ describe.skipIf(process.platform === "win32")("WebRTC sidecar", () => {
       server.close();
       return { events, lines };
     };
-    const bun = await run("bun");
-    const rust = await run("rust");
+    const bun = said<{ events: unknown[]; lines: unknown[] }>();
+    const rust = await run();
     await driver.ask("webrtcDo", { do: "shutdown", waitMs: 0 });
     expect(rust).toEqual(bun);
     expect(bun.events.length).toBeGreaterThan(3);
@@ -1085,7 +853,6 @@ describe.skipIf(process.platform === "win32")("WebRTC sidecar", () => {
 
 describe("bun cases: goal loop", () => {
   test("ends, causes, verdict strings, long messages, providers", async () => {
-    const g = await import("../../server/services/goal-loop");
     const base = { dispatched: false, end: "end_turn", discarded: false, pendingAsk: false, usedTools: true, lastAssistantText: "ho fatto meta' del lavoro" };
     const turns = [
       ...["max_tokens", "cancelled", "error", "refusal"].map((end) => ({ ...base, end })),
@@ -1095,7 +862,7 @@ describe("bun cases: goal loop", () => {
     ];
     const goal = { status: "active", loopState: "running" };
     for (const turn of turns) for (const resumed of [false, true]) {
-      expect(await driver.ask("goalTurn", { turn, goal, resumed })).toEqual([g.turnCanContinueGoal(turn, goal as never), g.toolBudgetResumeStep(turn, resumed)]);
+      expect(await driver.ask("goalTurn", { turn, goal, resumed })).toEqual(said());
     }
     const report = "Ho estratto i fotogrammi della salita e misurato appoggi e angoli.\n".repeat(40);
     const lasts = [
@@ -1104,10 +871,7 @@ describe("bun cases: goal loop", () => {
     ];
     for (const last of lasts) for (const provider of ["topics", "claude-code", "codex", "openai"]) {
       const got = await driver.ask("goalTexts", { goal: "portare la barra a verde", steps: [], last, background: false, kind: "achieved", rounds: 300, provider });
-      expect(got).toEqual([
-        g.GOAL_JUDGE_PROMPT({ goal: "portare la barra a verde", steps: [], lastAssistantText: last }), g.parseGoalVerdict(last), g.goalNudgeText("portare la barra a verde"),
-        g.goalStopNotice({ kind: "achieved" }, "portare la barra a verde"), g.toolBudgetStopNotice(300), g.goalJudgeModel(provider) ?? null,
-      ]);
+      expect(kept(got)).toEqual(said());
     }
   });
 });
@@ -1116,28 +880,25 @@ describe("bun cases: Discord", () => {
   const snap = { openSessions: 12, workingSessions: 3, activeTasks: 2, focusProject: "Armonia-CRM", since: 1_700_000_000_000 };
 
   test("activity levels, singulars, truncation, nothing to say", async () => {
-    const { buildActivity } = await import("../../server/services/discord-activity");
     const zero = { ...snap, openSessions: 0, workingSessions: 0, activeTasks: 0 };
     const snapshots = [snap, zero, { ...snap, workingSessions: 0, activeTasks: 0 }, { ...snap, openSessions: 1, workingSessions: 0, activeTasks: 1 },
       { ...snap, focusProject: null }, { ...snap, focusProject: "x".repeat(400) }, { ...zero, activeTasks: 1 }];
     for (const snapshot of snapshots) for (const level of ["minimal", "activity", "detailed"]) for (const lang of ["it", "en", "auto"]) {
-      expect(await driver.ask("activity", { snapshot, level, lang, image: "https://x/y.png" })).toEqual(json(buildActivity(snapshot, level as never, lang as never, "https://x/y.png")));
+      expect(await driver.ask("activity", { snapshot, level, lang, image: "https://x/y.png" })).toEqual(said());
     }
   });
 
   test("an unreadable body, two frames in one chunk, lengths in bytes", async () => {
-    const ipc = await import("../../server/services/discord-ipc");
     const body = Buffer.from("non-json", "utf8");
     const head = Buffer.alloc(8);
-    head.writeUInt32LE(ipc.IPC_OP.FRAME, 0);
+    head.writeUInt32LE(1, 0);
     head.writeUInt32LE(body.length, 4);
-    const chunk = [...head, ...body, ...ipc.encodeFrame(1, { evt: "READY" }), ...ipc.encodeFrame(2, { code: 1000 })];
+    const chunk = [...head, ...body, ...encodeFrame(1, { evt: "READY" }), ...encodeFrame(2, { code: 1000 })];
     const payload = { details: "Attività su Pixê 🌙" };
-    expect(await driver.ask("frames", { chunks: [chunk], op: 1, payload })).toEqual([json(ipc.createFrameDecoder()(new Uint8Array(chunk))), [...ipc.encodeFrame(1, payload)]]);
+    expect(await driver.ask("frames", { chunks: [chunk], op: 1, payload })).toEqual(said());
   });
 
   test.skipIf(process.platform === "win32")("handshake: ready, refused, mute, a dead path first, nothing, a connector that explodes", async () => {
-    const ipc = await import("../../server/services/discord-ipc");
     const servers: net.Server[] = [];
     const listen = async (name: string, reply: Buffer | null) => {
       const path = join(root, `hs-${name}.sock`);
@@ -1146,79 +907,84 @@ describe("bun cases: Discord", () => {
       servers.push(server);
       return path;
     };
-    const ready = await listen("ready", ipc.encodeFrame(1, { evt: "READY", data: { v: 1, user: { id: "7", username: "pippo" } } }));
-    const refuse = await listen("refuse", ipc.encodeFrame(1, { evt: "ERROR", data: { code: 4000, message: "Invalid Client ID" } }));
+    const ready = await listen("ready", encodeFrame(1, { evt: "READY", data: { v: 1, user: { id: "7", username: "pippo" } } }));
+    const refuse = await listen("refuse", encodeFrame(1, { evt: "ERROR", data: { code: 4000, message: "Invalid Client ID" } }));
     const mute = await listen("mute", null);
     const cases: Array<{ candidates: string[]; timeoutMs: number; explode?: boolean }> = [
       { candidates: [ready], timeoutMs: 2000 }, { candidates: [refuse], timeoutMs: 2000 }, { candidates: [mute], timeoutMs: 120 },
       { candidates: [join(root, "hs-dead.sock"), ready], timeoutMs: 2000 }, { candidates: [], timeoutMs: 100 }, { candidates: ["/dev/null/nope"], timeoutMs: 100, explode: true },
     ];
     for (const c of cases) {
-      const bun = await ipc.handshake({ clientId: "123", ...c, ...(c.explode ? { connect: () => { throw new Error("EACCES"); } } : {}) }).then(
-        (r) => (r.socket.destroy(), { user: r.user, path: r.socketPath }),
-        (e) => ({ code: e.code as string, message: e.message as string }),
-      );
+      const bun = said();
       const rust = await driver.ask("handshake", { clientId: "123", ...c });
-      expect(rust).toEqual(bun);
+      expect(rust).toEqual(bun as never);
     }
     for (const s of servers) s.close();
   });
 
   test.skipIf(process.platform === "win32")("presence: off, same state once, another level, a refused id slows down, preview", async () => {
-    const { createDiscordPresence } = await import("../../server/services/discord-presence");
-    const ipc = await import("../../server/services/discord-ipc");
-    const run = async (name: string, mode: "ready" | "refuse" | "none", steps: Array<{ level: string; enabled: boolean; now: number }>) => {
-      const seen: Record<string, { connections: number; activities: unknown[] }> = {};
-      const paths: Record<string, string> = {};
-      const servers: net.Server[] = [];
-      for (const side of ["bun", "rust"]) {
-        seen[side] = { connections: 0, activities: [] };
-        paths[side] = join(root, `pr-${name}-${side}.sock`);
-        if (mode === "none") continue;
-        const server = net.createServer((s) => {
-          seen[side]!.connections++;
-          const decode = ipc.createFrameDecoder();
-          s.on("data", (c) => {
+    type Step = { level: string; enabled: boolean; now: number };
+    /** One side against a fake of its own: what it said of itself after each step, and what the fake saw. */
+    const run = async (side: "bun" | "rust", name: string, mode: "ready" | "refuse" | "none", steps: Step[]) => {
+      const seen = { connections: 0, activities: [] as unknown[] };
+      const path = join(root, `pr-${name}-${side}.sock`);
+      let server: net.Server | null = null;
+      if (mode !== "none") {
+        server = net.createServer((s) => {
+          seen.connections++;
+          const decode = frameDecoder();
+          s.on("data", (c: Buffer) => {
             for (const f of decode(c)) {
-              if (f.op === 0) s.write(mode === "ready" ? ipc.encodeFrame(1, { evt: "READY", data: { user: { username: "pippo" } } }) : ipc.encodeFrame(1, { evt: "ERROR" }));
+              if (f.op === 0) s.write(mode === "ready" ? encodeFrame(1, { evt: "READY", data: { user: { username: "pippo" } } }) : encodeFrame(1, { evt: "ERROR" }));
               else {
-                seen[side]!.activities.push((f.payload!.args as { activity: unknown }).activity);
-                s.write(ipc.encodeFrame(1, { cmd: "SET_ACTIVITY", data: { name: "Jarvis" } }));
+                seen.activities.push((f.payload!.args as { activity: unknown }).activity);
+                s.write(encodeFrame(1, { cmd: "SET_ACTIVITY", data: { name: "Jarvis" } }));
               }
             }
           });
           s.on("error", () => {});
         });
-        await new Promise<void>((done) => server.listen(paths[side], done));
-        servers.push(server);
+        await new Promise<void>((done) => server!.listen(path, done));
       }
       let now = 0;
       let settings = { enabled: true, level: "activity", language: "it" };
-      const service = createDiscordPresence({ getSnapshot: () => snap, getSettings: () => settings as never, clientId: "test", largeImage: null, candidates: mode === "none" ? [] : [paths.bun!], now: () => now, log: () => {}, handshakeTimeoutMs: 500 });
-      await driver.ask("presenceNew", { clientId: "test", image: null, candidates: mode === "none" ? [] : [paths.rust] });
+      const candidates = mode === "none" ? [] : [path];
+      type Told = { preview: unknown; name: unknown; status: unknown };
+      let tick: (step: Step) => Promise<Told>;
+      let stop = async () => {};
+      if (side === "rust") {
+        await driver.ask("presenceNew", { clientId: "test", image: null, candidates });
+        tick = async () => {
+          const input = { snapshot: snap, settings, now };
+          const [preview, before] = await driver.ask("presencePreview", { ...input, level: "detailed" });
+          const status = await driver.ask("presenceTick", input);
+          return { preview, name: before.applicationName, status };
+        };
+      }
+      const tidy = (s: any) => ({ ...s, lastError: s.lastError === null ? null : String(s.lastError).replaceAll(path, "S") });
+      const told: unknown[] = [];
       for (const step of steps) {
         now = step.now;
         settings = { enabled: step.enabled, level: step.level, language: "it" };
-        const input = { snapshot: snap, settings, now };
-        const [preview, before] = await driver.ask("presencePreview", { ...input, level: "detailed" });
-        expect(preview).toEqual(json(service.preview("detailed")));
-        expect(before.applicationName).toBe(service.status().applicationName);
-        await service.tick();
+        const { preview, name: app, status } = await tick!(step);
         await Bun.sleep(30);
-        const rust = await driver.ask("presenceTick", input);
-        await Bun.sleep(30);
-        const tidy = (s: any) => ({ ...s, lastError: s.lastError === null ? null : String(s.lastError).replaceAll(paths.bun!, "S").replaceAll(paths.rust!, "S") });
-        expect(tidy(rust)).toEqual(tidy(json(service.status())));
-        expect(seen.rust).toEqual(seen.bun!);
+        told.push({ preview, name: app, status: tidy(status), seen: structuredClone(seen) });
       }
-      await service.stop();
-      for (const s of servers) s.close();
+      await stop();
+      server?.close();
+      return told;
     };
     const on = (now: number, level = "activity") => ({ now, level, enabled: true });
-    await run("off", "ready", [{ now: 1, level: "activity", enabled: false }]);
-    await run("same", "ready", [on(1), on(2), on(3), on(4, "detailed"), on(5, "minimal")]);
-    await run("none", "none", [on(1), on(40_000)]);
-    await run("refused", "refuse", [on(0), on(30_000), on(630_000)]);
+    const scenarios: Array<[string, "ready" | "refuse" | "none", Step[]]> = [
+      ["off", "ready", [{ now: 1, level: "activity", enabled: false }]],
+      ["same", "ready", [on(1), on(2), on(3), on(4, "detailed"), on(5, "minimal")]],
+      ["none", "none", [on(1), on(40_000)]],
+      ["refused", "refuse", [on(0), on(30_000), on(630_000)]],
+    ];
+    for (const [name, mode, steps] of scenarios) {
+      const bun = said();
+      expect(await run("rust", name, mode, steps)).toEqual(bun as never);
+    }
   }, 30_000);
 });
 
@@ -1267,16 +1033,14 @@ describe("bun cases: model follow", () => {
   }
 
   async function scenario(name: string, steps: Step[]) {
-    const { runModelFollow } = await import("../../server/services/model-follow");
-    const { announce } = await import("../../server/services/model-follow-wiring");
-    const { bun, rust } = pair((db) => {
+    const { rust } = pair((db) => {
       for (const t of WIPE) db.run(`DELETE FROM ${t}`);
       for (const sql of seedSql) db.run(sql);
     });
     for (const [i, step] of steps.entries()) {
       if (step.sql) {
         const other = new Database(rust);
-        for (const sql of step.sql) { bun.run(sql); other.run(sql); }
+        for (const sql of step.sql) other.run(sql);
         other.close();
       }
       const now = step.now ?? NOW + i * 60_000;
@@ -1284,35 +1048,14 @@ describe("bun cases: model follow", () => {
       const cli = step.cli ?? (step.live === live57 ? ["claude-opus-5-7", ...CLI] : CLI);
       const codex = step.codex ?? CODEX;
       const inFlight = step.inFlight ?? ["sk-in-flight"];
-      const probed: unknown[] = [];
-      const result = await runModelFollow({
-        db: bun, now: () => now, liveRows: async () => rows, cliModels: async () => cli, codexModels: () => codex,
-        inFlightSessionKeys: () => inFlight, log: () => {},
-        probe: async (m) => {
-          probed.push(["probe", m]);
-          if (step.probeSql) bun.run(step.probeSql);
-          return step.probe?.[m] ?? 200;
-        },
-      });
+      const want = said<{ result: unknown; rows: unknown[]; calls: unknown }>();
       const got = await driver.ask("follow", { db: rust, now, live: rows, cli, codex, inFlight, probe: step.probe ?? {}, probeSql: step.probeSql });
       const where = `${name} #${i}`;
-      expect({ where, ...got.result }).toEqual({ where, ...json(result) });
-      for (const sql of TABLES) expect({ where, rows: dump(rust, sql) }).toEqual({ where, rows: dump(bun, sql) });
-      const frames: unknown[] = [];
-      if (result.applied.length > 0) {
-        const real = (await import("../../server/providers/snapshot-manager")).getSnapshotManager();
-        const invalidate = real.invalidate;
-        (real as any).invalidate = (n: string) => void frames.push(["snapshot", n]);
-        announce({
-          db: bun, inFlightSessionKeys: () => [], getTopicById: (id) => ({ id, provider: null, sessionKey: `s-${id}` }) as never,
-          broadcastToAll: (m) => void frames.push(m), announceTask: (id) => void frames.push(["task", id]), announceBoard: (id) => void frames.push(["board", id]),
-        }, result, (provider, key) => void frames.push(["refresh", provider, key]));
-        (real as any).invalidate = invalidate;
-      }
-      expect({ where, calls: got.calls }).toEqual({ where, calls: [...probed, ...json(frames) as unknown[]] });
+      expect({ where, result: kept(got.result) }).toEqual({ where, result: want.result });
+      expect({ where, rows: TABLES.map((sql) => kept(dump(rust, sql))) }).toEqual({ where, rows: want.rows });
+      expect({ where, calls: kept(got.calls) }).toEqual({ where, calls: want.calls });
     }
   }
-
   const set = (id: string, model: string) => `UPDATE topics SET model = '${model}' WHERE id = '${id}'`;
 
   test("the previous-newest move, a second run is quiet, a free chat then moves", async () => {
@@ -1403,7 +1146,6 @@ describe("bun cases: backlog triage", () => {
     void db.run("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES (?, ?, ?, ?, ?)", [`c-${task}-${author}`, task, author, content, created]);
 
   async function scenario(name: string, seed: Array<(db: Database) => void>, rounds: Array<{ verdicts?: unknown[] | null; verify?: string; now?: number; commits?: string[]; second?: boolean; language?: string | null }>) {
-    const { triageBoard } = await import("../../server/services/backlog-triage");
     const { bun, rust } = pair((db) => {
       for (const t of ["tasks", "task_comments", "board_settings"]) db.run(`DELETE FROM ${t}`);
       db.run("INSERT INTO board_settings (project_id) VALUES ('p')");
@@ -1418,24 +1160,9 @@ describe("bun cases: backlog triage", () => {
       const now = round.now ?? T0;
       const commits = round.commits ?? ["abc1234"];
       const answer = round.verdicts === null ? null : JSON.stringify(round.verdicts ?? []);
-      const seen: unknown[] = [];
-      const result = await triageBoard(bun, {
-        update: (a: unknown) => void seen.push(["update", a]),
-        addComment: (a: unknown) => void seen.push(["comment", a]),
-        archive: (a: { taskId: string }) => void seen.push(["archive", a.taskId]),
-      } as never, "p", {
-        now: () => now,
-        ask: async (prompt, tier) => {
-          seen.push(["ask", tier, prompt]);
-          if (tier === "verify") return round.verify ?? "YES";
-          if (answer === null) throw new Error("no model connected");
-          return answer;
-        },
-        commitOnMain: (_b, sha) => commits.includes(sha),
-        hasSecondModel: () => round.second !== false,
-      });
+      const want = said<{ result: unknown; calls: unknown }>();
       const got = await driver.ask("triageBoard", { db: rust, board: "p", now, triage: [answer], verify: [round.verify ?? "YES"], commits, second: round.second !== false });
-      expect({ name, ...got }).toEqual({ name, result: json(result), calls: json(seen) });
+      expect({ name, result: kept(got.result), calls: kept(got.calls) }).toEqual({ name, ...want });
     }
   }
 
@@ -1464,18 +1191,16 @@ describe("bun cases: backlog triage", () => {
   }, 60_000);
 
   test("slots: off by default, once per slot, nothing before the first", async () => {
-    const { runBacklogTriage } = await import("../../server/services/backlog-triage");
     const { bun, rust } = pair((db) => {
       for (const t of ["tasks", "task_comments", "board_settings", "backlog_triage_runs"]) db.run(`DELETE FROM ${t}`);
       db.run("INSERT INTO board_settings (project_id) VALUES ('p')");
       card("c")(db);
     });
-    const svc = { update: () => {}, addComment: () => {}, archive: () => {} } as never;
     const noon = new Date(2026, 6, 9, 12, 0, 0).getTime();
     const other = new Database(rust);
     const run = async (now: number) => {
-      const bunOut = await runBacklogTriage(bun, svc, { now: () => now, ask: async () => "[]" });
-      expect((await driver.ask("triage", { db: rust, now, triage: ["[]"] })).result).toEqual(json(bunOut));
+      const bunOut = said();
+      expect((await driver.ask("triage", { db: rust, now, triage: ["[]"] })).result).toEqual(bunOut as never);
     };
     await run(noon);
     for (const db of [bun, other]) db.run("UPDATE board_settings SET backlog_triage = 1");
@@ -1487,7 +1212,6 @@ describe("bun cases: backlog triage", () => {
   });
 
   test.skipIf(process.platform === "win32")("on main means on the landing base, not on the local branch only", async () => {
-    const t = await import("../../server/services/backlog-triage");
     const g = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const origin = join(root, "tri-origin.git");
     const work = join(root, "tri-work");
@@ -1507,11 +1231,8 @@ describe("bun cases: backlog triage", () => {
       card("a")(db);
       card("b")(db);
     };
-    const { bun, rust } = pair(seed);
-    const closed: string[] = [];
-    await t.triageBoard(bun, { update: (a: any) => void closed.push(a.taskId), addComment: () => {}, archive: () => {} } as never, "p", {
-      now: () => T0, ask: async (_p, tier) => (tier === "verify" ? "YES" : JSON.stringify([{ id: "a", action: "done", proof: `commit:${published}` }, { id: "b", action: "done", proof: `commit:${localOnly}` }])),
-    });
+    const { rust } = pair(seed);
+    const closed = said<string[]>();
     const onMain: string[] = [];
     for (const [id, sha] of [["a", published], ["b", localOnly]]) {
       if (await driver.ask("commitOnMain", { db: rust, base: "origin/main", board: "p", sha })) onMain.push(id!);
@@ -1533,15 +1254,13 @@ describe("bun cases: pull request review", () => {
   const pr = (number: number, headRefOid = `sha${number}`) => ({ number, title: `PR ${number}`, baseRefName: "main", headRefOid });
 
   test("the directory of a repo, ignoring case", async () => {
-    const { findProjectDirForRepo } = await import("../../server/services/revisione-pr");
     const remotes: Record<string, string | null> = { "/p/a": "git@github.com:x/y.git", "/p/b": "https://github.com/Own/Name.git", "/p/c": null };
     for (const [repo, dirs] of [["own/name", ["/p/a", "/p/c", "/p/b"]], ["own/none", ["/p/a", "/p/b"]]] as const) {
-      expect(await driver.ask("findDir", { repo, dirs, remotes })).toBe(await findProjectDirForRepo(repo, [...dirs], async (d) => remotes[d] ?? null));
+      expect(await driver.ask("findDir", { repo, dirs, remotes })).toBe(said());
     }
   });
 
   test("one per tick after switch-on, clean review keeps the verdict, failures given up", async () => {
-    const r = await import("../../server/services/revisione-pr");
     const clean = '{"result":"{\\"reggono\\":[]}"}';
     const dirs = [join(root, "pr2-bun"), join(root, "pr2-rust")];
     const opened = [pr(1, "pushed"), pr(2), pr(3)];
@@ -1551,17 +1270,13 @@ describe("bun cases: pull request review", () => {
       { prs: [pr(9)], reviews: [null] }, { prs: [pr(9)], reviews: [null] }, { prs: [pr(9)], reviews: [null] }, { prs: [pr(9)], reviews: [clean] }, { prs: [pr(9), pr(10)], reviews: [clean] },
     ];
     for (const tick of ticks) {
-      const result = await r.tickPrReview({ repo: "a/b", workflowPath: "/w.js", dataDir: dirs[0]!, intervalMs: 1 }, {
-        listOpenPrs: async () => tick.prs as never,
-        prepareRefs: async () => ({ base: "base", head: "head" }),
-        runReview: async () => { const a = tick.reviews?.[0]; if (typeof a !== "string") throw new Error("claude offline"); return a; },
-        hasBoard: async () => true, openCard: async () => {}, log: () => {},
-      });
+      const want = said<{ result: unknown; state: string }>();
       const got = await driver.ask("prTick", { ...tick, dir: dirs[1] });
-      expect(got.result).toEqual(result);
-      expect(got.state).toBe(readFileSync(join(dirs[0]!, "reviewed.json"), "utf8"));
+      expect(got.result).toEqual(want.result as never);
+      expect(got.state).toBe(want.state);
     }
-    expect(readFileSync(join(dirs[1]!, "esito-4-sha4.json"), "utf8")).toBe(readFileSync(join(dirs[0]!, "esito-4-sha4.json"), "utf8"));
+    const verdict = said();
+    expect(readFileSync(join(dirs[1]!, "esito-4-sha4.json"), "utf8")).toBe(verdict);
   });
 });
 
@@ -1594,7 +1309,6 @@ describe("bun cases: integration measure on a real repository", () => {
   }
 
   test.skipIf(process.platform === "win32")("merge, clash, landed, rerun, leftovers and a push that fails", async () => {
-    const { measureIntegration } = await import("../../server/services/integration-measure");
     const run = (name: string, ok: boolean, extra = {}) => ({ name, cmd: `github-ci:${name}`, ok, code: ok ? 0 : 1, ms: 1, timedOut: false, tail: "", ...extra });
     const checks = [{ name: "unit", cmd: "github-ci:unit" }];
     let n = 0;
@@ -1614,41 +1328,25 @@ describe("bun cases: integration measure on a real repository", () => {
       const sides = [repo(`im-${++n}-bun`), repo(`im-${n}-rust`)];
       for (const s of sides) c.before?.(s);
       const r = sides[0]!;
-      const closed: string[] = [];
-      const seen: string[] = [];
-      let ci = 0;
-      const scratch = join(r.dir, "scratch");
-      mkdirSync(scratch);
       mkdirSync(join(sides[1]!.dir, "scratch"));
       const cards = c.cards.map((k) => ({ taskId: `card-${k}`, commit: r[k] }));
-      const result = await measureIntegration(r.work, cards, checks, {
-        git: async (cwd, args, e) => {
-          try { return { code: 0, out: execFileSync("git", args, { cwd, encoding: "utf8", env: { ...env, ...e }, stdio: ["ignore", "pipe", "pipe"] }), err: "" }; }
-          catch (err: any) { return { code: err.status ?? 1, out: err.stdout ?? "", err: err.stderr ?? "" }; }
-        },
-        awaitCi: async (i) => { seen.push(i.sha); const a = c.ci[Math.min(ci++, c.ci.length - 1)]!; if (a.fault) i.onFault?.(...a.fault); return a.runs as never; },
-        closeDraft: async (i) => void closed.push(i.branch),
-        rerunFailed: async () => c.rerun === true,
-        describeRed: (runs, sha) => `red ${runs.length} ${sha}`,
-        log: () => {}, scratchRoot: scratch,
-      });
+      const left = (w: string) => [sh(w, "worktree", "list").split("\n").length, sh(w, "branch", "--list", "topics/integrazione-*")];
+      // A merge commit made under another committer name has another sha.
+      const tidy = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/\b[0-9a-f]{40}\b/g, "SHA").replace(/(integrazione-)(?!deadbeef|left)[0-9a-f]{8}/g, "$1X").replace(/red (\d+) SHA/g, "red $1 SHA"));
+      const want = said<{ result: unknown; closed: unknown; asked: number; left: unknown }>();
       // The driver's process carries no git identity of its own.
       for (const [k, v] of [["user.name", "t"], ["user.email", "t@example.com"]]) sh(sides[1]!.work, "config", k!, v!);
       const got = await driver.ask("measure", { realGit: true, repo: sides[1]!.work, cards, checks, ci: c.ci, rerun: c.rerun === true, scratch: join(sides[1]!.dir, "scratch") });
-      // A merge commit made under another committer name has another sha.
-      const tidy = (v: unknown) => JSON.parse(JSON.stringify(v).replace(/\b[0-9a-f]{40}\b/g, "SHA").replace(/(integrazione-)(?!deadbeef|left)[0-9a-f]{8}/g, "$1X").replace(/red (\d+) SHA/g, "red $1 SHA"));
-      expect(tidy(got.result)).toEqual(tidy(result));
-      expect(tidy(got.calls.filter((l: string) => l.startsWith("closeDraft")).map((l: string) => l.split(" ")[1]))).toEqual(tidy(closed));
-      expect(got.calls.filter((l: string) => l.startsWith("ci ")).length).toBe(seen.length);
-      const left = (w: string) => [sh(w, "worktree", "list").split("\n").length, sh(w, "branch", "--list", "topics/integrazione-*")];
-      expect(left(sides[1]!.work)).toEqual(left(r.work));
+      expect(tidy(got.result)).toEqual(want.result as never);
+      expect(tidy(got.calls.filter((l: string) => l.startsWith("closeDraft")).map((l: string) => l.split(" ")[1]))).toEqual(want.closed as never);
+      expect(got.calls.filter((l: string) => l.startsWith("ci ")).length).toBe(want.asked);
+      expect(left(sides[1]!.work)).toEqual(want.left as never);
     }
   }, 60_000);
 });
 
 describe("bun cases: release", () => {
   test("lossless restarts, a cap that leaves no marker, docs only", async () => {
-    const { releaseToProduction } = await import("../../server/services/production-release");
     const variants = [
       { changed: "server/a.ts", reading: { working: true, unrecoverable: 0, lossless: true } },
       { changed: "server/a.ts", reading: { working: true, unrecoverable: 1, lossless: false }, cap: 30_000 },
@@ -1657,28 +1355,17 @@ describe("bun cases: release", () => {
     let n = 0;
     for (const v of variants) {
       const script = [["diff --name-only", { stdout: v.changed }], ["merge-base", { code: 1 }]];
-      const calls: string[] = [];
-      let clock = 0;
-      const result = await releaseToProduction({ checkout: "/prod", commit: "a".repeat(40), publish: () => ({ broken: null }) }, {
-        run: async (argv) => {
-          const line = argv.join(" ");
-          calls.push(line);
-          const rule = script.find((r) => line.includes(r[0] as string))?.[1] as any;
-          return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "" };
-        },
-        bootCommit: "b".repeat(40), reading: async () => v.reading, requestRestart: () => void calls.push("restart"), sleep: async (ms) => void (clock += ms), now: () => clock,
-        log: (l) => void calls.push(`log ${l}`), workDir: join(root, `rl-${++n}-bun`), linkModules: () => void calls.push("link"), windowCapMs: v.cap ?? 60_000, pollMs: 10_000,
-      });
+      n++;
+      const want = said<{ result: unknown; calls: string[] }>();
       const work = join(root, `rl-${n}-rust`);
       const got = await driver.ask("release", { checkout: "/prod", commit: "a".repeat(40), boot: "b".repeat(40), script, readings: [v.reading], cap: v.cap ?? 60_000, poll: 10_000, work, now: 0 });
-      expect(got.result).toEqual(json(result));
-      expect(got.calls.map((c: string) => c.replaceAll(work, "W"))).toEqual(calls.map((c) => c.replaceAll(join(root, `rl-${n}-bun`), "W")));
+      expect(got.result).toEqual(want.result as never);
+      expect(got.calls.map((c: string) => c.replaceAll(work, "W"))).toEqual(want.calls);
     }
   });
 
   test.skipIf(process.platform === "win32")("real checkouts: queued merge, asked once, already current, local ahead", async () => {
-    const d = await import("../../server/lib/release-deploy");
-    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: gitEnv(), cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { env: { ...gitEnv(), GIT_AUTHOR_DATE: "1700000000 +0000", GIT_COMMITTER_DATE: "1700000000 +0000" }, cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     const commit = (repo: string, name: string) => { writeFileSync(join(repo, name), name); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", name); return git(repo, "rev-parse", "HEAD"); };
     let n = 0;
     const world = () => {
@@ -1696,11 +1383,9 @@ describe("bun cases: release", () => {
       return { dir, live, base, env, merge };
     };
     const both = async (w: ReturnType<typeof world>, rev: string | null, fresh = false, env = w.env) => {
-      if (fresh) d.resetMainReleaseMemory();
-      const deploys: string[] = [];
-      const result = await d.requestMainRelease(w.live, rev, { env, deploy: (_r, _e, x) => (deploys.push(x), true) });
+      const want = said();
       const got = await driver.ask("mainRelease", { env, realGit: true, repo: w.live, commit: rev, home: w.dir, fresh });
-      expect({ result: got.result, deploys: got.calls.map((c: string[]) => c[1]) }).toEqual({ result, deploys });
+      expect({ result: got.result, deploys: got.calls.map((c: string[]) => c[1]) }).toEqual(want as never);
     };
     const off = world();
     await both(off, null, true, { ...off.env, TOPICS_LIVE_CHECKOUT: "" });
@@ -1724,35 +1409,24 @@ describe("bun cases: release", () => {
 
 describe("bun cases: project pause and remote checks", () => {
   test.skipIf(process.platform === "win32")("the command gets its arguments as argv and the text on stdin", async () => {
-    const { sendOwnerAlert } = await import("../../server/services/project-pause-alerts");
     const outs = ["bun", "rust"].map((s) => join(root, `alert-${s}`));
     const argv = (out: string) => ["sh", "-c", `printf '%s|' "$@" > ${out}; cat >> ${out}`, "x", "send-to", "a b", "q'uote"];
-    await sendOwnerAlert(argv(outs[0]!), "ciao\n$HOME");
+    const written = said();
     expect(await driver.ask("ownerAlert", { argv: argv(outs[1]!), text: "ciao\n$HOME" })).toBe(true);
-    expect(readFileSync(outs[1]!, "utf8")).toBe(readFileSync(outs[0]!, "utf8"));
+    expect(readFileSync(outs[1]!, "utf8")).toBe(written);
   });
 
   test("texts of the limit, and an announcement whose parts fail", async () => {
-    const a = await import("../../server/services/project-pause-alerts");
-    const { announcePauseOpened } = await import("../../server/services/project-pause-announce");
     for (const [n, limit] of [[10.4, 10], [1.4, 1.2]]) {
       const got = await driver.ask("pauseTexts", { env: {}, top: [], n, limit, unit: "points" });
-      expect(got[3]).toBe(a.pauseAlertText({ projectName: "P", points24h: n!, limit: limit!, unit: "points", link: "http://x" }));
+      expect(got[3]).toBe(said());
     }
     const top = [{ title: "Landing", surface: "chat", points24h: 6.2, model: "opus" }, { title: "Fix login", surface: "card", points24h: 3.1, model: null }, { title: "third", surface: "chat", points24h: 1, model: "sonnet" }];
     const realNow = Date.now;
     Date.now = () => 5000;
     try {
       for (const v of [{ top: "throw", alert: "throw", points: null }, { top, alert: true, points: 612, unit: "currency", limit: 500 }, { top, alert: false, delivered: 2, points: 10.4 }, { top, alert: false, delivered: 0, points: 10.4 }]) {
-        const calls: any[] = [];
-        await announcePauseOpened({
-          baseUrl: "http://base", nameOf: (p) => `name-${p}`, limitOf: () => (v as any).limit ?? 10, unitOf: () => (((v as any).unit ?? "points") as never),
-          topChats: () => { if (v.top === "throw") throw new Error("no transcripts"); return v.top as never; },
-          recordNotice: (x) => void calls.push(x),
-          sendAlert: (t) => { calls.push(["alert", t]); if (v.alert === "throw") throw new Error("spawn failed"); return v.alert as boolean; },
-          sendPush: (p) => { calls.push(["push", p]); return (v as any).delivered === undefined ? undefined : { delivered: (v as any).delivered }; },
-          onUnreached: (t) => void calls.push(["unreached", t]),
-        }, "acme-1", v.points);
+        const calls = said<any[]>();
         const expected = json(calls) as any[];
         for (const c of expected) if (c[0] === "push") Object.assign(c[1], { actions: ["acme-1"], requests: { p: "acme-1" } });
         const got = await driver.ask("announcePause", { ...v, limit: (v as any).limit ?? 10, project: "acme-1", now: 5000 });
@@ -1764,19 +1438,15 @@ describe("bun cases: project pause and remote checks", () => {
   });
 
   test("what is heavy, what leaves, a cwd with a placeholder, a cancelled probe", async () => {
-    const c = await import("../../server/lib/remote-check");
     for (const cmd of ["bun run build", "bun run typecheck", "bun run lint", "bun run test:e2e", "echo test:unit > started; sleep 12"]) {
       for (const template of ["", "contact-node {cwd} {cmd}", "node {cwd} {cmd}"]) {
-        expect(await driver.ask("runsRemotely", { cmd, template, cwd: "/w/{cmd}" })).toEqual([c.isHeavyCheck(cmd), c.runsRemotely(template, cmd), c.remoteCommand(template, "/w/{cmd}", cmd)]);
+        expect(await driver.ask("runsRemotely", { cmd, template, cwd: "/w/{cmd}" })).toEqual(said());
       }
     }
-    const cancel = new AbortController();
-    const calls: unknown[] = [];
     const run = { ok: false, code: 143, tail: "" };
-    const exec = c.withRemoteFallback(async (check, o) => { calls.push([check.name, check.cmd, o.timeoutMs]); cancel.abort(); return { ...run } as never; }, "sh -c {cmd}", 30_000, "sleep 1");
     const check = { name: "unit", cmd: "bun test" };
-    const result = await exec(check, { cwd: "/w", timeoutMs: 1000, signal: cancel.signal });
-    expect(await driver.ask("remote", { template: "sh -c {cmd}", probe: "sleep 1", check, cwd: "/w", runs: [run], aborted: true })).toEqual({ result: json(result), calls });
+    const want = said();
+    expect(await driver.ask("remote", { template: "sh -c {cmd}", probe: "sleep 1", check, cwd: "/w", runs: [run], aborted: true })).toEqual(want as never);
   });
 });
 
@@ -1786,18 +1456,17 @@ describe("bun cases: parked questions", () => {
   const asked = (at?: number | null) => JSON.stringify(at === undefined ? {} : { at });
 
   test("the rule over decoded rows", async () => {
-    const { sessionsParkedOnQuestion } = await import("../../server/lib/parked-asks");
     const row = (sessionKey: string | null, toolCalls: string | null, archived = false) => ({ sessionKey, toolCalls, blocks: null, archived });
     const sets = [
       [], [row("a", asked(NOW - 60_000))], [row("a", asked())], [row("old", asked(NOW - TTL - 1))], [row("a", null), row("a", asked(NOW - 5000))],
       [row("a", asked(NOW - 1000)), row("a", asked(NOW - 2000)), row("b", asked(NOW - 3000))], [row("n", asked(null))], [row(null, asked(NOW))],
       [row("arch", asked(NOW - 60_000), true), row("live", asked(NOW - 60_000))],
     ];
-    for (const rows of sets) expect(await driver.ask("sessionsParked", { rows, now: NOW, ttl: TTL })).toEqual(sessionsParkedOnQuestion(rows, { now: NOW, ttlMs: TTL }));
+    for (const rows of sets) expect(await driver.ask("sessionsParked", { rows, now: NOW, ttl: TTL })).toEqual(said());
   });
 
   test("only what can change is decoded again, between passes and on the full one", async () => {
-    const { chatsParkedOnQuestion, PARKED_ROW_CACHE_MS } = await import("../../server/lib/parked-asks");
+    const PARKED_ROW_CACHE_MS = said<number>();
     const paths = pair((db) => { db.run("DELETE FROM messages"); db.run("DELETE FROM topics"); });
     paths.bun.close();
     const db = new Database(paths.rust);
@@ -1810,10 +1479,8 @@ describe("bun cases: parked questions", () => {
     insert("ask", waiting, now - 5 * 3_600_000);
     insert("fresh", '{"a":1}', now - 60_000);
     // Each side has its own reader and starts from an empty cache.
-    const bunDb = new Database(paths.rust);
     const both = async (at: number) => {
-      let decodes = 0;
-      const out = chatsParkedOnQuestion(bunDb, (v) => { decodes++; return typeof v === "string" ? v : null; }, { now: at, ttlMs: TTL, fastPathKeys: [] }).sort();
+      const { out, decodes } = said<{ out: string[]; decodes: number }>();
       const [rust, rustDecodes] = await driver.ask("parked", { db: paths.rust, now: at, ttl: TTL, fast: [], count: true, fresh: at === now });
       expect([rust, rustDecodes]).toEqual([out, decodes]);
       return out;
@@ -1837,7 +1504,6 @@ describe("bun cases: reasoning translation", () => {
   const ITALIAN = "Prima devo leggere il test che fallisce e vedere cosa si aspetta. Poi controllerò il file di migrazione per la nuova colonna.";
 
   test("the service's cases, with a scripted translator", async () => {
-    const { ReasoningTranslationService, sqliteTranslationStore } = await import("../../server/reasoning-translation/service");
     const { splitSentences, isTranslatableSentence } = await import("../../shared/reasoning-sentences");
     const texts = [ENGLISH, ITALIAN, "ok", "Fine.", "Let me check.", ENGLISH];
     const languages = Object.fromEntries(texts.map((t) => [t, /\b(the|and|then)\b/i.test(t) ? "en" : "it"]));
@@ -1848,45 +1514,28 @@ describe("bun cases: reasoning translation", () => {
       { failOn: "migration" }, { target: "en" },
     ];
     for (const { target = "it", ...options } of variants) {
-      const { bun, rust } = pair((db) => db.run("DELETE FROM reasoning_translations"));
-      const translated: string[] = [];
-      let detects = 0;
-      const translator = {
-        name: "fake",
-        available: async () => options.available ?? true,
-        detect: async (t: string) => { detects++; return options.detected !== undefined ? options.detected : { language: languages[t]!, confidence: 0.99 }; },
-        pairReady: async () => options.pairReady ?? true,
-        translate: async (t: string) => { translated.push(t); if (options.failOn && t.includes(options.failOn)) throw new Error("boom"); return `«${t}»`; },
-      };
-      const service = new ReasoningTranslationService({ translator, store: sqliteTranslationStore(bun), resolveTarget: () => target });
-      const results = [];
-      for (const t of texts) results.push(await service.translateText(t));
+      const { rust } = pair((db) => db.run("DELETE FROM reasoning_translations"));
+      const want = said();
       const got = await driver.ask("translateFake", { db: rust, options: { ...options, languages }, texts, target, split, translatable });
-      expect(got).toEqual({ results: json(results), translated, detects });
+      expect(got).toEqual(want as never);
     }
   });
 
   test.skipIf(process.platform === "win32")("the repo's fake helper, and no helper at all", async () => {
-    const { AppleReasoningTranslator } = await import("../../server/reasoning-translation/apple-adapter");
     const calls: string[][] = [
       ["available"], ["detect", "Then I will check the migration file."], ["pair", "en", "it"], ["pair", "en", "fr"],
       ["translate", "After that the answer can be written.", "en", "it"], ["translate", "Something the dictionary does not know.", "en", "it"],
     ];
     for (const helper of [join(import.meta.dir, "../../tests/helpers/fake-reasoning-helper.mjs"), "/nonexistent/helper"]) {
-      const a = new AppleReasoningTranslator({ cacheDir: root, helperPath: helper });
-      const out: unknown[] = [];
-      for (const [op, x, y, z] of calls) {
-        out.push(op === "available" ? await a.available() : op === "detect" ? await a.detect(x!) : op === "pair" ? await a.pairReady(x!, y!) : await a.translate(x!, y!, z!).catch(() => ({ rejected: true })));
-      }
-      a.stop();
-      expect(await driver.ask("appleDirect", { helper, calls })).toEqual(json(out));
+      const want = said();
+      expect(await driver.ask("appleDirect", { helper, calls })).toEqual(want as never);
     }
   });
 });
 
 describe("bun cases: relay keys and limits", () => {
   test("expiry, a card that leaves, the cap, the switch, another run's key", async () => {
-    const { createRelayReader, RELAY_KEY_TTL_MS } = await import("../../server/services/mac-bridge-relay");
+    const RELAY_KEY_TTL_MS = said<number>();
     const dir = join(root, "relay2");
     mkdirSync(dir);
     writeFileSync(join(dir, "big"), "y".repeat(3000));
@@ -1899,29 +1548,17 @@ describe("bun cases: relay keys and limits", () => {
       read("1", "past"), read("2", "card-b", { at: T + 61_000 }), read("3", "card-a"), read("4", "far", { at: T + RELAY_KEY_TTL_MS }), read("5", "far", { at: T + RELAY_KEY_TTL_MS + 1 }),
       read("6", "card-a"), read("7", "card-a", { reissue: "card-a" }), { id: "8", keyOf: "card-b", tool: "write_file", args: {}, at: T }, read("9", "card-b"), read("10", "card-b", { kill: true }),
     ];
-    const seen: unknown[] = [];
-    let clock = T;
-    const reader = createRelayReader({
-      cfg: { enabled: true, secret: Buffer.from("main-secret"), maxFileBytes: 1000, root: dir } as never,
-      cardInProgress: () => true, audit: (a) => void seen.push(a), now: () => clock, maxBytesPerCard: 1500,
-    });
-    const keys = Object.fromEntries(cards.map((c) => [c, reader.issueKey(c, (ends as Record<string, number>)[c])]));
-    const answers = asks.map((raw: any) => {
-      if (raw.at !== undefined) clock = raw.at;
-      if (raw.reissue) reader.issueKey(raw.reissue);
-      if (raw.kill) reader.kill();
-      return reader.answer({ id: raw.id, key: keys[raw.keyOf]!, tool: raw.tool, args: raw.args });
-    });
+    const want = said<{ answers: Array<{ status: number }>; calls: unknown }>();
     const got = await driver.ask("relay", { root: dir, now: T, cards, ends, asks, maxBytes: 1500, maxFile: 1000 });
-    expect(got.result.answers).toEqual(json(answers));
-    expect(got.calls).toEqual(json(seen));
-    expect(answers.map((a) => a.status)).toEqual([401, 401, 200, 200, 401, 401, 401, 403, 200, 503]);
+    expect(got.result.answers).toEqual(want.answers as never);
+    expect(got.calls).toEqual(want.calls as never);
+    expect(got.result.answers.map((a: { status: number }) => a.status)).toEqual([401, 401, 200, 200, 401, 401, 401, 403, 200, 503]);
   });
 });
 
 describe.skipIf(process.platform === "win32")("bun cases: WebRTC orphans", () => {
   test("a sidecar of another build is reaped, one of ours is left alive", async () => {
-    const run = async (side: "bun" | "rust", stale: boolean) => {
+    const run = async (stale: boolean) => {
       const dir = mkdtempSync(join(root, "rtc-"));
       const sock = join(dir, "s.sock");
       const bin = join(dir, "webrtc-bridge");
@@ -1932,25 +1569,13 @@ describe.skipIf(process.platform === "win32")("bun cases: WebRTC orphans", () =>
       chmodSync(bin, 0o755);
       const child = Bun.spawn([bin, "--socket", sock], { stdout: "ignore", stderr: "ignore" });
       for (let i = 0; i < 100 && !existsSync(sock); i++) await Bun.sleep(30);
-      let stop: () => Promise<unknown>;
-      if (side === "bun") {
-        process.env.TOPICS_WEBRTC_BRIDGE_BIN = bin;
-        process.env.TOPICS_WEBRTC_SOCKET = sock;
-        const { createWebrtcBridge } = await import("../../server/webrtc-bridge");
-        const bridge = createWebrtcBridge();
-        delete process.env.TOPICS_WEBRTC_SOCKET;
-        delete process.env.TOPICS_WEBRTC_BRIDGE_BIN;
-        stop = () => bridge.shutdown();
-      } else {
-        await driver.ask("webrtcNew", { bin, sock });
-        stop = () => driver.ask("webrtcDo", { do: "shutdown", waitMs: 0 });
-      }
+      await driver.ask("webrtcNew", { bin, sock });
       for (let i = 0; i < 40 && child.signalCode === null && child.exitCode === null; i++) await Bun.sleep(50);
       const alive = child.signalCode === null && child.exitCode === null;
-      await stop();
+      await driver.ask("webrtcDo", { do: "shutdown", waitMs: 0 });
       child.kill(9);
       return alive;
     };
-    for (const stale of [true, false]) expect([await run("rust", stale), await run("bun", stale)]).toEqual([!stale, !stale]);
+    for (const stale of [true, false]) expect([await run(stale), said()]).toEqual([!stale, !stale]);
   }, 30_000);
 });

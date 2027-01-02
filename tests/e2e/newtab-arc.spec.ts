@@ -285,8 +285,9 @@ test.describe("newtab-arc", () => {
     await expect(tab.getByTestId("browser-tab-reload"), "nothing to reload").toHaveCount(0);
     await expect(tab.locator(".tab-extras"), "no page, no page commands").toHaveCount(0);
     const inColumn = page.locator('[data-row-name="browser"]').filter({ hasText: (await tab.innerText()).trim() });
-    await expect(inColumn.locator("xpath=..").locator("svg.lucide-plus")).toHaveCount(1);
-    await expect(inColumn.locator("xpath=..").locator("svg.lucide-globe")).toHaveCount(0);
+    const row = page.locator(".row-card").filter({ has: inColumn });
+    await expect(row.locator("svg.lucide-plus")).toHaveCount(1);
+    await expect(row.locator("svg.lucide-globe")).toHaveCount(0);
   });
 
   test("NEWTAB-ARC-01c: the agents are one box, only the installed ones, the last used first", async ({ page, browserProcessPageV2 }) => {
@@ -695,6 +696,8 @@ test.describe("newtab-arc", () => {
     const input = over(page).getByTestId("browser-new-tab-input");
     await page.keyboard.press("Meta+p");
     await input.fill("guide");
+    // The key closes a field that was drawn (CMD-01): a hand is never faster than two frames, this test was.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.keyboard.press("Meta+p");
     await expect(over(page)).toHaveCount(0);
     await page.keyboard.press("Meta+k");

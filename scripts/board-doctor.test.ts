@@ -550,26 +550,11 @@ describe("documented-parameter-not-declared", () => {
     expect(runChecks(input({ documentedParams: [cieco] }), only("documented-parameter-not-declared"))).toHaveLength(0);
   });
 
-  it("declaredToolParams conta le graffe, e non sconfina nel tool successivo", () => {
-    // Il primo tool NON ha proprieta'. Una regex sul blocco gli attribuiva
-    // quelle del secondo: tre falsi allarmi su quattro, misurati.
-    const src = `
-  {
-    name: "list_processes",
-    inputSchema: { type: "object", properties: {} },
-  },
-  {
-    name: "read_process_output",
-    inputSchema: {
-      type: "object",
-      properties: {
-        process_id: { type: "string", description: "id" },
-        offset: { type: "number", description: "n" },
-      },
-      required: ["process_id"],
-    },
-  },`;
-    const got = declaredToolParams(src);
+  it("declaredToolParams reads the catalog, a tool without properties included", () => {
+    const got = declaredToolParams(JSON.stringify({ tools: [
+      { name: "list_processes", inputSchema: { type: "object" } },
+      { name: "read_process_output", inputSchema: { type: "object", properties: { process_id: {}, offset: {} } } },
+    ] }));
     expect(got.get("list_processes")).toEqual([]);
     expect(got.get("read_process_output")).toEqual(["process_id", "offset"]);
   });

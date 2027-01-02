@@ -44,10 +44,30 @@ fn answer(calls: &[(&str, Value)]) -> String {
 
 /// The model API: the first request gets the calls, the rest an answer.
 async fn stub(calls: Vec<(&'static str, Value)>) -> String {
+    served(vec![answer(&calls).into(), answer(&[]).into()]).await.0
+}
+
+/// One answer of the model API.
+#[derive(Clone)]
+struct Served {
+    body: String,
+    /// The bytes that leave before the connection closes, of the length announced.
+    sent: usize,
+}
+
+impl From<String> for Served {
+    fn from(body: String) -> Self {
+        Self { sent: body.len(), body }
+    }
+}
+
+/// The model API answering in order, the last one for good; and the messages each request carried.
+async fn served(answers: Vec<Served>) -> (String, Arc<Mutex<Vec<Value>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move {
-        let mut served = 0;
         loop {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = Vec::new();
@@ -66,18 +86,22 @@ async fn stub(calls: Vec<(&'static str, Value)>) -> String {
                 }
             }
             let messages = request.starts_with(b"POST /v1/messages");
-            let body = if messages {
-                served += 1;
-                answer(if served == 1 { &calls } else { &[] })
+            let Served { body, sent } = if messages {
+                let text = String::from_utf8_lossy(&request);
+                let spec: Value = text.split_once("\r\n\r\n").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or_default();
+                let mut asked = seen.lock().unwrap();
+                asked.push(spec["messages"].clone());
+                answers[(asked.len() - 1).min(answers.len() - 1)].clone()
             } else {
-                "{}".into()
+                "{}".to_string().into()
             };
             let kind = if messages { "text/event-stream" } else { "application/json" };
             let head = format!("HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n", body.len());
-            let _ = socket.write_all(format!("{head}{body}").as_bytes()).await;
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(&body.as_bytes()[..sent]).await;
         }
     });
-    url
+    (url, asked)
 }
 
 fn git(dir: &Path, args: &[&str]) {
@@ -245,3 +269,7 @@ fn end_daemon(app: &App) {
 #[cfg(unix)]
 #[path = "stall_tests.rs"]
 mod stall;
+
+#[cfg(unix)]
+#[path = "dropped_stream_tests.rs"]
+mod dropped_stream;

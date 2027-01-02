@@ -54,21 +54,3 @@ describe('on screen', () => {
     expect(holding('client/src', /data-testid="session-message"/)).toEqual(['client/src/components/Chat/SessionMessage.tsx']);
   });
 });
-
-describe('on the server', () => {
-  test('a row another session wrote is written in one place, with its route', () => {
-    const writers = holding('server', /kind: ["']agent-message["']/);
-    expect(writers).toEqual(['server/lib/user-row-marks.ts']);
-    for (const mark of code(writers[0]!).match(/kind: ["']agent-message["'][^}]*\}/g)!) expect(mark).toContain('route: origin.route');
-  });
-
-  test('every request the server builds on behalf of a session declares who sends it', () => {
-    // The paths that open a turn with another session's words.
-    for (const path of ['server/lib/native-subagents.ts', 'server/schedule/agent-action.ts', 'server/services/card-outcome-wake.ts']) {
-      expect(code(path)).toContain('declareSender(');
-    }
-    // A sender is worked out by the route module: no route composes one by hand.
-    const composed = holding('server', /kind: ["'](?:chat|channel|subagent|unknown)["'],\s*id:/).filter((p) => /MessageParty|MessageRoute|DeclaredSender/.test(code(p)));
-    expect(composed).toEqual(['server/lib/message-route.ts']);
-  });
-});

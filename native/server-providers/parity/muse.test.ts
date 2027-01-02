@@ -1,6 +1,7 @@
 /**
- * The muse group against `src/muse`: the same inputs to Bun's code and to the
- * Rust driver.
+ * The muse group of `src/muse` against what Bun's `muse` provider answered on
+ * the same inputs, recorded in `muse.cases.json`; the turns drive the fake CLI
+ * of `fake-muse.ts`.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
@@ -8,67 +9,44 @@
  * @covers RUSTSRV-01, MUSE-02, MUSE-03, MUSE-04, MUSE-05, MCPSRV-02, CCLI-11
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../../../scripts/lib/db/db";
-import { writeAgentToolsSettings } from "../../../server/lib/agent-tools-settings";
-import { _resetMuseBinCache } from "../../../server/lib/muse-bin";
-import { freshSessionPreamble } from "../../../server/providers/handoff";
-import { isColdBootServer, resolveInheritedMcp } from "../../../server/providers/mcp-inheritance";
-import { MuseProvider, buildSafeEnv, extractMuseTerminal, findStalledStep, museAuthPath, museHasStoredSession, museSessionLogExists, parseMuseOneShotJsonl, resolveMuseInvocation } from "../../../server/providers/muse";
-import { buildMuseArgs, buildMuseSingleShotArgs } from "../../../server/providers/muse/args";
-import { mergeMuseSettings, stageMuseConfig } from "../../../server/providers/muse/mcp-config";
-import { museContextWindows, museDefaultModel, museModelInfo, readMuseConfiguredModel, readMuseModels } from "../../../server/providers/muse/models";
-import type { StreamHandler } from "../../../server/providers/types";
-import { bunAnswer, startDriver } from "./harness";
+import { recordedCases } from "../../recorded";
+import { caseKey, startDriver } from "./harness";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "muse-parity-")));
 const driver = startDriver();
-const ENV_KEYS = ["HOME", "PATH", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "MUSE_BIN", "MUSE_AUTH_PATH", "META_API_KEY", "MUSE_STEP_TIMEOUT_MS",
-  "MUSE_STEP_CHECK_MS", "APP_DATA_DIR", "TOPICS_MCP_CONFIG_FILE", "TOPICS_SESSION_MCP_ALLOW", "TOPICS_SESSION_MCP_DENY",
-  "TOPICS_SESSION_MCP_INHERIT_ALL", "TOPICS_SESSION_MCP_COLDBOOT_OK"];
-const saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-
-/** Sets exactly these of the watched variables, on this side of the test. */
-function withEnv<T>(env: Record<string, string>, run: () => T): T {
-  const before = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-  const set = (values: Record<string, string | undefined>) => {
-    for (const k of ENV_KEYS) {
-      if (values[k] === undefined) delete process.env[k];
-      else process.env[k] = values[k];
-    }
-  };
-  set(env);
-  try { return run(); } finally { set(before); }
-}
-
-beforeAll(() => { initDatabase(join(import.meta.dir, "../../.."), root); });
+const cases = recordedCases(import.meta.path, { root });
+const named = (op: string, input: unknown) => caseKey(op, input, { root });
 afterAll(() => {
   driver.stop();
-  for (const [k, v] of Object.entries(saved)) {
-    if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
-  }
-  _resetMuseBinCache();
-  closeDatabase();
   rmSync(root, { recursive: true, force: true });
 });
 
-async function same(op: string, input: unknown, run: () => unknown) {
-  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...(await bunAnswer(run)) });
+async function same(op: string, input: unknown) {
+  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...cases.take<object>(named(op, input)) });
 }
 
-/** Both sides must fail; the words of a JavaScript TypeError are not compared. */
-async function bothThrow(op: string, input: unknown, run: () => unknown) {
-  expect({ input, bun: !!(await bunAnswer(run)).err, rust: !!(await driver.ask(op, input)).err }).toEqual({ input, bun: true, rust: true });
+/** Rust must fail where Bun did; the words of a JavaScript TypeError are not compared. */
+async function bothThrow(op: string, input: unknown) {
+  const bunThrew = cases.take<boolean>(named(op, input));
+  expect(bunThrew).toBe(true);
+  expect({ input, rust: !!(await driver.ask(op, input)).err }).toEqual({ input, rust: bunThrew });
 }
 
+const made: Record<string, number> = {};
 function folder(name: string, files: Record<string, string> = {}): string {
-  const dir = mkdtempSync(join(root, `${name}-`));
+  const dir = join(root, `${name}-${(made[name] = (made[name] ?? 0) + 1)}`);
+  mkdirSync(dir);
   for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text);
   return dir;
 }
+
+/** The variables of the pruned environment that are held to Bun's. */
+const WATCHED = ["HOME", "PATH", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "MUSE_BIN", "MUSE_AUTH_PATH", "META_API_KEY", "MUSE_STEP_TIMEOUT_MS",
+  "MUSE_STEP_CHECK_MS", "APP_DATA_DIR", "TOPICS_MCP_CONFIG_FILE", "TOPICS_SESSION_MCP_ALLOW", "TOPICS_SESSION_MCP_DENY",
+  "TOPICS_SESSION_MCP_INHERIT_ALL", "TOPICS_SESSION_MCP_COLDBOOT_OK"];
 
 describe("argv", () => {
   test("chat turns and one-shots", async () => {
@@ -76,8 +54,8 @@ describe("argv", () => {
       for (const approvalMode of [undefined, "auto", "full-access"]) {
         for (const reasoningEffort of [null, "low"]) {
           const opts = { sessionId: "sid", promptFile: "/tmp/p.md", model, approvalMode, reasoningEffort, workspace: model === "" ? "" : "/tmp/w" };
-          await same("muse.buildArgs", opts, () => buildMuseArgs(opts));
-          await same("muse.buildSingleShot", opts, () => buildMuseSingleShotArgs(opts));
+          await same("muse.buildArgs", opts);
+          await same("muse.buildSingleShot", opts);
         }
       }
     }
@@ -102,13 +80,13 @@ describe("wire", () => {
       line("run.usage", { models: [] }),
       line("run.usage", { models: [[1]] }),
     ];
-    for (const stdout of cases) await same("muse.parseOneShot", { stdout }, () => parseMuseOneShotJsonl(stdout));
+    for (const stdout of cases) await same("muse.parseOneShot", { stdout });
   });
 
   test("the closing event", async () => {
     for (const payload of [{}, { terminal: "completed", text: "t", reason: null }, { terminal: "", text: 3, reason: ["a"] }, { terminal: 4, reason: 0 }]) {
       for (const type of ["run.terminal.completed", "run.terminal.", "run.other"]) {
-        await same("muse.extractTerminal", { payload, type }, () => extractMuseTerminal(payload, type));
+        await same("muse.extractTerminal", { payload, type });
       }
     }
   });
@@ -131,30 +109,8 @@ describe("wire", () => {
       [task(`${P}proposed`, "m", { task_kind: "model.x" }), task(`${P}started`, "m", {}), task(`${P}failed`, "never", {}), ev("task.lifecycle.proposed", { task_id: "n" }),
         ev("runtime.command.accepted", {}), ev("something.new", {}), { nope: true }, ev("run.output.delta", "text"), ev(3, {})],
     ];
-    type State = { model?: string; terminal?: unknown; toolTasks: Map<string, unknown>; callToTask: Map<string, string>; aborted: boolean; startedAt: number };
     for (const events of tapes) {
-      await same("muse.route", { events }, () => {
-        const out: unknown[] = [];
-        const surfaced: Array<string | null> = [];
-        const handler = {
-          onTextDelta: (text: string, fullText: string) => out.push({ type: "textDelta", text, fullText }),
-          onToolStart: (toolCallId: string, name: string) => out.push({ type: "toolStart", toolCallId, name }),
-          onToolUpdate: (toolCallId: string, partialResult: string) => out.push({ type: "toolUpdate", toolCallId, partialResult }),
-          onToolResult: (toolCallId: string, r: string, isError: boolean) => out.push({ type: "toolResult", toolCallId, result: r, isError }),
-        } as unknown as StreamHandler;
-        const provider = new MuseProvider({ type: "muse" }) as unknown as {
-          sessionState: Map<string, State>; routeMuseEvent: (k: string, e: unknown, h: StreamHandler, f: string) => string | null;
-        };
-        const state: State = { aborted: false, startedAt: 0, toolTasks: new Map(), callToTask: new Map() };
-        provider.sessionState.set("s", state);
-        let full = "";
-        for (const event of events) {
-          const text = provider.routeMuseEvent("s", event, handler, full);
-          full += text ?? "";
-          surfaced.push(text);
-        }
-        return { events: out, surfaced, terminal: state.terminal ?? null, model: state.model ?? null };
-      });
+      await same("muse.route", { events });
     }
   });
 
@@ -162,10 +118,10 @@ describe("wire", () => {
     const t = (name: string, started: boolean, closed: boolean, startedAt?: number) => ({ name, started, closed, ...(startedAt === undefined ? {} : { startedAt }) });
     const tasks = [t("a", false, false, 0), t("b", true, true, 0), t("c", true, false), t("d", true, false, 100), t("e", true, false, 0)];
     for (const [now, cap] of [[100, 50], [200, 50], [200, 200], [151, 50]]) {
-      await same("muse.stalled", { tasks, now, cap }, () => findStalledStep(tasks, now!, cap!));
+      await same("muse.stalled", { tasks, now, cap });
     }
     for (const storedSessionId of [null, "", "sid"]) {
-      for (const logExists of [true, false]) await same("muse.resume", { storedSessionId, logExists }, () => resolveMuseInvocation({ storedSessionId, logExists }));
+      for (const logExists of [true, false]) await same("muse.resume", { storedSessionId, logExists });
     }
   });
 });
@@ -176,7 +132,7 @@ describe("files and environment", () => {
     mkdirSync(join(data, "muse/sessions/.msp-view-v1/here"), { recursive: true });
     for (const env of [{ XDG_DATA_HOME: data }, { XDG_DATA_HOME: folder("empty") }, { HOME: data }]) {
       for (const sessionId of ["here", "gone", "/here", "../x"]) {
-        await same("muse.logExists", { env, sessionId }, () => withEnv(env, () => museSessionLogExists(sessionId)));
+        await same("muse.logExists", { env, sessionId });
       }
     }
     const auth = folder("auth", {
@@ -187,17 +143,17 @@ describe("files and environment", () => {
     for (const file of ["ok.json", "none.json", "empty.json", "null.json", "bad.json", "absent.json"]) {
       for (const env of [{}, { META_API_KEY: "k" }, { META_API_KEY: "" }]) {
         const authPath = join(auth, file);
-        await same("muse.hasSession", { env, authPath }, () => withEnv(env, () => museHasStoredSession(authPath)));
+        await same("muse.hasSession", { env, authPath });
       }
     }
     for (const env of [{ HOME: "/h" }, { MUSE_AUTH_PATH: "/a.json", HOME: "/h" }, { XDG_CONFIG_HOME: "/c", HOME: "/h" }]) {
-      await same("muse.authPath", { env }, () => withEnv(env, () => museAuthPath()));
+      await same("muse.authPath", { env });
     }
     for (const env of [{ HOME: "/h", PATH: "/usr/bin::/bin" }, { HOME: "/h", PATH: "/h/bin:/usr/bin::" }, { HOME: "/h" }, { PATH: "/usr/bin" }]) {
       const full = { ...env, XDG_DATA_HOME: "/d", META_API_KEY: "" };
-      // Bun reads the process: only the watched variables are compared.
-      const mine = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([k]) => ENV_KEYS.includes(k)));
-      expect(mine((await driver.ask("muse.safeEnv", { env: full })).ok as Record<string, string>)).toEqual(mine(withEnv(full, () => buildSafeEnv())));
+      // Bun read the process: only these variables were compared.
+      const mine = (all: Record<string, string>) => Object.fromEntries(Object.entries(all).filter(([k]) => WATCHED.includes(k)));
+      expect(mine((await driver.ask("muse.safeEnv", { env: full })).ok as Record<string, string>)).toEqual(cases.take(named("muse.safeEnv", full)));
     }
   });
 
@@ -215,43 +171,33 @@ describe("files and environment", () => {
       folder("catalog", { "a.json": JSON.stringify({ rows: [rows[0]] }) }),
     ];
     for (const dir of dirs) {
-      await same("muse.models", { dir }, () => readMuseModels(dir));
-      await same("muse.modelInfo", { dir }, () => museModelInfo(readMuseModels(dir)));
-      await same("muse.windows", { dir }, () => museContextWindows(readMuseModels(dir)));
+      await same("muse.models", { dir });
+      await same("muse.modelInfo", { dir });
+      await same("muse.windows", { dir });
       for (const configured of [null, "", "muse-spark-1.2", "ghost"]) {
-        await same("muse.default", { dir, configured }, () => museDefaultModel(configured, readMuseModels(dir)));
+        await same("muse.default", { dir, configured });
       }
     }
     const settings = folder("settings", { "a.json": `{"model":" m "}`, "b.json": `{"model":" "}`, "c.json": `{"model":3}`, "d.json": "null", "e.json": "{" });
     for (const file of ["a.json", "b.json", "c.json", "d.json", "e.json", "none.json"]) {
       const path = join(settings, file);
-      await same("muse.configured", { path }, () => readMuseConfiguredModel(path));
+      await same("muse.configured", { path });
     }
   });
 
   test("the staged settings", async () => {
     const bridge = { transport: "stdio", command: "bun", args: ["x"] };
     const reals: unknown[] = [{}, { model: "m", mcpServers: { exa: { url: "u" }, topics: { command: "old" } }, z: 1 }, { mcpServers: "ab" }, { mcpServers: null }, { mcpServers: [1, 2] }, [1, 2], 5, "hi"];
-    for (const real of reals) await same("muse.merge", { real, bridge }, () => mergeMuseSettings(real as Record<string, unknown>, bridge));
-    await bothThrow("muse.merge", { real: null, bridge }, () => mergeMuseSettings(null as never, bridge));
+    for (const real of reals) await same("muse.merge", { real, bridge });
+    await bothThrow("muse.merge", { real: null, bridge });
 
     for (const text of [`{"model":"m","mcpServers":{"exa":{"url":"u"}}}`, "not json", "[1]", undefined]) {
       const dir = folder("real", text === undefined ? {} : { "settings.json": text, "auth.json": "{}" });
       if (text !== undefined) mkdirSync(join(dir, "skills"));
-      await same("muse.stage", { dir, bridge }, () => {
-        const { configHome, cleanup } = stageMuseConfig(bridge, dir);
-        const inside = join(configHome, "muse");
-        const out = {
-          settings: readFileSync(join(inside, "settings.json"), "utf8"),
-          mode: statSync(join(inside, "settings.json")).mode & 0o777,
-          links: ["auth.json", "trust.json", "skills"].filter((n) => existsSync(join(inside, n)) && lstatSync(join(inside, n)).isSymbolicLink()),
-        };
-        cleanup();
-        return out;
-      });
+      await same("muse.stage", { dir, bridge });
     }
     const broken = folder("real", { "settings.json": "null" });
-    await bothThrow("muse.stage", { dir: broken, bridge }, () => stageMuseConfig(bridge, broken));
+    await bothThrow("muse.stage", { dir: broken, bridge });
   });
 });
 
@@ -273,19 +219,18 @@ describe("MCP inheritance", () => {
       { TOPICS_SESSION_MCP_COLDBOOT_OK: "1" }, { TOPICS_SESSION_MCP_INHERIT_ALL: "1" },
     ];
     for (const [parked, gateway] of [[[], false], [["parked"], true]] as const) {
-      withEnv({ APP_DATA_DIR: appData }, () => {
-        writeAgentToolsSettings({ parkedMcp: [...parked] });
-        writeFileSync(join(appData, "mcp-gateway.json"), JSON.stringify({ children: gateway ? [{ name: "c", url: "u" }] : [] }));
-      });
+      // The person's settings file, as the app writes it.
+      writeFileSync(join(appData, "agent-tools.json"), JSON.stringify({ extraMcpFiles: [], extraSkillDirs: [], parkedMcp: parked, agentFilters: {} }, null, 2));
+      writeFileSync(join(appData, "mcp-gateway.json"), JSON.stringify({ children: gateway ? [{ name: "c", url: "u" }] : [] }));
       for (const file of ["a.json", "null.json", "bad.json", "array.json", "none.json", "absent.json"]) {
         for (const extra of envs) {
           const env = { ...extra, TOPICS_MCP_CONFIG_FILE: config + file, APP_DATA_DIR: appData };
-          await same("muse.inherit", { env, parked, gateway }, () => withEnv(env, () => resolveInheritedMcp()));
+          await same("muse.inherit", { env, parked, gateway });
         }
       }
       const home = folder("home", { ".claude.json": JSON.stringify({ mcpServers: { a: {} } }) });
       for (const env of [{ HOME: home, APP_DATA_DIR: appData }, { APP_DATA_DIR: appData }] as Array<Record<string, string>>) {
-        await same("muse.inherit", { env, parked, gateway }, () => withEnv(env, () => resolveInheritedMcp()));
+        await same("muse.inherit", { env, parked, gateway });
       }
     }
   });
@@ -293,10 +238,10 @@ describe("MCP inheritance", () => {
   test("cold boot", async () => {
     for (const def of [null, "npx -y w", {}, { command: "npx" }, { command: "npx", args: "x" }, { type: "http", command: "npx", args: ["-y"] },
       { type: "", command: "npx", args: ["-y"] }, { command: "npm", args: ["-y"] }, { command: "", args: ["-y"] }, ...Object.values(servers)]) {
-      await same("muse.coldBoot", { def }, () => isColdBootServer(def));
+      await same("muse.coldBoot", { def });
     }
     // A Bun defect, kept: a `command` that is not a string throws.
-    await bothThrow("muse.coldBoot", { def: { command: 5 } }, () => isColdBootServer({ command: 5 }));
+    await bothThrow("muse.coldBoot", { def: { command: 5 } });
   });
 });
 
@@ -317,70 +262,24 @@ describe("turns against a fake CLI", () => {
 
   beforeAll(() => {
     bin = join(root, "fake-muse");
-    writeFileSync(bin, `#!/usr/bin/env bash\nexec "${process.execPath}" "${join(import.meta.dir, "../../../server/providers/muse/fake-muse.fixture.ts")}" "$@"\n`);
+    writeFileSync(bin, `#!/usr/bin/env bash\nexec "${process.execPath}" "${join(import.meta.dir, "fake-muse.ts")}" "$@"\n`);
     chmodSync(bin, 0o755);
     env = { PATH: process.env.PATH!, HOME: root, XDG_DATA_HOME: join(root, "xdg"), XDG_CONFIG_HOME: join(root, "cfg") };
   });
-
-  async function bunTurns(key: string, stored: string | null, turns: Turn[], extra: Record<string, string>, cli: string, lingerMs: number) {
-    const previous = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
-    for (const k of ENV_KEYS) delete process.env[k];
-    Object.assign(process.env, env, extra, { MUSE_BIN: cli });
-    _resetMuseBinCache();
-    const now = new Date().toISOString();
-    const db = getDatabase();
-    db.prepare("INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES (?, 'T', ?, ?, ?, ?)").run(key, key, key, now, now);
-    if (stored) db.prepare("INSERT INTO muse_sessions (session_key, muse_session_id, created_at, updated_at) VALUES (?, ?, ?, ?)").run(key, stored, now, now);
-    const provider = new MuseProvider({ type: "muse", defaultWorkspace: root });
-    provider.start();
-    const out: unknown[] = [];
-    try {
-      for (const turn of turns) {
-        const events: unknown[] = [];
-        let end!: () => void;
-        const ended = new Promise<void>((resolve) => { end = resolve; });
-        const push = (e: unknown, last = false) => { events.push(JSON.parse(JSON.stringify(e))); if (last) end(); };
-        const handler: StreamHandler = {
-          onTextDelta: (text, fullText) => {
-            push({ type: "textDelta", text, fullText });
-            if (turn.abortOn && text.includes(turn.abortOn)) void provider.abort(key);
-          },
-          onToolStart: (toolCallId, name) => push({ type: "toolStart", toolCallId, name }),
-          onToolUpdate: (toolCallId, partialResult) => push({ type: "toolUpdate", toolCallId, partialResult }),
-          onToolResult: (toolCallId, result, isError) => push({ type: "toolResult", toolCallId, result, isError }),
-          onDone: (message) => push({ type: "done", message }, true),
-          onAborted: (message) => push({ type: "aborted", message }, true),
-          onError: (error) => push({ type: "error", error }, true),
-        };
-        await provider.sendChat(key, turn.message, handler, { history: turn.history });
-        await ended;
-        await Bun.sleep(lingerMs);
-        const row = db.prepare("SELECT muse_session_id AS id FROM muse_sessions WHERE session_key = ?").get(key) as { id: string } | null;
-        out.push({ ...steady(events, row?.id ?? null), owns: provider.ownsSession(key) });
-      }
-    } finally {
-      await provider.stop();
-      for (const k of ENV_KEYS) {
-        if (previous[k] === undefined) delete process.env[k];
-        else process.env[k] = previous[k];
-      }
-    }
-    return out;
-  }
 
   async function sameTurns(turns: Turn[], opts: { stored?: string; extra?: Record<string, string>; cli?: string; lingerMs?: number } = {}) {
     const key = `topic:muse-parity-${++n}`;
     const cli = opts.cli ?? bin;
     const lingerMs = opts.lingerMs ?? 0;
-    const bun = await bunTurns(key, opts.stored ?? null, turns, opts.extra ?? {}, cli, lingerMs);
     const withHistory = turns.find((t) => t.history)?.history ?? [];
     const answer = await driver.ask("muse.turns", {
       bin: cli, sessionKey: key, workspace: root, stored: opts.stored ?? null, turns, lingerMs,
-      env: { ...env, ...opts.extra }, preamble: freshSessionPreamble(`${key}-none`, withHistory),
+      env: { ...env, ...opts.extra }, preamble: cases.take<string>(named("preamble", withHistory)),
     });
     expect(answer.err).toBeUndefined();
+    const expected = cases.take(named("muse.turns", { turns, opts }));
     const rust = (answer.ok as Array<{ events: unknown[]; stored: string | null; owns: boolean }>).map((t) => ({ ...steady(t.events, t.stored), owns: t.owns }));
-    expect(rust).toEqual(bun as never);
+    expect(rust).toEqual(expected as never);
     return rust;
   }
 
@@ -431,24 +330,16 @@ describe("turns against a fake CLI", () => {
       return path;
     };
     const messages = [{ role: "system", content: "s" }, { role: "assistant", content: "a" }, { role: "user", content: "u" }];
-    const cases = [
+    const inputs = [
       // Answers with its argv (without the temporary path) and the prompt it read.
       [cli("one-echo", `for a; do last="$a"; done; echo "$1 $2 $3 $4 $5"; cat "$last"`), undefined],
       [cli("one-fail", "echo nope >&2; exit 7"), undefined],
       [cli("one-slow", "sleep 5"), 200],
     ] as const;
-    for (const [path, timeoutMs] of cases) {
-      const before = process.env.MUSE_BIN;
-      process.env.MUSE_BIN = path;
-      _resetMuseBinCache();
-      const bun = await new MuseProvider({ type: "muse", defaultWorkspace: root }).complete(messages as never, { timeoutMs })
-        .then((v) => ({ ok: JSON.parse(JSON.stringify(v)) }), (e: Error) => ({ err: e.message }));
-      if (before === undefined) delete process.env.MUSE_BIN;
-      else process.env.MUSE_BIN = before;
+    for (const [path, timeoutMs] of inputs) {
       // `high` is what Bun's effort resolver answers with no override.
       const rust = await driver.ask("muse.complete", { bin: path, env, messages, timeoutMs, effort: "high" });
-      expect(rust).toEqual(bun as never);
+      expect(rust).toEqual(cases.take(named("muse.complete", { path, timeoutMs })) as never);
     }
-    _resetMuseBinCache();
   }, 30000);
 });

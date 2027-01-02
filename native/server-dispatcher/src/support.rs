@@ -61,6 +61,16 @@ fn object_values(map: &Map<String, Value>) -> impl Iterator<Item = &Value> {
     numbered.into_iter().map(|e| e.1).chain(map.iter().filter(move |(k, _)| index(k).is_none()).map(|e| e.1))
 }
 
+/// `shared/command-preview.ts`: how much of a command leaves the server, as in
+/// the history of a chat.
+pub const COMMAND_PREVIEW_CHARS: usize = 2_048;
+
+/// The command among a tool's arguments, cut to what travels and with its lines.
+pub fn command_preview(input: &Value) -> Option<String> {
+    let command = js_trim(input["command"].as_str()?);
+    (!command.is_empty()).then(|| utf16_prefix(command, COMMAND_PREVIEW_CHARS))
+}
+
 /// The one line that says what a tool is doing, taken from its input.
 pub fn summarize_tool_input(name: &str, input: &Value) -> Option<String> {
     let text = |v: &Value| v.as_str().filter(|s| !js_trim(s).is_empty()).map(cut);
@@ -128,6 +138,10 @@ pub const HEAVY_MAX_OWN_LOAD_PER_CORE: f64 = 0.5;
 pub const HEAVY_HOLD_MAX_MS: i64 = 15 * 60_000;
 pub const RESUME_SLOT_RETRY_MS: i64 = 5_000;
 pub const HELD_RESUME_REFRESH_MS: i64 = 60_000;
+/// A held resume keeps the words on its row this long while its wait stands.
+pub const HELD_RESUME_WORDS_MS: i64 = 5 * 60_000;
+/// A worktree reading younger than this answers "it stays here" without asking git again.
+pub const HELD_WORKTREE_REREAD_MS: i64 = 60_000;
 
 static FIGURES: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[0-9]+(?:[.,][0-9]+)*").ok());
 
@@ -143,8 +157,9 @@ pub fn hold_key(kind: Option<&str>, reason: Option<&str>, floor: Option<&str>) -
 }
 
 /// The openings of every sentence a held resume can write.
-pub const RESUME_WAIT_OPENINGS: [&str; 15] = [
+pub const RESUME_WAIT_OPENINGS: [&str; 17] = [
     "Memoria quasi finita:", "Memoria in risalita:", "Memoria: la sto misurando", "Memoria oltre la soglia", // allow-italian: sentence openings
+    "Tetto di consumo giornaliero raggiunto", "Tetto di consumo per card raggiunto", // allow-italian: sentence openings
     "Disco quasi pieno:", "Tetto di spesa giornaliero raggiunto", "Tetto di spesa per card raggiunto:", // allow-italian: sentence openings
     "Topics usa ", "Topics è al tetto di memoria", "Non c'è memoria per un altro agent:", // allow-italian: sentence openings
     "Riavvio del server in arrivo (", "In attesa di uno slot:", "In pausa:", // allow-italian: sentence openings

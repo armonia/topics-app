@@ -1,6 +1,7 @@
 //! Is it the person who asks? `server/lib/person-signature.ts` with the signer
 //! rules of the shared crate and the key stores of the system crate behind its port.
 
+use topics_server_fleet::primary::order::Order;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::http::HeaderMap;
@@ -144,6 +145,37 @@ impl Person {
         verdict.unwrap_or(false)
     }
 
+    /// As `signed`, but only a key an administrator installed, or a passkey:
+    /// for what moves the whole installation to another computer. Blocking.
+    pub fn signed_by_installed_key(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
+        let request = PersonRequest::new(method, &format!("http://localhost{target}"), headers_of(headers), Some(body.to_vec()), false);
+        let home = Self::home();
+        self.prepare(&request.headers);
+        let installed = self.keys().installed();
+        let verdict = self.app.ctx.db.read_blocking(|db| {
+            let context = PersonContext { db: Some(db), home: &home, now: now_ms() as f64, require_signature: None };
+            Ok(person_signature::is_signed_with(&request, &context, self, installed.as_deref()))
+        });
+        verdict.unwrap_or(false)
+    }
+
+    /// A signature of the person over `order`, whenever it was made: by the key
+    /// an administrator installed here, by the keys of their other computers an
+    /// administrator listed, or by their passkey.
+    pub fn signed_order(&self, order: &Order) -> bool {
+        let mut headers = Headers::default();
+        if let Some(signature) = &order.signature {
+            headers.add(&person_signature::PERSON_SIGNATURE_HEADER.to_ascii_lowercase(), signature);
+        }
+        if let Some(passkey) = &order.passkey {
+            headers.add("x-topics-passkey", passkey);
+        }
+        let request = PersonRequest::new("POST", &format!("http://localhost{}", order.target), headers, Some(order.body.as_bytes().to_vec()), false);
+        let store = self.keys();
+        let keys: Vec<String> = store.installed().into_iter().chain(store.peer_keys()).collect();
+        person_signature::was_signed(&request, self, &keys)
+    }
+
     /// `isSignedByThisApp`: the key of the app of this machine signed this very
     /// request; no passkey and no missing key stands in. Blocking, as `verified`.
     pub fn signed_by_this_app(&self, method: &str, target: &str, headers: &HeaderMap, body: &[u8]) -> bool {
@@ -224,7 +256,12 @@ impl PersonPort for Person {
     }
 
     async fn current_person_key(&self, _home: &str) -> Option<String> {
-        self.keys().read()
+        let key = self.keys().read();
+        // Seen on every read, so the first change after a start is told too.
+        if let Some(raw) = &key {
+            self.observe_person_key(raw);
+        }
+        key
     }
 
     fn person_key_awaits_confirmation(&self) -> bool {

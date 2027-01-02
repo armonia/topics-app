@@ -477,7 +477,7 @@ export function TaskTopBar({ blockerChipRef, busy, changeStatus, chipStatus, cop
             title={wide ? tr('task.drawer.narrow') : tr('task.drawer.widen')}
             className="hidden rounded p-1.5 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 lg:block"
           >{wide ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}</button>
-          <button aria-label={tr('board.task.closeDetail')} onClick={onClose} className="rounded p-1.5 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 coarse:p-3.5"><X className="h-4 w-4" /></button>
+          <button data-testid="task-detail-close" aria-label={tr('board.task.closeDetail')} onClick={onClose} className="rounded p-1.5 text-app-text-secondary hover:bg-black/5 dark:hover:bg-white/10 coarse:p-3.5"><X className="h-4 w-4" /></button>
         </div>
 </>
   );

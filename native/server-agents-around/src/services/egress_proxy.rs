@@ -347,6 +347,7 @@ mod tests {
         DialOptions { dialer: Arc::new(Scripted(addresses)), attempt_delay: Duration::from_millis(20), timeout: Duration::from_millis(timeout), accept: None }
     }
 
+    /// @covers MP-NET-01
     #[test]
     fn a_dead_first_address_costs_one_delay() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("bind");

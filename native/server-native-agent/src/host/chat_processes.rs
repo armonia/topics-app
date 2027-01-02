@@ -125,6 +125,7 @@ mod tests {
         chat_procs::started_of(p.pid).as_ref() == Some(&p.started)
     }
 
+    /// @covers CHAT-NTOOL-11
     #[test]
     fn the_database_keeps_them_and_archiving_stops_all_but_the_declared_ones() {
         let file = std::env::temp_dir().join(format!("topics-chat-procs-{}.db", std::process::id()));

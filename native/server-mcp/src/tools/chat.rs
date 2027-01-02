@@ -14,7 +14,8 @@ const RESTART_NOTICE_OPENING: &str = "Turno interrotto da un riavvio del server"
 struct Read {
     text: String,
     complete: bool,
-    held: bool,
+    /// The `code` of a message the server took and holds: why it waits.
+    held: Option<String>,
     message_id: Option<String>,
     /// The frame that says the turn ended badly: `(end, cause)`.
     end: Option<(String, Option<String>)>,
@@ -112,7 +113,25 @@ fn rows_cut_by_restart(rows: &[Value]) -> HashSet<usize> {
     cut
 }
 
+/// What a held message waits for, from the `code` of the chat route's 202
+/// (`server-chat-api/src/intake/gate.rs`). The first words are read by `bridgeOutcome`
+/// (`shared/session-message.ts`), which draws the message.
+fn held_words(code: &str, topic: &str) -> Tool {
+    let later = format!("Do not send it again. Its reply will not come back to this call: read it later with read_chat_messages(topic_id=\"{topic}\").");
+    match code {
+        "project_paused" => Ok(format!("send_chat_message: the project of topic {topic} is paused, so the message is held: it shows in that chat, survives a restart, and goes out with the next message a person writes there, or by itself when the project is resumed. {later}")),
+        "machine_busy" => Ok(format!("send_chat_message: nothing is paused, the machine is running all the turns it can: the message to topic {topic} waits for a free place, survives a restart, and goes out by itself as soon as there is one. {later}")),
+        // This one is not kept anywhere.
+        "quiet" => fail("send_chat_message: not sent, this Topics is in quiet mode and starts no turns"),
+        other => Ok(format!("send_chat_message: the message to topic {topic} is held by the server ({}). {later}", if other.is_empty() { "no reason given" } else { other })),
+    }
+}
+
 fn turn_note(row: &Value, cut: bool) -> Option<String> {
+    let held = js::array(row, "blocks").is_some_and(|b| b.iter().any(|b| js::string(b, "kind") == Some("held")));
+    if held {
+        return Some("held, not read yet: the project is paused. It goes out with the next message a person writes there, or when the project is resumed".into());
+    }
     if js::string(row, "role") != Some("assistant") {
         return None;
     }
@@ -144,8 +163,8 @@ impl Bridge {
         }
         if status == 202 {
             let held = response.bytes().await.ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-            if held.is_some_and(|a| js::field(&a, "held") == Some(&Value::Bool(true))) {
-                return Ok(Read { held: true, ..Read::default() });
+            if let Some(answer) = held.filter(|a| js::field(a, "held") == Some(&Value::Bool(true))) {
+                return Ok(Read { held: Some(js::or(&answer, "code", "")), ..Read::default() });
             }
             // The body of a 202 that is not a hold is spent: nothing left to read.
             return Ok(Read::default());
@@ -260,8 +279,8 @@ impl Bridge {
             return fail("send_chat_message: refusing to message your own session — reply normally instead");
         }
         let read = self.post_chat(session_key, message, topic).await?;
-        if read.held {
-            return Ok(format!("send_chat_message: the project of topic {topic} is paused, so the message is held in memory and goes out by itself when the project is resumed, as long as the server stays up. Its reply will not come back to this call. After the project is resumed check read_chat_messages(topic_id=\"{topic}\"): if the message is not there, send it again."));
+        if let Some(code) = &read.held {
+            return held_words(code, topic);
         }
         if let (true, Some((end, cause))) = (read.complete, &read.end) {
             return fail(unfinished_turn(end, cause.as_deref(), &read.text, topic));

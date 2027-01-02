@@ -1,7 +1,6 @@
 /**
- * The Rust library of slice S9 against Bun on one database: the same request is
- * asked to the running server and to the driver, and status and JSON text (key
- * order included) must be equal. Covers what the recorded contract does not
+ * The Rust library of slice S9 held to what Bun answered (`parity.cases.json`):
+ * the driver reads the database of a Rust server without Bun. Covers what the recorded contract does not
  * reach: the project list, `resolve-open`, quota limits, ports and filters.
  *
  *   cargo build --release --manifest-path native/server-projects/Cargo.toml
@@ -16,8 +15,23 @@ import { join } from "node:path";
 import { startTarget, type Target } from "../../tests/contract/target";
 import { writeFixtureRepo } from "../../tests/contract/cases";
 import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { recordedCases } from "../recorded";
+import { stableAnswers } from "../recorded-stable";
 
 let target: Target;
+const cases = recordedCases(import.meta.path);
+const STARTED = Date.now();
+/** An answer as it is recorded: commits carry the clock, so their shas are one word, and ports are each machine's. */
+const seen = (value: unknown): any => {
+  const text = JSON.stringify(value ?? null).replace(/\b[0-9a-f]{40}\b/g, "<sha>").replace(/("port":)\d+/g, "$1\"<port>\"")
+    // Made for this installation; a ref carries the start of its chat's id.
+    .replace(/\b[0-9a-f]{32}\b/g, "<id32>").replace(/topic-[0-9a-f]{8}\b/g, "topic-<chat>")
+    // One git writes a UTC instant with `Z`, another with `+00:00`.
+    .replace(/(T\d\d:\d\d:\d\d)\+00:00/g, "$1Z");
+  return stableAnswers(STARTED - 60_000, () => ({ root: join(target.home, ".."), encodedRoot: encodeURIComponent(join(target.home, "..")) }))(JSON.parse(text));
+};
+/** The name of a case: ids and folders are each run's own. */
+const caseOf = (url: string) => url.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "<id>").replace(/path=.*/, "path=<path>");
 let driver: ReturnType<typeof spawnDriver>;
 let repo: string;
 let plain: string;
@@ -49,7 +63,8 @@ function spawnDriver(t: Target) {
   };
 }
 
-async function bun(method: string, url: string, body?: unknown) {
+/** A request the server itself answers: how the fixtures are written. */
+async function server(method: string, url: string, body?: unknown) {
   const res = await fetch(target.base + url, {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
@@ -60,18 +75,24 @@ async function bun(method: string, url: string, body?: unknown) {
 
 /** Same status and same JSON text. */
 async function same(url: string) {
-  const expected = await bun("GET", url);
   const got = await driver.ask("GET", url);
   expect(got, url).not.toBeNull();
-  expect([got!.status, JSON.stringify(got!.body)], url).toEqual([expected.status, JSON.stringify(expected.body)]);
-  return expected.body;
+  expect(seen([got!.status, got!.body]), url).toEqual(cases.take(caseOf(url)));
+  return got!.body as any;
 }
 
 const projects: Array<{ id: string; path: string }> = [];
 const worktrees: string[] = [];
 
 beforeAll(async () => {
-  target = await startTarget();
+  const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
+  process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify([join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs")]);
+  try {
+    target = await startTarget({ env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1" } });
+  } finally {
+    if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
+    else process.env.TOPICS_CONTRACT_SERVER_CMD = before;
+  }
   repo = writeFixtureRepo(target);
   plain = join(target.home, "projects/plain folder");
   mkdirSync(join(plain, "deep/er"), { recursive: true });
@@ -82,17 +103,19 @@ beforeAll(async () => {
   driver = spawnDriver(target);
 
   for (const [name, path] of [["One", repo], ["Two é", plain]] as const) {
-    const made = await bun("POST", "/api/projects", { name, path, color: name === "One" ? "#abcdef" : null });
+    const made = await server("POST", "/api/projects", { name, path, color: name === "One" ? "#abcdef" : null });
     expect(made.status).toBe(201);
     projects.push({ id: made.body.id, path });
+    // They are listed by the time they were made: two in one millisecond have no order.
+    await Bun.sleep(2);
   }
   for (const name of ["first", "second", "third"]) {
-    const made = await bun("POST", "/api/worktrees", { project_id: projects[0]!.id, mode: "branch", baseRef: "main", name });
+    const made = await server("POST", "/api/worktrees", { project_id: projects[0]!.id, mode: "branch", baseRef: "main", name });
     expect(made.status).toBe(202);
     worktrees.push(made.body.id);
   }
   for (let i = 0; i < 200; i++) {
-    const all = (await bun("GET", "/api/worktrees")).body.worktrees as Array<{ status: string }>;
+    const all = (await server("GET", "/api/worktrees")).body.worktrees as Array<{ status: string }>;
     if (all.every((w) => w.status !== "pending")) break;
     await Bun.sleep(100);
   }
@@ -115,12 +138,12 @@ describe("projects", () => {
     await same(`/api/projects/${projects[0]!.id}`);
     await same("/api/projects/nobody");
     await same(`/api/projects/${projects[0]!.id}/session-defaults`);
-    await bun("PUT", `/api/projects/${projects[0]!.id}/session-defaults`, { model: "some-model", effort: "high", fast: true, subagentModel: "haiku" });
+    await server("PUT", `/api/projects/${projects[0]!.id}/session-defaults`, { model: "some-model", effort: "high", fast: true, subagentModel: "haiku" });
     await same(`/api/projects/${projects[0]!.id}/session-defaults`);
-    await bun("POST", `/api/projects/${projects[1]!.id}/archive`);
+    await server("POST", `/api/projects/${projects[1]!.id}/archive`);
     await same("/api/projects?archived=true");
     await same("/api/projects");
-    await bun("POST", `/api/projects/${projects[1]!.id}/restore`);
+    await server("POST", `/api/projects/${projects[1]!.id}/restore`);
   }, 60_000);
 
   test("resolve-open", async () => {
@@ -140,7 +163,7 @@ describe("projects", () => {
     ];
     for (const path of folders()) await same(`/api/projects/quota-limit${q(path)}`);
     for (const [path, limit, unit] of [[repo, 30, "pct"], [plain, null, undefined]] as const) {
-      expect((await bun("POST", "/api/projects/quota-limit", { path, limit, unit })).status).toBe(200);
+      expect((await server("POST", "/api/projects/quota-limit", { path, limit, unit })).status).toBe(200);
     }
     for (const path of folders()) await same(`/api/projects/quota-limit${q(path)}`);
     await same("/api/projects/quota-limit");
@@ -165,7 +188,7 @@ describe("worktrees", () => {
 
 describe("checkpoints", () => {
   async function chat(projectPath: string | null): Promise<string> {
-    const made = await bun("POST", "/api/topics", { name: "Parity", ...(projectPath ? { projectPath } : {}) });
+    const made = await server("POST", "/api/topics", { name: "Parity", ...(projectPath ? { projectPath } : {}) });
     expect(made.status).toBeLessThan(300);
     return made.body.id as string;
   }
@@ -178,12 +201,10 @@ describe("checkpoints", () => {
     const [mine, theirs] = [await chat(repo), await chat(repo)];
     for (const [step, body] of [{}, { description: "named" }, { description: "" }].entries()) {
       writeFileSync(join(repo, "step.txt"), `${step}\n`);
-      const expected = await bun("POST", `/api/topics/${theirs}/checkpoints`, body);
       const got = (await driver.ask("POST", `/api/topics/${mine}/checkpoints`, JSON.stringify(body)))!;
-      expect(got.status).toBe(expected.status);
       const made = (got.body as any).checkpoint;
-      expect(still(made)).toBe(still(expected.body.checkpoint));
-      expect(tree(made.treeCommit)).toBe(tree(expected.body.checkpoint.treeCommit));
+      await server("POST", `/api/topics/${theirs}/checkpoints`, body);
+      expect([got.status, still(made), tree(made.treeCommit)]).toEqual(cases.take("checkpoint"));
     }
     // Each side reads what the other wrote, byte for byte.
     for (const id of [mine, theirs]) {
@@ -195,10 +216,10 @@ describe("checkpoints", () => {
     expect((again.body as any).checkpoint.treeCommit).toBeString();
     expect((await same(`/api/topics/${mine}/turn-checkpoints`)).checkpoints).toHaveLength(3);
     // Bun plans and rolls back on the file Rust wrote.
-    expect((await bun("POST", `/api/topics/${mine}/checkpoints/0/plan`)).body.filesRestorable).toBe(true);
+    expect((await server("POST", `/api/topics/${mine}/checkpoints/0/plan`)).body.filesRestorable).toBe(true);
   }, 60_000);
 
-  test("chats without a folder, unknown chats, bodies Bun answers itself", async () => {
+  test("chats without a folder, unknown chats, odd bodies", async () => {
     const bare = await chat(null);
     const got = (await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "not json"))!;
     expect(Object.keys((got.body as any).checkpoint)).toEqual(["idx", "messageCount", "timestamp", "description"]);
@@ -206,24 +227,25 @@ describe("checkpoints", () => {
     await same(`/api/topics/${bare}/turn-checkpoints`);
     await same("/api/topics/nobody/turn-checkpoints");
     await same("/api/topics/nobody/checkpoints");
-    expect(await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "null")).toBeNull();
-    expect(await driver.ask("POST", `/api/topics/${bare}/checkpoints`, '{"description":5}')).toBeNull();
+    // Bun threw on `null.description` and showed its 500; a number was stored as it was.
+    expect((await driver.ask("POST", `/api/topics/${bare}/checkpoints`, "null"))!.status).toBe(500);
+    const numbered = (await driver.ask("POST", `/api/topics/${bare}/checkpoints`, '{"description":5}'))!;
+    expect([numbered.status, (numbered.body as any).checkpoint.description]).toEqual([200, 5]);
     expect(await driver.ask("GET", "/api/topics/..%2F..%2Fx/checkpoints")).toBeNull();
   }, 60_000);
 
   test("the message count follows the active branch", async () => {
     const [mine, theirs] = [await chat(null), await chat(null)];
     for (const id of [mine, theirs]) {
-      const topic = (await bun("GET", "/api/topics")).body.topics[id];
+      const topic = (await server("GET", "/api/topics")).body.topics[id];
       for (const content of ["a", "b", "c"]) {
-        const seeded = await bun("POST", "/api/test/seed-message", { sessionKey: topic.sessionKey, role: "user", content });
+        const seeded = await server("POST", "/api/test/seed-message", { sessionKey: topic.sessionKey, role: "user", content });
         expect(seeded.status).toBeLessThan(300);
       }
     }
-    const expected = await bun("POST", `/api/topics/${theirs}/checkpoints`, {});
     const got = (await driver.ask("POST", `/api/topics/${mine}/checkpoints`, "{}"))!;
-    expect((got.body as any).checkpoint.messageCount).toBe(expected.body.checkpoint.messageCount);
-    expect(expected.body.checkpoint.messageCount).toBeGreaterThan(0);
+    expect((got.body as any).checkpoint.messageCount).toBe(cases.take("message count"));
+    expect((got.body as any).checkpoint.messageCount).toBeGreaterThan(0);
   }, 60_000);
 });
 

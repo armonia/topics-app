@@ -230,11 +230,7 @@ function keychainLookup(account: string | null, withSecret: boolean): string[] {
 const _lookups = createSecretCache<KeychainRunResult>();
 /** A locked Keychain is not asked: `security` would open the password dialog. */
 const LOCKED: KeychainRunResult = { status: null, stdout: "", stderr: "keychain locked" };
-let _unlocked: () => boolean | null = defaultKeychainUnlocked;
-/** @internal */
-export function setKeychainUnlockedForTests(probe: (() => boolean | null) | null): void {
-  _unlocked = probe ?? defaultKeychainUnlocked;
-}
+const _unlocked: () => boolean | null = defaultKeychainUnlocked;
 
 const keychainClosed = (): boolean => _unlocked() === false;
 
@@ -368,16 +364,6 @@ export function readCredentials(opts: { keychain?: boolean } = {}): OAuthCredent
 }
 
 /**
- * `readCredentials` for the snapshot (provider diagnosis, plan labels): the same candidates in the
- * same order, the Keychain asked without stopping the loop and with a deadline. A Keychain that does
- * not answer reads as "no item" for this beat, and the skip is logged by the runner.
- */
-export async function readCredentialsOffLoop(): Promise<OAuthCredentials | null> {
-  const kc = keychainEnabled() ? await readKeychainCredentialsAsync() : null;
-  return pickCredentials(kc ? [kc, ...fileCredentials()] : fileCredentials());
-}
-
-/**
  * `readCredentials` for the turn's path: the same candidates in the same order,
  * the Keychain asked without stopping the loop. Read on every call, as before:
  * an account switched with the CLI counts from the next turn.
@@ -400,9 +386,6 @@ async function readCredentialsAsync(): Promise<OAuthCredentials | null> {
 // The mark lives in memory: a restart asks the API again, which is cheap.
 
 type Candidate = OAuthCredentials & { sourcePath: string };
-
-/** When a 400 gives no end (credit exhaustion publishes none), the account is tried again after this. */
-export const EXHAUSTED_FALLBACK_MS = 30 * 60_000;
 
 const _exhausted = new Map<string, number>();
 
@@ -458,24 +441,6 @@ async function allCandidatesAsync(): Promise<Candidate[]> {
     seen.add(key);
     return true;
   });
-}
-
-/**
- * The API refused `staleToken` for want of quota or credit: marks its account
- * spent until `untilMs` (a default cooldown when null) and returns the next
- * account's token. Null when the token belongs to no known account (nothing to
- * switch from). Throws `AllAccountsExhaustedError` when no account is left.
- */
-export async function switchAccountAfterExhaustion(staleToken: string, untilMs: number | null): Promise<string | null> {
-  const spent = (await allCandidatesAsync()).find((c) => c.accessToken === staleToken);
-  if (!spent) return null;
-  _exhausted.set(accountKey(spent), untilMs ?? Date.now() + EXHAUSTED_FALLBACK_MS);
-  return await getAccessToken();
-}
-
-/** @internal */
-export function resetExhaustedAccountsForTests(): void {
-  _exhausted.clear();
 }
 
 function fileCredentials(): Array<OAuthCredentials & { sourcePath: string }> {

@@ -39,7 +39,7 @@ pub async fn stand_in() -> Result<u16, Error> {
     Ok(port)
 }
 
-/// What Bun serves, read off its routers by `scripts/rust-port/bun-routes.ts`.
+/// What the Bun server served, read off its routers before it was removed.
 const BUN_ROUTES: &str = include_str!("bun-routes.txt");
 
 enum Shape {
@@ -160,7 +160,7 @@ pub fn refuse_newer_checkout(root: &Path) -> Result<(), Error> {
         return Ok(());
     }
     Err(format!(
-        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or go back to Bun (bun run server:bun)",
+        "refusing to start: {} has {} migration(s) this binary does not embed ({}). Build the Rust server from this checkout, or run the program of an earlier version on its own checkout",
         root.display(),
         unknown.len(),
         unknown.join(", ")

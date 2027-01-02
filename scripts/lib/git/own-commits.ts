@@ -24,7 +24,6 @@
  * su «verificato vuoto» si registra il vuoto.
  */
 
-import type { TaskFile } from "../../../shared/task-labels";
 import { RESIDUE_SUBJECT } from "./worktree-residue";
 import { SPAWN_TIMEOUT } from "./bounded-spawn";
 import { runGit } from "./run-git";
@@ -117,26 +116,6 @@ export async function defaultRunGit(cwd: string, args: string[], opts?: GitRunEn
     ...(opts?.env ? { env: opts.env } : {}),
     ...(opts?.stdin !== undefined ? { stdin: opts.stdin } : {}),
   });
-}
-
-/**
- * The right default for "main" when a caller has no base of its own to declare:
- * `origin/main` when this checkout has one, the local `main` otherwise.
- *
- * A branch planted straight from a node's bundle (`node-branch-plant.ts`) forks
- * from the node's `origin/main`, not from whatever this checkout's LOCAL `main`
- * happens to point at — the local branch only moves at land time, so on the
- * board's own checkout it can sit behind origin for days. Subtracting a stale
- * local `main` from a freshly planted branch misjudges which commits are the
- * card's own, and a branch with a real commit of its own (`e6b0218c9` on
- * `topics/velvet-quasar`, 2026-11-26) read as "no commit": the sheet is drawn
- * from `own-commits.ts`'s own verdict, so the fix belongs here and not in every
- * caller. Same fallback `own-branch.ts` already uses for the land's own check.
- */
-export async function resolveMainRef(repoPath: string, opts: Pick<OwnCommitsOptions, "runGit"> = {}): Promise<string> {
-  const run = opts.runGit ?? defaultRunGit;
-  const r = await run(repoPath, ["rev-parse", "--verify", "--quiet", "origin/main^{commit}"]);
-  return r.code === 0 ? "origin/main" : "main";
 }
 
 function lines(out: string): string[] {
@@ -341,23 +320,6 @@ export async function listOwnCommits(
   return lines(res.stdout);
 }
 
-/**
- * QUANTI sono i commit propri. `0` = nessuno, verificato. `null` = non contabile.
- *
- * Ha la sua strada (`--count`) invece di misurare la lista: è la domanda che si
- * fa il cancello del land, e non paga il trasferimento di N sha per un numero.
- */
-export async function countOwnCommits(
-  repoPath: string,
-  branch: string,
-  opts: OwnCommitsOptions = {},
-): Promise<number | null> {
-  const res = await ownRevList(repoPath, branch, opts, ["--count"]);
-  if (res === null || res.code !== 0) return null;
-  const n = res.stdout.trim();
-  return /^\d+$/.test(n) ? Number.parseInt(n, 10) : null;
-}
-
 /** Il branch visto dal land: cosa porterebbe in tutto, e quanto di quello è suo. */
 export interface AheadSplit {
   /** Tutti i commit che `main` non ha, dal più RECENTE. SHA interi. */
@@ -431,39 +393,3 @@ export async function deliveryPointer(
   return { branch, commit: own[0] ?? null };
 }
 
-/**
- * I file toccati dai commit propri, uniti in una lista sola, con l'unica cosa
- * che il path da solo non dice: se il file è NATO in questi commit.
- *
- * Prende l'uscita di `git show --name-status --format= --no-renames` — una riga
- * `<stato>\t<path>` per file — un'uscita per commit, dal più recente al più
- * vecchio. Serve a `deriveKind`, che senza il flag non può distinguere una
- * funzionalità nuova da una modifica a codice che esisteva già.
- *
- * `added` è vero se ANCHE UN SOLO commit proprio ha il file come `A`: nato qui e
- * poi modificato tre volte resta nato qui. È esattamente il perché non basta
- * guardare l'ultimo commit.
- *
- * `--no-renames` è dell'invocazione, non di questo parser, e serve: con i rename
- * git stampa `R100` e DUE path sulla stessa riga, e un file rinominato passerebbe
- * per un file nuovo, cioè trasformerebbe ogni riordino in una `feature`.
- */
-export function mergeNameStatus(outputs: readonly string[]): TaskFile[] {
-  const order: string[] = [];
-  const added = new Set<string>();
-  const seen = new Set<string>();
-  for (const out of outputs) {
-    for (const line of out.split("\n")) {
-      const tab = line.indexOf("\t");
-      if (tab < 0) continue; // le righe senza stato non sono file (`--format=` lascia dei vuoti)
-      const status = line.slice(0, tab).trim();
-      const path = line.slice(tab + 1).trim();
-      if (!status || !path) continue;
-      if (!seen.has(path)) { seen.add(path); order.push(path); }
-      // `A` e non `startsWith('A')`: `AM` non esiste in `show`, ma un `A` di
-      // troppo scriverebbe «nuovo» su un file che non lo è.
-      if (status === "A") added.add(path);
-    }
-  }
-  return order.map((path) => ({ path, added: added.has(path) }));
-}

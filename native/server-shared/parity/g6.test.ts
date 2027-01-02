@@ -1,18 +1,20 @@
 /**
  * @covers RUSTSRV-05
- * Group g6 against Bun: the same inputs through Bun's modules and through the
- * Rust driver (`src/driver/g6.rs`). What belongs to other cards is replaced on
- * both sides by the same fake. Nothing here touches the real home.
+ * Group g6 against Bun: the Rust driver (`src/driver/g6.rs`) is held to what
+ * Bun's modules answered on the same inputs, recorded in `g6.cases.json`. What
+ * belongs to other cards was faked when recording as the driver fakes it. The
+ * databases get the real schema from the Rust migrations (`native/server-db`).
  *
  *   bun test ./native/server-shared/parity/g6.test.ts
  */
-import { afterAll, beforeAll, describe, expect, jest, mock, setSystemTime, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { bunSide, startDriver } from "./harness";
+import { startDriver } from "./harness";
+import { recordedCases } from "../../recorded";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const root = mkdtempSync(join(tmpdir(), "parity-g6-"));
@@ -20,66 +22,25 @@ const root = mkdtempSync(join(tmpdir(), "parity-g6-"));
 const ZONE = "Asia/Kolkata";
 Object.assign(process.env, { HOME: root, TOPICS_HOME: root, DATA_DIR: root, TZ: "Asia/Kolkata" });
 
-// ── fakes of what other cards own ───────────────────────────────────────────
-let currentDb: Database | null = null;
-const realDb = await import("../../../scripts/lib/db/db");
-mock.module("../../../scripts/lib/db/db", () => ({ ...realDb, getDatabase: () => { if (!currentDb) throw new Error("no database"); return currentDb; } }));
-// `projectIdForPath` is the board's (`ports::BoardIds`): the same stand-in on both sides.
-const realBoard = await import("../../../shared/board");
-const boardIds = { ...realBoard, projectIdForPath: (p: string) => `board:${p}` };
-mock.module("../../../shared/board", () => boardIds);
-const permissions = new Map<string, number>();
-mock.module("../../../server/lib/permission-bridge", () => ({
-  PERMISSION_TTL_MS: 7_200_000,
-  pendingPermissionAgeMs: (k: string, now: number) => (permissions.has(k) ? now - permissions.get(k)! : null),
-  cancelPermissionsForSession: (k: string) => { permissions.delete(k); },
-}));
-let quota: unknown = null;
-mock.module("../../../server/usage/quota-readings", () => ({
-  currentFiveHour: (_now: number, _file: unknown, _account: unknown, rotating: boolean) => (quota && rotating ? { ...(quota as object), utilization: (quota as any).utilization - 1 } : quota),
-}));
-let baseUrl = "";
-mock.module("../../../server/providers/native/base-url", () => ({ anthropicBaseUrl: () => baseUrl }));
-type Roster = { sessions?: any[]; sockets?: Record<string, number>; busy?: Record<string, boolean>; phases?: Record<string, unknown> };
-const sessions = new Map<string, any>(), sessionSockets = new Map<string, any>(), terminalActivity = new Map<string, any>();
-let phases: Record<string, unknown> = {};
-mock.module("../../../server/routes/terminal-state", () => ({ sessions, sessionSockets, terminalActivity }));
-mock.module("../../../server/lib/subagent-runtime", () => ({ childPhase: (id: string) => phases[id] }));
-
-const abort = await import("../../../server/lib/abort-cause");
-const autonomy = await import("../../../server/lib/autonomy-mode");
-const cancelled = await import("../../../server/lib/cancelled-notice");
-const notice = await import("../../../server/lib/background-notice");
-const ask = await import("../../../server/lib/ask-user-bridge");
-const holdEvents = await import("../../../server/lib/human-hold-events");
-const humanHold = await import("../../../server/lib/human-hold");
-const holds = await import("../../../server/lib/provider-hold");
-const wire = await import("../../../shared/provider-hold");
-const result = await import("../../../server/lib/subagent-result");
-const store = await import("../../../server/lib/subagent-store");
-const policy = await import("../../../server/lib/subagent-tool-policy");
-const freeze = await import("../../../server/lib/swap-freeze-hold");
-const wake = await import("../../../server/lib/wake-adoption");
-const waitEvents = await import("../../../server/lib/subagent-wait-events");
-const delegated = await import("../../../server/lib/delegated-agent-start");
-const census = await import("../../../server/services/agent-census");
-const shells = await import("../../../shared/background-shell-registry");
-const work = await import("../../../shared/background-work");
-const liveWork = await import("../../../shared/live-work");
-const waits = await import("../../../shared/waits-on-person");
-const terminal = await import("../../../server/routes/terminal-shared");
 const board = await import("../../../shared/board");
+const shells = await import("../../../shared/background-shell-registry");
+
+type Roster = { sessions?: any[]; sockets?: Record<string, number>; busy?: Record<string, boolean>; phases?: Record<string, unknown> };
 
 let driver: ReturnType<typeof startDriver>;
 const template = join(root, "template.db");
+const recorded = recordedCases(import.meta.path, { root });
+const keyOf = (value: unknown) => String(Bun.hash(JSON.stringify(value)));
 
 beforeAll(() => {
   driver = startDriver();
-  // The real schema, made by Bun's own migrations in a throwaway folder.
-  const made = spawnSync("bun", ["-e", `const {initDatabase,closeDatabase}=require(${JSON.stringify(join(REPO, "scripts/lib/db/db.ts"))});
-    const db=initDatabase(${JSON.stringify(join(REPO, "server"))}, process.env.DATA_DIR); db.run("PRAGMA wal_checkpoint(TRUNCATE)"); db.run("PRAGMA journal_mode=DELETE"); closeDatabase();`], { env: process.env, stdio: "pipe" });
-  if (made.status !== 0) throw new Error(made.stderr.toString());
-  copyFileSync(join(root, "topics.db"), template);
+  // The real schema, by the Rust migrations.
+  const migrate = join(REPO, "native/server-db/target/release/driver_db");
+  const made = spawnSync(migrate, [], { input: `${JSON.stringify({ op: "migrate", db: template, dir: null })}\n`, encoding: "utf8" });
+  if (made.status !== 0) throw new Error(`no schema from ${migrate} (cargo build --release --manifest-path native/server-db/Cargo.toml --bin driver_db): ${made.error ?? made.stderr}`);
+  const db = new Database(template);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode=DELETE");
+  db.close();
 }, 600_000);
 
 afterAll(() => {
@@ -94,90 +55,6 @@ async function rust(fn: string, ...args: unknown[]): Promise<any> {
 }
 
 // ── pure functions ──────────────────────────────────────────────────────────
-const PURE: Record<string, (...a: any[]) => unknown> = {
-  isMachineStop: (c) => abort.isMachineStop(c),
-  isWantedStop: (c) => abort.isWantedStop(c),
-  machineStopToolError: (c) => abort.machineStopToolError(c),
-  stopCauseOf: (internal, d) => abort.stopCauseOf(internal ? abort.internalRequest("http://localhost/x", {}) : new Request("http://localhost/x"), d),
-  stopReachesSubagents: (internal, d) => abort.stopReachesSubagents(internal ? abort.internalRequest("http://localhost/x", {}) : new Request("http://localhost/x"), d),
-  permissionModeForAutonomy: (l) => autonomy.permissionModeForAutonomy(l),
-  autonomyForPermissionMode: (m) => autonomy.autonomyForPermissionMode(m),
-  permissionModeAsks: (m) => autonomy.permissionModeAsks(m),
-  planModeFor: (turnFlag, a) => autonomy.planModeFor({ turnFlag, autonomy: a }),
-  cancelledNotice: (i) => cancelled.cancelledNotice(i),
-  abortLogTitle: (i) => cancelled.abortLogTitle(i),
-  avvisoPerTurno: (i, haProdotto, riprendeDaSolo) => cancelled.avvisoPerTurno(i, { haProdotto, riprendeDaSolo }),
-  eCartelloDiInterruzione: (t) => cancelled.eCartelloDiInterruzione(t),
-  isRestartNotice: (t) => cancelled.isRestartNotice(t),
-  noticePromisesResume: (t) => cancelled.noticePromisesResume(t),
-  rateLimitNotice: (d) => cancelled.rateLimitNotice(d ?? undefined),
-  isResumableCause: (c) => cancelled.isResumableCause(c),
-  isOutsideCause: (c) => cancelled.isOutsideCause(c),
-  isOutage: (c) => cancelled.isOutage(c),
-  outageCutNotResent: (c, b, d) => cancelled.outageCutNotResent(c, b, () => d),
-  resumesByItself: (c, b, d) => cancelled.resumesByItself(c, b, () => d),
-  autonomyChangeOwed: (a, b) => notice.autonomyChangeOwed(a, b),
-  owedChangesOf: (a, b, c) => notice.owedChangesOf(a, b, c),
-  backgroundNoticeText: (n) => notice.backgroundNoticeText(n),
-  isBackgroundNoticeRow: (b) => notice.isBackgroundNoticeRow(b),
-  pendingAskVerdict: (askAgeMs, childAlive) => ask.pendingAskVerdict({ askAgeMs, childAlive: childAlive ?? undefined }),
-  bufferedAnswerFits: (a, b) => ask.bufferedAnswerFits(a, b),
-  providerHoldKey: (p) => wire.providerHoldKey(p),
-  providerHoldLabel: (k) => wire.providerHoldLabel(k),
-  isPlanWaitReason: (e) => wire.isPlanWaitReason(e),
-  readDeclaredReset: (t) => wire.readDeclaredReset(t),
-  dateParse: (s) => Date.parse(s),
-  holdFromDeclaredReset: (t, now) => holds.holdFromDeclaredReset(t, now),
-  holdAsksAPerson: (untilMs, now) => holds.holdAsksAPerson({ untilMs }, now),
-  parseEvent: (l) => result.parseEvent(l),
-  contentText: (c) => result.contentText(c),
-  promptText: (e) => result.promptText(e),
-  promptCount: (l) => result.promptCount(l),
-  childModel: (l) => result.childModel(l),
-  turnDurationMs: (l, t) => result.turnDurationMs(l, t),
-  classifyChildTurn: (l, t, o) => result.classifyChildTurn(l, t, o),
-  endingChildTurn: (l, s) => result.endingChildTurn(l, s),
-  tally: (chunks, state, forget) => {
-    const t = result.emptyTally();
-    return chunks.map((chunk: string[]) => {
-      result.tallyLines(t, chunk);
-      const seen = { prompts: t.prompts, model: t.model, awaits: result.tallyAwaitsBackground(t), pending: result.pendingTallyTurns(t, state), duration: result.tallyTurnDurationMs(t, t.prompts) };
-      result.forgetTurns(t, forget);
-      return seen;
-    });
-  },
-  resultKey: (agentId, turn, status) => result.resultKey({ agentId, turn, status }),
-  engineToolsOfProfile: (t) => policy.engineToolsOfProfile(t),
-  toolAllowedByPolicy: (p, n) => policy.toolAllowedByPolicy(p && { allowed: p.allowed ? new Set(p.allowed) : null, noDelegation: p.noDelegation }, n),
-  resumeVerdict: (row, now) => store.resumeVerdict(row, now),
-  normalizeRepositoryKey: (r) => delegated.normalizeRepositoryKey(r),
-  topicSessionKey: (id) => census.topicSessionKey(id),
-  shellProcessKey: (a, b) => shells.shellProcessKey(a, b),
-  backgroundShellBanner: (a) => shells.backgroundShellBanner(a),
-  stripBackgroundShellBanner: (a, b) => shells.stripBackgroundShellBanner(a, b),
-  listenLabel: (a) => work.listenLabel(a),
-  listenUrl: (a) => work.listenUrl(a),
-  reachableFromNetwork: (a) => work.reachableFromNetwork(a),
-  bindNotes: (how) => [work.BIND_LOOPBACK_NOTE, work.runScriptBindNote(how)],
-  agentsAtWorkBreakdown: (a, t) => liveWork.agentsAtWorkBreakdown(a, t),
-  parseOwnerNames: (raw) => waits.parseOwnerNames(raw),
-  waitsLine: (d, n) => waits.waitsLine(d, n),
-  waitsLineAsk: (d, n) => waits.waitsLineAsk(d, n),
-  waitOnPerson: (t, ownerNames, now) => waits.waitOnPerson(t, t.__comments ?? [], { ownerNames, now }),
-  terminalFrame: (roster: Roster, reconciled) => {
-    sessions.clear(); sessionSockets.clear(); terminalActivity.clear();
-    phases = roster.phases ?? {};
-    for (const s of roster.sessions ?? []) sessions.set(s.id, s);
-    for (const [id, n] of Object.entries(roster.sockets ?? {})) sessionSockets.set(id, { size: n });
-    for (const [id, busy] of Object.entries(roster.busy ?? {})) terminalActivity.set(id, { busy });
-    let sent: unknown = null;
-    terminal.setRosterReconciled(reconciled);
-    terminal.setTerminalBroadcast((m) => { sent = m; });
-    terminal.broadcastTerminalSessions();
-    return sent;
-  },
-};
-
 type Case = [string, ...unknown[]];
 /** What Rust needs beyond Bun's arguments. */
 function forRust([name, ...args]: Case): Case {
@@ -197,13 +74,13 @@ function forRust([name, ...args]: Case): Case {
 
 async function same(cases: Case[]) {
   const got = await rust("g6.pure", cases.map(forRust));
+  const answers = recorded.take<any[]>(`pure ${keyOf(cases)}`);
+  expect(answers.length).toBe(cases.length);
   cases.forEach((c, i) => {
-    const [name, ...args] = c;
-    let want: any = bunSide(() => PURE[name]!(...args));
     let have = got[i];
     // Two engines word a TypeError differently: only that both throw.
-    if ("error" in want) { want = { threw: true }; have = "error" in have ? { threw: true } : have; }
-    expect({ case: c, ...have }).toEqual({ case: c, ...want });
+    if (answers[i].threw) have = "error" in have ? { threw: true } : have;
+    expect({ case: c, ...have }).toEqual({ case: c, ...answers[i] });
   });
 }
 
@@ -216,9 +93,8 @@ describe("pure functions", () => {
       ...["stall", "superseded", "wall-clock"].map((c): Case => ["machineStopToolError", c]),
       ...levels.flatMap((l): Case[] => [["permissionModeForAutonomy", l], ["autonomyForPermissionMode", l], ["permissionModeAsks", l], ["planModeFor", false, l], ["planModeFor", true, l]]),
     ]);
-    const bun = abort.internalAbortRequest("topic:a\"é\tb", "stall");
     const got = await rust("g6.pure", [["internalAbortRequest", "topic:a\"é\tb", "stall"]]);
-    expect(got[0].ok).toEqual({ method: bun.method, url: bun.url, type: bun.headers.get("content-type"), body: await bun.text() });
+    expect(got[0].ok).toEqual(recorded.take("abort request"));
   });
 
   test("cancelled notices", async () => {
@@ -233,11 +109,7 @@ describe("pure functions", () => {
     }
     for (const detail of details) cases.push(["rateLimitNotice", detail ?? null], ["avvisoPerTurno", { end: "refusal", detail }, true, false], ["avvisoPerTurno", { end: "error", cause: "rate-limit", detail }, false, false]);
     // Every notice Bun writes, read back by the recognisers.
-    const texts = new Set<string>(["", "  ⚠️  ", "⚠️Turno interrotto da un riavvio del server.", "\uFEFF⚠️\u00a0Risposta interrotta: nessuna attività per 5 minuti", "il turno ha esaurito i giri", "Nessuna attività dal modello per 30 minuti", "API 429", "x Riprendo da solo: non serve che tu faccia niente.", "Riprendo da solo: non serve che tu faccia niente."]);
-    for (const end of ends) for (const cause of causes) for (const b of [true, false]) {
-      const t = cancelled.avvisoPerTurno({ end, cause } as any, { haProdotto: true, riprendeDaSolo: b });
-      if (t) texts.add(t).add(`  ${t}  `);
-    }
+    const texts = recorded.take<string[]>("notice texts");
     for (const t of texts) cases.push(["eCartelloDiInterruzione", t], ["isRestartNotice", t], ["noticePromisesResume", t]);
     cases.push(["eCartelloDiInterruzione", null], ["isRestartNotice", null]);
     const blocks = [null, [], [{ kind: "woken" }], [{ kind: "woken", source: "command" }], [null, { kind: "text" }, "x"]];
@@ -307,12 +179,12 @@ describe("pure functions", () => {
     const endings = [undefined, "exited", "stopped", "closed", "swept", "lost", "reloaded", ""];
     const cases: Case[] = [];
     for (const lines of transcripts) {
-      for (const line of lines ?? []) cases.push(["parseEvent", line], ["promptText", result.parseEvent(line)]);
+      for (const line of lines ?? []) cases.push(["parseEvent", line], ["promptText", recorded.take(`event ${keyOf(line)}`)]);
       if (lines) cases.push(["promptCount", lines], ["childModel", lines], ["turnDurationMs", lines, 1], ["turnDurationMs", lines, 2], ["turnDurationMs", lines, 0]);
       for (const turn of [0, 1, 2, 3]) for (const ending of endings) cases.push(["classifyChildTurn", lines, turn, { ending }], ["classifyChildTurn", lines, turn, { ending, exitCode: 0 }], ["classifyChildTurn", lines, turn, { ending, exitCode: 2 }]);
       for (const ending of endings.slice(1, 7)) for (const turnsReported of [0, 1]) for (const undeliveredReported of [true, false]) cases.push(["endingChildTurn", lines, { turnsReported, undeliveredReported, ending, exitCode: 1 }]);
       const all = lines ?? [];
-      for (const now of [Date.parse(at(10)), Date.parse(at(3)) + result.STALE_BACKGROUND_MS]) {
+      for (const now of [Date.parse(at(10)), Date.parse(at(3)) + recorded.take<number>("stale background")]) {
         for (const forget of [0, 1, 5]) cases.push(["tally", [all.slice(0, 2), all.slice(2), []], { turnsReported: forget ? 1 : 0, seededAt: 0, now, undeliveredReported: false }, forget]);
         cases.push(["tally", [all], { turnsReported: 0, seededAt: null, now, undeliveredReported: false }, 0]);
         cases.push(["tally", [all], { turnsReported: 0, seededAt: now - 1000, now, undeliveredReported: false }, 0]);
@@ -390,57 +262,12 @@ describe("pure functions", () => {
 
 // ── state with timers ───────────────────────────────────────────────────────
 type Op = [string, ...any[]];
-const flush = async () => { for (let i = 0; i < 10; i++) await null; };
-
-async function askBun(ops: Op[]) {
-  ask._dropAskStateLikeARestart();
-  holdEvents.resetHumanHoldListeners();
-  permissions.clear();
-  jest.useFakeTimers({ now: 1_000_000 });
-  let log: unknown[] = [];
-  holdEvents.onHumanHoldChange((hold) => { log.push({ hold }); });
-  const options = (o: any) => ({
-    ...o,
-    tag: undefined,
-    ...(o?.tag !== undefined ? { onUnclaimed: (answers: unknown) => { log.push({ unclaimed: o.tag, answers }); } } : {}),
-  });
-  const out: unknown[] = [];
-  for (const [name, ...a] of ops) {
-    const key = a[0];
-    let value: unknown = null;
-    if (name === "begin") ask.beginAsk(key, a[1] ?? undefined, a[2]);
-    else if (name === "end") ask.endAsk(key);
-    else if (name === "wait") {
-      ask.waitForAnswer(key, options(a[1])).then(
-        (answers) => { log.push({ leg: a[2], answers }); },
-        (e) => { log.push({ leg: a[2], error: { code: e.code, message: e.message } }); },
-      );
-    } else if (name === "deliver") value = ask.deliverAnswer(key, a[1], options(a[2]));
-    else if (name === "forget") ask.forgetBufferedAnswer(key, a[1]);
-    else if (name === "cancel") ask.cancelAsk(key, a[1] ?? undefined);
-    else if (name === "advance") jest.advanceTimersByTime(a[0]);
-    else if (name === "state") {
-      value = {
-        pending: ask.hasPendingAsk(key), identity: ask.openAskIdentity(key) ?? null, age: ask.pendingAskAgeMs(key), polled: ask.askStillPolled(key),
-        keys: ask.pendingAskKeys(), isHold: humanHold.isHumanHold(key), holdAge: humanHold.humanHoldAgeMs(key), released: holdEvents.humanHoldReleasedAt(key) ?? null,
-      };
-    } else if (name === "permission") permissions.set(key, Date.now() - a[1]);
-    else if (name === "release") humanHold.releaseHumanHold(key, a[1]);
-    await flush();
-    out.push(JSON.parse(JSON.stringify({ value, events: log })));
-    log = [];
-  }
-  jest.useRealTimers();
-  return out;
-}
-
 /** Inside one `advance`, Bun logs a promise's end after a synchronous callback: only the set is compared. */
 const unordered = (steps: any[], ops: Op[]) => steps.map((s, i) => (ops[i]![0] === "advance" ? { ...s, events: s.events.map((e: unknown) => JSON.stringify(e)).sort() } : s));
 
 async function sameAsk(ops: Op[]) {
-  const want = await askBun(ops);
   const got = await rust("g6.ask", ops);
-  expect(unordered(got, ops)).toEqual(unordered(want, ops));
+  expect(unordered(got, ops)).toEqual(recorded.take(`ask ${keyOf(ops)}`));
 }
 
 describe("ask rendez-vous and human holds", () => {
@@ -476,55 +303,10 @@ describe("ask rendez-vous and human holds", () => {
   });
 });
 
-async function holdsBun(setup: { path: string; baseUrl: string; ops: Op[] }) {
-  holds.resetProviderHoldStore();
-  holds.resetClaudeEarlyStopLift();
-  for (const k of ["claude", "codex", "claude-board", "runtime:muse", "runtime:claude", "0", "1", "other"]) holds.providerHold(Number.MAX_SAFE_INTEGER * 2, k);
-  holds.clearPlanUsage();
-  quota = null;
-  baseUrl = setup.baseUrl;
-  let log: unknown[] = [];
-  const off = [holds.onProviderHold((claude) => log.push({ claude })), holds.onPlanUsage((usage) => log.push({ usage }))];
-  const run: Record<string, (...a: any[]) => unknown> = {
-    configure: (now) => holds.configureProviderHoldStore(setup.path, now),
-    write: (text) => writeFileSync(setup.path, text),
-    file: () => { try { return JSON.parse(readFileSync(setup.path, "utf8")); } catch { return null; } },
-    get: (now, key) => holds.providerHold(now, key ?? undefined),
-    held: (p, now) => holds.isProviderHeld(p, now),
-    set: (h, now) => holds.setProviderHold(h, now),
-    billing: (p, now) => holds.holdForBillingFailure(p, now),
-    clearRuntime: (p) => holds.clearRuntimeHold(p),
-    clear: (k) => holds.clearProviderHold(k ?? undefined),
-    apiDown: (now) => holds.holdForApiDown(now),
-    liftApiDown: (now) => holds.liftApiDownHold(now),
-    lastAnswer: () => holds.lastApiAnswerMs(),
-    label: (untilMs, now) => holds.holdUntilLabel({ untilMs }, now),
-    record: (u, now) => holds.recordPlanUsage(u, now),
-    quota: (r) => { quota = r?.utilization != null ? r : null; },
-    usage: (now) => holds.planUsage(now),
-    clearUsage: () => holds.clearPlanUsage(),
-    earlyStop: (now, at) => holds.claudeEarlyStop(now, at ?? undefined),
-    lift: (now) => holds.liftClaudeEarlyStop(now),
-    brakes: (now) => holds.dispatchBrakes(now),
-  };
-  const out = setup.ops.map(([name, ...a]) => {
-    const value = run[name]!(...a);
-    const step = JSON.parse(JSON.stringify({ value: value === undefined ? null : value, events: log }));
-    log = [];
-    return step;
-  });
-  off.forEach((f) => f());
-  holds.resetProviderHoldStore();
-  return out;
-}
-
 async function sameHolds(ops: Op[], base = "https://api.anthropic.com") {
-  const n = Math.random().toString(36).slice(2);
-  const want = await holdsBun({ path: join(root, `bun-${n}`, "hold.json"), baseUrl: base, ops });
-  const rustPath = join(root, `rust-${n}`, "hold.json");
-  // `write` needs the folder both sides start without.
-  const got = await rust("g6.holds", { path: rustPath, baseUrl: base, zone: ZONE, ops });
-  expect(got).toEqual(want);
+  const path = join(root, `rust-${Math.random().toString(36).slice(2)}`, "hold.json");
+  const got = await rust("g6.holds", { path, baseUrl: base, zone: ZONE, ops });
+  expect(got).toEqual(recorded.take(`holds ${base} ${keyOf(ops)}`));
 }
 
 describe("provider holds", () => {
@@ -585,31 +367,6 @@ describe("provider holds", () => {
   });
 });
 
-async function noticesBun(ops: Op[]) {
-  jest.useFakeTimers({ now: 0 });
-  let streaming: string[] = [], rows = 0, log: unknown[] = [];
-  const ctx = {
-    activeStreams: { has: (k: string) => streaming.includes(k) },
-    appendLocalMessage: (key: string, role: string, content: string, _u: unknown, blocks: unknown) => { log.push({ append: [key, role, content, blocks] }); return { id: `m${++rows}` }; },
-    broadcastToAll: (broadcast: unknown) => { log.push({ broadcast }); },
-  } as any;
-  const topic = (k: string) => ({ sessionKey: k, id: `t-${k}` });
-  const out = ops.map(([name, ...a]) => {
-    let value: unknown = null;
-    if (name === "streaming") streaming = a[0];
-    else if (name === "post") { try { notice.postBackgroundNotice(ctx, { sessionKey: a[0], topicId: `t-${a[0]}` }, a[1]); value = true; } catch { value = false; } }
-    else if (name === "take") value = notice.takeClosedNotices(a[0]);
-    else if (name === "refresh") {
-      value = notice.refreshAndSay(ctx, () => ({ refreshSessionConfig: (_k: string, owed?: string[]) => { log.push({ owed }); if (a[2] === "throw") throw new Error("boom"); return a[2]; } }), topic(a[0]), a[1]);
-    } else if (name === "advance") jest.advanceTimersByTime(a[0]);
-    const step = JSON.parse(JSON.stringify({ value, events: log }));
-    log = [];
-    return step;
-  });
-  jest.useRealTimers();
-  return out;
-}
-
 test("background notices wait for the turn to close", async () => {
   const closed = (t: string) => ({ kind: "background-notice", event: "closed", tasks: [t] });
   const ops: Op[] = [
@@ -619,8 +376,7 @@ test("background notices wait for the turn to close", async () => {
     ["streaming", []], ["post", "d", { event: "closed" }],
     ["refresh", "e", { effort: true, autonomy: true, model: false }, "deferred-background"], ["refresh", "e", { autonomy: true }, "applied"], ["refresh", "e", { model: true }, "throw"], ["refresh", "e", {}, "deferred-background"],
   ];
-  const want = await noticesBun(ops);
-  expect(await rust("g6.notices", ops)).toEqual(want);
+  expect(await rust("g6.notices", ops)).toEqual(recorded.take("notices"));
 });
 
 test("swap freeze hold", async () => {
@@ -630,126 +386,18 @@ test("swap freeze hold", async () => {
     ["set", { views: [view], count: 2, hold: true, ms: 50, release: 1 }], ["count"], ["isHold", "k"], ["ms", "k", 0], ["release", "k"], ["views"],
     ["broadcast"], ["announce"], ["inject", [{ id: "fake" }]], ["views"], ["set", {}], ["count"], ["isHold", "k"], ["ms", "k", 0], ["release", "k"], ["views"], ["set", null], ["inject", []],
   ];
-  let log: unknown[] = [];
-  const facade = (spec: any) => {
-    const need = (k: string) => { if (!(k in spec)) throw new Error(k); return spec[k]; };
-    return { views: () => need("views"), frozenCount: () => need("count"), isHold: () => need("hold"), frozenMsSince: () => need("ms"), release: async (k: string) => { log.push({ release: k }); need("release"); } };
-  };
-  const want = [];
-  for (const [name, ...a] of ops) {
-    let value: unknown = null;
-    if (name === "set") freeze.setActiveSwapFreezer(a[0] ? facade(a[0]) : null);
-    else if (name === "broadcast") freeze.setSwapFreezeBroadcast((views) => { log.push({ views }); throw new Error("socket"); });
-    else if (name === "count") value = freeze.swapFrozenCount();
-    else if (name === "isHold") value = freeze.isSwapFreezeHold(a[0]);
-    else if (name === "ms") value = freeze.swapFrozenMsSince(a[0], a[1]);
-    else if (name === "release") await freeze.releaseSwapFreeze(a[0]);
-    else if (name === "views") value = freeze.swapFreezeViews();
-    else if (name === "inject") freeze.setInjectedSwapFreezeViews(a[0]);
-    else if (name === "announce") freeze.announceSwapFreeze();
-    want.push(JSON.parse(JSON.stringify({ value, events: log })));
-    log = [];
-  }
-  freeze.setSwapFreezeBroadcast(null);
-  expect(await rust("g6.freeze", ops)).toEqual(want);
+  expect(await rust("g6.freeze", ops)).toEqual(recorded.take("freeze"));
 });
 
 // ── the database ────────────────────────────────────────────────────────────
-const plain = (p: any) => (p ? { allowed: p.allowed ? [...p.allowed] : null, noDelegation: p.noDelegation } : null);
-let capSeq = 0;
-const DB_OPS: Record<string, (db: Database, ...a: any[]) => unknown> = {
-  sql: (db, q) => { db.exec(q); },
-  select: (db, q) => db.query(q).all().map((r: any) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Uint8Array ? v.length : v]))),
-  rowsBack: (db, key, rowid) => [...notice.rowsBack(db, key, rowid ?? undefined)].map(({ blocks: _b, ...r }) => r),
-  insertSubagent: (db, row, _at) => store.insertSubagent(db, row),
-  subagentRuntimeReason: (db, id) => store.subagentRuntimeReason(db, id),
-  moveSubagentToEngine: (db, id, to) => store.moveSubagentToEngine(db, id, to),
-  markSubagentEngaged: (db, id, at) => store.markSubagentEngaged(db, id, at),
-  isSubagentEngaged: (db, id) => store.isSubagentEngaged(db, id),
-  markSubagentRemote: (db, id, r) => store.markSubagentRemote(db, id, r),
-  countRunningLocalChildren: (db) => store.countRunningLocalChildren(db),
-  countLocalChildrenBornSince: (db, p, s) => store.countLocalChildrenBornSince(db, p, s),
-  countRunningRemoteChildren: (db, m) => store.countRunningRemoteChildren(db, m),
-  getSubagentBySessionKey: (db, k) => store.getSubagentBySessionKey(db, k),
-  getSubagent: (db, id) => store.getSubagent(db, id),
-  subagentDepth: (db, k) => store.subagentDepth(db, k),
-  rootSessionKeyOf: (db, k) => store.rootSessionKeyOf(db, k),
-  setSubagentState: (db, id, s, at) => store.setSubagentState(db, id, s, at),
-  setSubagentSessionId: (db, id, s) => store.setSubagentSessionId(db, id, s),
-  markTurnReported: (db, id, t, at) => store.markTurnReported(db, id, t, at),
-  claimTurnReport: (db, id, t, s, at) => store.claimTurnReport(db, id, t, s, at),
-  recordTurnStarted: (db, id, t, at) => store.recordTurnStarted(db, id, t, at),
-  lastUnreportedTurn: (db, id) => store.lastUnreportedTurn(db, id),
-  turnWasReported: (db, id, t) => store.turnWasReported(db, id, t),
-  lastReportedTurnStatus: (db, id) => store.lastReportedTurnStatus(db, id),
-  subagentBranchesOf: (db, p) => store.subagentBranchesOf(db, p),
-  runningSubagents: (db, p) => store.runningSubagents(db, p ?? undefined),
-  endedNativeChildren: (db) => store.endedNativeChildren(db),
-  endedSubagents: (db, p, now) => store.endedSubagents(db, p, now),
-  addPendingResult: (db, id, r) => store.addPendingResult(db, id, r),
-  markPendingResultRowWritten: (db, id, t, s) => store.markPendingResultRowWritten(db, id, t, s),
-  clearPendingResult: (db, id, t, s) => store.clearPendingResult(db, id, t, s),
-  pendingResultsOf: (db, id) => store.pendingResultsOf(db, id),
-  parentHasPendingResults: (db, p) => store.parentHasPendingResults(db, p),
-  allPendingResults: (db) => store.allPendingResults(db),
-  isAdoptedSubagent: (db, id) => store.isAdoptedSubagent(db, id),
-  adoptChat: (db, c, at) => store.adoptChat(db, c, at),
-  reparentSubagent: (db, id, p) => store.reparentSubagent(db, id, p),
-  releaseSubagentRow: (db, id) => store.releaseSubagentRow(db, id),
-  nativeSubagentToolPolicy: (_db, k) => plain(policy.nativeSubagentToolPolicy(k)),
-  spawnedChildOf: (db, k) => policy.spawnedChildOf(db, k),
-  isSpawnedChildSession: (_db, k) => policy.isSpawnedChildSession(k),
-  stoppedSubagentChat: (db, id) => wake.stoppedSubagentChat(db, id),
-  runningTaskOwnsTopic: (db, id) => wake.runningTaskOwnsTopic(db, id),
-  markSystemChat: (db, id, kind) => wake.markSystemChat(db as any, id, kind),
-  isSystemChat: (db, id) => wake.isSystemChat(db, id),
-  launchedSinceRetired: (db, id, k, l) => wake.launchedSinceRetired(db, id, k, l ?? undefined),
-  wakeVerdict: (_db, topic, f) => wake.wakeVerdict(topic, () => f.owned === true, () => f.stopped === true, "since" in f ? () => f.since === true : undefined),
-  launchingChatCanWake: (db, d, k, l) => wake.launchingChatCanWake({ db, getTopicBySessionKey: () => d.topic, isProviderHeld: (p) => d.held === p, defaultProvider: () => d.default })(k, l ?? undefined),
-  listAgentStartCapabilities: (db, p) => delegated.listAgentStartCapabilities(db, p),
-  putAgentStartCapability: (db, i) => delegated.putAgentStartCapability(db, i),
-  revokeAgentStartCapability: (db, i) => delegated.revokeAgentStartCapability(db, i),
-  liveAgentStartCapability: (db, i) => delegated.liveAgentStartCapability(db, i),
-  delegatedPolicyForTask: (db, t, now, m) => delegated.delegatedPolicyForTask(db, t, now, m ?? null),
-  queueDelegatedRun: (db, i) => delegated.queueDelegatedRun(db, i),
-  appendDelegatedRunAudit: (db, i, o) => delegated.appendDelegatedRunAudit(db, i, o),
-  dispatchedTaskCount: (db, p) => census.dispatchedTaskCount(db, p),
-  boardChildCount: (db, p) => census.boardChildCount(db, p),
-  liveAgentCount: (db, p) => census.liveAgentCount(db, p),
-  boardTaskForSession: (db, k) => census.boardTaskForSession(db, k),
-  orphanBoardChildSessions: (db) => census.orphanBoardChildSessions(db),
-  orphanChatChildSessions: (db) => census.orphanChatChildSessions(db),
-  orphanChildSessions: (db) => census.orphanChildSessions(db),
-  boardSpawnRefusal: (db, i) => census.boardSpawnRefusal(db, i),
-};
-
 let dbSeq = 0;
-async function sameDb(ops: Op[], start = template) {
-  const [a, b] = [join(root, `bun-${++dbSeq}.db`), join(root, `rust-${dbSeq}.db`)];
-  copyFileSync(start, a);
-  copyFileSync(start, b);
-  const db = new Database(a);
-  db.exec("PRAGMA foreign_keys = OFF");
-  currentDb = db;
-  setSystemTime(new Date(1000));
-  const uuid = spyOn(crypto, "randomUUID").mockImplementation((() => `cap-${++capSeq}`) as any);
-  capSeq = 0;
-  let notes: string[] = [];
-  waitEvents.observeSubagentWaitChanged((p) => notes.push(p));
-  const want = ops.map(([name, ...args]) => {
-    let value: any = bunSide(() => DB_OPS[name]!(db, ...args));
-    if ("error" in value) value = { threw: true };
-    const step = { value, notes };
-    notes = [];
-    return step;
-  });
-  setSystemTime();
-  uuid.mockRestore();
-  waitEvents.observeSubagentWaitChanged(null);
-  currentDb = null;
-  db.close();
-  const got = (await rust("g6.db", b, ops)).map((s: any) => ("error" in s.value ? { ...s, value: { threw: true } } : s));
-  got.forEach((step: unknown, i: number) => expect({ op: ops[i], step }).toEqual({ op: ops[i], step: want[i] }));
+async function sameDb(ops: Op[]) {
+  const path = join(root, `rust-${++dbSeq}.db`);
+  copyFileSync(template, path);
+  const kept = recorded.take<any[]>(`db ${keyOf(ops)}`);
+  const got = (await rust("g6.db", path, ops)).map((s: any) => ("error" in s.value ? { ...s, value: { threw: true } } : s));
+  got.forEach((step: unknown, i: number) => expect({ op: ops[i], step }).toEqual({ op: ops[i], step: kept[i] }));
+  expect(got.length).toBe(kept.length);
 }
 
 const q = (v: unknown) => (v === null || v === undefined ? "NULL" : typeof v === "number" ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
@@ -925,7 +573,7 @@ describe("delegated agent start", () => {
 describe("agent census", () => {
   test("counting, ownership, orphans, spawn gate (the cases of agent-census.test.ts)", async () => {
     const id = (n: number) => `${String(n).repeat(8)}-0000-4000-a000-000000000000`;
-    const key = (n: number) => census.topicSessionKey(id(n));
+    const key = (n: number): string => recorded.take(`topic key ${n}`);
     const topic = (n: number, archived = 0) => insert("topics", { id: id(n), name: "n", slug: `s${n}`, session_key: key(n), created_at: AT, updated_at: AT, archived });
     const task = (t: string, over: Record<string, unknown>) => insert("tasks", { id: t, project_id: "p1", text: t, created_at: AT, updated_at: AT, status: "in_progress", ...over });
     const term = (s: string, parent: string | null, status = "active") => insert("terminal_sessions", { id: s, name: s, cwd: "/", created_at: AT, parent_session_key: parent, status });

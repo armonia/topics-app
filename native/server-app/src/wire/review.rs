@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use serde_json::{json, Value};
@@ -38,6 +38,7 @@ use topics_server_landing::ports::flow::{ChecksLeg as LandingLeg, Interrupt};
 use topics_server_core::{Ctx, Db};
 use topics_server_attention::post::waits::wake::{ChatWakeTarget, Wake as ChatWake};
 use topics_server_prompt::service::PromptService;
+use topics_server_metering::machine::governor::{add_freezable_source, FreezableRun as GovernedRun};
 use topics_server_review::api::ci::{self as ci_api, PrWaits, Spawn, Spawned, CALL_TIMEOUT_MS};
 use topics_server_shared::server::{project_scripts, quiet_mode};
 use topics_server_system_around::integrations::backlog_triage;
@@ -57,13 +58,14 @@ use topics_server_review::ports::evidence as ev;
 use topics_server_review::ports::preview as pv;
 use topics_server_system_around::integrations::retry_ceiling::{self, RetryColumns, RetryRecord};
 use topics_server_shared::server::low_priority;
+use topics_server_shared::server::wake_adoption::session_takes_turns;
 use topics_server_shared::services::{image_shape, red_bounce, rework_notes};
 use topics_server_shared::shared::{ask_class, error_text, gate_slowdown, media_kind, person_copy, test_time_slack};
 use topics_server_tasks::ports::Clock;
 use topics_server_tasks::pure::{board_contract, board_questions, comment_author};
 use topics_server_tasks::side::cards::pull_request as card_pr;
 use topics_server_tasks::side::misc::dedupe;
-use topics_server_tasks::{AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, Task, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ReviewDecisionArgs, SystemAction, Task, TaskError, TaskService, UpdateArgs, UpdateTaskPatch};
 
 #[cfg(test)]
 pub(crate) use brakes::{stage_room, stage_sustained_swap, HeldReading};
@@ -329,9 +331,24 @@ fn quiet(what: &str) -> bool {
 }
 
 /// The name this machine registers itself with; `None` when it cannot be told.
+/// Remembered for a minute: a pass over the cards asks it once per card, and each answer is a process.
 pub(super) fn hostname() -> Option<String> {
-    let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+    static KNOWN: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+    remembered(&KNOWN, || {
+        let out = Command::new("hostname").output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|h| !h.is_empty())
+    })
+}
+
+/// What `ask` answers, kept for a minute. No answer is not kept.
+fn remembered(known: &Mutex<Option<(Instant, String)>>, ask: impl FnOnce() -> Option<String>) -> Option<String> {
+    let mut known = known.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((_, name)) = known.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(60)) {
+        return Some(name.clone());
+    }
+    let name = ask()?;
+    *known = Some((Instant::now(), name.clone()));
+    Some(name)
 }
 
 fn worktree_row(db: &Connection, id: &str) -> rusqlite::Result<Option<preview_api::PreviewWorktree>> {
@@ -416,7 +433,32 @@ impl cp::CheckWords for ReviewHost {
     }
 }
 
-/// Kept here: the governor that freezes runs (`server-metering`) has no door for them yet.
+/// What the load brake weighs and stops, and what the queue counts: the commands of
+/// the checks, as they are at that instant.
+fn offer_runs_to_the_governor(host: &ReviewHost) {
+    let inner = Arc::downgrade(&host.0);
+    add_freezable_source(move || {
+        let inner = inner.upgrade()?;
+        let runs = lock(&inner.runs).clone();
+        Some(runs.into_iter().filter_map(governed).collect())
+    });
+}
+
+fn governed(run: Arc<cp::FreezableRun>) -> Option<GovernedRun> {
+    let (stopped, let_go) = (run.clone(), run.clone());
+    Some(GovernedRun {
+        id: run.id.clone(),
+        pid: i32::try_from(run.pid).ok()?,
+        name: run.name.clone(),
+        task_id: run.task_id.clone(),
+        started_at: run.started_at as f64,
+        tree_kb: run.tree_kb(),
+        queued: run.queued(),
+        on_freeze: Some(Arc::new(move || stopped.frozen())),
+        on_thaw: Some(Arc::new(move |_| let_go.thawed())),
+    })
+}
+
 impl cp::RunRegistry for ReviewHost {
     fn register_run(&self, run: Arc<cp::FreezableRun>) {
         let mut runs = lock(&self.0.runs);
@@ -925,6 +967,18 @@ impl ci::Board for ReviewHost {
         let input: CreateTaskInput = reshape!(task)?;
         reshape!(self.write_card(move |svc| svc.create(&input)).await?)
     });
+    asynk!(fn close_by_system<'a, 'b, 'c>(&'z self, project_id: &'a str, task_id: &'b str, proof: &'c str) -> ci::Got<ci::Task> {
+        let args = UpdateArgs {
+            task_id: task_id.into(),
+            actor: Actor::Agent,
+            by: "system".into(),
+            project_id: Some(project_id.into()),
+            patch: UpdateTaskPatch { status: Some("done".into()), ..Default::default() },
+            system_action: Some(SystemAction { reason: "cause_gone".into(), close_proof: Some(proof.into()) }),
+            ..Default::default()
+        };
+        reshape!(self.write_card(move |svc| svc.update(&args)).await?)
+    });
     asynk!(fn merged_into_twin<'a, 'b, 'c, 'd, 'e>(&'z self, project_id: &'a str, text: &'b str, description: &'c str, created_by: &'d str, fingerprint: &'e str) -> ci::Got<bool> {
         let request = dedupe::AutomationCardRequest {
             project_id: project_id.into(),
@@ -1176,22 +1230,14 @@ impl ci::Chats for ReviewHost {
     // A chat that cannot be read counts as open: a wait is never cancelled by a failure.
     asynk!(fn is_open<'a>(&'z self, session_key: &'a str) -> bool {
         let key = session_key.to_string();
-        let archived = self.read(move |db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, i64>(0)).optional()).await;
-        match archived {
-            Ok(row) => row == Some(0),
-            Err(_) => true,
-        }
+        self.read(move |db| session_takes_turns(db, &key)).await.unwrap_or(true)
     });
     // One turn through the server's own chat route.
     asynk!(fn wake<'a, 'b, 'c>(&'z self, wait_id: &'a str, session_key: &'b str, text: Option<&'c str>) -> ci::Got<ci::Wake> {
         let app = self.0.app.upgrade().ok_or("the server is closing")?;
         let host = self.clone();
         // A chat that cannot be read is not given up, the route answers for it.
-        let open = Arc::new(move |key: &str| {
-            let key = key.to_string();
-            host.read_now(|db| db.query_row("SELECT archived FROM topics WHERE session_key = ?1", [key], |r| r.get::<_, Option<i64>>(0)).optional())
-                .map_or(true, |row| row.is_some_and(|archived| archived.unwrap_or(0) == 0))
-        });
+        let open = Arc::new(move |key: &str| host.read_now(|db| session_takes_turns(db, key)).unwrap_or(true));
         let target = ChatWakeTarget { id: wait_id.into(), owner_id: session_key.into(), wake_text: text.map(str::to_string) };
         Ok(match crate::wire::chat_wakes::wake_chat(&app, &target, open).await {
             ChatWake::Done => ci::Wake::Done,
@@ -1357,7 +1403,7 @@ impl ev::TaskCards for ReviewHost {
         if task_id.is_empty() || task_id.contains(['/', '\\']) || task_id.contains("..") {
             return Ok(None);
         }
-        Ok(sheet::write_sheet(&self.0.ctx.data_dir, task_id, svg).map(|path| path.to_string_lossy().into_owned()))
+        Ok(sheet::write_sheet(&super::capacity::peaks::app_data_dir_of(&self.0.ctx.home), task_id, svg).map(|path| path.to_string_lossy().into_owned()))
     }
     fn set_sheet_preview(&self, task_id: &str, path: &str) -> ev::PortResult<()> {
         let (id, path, at) = (task_id.to_string(), path.to_string(), self.board()?.now());
@@ -1749,7 +1795,7 @@ impl pv::PreviewHost for ReviewHost {
         Ok(std::fs::read_to_string(file).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()))
     }
     fn ensure_media_dir(&self) -> pv::HostResult<()> {
-        std::fs::create_dir_all(media_dir(&self.0.ctx)).map_err(|e| pv::HostError(e.to_string()))
+        std::fs::create_dir_all(media_dir(&self.0.ctx.home)).map_err(|e| pv::HostError(e.to_string()))
     }
     async fn screenshot(&self, url: &str, out_path: &str, width: u32) -> pv::HostResult<bool> {
         Ok(self.0.photos.screenshot(url, out_path, width, preview_api::ShotFormat::Png).await)
@@ -1911,8 +1957,9 @@ impl pv::TopicCommands for ReviewHost {
 
 // ---- wiring ----
 
-fn media_dir(ctx: &Ctx) -> PathBuf {
-    ctx.data_dir.join("media").join("task-previews")
+/// Under the app data, where `/api/media` serves from.
+fn media_dir(home: &Path) -> PathBuf {
+    super::capacity::peaks::app_data_dir_of(home).join("media").join("task-previews")
 }
 
 /// `TOPICS_CHECKS_LANES`, else two on a machine with 12 cores or more.
@@ -1938,6 +1985,7 @@ fn chat_preview_cap(forced: Option<&str>) -> usize {
 pub fn install(app: &Arc<App>) {
     app.services.put(Arc::new(reconciler_reviews::TopicsReviews::new(app)));
     let host = ReviewHost::new(app);
+    offer_runs_to_the_governor(&host);
     app.services.put(Arc::new(host.clone()));
     let lanes = process_checks_lanes();
     app.services.put(Arc::new(ChecksGate::new(Arc::new(host.clone()), lanes)));
@@ -1953,7 +2001,7 @@ pub fn install(app: &Arc<App>) {
     let previews = preview_api::PreviewManager::new(
         host.clone(),
         preview_api::PreviewConfig {
-            media_dir: media_dir(&app.ctx).to_string_lossy().into_owned(),
+            media_dir: media_dir(&app.ctx.home).to_string_lossy().into_owned(),
             max_chat_previews: Some(chat_preview_cap(std::env::var("TOPICS_MAX_CHAT_PREVIEWS").ok().as_deref())),
             ..Default::default()
         },
@@ -2106,6 +2154,17 @@ mod tests {
 
     fn host(app: &Arc<App>) -> Arc<ReviewHost> {
         app.services.get::<ReviewHost>()
+    }
+
+    /// A preview saved outside the folders `/api/media` serves is a broken picture.
+    #[tokio::test]
+    async fn a_preview_is_written_where_the_media_route_serves() {
+        use topics_server_files::{host::ServerHost, Host};
+        let folder = Folder::new("preview-folder");
+        let app = app(&folder);
+        let app_data = crate::wire::capacity::peaks::app_data_dir(&app);
+        let served = ServerHost::new(folder.0.clone(), app_data, folder.0.join("topics"), folder.0.join("home"), Vec::new).media_dirs();
+        assert!(served.iter().any(|dir| media_dir(&app.ctx.home).starts_with(dir)), "{}", media_dir(&app.ctx.home).display());
     }
 
     /// Fixtures, on a connection of their own: the rows point at others the test does not need.
@@ -2708,5 +2767,21 @@ mod tests {
         }
         armed.abort();
         assert_ne!(column(&app, "SELECT checks_state FROM tasks WHERE id = 't1'").as_deref(), Some("running"));
+    }
+
+    mod nightly;
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_pass_over_the_cards_asks_the_name_of_the_machine_once() {
+        let (known, asked) = (Mutex::new(None), std::cell::Cell::new(0));
+        let ask = |answer: Option<&str>| {
+            super::remembered(&known, || {
+                asked.set(asked.get() + 1);
+                answer.map(str::to_string)
+            })
+        };
+        assert_eq!((ask(None), ask(Some("desk")), ask(Some("other"))), (None, Some("desk".into()), Some("desk".into())));
+        assert_eq!(asked.get(), 2);
     }
 }

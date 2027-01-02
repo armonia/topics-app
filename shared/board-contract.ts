@@ -2,7 +2,6 @@ import type { GlobalDispatchCapExtras } from './dispatch-pressure';
 import { TaskStatus } from './board-base';
 import type { MessageParty } from './types';
 
-
 export const TASK_ACTION_ORIGINS = ['interface', 'mcp', 'api', 'system'] as const;
 export type TaskActionOrigin = (typeof TASK_ACTION_ORIGINS)[number];
 
@@ -131,8 +130,8 @@ export interface TaskComment {
  * dall'altra senza che niente lo dica.
  */
 export type CardComment = Pick<TaskComment, 'author' | 'content' | 'kind' | 'messageId' | 'origin' | 'actorPersonName' | 'actorDeviceName'>
-  // Only on a question that carries pictures.
-  & Partial<Pick<TaskComment, 'media'>>;
+  // Only on a question: its pictures, and the id a button answers it by.
+  & Partial<Pick<TaskComment, 'media' | 'id'>>;
 
 /**
  * Il bloccante di un task, RISOLTO dal server leggendolo dal DB.
@@ -221,31 +220,6 @@ export function ciVerdictMissing(task: {
 }): boolean {
   if (task.checksState !== "unknown") return false;
   return (task.checks ?? []).some((r) => isCiEvidenceCheck(r) && r.notMeasured === true && r.skipped !== true);
-}
-
-/** `github-ci:<workflow-file>.yml/<job>`: the workflow file is part of the declaration. */
-const WORKFLOW_JOB = /^([^/\s]+\.ya?ml)\/(.+)$/;
-
-/** False for a `github-ci:` declaration with no job (`github-ci:`, `github-ci:chain.yml/`): it must not be saved. */
-export function ciEvidenceNamesAJob(check: { cmd: string }): boolean {
-  if (!isCiEvidenceCheck(check)) return true;
-  const job = ciEvidenceJobName(check)?.trim() ?? "";
-  return job !== "" && !job.endsWith("/");
-}
-
-/** The GitHub Actions job name a `github-ci:<job>` or `github-ci:<workflow>.yml/<job>` check declares, or `null` when it isn't one. */
-export function ciEvidenceJobName(check: { cmd: string }): string | null {
-  const cmd = check.cmd.trim();
-  if (!cmd.startsWith(CI_EVIDENCE_PREFIX)) return null;
-  const rest = cmd.slice(CI_EVIDENCE_PREFIX.length);
-  return WORKFLOW_JOB.exec(rest)?.[2] ?? rest;
-}
-
-/** The workflow file (`chain.yml`) a `github-ci:<workflow>.yml/<job>` check names, or `null` for the default `ci.yml`. */
-export function ciEvidenceWorkflow(check: { cmd: string }): string | null {
-  const cmd = check.cmd.trim();
-  if (!cmd.startsWith(CI_EVIDENCE_PREFIX)) return null;
-  return WORKFLOW_JOB.exec(cmd.slice(CI_EVIDENCE_PREFIX.length))?.[1] ?? null;
 }
 
 /**
@@ -806,23 +780,3 @@ export function effectiveDispatchCap(cap: GlobalDispatchCap, recommended: number
   return cap.auto && recommended != null ? Math.max(1, recommended) : Math.max(1, cap.max);
 }
 
-/**
- * THE OTHER QUESTION, and it is not the same one.
- *
- * `effectiveDispatchCap` answers "may one more agent start", so "no ceiling" is
- * a real answer there. This one answers "how much of the machine does each agent
- * get" — it is the DIVISOR of the core quota — and infinity is not an answer to
- * that: it would hand every agent a slice of zero. Nor is the raw zero, which
- * `Math.max(1, 0)` would turn into 1 and give each of them the whole machine,
- * which is the same inversion the reactive recommendation already caused once
- * (measured: `-j11` per agent under load 45).
- *
- * With no ceiling the sizing question falls back to the STRUCTURAL number: how
- * many this machine sustains in regime, which is exactly what the divisor wants
- * to know and the one number that does not move with the load the agents are
- * themselves making.
- */
-export function sizingDispatchCap(cap: GlobalDispatchCap, structural: number | null): number {
-  if (isGlobalCapOff(cap) || cap.auto) return Math.max(1, structural ?? 3);
-  return Math.max(1, cap.max);
-}

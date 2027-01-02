@@ -25,6 +25,8 @@ js_regexes! {
         "^(?:ok(?:ay)?|k|va bene|approva(?:ta|to)?|approvo|s[i\u{ec}]|lgtm|perfetto|ottimo|ok a vista)",
         r"(?:[\s,.!]+(?:ok(?:ay)?|k|va bene|approva(?:ta|to)?|approvo|s[i", "\u{ec}", r"]|lgtm|perfetto|ottimo|ok a vista))*[\s.!]*$"
     ), "i";
+    // «No, wait» leaves the card in review: a word of a person, but never the ok.
+    REFUSAL = r"^\s*no\b", "i";
     // Quoted text is a citation of an earlier gate, not a request.
     QUOTED = r#"«[^»\n]*»|“[^”\n]*”|"[^"\n]*""#, "";
     // The brief, or a reviewer, asks for a person's own eye.
@@ -84,6 +86,7 @@ pub fn has_sight_ok(authors: &impl CommentAuthors, review_at: Option<&str>, thre
         authors.is_person_speech(c.kind.as_deref(), c.author.as_deref(), c.quiet.unwrap_or(false))
             && (approvers.is_empty() || approvers.contains(&trim(c.author.as_deref().unwrap_or_default()).to_lowercase()))
             && since(c, review_at)
+            && !is_match(&REFUSAL, c.content.as_deref().unwrap_or_default())
     })
 }
 
@@ -356,6 +359,19 @@ mod tests {
         fn is_person_speech(&self, _: Option<&str>, author: Option<&str>, _: bool) -> bool {
             author == Some("user")
         }
+    }
+
+    /// OPENQ-16: with «No, wait» the card stays in review, and no agent may land it on that word.
+    #[test]
+    fn a_no_is_a_word_of_the_person_and_never_the_ok() {
+        let says = |content: &str| {
+            let c = VisualOkComment { author: Some("user".into()), content: Some(content.into()), created_at: Some("2026-12-31T01:00:00.000Z".into()), ..VisualOkComment::default() };
+            has_sight_ok(&Agents, Some("2026-12-31T00:00:00.000Z"), &[c], &[])
+        };
+        assert!(!says("No, aspetta"));
+        assert!(!says(" no"));
+        assert!(says("Sì, unisci"));
+        assert!(says("Notevole, va bene"));
     }
 
     /// LAND-35: a verdict stands for the commit it was written about, not for the one delivered after it.

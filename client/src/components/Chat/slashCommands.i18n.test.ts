@@ -21,6 +21,7 @@
  */
 import { describe, it, expect } from 'bun:test';
 import { t, missingKeys } from '../../lib/i18n';
+import '../../lib/slashWords';
 
 /** One key per command the composer offers. Kept in the menu's own order. */
 const DESCRIPTIONS: string[] = [

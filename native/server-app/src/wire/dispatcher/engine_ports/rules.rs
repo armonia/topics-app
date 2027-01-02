@@ -106,7 +106,7 @@ impl CorePorts for DispatcherHost {
     }
     fn set_held_resume_block(&self, task_id: &str, block: Option<Value>) {
         let block = block.and_then(|b| {
-            Some(topics_server_capacity::api::DispatchBlock { kind: text(&b, "kind")?.to_string(), reason: text(&b, "reason")?.to_string(), heat: false })
+            Some(topics_server_capacity::api::DispatchBlock { kind: text(&b, "kind")?.to_string(), reason: text(&b, "reason")?.to_string(), heat: false, machine: text(&b, "machine").map(str::to_string) })
         });
         self.signal().set_held_resume(task_id, block);
     }
@@ -175,6 +175,10 @@ impl UsagePorts for DispatcherHost {
 impl KickoffPorts for DispatcherHost {
     fn card_evidence_dir(&self, task_id: &str) -> String {
         topics_server_worktrees::api::card_evidence_dir(&topics_server_core::dirs::app_data_dir(), task_id).to_string_lossy().into_owned()
+    }
+    fn work_branch(&self, project_id: &str) -> String {
+        let repo = crate::wire::dispatcher::remote::project_path(&self.app, project_id);
+        repo.map_or_else(|| "main".to_owned(), |repo| topics_server_core::work_branch::of(std::path::Path::new(&repo)))
     }
     fn board_text(&self) -> Value {
         json!({

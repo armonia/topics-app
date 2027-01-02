@@ -246,7 +246,7 @@ function railBoxClass(compact: boolean, active: boolean): string {
   // ON THE PHONE THE BOX IS THE TITLE ROW'S OWN 36, the sidebar toggle's
   // (09/12): a 44 box in the 40 row was cut at the top and bottom by its
   // `overflow-hidden`. The finger keeps its 44 through `tap-expand`.
-  return `relative ${compact ? 'w-6 h-6 md:w-5 md:h-5 rounded-md flex items-center justify-center transition-colors flex-shrink-0' : `${TAB_BUTTON} ${TAB_BUTTON_SQUARE} max-md:w-9 max-md:h-9 max-md:min-w-9 tap-expand`} edge-lit ${
+  return `relative ${compact ? 'min-w-6 h-6 md:min-w-5 md:h-5 px-0.75 gap-0.5 rounded-md flex items-center justify-center transition-colors flex-shrink-0' : `${TAB_BUTTON} ${TAB_BUTTON_SQUARE} max-md:w-9 max-md:h-9 max-md:min-w-9 tap-expand`} edge-lit ${
     active ? 'text-primary bg-primary/10' : `${RAISED_CONTROL} text-app-text`
   }`;
 }
@@ -293,21 +293,11 @@ function RailButton({
       className={railBoxClass(compact, active)}
     >
       <Icon size={compact ? 13 : 16} />
-      {/* LA PASTIGLIA STA IN BASSO, e senza anello.
-          Stava a `-top-1`, cioè un pixel SOPRA il bottone. Finché la riga era
-          alta 40 e il bottone centrato, quel pixel cadeva dentro i 6 di aria; da
-          quando la riga subordinata è 34 con il contenuto a filo in cima (vedi
-          CHROME_BAR_SUB) cade a y=39 contro una scatola che comincia a 40, e
-          l'`overflow-hidden` della barra lo taglia. In basso invece c'è
-          l'incasso in coda: 68+4 = 72 dentro una scatola che finisce a 74.
-          «I contatori vengono tagliati dalla top bar; li potremmo mettere verso
-          il basso, e senza un bordo extra bianco intorno» (Attilio, 09/08).
-          L'anello serviva a staccare la pastiglia dal TRATTO dell'icona quando
-          le stava sopra: sull'angolo basso non ha più niente da attraversare, e
-          un cerchio chiaro attorno a un numero colorato è una terza cosa che non
-          dice niente. */}
+      {/* THE COUNT. In the card of the strip (`compact`) it stands beside its icon: on a 13px one it lay over half of it
+          (1/1). On the title row it hangs low on the corner, where no bar cuts it (09/08), by 2 and not 4: the last one
+          is at the corner of the window. No ring: a pale circle around a coloured number says nothing. */}
       {badge !== null && badge > 0 && (
-        <span className={`absolute -bottom-1 -right-1 max-md:-bottom-0.5 max-md:-right-0.5 min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
+        <span className={`${compact ? '' : 'absolute -bottom-0.5 -right-0.5 '}min-w-3.75 h-3.75 px-0.75 flex items-center justify-center rounded-full text-mini font-bold leading-none tabular-nums ${toneClass}`}>
           {badge > 99 ? '99+' : badge}
         </span>
       )}
@@ -1087,7 +1077,7 @@ export function ProjectSidebar({
               name={projectName}
               collapsed
               onToggle={toggleColumn}
-              className="max-w-70 flex-shrink"
+              className="max-w-80 flex-shrink"
               trailing={comandi()}
             />
           )}

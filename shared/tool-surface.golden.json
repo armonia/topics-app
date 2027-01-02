@@ -1195,7 +1195,7 @@
                   },
                   "who": {
                     "type": "string",
-                    "description": "person: who is waited for."
+                    "description": "person: who is waited for. If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told."
                   },
                   "at": {
                     "type": "string",
@@ -4247,7 +4247,7 @@
                   },
                   "who": {
                     "type": "string",
-                    "description": "person: who is waited for."
+                    "description": "person: who is waited for. If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told."
                   },
                   "at": {
                     "type": "string",

@@ -77,6 +77,8 @@ pub struct Round {
     delivered: HashMap<usize, usize>,
     /// Has any block started: a retry after that would replay what was seen.
     pub emitted: bool,
+    /// The connection dropped before the model ended the answer: why.
+    pub dropped: Option<String>,
 }
 
 fn text_of(block: &Value) -> &str {
@@ -143,6 +145,11 @@ impl Round {
         let piece: String = text.chars().skip(sent).collect();
         self.delivered.insert(index, total);
         Some(piece)
+    }
+
+    /// Was a reasoning block still open when the stream ended.
+    pub fn cut_open_thinking(&mut self) -> bool {
+        !std::mem::take(&mut self.open_thinking).is_empty()
     }
 
     /// Text a stream that ended without closing its blocks still owes.
@@ -326,6 +333,7 @@ mod tests {
         assert!(r.for_api()[0].get("inputTruncated").is_none());
     }
 
+    /// @covers THINK-01, THINK-03
     #[test]
     fn thinking_comes_back_whole_with_its_signature_and_no_scaffolding() {
         let mut r = Round::default();

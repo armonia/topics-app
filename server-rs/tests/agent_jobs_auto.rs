@@ -9,6 +9,7 @@ use topics_server_core::rusqlite::Connection;
 mod support;
 use support::Server;
 
+/// @covers PERMPOL-08
 #[test]
 fn what_an_agent_schedules_starts_on_its_own_only_where_the_owner_lets_it() {
     let mut server = Server::new("agent-jobs", false);

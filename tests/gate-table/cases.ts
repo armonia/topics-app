@@ -5,7 +5,20 @@
  */
 import { createHash } from "node:crypto";
 import { projectIdForPath } from "../../shared/board-base";
-import type { GateRequest, World } from "./bun-gate";
+
+export interface World { now: number; daemonToken: string; seed: string[] }
+
+export interface GateRequest {
+  method: string;
+  /** The request target as on the wire: path and query. */
+  target: string;
+  /** Header values as latin-1 strings, in wire order. */
+  headers: Array<[string, string]>;
+  peer: string | null;
+  tunnel?: boolean;
+  authOff?: boolean;
+  allowedOrigins?: string;
+}
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;

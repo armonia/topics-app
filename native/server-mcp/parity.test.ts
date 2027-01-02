@@ -1,7 +1,9 @@
 /**
- * The Rust slice `mcp` against Bun on the same inputs, errors included. Both
- * sides run for real: the tools call the same scripted HTTP server, and what
- * each one sent and answered must be equal.
+ * The Rust slice `mcp` against what Bun answered on the same inputs, errors
+ * included, recorded in `parity.cases.json`. The crate runs for real: its tools
+ * call a scripted HTTP server, and what they send and answer must be what Bun
+ * sent and answered. What the crate asks of server code it does not own (its
+ * ports) is answered from the same recording.
  *
  *   cargo build --manifest-path native/server-mcp/Cargo.toml
  *   bun test ./native/server-mcp/parity.test.ts
@@ -9,28 +11,11 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mintSessionToken, sessionTokenPath } from "../../scripts/lib/bridge/session-token";
-import { parseTranscriptDelta } from "../../server/lib/claude-transcript-import";
-import { parseJcodeJournal } from "../../server/lib/jcode-transcript-import";
-import { parseLsof, parseSs } from "../../server/lib/listening-ports";
-import { ownServerPort, portsInUse } from "../../server/lib/occupied-ports";
-import { checkPortOwnership, formatPortWarning } from "../../server/lib/port-project-owner";
-import { probePort, verdictMessage } from "../../scripts/lib/state/port-squatter";
-import { topicsMcpBridgeLaunch } from "../../server/lib/topics-mcp-bridge-argv";
-import { readTranscript } from "../../server/lib/transcript-import-run";
-import { gatewayNativeTools } from "../../server/mcp/gateway/builtins";
-import { McpGateway } from "../../server/mcp/gateway/gateway";
-import { createGatewayHttp } from "../../server/mcp/gateway/http";
-import { gatewayServerSpec } from "../../server/mcp/gateway/session-spec";
-import { callRequestLogin } from "../../server/mcp/browser-pane-tools";
-import { loginNoticeInput } from "../../server/mcp/login-notice";
-import { hasLeftLogin, looksLikeLogin } from "../../server/mcp/login-wait";
-import { filterListedTasks, formatTaskList } from "../../server/mcp/task-list-lines";
-import { handleMessage, isToolAllowedForProfile, parseArgs, toolsForProfile, TOOL_HANDLERS } from "../../server/mcp/topics-mcp-server";
-import { catalogText } from "./gen-catalog";
+import { recordedCases } from "../recorded";
 import { startDriver } from "./driver";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "mcp-parity-")));
@@ -43,6 +28,8 @@ interface Seen { method: string; path: string; headers: Record<string, string>; 
 /** The server both sides talk to: it answers from a script and writes down what it was asked. */
 let script: Reply[] = [];
 let seen: Seen[] = [];
+// Written down by name: 64 characters in a recorded case read as a real token to whoever scans what is published.
+const FAKES: Record<string, string> = { ["a".repeat(64)]: "fake-daemon", ["b".repeat(64)]: "fake-session" };
 const KEPT = ["x-daemon-token", "x-topics-session-token", "x-topics-session-key", "x-topics-action-origin", "content-type", "accept"];
 const server = Bun.serve({
   port: 0,
@@ -53,7 +40,7 @@ const server = Bun.serve({
     const headers: Record<string, string> = {};
     for (const name of KEPT) {
       const value = req.headers.get(name);
-      if (value && !(name === "accept" && value === "*/*")) headers[name] = value;
+      if (value && !(name === "accept" && value === "*/*")) headers[name] = FAKES[value] ?? value;
     }
     seen.push({ method: req.method, path: url.pathname + url.search, headers, body: raw ? JSON.parse(raw) : null });
     const next = script.length > 1 ? script.shift()! : (script[0] ?? { json: {} });
@@ -62,6 +49,25 @@ const server = Bun.serve({
   },
 });
 const baseUrl = `http://127.0.0.1:${server.port}`;
+const recorded = recordedCases(import.meta.path, { root, base: baseUrl });
+const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * Rust only, on purpose: a sub-agent is told how to name whoever launched it (CHAT-CLOSE-02, ce3bc29e3b).
+ * Bun's words go back in before the comparison, so every other byte is still held to them.
+ */
+const asBun = (text: string) => {
+  const added = / If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told\./g;
+  return text.replace(added, "");
+};
+
+/** What the server answered to each question of a port, by its arguments. */
+const answered = new Map<string, unknown>();
+function port(name: string, args: unknown[]): unknown {
+  const key = `port ${name} ${sha(JSON.stringify(args).replaceAll(root, "{{root}}"))}`;
+  if (!answered.has(key)) answered.set(key, recorded.take(key));
+  return answered.get(key);
+}
 
 const fakes = {
   scanBrowsers: () => [{ label: "Chrome", profile: "Default", browser: "chrome", authCookies: 3 }],
@@ -77,11 +83,12 @@ let driver: ReturnType<typeof startDriver>;
 beforeAll(() => {
   mkdirSync(topicsHome, { recursive: true });
   writeFileSync(join(topicsHome, "daemon-state.json"), JSON.stringify({ token: "a".repeat(64) }));
-  const tokenPath = sessionTokenPath(topicsHome, SESSION);
+  // A fixed token: the one the server mints is signed with a random key.
+  const tokenPath = join(topicsHome, "session-tokens", `${sha(SESSION).slice(0, 32)}.token`);
   mkdirSync(join(tokenPath, ".."), { recursive: true });
-  writeFileSync(tokenPath, mintSessionToken(topicsHome, SESSION));
+  writeFileSync(tokenPath, "b".repeat(64));
   writeFileSync(join(root, "shot.png"), "x");
-  driver = startDriver(fakes);
+  driver = startDriver(port, fakes);
 });
 
 afterAll(() => {
@@ -93,27 +100,11 @@ afterAll(() => {
 const bridgeContext = (profile?: string, extra: Record<string, unknown> = {}) =>
   ({ baseUrl, sessionKey: SESSION, topicsHome, profile, callId: "call-1", ...extra });
 
-/** JSON as it crosses a wire: `undefined` keys are gone. */
-const wire = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
-
-async function both(message: unknown, replies: Reply[] = [], profile?: string, extra: Record<string, unknown> = {}) {
+async function rustAnswer(message: unknown, replies: Reply[] = [], profile?: string, extra: Record<string, unknown> = {}) {
   script = structuredClone(replies);
   seen = [];
-  const notes: unknown[] = [];
-  const context = bridgeContext(profile, extra);
-  let bunResponse: unknown;
-  try {
-    bunResponse = await handleMessage(message as never, context, (n) => notes.push(n));
-  } catch (err) {
-    // What the stdio loop of Bun answers when the handler throws.
-    bunResponse = { jsonrpc: "2.0", id: (message as { id?: unknown }).id ?? null, error: { code: -32603, message: "Internal error", data: (err as Error).message } };
-  }
-  const bun = { response: wire(bunResponse), notifications: wire(notes), requests: seen };
-  script = structuredClone(replies);
-  seen = [];
-  const answer = await driver.ask<{ response: unknown; notifications: unknown[] }>({ op: "mcp", message, ...context });
-  const rust = { response: answer.response, notifications: answer.notifications, requests: seen };
-  return { bun, rust };
+  const answer = await driver.ask<{ response: unknown; notifications: unknown[] }>({ op: "mcp", message, ...bridgeContext(profile, extra) });
+  return { response: answer.response, notifications: answer.notifications, requests: seen };
 }
 
 interface Case { name: string; tool: string; args?: unknown; replies?: Reply[]; profile?: string; context?: Record<string, unknown> }
@@ -368,7 +359,7 @@ add("send_chat_message", [
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { end: "error" } }), "[DONE]")] },
   { args: { topic_id: "t", message: "m" }, replies: [target, refuse(409, { error: "stream_in_flight" })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, { status: 500, text: "z".repeat(300) }] },
-  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true })] },
+  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true, code: "project_paused", projectId: "p" })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(delta("x"))] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({ message: { partial: true } }), ok({ sessions: [] }), ok({ message: { content: " final ", endReason: "done" } })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({ message: { content: "c", blocks: [{ kind: "error", text: "it broke. " }] } })] },
@@ -376,6 +367,9 @@ add("send_chat_message", [
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({ message: { content: "" } })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), ok({}), ok({ sessions: [{ sessionKey: "topic:other", state: "waiting" }] })] },
   { args: { topic_id: "t", message: "m" }, replies: [target, sse(JSON.stringify({ turn: { messageId: "m1" } })), refuse(404, { error: "gone" })] },
+  // Rust only, on purpose: Bun said «paused» of every held message. The bodies are those of `intake/gate.rs`.
+  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true, code: "machine_busy", steerId: "held-1" })] },
+  { args: { topic_id: "t", message: "m" }, replies: [target, refuse(202, { held: true, code: "quiet" })] },
 ]);
 add("read_chat_messages", [
   { args: {} },
@@ -437,14 +431,13 @@ describe("the tools, Rust against Bun", () => {
   for (const c of CASES) {
     test(c.name, async () => {
       const message = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: c.tool, arguments: c.args, _meta: { progressToken: "p" } } };
-      const { bun, rust } = await both(message, c.replies, c.profile, c.context);
-      expect(rust).toEqual(bun);
+      expect(await rustAnswer(message, c.replies, c.profile, c.context)).toEqual(recorded.take(`tool ${c.name}`));
     });
   }
 
   test("every handler of Bun has a case or is a generic browser endpoint", () => {
     const covered = new Set(CASES.map((c) => c.tool));
-    const missing = Object.keys(TOOL_HANDLERS).filter((name) => !covered.has(name) && !name.startsWith("browser_") && name !== "request_login");
+    const missing = recorded.take<string[]>("handlers").filter((name) => !covered.has(name) && !name.startsWith("browser_") && name !== "request_login");
     expect(missing).toEqual([]);
   });
 
@@ -458,12 +451,8 @@ describe("the tools, Rust against Bun", () => {
     for (const replies of flows) {
       script = structuredClone(replies);
       seen = [];
-      const text = await callRequestLogin(bridgeContext(), args, fetch, async () => {}, async () => fakes.scanBrowsers() as never);
-      const bun = { text, requests: seen.map((r) => ({ path: r.path, body: r.body })) };
-      script = structuredClone(replies);
-      seen = [];
       const answer = await driver.ask({ op: "mcp", message: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "request_login", arguments: args } }, ...bridgeContext() });
-      expect({ text: answer.response.result.content[0].text, requests: seen.map((r) => ({ path: r.path, body: r.body })) }).toEqual(bun);
+      expect({ text: answer.response.result.content[0].text, requests: seen.map((r) => ({ path: r.path, body: r.body })) }).toEqual(recorded.take("request_login"));
     }
   }, 30_000);
 });
@@ -490,8 +479,7 @@ describe("the protocol", () => {
   ];
   for (const [name, message, replies, profile] of messages) {
     test(name, async () => {
-      const { bun, rust } = await both(message, replies, profile);
-      expect(rust).toEqual(bun);
+      expect(await rustAnswer(message, replies, profile)).toEqual(recorded.take(`protocol ${name}`));
     });
   }
 
@@ -499,14 +487,13 @@ describe("the protocol", () => {
     const message = (name: string, args: unknown) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
     const dead = { baseUrl: "http://127.0.0.1:1" };
     for (const [name, args] of [["run_script", { script: "s" }], ["list_agents", {}], ["open_browser_pane", { url: "u" }], ["send_chat_message", { topic_id: "t", message: "m" }], ["update_task", { task_id: "t", priority: 1 }]] as const) {
-      const { bun, rust } = await both(message(name, args), [], undefined, dead);
-      // Bun 1.4.5 prefixes the code to the message; the pinned 1.4.2 does not.
-      expect(JSON.stringify(rust.response)).toBe(JSON.stringify(bun.response).replace("ECONNREFUSED: ", ""));
+      const rust = await rustAnswer(message(name, args), [], undefined, dead);
+      expect(JSON.stringify(rust.response)).toBe(recorded.take(`dead ${name}`));
     }
   });
 
   test("the catalog file is Bun's list as it is today", () => {
-    expect(readFileSync(join(import.meta.dir, "src/catalog.json"), "utf8")).toBe(catalogText());
+    expect(sha(asBun(readFileSync(join(import.meta.dir, "src/catalog.json"), "utf8")))).toBe(recorded.take("catalog sha256"));
   });
 
   for (const platform of ["darwin", "linux", "win32"] as const) {
@@ -515,25 +502,23 @@ describe("the protocol", () => {
         const answer = await driver.ask({ op: "mcp", message: { jsonrpc: "2.0", id: 1, method: "tools/list" }, platform, ...bridgeContext(profile) });
         // Rust only, on purpose: a card can wait for several others (`add_blocker_list`).
         for (const tool of answer.response.result.tools) if (/^(create|update)_task$/.test(tool.name)) delete tool.inputSchema.properties.blockedByTaskIds;
-        expect(JSON.stringify(answer.response.result.tools)).toBe(JSON.stringify(toolsForProfile(profile, platform)));
+        expect(sha(asBun(JSON.stringify(answer.response.result.tools)))).toBe(recorded.take(`tools/list ${profile ?? "chat"} ${platform}`));
       });
     }
   }
 
   test("who may call what", async () => {
-    const names = [...Object.keys(TOOL_HANDLERS), "nope"];
+    const names = [...recorded.take<string[]>("handlers"), "nope"];
     for (const profile of [undefined, "dispatch", "codex-dispatch", "global-orchestrator"]) {
       for (const name of names) {
-        expect([profile, name, await driver.ask({ op: "allowed", profile, name })]).toEqual([profile, name, isToolAllowedForProfile(profile, name)]);
+        expect([profile, name, await driver.ask({ op: "allowed", profile, name })]).toEqual([profile, name, recorded.take(`allowed ${profile} ${name}`)]);
       }
     }
   });
 
   test("argv", async () => {
     for (const argv of [[], ["--base-url=http://h/"], ["--session-key=k"], ["--base-url=http://h/", "--session-key=k", "--profile=dispatch", "--topics-home=/t", "junk", "--empty="]]) {
-      let bun: unknown;
-      try { bun = { topicsHome: null, profile: null, ...wire(parseArgs(argv)) }; } catch (e) { bun = { error: (e as Error).message }; }
-      expect(await driver.ask({ op: "parseArgs", argv })).toEqual(bun);
+      expect(await driver.ask({ op: "parseArgs", argv })).toEqual(recorded.take(`argv ${argv.join(" ")}`));
     }
   });
 });
@@ -562,16 +547,15 @@ describe("listening ports", () => {
   ].join("\n");
 
   test("lsof and ss", async () => {
-    expect(await driver.ask({ op: "lsof", text: lsof })).toEqual(parseLsof(lsof));
-    expect(await driver.ask({ op: "ss", text: ss })).toEqual(parseSs(ss));
+    expect(await driver.ask({ op: "lsof", text: lsof })).toEqual(recorded.take("lsof"));
+    expect(await driver.ask({ op: "ss", text: ss })).toEqual(recorded.take("ss"));
   });
 
   test("the ports an agent has to avoid", async () => {
     const listeners = [{ port: 80, pid: 1, command: "a", host: "*" }, { port: 5000, pid: 3, command: "c", host: "*" }, { port: 3000, pid: 2, command: "b", host: "*" }, { port: 3333, pid: 4, command: "d", host: "*" }];
     const owners: Record<string, string> = { "2": "/home/x/repo/tree", "3": "C:\\w\\repo" };
     for (const bunPort of [undefined, "3000", "abc", "0", " 5000 "]) {
-      const own = ownServerPort({ BUN_PORT: bunPort });
-      expect(await driver.ask({ op: "portsInUse", listeners, owners, bunPort })).toEqual({ own, used: portsInUse(listeners, (pid) => owners[String(pid)], own) });
+      expect(await driver.ask({ op: "portsInUse", listeners, owners, bunPort })).toEqual(recorded.take(`portsInUse ${bunPort}`));
     }
   });
 
@@ -584,8 +568,7 @@ describe("listening ports", () => {
       ["http://localhost:3000", "/w/a", { listener }], ["http://localhost", "/w/a", {}], ["https://example.org:3000", "/w/a", {}], ["not a url", "/w/a", {}],
     ] as const;
     for (const [url, caller, deps] of cases) {
-      const found = await checkPortOwnership(url, caller, { findListener: async () => ("listener" in deps ? deps.listener : null), cwdForPid: async () => ("cwd" in deps ? deps.cwd : null) });
-      expect(await driver.ask({ op: "ownership", url, caller, deps })).toEqual(found ? formatPortWarning(found) : null);
+      expect(await driver.ask({ op: "ownership", url, caller, deps })).toEqual(recorded.take(`ownership ${url} ${caller}`));
     }
   });
 
@@ -597,23 +580,14 @@ describe("listening ports", () => {
       { http: { body: "x" } }, { http: { body: "x" }, holder: { pid: 1 } },
     ];
     for (const deps of cases) {
-      const verdict = await probePort(3333, {
-        chiedi: async (url) => {
-          const r = url.startsWith("https:") ? deps.https : deps.http;
-          if (r?.error) throw new Error(r.error);
-          return r?.body === undefined ? null : { ok: true, corpo: r.body };
-        },
-        chiOccupa: () => (deps.holder ? { pid: deps.holder.pid!, comando: deps.holder.command ?? null } : null),
-        pidNostro: 1,
-      });
-      expect(await driver.ask({ op: "probe", port: 3333, deps })).toEqual(verdictMessage(3333, verdict));
+      expect(await driver.ask({ op: "probe", port: 3333, deps })).toEqual(recorded.take(`probe ${JSON.stringify(deps)}`));
     }
   });
 
   test("how the bridge is launched", async () => {
     for (const exists of [true, false]) {
       const input = { flags: ["--base-url=x"], moduleDir: join(root, "server/lib"), execPath: "/bin/bun" };
-      expect(await driver.ask({ op: "bridgeArgv", ...input, exists })).toEqual(topicsMcpBridgeLaunch(input.flags, { ...input, exists: () => exists }));
+      expect(await driver.ask({ op: "bridgeArgv", ...input, exists })).toEqual(recorded.take(`bridgeArgv ${exists}`));
     }
   });
 
@@ -621,9 +595,9 @@ describe("listening ports", () => {
     const urls = ["https://a.example/login", "https://a.example/LogIn?x=1", "https://login.example.org/", "https://a.example/u/login/", "https://a.example/sessions/new", "https://a.example/blog", "https://a.example/home#x", "about:blank", "", "nope", "https://a.example:8443/auth"];
     for (const url of urls) {
       const start = "https://a.example/home#y";
-      expect([url, await driver.ask({ op: "login", url, start })]).toEqual([url, [looksLikeLogin(url), hasLeftLogin(start, url)]]);
+      expect([url, await driver.ask({ op: "login", url, start })]).toEqual([url, recorded.take(`login ${url}`)]);
       const req = { contextId: "c", url, topicId: url.length % 2 ? "t" : undefined };
-      expect(await driver.ask({ op: "notice", ...req })).toEqual(wire(loginNoticeInput(req)));
+      expect(await driver.ask({ op: "notice", ...req })).toEqual(recorded.take(`notice ${url}`));
     }
   });
 
@@ -631,7 +605,7 @@ describe("listening ports", () => {
     const now = Date.parse("2026-01-01T00:00:00Z");
     for (const query of ["", "NUMBER 3", "0000000"]) {
       for (const allProjects of [false, true]) {
-        expect(await driver.ask({ op: "taskList", tasks: manyTasks, query, allProjects, now })).toBe(formatTaskList(filterListedTasks(manyTasks as never, query), { allProjects, now }));
+        expect(await driver.ask({ op: "taskList", tasks: manyTasks, query, allProjects, now })).toBe(recorded.take(`taskList ${query} ${allProjects}`));
       }
     }
   });
@@ -663,14 +637,14 @@ describe("transcripts", () => {
 
   test("Claude: rows and late results", async () => {
     for (const parentId of [undefined, "p0"]) {
-      const bun = JSON.stringify(named(parseTranscriptDelta(claude, { parentId })));
+      const bun = recorded.take<string>(`claude ${parentId}`);
       const rust = named(await driver.ask({ op: "claude", text: claude, parentId }));
       expect(JSON.stringify(rust).replace("\ufffd", "\\ud83d")).toBe(bun);
     }
   });
 
   test("jcode", async () => {
-    expect(named(await driver.ask({ op: "jcode", text: jcode }))).toEqual(named(wire(parseJcodeJournal(jcode))));
+    expect(named(await driver.ask({ op: "jcode", text: jcode }))).toEqual(recorded.take("jcode"));
   });
 
   test("reading a file: only from the provider's store", async () => {
@@ -687,10 +661,9 @@ describe("transcripts", () => {
     ] as const;
     for (const [provider, file] of cases) {
       for (const sessionKey of [undefined, "k"]) {
-        const bun = readTranscript(provider, file, sessionKey, home);
         const rust = await driver.ask({ op: "readTranscript", provider, file, sessionKey, home });
         const rows = (o: unknown) => JSON.stringify(named(o)).replace("\ufffd", "\\ud83d");
-        expect(rows(rust)).toBe(rows(wire(bun)));
+        expect(rows(rust)).toBe(recorded.take(`readTranscript ${provider} ${file.slice(home.length)} ${sessionKey}`));
       }
     }
   });
@@ -726,37 +699,14 @@ describe("the gateway", () => {
   });
 
   test("the same conversation over HTTP, and the same file left behind", async () => {
-    process.env.APP_DATA_DIR = bunDir;
-    const gateway = new McpGateway({
-      builtins: [gatewayNativeTools],
-      platform: "linux",
-      connect: async (name) => {
-        const made = fakes.mcpConnect(name) as { error?: string; tools?: unknown[] };
-        if (made.error) throw new Error(made.error);
-        return {
-          listTools: async () => made.tools as never,
-          callTool: async (tool: string, args: Record<string, unknown>) => {
-            const r = fakes.mcpCall(name, tool, args as never) as { content?: string; error?: string };
-            if (r.error) throw new Error(r.error);
-            return r as never;
-          },
-          close: () => {},
-        } as never;
-      },
-    });
-    const handle = createGatewayHttp(gateway);
     await driver.ask({ op: "gatewayNew", appData: rustDir, platform: "linux" });
-    let bunSession = "";
     let rustSession = "";
     const exchange = async (method: string, session: "none" | "mine" | "wrong", body: string) => {
       const headers = (id: string) => (session === "none" ? {} : { "mcp-session-id": session === "wrong" ? "nobody" : id });
-      const res = await handle(new Request("http://x/api/mcp/gateway", { method, headers: headers(bunSession) as Record<string, string>, body: method === "GET" ? undefined : body }));
       const rust = await driver.ask({ op: "gateway", method, session: (headers(rustSession) as Record<string, string>)["mcp-session-id"], body });
-      bunSession ||= res.headers.get("mcp-session-id") ?? "";
       rustSession ||= rust.headers["mcp-session-id"] ?? "";
-      const text = await res.text();
-      expect([body, rust.status, rust.headers["content-type"] ?? null]).toEqual([body, res.status, res.headers.get("content-type")]);
-      expect(rust.body ?? "").toBe(text);
+      const bun = recorded.take<unknown[]>(`gateway ${method} ${session} ${body}`);
+      expect([body, rust.status, rust.headers["content-type"] ?? null, rust.body ?? ""]).toEqual([body, ...bun]);
     };
     const rpc = (method: string, params?: unknown, id: unknown = 1) => JSON.stringify({ jsonrpc: "2.0", id, method, params });
     const call = (name: string, args?: unknown) => rpc("tools/call", { name, arguments: args });
@@ -784,15 +734,15 @@ describe("the gateway", () => {
     await exchange("DELETE", "wrong", "");
     await exchange("DELETE", "mine", "");
     await exchange("POST", "mine", rpc("ping"));
-    expect(readFileSync(join(rustDir, "mcp-gateway.json"), "utf8")).toBe(readFileSync(join(bunDir, "mcp-gateway.json"), "utf8"));
-    gateway.close();
+    expect(readFileSync(join(rustDir, "mcp-gateway.json"), "utf8")).toBe(recorded.take("gateway file"));
   }, 30_000);
 
   test("what a CLI session is given", async () => {
     for (const dir of [bunDir, join(root, "no-gateway")]) {
-      process.env.APP_DATA_DIR = dir;
       for (const home of [topicsHome, root]) {
-        expect(await driver.ask({ op: "gatewaySpec", baseUrl: "http://h//", appData: dir, topicsHome: home })).toEqual(gatewayServerSpec("http://h//", home));
+        const given = await driver.ask({ op: "gatewaySpec", baseUrl: "http://h//", appData: dir, topicsHome: home });
+        if (given) given.headers["x-daemon-token"] = FAKES[given.headers["x-daemon-token"]] ?? given.headers["x-daemon-token"];
+        expect(given).toEqual(recorded.take(`gatewaySpec ${dir.slice(root.length)} ${home.slice(root.length)}`));
       }
     }
   });

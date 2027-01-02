@@ -283,23 +283,6 @@ export const toolCallDetailSchema = z.discriminatedUnion('type', [
   unknownSchema,
 ]);
 
-/**
- * The discriminator values the schema knows, read OFF the union itself so the
- * list cannot drift from it. Callers use it to tell the two failure modes
- * apart: a detail whose `type` is not in here comes from a NEW tool kind the
- * CLI grew (degrade, keep the payload), while a detail with a known `type` and
- * a broken shape is a corrupt row (drop it and let the renderer re-derive from
- * `args`).
- */
-export const knownDetailTypes: ReadonlySet<string> = new Set(
-  // zod/mini keeps the variants under `def.options`, and a Zod 4 literal is
-  // multi-valued, hence `def.values[0]`.
-  ((toolCallDetailSchema as any).def?.options ?? []).map(
-    // `any`: zod/mini exposes no public type for the `def` tree walked here.
-    (opt: any) => opt.def.shape.type.def.values[0] as string,
-  ),
-);
-
 export type ParseResult =
   | { ok: true; data: ToolCallDetail }
   | { ok: false; error: string };

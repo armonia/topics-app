@@ -3,13 +3,14 @@ import { useCallback, useMemo } from 'react';
 import { useT } from './useT';
 import { useToast } from '../components/Shared/Toast';
 import { errMessage } from '../lib/errMessage';
-import { openFolderDialog, suggestFolderColor, type FolderLogo } from '../lib/folderDialog';
+import { openFolderDialog, type FolderLogo } from '../lib/folderDialog';
 import { getProjectLabel } from '../lib/projectLabel';
 import { getProjectPaths } from '../state/archivedProjects';
 import {
   createSidebarFolder,
   deleteSidebarFolder,
   getSidebarFolders,
+  storedFolderRef,
   moveInSidebarFolders,
 } from '../lib/sidebarFoldersStore';
 import { patchSidebarFolder } from '../lib/sidebarFoldersStore';
@@ -66,8 +67,10 @@ export function useFolderActions() {
       const from = folderOfEntry(tree, ref);
       const next = from === null && !isFolderRef(ref) ? null : nextEntry(tree, ref);
       const to = folderId === null ? tr('folders.firstLevel') : tree.folders.find((f) => f.id === folderId)?.name ?? '';
-      moveInSidebarFolders(ref, folderId, before)
-        .then(() => undoable(tr('folders.moved', { to }), () => moveInSidebarFolders(ref, from, next)))
+      // Resolved before the write: after it the parent may stand for nobody.
+      const [moved, at, back] = [ref, before, next].map((r) => r && storedFolderRef(r));
+      moveInSidebarFolders(moved!, folderId, at)
+        .then(() => undoable(tr('folders.moved', { to }), () => moveInSidebarFolders(moved!, from, back)))
         .catch(failed);
     };
 
@@ -82,16 +85,19 @@ export function useFolderActions() {
       openFolderDialog({
         title: tr('folders.new'),
         name: '',
-        color: suggestFolderColor(tree.folders, parentId),
+        // Grey until the person picks one (TOPIC-FOLDER-04).
+        color: null,
         icon: null,
         logos: holds ? logosOf([ref.item]) : [],
         submit: ({ name, color, icon }) => {
-          const next = holds && from !== null ? nextEntry(tree, ref) : null;
-          createSidebarFolder({ name, parentId, ...(holds ? { items: [ref.item] } : {}) })
+          const after = holds && from !== null ? nextEntry(tree, ref) : null;
+          const next = after && storedFolderRef(after);
+          const stored = storedFolderRef(ref);
+          createSidebarFolder({ name, parentId, ...('item' in stored ? { items: [stored.item] } : {}) })
             .then(async (id) => {
               if (color || icon) await patchSidebarFolder(id, { color, icon });
               undoable(tr('folders.created', { name }), async () => {
-                if (holds) await moveInSidebarFolders(ref, from, next);
+                if (holds) await moveInSidebarFolders(stored, from, next);
                 await deleteSidebarFolder(id);
               });
             })

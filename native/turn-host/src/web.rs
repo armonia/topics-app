@@ -402,6 +402,7 @@ pub fn html_to_markdown(html: &str, base_url: Option<&str>) -> Page {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-NTOOL-02
     #[test]
     fn a_page_keeps_headings_lists_links_and_code() {
         let html = r##"<html><head><title>T &amp; co</title><style>x{}</style></head><body>

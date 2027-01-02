@@ -1,50 +1,33 @@
 /**
  * @covers RUSTSRV-05
  * The registry, the snapshot, the topic resolver and the small registries of
- * `server/providers` against `src/registry`, on the same inputs.
+ * `src/registry` against what Bun's `providers` answered on the same inputs,
+ * recorded in `registry.cases.json`.
  *
  *   cargo build --release --manifest-path native/server-providers/Cargo.toml
  *   bun test ./native/server-providers/parity
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { join } from "node:path";
-import { fastModeAvailable, fastModeCommand, fastModeMultiplier, readFastMode, sameFastMode } from "../../../server/providers/fast-mode";
-import { listNativeUsage, readNativeUsage, recordTurnUsage, resetNativeUsage } from "../../../server/providers/native-usage-registry";
-import { demoteAgentCli } from "../../../server/providers/agent-cli-priority";
-import { applyUsageFallback, fallbackNotice, isBillingFailedError, isUsageExhaustedError, trailingFallbackNotice } from "../../../server/providers/usage-fallback";
-import { providerNameForConfig } from "../../../server/providers/types";
-import { providerLabel } from "../../../shared/provider-labels";
 import { modelPrice } from "../../../shared/model-pricing";
-import { apiCallCostUsd } from "../../../scripts/lib/usage/pricing";
-import { bunAnswer, startDriver } from "./harness";
+import { recordedCases } from "../../recorded";
+import { caseKey, startDriver } from "./harness";
 
+const cases = recordedCases(import.meta.path);
 const driver = startDriver();
 afterAll(() => driver.stop());
 
-async function same(op: string, input: unknown, run: () => unknown) {
-  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...(await bunAnswer(run)) });
+async function same(op: string, input: unknown) {
+  expect({ input, ...(await driver.ask(op, input)) }).toEqual({ input, ...cases.take<object>(caseKey(op, input)) });
 }
 
 type Step = Record<string, unknown>;
 
-async function bunScenario(world: unknown, steps: Step[]): Promise<unknown[]> {
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, "registry-oracle.ts")], {
-    stdin: new TextEncoder().encode(JSON.stringify({ world, steps })),
-    stdout: "pipe",
-    stderr: "inherit",
-    env: { ...process.env, AI_PROVIDER: "" },
-  });
-  const text = await new Response(child.stdout).text();
-  expect(await child.exited).toBe(0);
-  return JSON.parse(text.trim().split("\n").at(-1)!);
-}
-
-/** Runs the steps on both and returns the answers, which must be equal. */
+/** Runs the steps on Rust and holds the answers to the recorded ones. */
 async function scenario(world: unknown, steps: Step[]) {
-  const [rust, bun] = [await driver.ask("registry.scenario", { world, steps }), await bunScenario(world, steps)];
+  const rust = await driver.ask("registry.scenario", { world, steps });
+  const bun = cases.take<{ ok?: any; err?: string }[]>(caseKey("registry.scenario", { world, steps }));
   const paired = (answers: unknown[]) => answers.map((answer, i) => ({ step: steps[i], answer }));
   expect(paired(rust.ok as unknown[])).toEqual(paired(bun));
-  return bun as { ok?: any; err?: string }[];
 }
 
 const step = (op: string, rest: Record<string, unknown> = {}): Step => ({ op, ...rest });
@@ -167,10 +150,10 @@ test("which provider answers a chat", async () => {
 
 test("names and labels", async () => {
   for (const config of [{ type: "native" }, { type: "openai-compatible", endpoint: { id: "a-b" } }, { type: "acp", name: "goose" }, { type: "codex" }]) {
-    await same("registry.providerName", config, () => providerNameForConfig(config as never));
+    await same("registry.providerName", config);
   }
   for (const name of ["claude", "claude-code", "codex", "openai", "gemini", "jcode", "muse", "topics", "goose", "direct-x", "", "écho", "constructor"]) {
-    await same("registry.label", name, () => providerLabel(name));
+    await same("registry.label", name);
   }
 });
 
@@ -182,19 +165,14 @@ test("fast mode", async () => {
     const a = statuses[i % statuses.length]!;
     for (const b of statuses) {
       for (const want of [true, false]) {
-        await same("registry.fastMode", { event, a, b, want }, () => ({
-          read: readFastMode(event),
-          available: fastModeAvailable(a as never),
-          same: sameFastMode(a as never, b as never),
-          command: fastModeCommand(a as never, want),
-        }));
+        await same("registry.fastMode", { event, a, b, want });
       }
     }
   }
   for (const model of [null, "", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5", "gpt-4o", "llama"]) {
     const row = model ? modelPrice(model) : null;
     const rates = row ? [row.output, row.fast?.output ?? null] : null;
-    await same("registry.fastModeMultiplier", { model, rates }, () => fastModeMultiplier(model));
+    await same("registry.fastModeMultiplier", { model, rates });
   }
 });
 
@@ -203,7 +181,7 @@ test("a spent plan moves the chat", async () => {
   const candidates = names.map((name) => ({ name, connected: true, streams: true }));
   const errors = ["", "boom", "Usage limit reached", "usage window exhausted", "Your credit balance is too low", "HTTP 402",
     "status 402", "status 4021", "payment required", "x\n\nIl limite d'uso di a è esaurito: questa chat passa a b e il messaggio.\nfine",
-    `usage limit\n\n${fallbackNotice("codex", "claude")}`];
+    `usage limit\n\n${cases.take<string>("notice codex claude")}`];
   for (const error of errors) {
     for (const [current, held, tools, offline] of [
       ["codex", [], null, []], ["claude-code", [], null, []], ["claude-code", ["codex", "muse"], null, []],
@@ -211,14 +189,7 @@ test("a spent plan moves the chat", async () => {
     ] as [string, string[], string[] | null, string[]][]) {
       const list = candidates.map((c) => ({ ...c, connected: !offline.includes(c.name), streams: c.name !== "muse" || held.length === 0 }));
       const topic = { provider: current, model: "m", tools };
-      await same("registry.usageFallback", { error, current, held, candidates: list, topic }, () => {
-        const mine = { ...topic };
-        const next = applyUsageFallback({ error, currentProvider: current, topic: mine, candidates: list, isHeld: (n) => held.includes(n) });
-        return {
-          next, provider: mine.provider, model: mine.model, exhausted: isUsageExhaustedError(error), billing: isBillingFailedError(error),
-          notice: fallbackNotice(current, "x"), trailing: trailingFallbackNotice(error),
-        };
-      });
+      await same("registry.usageFallback", { error, current, held, candidates: list, topic });
     }
   }
 });
@@ -230,13 +201,10 @@ test("usage of the native runtime", async () => {
     [...Array.from({ length: 205 }, (_, i) => [`s${i}`, "claude-sonnet-5", i]), ["s6", "claude-sonnet-5", 1], ["s206", null, 1]],
   ] as [string, string | null, number][][];
   for (const run of runs) {
-    const turns = run.map(([session, model, n]) => ({ session, model, usage: usage(n), cost: apiCallCostUsd(model, usage(n)) }));
+    // What Bun's pricing answered for each call: the Rust registry is handed the cost.
+    const turns = cases.take(caseKey("turns", run));
     for (const read of ["a", "b", "s0", "missing"]) {
-      await same("registry.nativeUsage", { turns, read }, () => {
-        resetNativeUsage();
-        for (const t of turns) recordTurnUsage(t.session, t.usage, t.model ?? undefined);
-        return { list: listNativeUsage(), read: readNativeUsage(read) };
-      });
+      await same("registry.nativeUsage", { turns, read });
     }
   }
 });
@@ -247,13 +215,7 @@ describe("the priority of an agent's CLI", () => {
       for (const session of ["card", "chat"]) {
         for (const cwd of ["/wt", "/repo"]) {
           const input = { session, cwd, pid, dispatched: "card", agentCwd: "/wt" };
-          await same("registry.demote", input, () => {
-            const pids: number[] = [];
-            const demoted = demoteAgentCli(session, cwd, pid ?? undefined, {
-              isDispatched: (s) => s === "card", isAgentCwd: (c) => c === "/wt", demote: (p) => void pids.push(p),
-            });
-            return { demoted, pids };
-          });
+          await same("registry.demote", input);
         }
       }
     }

@@ -58,7 +58,7 @@ export function parseQuestionBlock(text: string): { question: string; options: s
   if (!text) return null;
   // \s+ (not \s*\n): tolerate a block whose newlines were lost/normalized —
   // '```question Question? - a - b```' still parses.
-  const m = text.replace(/\r\n/g, '\n').match(/```question\s+([\s\S]*?)```/);
+  const m = text.replace(/\r\n/g, '\n').match(/```question(?:[ \t]+no-resume)?\s+([\s\S]*?)```/);
   if (!m) return null;
   const body = m[1].trim();
   if (!body) return null;
@@ -94,6 +94,13 @@ export function parseQuestionBlock(text: string): { question: string; options: s
   return { question, options: filtered };
 }
 
+/** Whether `said` is a button of a `no-resume` question: whoever asked reads it, the card's agent stays where it is (server: `resumes_nobody`). */
+export function answersNoResume(asked: string, said: string): boolean {
+  if (!/```question[ \t]+no-resume\s/.test(asked)) return false;
+  const answer = said.trim().toLowerCase();
+  return (parseQuestionBlock(asked)?.options ?? []).some((o) => o.toLowerCase() === answer || o.toLowerCase().replace(/ \([^()]*\)$/, '') === answer);
+}
+
 /** One ```question block: the only layout the readers of this file understand. */
 export function questionBlock(question: string, options: readonly string[]): string {
   return ["```question", question.replace(/\r?\n/g, " ").trim(), ...options.map((o) => `- ${o}`), "```"].join("\n");
@@ -109,14 +116,6 @@ const ANSWER_MARK = "\n\u2192 ";
 /** The answers to several questions, as one comment a person can read. */
 export function answersText(answers: readonly { question: string; answer: string }[]): string {
   return answers.map((a) => `${a.question}${ANSWER_MARK}${a.answer}`).join("\n\n");
-}
-
-/** The answers back out of `answersText`, in the order of the questions; null when the text is anything else. */
-export function readAnswersText(text: string, count: number): string[] | null {
-  const parts = text.split(ANSWER_MARK).slice(1);
-  if (parts.length !== count) return null;
-  // Every answer but the last is followed by a blank line and the next question.
-  return parts.map((p, i) => (i < count - 1 ? p.slice(0, Math.max(0, p.lastIndexOf("\n\n"))) : p).trim());
 }
 
 /**
@@ -242,7 +241,10 @@ export function pendingQuestionComment<T extends PendingQuestionComment>(
  * answers), which are quick replies too and are intercepted before this is read.
  *
  * Pure and here rather than in the route because it is a rule about the shape of
- * a thread, and the same shape the buttons are drawn from.
+ * a thread, and the same shape the buttons are drawn from. `comments` is the
+ * thread BEFORE that reply: a press on the question it still waits on is alive,
+ * except on a block that confirms an action or on a label the board runs itself
+ * - the send gate writes that it gave up in a quiet row, which the thread skips.
  */
 export function pressedADeadQuickReply(
   comments: readonly (PendingQuestionComment & { id?: string })[] | null | undefined,
@@ -255,7 +257,9 @@ export function pressedADeadQuickReply(
   if (!row) return false;
   const parsed = parseQuestionBlock(row.content ?? '');
   if (!parsed) return false;
-  return parsed.options.some((o) => o.trim().toLowerCase() === said);
+  const offers = (word: string) => parsed.options.some((o) => o.trim().toLowerCase() === word);
+  if (!offers(said)) return false;
+  return offers('conferma') || isBoardActionLabel(content.trim()) || pendingQuestionComment(comments)?.id !== answerTo; // allow-italian: the option's own label, compared by value
 }
 
 /**
@@ -315,31 +319,6 @@ export function showsLandingDebt(task: {
 }
 
 /**
- * THE CARD HAS ALREADY PRODUCED WHAT IT WAS ASKED FOR.
- *
- * A card waiting to START and a card that has already DELIVERED are two
- * different things, and the board has three independent marks that say the
- * second one: the delivery snapshot (`deliveryCommit`), the landing verdict
- * (`landingState === 'landed'`), and the column itself (`review` = handed to a
- * human). Any one of them is enough.
- *
- * Measured on 28/08 on a landed parent: closing its last subtask released it as
- * if it were a peer blocker, and the parent went back to `in_progress` with an
- * agent on top of work that was already on main. Two damages, and the second is
- * the silent one: re-queueing wipes `landingState`, so the card stops saying it
- * landed while git still says it did.
- */
-export function hasDeliveredWork(task: {
-  status?: TaskStatus | string | null;
-  landingState?: string | null;
-  deliveryCommit?: string | null;
-}): boolean {
-  if (task.landingState === 'landed') return true;
-  if (task.deliveryCommit) return true;
-  return task.status === 'review';
-}
-
-/**
  * ITS WORK IS ON MAIN, and that is a fact about git, not about the card cycle.
  *
  * Narrower than `hasDeliveredWork` on purpose: sending a delivered card back to
@@ -380,10 +359,6 @@ export function canSendToAgent(task: {
  *  literal union everywhere it is used (`Task.deployState`, this function's
  *  parameter): nothing validates it against a runtime list yet, so a named
  *  type here would be a second declaration nobody imports. */
-
-/** The button's text — a reserved quick-reply, executed by the server and
- *  never by the agent (same treatment as `LAND_ACTION_LABEL` above). */
-export const DEPLOY_ACTION_LABEL = 'Deploya ora';
 
 /**
  * THE SAME PILL as `showsLandingDebt`, for deploy: persisted, not derived from

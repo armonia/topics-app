@@ -29,6 +29,7 @@ use topics_server_attention::ports::{AttentionPorts, NotificationPorts};
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, settings, Caller, Ctx, Reply, Role};
 use topics_server_db::{notification_log as log_table, SystemEnv};
+use topics_server_fleet::api::commands::Commands;
 use topics_server_metering::schedule::agent::Store;
 use topics_server_metering::schedule::deliver::owner_alert::{OwnerAlert, OwnerAlertRequest, Raised};
 use topics_server_metering::schedule::deliver::send::Sender;
@@ -189,6 +190,11 @@ impl AttentionPorts for StorePorts {
         js::now_ms()
     }
 
+    fn is_server_task(&self, subject: &str, task_id: &str) -> bool {
+        let commands = self.app.upgrade().and_then(|app| app.services.find::<Commands>());
+        commands.is_some_and(|c| c.is_chat_server_task(subject, task_id))
+    }
+
     fn unread_of(&self, topic_id: &str) -> i64 {
         self.query(|db| db.query_row("SELECT unread_count FROM unread WHERE topic_id = ?", [topic_id], |r| r.get::<_, Option<i64>>(0)).optional())
             .flatten()
@@ -265,6 +271,11 @@ impl AttentionPorts for StorePorts {
             .flatten()
             .flatten()
             .is_some_and(|at| !at.is_empty())
+    }
+
+    fn answers_parent(&self, subject: &str) -> bool {
+        let Some(id) = Self::agent_of(subject) else { return false };
+        self.query(|db| topics_server_chat::close_state::reader::answers_parent(db, id)).unwrap_or(false)
     }
 }
 

@@ -9,7 +9,7 @@
 //! What the hub does not know by itself comes through [`World`].
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -98,6 +98,8 @@ pub struct Admission {
     pub webkit: bool,
     /// The extension was negotiated.
     pub deflate: bool,
+    /// The desktop app of this computer, not a browser window.
+    pub desktop_shell: bool,
 }
 
 /// `inflatesFragmentsBadly` of `server/lib/ws-compression.ts`.
@@ -243,11 +245,11 @@ impl Sockets {
                         Some(small) => wire::encode(wire::TEXT, &small, true, false),
                         None => wire::encode(wire::TEXT, delivery.payload.as_bytes(), false, false),
                     };
-                    *cached = Some((delivery.payload, frame.clone()));
+                    *cached = Some((delivery.payload.clone(), frame.clone()));
                     frame
                 }
             };
-            socket.push(frame);
+            socket.deliver(frame, &delivery.frame_type, &delivery.payload);
         }
     }
 }
@@ -527,6 +529,22 @@ impl LocalHub {
         closed
     }
 
+    /// Is the desktop app of this computer connected (OSLINK-02)?
+    pub fn has_desktop_shell(&self) -> bool {
+        lock(&self.inner.sockets).by_seq.values().any(|s| !s.closing && s.desktop_shell)
+    }
+
+    /// To the desktop app of this computer only; how many of its windows took it.
+    pub fn send_to_desktop_shells(&self, message: &Value) -> usize {
+        let mut sockets = lock(&self.inner.sockets);
+        let seqs: Vec<u64> = sockets.by_seq.iter().filter(|(_, s)| !s.closing && s.desktop_shell).map(|(seq, _)| *seq).collect();
+        let payload = topics_server_core::js::stringify(message);
+        let frame_type = frame_type(message).to_string();
+        let deliveries = (0..seqs.len()).map(|client| Delivery { client, payload: payload.clone(), frame_type: frame_type.clone() }).collect();
+        sockets.deliver(&seqs, deliveries);
+        seqs.len()
+    }
+
     /// Has this device an app socket open?
     pub fn connected(&self, device_id: &str) -> bool {
         lock(&self.inner.sockets).by_seq.values().any(|s| !s.closing && s.visitor.device_id.as_deref() == Some(device_id))
@@ -577,6 +595,7 @@ impl LocalHub {
                 remote: admission.remote,
                 webkit: admission.webkit,
                 deflate: admission.deflate,
+                desktop_shell: admission.desktop_shell,
                 closing: false,
                 focused: None,
                 open_topics: None,
@@ -584,6 +603,7 @@ impl LocalHub {
                 out: out.clone(),
                 control: controls.sender.clone(),
                 held: Some(Vec::new()),
+                told: HashMap::new(),
             });
             seq
         };
@@ -641,14 +661,7 @@ impl LocalHub {
             Vec::new()
         });
         if let Some(socket) = lock(&self.inner.sockets).by_seq.get_mut(&seq) {
-            if let Some(held) = socket.held.take() {
-                for frame in &greeting {
-                    socket.send(&js::stringify(frame), frame_type(frame));
-                }
-                for frame in held {
-                    socket.push(frame);
-                }
-            }
+            socket.release(&greeting);
         }
 
         let ended = transport::read_loop(read, deflate, &out, controls, |data| self.receive(&id, &data)).await;
@@ -727,6 +740,10 @@ impl LocalHub {
                         None => HashSet::new(),
                     };
                     socket.open_topics = Some(next.into_iter().collect());
+                    if !joined.is_empty() {
+                        // Its pieces are this window's from here on, and the catch-up goes before them.
+                        socket.held = Some(Vec::new());
+                    }
                     (socket.visitor.clone(), joined)
                 };
                 if joined.is_empty() {
@@ -736,9 +753,7 @@ impl LocalHub {
                 let mut frames = world.catchup(&wanted);
                 frames.retain(|f| may_receive(world, &visitor, f));
                 if let Some(socket) = lock(&self.inner.sockets).get(id) {
-                    for frame in &frames {
-                        socket.send(&js::stringify(frame), "stream:catchup");
-                    }
+                    socket.release(&frames);
                 }
             }
             _ => {}

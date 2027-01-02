@@ -123,6 +123,7 @@ fn pending(name: &str, sql: &str) -> (Folder, MigrationSource, PathBuf) {
     (folder, source, path)
 }
 
+/// @covers MIGRATE-ATOMIC-01
 #[test]
 fn a_migration_that_fails_leaves_the_file_as_it_was() {
     for (name, sql) in [

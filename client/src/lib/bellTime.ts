@@ -16,6 +16,12 @@ export function bellTimeUnderDay(at: number, now: number, tr: Translate, locale?
   return new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
+/** When something started, in a sentence: the clock today, «yesterday», then the date. Never «4 min», which reads as how long ago the last one was. */
+export function bellStartLabel(at: number, now: number, tr: Translate, locale?: string): string {
+  const clock = new Date(at).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false });
+  return new Date(at).toDateString() === new Date(now).toDateString() ? clock : bellTimeLabel(at, Math.max(now, at + HOUR), tr, locale);
+}
+
 /**
  * The time of a row, as the mockup writes it: "now" under a minute, "4 min"
  * under an hour, the clock ("21:26") the same day, "yesterday", then the date.

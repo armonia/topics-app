@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runner basins of the guard, on a fake /srv, always dry (NODE_DISK_DRY=1): nothing is deleted or linked.
-# @covers SYSTEM-DISK-05
+# @covers SYSTEM-DISK-05, SYSTEM-DISK-14
 # _diag: the runner never prunes its diagnostic logs (20/12: 9.7 GB over 14 runners, ~1.4 GB a day).
 # dedup: the same browsers, node and Rust toolchains sit in every runner home (20/12: 28 GB of identical files).
 set -u
@@ -93,7 +93,12 @@ mkdir -p "$t/cg/ci-runner${at}4.service"; : > "$t/cg/ci-runner${at}4.service/cgr
 echo "$worker" >> "$t/cg/ci-runner${at}2.service/cgroup.procs"
 ( cd "$h/cwd" && exec sleep 300 ) & holders+=("$!"); echo "$!" >> "$t/cg/ci-runner${at}5.service/cgroup.procs"
 sleep 300 < "$h/read/f" & holders+=("$!"); echo "$!" >> "$t/cg/ci-runner${at}5.service/cgroup.procs"
+bin=$t/bins/off/cestino-x; mkdir -p "$bin/.hidden" "$bin/plain" "$t/aside"; : > "$bin/.hidden/f"
 sleep 13
+mkdir "$t/aside/moved"; touch -d '-9 days' "$t/aside/moved"; mv "$t/aside/moved" "$bin/"
+( lib "$t/bins"; empty_bins 0.2 )
+gone "$bin/.hidden" "old bin entry whose name starts with a dot removed"; gone "$bin/plain" "old bin entry removed"
+there "$bin/moved" "old folder moved to the bin just now kept"
 ( lib "$t/job"; job_tmp )
 ( lib "$t/nocg"; job_tmp )
 ( lib "$t/empty"; job_tmp )
@@ -114,6 +119,22 @@ there "$(priv findfail 7)/old/f" "find failed: not taken for old"
 there "$(priv owner 8)/old/f" "folder not owned by systemd's uid left alone"
 there "$victim/old/f" "a tmp that is a link is never followed"
 there "$t/plink/real/tmp/old" "a unit folder that is a link is never followed"
+
+# The trash of the node's Topics: an entry goes 14 days after it was thrown away, identical files share one copy.
+trash=$t/trash/home/.local/share/Trash; mkdir -p "$trash/info"
+for n in "old 15" "new 13" "undated 15"; do
+  set -- $n; mkdir -p "$trash/files/$1"; head -c 20480 /dev/zero > "$trash/files/$1/same"; echo "$1" > "$trash/files/$1/own"
+  printf '[Trash Info]\nPath=/x/%s\nDeletionDate=%s\n' "$1" "$(date -d "-$2 days" +%FT%T)" > "$trash/info/$1.trashinfo"
+done
+sed -i '/^DeletionDate/d' "$trash/info/undated.trashinfo"; touch -d '-15 days' "$trash/files/undated"
+linked() { [ "$trash/files/new/same" -ef "$trash/files/undated/same" ]; }
+( lib "$t/trash"; DRY=1; topics_trash )
+there "$trash/files/old/own" "dry: nothing leaves the trash"; linked && { echo "FAIL dry linked the trash"; fail=1; }
+( lib "$t/trash"; topics_trash )
+gone "$trash/files/old" "trash entry of 15 days removed"; gone "$trash/info/old.trashinfo" "its record too"
+there "$trash/files/new/own" "trash entry of 13 days kept"; there "$trash/files/undated/own" "trash entry with no date kept"
+linked && echo "ok   identical files of the trash share one copy" || { echo "FAIL trash not linked"; fail=1; }
+[ "$(cat "$trash/files/new/own" "$trash/files/undated/own" | tr '\n' ' ')" = "new undated " ] && echo "ok   different files of the trash untouched" || { echo "FAIL trash files changed"; fail=1; }
 
 # Caches go only with an idle owner, asked again right before the removal. `ps` is faked: whoever runs this is busy.
 me=$(id -u)

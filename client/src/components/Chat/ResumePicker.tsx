@@ -1,3 +1,4 @@
+import '../../lib/slashWords';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isComposingKey } from '../../lib/isComposingKey';
 import { ChevronsDown, History, SquareTerminal } from 'lucide-react';

@@ -82,8 +82,17 @@ pub fn failed_test_files(log: &str) -> Vec<String> {
 static CHECK_STEP: LazyLock<Regex> = LazyLock::new(|| pattern(r"^(Unit \+ integration tests|Gates \([^\n\r\x{2028}\x{2029}]*\))$"));
 
 /// The jobs of ci.yml that sum up others.
-pub(super) fn is_summary(job: &str) -> bool {
+fn is_summary(job: &str) -> bool {
     matches!(job, "unit" | "check" | "verdict")
+}
+
+/// The `unit` that runs the suite itself has its own preparation; the one that only added
+/// the shards up, still on branches made before, has none.
+const SUITE_PREPARED_STEP: &str = "Preparation done";
+
+/// Does this job only report the others: a summary name, and not the `unit` that runs the suite.
+pub(super) fn sums_up(job: &GithubJob) -> bool {
+    is_summary(&job.name) && !(job.name == "unit" && job.steps.iter().flatten().any(|s| s.name == SUITE_PREPARED_STEP))
 }
 
 /// Is `step` the one where a summary job reports the others' result.
@@ -104,11 +113,11 @@ fn is_green(job: &GithubJob) -> bool {
 pub fn classify_ejection(jobs: &[GithubJob], flake: Option<&FlakeFacts>) -> EjectionVerdict {
     let mut env = Vec::new();
     // A summary is judged on its own only when nothing else in the run explains it.
-    let explained = jobs.iter().any(|j| !is_green(j) && !is_summary(&j.name));
+    let explained = jobs.iter().any(|j| !is_green(j) && !sums_up(j));
     for job in jobs.iter().filter(|j| !is_green(j)) {
         let step = stuck_step(job);
         let failed = job.conclusion.as_deref() == Some("failure");
-        if explained && is_summary(&job.name) && (!failed || step.is_none_or(|(name, _)| is_summary_red(&job.name, name))) {
+        if explained && sums_up(job) && (!failed || step.is_none_or(|(name, _)| is_summary_red(&job.name, name))) {
             continue;
         }
         match step {
@@ -506,6 +515,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_the_unit_job_that_ran_the_suite_speaks_for_itself() {
+        let suite: GithubJob = serde_json::from_value(json!({ "id": 5, "name": "unit", "status": "completed", "conclusion": "failure", "steps": [
+            { "name": "Preparation done", "status": "completed", "conclusion": "success" },
+            { "name": "Unit + integration tests", "status": "completed", "conclusion": "failure" }] }))
+        .unwrap();
+        assert!(!sums_up(&suite));
+        assert!(sums_up(&job("unit", "failure", Some("Every shard green"))));
+        assert!(sums_up(&job("check", "failure", Some("Unit + integration tests"))));
+    }
+
+    /// @covers LAND-31
     #[test]
     fn a_suspected_flake_and_an_infrastructure_fall_get_one_turn_per_head() {
         let reads = || Reads { log: FLAKY, touched: "x.ts", green: true };

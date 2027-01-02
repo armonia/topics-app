@@ -60,11 +60,11 @@ after=$(wc -c < "$binary" | tr -d ' ')
 case "$(uname -s)" in
   Darwin)
     dwarf=("$work"/symbols/probe.dSYM/Contents/Resources/DWARF/*)
-    address=$(nm "${dwarf[0]}" | awk '/a_function_worth_naming/ { print "0x" $1; exit }')
+    address=$(nm "${dwarf[0]}" | awk '/a_function_worth_naming/ && !found { print "0x" $1; found = 1 }')
     named=$(atos -o "${dwarf[0]}" "$address")
     ;;
   *)
-    address=$(nm "$work/symbols/probe.debug" | awk '/a_function_worth_naming/ { print "0x" $1; exit }')
+    address=$(nm "$work/symbols/probe.debug" | awk '/a_function_worth_naming/ && !found { print "0x" $1; found = 1 }')
     named=$(addr2line -f -e "$work/symbols/probe.debug" "$address")
     ;;
 esac

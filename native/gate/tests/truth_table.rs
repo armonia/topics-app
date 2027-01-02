@@ -5,6 +5,7 @@ mod support;
 
 use serde_json::{json, Value};
 
+/// @covers AUTH-01, AUTHGATE-01, GUEST-01, GUEST-01b, GUEST-02, GUEST-03, GUEST-09, GUEST-10, ORG-02
 #[test]
 fn answers_the_truth_table_as_the_bun_gate_does() {
     let table: Value = serde_json::from_str(

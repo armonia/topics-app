@@ -13,7 +13,7 @@
  * @covers TOOL-PARITY-01
  */
 import { describe, expect, test } from 'bun:test';
-import type { ToolCallDetail } from '../../server/types';
+import type { ToolCallDetail } from '../../shared/types';
 import {
   toolCallDetailSchema,
   parseToolCallDetail,

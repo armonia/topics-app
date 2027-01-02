@@ -203,6 +203,7 @@ fn reaching_done_does_not_merge_where_the_switch_is_off_or_unreadable() {
     }
 }
 
+/// @covers LAND-22
 #[test]
 fn a_drag_into_done_with_a_silent_ci_is_held() {
     let c = case(silent_ci(), json!({}), json!({}));
@@ -285,6 +286,7 @@ fn a_server_on_its_way_out_starts_no_round() {
     assert_eq!((c.called("realign"), c.called("run")), (0, 0));
 }
 
+/// @covers KANBAN-SAME-RED-01
 #[test]
 fn the_same_red_with_no_new_commit_is_refused_before_any_command() {
     let task = json!({ "status": "in_progress", "checksState": "fail", "checksCommit": "0000000", "checks": [{ "cmd": "github-ci:unit", "ok": false, "tail": "(fail) x\n  at server/a.ts:1:1" }] });

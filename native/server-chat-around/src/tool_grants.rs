@@ -122,6 +122,7 @@ pub fn decide_grant_for_tool_in_project(db: &Connection, tool_name: &str, projec
 mod tests {
     use super::*;
 
+    /// @covers AGENT-04
     #[test]
     fn a_project_grant_holds_in_its_project_only() {
         let db = Connection::open_in_memory().unwrap();

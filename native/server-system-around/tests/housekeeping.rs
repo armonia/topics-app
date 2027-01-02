@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use topics_server_system_around::housekeeping::file_tree::FileTreeCache;
+use topics_server_system_around::housekeeping::own_ignored::{find_own_ignored_file, OwnIgnored};
 use topics_server_system_around::housekeeping::ports::ProjectWatchHost;
 use topics_server_system_around::housekeeping::state::{StaleCache, StaleOptions};
 use topics_server_system_around::housekeeping::watcher::{ProjectWatchers, MAX_WATCHERS};
@@ -265,4 +266,22 @@ fn past_the_cap_the_gone_folder_leaves_first_then_the_oldest() {
     watchers.watch(&base.join("missing").to_string_lossy());
     assert!(watchers.last_error().is_some());
     std::fs::remove_dir_all(base).unwrap();
+}
+
+/// Git exits 0 and names on stderr the folder it could not open: a precious file may be in there.
+#[cfg(unix)]
+#[test]
+fn a_folder_git_could_not_open_is_not_an_answer_about_ignored_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scratch("half-answer");
+    let closed = dir.join("closed");
+    std::fs::create_dir_all(&closed).unwrap();
+    assert!(std::process::Command::new("git").args(["init", "-q"]).current_dir(&dir).status().unwrap().success());
+    assert_eq!(find_own_ignored_file(&dir, None), OwnIgnored::Found(None));
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let open = std::fs::read_dir(&closed).is_ok(); // root reads anything
+    let answer = find_own_ignored_file(&dir, None);
+    std::fs::set_permissions(&closed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(open || answer == OwnIgnored::Unreadable, "{answer:?}");
 }

@@ -6,7 +6,7 @@ pub use super::card_price::{CardPriceBoard, CardPriceTask, CardPrices, CardWeigh
 pub use super::disk::{disk_budget_config, evaluate_disk_budget, DiskBudgetConfig, DiskBudgetFolder, DiskBudgetResult, DiskBudgetSample};
 pub use super::fleet::{proc_cwd, proc_footprint_kb, proc_resident_kb, responsible_pid, Fleet, FleetLoadReading};
 pub use super::governor::{
-    active_frozen_count, freezable_runs, live_check_tree_gb, register_freezable_run, set_active_budget_governor, signal_process_tree,
+    active_frozen_count, add_freezable_source, freezable_runs, live_check_tree_gb, register_freezable_run, set_active_budget_governor, signal_process_tree,
     BudgetGovernor, FreezableRun, Signal, BUDGET_FREEZES_PER_RUN, BUDGET_FREEZE_MAX_MS, FROZEN_NOTE,
 };
 pub use super::index_budget::{index_near_limit, index_usage_percent, IndexSize, INDEX_BUDGET_WARN_RATIO};

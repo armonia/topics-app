@@ -15,7 +15,9 @@ mod metering_slice;
 mod tasks_api_slice;
 pub mod gate;
 pub mod listen;
+pub mod log_relay;
 pub mod memory;
+pub mod open_files;
 #[path = "../../native/turn-host/src/outbound_client.rs"]
 mod outbound_client;
 pub mod program;
@@ -23,6 +25,7 @@ pub mod proxy;
 pub mod sign_of_life;
 pub mod slices;
 pub mod solo;
+mod trial_end;
 mod solo_static;
 mod solo_files;
 mod solo_hub;

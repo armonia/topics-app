@@ -1,7 +1,7 @@
 /**
- * The Rust recognition of files that hold keys against Bun's, by name and by
- * content, on the same inputs. A shape one of the two learns and the other does
- * not turns this red.
+ * The Rust recognition of files that hold keys, by name and by content, against
+ * the verdicts recorded from the Bun server (`parity-secrets.cases.json`). The
+ * verdicts are in the order of the inputs below: a new input gets its own entry.
  *
  *   bun test ./native/server-files/parity-secrets.test.ts
  *
@@ -9,8 +9,7 @@
  */
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { isSecretFile } from "../../server/lib/home-files-path";
-import { bytesHoldSecret } from "../../server/lib/secret-content";
+import recorded from "./parity-secrets.cases.json";
 
 const HERE = import.meta.dir;
 
@@ -68,21 +67,23 @@ const NAMES: string[] = [
   "id_rsa.pub", "Design/tokens.css", "photos/a.jpg",
 ];
 
-test("what a file says is judged alike", () => {
+test("what a file says is judged as recorded", () => {
   const cases = TEXTS.flatMap((text) => [false, true].map((code) => ({ text, code, bytes: new TextEncoder().encode(text) })));
   cases.push({ text: "utf-16", code: false, bytes: new Uint8Array(Buffer.from(`\uFEFFMAIL_PASSWORD=${RANDOM}\r\n`, "utf16le")) });
   cases.push({ text: "a picture", code: false, bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 13]) });
   const rust = ask(cases.map((c) => ({ bytes: [...c.bytes], code: c.code })));
-  const differ = cases.flatMap((c, i) => (bytesHoldSecret(c.bytes, c.code) === rust[i] ? [] : [`${c.text.slice(0, 60)} (code: ${c.code}) Rust says ${rust[i]}`]));
+  expect(cases.length).toBe(recorded.content.length);
+  const differ = cases.flatMap((c, i) => (recorded.content[i] === rust[i] ? [] : [`${c.text.slice(0, 60)} (code: ${c.code}) Rust says ${rust[i]}`]));
   expect(differ).toEqual([]);
-  // Both answers occur: two sides that always said no would agree too.
+  // Both answers occur: a recording of all noes would pass a Rust that always says no.
   expect(new Set(rust).size).toBe(2);
 }, 600_000);
 
-test("names and places are judged alike", () => {
+test("names and places are judged as recorded", () => {
   const home = process.platform === "win32" ? "C:\\h" : "/h";
   const paths = NAMES.map((name) => join(home, name));
   const rust = ask(paths.map((path) => ({ home, path })));
-  expect(paths.filter((path, i) => isSecretFile(home, path) !== rust[i])).toEqual([]);
+  expect(paths.length).toBe(recorded.names.length);
+  expect(paths.filter((_, i) => recorded.names[i] !== rust[i])).toEqual([]);
   expect(new Set(rust).size).toBe(2);
 }, 600_000);

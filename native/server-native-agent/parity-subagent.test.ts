@@ -1,9 +1,11 @@
 /**
- * The Rust sub-agent code against Bun's (`server/lib/native-subagents.ts`,
+ * The Rust sub-agent code against what Bun's did (`native-subagents.ts`,
  * `subagent-runtime.ts`, `native-subagent-spend.ts`): the same scenario, step by
- * step, on two databases with the same schema, then every answer, every notice
- * to the parent and every row compared.
+ * step, then every answer, every notice to the parent and every row compared.
+ * Bun's answers are recorded in `parity-subagent.cases.json`, one entry per
+ * test, taken from the Bun server before it was removed.
  *
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   cargo build --release --manifest-path native/server-native-agent/Cargo.toml --bin driver_subagent
  *   bun test ./native/server-native-agent/parity-subagent.test.ts
  *
@@ -12,16 +14,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { closeDatabase, getDatabase, initDatabase } from "../../scripts/lib/db/db";
-import * as native from "../../server/lib/native-subagents";
-import * as runtime from "../../server/lib/subagent-runtime";
-import * as spend from "../../server/lib/native-subagent-spend";
-import * as store from "../../server/lib/subagent-store";
-import { claudeTranscriptPath } from "../../scripts/lib/usage/claude-transcript-path";
-import { recordTurnEnd, recordTurnStart, resetTurnEndRegistry } from "../../server/providers/turn-end-registry";
-import { newestClaudeId } from "../../server/providers/native/model-catalog";
-import { freshProjectQuota, setProjectQuotaRunnerForTests } from "../../server/usage/project-quota";
+import { join } from "node:path";
+import { recordedCases } from "../recorded";
+import { migratedDatabase } from "../chat-schema";
 import { startDriver } from "./driver-subagent";
 
 type Args = Record<string, any>; // allow-any: the JSON of a step, read by both sides
@@ -29,215 +24,22 @@ type Step = [string, Args?];
 interface Timings { waitPollMs?: number; waitDeadlineMs?: number; spendWatchMs?: number }
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "parity-subagent-")));
-const bunData = join(root, "bun");
-const template = join(root, "template");
-let templateDb = "";
-const transcriptDirs: string[] = [];
-const newest = Object.fromEntries(["opus", "sonnet", "fable"].map((f) => [f, newestClaudeId(f as "opus")]));
-const repo = resolve(import.meta.dir, "../..");
+const templateDb = join(root, "template.db");
+const recorded = recordedCases(import.meta.path, { root });
+const newest: Record<string, string> = recorded.take("newest model of each family");
+/** The test running now: the key of what it asks for. */
+let label = "";
+const it = (name: string, run: () => unknown, timeout?: number) => test(name, async () => { label = name; await run(); }, timeout);
 
 beforeAll(() => {
-  const db = initDatabase(repo, template);
-  db.run("PRAGMA wal_checkpoint(TRUNCATE)");
-  templateDb = db.filename;
-  closeDatabase();
-  initDatabase(repo, bunData);
+  migratedDatabase(templateDb).close();
 });
 
 afterAll(() => {
-  try { closeDatabase(); } catch { /* not opened */ }
   rmSync(root, { recursive: true, force: true });
-  for (const d of transcriptDirs) rmSync(d, { recursive: true, force: true });
 });
 
-// ── Bun's side, with the fakes of `tests/subagent_support` ──────────────────
-
-/** The shared quota reading of Bun's side, replaced: never the machine's own history. */
-let quota: { rows: Array<{ points7d: number | null; weighted7d: number }>; pointsPerUsd: number | null } = { rows: [], pointsPerUsd: null };
-async function quotaReading(next: Partial<typeof quota>): Promise<null> {
-  quota = { ...quota, ...next };
-  const { rows, pointsPerUsd } = quota;
-  setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: rows.map((r) => ({ projectId: null, ...r })), rates: { pointsPerUsd } }) as never);
-  await freshProjectQuota(getDatabase());
-  return null;
-}
-
-function bunSide(timings: Timings) {
-  const world = {
-    route: { mode: "turn", status: 0, error: null as string | null, cents: 0 }, engineDown: false, busy: [] as string[], background: [] as string[],
-    resumable: false, handler: true, parkOk: false, live: [] as Args[],
-    topics: {} as Record<string, Args>, messages: {} as Record<string, Args[]>, notices: [] as Args[], archived: [] as string[], aborts: [] as string[],
-    logs: [] as string[], chatCalls: 0, cliStopped: [] as string[], orphans: [] as string[], deletedRows: [] as string[],
-  };
-  const env: string[] = [];
-  const streams = new Map<string, { turnId: string; release: (() => void) | null }>();
-  const settle: Args[] = [];
-  const db = () => getDatabase();
-
-  const finish = (sessionKey: string, end: string, cause?: string, detail?: string) => {
-    const s = streams.get(sessionKey);
-    if (!s?.release) return;
-    const release = s.release;
-    s.release = null;
-    recordTurnEnd(sessionKey, { end: end as never, ...(cause ? { cause: cause as never } : {}), ...(detail ? { detail } : {}), turnId: s.turnId });
-    release();
-  };
-  const engineTurn = (sessionKey: string, turnId: string, text: string, cents: number) => {
-    const now = new Date().toISOString();
-    const row = { id: `${turnId}-a`, role: "assistant", content: "done", timestamp: now, usagePromptTokens: 1000, usageCompletionTokens: 100, cacheReadTokens: 800, costCents: cents };
-    (world.messages[sessionKey] ??= []).push({ id: turnId, role: "user", content: text, timestamp: now }, row);
-    db().query("INSERT INTO messages (id, session_key, role, content, timestamp, cost_cents, usage_prompt_tokens, usage_completion_tokens) VALUES (?, ?, 'assistant', 'done', ?, ?, 1000, 100)")
-      .run(row.id, sessionKey, now, cents);
-  };
-
-  runtime.configureSubagentRuntime({
-    liveChildren: () => world.live as never,
-    adoptTranscriptId: () => {},
-    readLines: async (child) => {
-      if (!child.claudeSessionId) return null;
-      const file = Bun.file(claudeTranscriptPath(child.cwd, child.claudeSessionId));
-      return (await file.exists()) ? (await file.text()).split("\n") : null;
-    },
-    branchOf: () => null,
-    park: (child, _idle, beforeKill) => {
-      if (!world.parkOk) return false;
-      beforeKill();
-      world.live = world.live.filter((c) => c.id !== child.id);
-      return true;
-    },
-    broadcast: () => {},
-    handler: () => (world.handler ? (info) => { world.notices.push(JSON.parse(JSON.stringify(info))); settle.push(info as never); } : null),
-  });
-  native.setCliChildStopper((id) => { world.cliStopped.push(id); });
-  native.configureNativeSubagents({
-    route: async (req, _url, pathname) => {
-      if (pathname === "/api/chat/abort") {
-        const body = await req.json() as { sessionKey: string };
-        world.aborts.push(body.sessionKey);
-        finish(body.sessionKey, "cancelled", "user");
-        return new Response("{}", { status: 200 });
-      }
-      world.chatCalls += 1;
-      const route = { ...world.route };
-      const body = await req.json() as { sessionKey: string; messages: Array<{ content: string }>; clientMessageId: string };
-      if (route.mode === "null") return null;
-      if (route.mode === "throw") throw new Error(route.error ?? "boom");
-      if (route.mode === "refuse") return new Response(JSON.stringify(route.error ? { error: route.error } : {}), { status: route.status });
-      if (route.mode === "noturn") return new Response(null, { status: 200 });
-      const turnId = body.clientMessageId;
-      const entry = { turnId, release: null as (() => void) | null };
-      const gate = new Promise<void>((r) => { entry.release = r; });
-      streams.set(body.sessionKey, entry);
-      recordTurnStart(body.sessionKey, turnId, { byPerson: false, key: turnId });
-      engineTurn(body.sessionKey, turnId, body.messages[0]!.content, route.cents);
-      return new Response(new ReadableStream({ async start(c) { await gate; c.close(); } }), { status: 200 });
-    },
-    isBusy: (k) => world.busy.includes(k),
-    getTopicBySessionKey: (k) => (world.topics[k] as never) ?? null,
-    saveTopic: (t) => { world.topics[(t as { sessionKey: string }).sessionKey] = JSON.parse(JSON.stringify(t)); },
-    loadMessages: (k) => (world.messages[k] ?? []) as never,
-    engineReady: () => !world.engineDown,
-    archive: (t) => { world.archived.push(t.sessionKey); world.topics[t.sessionKey] = { ...t, archived: true }; },
-    backgroundWork: (k) => world.background.includes(k),
-    stopOrphanServers: (k) => { world.orphans.push(k); },
-    cutTurnResumable: async () => world.resumable,
-    log: (m) => { world.logs.push(m); },
-    ...timings,
-  });
-
-  const known = (a: Args) => (p: string) => ((a.known ?? []) as string[]).includes(p);
-  const row = (a: Args) => store.getSubagent(db(), a.id)!;
-  const transcriptArgs = (a: Args) => ({ cwd: a.cwd as string, claudeSessionId: (a.sessionId ?? null) as string });
-
-  const ops: Record<string, (a: Args) => unknown> = {
-    sql: (a) => { db().exec(a.sql); return null; },
-    query: (a) => db().query(a.sql).all(),
-    world: (a) => {
-      for (const [k, v] of Object.entries(a)) {
-        if (k === "topics") for (const t of v as Args[]) world.topics[t.sessionKey] = t;
-        else if (k === "quota") return quotaReading({ rows: v as never });
-        else if (k === "pointsPerUsd") return quotaReading({ pointsPerUsd: v as never });
-        else if (k === "dormant") {
-          for (const r of v as Args[]) db().query("INSERT INTO terminal_sessions (id, name, cwd, parent_session_key, status, created_at) VALUES (?, 'x', '/p', 'topic:p', 'dormant', ?)").run(r.id, r.created_at);
-        } else (world as Args)[k] = v;
-      }
-      return null;
-    },
-    env: (a) => {
-      for (const k of env.splice(0)) delete process.env[k];
-      for (const [k, v] of Object.entries(a)) { env.push(k); process.env[k] = v as string; }
-      return null;
-    },
-    sleep: (a) => Bun.sleep(a.ms).then(() => null),
-    dump: () => {
-      const dormant = (db().query("SELECT id FROM terminal_sessions").all() as Array<{ id: string }>).map((r) => r.id);
-      const deletedRows = seededDormant.filter((id) => !dormant.includes(id));
-      return { notices: world.notices, archived: world.archived, aborts: world.aborts, logs: world.logs, chatCalls: world.chatCalls, cliStopped: world.cliStopped, orphans: world.orphans, topics: world.topics, deletedRows };
-    },
-    caps: () => spend.subagentCaps(db()),
-    verdict: (a) => { try { return spend.spendCapVerdict(db(), a.sessionKey, a.caps ?? undefined); } catch (e) { return { error: String(e) }; } },
-    raise: (a) => spend.raiseSpendCap(db(), a.owner),
-    record: (a) => spend.recordChildTurnUsage(db(), { sessionKey: a.sessionKey, cwd: a.cwd ?? null, model: a.model ?? null }, a.rows),
-    outcome: (a) => native.nativeTurnOutcome({ end: a.end ?? null, text: a.text, routeError: a.routeError ?? null, stopped: a.stopped }),
-    engineModel: (a) => native.engineModelOf(a.model ?? null),
-    preamble: (a) => native.outsideCwdPreamble(a.cwd),
-    placeable: (a) => native.placeableUnderKnownProject(a.dir, known(a)),
-    place: (a) => native.nativeChildPlace({ explicitCwd: a.explicitCwd ?? null, parentTopic: a.parentTopic ?? null, parentCwd: a.parentCwd ?? null, knownProject: known(a) }),
-    runtimeFor: (a) => native.childRuntimeFor(a.asked, () => native.nativeChildPlace({ explicitCwd: a.explicitCwd ?? null, parentTopic: a.parentTopic ?? null, parentCwd: a.parentCwd ?? null, knownProject: known(a) })),
-    spawn: (a) => native.spawnNativeChild(a.spawn as never),
-    send: (a) => native.sendToNativeChild(row(a), a.input),
-    move: (a) => native.moveCliChildToEngine(row(a), a.input, { parentTopic: a.parentTopic ?? null, parentCwd: a.parentCwd ?? null, knownProject: known(a), profileOf: () => null }),
-    stop: (a) => native.stopNativeChild(row(a), { archive: a.archive === true }).then(() => null),
-    stopOf: (a) => native.stopNativeChildrenOf(a.parent),
-    adopt: (a) => native.adoptNativeChildrenAtBoot({ waitMs: a.waitMs, pollMs: a.pollMs }).then(() => null),
-    abandon: (a) => { native.abandonCutTurn(a.sessionKey, a.failure); return null; },
-    sweepEnded: (a) => native.archiveEndedChildChats(a.now),
-    engineRemoved: () => { native.nativeEngineRemoved(); return null; },
-    finish: (a) => { finish(a.sessionKey, a.end, a.cause, a.detail); return null; },
-    turnStart: (a) => { recordTurnStart(a.sessionKey, a.turnId, { byPerson: a.byPerson === true, key: a.key ?? null }); return null; },
-    turnEnd: (a) => { recordTurnEnd(a.sessionKey, a.info); return null; },
-    live: (a) => native.liveNativeChildren(a.parent),
-    readNative: (a) => native.readNativeChildOutput(row(a), a.since ?? NaN),
-    hold: (a) => { runtime.holdForeground(a.id, a.parent, a.ms); return null; },
-    release: (a) => { runtime.releaseForeground(a.id); return null; },
-    awaits: (a) => runtime.awaitsForegroundChild(a.parent),
-    wait: (a) => runtime.waitForegroundLeg(a.id, a.legMs),
-    emit: (a) => { runtime.emitChildResult(a.parent, a.result as never, a.exitCode ?? null); return null; },
-    settle: (a) => { settle.find((i) => i.childId === a.id && i.turn === a.turn)?.settle(); return null; },
-    rowWritten: (a) => { settle.find((i) => i.childId === a.id && i.turn === a.turn)?.markRowWritten(); return null; },
-    wake: (a) => runtime.subagentWakeState(a.parent),
-    limit: (a) => runtime.subagentLimitRefusal(a.parent, { depth: a.depth, childIds: a.childIds }, { skipMemory: a.skipMemory }),
-    childEnd: (a) => { runtime.reportChildEnd(a.child as never, a.exitCode ?? null, a.ending); return null; },
-    boot: () => { runtime.bootChildSweep(); return null; },
-    forget: () => { runtime._forgetSubAgentMemory(); return null; },
-    stopHook: (a) => { runtime.noteSubAgentStopHook(a.sessionId); return null; },
-    retire: (a) => runtime.retireIdleSubAgents(a),
-    seeded: (a) => { runtime.noteChildSeeded(a.id, { working: a.working }); return null; },
-    steered: (a) => { runtime.noteChildSteered(a.id); return null; },
-    phase: (a) => runtime.childPhase(a.id),
-    cliPhase: (a) => runtime.cliChildPhaseNow({ id: a.id, turnsReported: a.turnsReported, ...transcriptArgs(a) }),
-    parentModel: (a) => runtime.parentTranscriptModel(transcriptArgs(a)),
-    read: (a) => runtime.readAgentOutput({ id: "c", ...transcriptArgs(a) }, a.since ?? NaN, async () => a.buffer),
-  };
-  const seededDormant: string[] = [];
-
-  return {
-    async ask(op: string, a: Args): Promise<unknown> {
-      if (op === "world" && a.dormant) seededDormant.push(...(a.dormant as Args[]).map((r) => r.id));
-      // Through JSON, as the driver's answers come.
-      return JSON.parse(JSON.stringify((await ops[op]!(a)) ?? null));
-    },
-    stop() {
-      ops.env!({});
-      setProjectQuotaRunnerForTests(async () => ({ quotaHistory: true, projects: [] }) as never);
-      native._resetNativeSubagents();
-      runtime._forgetSubAgentMemory();
-      resetTurnEndRegistry();
-    },
-  };
-}
-
-// ── One scenario on both ────────────────────────────────────────────────────
+// ── One scenario ────────────────────────────────────────────────────────────
 
 const TABLES = {
   subagents: "SELECT id, parent_session_key, name, model, agent_type, effort, prompt_snippet, cwd, branch, state, turns_reported, reported_at IS NOT NULL AS reported, ended_at IS NOT NULL AS ended, runtime, session_key, tools, runtime_reason, pending_results FROM subagents ORDER BY id",
@@ -269,52 +71,35 @@ async function both(steps: Step[], opts: { timings?: Timings; transcripts?: Reco
   mkdirSync(dbDir, { recursive: true });
   const db = join(dbDir, "t.db");
   copyFileSync(templateDb, db);
-  const bunDb = getDatabase();
-  for (const t of WIPE) bunDb.run(`DELETE FROM ${t}`);
-  bunDb.run("UPDATE app_settings SET subagent_cap_unit = NULL, subagent_child_cap = NULL, subagent_chain_cap = NULL, subagent_parent_cap = NULL WHERE id = 1");
-
-  // The same transcripts for both: Bun finds them where the CLI files them, the driver in a folder of its own.
+  // The transcripts, in a folder of the driver's own.
   const rustTranscripts = join(dbDir, "transcripts");
   mkdirSync(rustTranscripts, { recursive: true });
-  const cwd = opts.cwd ?? join(root, `cwd-${n}`);
-  const write = (id: string, lines: object[], append = false) => {
-    const text = lines.map((l) => `${JSON.stringify(l)}\n`).join("");
-    const bunPath = claudeTranscriptPath(cwd, id);
-    mkdirSync(dirname(bunPath), { recursive: true });
-    transcriptDirs.push(dirname(bunPath));
-    for (const p of [bunPath, join(rustTranscripts, `${id}.jsonl`)]) (append ? appendFileSync : writeFileSync)(p, text);
-  };
+  const cwd = opts.cwd ?? join(root, `cwd-${label.replace(/\W+/g, "-")}`);
+  const write = (id: string, lines: object[], append = false) =>
+    (append ? appendFileSync : writeFileSync)(join(rustTranscripts, `${id}.jsonl`), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
   for (const [id, lines] of Object.entries(opts.transcripts ?? {})) write(id, lines);
 
-  await quotaReading({ rows: [], pointsPerUsd: null });
-  const bun = bunSide(opts.timings ?? {});
   const rust = startDriver({ db, transcripts: rustTranscripts, timings: opts.timings ?? {}, newest });
-  const got: { bun: unknown[]; rust: unknown[] } = { bun: [], rust: [] };
+  const got: unknown[] = [];
   try {
     for (const [op, args = {}] of steps) {
       if (op === "append") { write(args.id, args.lines, true); continue; }
-      const sleeping = op === "sleep";
-      const [b, r] = sleeping ? await Promise.all([bun.ask(op, args), rust.ask(op, args)]) : [await bun.ask(op, args), await rust.ask(op, args)];
-      got.bun.push([op, b]);
-      got.rust.push([op, r]);
+      got.push([op, await rust.ask(op, args)]);
     }
-    for (const [name, sql] of Object.entries(TABLES)) {
-      got.bun.push([name, await bun.ask("query", { sql })]);
-      got.rust.push([name, await rust.ask("query", { sql })]);
-    }
-    got.bun.push(["dump", await bun.ask("dump", {})]);
-    got.rust.push(["dump", await rust.ask("dump", {})]);
+    for (const [name, sql] of Object.entries(TABLES)) got.push([name, await rust.ask("query", { sql })]);
+    got.push(["dump", await rust.ask("dump", {})]);
   } finally {
-    bun.stop();
     rust.stop();
   }
-  // Children whose timers fire in the same millisecond report in either order.
+  // Children whose timers fire in the same millisecond report, and are written in the ledger, in either order.
   if (opts.anyNoticeOrder) {
-    for (const side of [got.bun, got.rust]) (side.at(-1) as [string, { notices: Args[] }])[1].notices.sort((a, b) => a.childId.localeCompare(b.childId));
+    (got.at(-1) as [string, { notices: Args[] }])[1].notices.sort((a, b) => a.childId.localeCompare(b.childId));
+    (got.find((step) => (step as [string])[0] === "usage") as [string, Args[]])[1].sort((a, b) => a.session_key.localeCompare(b.session_key));
   }
-  expect(normalize(got.rust)).toEqual(normalize(got.bun));
-  const dump = got.bun.at(-1) as [string, { notices: Args[]; archived: string[] }];
-  return { results: got.bun as Array<[string, any]>, ...dump[1] }; // allow-any: answers read by the sanity checks
+  const want = recorded.take<Array<[string, any]>>(label); // allow-any: the recorded answers
+  expect(normalize(got)).toEqual(want);
+  const dump = want.at(-1) as [string, { notices: Args[]; archived: string[] }];
+  return { results: want, ...dump[1] };
 }
 
 // ── Scenarios ───────────────────────────────────────────────────────────────
@@ -339,7 +124,7 @@ const msg = (sessionKey: string, cents: number, ageMs = 0, tokens = 0): Step => 
 }];
 
 describe("pure decisions", () => {
-  test("turn outcomes", async () => {
+  it("turn outcomes", async () => {
     const ends: Args[] = ["end_turn", "max_tokens", "max_turn_requests", "refusal", "cancelled", "error"].flatMap((end) => [
       { end }, { end, cause: "user" }, { end, cause: "watchdog" }, { end, cause: "stall" }, { end, cause: "wall-clock" }, { end, cause: "superseded" },
       { end, cause: "server-shutdown" }, { end, detail: "why" }, { end, detail: "" },
@@ -348,7 +133,7 @@ describe("pure decisions", () => {
     await both(steps);
   });
 
-  test("models, places and runtimes", async () => {
+  it("models, places and runtimes", async () => {
     const models = ["opus", "Opus[1M]", " sonnet ", "sonnet[1m]", "fable[1m]", "haiku[1m]", "claude-x-1", "", null, "gpt[1m]"];
     const topics = [null, { projectPath: "/known", worktreeId: "wt" }, { projectPath: "/elsewhere" }, {}];
     const places = [null, "", "/known", "/unknown", "/elsewhere"];
@@ -363,7 +148,7 @@ describe("pure decisions", () => {
     await both(steps);
   });
 
-  test("worktrees of a known project", async () => {
+  it("worktrees of a known project", async () => {
     const base = join(root, "git");
     const main = join(base, "main");
     const wt = join(base, "wt");
@@ -380,7 +165,7 @@ describe("pure decisions", () => {
 });
 
 describe("spend", () => {
-  test("caps from environment, settings and defaults", async () => {
+  it("caps from environment, settings and defaults", async () => {
     const settings = [
       "NULL, NULL, NULL, NULL", "'currency', NULL, NULL, 80", "'points', 3.5, 0, NULL", "'bananas', -1, 'x', 2", "'pct', 1, 2, 3",
     ].map((v): Step => ["sql", { sql: `UPDATE app_settings SET (subagent_cap_unit, subagent_child_cap, subagent_chain_cap, subagent_parent_cap) = (${v}) WHERE id = 1` }]);
@@ -392,7 +177,7 @@ describe("spend", () => {
     await both(settings.flatMap((s) => [s, ...envs.flatMap((e): Step[] => [["env", e], ["caps"]])]));
   });
 
-  test("verdicts over a tree of children, with and without a quota reading", async () => {
+  it("verdicts over a tree of children, with and without a quota reading", async () => {
     const tree: Step[] = [
       add("c1", "topic:chat"), add("g1", "topic:c1"), add("c2", "topic:chat"), add("c3", "topic:chat", { state: "retired" }),
       msg("topic:c1", 125, 0, 1000), msg("topic:g1", 600, 0, 5000), msg("topic:c2", 0.5, 0, 77), msg("topic:c3", 2500, 3 * 86_400_000, 100), msg("topic:chat", 90000),
@@ -412,7 +197,7 @@ describe("spend", () => {
     ]);
   });
 
-  test("the ledger row of a turn", async () => {
+  it("the ledger row of a turn", async () => {
     const row = (extra: Args) => ({ id: "a", role: "assistant", content: "", timestamp: "2026-01-01T00:00:00.000Z", ...extra });
     const sets = [
       [row({ usagePromptTokens: 1000, usageCompletionTokens: 100, cacheReadTokens: 800, costCents: 120 }), row({ usagePromptTokens: 5, cacheCreationTokens: 3, cacheCreation1hTokens: 2, costCents: 30, model: "m2" })],
@@ -430,7 +215,7 @@ describe("a native child, driven", () => {
     ["completed", "end_turn", {}], ["cut by the person", "cancelled", { cause: "user" }], ["cut by the watchdog", "cancelled", { cause: "watchdog" }],
     ["out of tokens", "max_tokens", {}], ["an error", "error", { detail: "upstream" }], ["a refusal", "refusal", {}],
   ] as Array<[string, string, Args]>) {
-    test(`spawn and end: ${name}`, async () => {
+    it(`spawn and end: ${name}`, async () => {
       const got = await both([
         ["world", { route: { mode: "turn", cents: 120 } }],
         spawnArgs("aaaaaaaa1", { parentTopic: { color: "#111", autonomyLevel: "yolo", standalone: true }, projectPath: "/work/p", worktreeId: "w1" }),
@@ -443,7 +228,7 @@ describe("a native child, driven", () => {
   }
 
   for (const mode of ["refuse", "noturn", "throw", "null"]) {
-    test(`a route that answers ${mode}, on a spawn and on a send`, async () => {
+    it(`a route that answers ${mode}, on a spawn and on a send`, async () => {
       const route = { mode, status: 409, error: "a turn is in flight", cents: 1 };
       const got = await both([
         ["world", { route }], spawnArgs("bbbbbbbb1"), settleStep,
@@ -454,14 +239,14 @@ describe("a native child, driven", () => {
     });
   }
 
-  test("a send while working, then a second turn", async () => {
+  it("a send while working, then a second turn", async () => {
     await both([
       spawnArgs("cccccccc1"), settleStep, ["send", { id: "cccccccc1", input: "too soon" }], finish("cccccccc1"), settleStep,
       ["send", { id: "cccccccc1", input: "next" }], ["live", { parent: "topic:parent" }], finish("cccccccc1"), settleStep,
     ]);
   });
 
-  test("the spend ceiling stops a running child, and a spent chat starts none", async () => {
+  it("the spend ceiling stops a running child, and a spent chat starts none", async () => {
     const got = await both([
       ["env", { TOPICS_SUBAGENT_CAP_USD: "0.5", TOPICS_SUBAGENT_PARENT_CAP_USD: "2" }], ["world", { route: { mode: "turn", cents: 300 } }],
       spawnArgs("dddddddd1"), ["sleep", { ms: 400 }], spawnArgs("eeeeeeee1"), settleStep, ["send", { id: "eeeeeeee1", input: "again" }], settleStep,
@@ -469,7 +254,7 @@ describe("a native child, driven", () => {
     expect(got.notices.length).toBe(2);
   });
 
-  test("a stop of the tree: grandchild, CLI child, then the person reopens", async () => {
+  it("a stop of the tree: grandchild, CLI child, then the person reopens", async () => {
     const got = await both([
       spawnArgs("ffffffff1"), settleStep,
       spawnArgs("99999999g", { parentSessionKey: key("ffffffff1") }), settleStep,
@@ -485,14 +270,14 @@ describe("a native child, driven", () => {
     expect(got.notices.length).toBeGreaterThan(1);
   });
 
-  test("a person's Stop on the parent", async () => {
+  it("a person's Stop on the parent", async () => {
     await both([
       spawnArgs("11111111a"), spawnArgs("22222222a"), settleStep, ["stopOf", { parent: "topic:parent" }], ["sleep", { ms: 300 }],
       ["stopOf", { parent: "topic:parent" }], ["send", { id: "11111111a", input: "back" }], finish("11111111a"), settleStep,
-    ]);
+    ], { anyNoticeOrder: true });
   });
 
-  test("a shutdown, then the boot's adoption finds nothing to resume", async () => {
+  it("a shutdown, then the boot's adoption finds nothing to resume", async () => {
     await both([
       spawnArgs("33333333a"), settleStep, finish("33333333a", "cancelled", { cause: "server-shutdown" }), settleStep,
       add("waiting", "topic:x"), add("stale", "topic:x", { state: "stopped" }),
@@ -501,7 +286,7 @@ describe("a native child, driven", () => {
     ]);
   });
 
-  test("cut turns: abandoned, lost at adoption, kept when resumable, failed with the engine", async () => {
+  it("cut turns: abandoned, lost at adoption, kept when resumable, failed with the engine", async () => {
     const cut = (id: string): Step => ["sql", { sql: `INSERT INTO subagent_started_turns (subagent_id, turn_id, started_at) VALUES ('${id}', 't-${id}', '${new Date().toISOString()}')` }];
     await both([
       add("k1", "topic:x"), cut("k1"), ["abandon", { sessionKey: "topic:k1" }], settleStep, ["abandon", { sessionKey: "topic:k1" }],
@@ -512,7 +297,7 @@ describe("a native child, driven", () => {
     ]);
   });
 
-  test("a child waiting on its own work: closed when the work ends, or at the deadline", async () => {
+  it("a child waiting on its own work: closed when the work ends, or at the deadline", async () => {
     const got = await both([
       ["world", { background: [key("44444444a"), key("55555555a")] }],
       spawnArgs("44444444a"), settleStep, finish("44444444a"), settleStep, ["live", { parent: "topic:parent" }], ["wake", { parent: "topic:parent" }],
@@ -522,7 +307,7 @@ describe("a native child, driven", () => {
     expect(got.notices.length).toBe(3);
   });
 
-  test("moving a CLI child to the engine", async () => {
+  it("moving a CLI child to the engine", async () => {
     const got = await both([
       add("66666666a", "topic:parent", { runtime: "claude-code", state: "stopped", cwd: "/outside", turns: 2 }),
       ["move", { id: "66666666a", input: "more", known: ["/proj"] }],
@@ -534,7 +319,7 @@ describe("a native child, driven", () => {
     expect(got.notices.length).toBe(1);
   });
 
-  test("the sweep of ended chats", async () => {
+  it("the sweep of ended chats", async () => {
     const now = Date.parse("2026-12-10T12:00:00.000Z");
     const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
     const ids = [["old-failed", "topic:parent", "retired", 30], ["old-stopped", "topic:parent", "stopped", 30], ["recent", "topic:parent", "retired", 2], ["orphan", "topic:gone", "lost", 1], ["held", "topic:parent", "retired", 40], ["pending", "topic:parent", "retired", 40], ["busy", "topic:parent", "retired", 40]] as const;
@@ -554,7 +339,7 @@ const answer = (text: string) => ({ type: "assistant", message: { model: "claude
 const result = (turn: number, status = "completed") => ({ agentId: "r1", name: "n", turn, status, partial: false, text: `t${turn}`, model: null, agentType: null, durationMs: null, cwd: "/p", branch: null });
 
 describe("the runtime", () => {
-  test("a foreground hold, its collection and its deadline", async () => {
+  it("a foreground hold, its collection and its deadline", async () => {
     const got = await both([
       add("r1", "topic:p"), ["hold", { id: "r1", parent: "topic:p", ms: 5000 }], ["awaits", { parent: "topic:p" }], ["awaits", { parent: "topic:q" }],
       ["wait", { id: "r1", legMs: 30 }], ["emit", { parent: "topic:p", result: result(1) }], ["emit", { parent: "topic:p", result: result(1) }],
@@ -566,14 +351,14 @@ describe("the runtime", () => {
     expect(got.notices.length).toBe(2);
   });
 
-  test("limits and depth", async () => {
+  it("limits and depth", async () => {
     await both([
       add("d1", "topic:chat"), add("d2", "topic:d1"), add("cli", "topic:chat", { runtime: "claude-code" }), add("cli2", "cli", { runtime: "claude-code" }),
       ...["topic:chat", "topic:d1", "topic:d2", "cli", "cli2"].flatMap((parent) => [0, 1, 2].map((depth): Step => ["limit", { parent, depth, childIds: ["x"], skipMemory: true }])),
     ]);
   });
 
-  test("a CLI child's turns, read from its transcript", async () => {
+  it("a CLI child's turns, read from its transcript", async () => {
     const cwd = join(root, "cli-watch");
     const sid = "11111111-2222-3333-4444-555555555555";
     const got = await both([
@@ -593,7 +378,7 @@ describe("the runtime", () => {
     expect(got.notices.length).toBe(2);
   }, 30_000);
 
-  test("retiring an idle CLI child", async () => {
+  it("retiring an idle CLI child", async () => {
     const live = (id: string) => ({ id, name: id, cwd: "/p", createdAt: new Date().toISOString(), parentSessionKey: "topic:p" });
     await both([
       add("i1", "topic:p", { runtime: "claude-code" }), add("i2", "topic:p", { runtime: "claude-code" }),
@@ -604,7 +389,7 @@ describe("the runtime", () => {
     ]);
   });
 
-  test("a child's end: stopped, closed, lost at boot, reloaded", async () => {
+  it("a child's end: stopped, closed, lost at boot, reloaded", async () => {
     const cwd = join(root, "cli-end");
     const child = (id: string, claudeSessionId: string | null) => ({ id, name: id, cwd, createdAt: new Date().toISOString(), ...(claudeSessionId ? { claudeSessionId } : {}), parentSessionKey: "topic:p" });
     const old = new Date(Date.now() - 3 * 86_400_000).toISOString();

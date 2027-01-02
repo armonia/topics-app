@@ -75,7 +75,7 @@ impl Board {
             extra.extend(texts(c, "SELECT DISTINCT cwd FROM terminal_sessions"));
             Ok((registered, extra))
         })?;
-        let workspace = self.app.ctx.data_dir.join("workspace");
+        let workspace = crate::wire::capacity::peaks::app_data_dir(&self.app).join("workspace");
         Some(build_project_candidates(&registered, &workspace.to_string_lossy(), &extra))
     }
 

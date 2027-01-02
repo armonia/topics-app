@@ -53,6 +53,8 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
   }
   const animatedOpenRef = useRef(open);
   const closeAnimationRef = useRef<Animation | null>(null);
+  /** The share of its open height the moving body had in the last frame drawn. */
+  const drawnRef = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (animatedOpenRef.current === open) return;
     animatedOpenRef.current = open;
@@ -66,8 +68,12 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
     // quick close and reopen) reads it there and turns it from that point.
     // Restarted from the end it had set out from, the body first jumped shut
     // by all that was left of it, 47-55 px, and only then reopened (08/10).
+    // The height last drawn comes first: Chromium stops an animation's clock
+    // between two frames, WebKit lets it run, and read at the press the body
+    // was already further on than the person saw it (65 to 124 px on a late
+    // frame), so it jumped there before it turned.
     const running = track.getAnimations();
-    const from = running.length > 0 ? Number(getComputedStyle(track).opacity) : open ? 0 : 1;
+    const from = running.length > 0 ? drawnRef.current ?? Number(getComputedStyle(track).opacity) : open ? 0 : 1;
     const to = open ? 1 : 0;
     for (const a of running) a.cancel();
     const clip = track.firstElementChild as HTMLElement | null;
@@ -82,6 +88,16 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       { duration: MOTION.base, easing: FOLD_EASE, fill: open ? 'backwards' : 'both' },
     );
     if (animation) startAfterFirstFrame(animation);
+    drawnRef.current = null;
+    if (animation && typeof ResizeObserver !== 'undefined') {
+      // Called after the layout of each frame and before its paint.
+      const drawn = new ResizeObserver(() => {
+        const full = contentRef.current?.offsetHeight ?? 0;
+        if (full > 0) drawnRef.current = Math.min(1, track.getBoundingClientRect().height / full);
+      });
+      drawn.observe(track);
+      for (const end of ['finish', 'cancel']) animation.addEventListener(end, () => drawn.disconnect());
+    }
     onMotion?.(animation ? MOTION.base : 0);
     if (clip) {
       // Clipped only while the track is shorter than the content: a menu or a
@@ -92,10 +108,13 @@ export function DisclosureBody({ open, children, className, id, testId, onMotion
       clip.style.overflow = animation ? 'hidden' : '';
       animation?.addEventListener('finish', () => { clip.style.overflow = ''; });
     }
-    if (!open && animation) {
-      closeAnimationRef.current = animation;
-      animation.addEventListener('finish', () => setClosing(false));
-    }
+    if (open) return;
+    // Ended or taken away, a shut body leaves the tree: waiting for the end alone, one whose motion was cancelled, or never
+    // began, stayed drawn. Only the last close speaks: a cancel is reported a frame late.
+    closeAnimationRef.current = animation;
+    const leave = () => { if (!closeAnimationRef.current || closeAnimationRef.current === animation) setClosing(false); };
+    if (!animation) leave();
+    else for (const end of ['finish', 'cancel']) animation.addEventListener(end, leave);
   }, [open, onMotion]);
 
   // The close animation fills `both` so the body holds its last frame until it

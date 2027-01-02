@@ -1,7 +1,8 @@
 /**
- * The diff of a card on real git repositories: Bun against Rust on the same
- * repository. Own commits and other branches are the worktree card's code, given
- * to Rust as Bun computes them.
+ * The diff of a card on real git repositories: Rust held to what Bun answered on
+ * the same repository, recorded in `runs-diff.cases.json`. Own commits and other
+ * branches are the worktree card's code, given to Rust as Bun computed them.
+ * Commit dates are fixed, so the hashes are the same on every run.
  *
  * @covers RUSTSRV-01
  */
@@ -9,24 +10,29 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { listOwnCommits, otherLocalBranches } from "../../../scripts/lib/git/own-commits";
-import { deliveryCommitRange, landedMergeRange, resolveTaskDiffRange, revsOfRange } from "../../../server/services/task-diff-range";
-import { gitDiffFilePatch, serveDiffBlob } from "../../../server/services/task-diff-file";
-import { defaultRunGit } from "../../../scripts/lib/git/own-commits";
 import { previewTypeOf } from "../../../shared/preview-kind";
+import { recordedCases } from "../../recorded";
 import { startRust } from "./harness";
+
+/** No git configuration of the machine reaches the fixtures or the driver. */
+const GIT_ISOLATION = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
 
 let rust: ReturnType<typeof startRust>;
 const dirs: string[] = [];
+/** The repositories by name: their temporary paths are not stored in the cases. */
+const repos: Record<string, string> = {};
+const cases = recordedCases(import.meta.path, repos);
+const keyOf = (fn: string, args: unknown) => Object.entries(repos).reduce((text, [name, dir]) => text.replaceAll(dir, name), `${fn} ${JSON.stringify(args)}`);
 beforeAll(() => {
-  rust = startRust();
+  rust = startRust(GIT_ISOLATION);
 });
 afterAll(() => {
   rust?.stop();
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
-const ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
+const DATE = "2026-01-02T03:04:05Z";
+const ENV = { ...process.env, ...GIT_ISOLATION, GIT_TERMINAL_PROMPT: "0", GIT_AUTHOR_DATE: DATE, GIT_COMMITTER_DATE: DATE, GIT_DEFAULT_HASH: "sha1" };
 function git(cwd: string, ...args: string[]): string {
   const p = Bun.spawnSync(["git", "-C", cwd, ...args], { env: ENV });
   return p.stdout.toString().trim();
@@ -40,6 +46,7 @@ function commit(dir: string, file: string, body: string | Uint8Array, msg: strin
 function repo(): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "runs-diff-")));
   dirs.push(dir);
+  repos[`repo${dirs.length}`] = dir;
   git(dir, "init", "-q", "-b", "main");
   for (const [k, v] of [["user.email", "t@t.t"], ["user.name", "t"], ["commit.gpgsign", "false"]]) git(dir, "config", k!, v!);
   commit(dir, "base.txt", "base\n", "base");
@@ -49,24 +56,17 @@ const card = (dir: string, name: string, from = "main") => git(dir, "checkout", 
 const main = (dir: string) => git(dir, "checkout", "-q", "main");
 const land = (dir: string, branch: string, task: string) => git(dir, "merge", "-q", "--no-ff", "-m", `merge task ${task}: x`, branch);
 
-async function answersFor(dirsAsked: string[]) {
-  const own: Record<string, unknown> = {};
-  const others: Record<string, unknown> = {};
-  for (const dir of dirsAsked) {
-    const branches = [...git(dir, "for-each-ref", "--format=%(refname:short)", "refs/heads/").split("\n"), "main", "missing"];
-    for (const b of branches) {
-      for (const mainRef of ["main", "missing"]) {
-        own[`${dir}|${b}|${mainRef}`] = await listOwnCommits(dir, b, { mainRef });
-        others[`${dir}|${b}|${mainRef}`] = await otherLocalBranches(dir, b, { mainRef });
-      }
-    }
-  }
-  return { own, others };
-}
+type Answers = { own: Record<string, unknown>; others: Record<string, unknown> };
 
-async function same(fn: string, args: Record<string, unknown>, bun: unknown, answers: Record<string, unknown>) {
+/** What Bun computed of every branch, as of now in the repository. */
+const answersFor = async (dirsAsked: string[]) =>
+  cases.take<Answers>(keyOf("branches", dirsAsked));
+
+async function same(fn: string, args: Record<string, unknown>, answers: Record<string, unknown>) {
+  const expected = cases.take<any>(keyOf(fn, args));
   const r = await rust.ask({ fn: `runs.diff.${fn}`, args, answers });
-  expect(r.ok, `${fn} ${JSON.stringify(args)} ${r.err?.message ?? ""}`).toEqual(JSON.parse(JSON.stringify(bun ?? null)));
+  expect(r.ok, `${fn} ${JSON.stringify(args)} ${r.err?.message ?? ""}`).toEqual(expected);
+  return expected;
 }
 
 /** Every anchor of a card, and its pieces one by one. */
@@ -80,14 +80,13 @@ async function compare(dir: string, task: string, branch: string | null, commitS
     { taskId: task, worktree: { cwd: dir, branch }, mainRef: "missing" },
     { taskId: task, repoPath: dir },
   ];
-  for (const a of anchors) await same("resolve", a, await resolveTaskDiffRange(a), answers);
-  await same("landedMerge", { repo: dir, taskId: task }, await landedMergeRange(dir, task), answers);
-  await same("delivery", { repo: dir, delivery }, await deliveryCommitRange(dir, delivery), answers);
-  const got = await deliveryCommitRange(dir, delivery);
-  if (expected) expect(got?.source ?? (await resolveTaskDiffRange(anchors[1]!))?.source).toBe(expected);
-  for (const a of [anchors[0]!, anchors[1]!]) {
-    const r = await resolveTaskDiffRange(a);
-    if (r) await same("revs", { cwd: r.cwd, range: r.range, live: r.live }, await revsOfRange(defaultRunGit, r.cwd, r.range, r.live), answers);
+  const resolved = [];
+  for (const a of anchors) resolved.push(await same("resolve", a, answers));
+  await same("landedMerge", { repo: dir, taskId: task }, answers);
+  const got = await same("delivery", { repo: dir, delivery }, answers);
+  if (expected) expect(got?.source ?? resolved[1]?.source).toBe(expected);
+  for (const r of [resolved[0], resolved[1]]) {
+    if (r) await same("revs", { cwd: r.cwd, range: r.range, live: r.live }, answers);
   }
 }
 
@@ -151,12 +150,12 @@ test("the three anchors of a card", async () => {
   // The root commit is measured from the empty tree; a detached HEAD is not measurable.
   d = repo();
   git(d, "branch", "-q", "-f", "empty-main", "HEAD");
-  await same("resolve", { taskId: "t", worktree: { cwd: d, branch: "main" }, mainRef: "missing" }, await resolveTaskDiffRange({ taskId: "t", worktree: { cwd: d, branch: "main" }, mainRef: "missing" }), await answersFor([d]));
+  await same("resolve", { taskId: "t", worktree: { cwd: d, branch: "main" }, mainRef: "missing" }, await answersFor([d]));
   git(d, "checkout", "-q", "--detach");
   await compare(d, "t", null, null);
   const answers = await answersFor([d]);
   for (const [range, live] of [["HEAD", true], ["nope", true], ["main..HEAD", false], ["main...HEAD", false], ["..HEAD", false], ["main..nope", false], ["main", false]] as const) {
-    await same("revs", { cwd: d, range, live }, await revsOfRange(defaultRunGit, d, range, live), answers);
+    await same("revs", { cwd: d, range, live }, answers);
   }
 }, 120_000);
 
@@ -178,15 +177,11 @@ test("one file of a diff: patch and bytes", async () => {
   for (const [range, live] of [[base, true], [`${base}..${head}`, false]] as const) {
     for (const path of paths) {
       for (const options of [{}, { includeUntracked: true, fullContext: true }, { origPath: "città.md" }, { origPath: "../no" }]) {
-        await same("patch", { cwd: d, range, path, options }, await gitDiffFilePatch(d, range, path, options), {});
+        await same("patch", { cwd: d, range, path, options }, {});
       }
       for (const blob of ["worktree", base, head, "f".repeat(40)]) {
         const target = { cwd: d, range, live };
-        const res = await serveDiffBlob(target, path, blob);
-        const bytes = await res.text();
-        const expected = res.status === 200
-          ? { status: 200, headers: Object.fromEntries(res.headers), bytes }
-          : { status: res.status, body: JSON.parse(bytes) };
+        const expected = cases.take(keyOf("blob", { range, live, path, blob }));
         const r = await rust.ask({ fn: "runs.diff.blob", args: { target, path, blob }, answers: { mime } });
         const got = r.ok as { headers?: Record<string, string> };
         if (got.headers) got.headers = Object.fromEntries(Object.entries(got.headers).map(([k, v]) => [k.toLowerCase(), v]));
@@ -194,6 +189,5 @@ test("one file of a diff: patch and bytes", async () => {
       }
     }
   }
-  const none = await serveDiffBlob(null, "pic.png", head);
-  await same("blob", { target: null, path: "pic.png", blob: head }, { status: none.status, body: await none.json() }, { mime });
+  await same("blob", { target: null, path: "pic.png", blob: head }, { mime });
 }, 120_000);

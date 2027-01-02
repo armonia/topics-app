@@ -7,9 +7,9 @@ const REPO = process.env.CI_LATENCY_REPO ?? "armonia/topics-app";
 const P50_LIMIT_MIN = 15;
 const P90_LIMIT_MIN = 25;
 
-// Jobs that never decide the verdict: giving runners back, the living doc and
-// the main-only growth job. A skipped or cancelled job decides nothing either.
-const NON_VERDICT = /give back|living-doc|^growth$|placement \/ delete/i;
+// Jobs that never decide the verdict: giving runners back and the living doc.
+// A skipped or cancelled job decides nothing either.
+const NON_VERDICT = /give back|living-doc|placement \/ delete/i;
 
 interface Job {
   name: string;

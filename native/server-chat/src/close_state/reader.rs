@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension, Row};
 
 use super::phrase::{Reading, Said, TextRef};
+use super::tail::agent_spoke_last;
 use super::verdict::{card_wait_key, pr_wait_key, CloseWait, Declaration, Pending, WaitKind};
 use crate::external::util::{is_js_space, utf16_prefix};
 
@@ -32,6 +33,7 @@ pub struct CardRow {
     pub assigned_topic_id: Option<String>,
     /// Whoever works on it needs nothing from the chat that opened it (SQL `CARRIES_ITSELF`).
     pub carries_itself: bool,
+    pub created_at: String,
 }
 
 /// The cards not finished, in the order they were read.
@@ -112,7 +114,7 @@ const CARRIES_ITSELF: &str = "status IN ('todo', 'in_progress', 'review') AND CO
     AND trim(COALESCE(description, ''), ' ' || char(9, 10, 13)) <> '' AND trim(COALESCE(bar, ''), ' ' || char(9, 10, 13)) <> ''";
 
 fn card_columns() -> String {
-    format!("id, text, status, COALESCE(origin_topic_id, created_by_topic_id), parent_task_id, topic_id, assigned_topic_id, ({CARRIES_ITSELF})")
+    format!("id, text, status, COALESCE(origin_topic_id, created_by_topic_id), parent_task_id, topic_id, assigned_topic_id, created_at, ({CARRIES_ITSELF})")
 }
 
 fn card_of(r: &Row) -> rusqlite::Result<CardRow> {
@@ -124,7 +126,8 @@ fn card_of(r: &Row) -> rusqlite::Result<CardRow> {
         parent: r.get(4)?,
         topic_id: r.get(5)?,
         assigned_topic_id: r.get(6)?,
-        carries_itself: r.get::<_, Option<bool>>(7)?.unwrap_or(false),
+        created_at: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
+        carries_itself: r.get::<_, Option<bool>>(8)?.unwrap_or(false),
     })
 }
 
@@ -154,8 +157,63 @@ pub fn card_wait(card: &CardRow) -> CloseWait {
     CloseWait { task_id: Some(card.id.clone()), ..CloseWait::new(card_wait_key(&card.id), WaitKind::Card, one_line(&card.text, 160)) }
 }
 
+/// The open cards a chat left to the board, by topic id: it declared it can be closed
+/// after opening them. They go on without it, and whoever writes there later does not
+/// bring them back; only a new declaration does.
+pub fn handed_cards<'a>(cards: &'a OpenCards, declarations: &HashMap<String, Declaration>) -> HashMap<&'a str, Vec<String>> {
+    let mut out: HashMap<&str, Vec<String>> = HashMap::new();
+    for card in &cards.list {
+        let Some(opener) = card.opener.as_deref() else { continue };
+        if declarations.get(opener).is_some_and(|d| d.closable && card.created_at <= d.declared_at) {
+            out.entry(opener).or_default().push(card.id.clone());
+        }
+    }
+    out
+}
+
+/// The chat that runs a sub-agent.
+pub struct ParentChat {
+    pub id: String,
+    pub name: String,
+}
+
+/// The sub-agents whose parent's chat is open, by id: their results, and what they ask at the
+/// end of a turn it opened, go there.
+pub fn read_followed(db: &Connection) -> rusqlite::Result<HashMap<String, ParentChat>> {
+    let mut query = db.prepare_cached(FOLLOWED_SQL)?;
+    let rows = query.query_map([], |r| Ok((r.get(0)?, ParentChat { id: r.get(1)?, name: r.get::<_, Option<String>>(2)?.unwrap_or_default() })))?.collect();
+    rows
+}
+
+const FOLLOWED_SQL: &str = "SELECT s.id, p.id, p.name FROM subagents s JOIN topics p ON p.session_key = s.parent_session_key
+       WHERE s.state IN ('running', 'retired') AND p.archived = 0 AND p.id <> s.id";
+
+/// Did the turn that just ended pin a question for the person? The ones left open by
+/// earlier turns have been told already.
+const ASKED_NOW_SQL: &str = "SELECT 1 FROM open_questions WHERE topic_id = ? AND status = 'open' AND created_at >=
+       (SELECT timestamp FROM messages INDEXED BY idx_messages_session_order WHERE session_key = ? AND role = 'user'
+          AND (typeof(blocks) <> 'text' OR blocks NOT LIKE '%\"kind\":\"steered\"%') ORDER BY sort_order DESC LIMIT 1)";
+
+/// Does what this chat says now answer the agent it reports to, and not the person?
+pub fn answers_parent(db: &Connection, topic_id: &str) -> rusqlite::Result<bool> {
+    let followed = db.prepare_cached(&format!("{FOLLOWED_SQL} AND s.id = ?"))?.exists([topic_id])?;
+    if !followed {
+        return Ok(false);
+    }
+    let key = db.prepare_cached("SELECT session_key FROM topics WHERE id = ?")?.query_row([topic_id], |r| r.get::<_, String>(0)).optional()?;
+    let Some(key) = key else { return Ok(false) };
+    Ok(!db.prepare_cached(ASKED_NOW_SQL)?.exists([topic_id, key.as_str()])? && agent_spoke_last(db, &key)?)
+}
+
 /// The waits the tables hold for each open chat, by topic id.
-pub fn read_pending(db: &Connection, topics: &[OpenTopic], cards: &OpenCards, external: Vec<ExternalWait>, now: &str) -> rusqlite::Result<HashMap<String, Vec<Pending>>> {
+pub fn read_pending(
+    db: &Connection,
+    topics: &[OpenTopic],
+    cards: &OpenCards,
+    handed: &HashMap<&str, Vec<String>>,
+    external: Vec<ExternalWait>,
+    now: &str,
+) -> rusqlite::Result<HashMap<String, Vec<Pending>>> {
     let mut out: HashMap<String, Vec<Pending>> = topics.iter().map(|t| (t.id.clone(), Vec::new())).collect();
     let by_session: HashMap<&str, &str> = topics.iter().map(|t| (t.session_key.as_str(), t.id.as_str())).collect();
     let mut add = |topic: Option<&str>, wait: CloseWait, parked: bool, carries_itself: bool| {
@@ -174,6 +232,9 @@ pub fn read_pending(db: &Connection, topics: &[OpenTopic], cards: &OpenCards, ex
     for card in &cards.list {
         // A step whose parent the same chat opened is that card's checklist, not a second wait.
         if card.parent.as_deref().and_then(|p| cards.get(p)).is_some_and(|p| p.opener == card.opener) {
+            continue;
+        }
+        if card.opener.as_deref().and_then(|o| handed.get(o)).is_some_and(|ids| ids.contains(&card.id)) {
             continue;
         }
         add(card.opener.as_deref(), card_wait(card), card.status == "backlog", card.carries_itself);

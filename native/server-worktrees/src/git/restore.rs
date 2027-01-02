@@ -91,15 +91,10 @@ fn blocker(code: RestoreBlockerCode, detail: Option<String>) -> RestoreBlocker {
 }
 
 /// What changed between two snapshots. Without rename detection a moved file is
-/// one path to delete and one to write back.
-///
-/// Known defect of the Bun server, reproduced on purpose: git names the paths from
-/// the root of the repository, and [`apply_restore_plan`] reads them from `project`.
-/// When `project` is a subfolder `pkg`, undoing `pkg/a.txt` acts on `pkg/pkg/a.txt`:
-/// it deletes or overwrites that file, or fails when there is none. The cure is
-/// `--relative` on both diffs, on both servers.
+/// one path to delete and one to write back. `--relative`: `project` may be a
+/// subfolder of its repository, and the paths are read from it.
 fn manifest_between(project: &Path, from: &str, to: &str) -> Result<Vec<RestorePlanEntry>, String> {
-    let args = ["diff", "--name-status", "-z", "--no-renames", from, to];
+    let args = ["diff", "--name-status", "-z", "--no-renames", "--relative", from, to];
     let out = answer_of(checkpoint_git(project, &args, Vec::new(), CHECKPOINT_GIT_TIMEOUT), "diff")?;
     let mut fields = out.split('\0');
     let mut entries = Vec::new();
@@ -160,11 +155,7 @@ pub fn build_restore_plan(project: &Path, session_key: &str, target_commit: &str
     blockers.extend(other_session_after(project, session_key, latest));
     let manifest = manifest_between(project, target_commit, &latest.commit)?;
     let changed: HashSet<String> = with_worktree_index(project, |env| {
-        // Known defect of the Bun server, reproduced on purpose: the output is trimmed,
-        // so a first name that starts with a blank loses it, does not match its entry,
-        // and a file changed after the turn is restored over instead of skipped. The
-        // cure is to read this list untrimmed, on both servers.
-        let args = ["diff", "--cached", "--name-only", "-z", &latest.commit];
+        let args = ["diff", "--cached", "--name-only", "-z", "--relative", &latest.commit];
         let out = answer_of(checkpoint_git(project, &args, env.clone(), CHECKPOINT_GIT_TIMEOUT), "diff")?;
         Ok(out.split('\0').filter(|path| !path.is_empty()).map(str::to_owned).collect())
     })?;

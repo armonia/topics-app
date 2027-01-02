@@ -38,6 +38,39 @@ async fn a_whole_turn_is_heard_and_the_broker_forgets_it() {
     assert!(w.broker.killed(ID));
 }
 
+/// The conversation of a turn that says when it is freed.
+struct Spec(Value, Arc<std::sync::atomic::AtomicBool>);
+
+impl std::borrow::Borrow<Value> for Spec {
+    fn borrow(&self) -> &Value {
+        &self.0
+    }
+}
+
+impl Drop for Spec {
+    fn drop(&mut self) {
+        self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// @covers PERF-REATTACH-01
+#[tokio::test]
+async fn the_conversation_sent_to_the_host_is_not_held_while_the_turn_runs() {
+    let w = World::new();
+    let freed: Arc<std::sync::atomic::AtomicBool> = Arc::default();
+    let (detached, sent) = (w.detached.clone(), Spec(spec(), freed.clone()));
+    let running = tokio::spawn(async move { detached.run(sent, Heard::new(), RunOptions::default()).await });
+    w.broker.spec_written().await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(!running.is_finished() && freed.load(std::sync::atomic::Ordering::SeqCst), "the turn holds the copy it has sent");
+    // The text of it stays only until the host proves it has it.
+    assert!(w.detached.keeps_opening("topic:t1"), "a spec lost with its socket could not be sent again");
+    w.broker.feed(ID, &[json!({ "e": "text", "d": "a" })]);
+    assert!(!w.detached.keeps_opening("topic:t1"), "the turn holds the line its host has heard");
+    w.broker.feed(ID, &answer("hi"));
+    running.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn a_host_that_dies_without_its_ending_still_tells_the_chat() {
     let w = World::new();
@@ -264,6 +297,35 @@ async fn a_turn_nobody_follows_is_adopted_before_the_next_one() {
     assert_eq!(w.host.stray_answers(), ["work done after the restart"]);
 }
 
+/// The engine gives back the conversation its turn ended with: the rows are not read to rebuild
+/// one that would be thrown away. Without it they are, as before.
+/// @covers PERF-REATTACH-01
+#[tokio::test]
+async fn a_turn_found_again_hands_its_conversation_over_without_reading_the_rows() {
+    let rows = vec![json!({ "id": "1", "role": "user", "content": "kept in the rows" }), json!({ "id": "2", "role": "assistant", "content": "told in the rows" }), json!({ "id": "3", "role": "user", "content": "q" })];
+    let without = vec![json!({ "e": "text", "d": "no history" }), json!({ "e": "done" }), json!({ "e": "end" })];
+    for (ending, reads_expected, first) in [(answer("done while away"), 0, "q"), (without, 1, "kept in the rows")] {
+        let w = World::new();
+        w.broker.store(ID, &ending, false);
+        let (provider, reads) = w.provider_counting_reads(rows.clone());
+        assert_eq!(provider.reattach("topic:t1", Heard::new()).await, ReattachOutcome::Completed);
+        let ended = || w.host.turn_ends() > 0;
+        for _ in 0..200 {
+            if ended() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(ended(), "the end was never taken");
+        assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), reads_expected);
+        w.broker.answer_with(vec![answer("next")]);
+        assert!(provider.send_chat("topic:t1", "go on", Heard::new(), SendOptions::default()).await);
+        let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
+        assert_eq!(sent["history"][0]["content"], first);
+        assert_eq!(sent["history"].as_array().unwrap().last().unwrap()["content"], "go on");
+    }
+}
+
 /// The options as the chat route writes them, down to the request of the model.
 async fn asked_by_the_route(w: &World, engine: NativeProvider, message: &str, options: Value) -> Value {
     let options: contract::SendOptions = serde_json::from_value(options).unwrap();
@@ -335,6 +397,102 @@ async fn a_second_message_supersedes_the_turn_in_flight_and_waits_for_it() {
     let sent: Value = serde_json::from_str(w.broker.specs().last().unwrap()).unwrap();
     assert_eq!(sent["history"].as_array().unwrap().len(), 3);
     assert!(!provider.is_turn_process_alive("topic:t1"));
+}
+
+/// @covers TIMEDOUT-01
+#[tokio::test]
+async fn a_turn_whose_checkout_is_being_made_counts_as_alive() {
+    let w = World::new();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    *w.host.checkout.lock().unwrap() = Some(ready.clone());
+    let provider = w.provider();
+    assert!(!provider.is_turn_process_alive("topic:t1"));
+    let p = provider.clone();
+    let turn = tokio::spawn(async move { p.send_chat("topic:t1", "hello", Heard::new(), SendOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert!(w.broker.specs().is_empty(), "control: the checkout is not ready");
+    assert!(provider.is_turn_process_alive("topic:t1"), "a turn that prepares reads as dead");
+    w.broker.answer_with(vec![answer("hi")]);
+    ready.notify_one();
+    assert!(soon(turn).await);
+    assert_eq!(w.broker.specs().len(), 1);
+    assert!(!provider.is_turn_process_alive("topic:t1"), "it counts as alive after its end");
+}
+
+/// The Stop found no turn to tell, and the turn started once its checkout was ready.
+/// @covers TIMEDOUT-01
+#[tokio::test]
+async fn a_stop_while_the_checkout_is_being_made_starts_no_turn() {
+    let w = World::new();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    *w.host.checkout.lock().unwrap() = Some(ready.clone());
+    let (provider, heard) = (w.provider(), Heard::new());
+    let (p, h) = (provider.clone(), heard.clone());
+    let turn = tokio::spawn(async move { p.send_chat("topic:t1", "hello", h, SendOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    provider.abort("topic:t1", StopCause::User).await;
+    w.broker.answer_with(vec![answer("hi"), answer("hi again")]);
+    ready.notify_one();
+    soon(turn).await;
+    assert!(w.broker.specs().is_empty(), "a stopped turn started");
+    assert_eq!(heard.names(), ["onAborted"]);
+    // The next message is not stopped by it.
+    *w.host.checkout.lock().unwrap() = None;
+    assert!(provider.send_chat("topic:t1", "again", Heard::new(), SendOptions::default()).await);
+    assert_eq!(w.broker.specs().len(), 1);
+}
+
+/// A Stop frees the chat at once: the person can write again while the checkout is still being made.
+/// @covers TIMEDOUT-01
+#[tokio::test]
+async fn a_message_written_after_the_stop_is_not_stopped_with_it() {
+    let w = World::new();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    *w.host.checkout.lock().unwrap() = Some(ready.clone());
+    let provider = w.provider();
+    let send = |text: &'static str| {
+        let (p, heard) = (provider.clone(), Heard::new());
+        let h = heard.clone();
+        (tokio::spawn(async move { p.send_chat("topic:t1", text, h, SendOptions::default()).await }), heard)
+    };
+    let (first, stopped) = send("hello");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    provider.abort("topic:t1", StopCause::User).await;
+    let (second, answered) = send("do this instead");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    w.broker.answer_with(vec![answer("hi")]);
+    ready.notify_waiters();
+    soon(first).await;
+    soon(second).await;
+    assert_eq!(stopped.names(), ["onAborted"]);
+    assert!(!answered.names().contains(&"onAborted".into()), "{:?}", answered.names());
+    assert_eq!(w.broker.specs().len(), 1, "only the message that was not stopped starts a turn");
+}
+
+/// The stopped message came back last, and superseded the turn of the one written after it.
+/// @covers TIMEDOUT-01
+#[tokio::test]
+async fn a_stopped_message_that_comes_back_late_leaves_the_next_turn_alone() {
+    let w = World::new();
+    let ready = Arc::new(tokio::sync::Notify::new());
+    *w.host.checkout.lock().unwrap() = Some(ready.clone());
+    let provider = w.provider();
+    let stopped = Heard::new();
+    let (p, h) = (provider.clone(), stopped.clone());
+    let first = tokio::spawn(async move { p.send_chat("topic:t1", "hello", h, SendOptions::default()).await });
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    provider.abort("topic:t1", StopCause::User).await;
+    *w.host.checkout.lock().unwrap() = None;
+    let p = provider.clone();
+    let second = tokio::spawn(async move { p.send_chat("topic:t1", "do this instead", Heard::new(), SendOptions::default()).await });
+    w.broker.spec_written().await;
+    ready.notify_one();
+    assert!(!soon(first).await);
+    assert_eq!(stopped.names(), ["onAborted"]);
+    assert!(!w.broker.lines().iter().any(|l| l.contains("superseded")), "the next turn was ended");
+    assert!(provider.is_turn_process_alive("topic:t1"));
+    w.broker.feed(ID, &[json!({ "e": "end", "history": [{ "role": "user", "content": "do this instead" }, { "role": "assistant", "content": "done" }] })]);
+    assert!(soon(second).await);
 }
 
 #[tokio::test]
@@ -419,8 +577,7 @@ async fn the_wired_engine_asks_the_guards_before_every_tool() {
     let ws = scratch("ws");
     run_wired_turn(&w, &api, &ws, heard.clone()).await;
     let results = heard.args_of("onToolResult");
-    // On Windows the guard refuses every command, before it reads which.
-    let expected = if cfg!(windows) { "Refused: the command guards are not available on Windows yet." } else { "Comando bloccato" }; // allow-italian: the refusal the model reads
+    let expected = "Comando bloccato"; // allow-italian: the refusal the model reads
     assert!(results[0][1].as_str().is_some_and(|reason| reason.starts_with(expected)), "{results:?}");
     assert_eq!(results[0][2], true);
     let _ = std::fs::remove_dir_all(&ws);

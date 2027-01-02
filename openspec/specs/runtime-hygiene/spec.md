@@ -608,49 +608,6 @@ verifica un'opinione.
 - **GIVEN** nessun fallimento di avvio
 - **THEN** NON SHALL esserci ritardo
 
-### Requirement: BIRTH-01 — Non si uccide un server che non ha ancora finito di nascere
-
-Il ricaricamento a caldo chiede al server di riavviarsi da solo quando i turni
-finiscono, e solo se il server non risponde lo taglia con un SIGTERM. La
-domanda viaggia sulla porta HTTP: un server ancora dentro l'avvio quella porta
-non l'ha aperta, quindi non risponde — ed è VIVO, non muto.
-
-Trattare quel silenzio come rifiuto è una trappola che si autoalimenta: il
-rimpiazzo impiega più tempo a nascere di quanto ne passi fra due eventi, quindi
-l'evento successivo lo trova nella stessa finestra e lo uccide di nuovo. Il
-26/08: novecentonovantadue uscite nel registro e circa diciassette minuti con
-l'applicazione irraggiungibile, ogni ciclo chiuso da «SIGTERM received during
-init — nothing owned yet». Il pannello Kanban rispondeva ECONNREFUSED.
-
-Prima di decidere qualunque cosa su un server, il sorvegliante SHALL misurarne
-l'ETÀ, e un server più giovane di una soglia DICHIARATA SHALL essere
-considerato IN NASCITA, mai muto.
-
-Su un server in nascita il giro NON SHALL essere saltato — un ricaricamento
-perso è un server che gira con codice vecchio senza dirlo — bensì RINVIATO fino
-al compimento della soglia, e il rinvio SHALL essere STAMPATO con l'età
-misurata. Un server che esce da solo durante il rinvio SHALL interrompere
-l'attesa: non c'è più niente da ricaricare.
-
-Il SIGTERM SHALL restare raggiungibile per un server che tace ANCHE dopo aver
-superato la soglia, ma solo dopo averlo richiesto per tutta la finestra che il
-server stesso si concederebbe (vedi RGATE-05): un server maturo che non risponde
-è quasi sempre un server in swap, non uno muto, e il 14/09/2026 tagliarlo dopo
-due minuti di richieste corte ha interrotto tre card a metà turno.
-
-#### Scenario: evento di ricaricamento su un server appena nato
-- **GIVEN** un server vivo da meno della soglia dichiarata
-- **THEN** il ricaricamento SHALL essere rinviato, e NON SHALL partire nessun SIGTERM
-
-#### Scenario: evento di ricaricamento su un server maturo che non risponde
-- **GIVEN** un server vivo da più della soglia dichiarata
-- **THEN** il sorvegliante SHALL procedere a richiederlo, e il SIGTERM SHALL restare disponibile allo scadere della finestra
-
-#### Scenario: il server esce da solo mentre si aspetta la sua nascita
-- **GIVEN** un rinvio in corso
-- **WHEN** il processo sorvegliato termina
-- **THEN** l'attesa SHALL interrompersi
-
 ### Requirement: RESTORECAP-01 — Il riscaldamento all'avvio non può affamare il proprio mietitore
 
 Il ripristino dei contesti browser rilanciava con entusiasmo i più recenti a ogni
@@ -1039,87 +996,6 @@ esattamente quella che deve ricaricarsi.
 - **WHEN** l'ai-bridge resta fermo 60 s, come quando bridge e server dormono insieme, e poi riparte
 - **THEN** la pagina non si ricarica, le pane restano le stesse e il turno arriva fino all'ultimo pezzo, ogni pezzo una volta sola
 
-### Requirement: RUNTIME-21: Il watcher del server resta sorvegliato
-
-Quando `TOPICS_SERVER_WATCH=1`, il supervisore di produzione SHALL mantenere
-una sola istanza di `server-watch.sh` per macchina. Se il watcher termina mentre
-il server continua a servire, SHALL essere rilanciato senza richiedere il
-riavvio del supervisore o del server.
-
-L'acquisizione di unicita' SHALL essere atomica anche fra due avvii concorrenti.
-Il pidfile da solo NON SHALL provare ownership: un PID vivo ma appartenente a un
-processo estraneo SHALL essere ignorato senza ricevere segnali. L'ownership SHALL
-derivare da una lease del kernel mantenuta dalla shell sul proprio descrittore;
-il file della lease NON SHALL essere rimosso durante il cleanup. La morte della
-shell SHALL rilasciare la lease anche se avviene prima della scrittura del
-pidfile, senza alcun secondo lock o protocollo ricorsivo di recupero.
-
-Ogni uscita del watcher SHALL essere visibile nel log con il tempo del prossimo
-tentativo. I tentativi consecutivi troppo brevi SHALL usare un backoff
-esponenziale con tetto, cosi' un watcher che fallisce subito non produce un loop
-stretto. Dopo una permanenza stabile il backoff SHALL ripartire dal minimo.
-
-Terminare `fswatch` SHALL far terminare il watcher e attivare lo stesso
-ripristino. Terminare il supervisore SHALL invece fermare e raccogliere sia il
-watcher sia i suoi figli, senza lasciarli orfani. Il cleanup SHALL avere una
-grazia limitata; dopo il termine SHALL forzare solo i propri figli che ignorano
-`SIGTERM`, mai il server osservato o un processo estraneo. I figli longevi SHALL
-chiudere il descrittore della lease prima di partire. Quando un parent gestito
-muore con `SIGKILL`, un watchdog senza lease SHALL verificare PID e parent PID,
-poi fermare l'albero rimasto orfano.
-
-Il supervisore del watcher SHALL poter essere avviato separatamente contro il
-pidfile di un server gia' vivo. Questo bootstrap SHALL essere idempotente e NON
-SHALL inviare alcun segnale al server: serve ad adottare la supervisione senza
-riavviare `start-prod.sh` o interrompere i turni in corso.
-
-Con `TOPICS_SERVER_WATCH` diverso da `1` nessun processo di watch SHALL essere
-avviato. Un evento che cambia solo il tempo del file, senza cambiare il
-contenuto, SHALL restare ignorato dal watcher ripristinato. Il cancello di
-compilazione, il debounce e la richiesta di riavvio graceful SHALL conservare
-il comportamento gia' specificato.
-
-#### Scenario: il watcher termina ma il server resta vivo
-- **GIVEN** il watch attivo e un server che risponde
-- **WHEN** termina solo `server-watch.sh`
-- **THEN** una nuova singola istanza SHALL partire con backoff
-- **AND** il server SHALL continuare a rispondere durante il ripristino
-
-#### Scenario: termina il processo che osserva il filesystem
-- **GIVEN** il watch attivo e una sola istanza del watcher
-- **WHEN** termina il suo processo `fswatch`
-- **THEN** il watcher SHALL terminare e il supervisore SHALL ricreare entrambi
-
-#### Scenario: il watch e' disattivato
-- **GIVEN** `TOPICS_SERVER_WATCH` diverso da `1`
-- **THEN** il supervisore SHALL avviare solo il server
-
-#### Scenario: bootstrap su un server gia' vivo
-- **GIVEN** il server e' vivo ma il supervisore del watcher non esiste
-- **WHEN** il supervisore viene avviato contro il pidfile esistente
-- **THEN** SHALL avviare una sola istanza del watcher senza segnalare il server
-- **AND** un secondo avvio SHALL lasciare intatto il pidfile del primo
-
-#### Scenario: due bootstrap concorrenti
-- **GIVEN** nessun supervisore del watcher e due avvii simultanei
-- **THEN** uno solo SHALL acquisire il lock e creare il watcher
-- **AND** l'altro SHALL uscire senza rimuovere il lock del vincitore
-
-#### Scenario: un pidfile appartiene a un processo estraneo
-- **GIVEN** un lock stantio che nomina un PID vivo di un altro processo
-- **WHEN** parte il supervisore del watcher
-- **THEN** SHALL recuperare il lock senza inviare segnali al processo estraneo
-
-#### Scenario: un figlio ignora il termine
-- **GIVEN** un watcher o un `fswatch` figlio che ignora `SIGTERM`
-- **WHEN** il suo proprietario termina
-- **THEN** SHALL forzare solo quel figlio dopo la grazia e raccoglierlo
-
-#### Scenario: cambia solo il tempo del file
-- **GIVEN** il watcher ripristinato e contenuto dei sorgenti invariato
-- **WHEN** arriva un evento del filesystem
-- **THEN** NON SHALL essere richiesto alcun riavvio del server
-
 ### Requirement: BOOT-ENV-01 — La configurazione si rilegge a ogni avvio del server
 
 Il file di configurazione fuori dal repo (`~/.topics-server-env`, sorgiato da
@@ -1295,6 +1171,13 @@ Nel filo della card SHALL comparire una riga con quanti e quali.
 - **GIVEN** una corsa finita che ha lasciato `sleep` staccato con cwd nel worktree
 - **WHEN** il tentativo termina
 - **THEN** quel processo SHALL non esistere più, e un processo con cwd fuori dal worktree SHALL restare vivo
+
+#### Scenario: una card arriva su main con un suo comando ancora acceso
+- **GIVEN** un comando registrato a nome della card, lo stesso programma avviato da un'altra card e lo stesso programma che nessuno ha registrato
+- **WHEN** la card viene unita e si chiude
+- **THEN** SHALL fermarsi solo il comando di quella card, trovato dall'identificativo della card e mai dal nome del programma
+
+> Prova: `native/server-app/src/wire/landing/tests.rs`, `a_landed_card_takes_its_own_commands_with_it_and_no_one_elses`.
 
 ### Requirement: RUNTIME-26 — A background command stops at a time cap unless it is a service
 

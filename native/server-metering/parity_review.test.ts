@@ -1,8 +1,9 @@
 /**
  * @covers RUSTSRV-05
- * The Rust scheduled review against Bun's own code, on the same inputs. The
- * rules owned by other cards (places, approvals, authors, the board's words)
- * are answered by Bun's functions and handed to the Rust side as tables.
+ * The Rust scheduled review against the answers recorded from the Bun server
+ * (`parity_review.cases.json`). The rules owned by other cards (places,
+ * approvals, authors, the board's words) come from `shared/` or from the
+ * recording and are handed to the Rust side as tables.
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
  *   bun test ./native/server-metering/parity_review.test.ts
@@ -11,26 +12,23 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { personPlace } from "../../server/services/auto-land";
-import { conflictedFiles, failedTestNames, inspectDelivery } from "../../server/services/scheduled-review-inspect";
-import { judgeNoCode, personSpokeAfterDelivery, proofLine, touchesPeopleOrMoney, type ThreadLine } from "../../server/services/scheduled-review-nocode";
-import {
-  MAX_DIFF_CHUNKS, noProofMessage, redeliveryMessage, reviewScheduled, scheduledReviewDue, scheduledReviewMessage, splitMessage,
-  type InspectionReport, type ScheduledReviewCard, type ScheduledReviewDeps,
-} from "../../server/services/scheduled-review";
-import { replayEligible, replayScheduledReview, type ReplayCard, type ReplayComment, type ReplayInput } from "../../server/services/scheduled-review-replay";
-import {
-  buildSensePrompt, claimedMainShas, commitsSinceMain, deliveryClaimWords, deliveryDiff, diffIsClipped, falseMainClaims, isOnMain,
-  landIsDeniedInWords, mainClaimReviewNote, newSenseNonce, parseSense, runSense, senseModelFor, splitDiff, threadLinesOf,
-} from "../../server/services/scheduled-review-sense";
 import { PERSON_ASK_CLASSES } from "../../shared/ask-class";
-import { REAL_DATA_RULE } from "../../shared/board";
 import { commentAuthorLabel } from "../../shared/comment-author";
 import { ALWAYS_PERSON_CLASSES, asksOnlyApproval } from "../../shared/workflow";
-import { newestClaudeId } from "../../server/providers/native/model-catalog";
 import { spawn } from "node:child_process";
 import { DRIVER } from "./driver";
-import { gitEnv } from "../../tests/setup/bun-test-preload";
+import { recordedCases } from "../recorded";
+import { bunShared } from "../bun-shared";
+
+const { REAL_DATA_RULE } = bunShared(import.meta.path, "board");
+
+/** The shapes the recorded answers and the inputs have. */
+type ThreadLine = { role: "agent" | "person" | "other"; content: string; at?: string | null };
+type InspectionReport = { kind: string; [key: string]: unknown };
+type ScheduledReviewCard = Record<string, any>;
+type ReplayComment = { author: string | null; content: string; kind: string | null; createdAt: string | null; quiet: boolean };
+type ReplayCard = Record<string, any>;
+type ReplayInput = { card: ReplayCard; comments: ReplayComment[] };
 
 /**
  * The driver's client, here because answers carry raw U+2028 (as
@@ -67,9 +65,19 @@ afterAll(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const cases = recordedCases(import.meta.path, { root });
+const was = cases.take;
+/** One hash of a long answer, whatever the order of its keys. */
+const digest = (value: unknown) => Bun.hash(JSON.stringify(value, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v)) ?? "").toString(16);
+/** An answer asked for again and again, recorded once. */
+const once = <T>(seen: Map<string, T>, key: string, take: () => T): T => {
+  if (!seen.has(key)) seen.set(key, take());
+  return seen.get(key)!;
+};
+const places = new Map<string, unknown>(), models = new Map<string, unknown>();
+/** Git of the fixtures: the isolation the preload put in this process goes with it, and one instant for every commit. */
+const gitEnv = () => ({ ...(process.env as Record<string, string>), GIT_AUTHOR_DATE: "2026-11-20T10:00:00Z", GIT_COMMITTER_DATE: "2026-11-20T10:00:00Z" });
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`review.${op}`, args);
-/** What JSON keeps of a value: `undefined` fields vanish on both sides. */
-const wire = <T>(value: T): T => (value === undefined ? (null as T) : JSON.parse(JSON.stringify(value)));
 
 let seed = 7;
 const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -84,10 +92,10 @@ function policy(asks: readonly string[] = APPROVALS, files: readonly string[] = 
   return {
     approvals: Object.fromEntries(asks.map((a) => [a.trim(), asksOnlyApproval(a.trim())])),
     alwaysPerson: ALWAYS_PERSON_CLASSES,
-    places: Object.fromEntries(files.map((f) => [f, personPlace(f, [])])),
+    places: Object.fromEntries(files.map((f) => [f, once(places, f, () => was(`person place ${f}`))])),
     personClasses: PERSON_ASK_CLASSES,
     rule: REAL_DATA_RULE,
-    newest: { sonnet: newestClaudeId("sonnet") },
+    newest: { sonnet: once(models, "sonnet", () => was("newest sonnet")) },
     kinds: Object.fromEntries(authors.map((a) => [a, commentAuthorLabel(a).kind])),
   };
 }
@@ -114,20 +122,13 @@ test("the no-delivery decision, the proof and the money/people words", async () 
     "Il fornitore chiede un anticipo di 500 € entro venerdì"];
   for (const content of proofs) for (const description of descriptions) {
     const input = { title: "Deduplicare i file bin", description, humanAsk: "", thread: [{ role: "agent" as const, content, at: hoursAgo(4) }], reviewAt: hoursAgo(3) };
-    expect(await rust("nocode", { input, content })).toEqual({
-      judge: judgeNoCode(input), touches: touchesPeopleOrMoney(input), spoke: personSpokeAfterDelivery(input.thread, input.reviewAt), proof: proofLine(content),
-    });
+    expect(await rust("nocode", { input, content })).toEqual(was("nocode case"));
   }
   for (let i = 0; i < 1500; i++) {
     const thread: ThreadLine[] = some(["agent", "person", "other"] as const, 5).map((role) => ({ role, content: sentence(), at: pick(TIMES) }));
     const input = { title: random() < 0.7 ? "Ricerca" : sentence(3), description: random() < 0.6 ? "" : sentence(), humanAsk: random() < 0.8 ? "" : sentence(2), thread, reviewAt: pick(TIMES) };
     const content = sentence(12);
-    expect(await rust("nocode", { input, content })).toEqual({
-      judge: judgeNoCode(input),
-      touches: touchesPeopleOrMoney(input),
-      spoke: personSpokeAfterDelivery(thread, input.reviewAt),
-      proof: proofLine(content),
-    });
+    expect(await rust("nocode", { input, content })).toEqual(was("nocode random"));
   }
 });
 
@@ -137,7 +138,7 @@ test("claims, land denial, failed test names and conflicting files", async () =>
   for (const text of [...fixed, ...Array.from({ length: 1500 }, () => sentence(16))]) {
     expect({ text, out: await rust("text", { text }) }).toEqual({
       text,
-      out: { shas: claimedMainShas(text), denied: landIsDeniedInWords(text), failed: failedTestNames(text), conflicted: conflictedFiles(text) },
+      out: was("text"),
     });
   }
 });
@@ -154,7 +155,7 @@ test("the reviewer's answer, its error cases included", async () => {
     `{"nonce":"${n}","nonce":"x","verdict":"ok"}`, `{"nonce":1,"verdict":"ok"}`,
     ...["Decision", "a b; rm", "9x", "x".repeat(30), "x".repeat(31), " ci ", "", 4].map((c) => JSON.stringify({ nonce: n, verdict: "person", why: "a choice", class: c })),
   ];
-  for (const raw of answers) expect({ raw, v: await rust("parseSense", { raw, nonce: n }) }).toEqual({ raw, v: wire(parseSense(raw, n)) });
+  for (const raw of answers) expect({ raw, v: await rust("parseSense", { raw, nonce: n }) }).toEqual({ raw, v: was("parse sense") });
 });
 
 test("the prompt byte for byte, clips on both ends included", async () => {
@@ -165,8 +166,8 @@ test("the prompt byte for byte, clips on both ends included", async () => {
     { technicalAsk: true }, { mustAnswer: true, chunk: { index: 1, of: 2 } }];
   for (let i = 0; i < 60; i++) {
     const input = { title: "Card \"t\"", description: sentence(), thread: threads[i % threads.length]!, humanAsk: i % 3 ? "" : "Map?", diff: diffs[i % diffs.length]!, nonce: "abc123", options: options[i % options.length] };
-    const bytes = Buffer.from(buildSensePrompt(input)).toString();
-    expect(await rust("prompt", { input, policy: policy() })).toBe(bytes);
+    // The prompts are long: their bytes are held by a hash.
+    expect(digest(await rust("prompt", { input, policy: policy() }))).toBe(was("prompt"));
   }
 });
 
@@ -179,7 +180,7 @@ test("the diff cut on file boundaries", async () => {
     [file("a", 15_000) + file("b", 15_000), undefined],
   ];
   for (const [diff, max] of cases) {
-    expect(await rust("diff", { diff, max })).toEqual({ split: splitDiff(diff, max), clipped: diffIsClipped(diff) });
+    expect(digest(await rust("diff", { diff, max }))).toBe(was("diff"));
   }
 });
 
@@ -189,23 +190,21 @@ test("the messages, the review note, the reviewer's model and the nonce", async 
     { kind: "red", failures: [{ file: "a.test.ts", test: "adds" }, { file: "b.test.ts" }, { file: "c", test: "" }, { file: "d" }, { file: "e" }, { file: "f" }] },
   ];
   for (const report of reports) {
-    for (const chunks of [0, MAX_DIFF_CHUNKS + 1]) {
+    for (const chunks of [0, was("max diff chunks") + 1]) {
       const commit = "abcdef1234567";
-      expect(await rust("messages", { commit, report, earlier: "gates rosso.", chunks })).toEqual([
-        scheduledReviewMessage(commit, report as never), redeliveryMessage(commit, "gates rosso."), splitMessage(commit, chunks), noProofMessage(),
-      ]);
+      expect(await rust("messages", { commit, report, earlier: "gates rosso.", chunks })).toEqual(was("messages"));
     }
   }
   for (const [claims, commits, files] of [[[], 1, 1], [[], 2, 3], [["a1b2c3d"], 1, 4], [["1", "2", "3", "4", "5", "6"], 0, 0]] as const) {
-    expect(await rust("note", { claims, commits, files })).toBe(mainClaimReviewNote(claims, commits, files));
+    expect(await rust("note", { claims, commits, files })).toBe(was("note"));
   }
   const models = [undefined, {}, { primary: "claude-sonnet-5-5", fallback: "claude-opus-5-5" }, { primary: "m-a", fallback: "m-b" }, { primary: "", fallback: "" }];
   for (const writer of [null, "", "claude-haiku-5-5", "claude-opus-5-5", "CLAUDE-HAIKU-4", "claude-sonnet-5-5", "m-a", "gpt"]) {
-    for (const m of models) expect(await rust("senseModel", { writer, models: m ?? {}, policy: policy() })).toBe(senseModelFor(writer, m));
+    for (const m of models) expect(await rust("senseModel", { writer, models: m ?? {}, policy: policy() })).toBe(was("sense model"));
   }
-  const nonces = [await rust<string>("nonce", null), await rust<string>("nonce", null), newSenseNonce()];
+  const nonces = [await rust<string>("nonce", null), await rust<string>("nonce", null)];
   for (const nonce of nonces) expect(nonce).toMatch(/^[0-9a-f]{24}$/);
-  expect(new Set(nonces).size).toBe(3);
+  expect(new Set(nonces).size).toBe(2);
 });
 
 const comment = (): ReplayComment => ({
@@ -217,8 +216,8 @@ test("the thread's speakers and the agent's last words", async () => {
   for (let i = 0; i < 300; i++) {
     const comments = Array.from({ length: Math.floor(random() * 7) }, comment);
     expect(await rust("thread", { comments, policy: policy() })).toEqual({
-      lines: wire(threadLinesOf(comments)),
-      claim: deliveryClaimWords(comments.map((c) => ({ author: c.author ?? "", content: c.content }))),
+      lines: was("thread lines"),
+      claim: was("claim words"),
     });
   }
 });
@@ -240,7 +239,7 @@ test("when a card is due", async () => {
     const card = randomCard();
     const every = pick([0, -1, 1, 60, 120, 0.5]);
     const opts = { immediate: random() < 0.3, noDelivery: random() < 0.4 };
-    expect({ card, every, opts, due: await rust("due", { card, now: NOW, every, ...opts }) }).toEqual({ card, every, opts, due: scheduledReviewDue(card, NOW, every, opts) });
+    expect({ card, every, opts, due: await rust("due", { card, now: NOW, every, ...opts }) }).toEqual({ card, every, opts, due: was("due") });
   }
 });
 
@@ -272,50 +271,6 @@ function randomScript() {
   };
 }
 
-/** Bun's pass with doors that follow the script and write down every call. */
-async function bunPass(card: ScheduledReviewCard, script: ReturnType<typeof randomScript>, now: Date) {
-  const trace: unknown[] = [];
-  let sensed = 0, decided = 0;
-  const door = <T>(name: string, said: { ok?: T; err?: string }) => async (): Promise<T> => {
-    trace.push([name]);
-    if (said.err !== undefined) throw said.err;
-    return said.ok as T;
-  };
-  const write = (name: string, result: boolean) => (_c: unknown, said: string) => { trace.push([name, said]); return result; };
-  const deps: ScheduledReviewDeps = {
-    files: door("files", script.files),
-    personPaths: () => [],
-    inspect: door("inspect", script.inspect) as ScheduledReviewDeps["inspect"],
-    falseMainClaims: door("falseMainClaims", script.falseMainClaims),
-    onMain: door("onMain", script.onMain),
-    // `undefined` has no wire form: the script says "unknown".
-    outsideMain: async () => { const said = await door<string | null>("outsideMain", script.outsideMain)(); return said === "unknown" ? undefined : said; },
-    bouncedBefore: () => { trace.push(["bouncedBefore"]); return script.bouncedBefore; },
-    sense: async (c, files, options) => {
-      trace.push(wire(["sense", c.humanAsk ?? null, files, options ?? null]));
-      const said = (script.sense[sensed] ?? script.sense.at(-1)) as { ok?: never; err?: string };
-      sensed += 1;
-      if (said.err !== undefined) throw said.err;
-      return said.ok!;
-    },
-    covers: () => script.covers,
-    ...(script.diffChunks ? { diffChunks: door("diffChunks", script.diffChunks) } : {}),
-    ...(script.thread ? { thread: door("thread", script.thread) } : {}),
-    record: (entry) => { trace.push(["record", entry]); if (script.record) throw script.record; },
-    turnIsLive: () => { trace.push(["turnIsLive"]); return script.turnIsLive; },
-    decidedSince: () => { decided += 1; return script.decidedAfter !== null && decided > script.decidedAfter; },
-    bounce: write("bounce", script.bounce),
-    answer: write("answer", script.answer),
-    clear: (_c, note) => { trace.push(["clear", note]); },
-    land: async () => { trace.push(["land", ""]); return script.land; },
-    close: write("close", script.close),
-    ...(script.closeWithProof === null ? {} : { closeWithProof: write("closeWithProof", script.closeWithProof) }),
-    stamp: (_c, at) => { trace.push(["stamp", at]); },
-    log: (line) => { trace.push(["log", line]); },
-  };
-  const outcome = await reviewScheduled(card, deps, now);
-  return wire({ outcome, trace });
-}
 
 test("one pass: the outcome and every call to a door, in order", async () => {
   const outcomes: Record<string, number> = {};
@@ -325,14 +280,15 @@ test("one pass: the outcome and every call to a door, in order", async () => {
     const script = randomScript();
     const asks = [...APPROVALS];
     if (script.thread?.ok) {
-      const d = judgeNoCode({ title: "", description: "", humanAsk: "", thread: script.thread.ok, reviewAt: null });
+      const ask = was("pass ask");
       for (const line of script.thread.ok) asks.push(/```question\b\s*([\s\S]*?)```/.exec(line.content)?.[1]?.trim().slice(0, 1500) ?? "");
-      if (d.kind === "person" && d.ask) asks.push(d.ask);
+      if (ask) asks.push(ask);
     }
-    const bun = await bunPass(card, script, new Date(NOW));
+    // Thousands of passes: each is held by its outcome and a hash of the whole of it.
+    const [outcome, hash] = was("pass");
     const got = await rust("pass", { card, script, now: NOW, policy: policy(asks, FILES) });
-    outcomes[bun.outcome] = (outcomes[bun.outcome] ?? 0) + 1;
-    expect({ i, card, got }).toEqual({ i, card, got: bun });
+    outcomes[outcome] = (outcomes[outcome] ?? 0) + 1;
+    expect({ i, card, outcome: got.outcome, hash: digest(got), got: digest(got) === hash ? null : got }).toEqual({ i, card, outcome, hash, got: null });
   }
   // Every way out of a pass was walked.
   expect(Object.keys(outcomes).sort()).toEqual(["answered", "bounced", "closed", "held", "landed", "person", "skipped", "unmeasured"]);
@@ -348,12 +304,12 @@ test("the dry replay", async () => {
   });
   for (let round = 0; round < 60; round++) {
     const inputs: ReplayInput[] = Array.from({ length: 25 }, (_, i) => ({ card: card(i), comments: Array.from({ length: Math.floor(random() * 4) }, comment) }));
-    for (const input of inputs) expect(await rust("eligible", { card: input.card })).toBe(replayEligible(input.card));
+    for (const input of inputs) expect(await rust("eligible", { card: input.card })).toBe(was("eligible"));
     const covers = pick([[], ["decision", "visual"]]);
     const passAfterMinutes = pick([undefined, 0, 30, 120]);
-    const bun = await replayScheduledReview(inputs, { covers, now: new Date(NOW), passAfterMinutes });
     const asks = [...APPROVALS, ...inputs.flatMap((x) => x.comments.map((c) => /```question\b\s*([\s\S]*?)```/.exec(c.content)?.[1]?.trim().slice(0, 1500) ?? ""))];
-    expect(await rust("replay", { inputs, covers, now: NOW, passAfterMinutes, policy: policy(asks) })).toEqual(wire(bun));
+    expect(digest(await rust("replay", { inputs, covers, now: NOW, passAfterMinutes, policy: policy(asks) })))
+      .toBe(was("replay"));
   }
 }, 120_000);
 
@@ -405,12 +361,7 @@ describe("against a real repository", () => {
     for (const sha of [f.merged, f.green, f.clash, f.main, "0123456789abcdef0123456789abcdef01234567", "nonsense"]) {
       for (const repo of [f.repo, join(root, "missing")]) {
         const text = `Il commit ${f.merged.slice(0, 9)} è già su main. ${sha.slice(0, 12)} is already on main.`;
-        expect(await rust("git", { repo, commit: sha, text })).toEqual({
-          diff: await deliveryDiff(repo, sha),
-          onMain: await isOnMain(repo, sha),
-          bad: await falseMainClaims(repo, text),
-          since: await commitsSinceMain(repo, sha),
-        });
+        expect(await rust("git", { repo, commit: sha, text })).toEqual(was("git"));
       }
     }
   }, 120_000);
@@ -424,13 +375,12 @@ describe("against a real repository", () => {
       [f.repo, "0123456789abcdef0123456789abcdef01234567", ["ok.test.ts"]],
       [join(root, "missing"), f.green, []],
     ];
-    process.env.TOPICS_WORKTREES_DIR = join(root, "worktrees");
     const kinds: string[] = [];
     for (const [repo, sha, files] of cases) {
-      const bun = await inspectDelivery(repo, "task-0001-x", sha, files);
+      const recorded = was("inspect");
       const got = await rust<{ ok: InspectionReport }>("inspect", { repo, taskId: "task-0001-x", commit: sha, files, scratch });
-      expect(got.ok).toEqual(wire(bun));
-      kinds.push(bun.kind);
+      expect(got.ok).toEqual(recorded);
+      kinds.push(recorded.kind);
     }
     expect(kinds).toEqual(["green", "green", "red", "conflict", "unmeasured", "unmeasured"]);
     expect(existsSync(join(scratch, "node-checks", "review-task-000"))).toBe(false);
@@ -451,19 +401,12 @@ test("one reviewer session: what the binary is given and what its failures read 
     fake("silent", "cat >/dev/null; exit 2"),
     fake("chatty", "cat >/dev/null; echo hello"),
   ];
-  const before = process.env.CLAUDE_BIN;
-  const { _resetClaudeBinCache } = await import("../../server/lib/claude-bin");
   const whys: string[] = [];
   for (const bin of bins) {
-    process.env.CLAUDE_BIN = bin;
-    _resetClaudeBinCache();
-    const bun = await runSense("PROMPT", "m", root, n);
+    const recorded = was("run sense");
     const got = await rust("runSense", { prompt: "PROMPT", model: "m", cwd: root, nonce: n, bin, scratch: root });
-    expect(got).toEqual(wire(bun));
-    whys.push(bun.kind);
+    expect(got).toEqual(recorded);
+    whys.push(recorded.kind);
   }
   expect(whys).toEqual(["ok", "unmeasured", "unmeasured", "unmeasured"]);
-  if (before === undefined) delete process.env.CLAUDE_BIN;
-  else process.env.CLAUDE_BIN = before;
-  _resetClaudeBinCache();
 });

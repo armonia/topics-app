@@ -13,7 +13,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CircleAlert, Hourglass } from 'lucide-react';
+import { BellRing, Hourglass } from 'lucide-react';
 import { STATUS_CHIP, STATUS_DOT, STATUS_ICON, STATUS_INK, type StatusTone } from './statusVisual';
 import { DANGER_TEXT, WARNING_TEXT } from './popoverStyles';
 import { PALLINO_ATTESA, PALLINO_OK, SEGNALE_ATTESA, SEGNALE_OK } from '../components/Sidebar/chromeSignals';
@@ -83,7 +83,7 @@ function veil(fg: Rgb, bg: Rgb, alpha: number): Rgb {
 
 /** The surfaces the tokens sit on, as `index.css` declares them (light, dark). */
 const SURFACES = {
-  chrome: { light: [220, 5.6, 93], dark: [224, 26, 4.5], decl: ['--chrome-bg: hsl(220 5.6% 93%)', '--chrome-bg: hsl(224 26% 4.5%)'] },
+  chrome: { light: [220, 5.6, 93], dark: [224, 26, 4.5], decl: ['--chrome-solid: hsl(220 5.6% 93%)', '--chrome-solid: hsl(224 26% 4.5%)'] },
   card: { light: [220, 4.9, 98.1], dark: [220, 4.5, 14], decl: ['--bg-elevated: hsl(220 4.9% 98.1%)', '--bg-elevated: hsl(220 4.5% 14%)'] },
 } as const;
 const ground = (s: keyof typeof SURFACES, theme: 'light' | 'dark'): Rgb => {
@@ -154,7 +154,7 @@ describe('statusVisual', () => {
     // Rose is the Review column, never a state.
     expect(JSON.stringify([STATUS_DOT, STATUS_INK, STATUS_CHIP])).not.toMatch(/rose|pink/);
     // "Awaiting you" is a turn stopped on you, not time passing.
-    expect(STATUS_ICON.wait).toBe(CircleAlert);
+    expect(STATUS_ICON.wait).toBe(BellRing);
     // "Waiting on something that is not you" is time passing: the hourglass.
     expect(STATUS_ICON.pending).toBe(Hourglass);
     expect(new Set(Object.values(STATUS_ICON)).size).toBe(TONES.length);

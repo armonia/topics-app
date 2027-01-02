@@ -601,6 +601,10 @@ pub trait StreamPorts: Send + Sync {
     fn open_partial_row(&self, session_key: &str, kind: &str) -> Value;
     /// `{content, thinking, toolCallsJson, blocksJson}`, decoded and whole.
     fn read_row_body(&self, row_id: &str) -> Option<Value>;
+    /// Has the turn of this row ended already, whoever followed it.
+    fn row_closed(&self, _row_id: &str) -> bool {
+        false
+    }
     fn last_message_id(&self, session_key: &str) -> Option<String>;
     /// `clearsPartial` in the patch: `partial` and `streamedAt` are cleared.
     fn update_message(&self, session_key: &str, patch: Value, row_id: Option<&str>) -> Option<Value>;
@@ -617,8 +621,6 @@ pub trait StreamPorts: Send + Sync {
     fn register_body_flush(&self, session_key: &str);
     fn release_body_flush(&self, session_key: &str);
     fn stop_turn_body(&self, row_id: &str);
-    /// Is a late answer being written on this turn's row (`late-answer-lane`)?
-    fn late_answer_open(&self) -> bool;
     fn open_compaction(&self, session_key: &str) -> bool;
     fn insert_compaction(&self, session_key: &str, topic_id: Option<&str>, after_message_id: Option<&str>, marker: Value) -> Option<Value>;
     fn backfill_post_tokens(&self, session_key: &str, tokens: f64) -> Option<Value>;
@@ -720,6 +722,8 @@ pub trait StreamPorts: Send + Sync {
     fn tool_outcome_at_turn_end(&self, reason: &str, turn_end: Option<&Value>, error: Option<&str>) -> Value;
     fn merge_reattached_row(&self, snapshot: &Value, current: Value) -> Value;
     fn replayed_view(&self, snapshot: Option<&Value>, blocks: &[Value]) -> Value;
+    /// From here on a window that connects is shown the replay of this turn.
+    fn open_replay(&self, _session_key: &str, _row_id: &str, _snapshot: &Value, _blocks: &[Value]) {}
     fn derive_tool_detail(&self, name: &str, args: Option<&Value>, result: Option<&str>, failed: Option<bool>) -> Value;
     fn failed_tool_text(&self, result: &str, name: Option<&str>) -> String;
     fn tools_suspend_soft_timer(&self, announced: usize, executing: usize, signals_exec_start: bool) -> bool;
@@ -992,6 +996,8 @@ pub trait ToolResponsePorts: ChatRows {
     /// One transaction: patch the row (and the live turn's copy) and record the answer as owed.
     fn queue_owed_answer(&self, session_key: &str, tool_call_id: &str, row_id: &str, patch: serde_json::Value);
     fn enqueue_answer(&self, owed: serde_json::Value);
+    /// The questions of the call have their answer, and no leg comes back to say so on the session's card.
+    fn answered_without_asker(&self, session_key: &str, call: &serde_json::Value);
     fn question_texts(&self, call: &serde_json::Value) -> serde_json::Value;
     fn answer_as_next_message(&self, question_texts: serde_json::Value, answers: &serde_json::Value) -> String;
     fn can_approve_cards(&self) -> bool;

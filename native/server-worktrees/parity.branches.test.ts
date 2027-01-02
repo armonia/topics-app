@@ -1,43 +1,39 @@
 /**
  * @covers RUSTSRV-05
- * Branches: Bun and Rust on the same repositories, made here. Calls that write get
- * two identical worlds (fixed dates, so the same commit ids) and what is left
- * behind is compared too.
+ * Branches: Rust on repositories made here, held to what Bun answered on the same
+ * ones (`parity.branches.cases.json`). Fixed dates, so the same commit ids; for the
+ * calls that write, what is left behind is compared too.
  *
  * `cargo test` runs it with its own driver (`tests/branches.rs`).
  */
 import { Database } from "bun:sqlite";
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, describe, expect, test as bunTest } from "bun:test";
+import { recordedCases } from "../recorded";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import * as origin from "../../server/services/branch-on-origin";
-import * as baseRef from "../../server/services/worktree-base-ref";
-import { buildBranchInventory, scanBranchesOutsideBase, summarizeInventory } from "../../server/services/branch-inventory";
-import * as status from "../../scripts/lib/git/branch-status";
-import { changeUndoneOn, someHunkUndoneOn } from "../../scripts/lib/git/change-undone";
-import { archiveTagFor, readBranchLives, sweepFinishedBranchesAcross } from "../../server/services/finished-branches-on-origin";
-import { integrationBranch, integrationBranchSync } from "../../scripts/lib/git/integration-branch";
-import { checkMergedPr, differenceNote } from "../../server/services/merged-pr-files";
-import { createMergedPrIndex } from "../../server/services/merged-pr-index";
-import { squashRepo, type SquashedPr, type SquashRepo } from "../../server/services/merged-pr.harness";
-import { probeLiveWorktreeAt } from "../../server/services/live-worktree-probe";
-import { createNodeBranchPlanter } from "../../server/services/node-branch-plant";
-import { createNodeCheckWorktrees, nodeCheckRoot, openNodeDeliveryCheckout } from "../../server/services/node-check-worktree";
-import { branchAheadOfMain } from "../../server/services/own-branch";
-import * as own from "../../scripts/lib/git/own-commits";
-import { projectsInsideWorktrees } from "../../server/services/project-path-resolver";
-import { readProjectsForCheck, runProjectsCheck } from "../../server/services/project-worktree-check";
-import { branchesFromReflog, strayBranches, strayBranchesReason } from "../../server/services/stray-branches";
-import { RESIDUE_SUBJECT } from "../../scripts/lib/git/worktree-residue";
+import { squashRepo, type SquashedPr, type SquashRepo } from "./merged-pr.harness";
 import { startDriver } from "./driver";
 
 // Local "network" calls: the queue would only space them by a second each.
 process.env.TOPICS_GITHUB_RATE = "10000";
 process.env.TOPICS_GITHUB_BURST = "10000";
 
+const cases = recordedCases(import.meta.path);
+let current = "";
+const test = Object.assign(
+  (name: string, fn: () => unknown, timeout?: number) => bunTest(name, () => { current = name; return fn() as Promise<void>; }, timeout),
+  { skipIf: (no: boolean) => (name: string, fn: () => unknown, timeout?: number) => bunTest.skipIf(no)(name, () => { current = name; return fn() as Promise<void>; }, timeout) },
+);
+/** What Bun answered at this point of the test (`key` names it where the order is not fixed). */
+function said<T = any>(key = current): T {
+  return cases.take<T>(key);
+}
+
 const SLOW = 300_000;
+/** The subject of the commit that saves what a pruned worktree left (Bun's `worktree-residue.ts`). */
+const RESIDUE_SUBJECT = "Residuo non committato, messo al sicuro dalla potatura"; // allow-italian: the commit subject
 // `bun test` sets TZ=Etc/UTC, which the C library of Windows reads as another zone.
 const start = () => startDriver({ ...process.env, TZ: "UTC0" });
 let driver = start();
@@ -129,9 +125,11 @@ function shape(value: unknown, w?: World): unknown {
   return JSON.parse(text);
 }
 
-async function same(fn: string, args: object, bun: unknown) {
+/** `shape`, with every folder made so far under one name. */
+const unrooted = (value: unknown) => roots.reduce((out, root) => shape(out, under(root)), shape(value));
+async function same(fn: string, args: object) {
   const rust = await driver.call(fn, args);
-  expect({ fn, args, answer: shape(rust) }).toEqual({ fn, args, answer: shape(await bun) } as any);
+  expect({ fn, args, answer: unrooted(rust) }).toEqual({ fn, args, answer: said() } as any);
 }
 
 /** One branch per shape of the question "is it on main?". */
@@ -197,23 +195,20 @@ describe("what is on main, and what is the branch's own", () => {
     let cases = 0;
     for (const repoPath of repos) {
       for (const name of repoPath === w.work ? names : ["topics/own", ""]) {
-        await same("branchExistsInRepo", { repoPath, branch: name }, status.branchExistsInRepo(repoPath, name));
-        await same("resolveCommit", { repoPath, ref: name }, status.resolveCommit(repoPath, name));
+        await same("branchExistsInRepo", { repoPath, branch: name });
+        await same("resolveCommit", { repoPath, ref: name });
         for (const mainRef of name === "topics/own" ? mains : ["main"]) {
           const args = { repoPath, branch: name, mainRef };
-          await same("branchStatusFromRepo", args, status.branchStatusFromRepo(repoPath, name, mainRef));
-          await same("countCommitsAhead", args, status.countCommitsAhead(repoPath, name, mainRef));
-          await same("branchContentIsOnMain", args, status.branchContentIsOnMain(repoPath, name, mainRef));
-          await same("commitIsIn", { ...args, commit: name }, own.commitIsIn(repoPath, name, mainRef));
-          await same("commitIsAncestor", { ...args, commit: name }, status.commitIsAncestor(repoPath, name, mainRef));
-          const read = async (...a: string[]) => (await own.defaultRunGit(repoPath, a)).stdout;
-          const fork = (await read("merge-base", mainRef, name)).trim();
-          const changed = (await read("diff", "--name-only", "-z", "--no-renames", fork, name)).split("\0").filter(Boolean).map((p) => `:(literal)${p}`);
-          const someHunkUndone = fork && changed.length ? await someHunkUndoneOn(repoPath, fork, name, mainRef, changed) : null;
-          await same("branchContentWasOnMain", { ...args, someHunkUndone }, status.branchContentWasOnMain(repoPath, name, mainRef));
-          const parents = (await read("rev-list", "--parents", "-n", "1", name || "HEAD")).trim().split(/\s+/).slice(1);
-          const changeUndone = parents.length ? await changeUndoneOn(repoPath, `${name}^${parents.length > 1 ? "2" : ""}`, name, mainRef) : null;
-          await same("commitStatusFromRepo", { ...args, commit: name, changeUndone }, status.commitStatusFromRepo(repoPath, name, mainRef));
+          await same("branchStatusFromRepo", args);
+          await same("countCommitsAhead", args);
+          await same("branchContentIsOnMain", args);
+          await same("commitIsIn", { ...args, commit: name });
+          await same("commitIsAncestor", { ...args, commit: name });
+          // What Bun read of the history first, and handed to the two questions below.
+          const someHunkUndone = await said<unknown>();
+          await same("branchContentWasOnMain", { ...args, someHunkUndone });
+          const changeUndone = await said<unknown>();
+          await same("commitStatusFromRepo", { ...args, commit: name, changeUndone });
           cases++;
         }
       }
@@ -224,45 +219,45 @@ describe("what is on main, and what is the branch's own", () => {
   test("every answer the question has does come up", async () => {
     const { w, bad, repos, names } = all();
     const seen = new Set<string>();
-    for (const name of [...names, "main", "main~1"]) seen.add(await status.commitStatusFromRepo(w.work, name));
+    for (const name of [...names, "main", "main~1"]) seen.add(said());
     expect([...seen].sort()).toEqual(["empty", "gone", "merged", "reverted", "unmerged"]);
-    const was = await Promise.all(names.filter(Boolean).map((name) => status.branchContentWasOnMain(w.work, name)));
+    const was = await said<boolean[]>();
     expect(new Set(was)).toEqual(new Set([true, false]));
   }, SLOW);
 
   test("own commits", async () => {
     const { w, bad, repos, names } = all();
-    const variants: own.OwnCommitsOptions[] = [{}, { others: [] }, { others: ["topics/own", "nothing"] }, { others: ["topics/own"] }, { ownRefs: ["topics/own"] }, { ownRefPrefixes: ["topics/", ""] }];
+    const variants: Array<Record<string, unknown>> = [{}, { others: [] }, { others: ["topics/own", "nothing"] }, { others: ["topics/own"] }, { ownRefs: ["topics/own"] }, { ownRefPrefixes: ["topics/", ""] }];
     for (const repoPath of repos) {
-      await same("resolveMainRef", { repoPath }, own.resolveMainRef(repoPath));
+      await same("resolveMainRef", { repoPath });
       for (const name of repoPath === w.work ? ["topics/own", "topics/stacked", "topics/residue", "topics/empty", "nothing"] : ["topics/own"]) {
         for (const variant of repoPath === w.work ? variants : [{}, { others: ["x"] }]) {
           for (const mainRef of variant === variants[0] ? mains : ["main"]) {
             const opts = { ...variant, mainRef };
             const args = { repoPath, branch: name, ...opts };
-            await same("listOwnCommits", args, own.listOwnCommits(repoPath, name, opts));
-            await same("countOwnCommits", args, own.countOwnCommits(repoPath, name, opts));
-            await same("otherLocalBranches", args, own.otherLocalBranches(repoPath, name, opts));
-            await same("splitAheadCommits", args, own.splitAheadCommits(repoPath, name, opts));
-            await same("deliveryPointer", args, own.deliveryPointer(repoPath, name, opts));
+            await same("listOwnCommits", args);
+            await same("countOwnCommits", args);
+            await same("otherLocalBranches", args);
+            await same("splitAheadCommits", args);
+            await same("deliveryPointer", args);
           }
         }
-        for (const mainRef of mains) await same("worktreeDiffStat", { repoPath, branch: name, mainRef }, status.worktreeDiffStat(repoPath, { branch: name, mainRef }));
+        for (const mainRef of mains) await same("worktreeDiffStat", { repoPath, branch: name, mainRef });
       }
-      await same("worktreeDiffStat", { repoPath }, status.worktreeDiffStat(repoPath));
+      await same("worktreeDiffStat", { repoPath });
     }
     sh(w.work, "checkout", "-q", "topics/own");
-    await same("worktreeDiffStat", { repoPath: w.work }, status.worktreeDiffStat(w.work));
+    await same("worktreeDiffStat", { repoPath: w.work });
     sh(w.work, "checkout", "-q", "topics/orphan");
-    await same("worktreeDiffStat", { repoPath: w.work }, status.worktreeDiffStat(w.work));
+    await same("worktreeDiffStat", { repoPath: w.work });
     sh(w.work, "checkout", "-q", "main");
   }, SLOW);
 
   test("the trunk, and the branches outside it", async () => {
     const { w, bad, repos, names } = all();
     for (const repoPath of repos) {
-      await same("scanBranchesOutsideBase", { repoPath }, scanBranchesOutsideBase(repoPath));
-      await same("branchAheadOfMain", { repoPath }, await branchAheadOfMain(repoPath));
+      await same("scanBranchesOutsideBase", { repoPath });
+      await same("branchAheadOfMain", { repoPath });
     }
     for (const setup of [
       () => {},
@@ -274,12 +269,12 @@ describe("what is on main, and what is the branch's own", () => {
     ]) {
       const { work } = world();
       setup(work);
-      await same("integrationBranch", { repoPath: work }, integrationBranch(work));
-      await same("integrationBranch", { repoPath: work }, integrationBranchSync(work));
-      await same("publishedMainRef", { repoPath: work }, status.publishedMainRef(work));
-      await same("publishMainDisabled", { repoPath: work }, status.publishMainDisabled(work));
+      await same("integrationBranch", { repoPath: work });
+      await same("integrationBranch", { repoPath: work });
+      await same("publishedMainRef", { repoPath: work });
+      await same("publishMainDisabled", { repoPath: work });
     }
-    for (const repoPath of bad) await same("publishedMainRef", { repoPath }, status.publishedMainRef(repoPath));
+    for (const repoPath of bad) await same("publishedMainRef", { repoPath });
   }, SLOW);
 
   // The wrapper is a shell script: Windows would not start it.
@@ -300,16 +295,12 @@ describe("what is on main, and what is the branch's own", () => {
       chmodSync(join(bin, "git"), 0o755);
     };
     const old = `case "$*" in *ahead-behind*) echo 'fatal: unknown field name: ahead-behind:main' >&2; exit 128;; esac`;
-    // Bun looks `git` up in the PATH it started with: its side is handed the wrapper.
-    const viaWrapper: own.GitRunner = async (cwd, args) => {
-      const r = Bun.spawnSync([join(bin, "git"), "-C", cwd, ...args], { env: process.env });
-      return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
-    };
     const rust = startDriver({ ...process.env, TZ: "UTC0", PATH: `${bin}${delimiter}${process.env.PATH}` });
     try {
       for (const [refusal, counters] of [["", 0], [old, expected.length]] as const) {
         wrapper(refusal);
-        for (const scan of [() => scanBranchesOutsideBase(work, viaWrapper), () => rust.call("scanBranchesOutsideBase", { repoPath: work })]) {
+        const scans: Array<() => Promise<unknown>> = [() => rust.call("scanBranchesOutsideBase", { repoPath: work })];
+        for (const scan of scans) {
           writeFileSync(log, "");
           expect(shape(await scan())).toEqual({ kind: "ok", base: "main", branches: expected });
           const ran = readFileSync(log, "utf8");
@@ -329,10 +320,10 @@ describe("a checkout and the branches it visited", () => {
     const wt = join(w.root, "wt");
     sh(w.work, "worktree", "add", "-q", "-b", "topics/card", wt);
     const check = async () => {
-      await same("strayBranches", { repoPath: wt, branch: "topics/card" }, strayBranches(wt, "topics/card"));
-      await same("strayBranches", { repoPath: wt, branch: "nothing" }, strayBranches(wt, "nothing"));
-      await same("branchAheadOfMain", { repoPath: wt }, await branchAheadOfMain(wt));
-      await same("probeLiveWorktreeAt", { repoPath: wt }, probeLiveWorktreeAt(wt));
+      await same("strayBranches", { repoPath: wt, branch: "topics/card" });
+      await same("strayBranches", { repoPath: wt, branch: "nothing" });
+      await same("branchAheadOfMain", { repoPath: wt });
+      await same("probeLiveWorktreeAt", { repoPath: wt });
     };
     await check();
     sh(wt, "checkout", "-q", "-b", "mine");
@@ -343,7 +334,7 @@ describe("a checkout and the branches it visited", () => {
     sh(wt, "checkout", "-q", "topics/card");
     sh(wt, "branch", "-q", "gone", "mine");
     await check();
-    expect(await strayBranches(wt, "topics/card")).toEqual([{ branch: "mine", ahead: 1 }]);
+    expect(await driver.call<any>("strayBranches", { repoPath: wt, branch: "topics/card" })).toEqual([{ branch: "mine", ahead: 1 }]);
     sh(wt, "checkout", "-q", "--detach");
     await check();
     rmSync(join(w.work, ".git/worktrees/wt"), { recursive: true });
@@ -352,61 +343,62 @@ describe("a checkout and the branches it visited", () => {
     await check();
     const inside = join(w.work, "inside");
     mkdirSync(inside);
-    for (const repoPath of [inside, ...badFolders(w)]) await same("probeLiveWorktreeAt", { repoPath }, probeLiveWorktreeAt(repoPath));
+    for (const repoPath of [inside, ...badFolders(w)]) await same("probeLiveWorktreeAt", { repoPath });
   }, SLOW);
 });
 
 describe("text rules", () => {
   test("names, paths and refusals", async () => {
     for (const name of ["a", "topics/x", "-a", "a..b", "a/", "a.lock", "", ".a", "/a", "é", "a b", "a".repeat(200), "a".repeat(201), "a\n"])
-      await same("isPlainBranchName", { branch: name }, origin.isPlainBranchName(name));
+      await same("isPlainBranchName", { branch: name });
     for (const [deliveryBranch, priorBranch] of [[null, null], [" ", "b"], ["a ", "b"], ["x", "b"], ["x", "x"]] as const)
-      await same("carriedBranch", { deliveryBranch, priorBranch, skip: ["x"] }, origin.carriedBranch({ deliveryBranch, priorBranch }, new Set(["x"])));
-    await same("carriedRef", { branch: "topics/x" }, origin.carriedRef("topics/x"));
-    await same("archiveTagFor", { branch: "topics/x/y" }, archiveTagFor("topics/x/y"));
+      await same("carriedBranch", { deliveryBranch, priorBranch, skip: ["x"] });
+    await same("carriedRef", { branch: "topics/x" });
+    await same("archiveTagFor", { branch: "topics/x/y" });
     const guard = "[push-guard] Push fermato: due cose\n\n  a.ts:1 x\n\tb.ts:2 y\n  Il push e' fermo finché\n  c.ts\nfine\n";
     const outputs = [
       "", "\n \n", guard, `rumore\n${guard}error: failed to push some refs to 'x'`, "  ✗ il ramo PUBBLICHEREBBE roba\n  1. scegli\n",
       "✗ non ha potuto misurare\r\n  riga\r\nfuori", "To x\nhint: a\nerror: failed to push some refs", "To x\n ! [rejected] a -> a (fetch first)\nhint: b", "x".repeat(300), `${guard.split("\n")[0]}\n${"  riga lunga\n".repeat(300)}`,
     ];
     for (const output of outputs) {
-      await same("pushGuardFindings", { output }, origin.pushGuardFindings(output));
-      await same("pushRefusalReason", { output, code: 7 }, origin.pushRefusalReason(output, 7));
+      await same("pushGuardFindings", { output });
+      await same("pushRefusalReason", { output, code: 7 });
     }
     const paths = [" a.ts ", "", "bun.lock", "x/Cargo.toml", "xCargo.toml", "public/a", "a/dist/b", "distance/b", "src/package.json", "package.json.ts", "è.ts"];
-    await same("filterUniqueSourceFiles", { paths }, status.filterUniqueSourceFiles(paths));
+    await same("filterUniqueSourceFiles", { paths });
     const named = ["M\ta.ts\nA\tb.ts\n\nnothing\n", "A\ta.ts\nM\tb.ts\nR100\tc\td\n\tx\nA\t\n"];
-    await same("mergeNameStatus", { outputs: named }, own.mergeNameStatus(named));
+    await same("mergeNameStatus", { outputs: named });
     const subjects = "checkout: moving from main to topics/a\ncommit: x\ncheckout: moving from topics/a to 1..2\ncheckout: moving from a to main\r\ncheckout: moving from a b to c\n";
-    await same("branchesFromReflog", { subjects }, branchesFromReflog(subjects));
+    await same("branchesFromReflog", { subjects });
     const stray = [{ branch: "a", ahead: 1 }, { branch: "b", ahead: 2 }];
-    await same("strayBranchesReason", { branch: "topics/x", stray }, strayBranchesReason("topics/x", stray));
-    await same("nodeCheckRoot", { root: "r" }, nodeCheckRoot("r"));
+    await same("strayBranchesReason", { branch: "topics/x", stray });
+    await same("nodeCheckRoot", { root: "r" });
   });
 
   test("inventory", async () => {
     const branches = ["a", "b", "c", "d"].map((name, ahead) => ({ name, ahead }));
     const task = (taskId: string, taskStatus: string, deliveryBranch: string | null, worktreeBranch?: string) => ({ taskId, taskText: taskId, taskStatus, deliveryBranch, worktreeBranch });
     const tasks = [task("1", "done", "a", "b"), task("2", "todo", "", "a"), task("3", "todo", "b"), task("4", "review", "b"), task("", "todo", "c")];
-    const entries = buildBranchInventory(branches, tasks);
-    await same("buildBranchInventory", { branches, tasks }, { entries, summary: summarizeInventory(entries) });
+    await same("buildBranchInventory", { branches, tasks });
   });
 });
 
 /** Runs a writing call on two equal worlds; the answers and what is left must agree. */
-async function twice(setup: (w: World) => void, bun: (w: World) => Promise<unknown>, fn: string, args: (w: World) => object, left: (w: World) => unknown = (w) => [refs(w.origin), refs(w.work)]) {
-  const [b, r] = [world(), world()];
-  for (const w of [b, r]) {
+async function twice(setup: (w: World) => void, fn: string, args: (w: World) => object, left: (w: World) => unknown = (w) => [refs(w.origin), refs(w.work)]) {
+  // Bun did the same on a twin of this world.
+  const prepared = () => {
+    const w = world();
     clock = Date.parse("2026-01-02T00:00:00Z") / 1000;
     setup(w);
-  }
-  const before = shape(left(b), b);
-  expect(shape(left(r), r)).toEqual(before);
-  const expected = shape(await bun(b), b);
-  expect(shape(await driver.call(fn, args(r)), r)).toEqual(expected);
-  expect(shape(left(r), r)).toEqual(shape(left(b), b));
-  for (const w of [b, r]) discard(w.root);
-  return expected as any;
+    return w;
+  };
+  const r = prepared();
+  const twin = await said<{ before: unknown; answer: unknown; after: unknown }>();
+  expect(shape(left(r), r)).toEqual(twin.before as never);
+  expect(shape(await driver.call(fn, args(r)), r)).toEqual(twin.answer as never);
+  expect(shape(left(r), r)).toEqual(twin.after as never);
+  discard(r.root);
+  return twin.answer as any;
 }
 
 const pushed = (w: World, name = "topics/card") => branch(w.work, name, () => { commit(w.work, `${name.replaceAll("/", "-")}.txt`); sh(w.work, "push", "-q", "origin", name); });
@@ -445,7 +437,7 @@ describe("origin: pushes", () => {
   };
   for (const [title, [ok, setup, name = "topics/card"]] of Object.entries(cases))
     test(`ensure: ${title}`, async () => {
-      const answer = await twice(setup, (w) => origin.ensureBranchOnOrigin(w.work, name), "ensureBranchOnOrigin", (w) => ({ repoPath: w.work, branch: name }));
+      const answer = await twice(setup, "ensureBranchOnOrigin", (w) => ({ repoPath: w.work, branch: name }));
       expect(answer.ok).toBe(ok);
     }, SLOW);
 
@@ -459,7 +451,7 @@ describe("origin: pushes", () => {
     driver = start();
     try {
       const setup = (w: World) => { branch(w.work, "topics/card", () => commit(w.work, "x.txt")); hook(w, "echo '[push-guard] push fermato' >&2; echo '  x.txt:1' >&2"); };
-      const answer = await twice(setup, (w) => origin.ensureBranchOnOrigin(w.work, "topics/card"), "ensureBranchOnOrigin", (w) => ({ repoPath: w.work, branch: "topics/card" }));
+      const answer = await twice(setup, "ensureBranchOnOrigin", (w) => ({ repoPath: w.work, branch: "topics/card" }));
       expect(answer).toMatchObject({ ok: false, guard: "[push-guard] push fermato\nx.txt:1" });
     } finally {
       driver.stop();
@@ -468,7 +460,7 @@ describe("origin: pushes", () => {
     }
   }, SLOW);
 
-  test("ensure: no checkout", () => same("ensureBranchOnOrigin", { repoPath: null, branch: "a" }, origin.ensureBranchOnOrigin(null, "a")));
+  test("ensure: no checkout", () => same("ensureBranchOnOrigin", { repoPath: null, branch: "a" }));
 
 });
 
@@ -484,14 +476,9 @@ describe("origin: bundles", () => {
     for (const reach of title === "local" ? ([0, 1, 50, "whole"] as const) : ([0, 1] as const))
       test(`bundle: ${title}, reach ${reach}`, async () => {
         const file = (w: World) => join(w.root, "out.bundle");
-        const bun = async (w: World) => {
-          const bytes = await origin.bundleBranchForNode(w.work, "topics/card", undefined, reach);
-          if (bytes) writeFileSync(file(w), bytes);
-          return bytes !== null;
-        };
         const header = (w: World) => (existsSync(file(w)) ? readFileSync(file(w)).toString("latin1").split("\n\n")[0] : null);
         const left = (w: World) => [refs(w.work), header(w)];
-        const made = await twice(setup, bun, "bundleBranchForNode", (w) => ({ repoPath: w.work, branch: "topics/card", reach, file: file(w) }), left);
+        const made = await twice(setup, "bundleBranchForNode", (w) => ({ repoPath: w.work, branch: "topics/card", reach, file: file(w) }), left);
         expect(made).toBe(title !== "nowhere");
       }, SLOW);
 
@@ -507,12 +494,24 @@ describe("origin: bundles", () => {
   for (const [title, [ok, setup, extra]] of Object.entries(carried))
     test(`carried: ${title}`, async () => {
       const args = { branch: "topics/card", sourceBranch: undefined as string | undefined, ...extra };
-      const scrub = (answer: any) => ({ ...answer, ...(answer.reason ? { reason: answer.reason.replace(/\S*topics-carry-\S*/g, "FILE").slice(0, 24) } : {}) });
-      const [b, r] = [world(), world()];
-      for (const w of [b, r]) { clock = 1_770_000_000; setup(w); }
-      const expected = scrub(await origin.plantCarriedBranch(b.node, args.branch, readFileSync(join(b.root, "in.bundle")), undefined, args.sourceBranch));
+      // The reason ends with git's own words, cut at 120 characters from the end: where the
+      // cut falls before the temporary file hangs on the length of its name, so it is read from there.
+      const scrub = (answer: any) => {
+        const reason = answer.reason?.replace(/\S*topics-carry-\S*/g, "FILE");
+        const from = reason?.indexOf("FILE") ?? -1;
+        return { ...answer, ...(reason ? { reason: (from < 0 ? reason : `${reason.split(":")[0]}: ${reason.slice(from)}`).slice(0, 40) } : {}) };
+      };
+      const prepared = () => {
+        const w = world();
+        clock = 1_770_000_000;
+        setup(w);
+        return w;
+      };
+      const r = prepared();
+      const bun = await said<{ answer: any; refs: string }>();
+      const expected = bun.answer;
       expect(scrub(await driver.call("plantCarriedBranch", { repoPath: r.node, file: join(r.root, "in.bundle"), ...args }))).toEqual(expected);
-      expect(refs(r.node)).toBe(refs(b.node));
+      expect(refs(r.node)).toBe(bun.refs);
       expect(expected.ok).toBe(ok);
     }, SLOW);
 
@@ -534,15 +533,15 @@ describe("origin: bases", () => {
   for (const [title, setup] of Object.entries(bases))
     test(`base: ${title}`, async () => {
       for (const publishedOnly of [false, true]) {
-        await twice(setup, (w) => baseRef.resolveWorktreeBaseRef(w.work, { publishedOnly }), "resolveWorktreeBaseRef", (w) => ({ repoPath: w.work, publishedOnly }));
+        await twice(setup, "resolveWorktreeBaseRef", (w) => ({ repoPath: w.work, publishedOnly }));
       }
-      await twice(setup, (w) => baseRef.resolveWorktreeBaseRef(w.work, { mainRef: "nothing" }), "resolveWorktreeBaseRef", (w) => ({ repoPath: w.work, mainRef: "nothing" }));
-      await twice(setup, (w) => baseRef.resolveLandingBaseFresh(own.defaultRunGit, w.work, "main"), "resolveLandingBase", (w) => ({ repoPath: w.work, branch: "main" }));
+      await twice(setup, "resolveWorktreeBaseRef", (w) => ({ repoPath: w.work, mainRef: "nothing" }));
+      await twice(setup, "resolveLandingBase", (w) => ({ repoPath: w.work, branch: "main" }));
     }, SLOW);
 
-  test("base: the fetch alone", () => twice(bases.fresh!, (w) => baseRef.fetchRemoteBase(own.defaultRunGit, w.work, "main"), "fetchRemoteBase", (w) => ({ repoPath: w.work, branch: "main" })), SLOW);
+  test("base: the fetch alone", () => twice(bases.fresh!, "fetchRemoteBase", (w) => ({ repoPath: w.work, branch: "main" })), SLOW);
 
-  test("base: no repository", () => same("resolveWorktreeBaseRef", { repoPath: null }, baseRef.resolveWorktreeBaseRef(null)));
+  test("base: no repository", () => same("resolveWorktreeBaseRef", { repoPath: null }));
 });
 
 describe("the delivery of a node", () => {
@@ -587,16 +586,14 @@ describe("the delivery of a node", () => {
       const base = c.base ?? MAIN;
       const name = c.branch ?? "topics/card";
       const repoOf = (w: World) => (c.repo === null ? null : w.work);
-      const bun = (w: World) => createNodeBranchPlanter({ repoPathOf: () => repoOf(w) }).plantBranch({ projectId: "p", branch: name, baseSha: base(w), bundle: existsSync(file(w)) ? readFileSync(file(w)) : null });
       const left = (w: World) => [refs(w.work), existsSync(join(w.root, "wt")) && sh(join(w.root, "wt"), "status", "--porcelain", "--branch")];
-      const done = await twice(c.setup, bun, "plantBranch", (w) => ({ repoPath: repoOf(w), branch: name, baseSha: base(w), file: file(w) }), left);
+      const done = await twice(c.setup, "plantBranch", (w) => ({ repoPath: repoOf(w), branch: name, baseSha: base(w), file: file(w) }), left);
       expect(done.planted).toBe(c.planted);
     }, SLOW);
 
   test("where origin is", async () => {
     const w = world();
-    const url = (repo: string) => createNodeBranchPlanter({ repoPathOf: () => repo }).originUrlOf("p");
-    for (const repoPath of [w.work, ...badFolders(w)]) await same("originUrlOf", { repoPath }, url(repoPath));
+    for (const repoPath of [w.work, ...badFolders(w)]) await same("originUrlOf", { repoPath });
   }, SLOW);
 
 });
@@ -631,11 +628,7 @@ describe("the merged pull request of a branch", () => {
     // Also from a subfolder: git reads a pathspec from where it runs.
     for (const repoPath of [fx.repo, join(fx.repo, "app")])
       for (const pulls of [[merged], [{ ...merged, headRefOid: null }], [later, merged], [{ ...merged, intoDefault: false }], []]) {
-        const verdict = await checkMergedPr(repoPath, pr.branch, { lookup: async () => ({ ok: true, value: pulls }) });
-        if (pulls[0] === merged) expect(verdict.state).toBe(state as typeof verdict.state);
-        // Which of the three differences it is, the note says.
-        const { reverted: _, tookMain: __, ...said } = { reverted: undefined, tookMain: undefined, ...verdict };
-        await same("checkMergedPr", { repoPath, branch: pr.branch, pulls }, { verdict: said, note: verdict.state === "differs" ? differenceNote(verdict) : null });
+        await same("checkMergedPr", { repoPath, branch: pr.branch, pulls });
       }
   }, SLOW);
 
@@ -648,51 +641,18 @@ describe("the merged pull request of a branch", () => {
     const reads: Array<string[][] | null> = [
       null, [old, tail], [[row(900, "2026-03-01T00:00:00Z"), ...old.slice(0, 99)], tail], [[row(901, "2026-04-01T00:00:00Z"), ...old.slice(0, 99)], tail], null, [["1\t2"]], [[]],
     ];
-    let pages: string[][] | null = null;
-    let asked: number[] = [];
-    const index = createMergedPrIndex({
-      repo: async () => ({ ok: true, value: "o/r" }),
-      run: async (argv) => {
-        const page = Number(/&page=(\d+)/.exec(argv[2]!)![1]);
-        asked.push(page);
-        return pages ? { code: 0, out: (pages[page - 1] ?? []).join("\n"), err: "" } : { code: 1, out: "", err: "rate limit" };
-      },
-    });
-    const bun: unknown[] = [];
-    for (pages of reads) {
-      asked = [];
-      const got = await index("/repo");
-      const found = got.ok ? Object.fromEntries([...got.value].map(([b, pulls]) => [b, pulls.map((p) => [p.number, p.mergeCommit, p.headRefOid, p.intoDefault])])) : { error: { error: got.error } };
-      bun.push({ asked, found });
-    }
-    await same("mergedPrIndex", { reads }, bun);
+    await same("mergedPrIndex", { reads });
   }, SLOW);
 });
 
 describe("throwaway checkouts", () => {
   test("opened, kept warm and swept", async () => {
     const setup = (w: World) => { pushed(w); sh(w.work, "checkout", "-q", "topics/card"); commit(w.work, "later.txt"); sh(w.work, "checkout", "-q", "main"); };
-    const git = async (cwd: string, args: string[]) => own.defaultRunGit(cwd, args);
     for (const maxIdle of [0, 1])
       for (const refsWanted of [["topics/card~1", "main", "main~1"], ["1".repeat(40), "main"]]) {
         const commits = (w: World) => refsWanted.map((r) => (/^1+$/.test(r) ? r : sh(w.work, "rev-parse", r)));
-        const bun = async (w: World) => {
-          const make = (max: number) => createNodeCheckWorktrees({ git, root: join(w.root, "checks"), maxIdlePerRepo: max, resolveHead: (cwd) => status.resolveCommit(cwd, "HEAD") });
-          const pool = make(maxIdle);
-          const rounds: unknown[] = [];
-          let last = "";
-          for (const wanted of commits(w)) {
-            const lease = await openNodeDeliveryCheckout({ open: pool.open, resolveCommit: status.resolveCommit, isAncestor: status.commitIsAncestor }, { repoPath: w.work, branch: "topics/card", commit: wanted, taskId: "task-0123" });
-            if (!lease) { rounds.push(null); continue; }
-            rounds.push({ head: await lease.head(), reused: lease.cwd === last, clean: !existsSync(join(lease.cwd, "left.txt")) });
-            last = lease.cwd;
-            writeFileSync(join(last, "left.txt"), "left");
-            await lease.release();
-          }
-          return { rounds, sweptWhileWarm: (await pool.sweep()).length, sweptLater: (await make(0).sweep()).length };
-        };
         const left = (w: World) => [refs(w.work), sh(w.work, "worktree", "list").split("\n").length];
-        const done = await twice(setup, bun, "nodeCheckouts", (w) => ({ root: join(w.root, "checks"), repoPath: w.work, branch: "topics/card", commits: commits(w), maxIdle }), left);
+        const done = await twice(setup, "nodeCheckouts", (w) => ({ root: join(w.root, "checks"), repoPath: w.work, branch: "topics/card", commits: commits(w), maxIdle }), left);
         expect(done.sweptLater).toBe(maxIdle);
       }
   }, SLOW);
@@ -713,10 +673,6 @@ describe("the board's database", () => {
     db.close();
     return path;
   }
-  const withBoard = async <T>(path: string, use: (db: Database) => T | Promise<T>): Promise<T> => {
-    const db = new Database(path, { readonly: true });
-    try { return await use(db); } finally { db.close(); }
-  };
 
   test("whose branch it is", async () => {
     const w = world();
@@ -736,11 +692,8 @@ describe("the board's database", () => {
     const branches = ["done", "prior", "past1", "past2", "past3", "archived", "open", "shared", "unpushed", "landed", "mirror", "based", "from", "recorded", "local-time", "no-date", "bad-date", "no-status", "attempt", "open-attempt", "orphan", "unknown"];
     const hour = 3_600_000;
     const edges = ["2026-06-01T00:00:00.000Z", "2026-08-24 22:31:14"].flatMap((t) => [Date.parse(t) + hour, Date.parse(t) + hour + 1]);
-    await withBoard(dbPath, async (db) => {
-      const lives = readBranchLives(db);
-      for (const [tip, committedAt] of [[sha, null], ["b", null], ["b", 0], ...edges.map((at) => ["b", at])] as Array<[string, number | null]>)
-        await same("readBranchLives", { dbPath, branches, sha: tip, committedAt }, branches.map((b) => ({ life: lives(b), owns: lives.ownsTip!(b, tip, committedAt) })));
-    });
+    for (const [tip, committedAt] of [[sha, null], ["b", null], ["b", 0], ...edges.map((at) => ["b", at])] as Array<[string, number | null]>)
+      await same("readBranchLives", { dbPath, branches, sha: tip, committedAt });
     const missing: any = await driver.call("readBranchLives", { dbPath: join(w.root, "none.db"), branches });
     expect(missing.error).toBeString();
   }, SLOW);
@@ -762,12 +715,8 @@ describe("the board's database", () => {
       ]);
     };
     const paths = (w: World) => [w.work, w.node, join(w.root, "missing"), w.origin];
-    const bun = (w: World) => withBoard(join(w.root, "board.db"), async (db) => {
-      const said: unknown[] = [];
-      await sweepFinishedBranchesAcross(paths(w), () => readBranchLives(db), { onRepo: (_, done, error) => said.push(error ? "failed" : done) });
-      return said;
-    });
-    const done = await twice(setup, bun, "sweepFinishedBranchesAcross", (w) => ({ repos: paths(w), dbPath: join(w.root, "board.db") }));
+    //bun>
+    const done = await twice(setup, "sweepFinishedBranchesAcross", (w) => ({ repos: paths(w), dbPath: join(w.root, "board.db") }));
     expect(done[0].deleted.sort()).toEqual(["topics/elsewhere", "topics/in-main", "topics/kept", "topics/taken"]);
   }, SLOW);
 
@@ -782,15 +731,12 @@ describe("the board's database", () => {
       for (const [id, path, archived] of [["1", w.work, 0], ["2", wt, 0], ["3", wt, 1], ["4", join(w.root, "missing"), 0]] as const)
         db.query("INSERT INTO projects (id, slug, path, archived) VALUES (?, ?, ?, ?)").run(id, `slug-${id}`, path, archived);
       if (parent) db.run("UPDATE projects SET parent_id = '1' WHERE id = '2'");
-      const rows = readProjectsForCheck(db);
       db.close();
-      await same("readProjectsForCheck", { dbPath }, rows);
-      const said: string[] = [];
-      const log = spyOn(console, "log").mockImplementation((line: string) => void said.push(line));
-      const code = runProjectsCheck(dbPath);
-      log.mockRestore();
-      expect(code).toBe(parent ? 0 : 1);
-      await same("runProjectsCheck", { dbPath, inside: projectsInsideWorktrees(rows).map((p) => p.id) }, { said, code });
+      const rows = await said<any[]>();
+      expect(unrooted(await driver.call("readProjectsForCheck", { dbPath }))).toEqual(rows);
+      const checked = await said<{ said: string[]; code: number; inside: string[] }>();
+      expect(checked.code).toBe(parent ? 0 : 1);
+      expect(unrooted(await driver.call("runProjectsCheck", { dbPath, inside: checked.inside }))).toEqual({ said: checked.said, code: checked.code });
     }
   }, SLOW);
 });

@@ -52,11 +52,6 @@ export const DEFAULT_CALENDAR_REFRESH_MINUTES = 15;
 export const CALENDAR_HORIZON_CHOICES = [1, 3, 7, 30] as const;
 export const DEFAULT_CALENDAR_HORIZON_DAYS = 7;
 
-/** Never send back an unbounded list: the sidebar band shows a handful, and a
- *  feed with a hundred all-day holidays would otherwise fill the wire with
- *  rows nobody scrolls. */
-export const CALENDAR_MAX_EVENTS = 50;
-
 /**
  * The web calendars whose page, once pinned, gets the agenda band.
  *

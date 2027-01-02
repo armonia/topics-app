@@ -104,14 +104,21 @@ fn removed(host: &dyn Host, request: &Request) -> Answer {
     Ok(ok(json!({ "removedAt": at })))
 }
 
-// SECURITY (inherited from `isPathAllowed`): the real path is checked only for
-// secrets, not for staying inside a media folder, so a symlink planted in one
-// (an agent's workspace) is served wherever it points.
+/// A file of the media folders, by where it really is. A link that leaves them is
+/// followed only to the mirror of the same place (`…/media/<same path>`), which is
+/// how old media moved to another disk and linked back keep opening. A link into a
+/// known project is served by the project boundary, the caller's other question.
 pub(crate) fn is_media_path(host: &dyn Host, path: &Path) -> bool {
-    let shown = paths::text(path);
-    !paths::is_secret(&shown)
-        && host.media_dirs().iter().any(|dir| paths::is_inside(path, dir))
-        && paths::real_for_new_entry(path).is_some_and(|real| !paths::is_secret(&paths::text(&real)))
+    if paths::is_secret(&paths::text(path)) {
+        return false;
+    }
+    let Some(real) = paths::real_for_new_entry(path).filter(|real| !paths::is_secret(&paths::text(real))) else { return false };
+    let dirs = host.media_dirs();
+    let stays = dirs.iter().any(|dir| paths::is_inside(&real, &paths::real_or_same(dir)));
+    dirs.iter().filter(|dir| paths::is_inside(path, dir)).any(|dir| {
+        let under: PathBuf = path.components().skip(dir.components().count()).collect();
+        stays || dir.file_name().is_some_and(|name| real.ends_with(Path::new(name).join(under)))
+    })
 }
 
 fn escape_html(text: &str) -> String {
@@ -125,6 +132,35 @@ fn error_page(status: u16, path: &str, title: &str, detail: &str) -> Response {
         .replace("{path}", &escape_html(path))
         .replace("{detail}", &escape_html(detail));
     Response::new(status, vec![("content-type", "text/html; charset=utf-8".into())], page)
+}
+
+fn is_playable(content_type: &str) -> bool {
+    content_type.starts_with("video/") || content_type.starts_with("audio/")
+}
+
+/// Is a clip asked for as a page? `Sec-Fetch-Dest` is only sent to trustworthy
+/// origins: over plain http on the LAN the `Accept` header is all there is.
+fn wants_player_page(request: &Request, content_type: &str, html: bool) -> bool {
+    is_playable(content_type)
+        && request.param("raw").is_none()
+        && request.header("sec-fetch-dest").filter(|dest| !dest.is_empty()).map_or(html, |dest| ["document", "iframe", "frame"].contains(&dest))
+}
+
+/// Left to itself the web engine builds its own media document, which plays at
+/// once with the sound on (MEDIA-05): the page is this one, stopped and muted.
+fn player_page(request: &Request, content_type: &str, path: &Path) -> Response {
+    let audio = content_type.starts_with("audio/");
+    let query: Vec<String> = request.query.iter().map(|(k, v)| format!("{}={}", paths::encode_uri_component(k), paths::encode_uri_component(v))).collect();
+    // Query only: it resolves against the page's own path, behind any prefix.
+    // WebKit draws no frame of a stopped clip unless it is told to seek.
+    let src = format!("?{}&raw=1{}", query.join("&"), if audio { "" } else { "#t=0.001" });
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let page = include_str!("media-player.html")
+        .replace("{tag}", if audio { "audio" } else { "video" })
+        .replace("{src}", &escape_html(&src))
+        .replace("{title}", &escape_html(&name));
+    let headers = [("content-type", "text/html; charset=utf-8"), ("cache-control", "no-store"), ("x-content-type-options", "nosniff")];
+    Response::new(200, headers.map(|(name, value)| (name, value.to_owned())).into(), page)
 }
 
 fn serve(host: &dyn Host, request: &Request) -> Answer {
@@ -174,7 +210,15 @@ fn serve(host: &dyn Host, request: &Request) -> Answer {
         response
     };
     let content_type = mime_type(&shown);
+    if wants_player_page(request, &content_type, html) {
+        return Ok(player_page(request, &content_type, &path));
+    }
     let mut headers = vec![("x-content-type-options", "nosniff".to_owned())];
+    // One address, two answers: without it the cached bytes of a player would be
+    // replayed to a later navigation.
+    if is_playable(&content_type) {
+        headers.push(("vary", "Accept, Sec-Fetch-Dest".into()));
+    }
     if ACTIVE_MIMES.contains(&normalize_mime(&content_type).as_str()) {
         headers.push(("content-security-policy", "sandbox".into()));
     }
@@ -342,4 +386,32 @@ fn context_upload(host: &dyn Host, request: &Request) -> Answer {
     fs::write(&path, &file.data).map_err(|e| failed(e.to_string()))?;
     topics(host)?.add_file(&id, &path).map_err(failed)?;
     Ok(ok(json!({ "path": path, "filename": name, "size": file.data.len() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asked(query: &[(&str, &str)], headers: &[(&str, &str)]) -> Request {
+        let own = |list: &[(&str, &str)]| list.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        Request { method: "GET".into(), path: "/api/media".into(), query: own(query), headers: own(headers), body: Body::Bytes(vec![]) }
+    }
+
+    /// MEDIA-05: a clip opened as a page starts stopped and muted.
+    #[test]
+    fn a_clip_opened_as_a_page_gets_a_muted_player() {
+        let page = [("path", "/m/a \"b.webm")];
+        assert!(wants_player_page(&asked(&page, &[("sec-fetch-dest", "document")]), "video/webm", true));
+        assert!(wants_player_page(&asked(&page, &[("sec-fetch-dest", "iframe")]), "audio/mp4", true));
+        assert!(wants_player_page(&asked(&page, &[]), "video/webm", true));
+        // The player's own source, a subresource, a file that is not a clip.
+        assert!(!wants_player_page(&asked(&[page[0], ("raw", "1")], &[("sec-fetch-dest", "document")]), "video/webm", true));
+        assert!(!wants_player_page(&asked(&page, &[("sec-fetch-dest", "video")]), "video/webm", false));
+        assert!(!wants_player_page(&asked(&page, &[("sec-fetch-dest", "document")]), "application/pdf", true));
+
+        let html = |kind: &str| String::from_utf8(player_page(&asked(&page, &[]), kind, Path::new("/m/a \"b.webm")).body).unwrap();
+        assert!(html("video/webm").contains(r#"<video src="?path=%2Fm%2Fa%20%22b.webm&amp;raw=1#t=0.001" controls muted"#), "{}", html("video/webm"));
+        assert!(html("audio/mp4").contains(r#"&amp;raw=1" controls muted"#));
+        assert!(html("video/webm").contains("<title>a &quot;b.webm</title>") && !html("video/webm").contains("autoplay"));
+    }
 }

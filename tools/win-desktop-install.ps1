@@ -31,11 +31,11 @@ if (Test-Path $exe) { Say "before: $((Get-Item $exe).VersionInfo.FileVersion)" }
 
 # The shell relaunches itself after an update, so a plain stop is not enough to
 # keep it down: stop, then verify, then install.
-foreach ($name in @("app", "topics-server")) {
+foreach ($name in @("app", "topics-server", "topics-server-rust", "topics-ai-bridge")) {
   Get-Process $name -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 Start-Sleep 3
-Say "stopped: app=$((Get-Process app -ErrorAction SilentlyContinue).Count) server=$((Get-Process topics-server -ErrorAction SilentlyContinue).Count)"
+Say "stopped: app=$((Get-Process app -ErrorAction SilentlyContinue).Count) server=$((Get-Process topics-server-rust -ErrorAction SilentlyContinue).Count)"
 
 $p = Start-Process -FilePath $Installer -ArgumentList "/S" -PassThru -Wait
 Say "installer exit $($p.ExitCode)"
@@ -60,6 +60,6 @@ if ($ExpectedVersion -ne "" -and $version -ne $ExpectedVersion) {
 Start-Process $exe | Out-Null
 Say "launched $exe"
 Start-Sleep 15
-Say "running: app=$((Get-Process app -ErrorAction SilentlyContinue).Count) server=$((Get-Process topics-server -ErrorAction SilentlyContinue).Count)"
+Say "running: app=$((Get-Process app -ErrorAction SilentlyContinue).Count) server=$((Get-Process topics-server-rust -ErrorAction SilentlyContinue).Count)"
 Say "OK"
 exit 0

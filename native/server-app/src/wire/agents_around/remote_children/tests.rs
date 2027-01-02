@@ -444,6 +444,7 @@ async fn the_end_on_the_node_brings_the_branch_home_and_reaches_the_parent_once(
     // A chat nobody may wake gets the result as a row, with no model to call; a
     // question does not wait for a quiet stretch.
     crate::wire::chat_around::start(&w.app);
+    crate::wire::chat_around::start_wakes(&w.app);
     w.app.ctx.db.write(|c| c.execute("UPDATE topics SET archived = 1", [])).await.expect("archived");
     // The read asks only what is new: the parent still gets the whole answer.
     let since = [("since", first.body["nextOffset"].to_string())];
@@ -484,6 +485,7 @@ async fn the_end_on_the_node_brings_the_branch_home_and_reaches_the_parent_once(
     // A new server over the same rows: nothing to settle, no second card.
     let next = boot(&w.base);
     crate::wire::chat_around::start(&next);
+    crate::wire::chat_around::start_wakes(&next);
     let reads = lock(&pc).reads;
     look_at(&next).await;
     next.services.get::<Subagents>().boot_child_sweep();

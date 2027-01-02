@@ -13,9 +13,13 @@ mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod line;
+#[cfg(test)]
+mod own_key_tests;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
+#[cfg(test)]
+mod sse_tests;
 mod stream;
 
 pub(crate) use intake::proven_session;
@@ -35,6 +39,7 @@ use axum::Router;
 use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
+use topics_server_agents_around::terminals::sse_ping::SseNudge;
 use topics_server_chat::api::{SteerItem as QueuedSteer, SteerSink, TurnEnded, TurnLedger, TurnSteer};
 use topics_server_chat_api::api::{
     self, drive_turn, ChatRequest, ChatStream, DriveEnd, IntakeState, Outcome, ProviderEvent, Route, SendMode, SendPlan, TurnMessage, TurnScope, Windows,
@@ -86,6 +91,17 @@ struct RouterState {
 
 fn router_state(app: &App) -> Arc<RouterState> {
     app.services.get::<RouterState>()
+}
+
+/// The chat is taken by a turn nobody else can see yet: neither its stream nor the ledger has it.
+pub(crate) fn is_opening(app: &App, session_key: &str) -> bool {
+    router_state(app).intake.room.is_opening(session_key)
+}
+
+/// Holds a chat as an opening turn does, until the answer is dropped.
+#[cfg(test)]
+pub(crate) fn hold_opening(app: &App, session_key: &str) -> impl Drop {
+    router_state(app).intake.room.open(session_key).expect("nobody else is opening a turn")
 }
 
 /// The chat's pane went somewhere: a localhost address in the answer moves it no more.
@@ -484,10 +500,15 @@ async fn turn(app: Arc<App>, request: ChatRequest, asked: Asked, answer: oneshot
             }
         })
     };
+    let nudge = {
+        let (out, reader) = (chunks.clone(), chunks.clone());
+        SseNudge::new(move |line| drop(out.send(line.to_vec())), move || !reader.is_closed(), None)
+    };
     {
         let mut live = lock(&ports.live);
         live.inbox = Some(inbox.clone());
         live.sse = Some(chunks);
+        live.nudge = Some(nudge);
         live.ping = Some(ping);
         let stopping = ports.app.services.find::<crate::wire::chat::Stopping>().unwrap_or_default();
         live.handler = Some(provider_handler(inbox.clone(), stopping));
@@ -576,7 +597,7 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
         internal_request: ports.internal,
         idempotency_key: scope.idempotency_key.clone().map_or(Value::Null, Value::String),
         sent_epoch: None,
-        has_browser_service: false,
+        has_browser_service: topics_server_chat_api::ports::IntakePort::has_browser_service(ports),
         has_hooks: ports.app.services.find::<topics_server_shared::services::lifecycle_hooks::LifecycleHooks>().is_some(),
         native_child_chat: scope.native_child_chat,
         checkpoint_mark: scope.turn_checkpoint_mark.as_ref().map(|(project, label)| json!({ "projectPath": project, "label": label })),
@@ -591,6 +612,13 @@ pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: 
     let last = body["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or(Value::Null);
     let (Some(text), Some(key)) = (last["content"].as_str().filter(|_| last["role"] == "user"), body["clientMessageId"].as_str()) else { return };
     let (text, key) = (text.to_string(), key.to_string());
+    // Its row is written: listed already, or a turn has read it.
+    let stored = app.ctx.db.read_blocking(|db| {
+        db.query_row("SELECT EXISTS(SELECT 1 FROM messages WHERE session_key = ?1 AND client_message_id = ?2)", [session_key, key.as_str()], |r| r.get::<_, bool>(0))
+    });
+    if stored.unwrap_or(false) {
+        return;
+    }
     if text.trim().starts_with('/') || !body["questionAnswer"].is_null() || !body["scheduledJob"].is_null() || !body["hookNudge"].is_null() {
         return;
     }
@@ -608,8 +636,8 @@ pub(crate) fn hold_in_line(app: &App, session_key: &str, payload: &str, sender: 
 
 /// A message the server holds is about to be sent: in line first, so a busy
 /// chat carries it with the others and nothing has to post it meanwhile. Not in
-/// a coordinator chat, whose turns take nobody along, nor while its project is
-/// paused, where the person's turn must not carry it.
+/// a coordinator chat, whose turns take nobody along. Not while its project is
+/// paused either: the gate lists it then, with its row, when it is posted.
 pub(crate) fn list_released(app: &Arc<App>, session_key: &str, payload: &str, sender: Option<&Value>) {
     around::blocking(|| {
         let Ok(ports) = Ports::new(app.clone(), HeaderMap::new(), None, false, false) else { return };
@@ -655,6 +683,16 @@ pub(super) async fn abort(app: Arc<App>, headers: HeaderMap, internal: bool, dev
         Ok(Ok(response)) => response,
         Ok(Err(error)) => respond(api::Answer::Thrown(error)),
         Err(error) => Reply::error(500, &error.to_string()),
+    }
+}
+
+/// The Stop button on a chat, pressed by the server for a person's gesture that
+/// takes the place of the chat away. A chat with nothing to stop stays as it is.
+pub(crate) async fn stop_for_person(app: &Arc<App>, session_key: &str) {
+    let body = json!({ "sessionKey": session_key }).to_string();
+    let answer = abort(app.clone(), HeaderMap::new(), false, None, Bytes::from(body)).await;
+    if !answer.status().is_success() {
+        eprintln!("[chat] {session_key}: its turn could not be stopped: HTTP {}", answer.status());
     }
 }
 

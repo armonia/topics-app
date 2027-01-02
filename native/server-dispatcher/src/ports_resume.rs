@@ -58,13 +58,16 @@ impl ResumePorts for crate::fake::Fake {
     fn resume_is_human_hold(&self, _session_key: &str) -> bool {
         false
     }
+    fn resume_can_abort_turn(&self) -> bool {
+        !self.script("abortTurn").is_null()
+    }
     fn resume_held_block(&self, task_id: &str, row_reason: Option<&str>) -> bool {
         let state = self.state();
         let held = state.held_resume_blocks.get(task_id);
         row_reason.is_some() && held.and_then(|b| b.get("reason")).and_then(Value::as_str) == row_reason
     }
     fn resume_day_spend_sentence(&self, day_block: &str) -> String {
-        format!("Tetto di spesa giornaliero raggiunto ({day_block}).") // allow-italian: fake of the card sentence
+        format!("Tetto di consumo giornaliero raggiunto ({day_block}).") // allow-italian: fake of the card sentence
     }
     fn resume_attempts(&self, task_id: &str) -> PortResult<Vec<Value>> {
         let data = self.other::<FakeResume>();

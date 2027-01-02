@@ -1,8 +1,8 @@
 /**
- * The Rust daemon and client against Bun's, on the same inputs: the daemons
- * frame for frame over a raw socket, the two clients against both daemons
- * (resume after a client restart included), the pure rules on random inputs,
- * and Bun's own broker tests run with the Rust daemon in place of the script.
+ * The Rust daemon and client held to what Bun's did on the same inputs
+ * (`parity-bridge.cases.json`): the daemon frame for frame over a raw socket,
+ * the client against it (resume after a client restart included) and the pure
+ * rules on random inputs.
  *
  *   cargo build --release --manifest-path native/server-claude-code/Cargo.toml
  *   bun test ./native/server-claude-code/parity-bridge.test.ts
@@ -12,26 +12,33 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { shouldRecycleSocket } from "../../scripts/lib/bridge/ai-bridge-errors";
-import { aiBridgeDaemonLaunch } from "../../scripts/lib/bridge/ai-bridge-daemon-argv";
-import { abandonRewind, admitFrame, closeAfterTail, rewind, type BrokerCursor } from "../../server/providers/claude/broker-cursor";
+import { brotliDecompressSync } from "node:zlib";
+import { recordedCases } from "../recorded";
 
 const REPO = resolve(import.meta.dir, "../..");
 const BIN = process.env.TOPICS_BRIDGE_BIN_DIR ?? join(import.meta.dir, "target/release");
 const RUST_DAEMON = join(BIN, "topics-ai-bridge");
 const RUST_DRIVER = join(BIN, "driver_bridge");
-const BUN_DAEMON = join(REPO, "server/ai-bridge.mjs");
 for (const bin of [RUST_DAEMON, RUST_DRIVER]) {
   if (!existsSync(bin)) throw new Error(`no ${bin}: cargo build --release --manifest-path native/server-claude-code/Cargo.toml`);
 }
 
 const root = mkdtempSync(join(tmpdir(), "pb-"));
+const cases = recordedCases(import.meta.path, { root, repo: REPO, bunPath: process.execPath });
+/** What Bun answered. A long answer is held by its length and hash. */
+const short = (value: unknown) => {
+  const text = JSON.stringify(value ?? null).replaceAll(root, "{root}").replaceAll(REPO, "{repo}").replaceAll(process.execPath, "{bun}");
+  return text.length <= 3000 ? value : { length: text.length, sha: new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16) };
+};
+/** What Bun answered. */
+const bunSaid = <T = any>(key: string): T => cases.take<T>(key);
+
 const children = new Set<ChildProcess>();
 afterAll(() => {
   for (const c of children) c.kill("SIGKILL");
@@ -50,12 +57,9 @@ const b64 = (s: string) => Buffer.from(s, "base64").toString("utf8");
 
 // ---------------------------------------------------------------- daemons
 
-type Kind = "bun" | "rust";
-const KINDS: Kind[] = ["bun", "rust"];
 let seq = 0;
 
 interface Daemon {
-  kind: Kind;
   dir: string;
   sock: string;
   store: string;
@@ -64,26 +68,21 @@ interface Daemon {
   exit: Promise<number | null>;
 }
 
-function daemonArgv(kind: Kind): [string, string[]] {
-  return kind === "bun" ? [process.execPath, [BUN_DAEMON]] : [RUST_DAEMON, []];
-}
-
-function launch(kind: Kind, sock: string, store: string, env: Record<string, string> = {}, extra: string[] = []): Daemon {
-  const [cmd, args] = daemonArgv(kind);
-  const proc = spawn(cmd, [...args, "--socket", sock, "--store-dir", store, ...extra], { env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "pipe"] });
+function launch(sock: string, store: string, env: Record<string, string> = {}, extra: string[] = []): Daemon {
+  const proc = spawn(RUST_DAEMON, ["--socket", sock, "--store-dir", store, ...extra], { env: { ...process.env, ...env }, stdio: ["ignore", "ignore", "pipe"] });
   children.add(proc);
   let said = "";
   proc.stderr!.on("data", (d) => { said += d; });
   const exit = new Promise<number | null>((done) => proc.on("exit", (code) => { children.delete(proc); done(code); }));
-  return { kind, dir: store, sock, store, proc, said: () => said, exit };
+  return { dir: store, sock, store, proc, said: () => said, exit };
 }
 
-async function startDaemon(kind: Kind, env: Record<string, string> = {}, extra: string[] = ["--parent-pid", String(process.pid)]): Promise<Daemon> {
+async function startDaemon(env: Record<string, string> = {}, extra: string[] = ["--parent-pid", String(process.pid)]): Promise<Daemon> {
   const dir = join(root, `d${++seq}`);
   mkdirSync(join(dir, "store"), { recursive: true });
-  const d = launch(kind, join(dir, "s.sock"), join(dir, "store"), env, extra);
+  const d = launch(join(dir, "s.sock"), join(dir, "store"), env, extra);
   d.dir = dir;
-  await until(() => d.said().includes("Listening on"), 10_000, `${kind} daemon`);
+  await until(() => d.said().includes("Listening on"), 10_000, "the daemon");
   return d;
 }
 
@@ -139,8 +138,8 @@ function normalizer() {
 
 type Step = [message: unknown, quiet?: number];
 
-async function transcript(kind: Kind, steps: Step[], env: Record<string, string> = {}) {
-  const d = await startDaemon(kind, env);
+async function transcript(steps: Step[], env: Record<string, string> = {}) {
+  const d = await startDaemon(env);
   const c = await raw(d.sock);
   const norm = normalizer();
   const out: unknown[] = [];
@@ -150,10 +149,44 @@ async function transcript(kind: Kind, steps: Step[], env: Record<string, string>
   return out;
 }
 
+let transcripts = 0;
+/** From the account database: Bun's `userInfo().homedir` is `$HOME` when that is set. */
+const accountHome = execFileSync("sh", ["-c", 'eval echo "~$(id -un)"'], { encoding: "utf8" }).trim();
+/** A daemon hands its children the account's own HOME, whatever `$HOME` says: `~` in what is compared. */
+const masked = (value: unknown) => {
+  const home = accountHome;
+  return JSON.stringify(value).replaceAll(`${home}/`, "~/").replaceAll(`"${home}|`, '"~|').replaceAll(`|${home}\\n`, "|~\\n").replaceAll(`\\n${home}\\n`, "\\n~\\n");
+};
+/**
+ * An end offset counts the bytes of the output, and that output can name the HOME
+ * of the account: counted again on the masked text, once it is checked to be right.
+ */
+function offsetsMasked(raw: any[], masked: any[]) {
+  const bytes = (rounds: any[]) => {
+    const seen = new Map<string, number>();
+    for (const round of rounds) for (const frame of round.got) {
+      const f = Object.fromEntries(frame);
+      if (f.type === "data") seen.set(f.id, (seen.get(f.id) ?? 0) + Buffer.byteLength(f.chunk));
+    }
+    return seen;
+  };
+  const [real, short] = [bytes(raw), bytes(masked)];
+  for (const round of masked) for (const frame of round.got) {
+    const f = Object.fromEntries(frame);
+    if (f.type !== "exit" || f.endOffset !== real.get(f.id)) continue;
+    frame.find((entry: [string, unknown]) => entry[0] === "endOffset")[1] = short.get(f.id);
+  }
+}
 async function same(steps: Step[], env: Record<string, string> = {}) {
-  const [bun, rust] = await Promise.all(KINDS.map((k) => transcript(k, steps, env)));
-  expect(rust).toEqual(bun!);
-  return bun as Array<{ sent: any; got: any[] }>;
+  const key = `frames ${transcripts++}`;
+  // Step by step, as JSON keeps them.
+  const raw = JSON.parse(JSON.stringify(await transcript(steps, env))) as Array<{ sent: any; got: any[] }>;
+  const rounds = JSON.parse(masked(raw)) as Array<{ sent: any; got: any[] }>;
+  if (steps.some(([m]) => JSON.stringify(m)?.includes("$HOME"))) offsetsMasked(raw, rounds);
+  const theirs = bunSaid<unknown[]>(key);
+  expect(rounds.length).toBe(theirs.length);
+  for (const [i, round] of rounds.entries()) expect(short(round)).toEqual(theirs[i]);
+  return rounds;
 }
 
 const spawnCat = (id: string, rid?: number) => ({ type: "spawn", id, cliPath: "cat", args: [], cwd: "/tmp", env: {}, ...(rid ? { rid } : {}) });
@@ -287,14 +320,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }, 90_000);
 
   test("who may take the socket, and what a shutdown leaves behind", async () => {
-    for (const kind of KINDS) {
-      const d = await startDaemon(kind);
+    {
+      const d = await startDaemon();
       const pidFile = d.sock.replace(/\.sock$/, ".pid");
       expect(readFileSync(pidFile, "utf8")).toBe(String(d.proc.pid));
-      // A second daemon, of either kind, leaves a healthy owner alone.
-      for (const other of KINDS) {
-        const late = launch(other, d.sock, d.store);
-        expect([other, await late.exit]).toEqual([other, 1]);
+      // A second daemon leaves a healthy owner alone.
+      {
+        const late = launch(d.sock, d.store);
+        expect(await late.exit).toBe(1);
         expect(late.said()).toContain("Another healthy bridge already on");
       }
       const c = await raw(d.sock);
@@ -310,24 +343,24 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       const accepted: net.Socket[] = [];
       const mute = net.createServer((s) => accepted.push(s));
       await new Promise<void>((done) => mute.listen(d.sock, () => done()));
-      const polite = launch(kind, d.sock, d.store);
+      const polite = launch(d.sock, d.store);
       expect(await polite.exit).toBe(1);
       expect(polite.said()).toContain("NOT evicting it");
       for (const s of accepted) s.destroy();
       await new Promise<void>((done) => mute.close(() => done()));
       writeFileSync(d.sock, "");
       writeFileSync(pidFile, "999999");
-      const taker = launch(kind, d.sock, d.store);
+      const taker = launch(d.sock, d.store);
       await until(() => taker.said().includes("Listening on"));
       expect(readFileSync(pidFile, "utf8")).toBe(String(taker.proc.pid));
       await stopDaemon(taker);
     }
   }, 60_000);
 
-  test("five daemons of both kinds racing leave one listening", async () => {
+  test("five daemons racing leave one listening", async () => {
     const dir = join(root, "race");
     mkdirSync(dir, { recursive: true });
-    const racers = (["bun", "rust", "bun", "rust", "rust"] as Kind[]).map((k) => launch(k, join(dir, "s.sock"), dir));
+    const racers = Array.from({ length: 5 }, () => launch(join(dir, "s.sock"), dir));
     await until(() => racers.every((r) => r.said().length > 0), 30_000);
     await until(() => racers.filter((r) => r.proc.exitCode === null).length <= 1, 20_000);
     expect(racers.filter((r) => r.said().includes("Listening on")).length).toBe(1);
@@ -338,13 +371,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const env = { TOPICS_AI_BRIDGE_ORPHAN_GRACE_MS: "600", TOPICS_AI_BRIDGE_MONITOR_TICK_MS: "100", TOPICS_AI_BRIDGE_REAL_CLIENT_MS: "300" };
     const corpse = spawn("true");
     await new Promise((done) => corpse.on("exit", done));
-    for (const kind of KINDS) {
-      const alone = await startDaemon(kind, env, ["--parent-pid", String(corpse.pid)]);
+    {
+      const alone = await startDaemon(env, ["--parent-pid", String(corpse.pid)]);
       expect(await alone.exit).toBe(0);
       expect(alone.said()).toContain("No server reconnected within grace");
 
       const heir = spawn("sleep", ["30"]);
-      const kept = await startDaemon(kind, env, ["--parent-pid", String(corpse.pid)]);
+      const kept = await startDaemon(env, ["--parent-pid", String(corpse.pid)]);
       const c = await raw(kept.sock);
       c.write(`${JSON.stringify({ type: "ping", pid: heir.pid })}\n`);
       await until(() => kept.said().includes("adopting it"), 5_000, "adoption");
@@ -359,50 +392,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 // ---------------------------------------------------------------- the two clients
 
-/** Bun's client behind the protocol of `driver_bridge`. */
-const bunDriver = join(root, "bun-driver.ts");
-writeFileSync(bunDriver, `
-import { createInterface } from "node:readline";
-const { AiBridgeClient } = await import(${JSON.stringify(join(REPO, "scripts/lib/bridge/ai-bridge-client.ts"))});
-const out = (v) => process.stdout.write(JSON.stringify(v) + "\\n");
-let client;
-const printer = (id) => ({
-  onData: (c, offset) => out({ event: "data", id, offset, chunk: c.toString("base64") }),
-  onStderr: (c) => out({ event: "stderr", id, chunk: c.toString("base64") }),
-  onExit: (code, endOffset) => out({ event: "exit", id, code, endOffset: endOffset ?? null }),
-});
-for await (const line of createInterface({ input: process.stdin })) {
-  const r = JSON.parse(line), id = r.id, from = r.from ?? 0;
-  const run = async () => {
-    switch (r.op) {
-      case "new": client = new AiBridgeClient(); client.onReconnect(() => out({ event: "reconnect" })); return null;
-      case "connect": await client.ensureConnected(); return null;
-      case "register": client.registerHandlers(id, printer(id)); return null;
-      case "spawn": return client.spawn(id, r.opts);
-      case "attach": return client.attach(id, from, r.attempts);
-      case "attachWhole": return client.attachWhole(id, from, r.attempts);
-      case "attachLive": return client.attachLive(id, r.attempts);
-      case "write": client.write(id, r.data, r.mark); return null;
-      case "signal": client.signal(id, r.signal); return null;
-      case "kill": client.kill(id); return null;
-      case "detach": client.detach(id); return null;
-      case "list": return client.list();
-      case "hasLive": return client.hasLiveSession(id);
-      case "daemonPid": return client.daemonPid;
-      case "dispose": client.dispose(); return null;
-    }
-  };
-  try { out({ n: r.n, ok: (await run()) ?? null }); }
-  catch (e) { out({ n: r.n, error: { name: e.name, message: e.message, retryable: e.name === "BridgeConnectionLost" || e.retryable === true } }); }
-}
-process.exit(0);
-`);
-
-async function startClient(kind: Kind, d: Daemon) {
+async function startClient(d: Daemon) {
   const data = join(d.dir, "data");
   mkdirSync(data, { recursive: true });
-  const [cmd, args] = kind === "rust" ? [RUST_DRIVER, []] : [process.execPath, [bunDriver]];
-  const proc = spawn(cmd as string, args as string[], {
+  const proc = spawn(RUST_DRIVER, [], {
     env: { ...process.env, TOPICS_AI_BRIDGE_SOCKET: d.sock, TOPICS_DATA_DIR: data, DATA_DIR: data },
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -423,11 +416,10 @@ async function startClient(kind: Kind, d: Daemon) {
   });
   const ok = async (op: string, more: object = {}) => {
     const reply = await call(op, more);
-    if (reply.error) throw new Error(`${kind} ${op}: ${reply.error.message}`);
+    if (reply.error) throw new Error(`${op}: ${reply.error.message}`);
     return reply.ok;
   };
-  const [launchCmd, launchArgs] = daemonArgv(d.kind);
-  await ok("new", { socket: d.sock, storeDir: join(data, "ai-bridge"), cmd: launchCmd, args: launchArgs });
+  await ok("new", { socket: d.sock, storeDir: join(data, "ai-bridge"), cmd: RUST_DAEMON, args: [] });
   /** Bytes of a session's frames, checked contiguous from the first one. */
   const bytes = (id: string, from = 0) => {
     let at = from;
@@ -442,12 +434,12 @@ async function startClient(kind: Kind, d: Daemon) {
     }
     return Buffer.concat(parts).toString();
   };
-  return { kind, proc, events, call, ok, bytes, kill: () => proc.kill("SIGKILL"), end: () => proc.stdin!.end() };
+  return { proc, events, call, ok, bytes, kill: () => proc.kill("SIGKILL"), end: () => proc.stdin!.end() };
 }
 
-async function scenario(clientKind: Kind, daemonKind: Kind) {
-  const d = await startDaemon(daemonKind);
-  const c = await startClient(clientKind, d);
+async function scenario() {
+  const d = await startDaemon();
+  const c = await startClient(d);
   const log: unknown[] = [];
   const norm = normalizer();
   let seen = 0;
@@ -490,10 +482,12 @@ async function scenario(clientKind: Kind, daemonKind: Kind) {
   return log;
 }
 
-describe("clients: either one against either daemon", () => {
-  test("the same transcript in the four pairs", async () => {
-    const [reference, ...others] = await Promise.all(KINDS.flatMap((client) => KINDS.map((daemon) => scenario(client, daemon))));
-    for (const other of others) expect(other).toEqual(reference!);
+describe("clients: the Rust one against the Rust daemon", () => {
+  test("the transcript Bun's client had with Bun's daemon", async () => {
+    const rounds = JSON.parse(JSON.stringify(await scenario())) as unknown[];
+    const theirs = bunSaid<unknown[]>("client transcript");
+    expect(rounds.length).toBe(theirs.length);
+    for (const [i, round] of rounds.entries()) expect(short(round)).toEqual(theirs[i]);
   }, 120_000);
 
   const LINES = 4000;
@@ -501,36 +495,33 @@ describe("clients: either one against either daemon", () => {
   const counter = `i=1; while [ $i -le ${LINES} ]; do echo "line $i ........................................"; i=$((i+1)); [ $((i % 100)) = 0 ] && sleep 0.05; done; echo done`;
   const whole = `${Array.from({ length: LINES }, (_, i) => `line ${i + 1} ........................................\n`).join("")}done\n`;
 
-  for (const daemonKind of KINDS) for (const first of KINDS) for (const second of KINDS) {
-    test(`resume: ${first} client killed, ${second} client takes over, ${daemonKind} daemon`, async () => {
-      const d = await startDaemon(daemonKind);
-      const a = await startClient(first, d);
-      await a.ok("register", { id: "t" });
-      await a.ok("spawn", { id: "t", opts: { cliPath: "sh", args: ["-c", counter], cwd: "/tmp", env: {} } });
-      await until(() => a.events.length > 3);
-      a.kill();
-      await sleep(400);
-      const before = a.bytes("t");
-      expect(before.length).toBeGreaterThan(0);
-      expect(before.length).toBeLessThan(whole.length);
+  test("resume: the client killed, another takes over", async () => {
+    const d = await startDaemon();
+    const a = await startClient(d);
+    await a.ok("register", { id: "t" });
+    await a.ok("spawn", { id: "t", opts: { cliPath: "sh", args: ["-c", counter], cwd: "/tmp", env: {} } });
+    await until(() => a.events.length > 3);
+    a.kill();
+    await sleep(400);
+    const before = a.bytes("t");
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.length).toBeLessThan(whole.length);
 
-      const b = await startClient(second, d);
-      await b.ok("register", { id: "t" });
-      const res = await b.ok("attach", { id: "t", from: Buffer.byteLength(before) });
-      expect(res.missing).toBeFalsy();
-      await until(() => before.length + b.bytes("t", before.length).length >= whole.length, 30_000, "the rest");
-      expect(before + b.bytes("t", before.length)).toBe(whole);
-      b.end();
-      await stopDaemon(d);
-    }, 60_000);
-  }
+    const b = await startClient(d);
+    await b.ok("register", { id: "t" });
+    const res = await b.ok("attach", { id: "t", from: Buffer.byteLength(before) });
+    expect(res.missing).toBeFalsy();
+    await until(() => before.length + b.bytes("t", before.length).length >= whole.length, 30_000, "the rest");
+    expect(before + b.bytes("t", before.length)).toBe(whole);
+    b.end();
+    await stopDaemon(d);
+  }, 60_000);
 
-  test("a client spawns either daemon, reconnects when it dies and tells the sessions", async () => {
-    for (const daemonKind of KINDS) {
-      const dir = join(root, `spawned-${daemonKind}`);
+  test("a client spawns the daemon, reconnects when it dies and tells the sessions", async () => {
+    {
+      const dir = join(root, "spawned");
       mkdirSync(dir, { recursive: true });
-      // Rust client only: Bun's takes its daemon from the script next door.
-      const c = await startClient("rust", { kind: daemonKind, dir, sock: join(dir, "s.sock"), store: dir } as Daemon);
+      const c = await startClient({ dir, sock: join(dir, "s.sock"), store: dir } as Daemon);
       await c.ok("connect");
       await c.ok("list");
       const pidFile = join(dir, "s.pid");
@@ -577,26 +568,24 @@ describe("pure rules", () => {
     const next = random(7);
     for (let i = 0; i < 500; i++) {
       const args = [next(100), next(100), next(100), next(50)] as const;
-      expect(await rust.ask({ op: "shouldRecycle", args })).toBe(shouldRecycleSocket(...args));
+      expect(await rust.ask({ op: "shouldRecycle", args })).toBe(bunSaid(`shouldRecycle ${args.join(" ")}`));
     }
     for (const moduleDir of ["/a/server/lib", "/$bunfs/root", "/a/b/./c/../lib/"]) for (const found of [true, false]) {
-      let asked = "";
-      const bun = aiBridgeDaemonLaunch({ moduleDir, execPath: "/x/bun", exists: (p) => { asked = p; return found; } });
-      expect(await rust.ask({ op: "daemonLaunch", moduleDir, execPath: "/x/bun", exists: found })).toEqual({ ...bun, asked });
+      const bun = bunSaid(`daemonLaunch ${moduleDir} ${found}`);
+      expect(await rust.ask({ op: "daemonLaunch", moduleDir, execPath: "/x/bun", exists: found })).toEqual(bun);
     }
     rust.end();
   }, 30_000);
 
   test("the socket of a data instance", async () => {
-    const d = await startDaemon("rust");
+    const d = await startDaemon();
     const rust = pureDriver();
-    for (const dataDir of [join(root, "inst"), join(root, "ïnst two")]) {
+    // Fixed folders: the socket is named after them.
+    const cwd = "/tmp/topics-parity-cwd";
+    for (const dataDir of ["/tmp/topics-parity-inst", "/tmp/topics-parity-ïnst two"]) {
       mkdirSync(dataDir, { recursive: true });
-      const env = { ...process.env, DATA_DIR: dataDir, TOPICS_DATA_DIR: dataDir };
-      delete (env as Record<string, string | undefined>).TOPICS_AI_BRIDGE_SOCKET;
-      const script = `const { AiBridgeClient } = await import(${JSON.stringify(join(REPO, "scripts/lib/bridge/ai-bridge-client.ts"))}); process.stdout.write(new AiBridgeClient().socketPath); process.exit(0);`;
-      const bun = Bun.spawnSync([process.execPath, "-e", script], { env, cwd: root }).stdout.toString();
-      expect(await rust.ask({ op: "socketPath", cwd: root, dataDir })).toBe(bun);
+      const bun = bunSaid(`socketPath ${dataDir}`);
+      expect(await rust.ask({ op: "socketPath", cwd, dataDir })).toBe(bun);
     }
     rust.end();
     await stopDaemon(d);
@@ -604,133 +593,23 @@ describe("pure rules", () => {
 
   test("broker cursor: random frames, rewinds, abandons and exits", async () => {
     const rust = pureDriver();
-    const settle = () => sleep(0);
-    const warn = console.warn;
-    console.warn = () => {};
+    // Each seed is the ops drawn on Bun's cursor and what it held after each (brotli, base64).
+    const packed = bunSaid<string>("broker cursor");
+    const recorded = JSON.parse(brotliDecompressSync(Buffer.from(packed, "base64")).toString("utf8")) as Array<Array<[object, unknown]>>;
+    expect(recorded.length).toBe(600);
     try {
-      for (let seed = 1; seed <= 600; seed++) {
-        const next = random(seed);
-        let log: unknown[] = [];
-        const c: BrokerCursor = { sessionKey: "topic:cursor", consumedOffset: 0, alive: true };
-        const rewinds: Array<(() => void) | undefined> = [];
-        const fetches: Array<{ ok: (r: { missing?: boolean }) => void; fail: (e: Error) => void }> = [];
+      for (const [at, steps] of recorded.entries()) {
         await rust.ask({ op: "cursor.new" });
-        const steps: object[] = [];
-        // A process exits once.
-        let exited = false;
-        for (let i = 0; i < 40; i++) {
-          let op: any;
-          const pick = next(12);
-          if (pick < 5) {
-            const offset = next(2) ? c.consumedOffset : c.rewindFrom !== undefined && next(2) ? c.rewindFrom : next(c.consumedOffset + 8);
-            op = { op: "cursor.frame", chunk: "abcdefgh".slice(0, 1 + next(8)), offset };
-            const frame = admitFrame(c, Buffer.from(op.chunk), offset);
-            if (frame) {
-              c.consumedOffset = frame.offset + frame.chunk.byteLength;
-              log.push(["fold", frame.chunk.toString(), frame.offset]);
-            }
-          } else if (pick === 5) {
-            const set: Record<string, unknown> = {};
-            const flag = ["alive", "replayMute", "aborting", "stoppedExit", "attachPending", "reattachLive", "consumedOffset"][next(7)]!;
-            set[flag] = flag === "consumedOffset" ? next(40) : next(2) === 1;
-            if (i === 0) set.alive = true;
-            Object.assign(c, set);
-            op = { op: "cursor.set", set };
-          } else if (pick === 6) {
-            const from = next(c.consumedOffset + 1);
-            op = { op: "cursor.rewind", from };
-            void rewind(c, from, (at) => { log.push(["attach", at]); return new Promise<void>((done) => rewinds.push(done)); });
-          } else if (pick === 7) {
-            const index = next(rewinds.length + 1);
-            op = { op: "cursor.resolveRewind", index };
-            rewinds[index]?.();
-            if (index < rewinds.length) rewinds[index] = undefined;
-          } else if (pick === 8) {
-            op = { op: "cursor.abandon" };
-            abandonRewind(c);
-          } else if (pick === 9 && !exited) {
-            exited = true;
-            const endOffset = next(4) === 0 ? undefined : next(c.consumedOffset + 20);
-            op = { op: "cursor.exit", endOffset };
-            closeAfterTail(c, endOffset, (from) => { log.push(["fetch", from]); return new Promise((ok, fail) => fetches.push({ ok, fail })); }, (wasAlive) => log.push(["close", wasAlive]));
-          } else {
-            const fail = next(3) === 0;
-            const missing = next(2) === 1;
-            op = fail ? { op: "cursor.resolveFetch", fail: "boom" } : { op: "cursor.resolveFetch", missing };
-            const fetch = fetches.shift();
-            if (fail) fetch?.fail(new Error("boom"));
-            else fetch?.ok({ missing });
-          }
-          await settle();
-          steps.push(op);
-          const expected = {
-            log, consumedOffset: c.consumedOffset, alive: c.alive, rewindFrom: c.rewindFrom ?? null,
-            rewindLost: !!c.rewindLost, reattachLive: !!c.reattachLive, exitTail: !!c.exitTail, rewinding: !!c.rewinding,
-          };
+        for (const [i, [op, expected]] of steps.entries()) {
           const got = await rust.ask(op);
           if (!Bun.deepEquals(got, expected)) {
-            process.stdout.write(`seed ${seed}: ${JSON.stringify(steps)}\n`);
+            process.stdout.write(`seed ${at + 1}: ${JSON.stringify(steps.slice(0, i + 1).map((s) => s[0]))}\n`);
             expect(got).toEqual(expected);
           }
-          log = [];
         }
       }
     } finally {
-      console.warn = warn;
       rust.end();
     }
   }, 120_000);
-});
-
-// ---------------------------------------------------------------- Bun's own tests
-
-/**
- * Bun's broker tests, unchanged in what they assert, run on a copy of the
- * repository where the daemon they start, or the client launches, is Rust's.
- */
-describe("Bun's broker tests against the Rust daemon", () => {
-  const TESTS = [
-    "server/ai-bridge.test.ts", "server/ai-bridge-singleton.test.ts", "scripts/lib/bridge/ai-bridge-client.test.ts",
-    "server/lib/ai-bridge-loop-freeze.test.ts", "server/providers/claude-code-ai-bridge.test.ts",
-    "server/providers/claude-code-broker-resilience.test.ts", "server/providers/claude-code-reattach.test.ts",
-    "server/providers/claude-code-boot-replay.test.ts", "server/providers/claude-code-stream-lag.test.ts",
-    "server/providers/claude-code-late-scan.test.ts", "server/providers/claude-code-turn-tail.test.ts",
-    "server/providers/claude-code-live-mark.test.ts",
-  ];
-  // Pooled hosts through the daemon: needs the turn host binary (`bash scripts/ensure-turn-host.sh`).
-  const TURN_HOST = process.env.TOPICS_TURN_HOST_BIN ?? join(REPO, "native/turn-host/target/release/turn-host");
-  if (existsSync(TURN_HOST)) TESTS.push("server/providers/native/detached-turn.test.ts");
-  else console.warn(`no turn host at ${TURN_HOST}: detached-turn.test.ts is not run`);
-
-  test("they pass", async () => {
-    const copy = join(root, "repo");
-    mkdirSync(copy);
-    for (const entry of ["server", "shared", "tests", "scripts", "package.json", "bunfig.toml", "tsconfig.server.json"]) {
-      cpSync(join(REPO, entry), join(copy, entry), { recursive: true });
-    }
-    symlinkSync(join(REPO, "node_modules"), join(copy, "node_modules"));
-    const patch = (file: string, from: string, to: string) => {
-      const path = join(copy, file);
-      const text = readFileSync(path, "utf8");
-      if (!text.includes(from)) throw new Error(`${file}: nothing to replace: ${from}`);
-      writeFileSync(path, text.replaceAll(from, to));
-    };
-    const rust = JSON.stringify(RUST_DAEMON);
-    patch("scripts/lib/bridge/ai-bridge-daemon-argv.ts", "const script = resolve(", `return { cmd: ${rust}, args: [] };\n  const script = resolve(`);
-    patch("server/ai-bridge.test.ts", '[process.execPath, join(import.meta.dir, "ai-bridge.mjs")', `[${rust}`);
-    patch("server/ai-bridge-singleton.test.ts", "[process.execPath, BRIDGE,", `[${rust},`);
-    patch("server/lib/ai-bridge-loop-freeze.test.ts", '[process.execPath, join(import.meta.dir, "..", "ai-bridge.mjs"),', `[${rust},`);
-
-    // The outer run already holds the machine-wide test slot: waiting for it would never end.
-    const run = Bun.spawn([process.execPath, "test", "--timeout", "60000", ...TESTS.map((t) => `./${t}`)], {
-      cwd: copy, stdout: "pipe", stderr: "pipe", env: { ...process.env, TOPICS_GATE_HELD: "parity", TOPICS_TURN_HOST_BIN: TURN_HOST },
-    });
-    const [out, err, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
-    const all = out + err;
-    const summary = all.split("\n").filter((l) => /^\s*\d+ (pass|fail|skip)|^Ran |^\(fail\)|^error:/.test(l)).join("\n");
-    console.log(`Bun's tests on the Rust daemon:\n${summary}`);
-    // The daemons the client started are detached: end them.
-    Bun.spawnSync(["pkill", "-f", `^${RUST_DAEMON} --socket`]);
-    expect(code, all.slice(-6000)).toBe(0);
-  }, 600_000);
 });

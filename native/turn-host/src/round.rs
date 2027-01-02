@@ -228,13 +228,12 @@ async fn stream_round(
         Sent::Aborted => return Err(aborted(&abort)),
         Sent::Silent => {
             return Err(RoundErr::Failed(Failure::Transport {
-                emitted: false,
                 headers_timeout: true,
                 message: format!("API did not answer at {url}: no response headers within {}s", held_secs(sent_at)),
             }))
         }
         Sent::Unreachable(e) => {
-            return Err(RoundErr::Failed(Failure::Transport { emitted: false, headers_timeout: false, message: format!("API unreachable at {url}: {e}") }))
+            return Err(RoundErr::Failed(Failure::Transport { headers_timeout: false, message: format!("API unreachable at {url}: {e}") }))
         }
     };
     if !res.status().is_success() {
@@ -262,7 +261,17 @@ async fn stream_round(
                 let Some(chunk) = chunk else { break };
                 let chunk = match chunk {
                     Ok(c) => c,
-                    Err(e) => return Err(RoundErr::Failed(Failure::Transport { emitted: round.emitted, headers_timeout: false, message: format!("stream dropped: {e}") })),
+                    Err(e) => {
+                        let message = format!("stream dropped: {e}");
+                        if !round.emitted {
+                            return Err(RoundErr::Failed(Failure::Transport { headers_timeout: false, message }));
+                        }
+                        // With its stop reason the answer is whole: only the goodbye was lost.
+                        if round.stop_reason.is_none() {
+                            round.dropped = Some(message);
+                        }
+                        break;
+                    }
                 };
                 for ev in frames.push(&chunk) {
                     for step in round.fold(&ev) {
@@ -282,6 +291,9 @@ async fn stream_round(
                 }
             }
         }
+    }
+    if round.cut_open_thinking() {
+        emit(json!({"e":"think_end"}));
     }
     let owed = round.pending_text();
     if !owed.is_empty() {
@@ -303,6 +315,18 @@ async fn sleep_unless_aborted(ms: u64, mut abort: watch::Receiver<Option<String>
 
 fn jitter() -> f64 {
     0.75 + (now_ms() % 1000) as f64 / 1000.0 * 0.25
+}
+
+/// The wait before going on after `drops` connections dropped in a row; the cause of a Stop ends it.
+pub async fn wait_after_drop(drops: u32, ctl: &mut Ctl, emit: Emit<'_>) -> Result<(), String> {
+    let (reason, max) = (retry::REASON_NETWORK, retry::MAX_DROPS);
+    let delay_ms = retry::backoff_ms(drops, None, jitter());
+    log(&format!("{reason}: stream dropped halfway, going on in {delay_ms}ms (attempt {}/{max})", drops + 1));
+    emit(json!({"e":"retry","info":{"attempt":drops,"maxAttempts":max,"delayMs":delay_ms,"reason":reason}}));
+    if ctl.pumped(sleep_unless_aborted(delay_ms, ctl.abort_tx.subscribe())).await {
+        return Ok(());
+    }
+    Err(ctl.aborted().unwrap_or_default())
 }
 
 /// One round, tried again when the failure is the API's and not ours (`retryRound`).
@@ -397,7 +421,7 @@ fn with_message(f: Failure, message: String) -> Failure {
         Failure::Final { .. } => Failure::Final { message },
         Failure::Http { status, retry_after_ms, body, .. } => Failure::Http { status, retry_after_ms, body, message },
         Failure::Stream { error_type, emitted, .. } => Failure::Stream { error_type, emitted, message },
-        Failure::Transport { emitted, headers_timeout, .. } => Failure::Transport { emitted, headers_timeout, message },
+        Failure::Transport { headers_timeout, .. } => Failure::Transport { headers_timeout, message },
     }
 }
 
@@ -405,6 +429,7 @@ fn with_message(f: Failure, message: String) -> Failure {
 mod tests {
     use super::*;
 
+    /// @covers CHAT-CACHE-01, NATIVE-EFFORT-01, NATIVE-SHAPE-01, RT-05
     #[test]
     fn body_matches_the_bun_builder_for_a_5_family_model() {
         let spec = json!({"model":"claude-sonnet-5-5[1m]","effort":"high","system":"S","history":[{"role":"user","content":"hi"}]});
@@ -467,6 +492,24 @@ mod tests {
             assert_eq!(headers_wait(Some(5_000), 900).await, "answered");
             // Extended once, to the end of the hold plus one bound.
             assert_eq!(headers_wait(Some(400), 3_000).await, "silent");
+        });
+    }
+
+    /// @covers STREAMDROP-01
+    #[test]
+    fn a_stop_during_the_wait_after_a_drop_ends_it_at_once() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            let began = std::time::Instant::now();
+            assert_eq!(wait_after_drop(1, &mut Ctl::idle(), &mut |_| {}).await, Ok(()));
+            assert!(began.elapsed().as_millis() >= 375, "{:?}", began.elapsed());
+
+            let (pipe, mut ctl) = Ctl::piped();
+            let began = std::time::Instant::now();
+            // The person presses Stop as soon as the wait is on screen.
+            let mut emit = |_: Value| pipe.send(crate::turn::Control::Abort("user".into())).unwrap();
+            assert_eq!(wait_after_drop(2, &mut ctl, &mut emit).await, Err("user".to_string()));
+            assert!(began.elapsed().as_millis() < 750, "the second wait is 750 ms at least: {:?}", began.elapsed());
         });
     }
 

@@ -21,11 +21,12 @@ import { openPopoverCount } from '../lib/popoverRegistry';
 import { stepPrompt } from '../state/promptStep';
 import { go } from '../state/navTrail';
 import { openNewTab } from '../lib/openNewTab';
-import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useLayoutEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { UtilityPanelType } from '../state/pane/adapters/utilityPanelId';
 import { isDesktop, isTauri } from '../lib/shell';
 import { reloadAllWindows } from '../lib/shell/app';
 import { hasOpenModalSurface } from '../lib/modalSurface';
+import { fieldInView } from '../lib/fieldOnScreen';
 import { openUserMenu } from '../lib/openUserMenu';
 import { leaveRenameField } from '../state/inlineRename';
 import type { Topic } from '../types';
@@ -187,7 +188,8 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
     isSessionStreaming, stopSession,
   } = args;
 
-  useEffect(() => {
+  // With the drawing, not after it: a key pressed the moment the column shows was lost.
+  useLayoutEffect(() => {
     /**
      * Il perimetro di ⌘P e ⇧⌘F: il progetto a FUOCO per primo, poi gli altri
      * APERTI come tab. È così che si lavora qui — un progetto per tab — e
@@ -214,11 +216,11 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       setShowSearch(false);
       setShowFileSearch((prev) => (prev ? false : { projectPaths: searchProjectPaths() }));
     };
-    /** The field over the page: the same key closes it, another key changes its list. */
-    const toggleField = (scope: 'all' | 'files' | 'projects') => {
+    /** The field over the page: the same key closes it once it is in view, another key changes its list. */
+    const toggleField = (scope: 'all' | 'files' | 'projects', at: number) => {
       setShowFileSearch(false);
       setSearchScope(scope);
-      setShowSearch((prev) => !prev || modalsRef.current.searchScope !== scope);
+      setShowSearch((prev) => !prev || modalsRef.current.searchScope !== scope || !fieldInView(at));
     };
 
     // Right-⌘ TAP (press & release, alone) → focus the task composer. Armed by
@@ -289,7 +291,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // reachable from anywhere, a terminal included.
       if (isMod && e.key === 'k') {
         e.preventDefault();
-        toggleField('all');
+        toggleField('all', e.timeStamp);
         return;
       }
 
@@ -323,7 +325,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // il più specifico viene prima.
       if (isMod && e.shiftKey && (e.key === 'p' || e.key === 'P')) {
         e.preventDefault();
-        toggleField('projects');
+        toggleField('projects', e.timeStamp);
         return;
       }
 
@@ -335,7 +337,7 @@ export function useKeyboardShortcuts(args: UseKeyboardShortcutsArgs): void {
       // ciò che dichiara. `preventDefault` sempre, o si apre la stampa.
       if (isMod && !e.shiftKey && e.key === 'p') {
         e.preventDefault();
-        toggleField('files');
+        toggleField('files', e.timeStamp);
         return;
       }
 

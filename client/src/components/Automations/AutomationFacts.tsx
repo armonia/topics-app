@@ -13,6 +13,7 @@ import { ExternalLink } from 'lucide-react';
 import { useLocale, useT } from '../../hooks/useT';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
 import { noIds } from '../../lib/automationGraph';
+import { isIdentifier } from '../../lib/automationNames';
 import { usageTotal } from '../../lib/automationsHead';
 import { ifBrokenToYou, systemOf, type AutomationRow } from '../../lib/automations';
 import { durationWords, providerName, tokenWords, type Clock } from './automationsUi';
@@ -91,6 +92,7 @@ export function TechPart({ row, part, partTitle }: { row: AutomationRow; part: s
       </summary>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-mini">
         <dt className={DT}>{tr('auto.tech.system')}</dt><dd className={DD}>{row.where ?? tr(`auto.source.${row.system}`)}</dd>
+        {isIdentifier(row.title) && <><dt className={DT}>{tr('auto.tech.label')}</dt><dd className={`${DD} break-all font-mono`} data-testid="automation-tech-label">{row.title}</dd></>}
         {t.schedule && <><dt className={DT}>{tr('auto.facts.when')}</dt><dd className={`${DD} font-mono`}>{t.schedule}</dd></>}
         {row.last.exit !== null && <><dt className={DT}>{tr('auto.tech.exit')}</dt><dd className={`${DD} tabular-nums`} data-testid="automation-tech-exit">{tr('auto.tech.code', { n: row.last.exit })}</dd></>}
         {row.sources.length > 1 && (

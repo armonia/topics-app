@@ -49,6 +49,11 @@ pub type PortResult<T> = Result<T, PortError>;
 pub trait TaskStore: Send + Sync {
     /// `{ task, comments, children }` or `None`.
     fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>>;
+    /// The `task` of [`TaskStore::get`] alone. The thread of a card can be thousands of
+    /// comments: who asks for its status does not read them.
+    fn card(&self, task_id: &str) -> PortResult<Option<Value>> {
+        Ok(self.get(task_id, None)?.and_then(|got| got.get("task").filter(|t| !t.is_null()).cloned()))
+    }
     fn list(&self, input: Value) -> PortResult<Vec<Value>>;
     /// The atomic compare-and-set of `tasks.ts`: the claimed card, or `None`.
     fn claim(&self, args: Value) -> PortResult<Option<Value>>;
@@ -83,6 +88,14 @@ pub trait TaskStore: Send + Sync {
     fn mark_interrupted(&self, args: Value) -> PortResult<u32>;
 
     fn agent_spend(&self) -> PortResult<Value>;
+    /// `agentTokens24h()`: the tokens behind the last 24 hours of spend. 0 = no figure to say.
+    fn agent_tokens_24h(&self) -> PortResult<f64> {
+        Ok(0.0)
+    }
+    /// `quotaPointsPerUsd`: `None` = not measured, and the brake speaks in tokens.
+    fn quota_points_per_usd(&self) -> Option<f64> {
+        None
+    }
     fn agent_spend_clears_at(&self, cap_cents: f64) -> PortResult<Option<i64>>;
     fn get_spend_caps(&self) -> PortResult<Value>;
     fn get_board_settings(&self, project_id: &str) -> PortResult<Value>;
@@ -182,6 +195,16 @@ pub struct LiveWorktree {
     /// `None`: git could not tell.
     pub dirty: Option<bool>,
     pub branch: Option<String>,
+}
+
+/// What the door of review says of a planted branch that has something to say.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WorkRefAnswer {
+    /// The message for the agent.
+    Refused(String),
+    /// The board declared the requirement itself: the delivery goes on from this commit.
+    Declared { tip: String },
 }
 
 /// `DispatcherDeps`. The remote lane's own needs are declared by its host trait.
@@ -537,7 +560,7 @@ pub trait HostPorts: Send + Sync {
     fn has_work_ref_check(&self) -> bool {
         false
     }
-    fn work_ref_before_review(&self, _task_id: &str, _branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    fn work_ref_before_review(&self, _task_id: &str, _branch: &str) -> Option<PortFuture<PortResult<Option<WorkRefAnswer>>>> {
         None
     }
     fn measure_delivery(&self, _task_id: &str) -> Option<PortFuture<PortResult<()>>> {

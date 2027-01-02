@@ -75,7 +75,8 @@ export async function releasePrimaryHold(): Promise<ReleaseOutcome> {
   let outcome: ReleaseOutcome = 'failed';
   let body: unknown = null;
   try {
-    const r = await apiFetch(PRIMARY_HOLD_RELEASE_PATH, { method: 'POST', credentials: 'same-origin' });
+    // The person chose it on the banner: a refusal asks for their signature and retries.
+    const r = await apiFetch(PRIMARY_HOLD_RELEASE_PATH, { method: 'POST', credentials: 'same-origin', personGesture: true });
     body = await r.json().catch(() => null);
     outcome = releaseOutcome(r.status, body);
   } catch {

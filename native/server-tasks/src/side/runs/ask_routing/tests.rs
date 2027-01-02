@@ -5,7 +5,7 @@
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
-use super::RoutedAsks;
+use super::{RoutedAsks, ANSWERED_IN_CHAT_LINE};
 use crate::fake::FakePorts;
 use crate::service::write::tests::database;
 use crate::{AddCommentArgs, TaskService};
@@ -86,6 +86,58 @@ fn an_answered_question_asked_again_is_written_again() {
     ask(&db, &asks, 4, 4, &colour());
     asks.clear("id-3");
     assert_eq!(ask(&db, &asks, 5, 5, &colour()).0, "id-5");
+}
+
+/// The button pressed on the card is in the thread: only an answer from the chat needs a line there.
+#[test]
+fn only_an_answer_from_the_chat_is_told_in_the_thread() {
+    let told = |asks: &RoutedAsks, id: &str| {
+        let mut ports = FakePorts::at(T0);
+        ports.answers = json!({ "commentId": "id-9" });
+        asks.answered(&ports, id);
+        let calls = ports.calls.lock().unwrap();
+        calls.iter().filter_map(|c| c["comment"]["content"].as_str()).map(str::to_string).collect::<Vec<_>>()
+    };
+    let (db, asks, mut ports) = (board(), RoutedAsks::default(), FakePorts::at(T0));
+    ports.answers = json!({});
+    let (id, _) = ask(&db, &asks, 1, 1, &colour());
+    // Pressed while no leg was waiting: the next one asks again at once, and the writer gives the same row back.
+    assert!(asks.answer(&ports, "t", "Blue", Some(&id)).delivered);
+    say(&db, 1, 2, "user", "Blue", Vec::new());
+    assert_eq!((ask(&db, &asks, 1, 1, &colour()).0, rows(&db)), (id.clone(), 2));
+    assert!(told(&asks, &id).is_empty());
+    assert!(asks.pending("t").is_none());
+
+    let (id, _) = ask(&db, &asks, 3, 3, &colour());
+    assert_eq!(told(&asks, &id), [ANSWERED_IN_CHAT_LINE]);
+    assert!(asks.pending("t").is_none());
+}
+
+/// A restart empties the registry and the asker never comes back: the line comes from the thread.
+#[test]
+fn an_answer_whose_asker_is_gone_closes_the_question_left_last_in_the_thread() {
+    let told = |db: &Connection, question: &Value| {
+        let mut ports = FakePorts::at(T0);
+        ports.answers = json!({ "owners": { "topic:a": { "taskId": "t", "projectId": "p" } }, "commentId": "id-9" });
+        let closed = RoutedAsks::default().answered_without_asker(db, &ports, "topic:a", std::slice::from_ref(question));
+        let calls = ports.calls.lock().unwrap();
+        (closed, calls.iter().filter_map(|c| c["comment"]["content"].as_str()).map(str::to_string).collect::<Vec<_>>())
+    };
+    let line = || (true, vec![ANSWERED_IN_CHAT_LINE.to_string()]);
+    let nothing = || (false, Vec::new());
+    let db = board();
+    ask(&db, &RoutedAsks::default(), 1, 1, &colour());
+    assert_eq!(told(&db, &json!({ "question": "Which size?" })), nothing(), "the card waits on another question");
+    assert_eq!(told(&db, &colour()), line());
+    // Somebody spoke after it: the thread waits on nothing any more.
+    say(&db, 2, 2, "user", "Blue", Vec::new());
+    assert_eq!(told(&db, &colour()), nothing());
+    // Written by the server of before an update, with other words on the buttons.
+    say(&db, 3, 3, "agent", "```question\nDomanda a meta' turno:  Which colour? Pick one.  Classe: decisione\n- Blue\n- Red\n```", Vec::new());
+    assert_eq!(told(&db, &colour()), line());
+    // The same words in an ordinary comment ask nothing.
+    say(&db, 4, 4, "agent", "I asked: Which colour? Pick one.", Vec::new());
+    assert_eq!(told(&db, &colour()), nothing());
 }
 
 #[test]

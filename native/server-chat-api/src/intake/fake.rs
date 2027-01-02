@@ -65,6 +65,14 @@ impl FakePort {
 #[allow(unused_variables)]
 impl IntakePort for FakePort {
     fn is_internal(&self) -> bool { self.flag("internal") }
+    fn reopen_if_auto_archived(&self, topic: &Value) -> Option<Value> {
+        self.flag("autoArchived").then(|| {
+            self.record("reopen", topic["id"].clone());
+            let mut open = topic.clone();
+            open["archived"] = false.into();
+            open
+        })
+    }
     fn agent_auth_ok(&self) -> bool { self.flag("agentAuth") }
     fn request_identity(&self) -> Value { self.world["identity"].clone() }
     fn parse_sender(&self, raw: &Value) -> Option<Value> { if raw.is_null() { None } else { self.some("sender") } }
@@ -199,6 +207,7 @@ impl IntakePort for FakePort {
     fn takes_steer(&self, key: &str) -> bool { self.world["steerTargets"][key] == Value::Bool(true) }
     fn steer_state(&self, key: &str, id: &str) -> Option<Value> { self.world["steerStates"].get(format!("{key} {id}")).cloned() }
     fn offer_steer(&self, key: &str, text: &str, meta: Value) -> Option<String> { self.record("steerMeta", meta); self.text("steerId") }
+    fn waiting_taken(&self, key: &str, id: &str, row_id: &str) { self.record("waitingTaken", json!([id, row_id])) }
     fn note_steer_message(&self, key: &str, id: &str, row_id: &str) { self.record("steerRow", json!(row_id)) }
     fn note_steer_failed(&self, key: &str, id: &str) { self.record("steerFailed", json!(id)) }
     fn steered_mark(&self, meta: &Value) -> Value { json!({ "kind": "steered" }) }

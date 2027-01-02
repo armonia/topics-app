@@ -93,6 +93,7 @@ const APP_WORKSPACE_EN = {
   'pair.origin.locale': 'From this computer',
   'pair.origin.lan': 'From your network',
   'pair.origin.internet': 'From outside',
+  'pair.origin.ignota': 'Unknown origin',
   'pair.verifyCode': 'Approve only if this code matches the one shown on that device.',
   'pair.mine': 'It is mine',
   'pair.whose': 'Whose is it?',
@@ -290,7 +291,6 @@ const APP_WORKSPACE_EN = {
   'folders.created': 'Folder “{name}” created',
   'folders.failed': 'The folder was not updated: {why}',
   'folders.working': '{n} working',
-  'folders.waiting': '{n} waiting for an answer',
   // The user sheet on the phone has two floors (A1): the root and the Topics
   // floor, which this row walks back from.
   // ── Terminal: the three states in which the pane is printing nothing.

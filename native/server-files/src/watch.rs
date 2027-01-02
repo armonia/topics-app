@@ -3,12 +3,12 @@
 //! without Bun. A front never builds one: Bun watches.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde_json::{json, Value};
@@ -16,6 +16,12 @@ use serde_json::{json, Value};
 use crate::{git, invalidate_file_tree, paths, Watch};
 
 const DEBOUNCE: Duration = Duration::from_millis(500);
+
+/// A window that shows a project asks for its status once a minute at least, frames or no
+/// frames (`useGitStatus.ts`): not asked for this long, no window shows it.
+const SHOWN_FOR: Duration = Duration::from_secs(90);
+/// The status of a project nobody looks at reads the whole repository too: once in this long.
+const UNSHOWN_EVERY: Duration = Duration::from_secs(60);
 
 /// The watcher of the project tree. It pushes `files:changed` and asks for a
 /// status refresh through [`Watchers::refresh`].
@@ -38,12 +44,19 @@ struct Git {
     told: HashMap<PathBuf, u64>,
     /// The last status computed of each folder.
     known: HashMap<PathBuf, Value>,
+    /// When a window last asked for the status of each folder.
+    asked: HashMap<PathBuf, Instant>,
+    /// When a change last had the status of each folder computed.
+    computed: HashMap<PathBuf, Instant>,
+    /// Folders nobody shows that changed, waiting for their minute.
+    waiting: HashSet<PathBuf>,
 }
 
 pub struct Watchers {
     publish: Box<dyn Fn(Value) + Send + Sync>,
     state: Mutex<Git>,
     trees: OnceLock<Box<dyn TreeWatch>>,
+    unshown_every: Duration,
 }
 
 /// The age of the commit stays out: it moves with the clock, not with the tree.
@@ -92,7 +105,11 @@ fn affects(git_dir: &Path, path: &Path) -> bool {
 impl Watchers {
     /// `publish` sends a frame to every client.
     pub fn new(publish: impl Fn(Value) + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self { publish: Box::new(publish), state: Mutex::default(), trees: OnceLock::new() })
+        Self::paced(publish, UNSHOWN_EVERY)
+    }
+
+    fn paced(publish: impl Fn(Value) + Send + Sync + 'static, unshown_every: Duration) -> Arc<Self> {
+        Arc::new(Self { publish: Box::new(publish), state: Mutex::default(), trees: OnceLock::new(), unshown_every })
     }
 
     /// Once, at wiring time.
@@ -117,6 +134,7 @@ impl Watchers {
     pub fn observe(self: &Arc<Self>, watch: &Watch, body: &[u8]) {
         match watch {
             Watch::GitDir(dir) => {
+                self.lock().asked.insert(dir.clone(), Instant::now());
                 // A window may read a state from the route without any frame: if the
                 // tree then goes back to the state last told, that is news for it.
                 if let Ok(status) = serde_json::from_slice::<Value>(body) {
@@ -165,9 +183,44 @@ impl Watchers {
         self.lock().generations.get(dir).copied().unwrap_or(0)
     }
 
+    /// How long the status of `dir` can wait: nothing when a window shows it, or when its
+    /// minute has passed.
+    fn can_wait(&self, dir: &Path) -> Option<Duration> {
+        let state = self.lock();
+        if state.asked.get(dir).is_some_and(|at| at.elapsed() < SHOWN_FOR) {
+            return None;
+        }
+        state.computed.get(dir).and_then(|at| self.unshown_every.checked_sub(at.elapsed())).filter(|left| !left.is_zero())
+    }
+
+    /// One round when the minute of `dir` is over, however many changes come before.
+    fn refresh_later(self: &Arc<Self>, dir: &Path, left: Duration) {
+        if !self.lock().waiting.insert(dir.to_path_buf()) {
+            return;
+        }
+        let (weak, root) = (Arc::downgrade(self), dir.to_path_buf());
+        let started = std::thread::Builder::new().name("git-later".into()).spawn(move || {
+            std::thread::sleep(left);
+            let Some(watchers) = weak.upgrade() else { return };
+            // False: the folder is watched no more.
+            if watchers.lock().waiting.remove(&root) {
+                watchers.refresh(&root, 0);
+            }
+        });
+        if let Err(error) = started {
+            self.lock().waiting.remove(dir);
+            eprintln!("[GitWatcher] {}: the status waits for the next change: {error}", dir.display());
+        }
+    }
+
     /// Computes the status and tells it, unless the tree moved on meanwhile or
-    /// nothing changed since the last frame. Blocks: not on an async thread.
-    pub fn refresh(&self, dir: &Path, requested: u64) {
+    /// nothing changed since the last frame. A project no window shows waits for its
+    /// minute. Blocks: not on an async thread.
+    pub fn refresh(self: &Arc<Self>, dir: &Path, requested: u64) {
+        if let Some(left) = self.can_wait(dir) {
+            return self.refresh_later(dir, left);
+        }
+        self.lock().computed.insert(dir.to_path_buf(), Instant::now());
         let target = requested.max(self.generation(dir));
         let Some(status) = git::refresh_status(dir).and_then(|body| serde_json::from_str::<Value>(&body).ok()) else { return };
         if target != self.generation(dir) {
@@ -227,6 +280,9 @@ impl Watchers {
         let removed = {
             let mut state = self.lock();
             state.told.remove(dir);
+            state.asked.remove(dir);
+            state.computed.remove(dir);
+            state.waiting.remove(dir);
             state.watched.remove(dir)
         };
         drop(removed);
@@ -255,7 +311,6 @@ fn debounce(watchers: &Weak<Watchers>, dir: &Path, changes: &mpsc::Receiver<u64>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     fn git(dir: &Path, args: &[&str]) {
         assert!(std::process::Command::new("git").args(args).current_dir(dir).output().expect("git runs").status.success(), "{args:?}");
@@ -324,6 +379,42 @@ mod tests {
         watchers.unwatch(&both);
         assert!(watchers.known().is_empty());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// @covers PERF-ROUNDS-02
+    #[test]
+    fn a_project_no_window_shows_is_read_once_in_its_time_and_at_once_when_shown() {
+        let dir = std::env::temp_dir().join(format!("topics-watch-unshown-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp folder");
+        git(&dir, &["init", "-q"]);
+        let (send, frames) = mpsc::channel::<Value>();
+        let send = Mutex::new(send);
+        let pace = Duration::from_secs(3);
+        let watchers = Watchers::paced(move |frame| drop(send.lock().unwrap_or_else(PoisonError::into_inner).send(frame)), pace);
+        // As the watcher of the tree does at every change.
+        let change = |name: &str| {
+            std::fs::write(dir.join(name), name).expect("write");
+            watchers.refresh(&dir, watchers.invalidate(&dir));
+        };
+        let files = |frame: &Value| frame["status"]["files"].as_array().map_or(0, Vec::len);
+
+        let began = Instant::now();
+        change("a");
+        assert_eq!(files(&frames.try_recv().expect("the first change is told at once")), 1);
+        change("b");
+        change("c");
+        assert!(frames.try_recv().is_err(), "nobody looks: the next round waits");
+        let later = frames.recv_timeout(Duration::from_secs(20)).expect("and comes by itself");
+        assert_eq!((files(&later), began.elapsed() >= pace), (3, true), "one round for both");
+        assert!(frames.try_recv().is_err());
+
+        // A window asks: from now on every change is told at once.
+        watchers.observe(&Watch::GitDir(dir.clone()), later["status"].to_string().as_bytes());
+        change("d");
+        assert_eq!(files(&frames.try_recv().expect("shown, told at once")), 4);
+        watchers.unwatch(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

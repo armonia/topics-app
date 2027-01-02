@@ -1,6 +1,8 @@
 /**
- * The Rust relay library against the TypeScript it was translated from: both run
- * here on the same inputs.
+ * The Rust relay library against the TypeScript it was translated from. The pure
+ * rules of `shared/relay-*.ts` run here on the same inputs; what the Bun server
+ * answered (client, proxy, configuration files, phone tool) is recorded in
+ * `parity.cases.json`, taken once from it.
  *
  *   cargo build --release --manifest-path native/server-relay/Cargo.toml
  *   bun test ./native/server-relay/parity.test.ts
@@ -22,14 +24,16 @@ import * as W from "../../shared/relay-ws";
 import * as C from "../../shared/relay-crypto";
 import * as I from "../../shared/relay-identita";
 import { creaOspiteHttp, creaOspiteWs, creaRelayFinto, SEGRETO_FINTO } from "../../shared/relay-fake";
-import { createHostProofSync, creaProxyTubo, creaRelayClient, type ProxyPipeDeps } from "../../scripts/lib/relay-client";
-import { leggiInstallationId, leggiRelayConfig, leggiRelaySegreto, leggiRelayUrl } from "../../server/services/relay-config";
-import { decodeProperties, encodeProperties } from "../../server/phone-sim/bplist";
-import { captureConsole, findInspectorSocket } from "../../server/phone-sim/ios-inspector";
-import { BACKEND_NOTES, phoneTest, pickBackend, webkitScript, type PhoneEnv } from "../../server/phone-sim/phone-sim";
+import { recordedCases } from "../recorded";
 import { startDriver } from "./driver";
 
 const driver = startDriver();
+const cases = recordedCases(import.meta.path);
+/** A case key: the question and its input, cut short (with a digest) when long. */
+const keyOf = (fn: string, input: unknown) => {
+  const text = JSON.stringify(input) ?? "undefined";
+  return `${fn} ${text.length <= 80 ? text : `${text.slice(0, 60)}… ${createHash("sha1").update(text).digest("hex").slice(0, 10)}`}`;
+};
 const scratch = mkdtempSync(join(tmpdir(), "relay-parity-"));
 afterAll(() => {
   driver.stop();
@@ -48,6 +52,11 @@ async function same<T>(fn: string, inputs: T[], bun: (i: T) => unknown, args: (i
     const expected = JSON.parse(JSON.stringify(nul(await bun(input))));
     expect({ input, got: await driver.ask(fn, args(input)) }).toEqual({ input, got: expected });
   }
+}
+
+/** `same` for the questions whose reference was the Bun server: its answers are recorded. */
+async function sameAsRecorded<T>(fn: string, inputs: T[], args: (i: T) => Record<string, unknown>) {
+  await same(fn, inputs, (i) => cases.take(keyOf(fn, i)), args);
 }
 
 // ── The protocol ────────────────────────────────────────────────────────────
@@ -270,30 +279,34 @@ describe("envelopes and identity", () => {
   });
 
   test("the host proof is accepted across the two", async () => {
-    const bunId = await I.createRelayIdentity();
-    const rustId = await driver.ask<{ relayId: string; segreto: string }>("createIdentity");
     const now = 1_800_000_000_000;
+    // Two throwaway identities, one made by each side, with the proof Bun signed for each.
+    type Signed = { relayId: string; segreto: string; proof: string };
+    const bunId = cases.take<Signed>("proof of a key made by Bun");
+    const rustId = cases.take<Signed>("proof of a key made by Rust");
+    const freshId = await driver.ask<{ relayId: string; segreto: string }>("createIdentity");
+    const freshProof = await driver.ask<string>("createHostProof", { secret: freshId.segreto, relayId: freshId.relayId, now });
+    expect(await I.verifyHostProof(freshProof, freshId.relayId, now)).toBe(true);
     for (const id of [bunId, rustId]) {
       const fromRust = await driver.ask<string>("createHostProof", { secret: id.segreto, relayId: id.relayId, now });
-      const fromBun = createHostProofSync(id.segreto, id.relayId, now);
-      for (const proof of [fromRust, fromBun]) {
+      for (const proof of [fromRust, id.proof]) {
         expect(await I.verifyHostProof(proof, id.relayId, now)).toBe(true);
         expect(await driver.ask("verifyHostProof", { raw: proof, relayId: id.relayId, now })).toBe(true);
       }
       // ECDSA signatures are random: everything before the signature is equal.
-      expect(fromRust.split(".").slice(0, 2)).toEqual(fromBun.split(".").slice(0, 2));
+      expect(fromRust.split(".").slice(0, 2)).toEqual(id.proof.split(".").slice(0, 2));
     }
-    const proof = createHostProofSync(bunId.segreto, bunId.relayId, now);
+    const proof = bunId.proof;
     const [t, pk, sig] = proof.split(".");
-    const cases = [
+    const refused = [
       { raw: proof, relayId: bunId.relayId, now: now + 60_001 }, { raw: proof, relayId: bunId.relayId, now: now - 30_001 },
       { raw: proof, relayId: rustId.relayId, now }, { raw: proof, relayId: "bad id", now }, { raw: "x", relayId: bunId.relayId, now },
       { raw: `0${t}.${pk}.${sig}`, relayId: bunId.relayId, now }, { raw: `${t}.${pk}.${"A".repeat(86)}`, relayId: bunId.relayId, now },
       { raw: `${t}.${"A".repeat(122)}.${sig}`, relayId: bunId.relayId, now },
     ];
-    await same("verifyHostProof", cases, (c) => I.verifyHostProof(c.raw, c.relayId, c.now), (c) => c);
+    await same("verifyHostProof", refused, (c) => I.verifyHostProof(c.raw, c.relayId, c.now), (c) => c);
     expect(await driver.ask("createHostProof", { secret: "bm90IGEga2V5", relayId: "x", now })).toBeNull();
-    expect(() => createHostProofSync("bm90IGEga2V5", "x", now)).toThrow();
+    expect(cases.take("Bun refuses to sign with a broken key")).toBe(true);
     await same("relayIdFromDigest", ["", "00".repeat(32), "ff".repeat(32)], (h) => I.relayIdFromDigest(unhex(h)), (h) => ({ hex: h }));
     await same("hostProofPayload", [{ relayId: "a", now: 0 }, { relayId: "é", now }], (c) => hex(I.hostProofPayload(c.relayId, c.now)), (c) => c);
     await same("encodeHostProof", [{ pk: "", sig: "", now: 1 }, { pk: "fbff", sig: "00", now }], (c) => I.encodeHostProof(c.now, unhex(c.pk), unhex(c.sig)), (c) => c);
@@ -307,7 +320,6 @@ describe("relay configuration", () => {
     const state = mkdtempSync(join(scratch, `${name}-`));
     return { state, secrets: join(state, ".topics-secrets") };
   };
-  const bunConfig = (state: string, url?: string) => leggiRelayConfig({ TOPICS_RELAY_URL: url }, state);
   const rustConfig = (d: { state: string; secrets: string }, url?: string) =>
     driver.ask<{ value: { baseUrl: string | null; installationId: string; relayId: string }; warnings: number }>("relayConfig", { ...d, url });
   const listing = (d: { state: string; secrets: string }) => ({
@@ -315,23 +327,40 @@ describe("relay configuration", () => {
     secrets: existsSync(d.secrets) && statSync(d.secrets).isDirectory() ? readdirSync(d.secrets).map((f) => f.replace(/\d{10,}/, "N")).sort() : null,
   });
 
+  /** The key files of a state folder, path and content. */
+  const filesOf = (d: { state: string; secrets: string }) =>
+    Object.fromEntries((readdirSync(d.state, { recursive: true }) as string[]).filter((f) => statSync(join(d.state, f)).isFile()).sort().map((f) => [f.replaceAll("\\", "/"), readFileSync(join(d.state, f), "utf8")]));
+  /** The same files with the values drawn at random replaced by their names: the format. */
+  const formatOf = (files: Record<string, string>, drawn: Record<string, string>) =>
+    Object.fromEntries(Object.entries(files).map(([path, text]) => [path, Object.entries(drawn).reduce((out, [name, value]) => out.replaceAll(value, `<${name}>`), text)]));
+
   test("the URL setting", async () => {
     const urls = [undefined, "", "  ", "https://r.test", "https://r.test/", "HTTP://R.Test:80/a/", "https://u:p@r.test:444/a/b/?q#f", "ftp://r.test", "ws://r.test", "nonsense", " https://é.test/x \u00a0", "http://[::1]:9/", "https://r.test//"];
-    await same("relayUrl", urls, (u) => leggiRelayUrl({ TOPICS_RELAY_URL: u }), (raw) => ({ raw }));
+    await sameAsRecorded("relayUrl", urls, (raw) => ({ raw }));
   });
 
+  /** What Bun wrote on a fresh state folder, and what it read back from it. */
+  type Written = { config: { installationId: string; relayId: string }; secret: string; files: Record<string, string>; listing: unknown };
+  const writtenByBun = () => cases.take<Written>("state written by Bun");
+
   test("the keys are read and written by both", async () => {
+    const bun = writtenByBun();
     // Written by Bun, read by Rust.
     const a = dirs("a");
-    const written = await bunConfig(a.state, "https://r.test/");
-    expect((await rustConfig(a, "https://r.test/")).value).toEqual(written);
-    expect((await driver.ask<{ value: string }>("relaySecret", a)).value).toBe(await leggiRelaySegreto(a.state));
-    // Written by Rust, read by Bun.
+    mkdirSync(a.secrets, { mode: 0o700 });
+    for (const [path, text] of Object.entries(bun.files)) writeFileSync(join(a.state, path), text, { mode: 0o600 });
+    expect((await rustConfig(a, "https://r.test/")).value).toEqual(bun.config as never);
+    expect((await driver.ask<{ value: string }>("relaySecret", a)).value).toBe(bun.secret);
+    // Written by Rust, in the format Bun writes (and so reads).
     const b = dirs("b");
     const fromRust = (await rustConfig(b)).value;
-    expect(await bunConfig(b.state)).toEqual(fromRust);
-    expect(await I.verifyHostProof(createHostProofSync(await leggiRelaySegreto(b.state), fromRust.relayId), fromRust.relayId)).toBe(true);
-    expect(listing(b)).toEqual(listing(a));
+    expect((await rustConfig(b)).value).toEqual(fromRust);
+    const secret = (await driver.ask<{ value: string }>("relaySecret", b)).value;
+    expect(formatOf(filesOf(b), { installationId: fromRust.installationId, relayId: fromRust.relayId, secret }))
+      .toEqual(formatOf(bun.files, { installationId: bun.config.installationId, relayId: bun.config.relayId, secret: bun.secret }));
+    const proof = await driver.ask<string>("createHostProof", { secret, relayId: fromRust.relayId, now: Date.now() });
+    expect(await I.verifyHostProof(proof, fromRust.relayId)).toBe(true);
+    expect(listing(b)).toEqual(bun.listing as never);
     expect(fromRust.installationId).toMatch(/^[0-9a-f]{24}$/);
     if (process.platform !== "win32") {
       expect(statSync(b.secrets).mode & 0o777).toBe(0o700);
@@ -358,102 +387,25 @@ describe("relay configuration", () => {
       return d;
     };
     for (const kind of ["corrupt", "legacy", "unreadable", "not-a-folder"]) {
-      const [bun, rust] = [prepare(kind), prepare(kind)];
-      const warn = console.warn;
-      let warnings = 0;
-      console.warn = () => { warnings += 1; };
-      const expected = await bunConfig(bun.state).finally(() => { console.warn = warn; });
+      const bun = cases.take<{ value: unknown; idLength: number; warnings: number; files: unknown }>(`files ${kind}`);
+      const rust = prepare(kind);
       const got = await rustConfig(rust);
-      if (kind === "legacy") expect(got.value).toEqual(expected);
-      expect(got.value.installationId.length).toBe(expected.installationId.length);
-      expect({ kind, warnings: got.warnings, files: listing(rust) }).toEqual({ kind, warnings, files: listing(bun) });
+      if (kind === "legacy") expect(got.value).toEqual(bun.value as never);
+      expect(got.value.installationId.length).toBe(bun.idLength);
+      expect({ kind, warnings: got.warnings, files: listing(rust) }).toEqual({ kind, warnings: bun.warnings, files: bun.files as never });
     }
     const c = dirs("id");
-    expect((await driver.ask<{ value: string }>("installationId", c)).value).toBe(leggiInstallationId(c.state));
+    const id = (await driver.ask<{ value: string }>("installationId", c)).value;
+    const bun = writtenByBun();
+    const idFile = ".topics-secrets/installation-id";
+    expect(filesOf(c)[idFile]!.trim()).toBe(id);
+    expect(formatOf(filesOf(c), { installationId: id })[idFile]).toBe(formatOf(bun.files, { installationId: bun.config.installationId })[idFile]!);
   });
 });
 
 // ── The proxy, against a scripted local side ────────────────────────────────
 
 type Step = Record<string, unknown> & { do: string };
-
-/** `creaProxyTubo` with a fake `fetch` and fake sockets, journalling what the Rust driver journals. */
-async function bunScenario(options: Record<string, unknown>, steps: Step[]) {
-  const journal: unknown[] = [];
-  let nextId = 1;
-  interface Req { resolve(r: Response): void; reject(e: Error): void; body?: ReadableStreamDefaultController<Uint8Array> }
-  const requests = new Map<number, Req>();
-  const sockets = new Map<number, Record<string, any>>();
-  const fetchLocale = ((url: URL, init: RequestInit) => {
-    const id = nextId++;
-    const headers = new Headers(init.headers);
-    const body = init.body === undefined ? null : hex(typeof init.body === "string" ? new TextEncoder().encode(init.body) : (init.body as Uint8Array));
-    journal.push(["fetch", id, init.method, url.toString(), [...headers], body]);
-    return new Promise<Response>((resolve, reject) => {
-      const req: Req = { resolve, reject };
-      requests.set(id, req);
-      init.signal!.addEventListener("abort", () => {
-        journal.push(["cancel", id]);
-        req.body?.error(new Error("aborted"));
-        reject(new Error("aborted"));
-      });
-    });
-  }) as never;
-  const apriSocketLocale = ((url: string, o: { intestazioni: [string, string][]; protocolli: string[] }) => {
-    const id = nextId++;
-    journal.push(["socket", id, url, Object.entries(Object.fromEntries(o.intestazioni)), o.protocolli]);
-    if (options.socketThrows) throw new Error("no socket");
-    const s: Record<string, any> = {
-      readyState: 0, protocol: "",
-      send: (d: string | Uint8Array) => journal.push(["ws-send", id, wire(d)]),
-      close: (c?: number, r?: string) => journal.push(["ws-close", id, c === undefined ? null : [c, r]]),
-    };
-    sockets.set(id, s);
-    return s;
-  }) as never;
-  const proxy = creaProxyTubo({
-    portaTunnel: null, ...options,
-    invia: (sid, payload) => journal.push(["frame", sid, payload]),
-    fetchLocale, apriSocketLocale,
-    ...(options.max !== undefined ? { max: options.max as number } : {}),
-  } as ProxyPipeDeps);
-  const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0)); };
-  for (const step of steps) {
-    const sid = step.sid as string;
-    const id = step.id as number;
-    const s = sockets.get(id);
-    switch (step.do) {
-      case "joined": proxy.ospiteEntrato(sid, step.role as never); break;
-      case "left": proxy.ospiteUscito(sid); break;
-      case "closeAll": proxy.chiudiTutto(); break;
-      case "frame": { const f = P.leggiFrame(step.frame); if (f) proxy.riceviFrame(sid, f); break; }
-      case "head": {
-        const req = requests.get(id);
-        const pairs = step.headers as [string, string][];
-        req?.resolve({
-          status: step.status as number,
-          headers: Object.assign(new Headers(pairs), {}),
-          body: new ReadableStream<Uint8Array>({ start: (c) => { req.body = c; } }),
-        } as Response);
-        break;
-      }
-      case "chunk": try { requests.get(id)?.body?.enqueue(unhex(step.hex as string)); } catch { /* cancelled */ } break;
-      case "end": try { requests.get(id)?.body?.close(); } catch { /* cancelled */ } break;
-      case "fail": {
-        const req = requests.get(id);
-        if (req?.body) { try { req.body.error(new Error("broken")); } catch { /* cancelled */ } } else req?.reject(new Error("unreachable"));
-        break;
-      }
-      case "wsopen": if (s) { s.readyState = 1; s.protocol = step.protocol ?? ""; s.onopen?.(); } break;
-      case "wsmsg": if (s) { const d = unwire(step.data as never); s.onmessage?.({ data: typeof d === "string" ? d : d.buffer }); } break;
-      case "wserror": if (s) { s.readyState = 3; s.onerror?.(); s.onclose?.({ code: 1006, reason: "" }); } break;
-      case "wsclose": if (s) { s.readyState = 3; s.onclose?.({ code: step.code, reason: step.reason }); } break;
-      case "state": journal.push(["state", proxy.sessioniAperte(), proxy.__inVolo(sid), proxy.__socket(sid), proxy.__ruolo(sid)]); break;
-    }
-    await settle();
-  }
-  return journal;
-}
 
 /** Guest side helpers to write scripts. */
 const frame = (f: unknown, sid = "s1"): Step => ({ do: "frame", sid, frame: f });
@@ -569,9 +521,9 @@ const SCENARIOS: Record<string, { options?: Record<string, unknown>; steps: Step
 describe("the proxy of the pipe", () => {
   for (const [name, { options = {}, steps }] of Object.entries(SCENARIOS)) {
     test(name, async () => {
-      const expected = await bunScenario(options, steps);
+      const expected = cases.take<unknown[]>(`proxy: ${name}`);
       if (process.env.DUMP === name) console.log(expected.map((e) => JSON.stringify(e)).join("\n"), "\n----\n", ((await driver.ask("proxy", { options, steps })) as unknown[]).map((e) => JSON.stringify(e)).join("\n"));
-      expect(await driver.ask("proxy", { options, steps })).toEqual(JSON.parse(JSON.stringify(expected)));
+      expect(await driver.ask("proxy", { options, steps })).toEqual(expected);
       expect(expected.length).toBeGreaterThan(0);
     });
   }
@@ -687,20 +639,6 @@ const LINKS = {
 } as const;
 
 type Start = (o: { baseUrl: string; relayId: string; secret: string; port: number; tls?: boolean }) => Promise<Running>;
-
-const startBun: Start = async (o) => {
-  const opened: string[] = [];
-  const c = creaRelayClient({
-    baseUrl: o.baseUrl, relayId: o.relayId, segreto: o.secret, portaTunnel: o.port, tunnelTls: o.tls ?? false,
-    ...(o.tls ? { fetchLocale: ((u: URL, init?: RequestInit) => fetch(u, { ...init, tls: { rejectUnauthorized: false } } as never)) as never } : {}),
-    trovaLink: (ref) => (ref in LINKS ? { ref, ...LINKS[ref as keyof typeof LINKS] } : null),
-    serviRisorsa: async (l) => ({ status: 200, body: { id: l.resourceId } }),
-    segnaApertura: (ref) => opened.push(ref),
-    listActiveShareRefs: () => ["good"],
-  });
-  c.avvia();
-  return { connected: async () => c.collegato(), sessions: async () => c.__sessioni(), stop: async () => c.ferma(), opened: async () => opened };
-};
 
 const startRust: Start = async (o) => {
   const started = await driver.ask("clientStart", {
@@ -856,7 +794,7 @@ async function session(start: Start) {
 
 describe("the client against the fake relay", () => {
   test("requests, sockets, share links, reconnection and stop look the same", async () => {
-    const bun = await session(startBun);
+    const bun = cases.take<Record<string, unknown>>("client session");
     const rust = await session(startRust);
     for (const key of Object.keys(bun)) expect({ [key]: rust[key] }).toEqual({ [key]: bun[key] });
     expect(Object.keys(rust)).toEqual(Object.keys(bun));
@@ -888,16 +826,16 @@ describe("the client against the fake relay", () => {
       relay.stop();
       return { status, closed };
     };
-    const bun = await run(startBun);
+    const bun = cases.take<{ status?: number; closed: unknown }>("client over TLS");
     expect(bun.status).toBe(404);
     expect((bun.closed as unknown[])[2]).toBe(502);
     expect(await run(startRust)).toEqual(bun);
   }, 60_000);
 
   test("a client with a key that cannot sign refuses to start", async () => {
-    expect(await driver.ask("clientStart", { baseUrl: "http://127.0.0.1:9", relayId: "x", secret: "bm90IGEga2V5" })).not.toBe(true);
-    const c = creaRelayClient({ baseUrl: "http://127.0.0.1:9", relayId: "x", segreto: "bm90IGEga2V5", trovaLink: () => null, serviRisorsa: async () => ({ status: 200, body: {} }), segnaApertura: () => {} });
-    expect(() => c.avvia()).toThrow();
+    const bunRefuses = cases.take<boolean>("Bun client refuses a broken key");
+    expect((await driver.ask("clientStart", { baseUrl: "http://127.0.0.1:9", relayId: "x", secret: "bm90IGEga2V5" })) !== true).toBe(bunRefuses);
+    expect(bunRefuses).toBe(true);
   });
 });
 
@@ -926,25 +864,26 @@ describe("phone: property lists", () => {
   };
 
   test("encoding gives the same bytes, decoding the same values", async () => {
-    await same("encodePlist", VALUES, (v) => hex(encodeProperties(revive(v))), (value) => ({ value }));
-    const encoded = VALUES.map((v) => hex(encodeProperties(revive(v))));
-    await same("decodePlist", encoded, (h) => plain(decodeProperties(Buffer.from(h, "hex"))), (h) => ({ hex: h }));
+    await sameAsRecorded("encodePlist", VALUES, (value) => ({ value }));
+    const encoded: string[] = [];
+    for (const v of VALUES) encoded.push(cases.take(keyOf("plist bytes", v)));
+    await sameAsRecorded("decodePlist", encoded, (h) => ({ hex: h }));
   });
 
   test("what cannot be encoded or decoded", async () => {
     for (const value of ["x".repeat(70_000), 1e300]) {
-      expect(() => encodeProperties(value)).toThrow();
+      expect(cases.take(keyOf("Bun refuses to encode", value))).toBe(true);
       expect(await driver.ask("encodePlist", { value })).toHaveProperty("error");
     }
-    const one = encodeProperties("a");
+    const one = Buffer.from(cases.take<string>("plist bytes of a"), "hex");
     const badTag = Buffer.from(one);
     badTag[8] = 0x70;
-    for (const [bytes, error] of [[Buffer.from("nope"), "not a binary plist"], [badTag, "unsupported plist tag 7"]] as const) {
-      expect(() => decodeProperties(bytes)).toThrow(error);
+    for (const bytes of [Buffer.from("nope"), badTag]) {
+      const error = cases.take<string>(`Bun's decoding error ${hex(bytes)}`);
       expect(await driver.ask("decodePlist", { hex: hex(bytes) })).toEqual({ error });
     }
     // Truncated or hostile input is an error in Rust, never a crash.
-    const loop = Buffer.from(encodeProperties([1]));
+    const loop = Buffer.from(cases.take<string>("plist bytes of a list"), "hex");
     loop[9] = 0;
     for (const bytes of [Buffer.from("bplist00"), one.subarray(0, 20), loop]) expect(await driver.ask("decodePlist", { hex: hex(bytes) })).toHaveProperty("error");
   });
@@ -952,41 +891,52 @@ describe("phone: property lists", () => {
 
 describe.skipIf(process.platform === "win32")("phone: the Web Inspector", () => {
   type Pages = Record<string, { WIRURLKey?: string }>;
+  // The fake inspector speaks the protocol through a second driver: its codec is
+  // held to Bun's recorded bytes by the property list tests above.
+  const codec = startDriver();
+  afterAll(() => codec.stop());
   function inspector(pages: Pages, name: string) {
     const path = join(scratch, `${name}.sock`);
     rmSync(path, { force: true });
     const received: unknown[] = [];
     const server = createServer((socket) => {
       let inbox = Buffer.alloc(0);
-      const send = (__selector: string, __argument: Record<string, unknown>) => {
-        const body = encodeProperties({ __selector, __argument });
+      // One chain for what goes out and what comes in: the codec answers later.
+      let chain = Promise.resolve();
+      const then = (step: () => Promise<void>) => { chain = chain.then(step); };
+      const send = (__selector: string, __argument: Record<string, unknown>) => then(async () => {
+        const body = unhex(await codec.ask<string>("encodePlist", { value: { __selector, __argument } }));
         const size = Buffer.alloc(4);
         size.writeUInt32BE(body.length);
         socket.write(Buffer.concat([size, body]));
-      };
-      const sent = (j: unknown) => send("_rpc_applicationSentData:", { WIRMessageDataKey: Buffer.from(typeof j === "string" ? j : JSON.stringify(j)) });
+      });
+      const sent = (j: unknown) => send("_rpc_applicationSentData:", { WIRMessageDataKey: { $data: Buffer.from(typeof j === "string" ? j : JSON.stringify(j)).toString("hex") } });
       const dispatch = (m: unknown) => sent({ method: "Target.dispatchMessageFromTarget", params: { message: JSON.stringify(m) } });
+      const read = async (bytes: Buffer) => {
+        const m = await codec.ask<any>("decodePlist", { hex: hex(bytes) });
+        const { WIRConnectionIdentifierKey, WIRSenderKey, WIRSocketDataKey, ...rest } = m.__argument;
+        const inner = WIRSocketDataKey ? JSON.parse(Buffer.from(WIRSocketDataKey.$data, "hex").toString()) : undefined;
+        received.push([m.__selector, rest, inner]);
+        if (m.__selector === "_rpc_getConnectedApplications:") {
+          send("_rpc_applicationSentListing:", { WIRApplicationIdentifierKey: "PID:1", WIRListingKey: pages });
+        } else if (m.__selector === "_rpc_forwardSocketSetup:") {
+          sent("not json");
+          sent({ method: "Target.targetCreated", params: { targetInfo: { type: "page", targetId: "page-1" } } });
+        } else if (inner && JSON.parse(inner.params.message).method === "Runtime.enable") {
+          dispatch({ method: "Console.messageAdded", params: { message: { level: "warning", text: "hello é", url: "http://x/a.js", line: 3 } } });
+          dispatch({ method: "Console.messageAdded", params: { message: { url: "http://x", line: 0 } } });
+          dispatch({ method: "Runtime.exceptionThrown", params: { exceptionDetails: { text: "boom" } } });
+          dispatch({ method: "Runtime.exceptionThrown", params: {} });
+          sent({ method: "Target.dispatchMessageFromTarget", params: { message: "{" } });
+        }
+      };
       socket.on("data", (d) => {
         inbox = Buffer.concat([inbox, d as Buffer]);
         while (inbox.length >= 4 && inbox.length >= 4 + inbox.readUInt32BE(0)) {
           const n = inbox.readUInt32BE(0);
-          const m = decodeProperties(inbox.subarray(4, 4 + n)) as any;
+          const bytes = inbox.subarray(4, 4 + n);
           inbox = inbox.subarray(4 + n);
-          const { WIRConnectionIdentifierKey, WIRSenderKey, WIRSocketDataKey, ...rest } = m.__argument;
-          const inner = WIRSocketDataKey ? JSON.parse(WIRSocketDataKey.toString()) : undefined;
-          received.push([m.__selector, rest, inner]);
-          if (m.__selector === "_rpc_getConnectedApplications:") {
-            send("_rpc_applicationSentListing:", { WIRApplicationIdentifierKey: "PID:1", WIRListingKey: pages });
-          } else if (m.__selector === "_rpc_forwardSocketSetup:") {
-            sent("not json");
-            sent({ method: "Target.targetCreated", params: { targetInfo: { type: "page", targetId: "page-1" } } });
-          } else if (inner && JSON.parse(inner.params.message).method === "Runtime.enable") {
-            dispatch({ method: "Console.messageAdded", params: { message: { level: "warning", text: "hello é", url: "http://x/a.js", line: 3 } } });
-            dispatch({ method: "Console.messageAdded", params: { message: { url: "http://x", line: 0 } } });
-            dispatch({ method: "Runtime.exceptionThrown", params: { exceptionDetails: { text: "boom" } } });
-            dispatch({ method: "Runtime.exceptionThrown", params: {} });
-            sent({ method: "Target.dispatchMessageFromTarget", params: { message: "{" } });
-          }
+          then(() => read(bytes));
         }
       });
       socket.on("error", () => {});
@@ -1008,7 +958,7 @@ describe.skipIf(process.platform === "win32")("phone: the Web Inspector", () => 
         server.close();
         return { result, received: server.received };
       };
-      const bun = await run((p) => captureConsole(p, opts).catch((e) => ({ error: (e as Error).message })), "bun");
+      const bun = cases.take(`capture: ${name}`);
       const rust = await run((socket) => driver.ask("capture", { socket, ...opts }), "rust");
       expect(JSON.parse(JSON.stringify(rust))).toEqual(JSON.parse(JSON.stringify(bun)));
     }, 40_000);
@@ -1016,7 +966,7 @@ describe.skipIf(process.platform === "win32")("phone: the Web Inspector", () => 
 
   test("no socket is an error for both", async () => {
     const socket = join(scratch, "missing.sock");
-    await expect(captureConsole(socket, { seconds: 1, reload: false })).rejects.toThrow();
+    expect(cases.take("Bun capture without a socket fails")).toBe(true);
     expect(await driver.ask("capture", { socket, seconds: 1 })).toHaveProperty("error");
   });
 });
@@ -1031,35 +981,6 @@ describe("phone: the tool", () => {
     load?: number;
     inspector?: { error?: string; page?: string; lines?: string[] };
     calls: Array<Record<string, unknown>>;
-  }
-
-  async function bunPhone(q: Q & { mediaDir: string; stateDir: string }) {
-    const journal: unknown[] = [];
-    const env: PhoneEnv = {
-      platform: q.platform as NodeJS.Platform,
-      run: async (cmd, o) => {
-        journal.push(["run", cmd, o?.timeoutMs ?? null, o?.stdoutFile !== undefined]);
-        const rule = q.rules?.find((r) => cmd.join(" ").includes(r.match));
-        if (rule?.throws) throw new Error(rule.throws);
-        return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "", stderr: rule?.stderr ?? "" };
-      },
-      spawn: (cmd, max) => { journal.push(["spawn", cmd, max]); return 999_999_999; },
-      mediaDir: q.mediaDir, stateDir: q.stateDir, now: () => 1,
-      hasPlaywrightWebkit: async () => q.webkit ?? false,
-      playwrightModule: () => q.playwright ?? null,
-      sleep: async (s) => { journal.push(["sleep", s]); },
-      loadPerCore: () => q.load ?? null,
-      ...(q.inspector ? {
-        inspectConsole: async (udid, o) => {
-          journal.push(["inspect", udid, o.url ?? null, o.seconds, o.reload]);
-          if (q.inspector!.error) throw new Error(q.inspector!.error);
-          return { page: q.inspector!.page ?? "", lines: q.inspector!.lines ?? [] };
-        },
-      } : {}),
-    };
-    const replies: string[] = [];
-    for (const call of q.calls) replies.push(await phoneTest(env, call as never));
-    return { replies, journal };
   }
 
   const booted: Rule[] = [
@@ -1111,9 +1032,9 @@ describe("phone: the tool", () => {
       const run = async (who: string, ask: (full: Q & { mediaDir: string; stateDir: string }) => Promise<unknown>) => {
         const dir = mkdtempSync(join(scratch, `${who}-phone-`));
         const out = await ask({ ...q, mediaDir: join(dir, "m"), stateDir: join(dir, "s") });
-        return JSON.parse(JSON.stringify(out).replaceAll(JSON.stringify(dir).slice(1, -1), "DIR"));
+        return JSON.parse(JSON.stringify(out).replaceAll(JSON.stringify(dir).slice(1, -1), "DIR").replaceAll(JSON.stringify(tmpdir()).slice(1, -1), "TMP"));
       };
-      const bun = await run("bun", bunPhone);
+      const bun = cases.take(`phone: ${name}`);
       const rust = await run("rust", (full) => driver.ask("phoneTest", full as never));
       expect(rust).toEqual(bun);
     });
@@ -1124,20 +1045,14 @@ describe("phone: the tool", () => {
       { platform: "linux" }, { platform: "linux", webkit: true }, { platform: "darwin", rules: booted }, { platform: "linux", backend: "cloud" },
       { platform: "linux", backend: "ios-simulator" }, { platform: "linux", device: "android" },
     ];
-    await same("pickBackend", picks, (q: any) => pickBackend({
-      platform: q.platform, hasPlaywrightWebkit: async () => q.webkit ?? false,
-      run: async (cmd: string[]) => ({ code: 0, stderr: "", stdout: q.rules?.find((r: Rule) => cmd.join(" ").includes(r.match))?.stdout ?? "" }),
-    } as unknown as PhoneEnv, q.backend, q.device), (q) => q);
-    expect(await driver.ask("backendNotes")).toEqual(BACKEND_NOTES);
-    await same("webkitScript", [{ url: 'http://x/"\\\n', out: "/o.png", waitMs: 0, playwright: "/pw" }, { url: "u", out: "é", waitMs: 1500, playwright: "p" }], (a) => webkitScript(a.url, a.out, a.waitMs, a.playwright), (a) => a);
+    await sameAsRecorded("pickBackend", picks, (q) => q);
+    expect(await driver.ask("backendNotes")).toEqual(cases.take("backend notes"));
+    await sameAsRecorded("webkitScript", [{ url: 'http://x/"\\\n', out: "/o.png", waitMs: 0, playwright: "/pw" }, { url: "u", out: "é", waitMs: 1500, playwright: "p" }], (a) => a);
     const lsof: Rule = { match: "lsof", stdout: "p11\nn/private/other.sock\np22\nn/x/com.apple.webinspectord_sim.socket\np33\nn/y/com.apple.webinspectord_sim.socket\n" };
     const sockets = [
       { udid: "U1", rules: [lsof, { match: "-p 22", stdout: "launchd_sim /d/U0" }, { match: "-p 33", stdout: "launchd_sim /d/U1" }] },
       { udid: "U9", rules: [lsof] }, { udid: "U1", rules: [{ match: "lsof", code: 1 }] },
     ];
-    await same("findSocket", sockets, (q) => findInspectorSocket(async (cmd) => {
-      const rule = (q.rules as Rule[]).find((r) => cmd.join(" ").includes(r.match));
-      return { code: rule?.code ?? 0, stdout: rule?.stdout ?? "" };
-    }, q.udid), (q) => q);
+    await sameAsRecorded("findSocket", sockets, (q) => q);
   });
 });

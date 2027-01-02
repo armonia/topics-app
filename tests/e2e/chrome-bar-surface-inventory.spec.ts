@@ -35,10 +35,10 @@
  *    the spread rises and this case goes red naming the row: the table would
  *    have started describing an app that no longer exists.
  *
- * The same 0.0005 floor separates the two verdicts, and it is deliberate that it
- * is one constant: the chat spec fails BELOW it (nothing passing under means it
- * is measuring the flat cell background, which is how a clipped transcript
- * hid for weeks) and these cases fail ABOVE it. One line, read from both sides.
+ * The same 0.0005 floor for every row, and ABOVE it is always red. What differs is
+ * why it is still: an excluded row has nothing behind the bar, and one that scrolls
+ * there is behind the full ground of the row (CHROME-UNDER-02, 1/1). The second is
+ * asked first whether something went behind, or a clipped page would pass for it.
  */
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
 import { goToApp } from "./helpers";
@@ -49,6 +49,7 @@ import { AA_TESTO } from "./helpers/contrast";
 import {
   BACKDROP_SPREAD_FLOOR,
   TAB_LABELS,
+  expectContentBehindBar,
   setTheme,
   sweepChromeLabels,
 } from "./helpers/chrome-contrast";
@@ -377,12 +378,12 @@ test.describe("L'inventario delle superfici sotto la barra di chrome", () => {
         });
 
         if (surface.scrollsUnderChrome) {
-          // Under a card or beside it: a pale page behind a nearly full card
-          // moves the label's ground by less than a level.
+          // Under a card or beside it: the page is behind the row's full ground (CHROME-UNDER-02).
+          await expectContentBehindBar(page, surface.id);
           expect(
             Math.max(sweep.spread, sweep.spreadBarra),
-            `la riga «${surface.id}» dice che il contenuto passa sotto il vetro, ma il fondale non cambia mai durante la passata`,
-          ).toBeGreaterThan(BACKDROP_SPREAD_FLOOR);
+            `the row «${surface.id}» goes behind the bar and is read through it: its ground is missing or not full`,
+          ).toBeLessThanOrEqual(BACKDROP_SPREAD_FLOOR);
         } else {
           expect(
             sweep.spread,

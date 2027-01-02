@@ -16,6 +16,11 @@ A return that took more than 700 ms to answer, or that the person followed with 
 resize within ten seconds, SHALL leave one line in the server log with the answer
 time, the minutes away and the number of resizes, and no address or title.
 
+The desktop shell SHALL do the same, once, for any caller that shows a pane: it
+resizes when the page answers, within a minute, and not on a delay. One second
+after the show it SHALL write how many surfaces the page holds, how many are
+empty and whether the page is suspended, without changing them.
+
 #### Scenario: coming back to a tab
 - **GIVEN** a page hidden behind another tab
 - **WHEN** its tab is shown again

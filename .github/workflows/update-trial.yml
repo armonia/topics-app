@@ -1,0 +1,140 @@
+name: Update trial
+
+# Does the published app update ITSELF to a given release (a draft too) with its
+# data intact? scripts/update-trial/update-trial.ts: installs the published
+# packages, fills them with data, lets the app's own updater work against this
+# release's `latest.json`, and checks what is running afterwards.
+#
+# By hand:
+#   gh workflow run update-trial.yml --ref <branch> -f to=tauri-v3.0.0
+# The organization shares five hosted Macs: start it with the two Mac jobs only
+# while no group is in the merge queue (`-f macs='[]'` leaves them out).
+#
+# Never on a computer somebody uses: it installs Topics, redirects github.com
+# and kills processes.
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: 'Release tag to update TO, draft allowed (blank = the latest published)'
+        type: string
+        default: ''
+      from:
+        description: 'Published release tag to start FROM (blank = the newest published one below `to`)'
+        type: string
+        default: ''
+      systems:
+        description: 'JSON list of the systems that are not Macs ([] = none)'
+        type: string
+        default: '["ubuntu-latest","windows-latest"]'
+      macs:
+        description: 'JSON list of the Macs, one at a time ([] = none)'
+        type: string
+        default: '["macos-15","macos-15-intel"]'
+
+# Each job asks for what it needs.
+permissions: {}
+
+# A new start of the same selection replaces the one before; another selection runs beside it.
+concurrency:
+  group: update-trial-${{ github.ref }}-${{ github.event_name }}-${{ inputs.systems }}-${{ inputs.macs }}
+  cancel-in-progress: true
+
+jobs:
+  trial:
+    name: trial (${{ matrix.os }})
+    if: inputs.systems != '[]'
+    permissions:
+      # Write, only because a draft release is visible to nobody with less. The
+      # packages are downloaded by each job and never stored as artifacts: the
+      # repository is public, and a draft is not released yet.
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.systems || '["ubuntu-latest","windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps: &steps
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Download the two releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TO: ${{ inputs.to }}
+          FROM: ${{ inputs.from }}
+        run: |
+          set -euo pipefail
+          releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          published='[.[] | select((.draft or .prerelease) | not) | .tag_name]'
+          to="${TO:-$(jq -r "$published[0]" <<<"$releases")}"
+          from="${FROM:-$(jq -r --arg to "$to" "$published | map(select(. != \$to and (ltrimstr(\"tauri-v\") | split(\".\") | map(tonumber)) < (\$to | ltrimstr(\"tauri-v\") | split(\".\") | map(tonumber))))[0]" <<<"$releases")}"
+          echo "update from $from to $to" | tee -a "$GITHUB_STEP_SUMMARY"
+
+          case "$RUNNER_OS" in
+            macOS) from_assets='_universal\.dmg$'; to_assets='\.app\.tar\.gz$' ;;
+            Windows) from_assets='(\.msi|-setup\.exe)$'; to_assets='(\.msi|-setup\.exe)$' ;;
+            Linux) from_assets='_amd64\.deb$'; to_assets='_amd64\.deb$' ;;
+          esac
+          fetch() { # tag, pattern of the asset names, folder
+            mkdir -p "$3"
+            jq -r --arg tag "$1" --arg pattern "$2" 'first(.[] | select(.tag_name == $tag)).assets[] | select(.name | test($pattern)) | "\(.id)\t\(.name)"' <<<"$releases" \
+              | tr -d '\r' | while IFS=$'\t' read -r id name; do
+                echo "$1: $name"
+                gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$3/$name"
+              done
+            [ -n "$(ls "$3")" ] || { echo "::error::release $1 has no asset matching $2"; exit 1; }
+          }
+          fetch "$from" "$from_assets" releases/from
+          fetch "$to" "$to_assets|^latest\\.json$" releases/to
+
+      - name: Linux run deps, and the password the update asks for
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          bash scripts/ci-apt-drop-microsoft.sh
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libayatana-appindicator3-1 xvfb dbus-x11
+          sudo apt-get install -y webkitgtk-webdriver || sudo apt-get install -y webkit2gtk-driver
+          # The update of a .deb asks the person for their password (pkexec): here the answer is yes.
+          sudo mkdir -p /etc/polkit-1/rules.d
+          echo 'polkit.addRule(function (action) { if (action.id == "org.freedesktop.policykit.exec") return polkit.Result.YES; });' \
+            | sudo tee /etc/polkit-1/rules.d/00-update-trial.rules
+
+      - name: Update the published app
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            dbus-run-session -- xvfb-run -a bun scripts/update-trial/update-trial.ts releases/from releases/to trial-logs
+          else
+            bun scripts/update-trial/update-trial.ts releases/from releases/to trial-logs
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-trial-logs-${{ matrix.os }}
+          path: trial-logs/*.log
+          if-no-files-found: warn
+          retention-days: 3
+
+  mac:
+    name: trial (${{ matrix.os }})
+    if: inputs.macs != '[]'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        os: ${{ fromJSON(inputs.macs || '["macos-15","macos-15-intel"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps: *steps

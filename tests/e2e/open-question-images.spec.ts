@@ -254,6 +254,8 @@ test.describe("Pictures of a question", () => {
       await lookThrough(page, size[0], size[1]);
       await expect(row).toHaveCount(1);
       expect(sent).toHaveLength(0);
+      // At rest a question is one line: «Answer» opens its choices (HOLD-31).
+      await row.getByTestId("bell-answer").click();
       await row.getByTestId("open-question-option").filter({ hasText: "Chat" }).click();
       await expect(row).toHaveCount(0, { timeout: 10_000 });
       expect(sent.at(-1)).toContain("Chat");

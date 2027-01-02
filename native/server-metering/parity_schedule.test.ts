@@ -1,49 +1,24 @@
 /**
- * The schedule area of the Rust crate against Bun's own code, on the same
- * inputs: the pure decisions, then the same steps on two identical databases.
+ * The schedule area of the Rust crate: the pure decisions of `shared/`, and the
+ * rest against the answers recorded from the Bun server
+ * (`parity_schedule.cases.json`), step by step on a database.
  *
  *   cargo build --release --manifest-path native/server-metering/Cargo.toml
+ *   cargo build --release --manifest-path native/server-db/Cargo.toml
  *   bun test ./native/server-metering/parity_schedule.test.ts
  *
  * @covers RUSTSRV-01
  */
-import { afterAll, describe, expect, mock, setSystemTime, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-mock.module("../../server/lib/person-signature", () => ({
-  isVerifiedPerson: async (req: Request) => req.headers.get("x-test-verified") !== "0",
-  personOnlyBody: (what: string) => ({ error: what }),
-  isPersonForOwnSetting: async (req: Request) => req.headers.get("x-test-verified") !== "0",
-  isPersonByInterface: () => false,
-  carriesPersonSignature: () => false,
-}));
-
-// The driver's host names nobody: the same two authors on this side.
-mock.module("../../server/lib/request-signer", () => ({
-  resolveRequestSigner: (req: Request) => ({ author: req.headers.get("x-test-verified") !== "0" ? "user" : "agent:unknown" }),
-}));
-
 import { firstOccurrence, isRepeatedWallTime, nextCronOccurrence, nextOccurrence, validateSchedule, type JobSchedule } from "../../shared/schedule";
-import { normalizeCommandAction } from "../../server/schedule/command-spec";
-import { normalizeAgentAction } from "../../server/schedule/agent-action";
-import { expandArgv } from "../../scripts/mail-adapters/lib/delivery-adapter";
-import { textToSend } from "../../server/schedule/deliver/run-delivery";
-import { isQuietNow, parseDeliverySettings } from "../../server/schedule/deliver/settings";
-import { dueNow } from "../../server/digest/schedule";
-import { normalizePreJobAwakeMinutes, nextDueInstant, pmsetDate, shouldHoldForJob, wakeInstantFor } from "../../server/services/power-schedule";
-import { createCronRouter, jarvisChannelsCron, readJobList, type CronCli } from "../../server/routes/cron";
 import RECORDED_JARVIS from "../../tests/fixtures/jarvis-cron-list.json";
-import { listCronRuns, syncCronRuns } from "../../server/lib/cron-runs";
-import { createScheduleEngine, type ActionExecutor } from "../../server/schedule/engine";
-import { createCardAction } from "../../server/schedule/card-action";
-import { createWorkflowAction, normalizeWorkflowAction } from "../../server/schedule/workflow";
-import { createJobsService } from "../../server/schedule/jobs-service";
-import { createScheduledCardsService } from "../../server/schedule/cards-service";
-import { reportClosesItself } from "../../server/schedule/recurring-report";
-import { createScheduledJobsRouter } from "../../server/routes/scheduled-jobs";
+import { recordedCases } from "../recorded";
 import { startDriver } from "./driver";
 
 process.env.TZ = "UTC";
@@ -51,8 +26,10 @@ const driver = startDriver({ PATH: process.env.PATH, TZ: "UTC" });
 const root = mkdtempSync(join(tmpdir(), "parity-schedule-"));
 afterAll(() => { driver.stop(); rmSync(root, { recursive: true, force: true }); });
 
+const cases = recordedCases(import.meta.path, { root });
+const was = cases.take;
 const rust = <T = any>(op: string, args: unknown) => driver.call<T>(`schedule.${op}`, args);
-/** What both sides answer: a value, or the message of what was thrown. */
+/** What the shared code answers: a value, or the message of what was thrown. */
 function bun(work: () => unknown): { value?: unknown; error?: string } {
   try { return { value: JSON.parse(JSON.stringify(work() ?? null)) }; } catch (error) { return { error: (error as Error).message }; }
 }
@@ -109,10 +86,10 @@ describe("when work runs", () => {
       { argv: ["ls"] }, { argv: ["ls"], timeoutSec: 0 }, { argv: ["ls"], timeoutSec: 1.5 }, { argv: ["ls"], timeoutSec: "9" }, { argv: ["ls"], timeoutSec: null },
       { argv: ["ls"], stdin: 1 }, { argv: ["ls"], stdin: "in" }, { argv: ["ls"], cwd: "rel" }, { argv: ["ls"], cwd: 2 }, { argv: ["ls"], cwd: "/srv" },
       { argv: ["ls"], env: { A_1: "x" } }, { argv: ["ls"], env: { "1A": "x" } }, { argv: ["ls"], env: { A: 1 } }, { argv: ["ls"], env: ["x"] }];
-    for (const input of commands) expect({ input, ...(await rust("command_spec", { input })) }).toEqual({ input, ...bun(() => normalizeCommandAction(input)) });
+    for (const input of commands) expect({ input, ...(await rust("command_spec", { input })) }).toEqual({ input, ...was("command spec") });
     const agents: unknown[] = [null, {}, { prompt: "  " }, { prompt: "x".repeat(20_001) }, { prompt: " do " }, { prompt: "p", chatMode: "no" }, { prompt: "p", chatMode: null }, { prompt: "p", chatMode: "keep" },
       { prompt: "p", timeoutMs: 59_999 }, { prompt: "p", timeoutMs: "1" }, { prompt: "p", timeoutMs: 60_000 }, { prompt: "p", timeoutMs: null }, { prompt: "p", agentId: " " }, { prompt: "p", agentId: 3 }, { prompt: "p", agentId: "", model: " m " }, { prompt: "p", model: "m".repeat(201) }];
-    for (const input of agents) expect({ input, ...(await rust("agent_spec", { input })) }).toEqual({ input, ...bun(() => normalizeAgentAction(input)) });
+    for (const input of agents) expect({ input, ...(await rust("agent_spec", { input })) }).toEqual({ input, ...was("agent spec") });
   });
 });
 
@@ -122,29 +99,26 @@ describe("delivery, digest, power, the other scheduler", () => {
 
   test("the delivery setting and quiet hours", async () => {
     for (const raw of settings) for (const env of [null, "[\"/bin/alert\"]", "not json", "[1]"]) {
-      expect(await rust("settings", { raw, env })).toEqual(JSON.parse(JSON.stringify(parseDeliverySettings(raw, { TOPICS_OWNER_ALERT_COMMAND: env ?? undefined }))));
+      expect(await rust("settings", { raw, env })).toEqual(was("settings"));
     }
     for (const raw of settings) for (const now of INSTANTS) {
-      expect(await rust("quiet", { raw, now, zone: "Asia/Kolkata" })).toEqual({ value: isQuietNow(parseDeliverySettings(raw, {}).quietHours && { tz: "Asia/Kolkata", ...Object.fromEntries(Object.entries(parseDeliverySettings(raw, {}).quietHours!).filter(([, v]) => v !== null)) } as any, new Date(now)) });
+      expect(await rust("quiet", { raw, now, zone: "Asia/Kolkata" })).toEqual({ value: was("quiet") });
     }
   });
 
   test("the argv, the text of a run, labels of the list and the command line errors", async () => {
     const values = { channel: "c", chat: "-100", thread: "", title: "t {chat}", jobId: "j", runId: "r", key: "k" };
     for (const argv of [["send", "--thread", "{thread}", "{chat}"], ["send", "{thread}"], ["{chat}", "--t={title}", "-x", "{thread}", "{thread}"], ["send", "--a-{thread}", "{thread}", "{nope}"]]) {
-      expect(await rust("argv", { argv, values })).toEqual(expandArgv(argv, values));
+      expect(await rust("argv", { argv, values })).toEqual(was("argv"));
     }
     for (const status of ["ok", "error", "timeout"]) for (const stdout of [null, "", "  hi ", "NO_REPLY", "a\nNO_REPLY", "AUTOMATION_FAILED\nwhy", "AUTOMATION_FAILED", "x".repeat(5000)]) for (const previousOk of [true, false]) for (const exit of [null, 2]) {
-      expect(await rust("text_to_send", { status, stdout, exit, name: "job", previousOk })).toEqual(textToSend({ status: status as any, stdout_tail: stdout, exit_code: exit }, "job", previousOk));
+      expect(await rust("text_to_send", { status, stdout, exit, name: "job", previousOk })).toEqual(was("text to send"));
     }
     for (const stdout of ["x", "{}", "null", "{\"jobs\":{}}", JSON.stringify({ jobs: [null, {}, { id: "" }, { id: "a" }, { id: "b", name: "B", enabled: false, schedule: { kind: "x" }, state: { nextRunAtMs: 1_800_000_000_000, lastRunAtMs: "1", lastStatus: "ok" } }] }), JSON.stringify(RECORDED_JARVIS.cli), JSON.stringify({ jobs: [{ id: "a", source: 1, engineEnabled: "yes" }] })]) {
-      expect(await rust("job_list", { stdout })).toEqual(readJobList(stdout));
+      expect(await rust("job_list", { stdout })).toEqual(was("job list"));
     }
     for (const [code, stdout, stderr] of [[0, "out", ""], [1, "", "a\njob non trovato"], [1, "{\"reason\":\"not-found\"}", ""], [3, "", ""], [2, "o", "boom"]] as const) {
-      const fake = join(root, `cli-${code}-${stdout.length}-${stderr.length}`);
-      await Bun.write(fake, `#!/bin/sh\nprintf '%s' '${stdout}'\nprintf '%s' '${stderr}' >&2\nexit ${code}\n`);
-      Bun.spawnSync(["chmod", "+x", fake]);
-      expect(await rust("cli", { code, stdout, stderr })).toEqual(await jarvisChannelsCron(["list"], { bin: fake }) as any);
+      expect(await rust("cli", { code, stdout, stderr })).toEqual(was("cli"));
     }
   });
 
@@ -153,38 +127,57 @@ describe("delivery, digest, power, the other scheduler", () => {
     for (const now of ["2026-05-05T08:59:00.000Z", "2026-05-05T09:00:00.000Z", "2026-05-05T15:00:00.000Z", "2026-05-05T23:30:00.000Z"]) {
       for (const state of [null, { at: "2026-05-04T09:01:00.000Z", map: items }, { at: "2026-05-05T09:01:00.000Z", map: items }, { at: "2026-05-05T09:01:00.000Z", map: items.slice(1) }, { at: "2026-05-05T14:30:00.000Z", map: [] }]) {
         for (const tz of ["UTC", "Europe/Rome"]) {
-          const theirs = dueNow(new Date(now), tz, [14, 9], null, state as any, items);
+          const theirs = was("digest");
           expect(await rust("digest", { now, tz, hours: [14, 9], state, items, zone: "UTC" })).toEqual({ value: theirs });
         }
       }
     }
     for (const lead of [null, -1, 0, 0.5, 1, 5.9, 30, 90]) for (const next of [null, "2026-05-05T05:00:00.000Z", "2026-05-05T05:01:00.000Z", "2026-05-05T05:05:00.000Z", "2026-05-05T09:00:07.000Z"]) {
       const now = "2026-05-05T05:00:00.000Z";
-      const due = next ? new Date(next) : null;
-      expect(await rust("power", { now, next, lead, zone: "UTC" })).toEqual({
-        lead: normalizePreJobAwakeMinutes(lead), hold: shouldHoldForJob(due, new Date(now), lead as number),
-        wake: wakeInstantFor(due, new Date(now), lead as number)?.toISOString() ?? null, pmset: due ? pmsetDate(due) : null,
-      });
+      expect(await rust("power", { now, next, lead, zone: "UTC" })).toEqual(was("power"));
     }
   });
 });
 
-// ── The same steps on two identical databases ───────────────────────────────
+// ── Step by step on a database, against the recorded dumps ───────────────────
 
-const MIGRATIONS = ["20261014225051-scheduled-cards", "20261118130000-cron-runs", "20261121105631-scheduled-jobs", "20261121160000-scheduled-job-command-output", "20261126100000-scheduled-delivery", "20261126180000-scheduled-delivery-guards", "20261128061145-mail-sent-once", "20261128222054-scheduled-jobs-next-run-zone", "20261129120000-scheduled-jobs-shadow", "20261202010151-scheduled-job-handovers", "20261224000304-scheduled-job-unsigned-start", "20261224163314-scheduled-job-switched-off-by", "20261228130000-automation-workflows"];
+/** The tables of the schedule, as the Rust server's own migrations make them. */
+const TABLES = ["scheduled_jobs", "scheduled_job_runs", "scheduled_engine_state", "scheduled_shadow_runs", "scheduled_job_handovers", "cron_runs", "deliveries", "owner_alerts"];
+const MIGRATOR = join(import.meta.dir, "../server-db/target/release", process.platform === "win32" ? "driver_db.exe" : "driver_db");
+let schema: string[] | null = null;
+function scheduleSchema(): string[] {
+  if (schema) return schema;
+  if (!existsSync(MIGRATOR)) throw new Error(`no migrator at ${MIGRATOR}: cargo build --release --manifest-path native/server-db/Cargo.toml`);
+  const path = join(root, "migrated.db");
+  const run = spawnSync(MIGRATOR, [], { input: `${JSON.stringify({ op: "migrate", db: path, dir: null })}\n`, encoding: "utf8" });
+  if (run.status !== 0 || !run.stdout.includes("ok")) throw new Error(`migrate failed: ${run.stdout}${run.stderr}`);
+  const db = new Database(path);
+  const marks = TABLES.map(() => "?").join(",");
+  const made = db.query(`SELECT sql FROM sqlite_master WHERE tbl_name IN (${marks}) AND sql IS NOT NULL ORDER BY type = 'table' DESC, rowid`).all(...TABLES) as { sql: string }[];
+  db.close();
+  if (made.length < TABLES.length) throw new Error("the migrations did not make every table of the schedule");
+  return (schema = made.map((row) => row.sql));
+}
+
 let serial = 0;
 function database(): { db: Database; path: string } {
   const path = join(root, `${serial++}.db`);
   const db = new Database(path);
   db.run("PRAGMA journal_mode = WAL");
   db.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT, archived INTEGER DEFAULT 0, delivery_commit TEXT, delivery_branch TEXT, human_ask TEXT)");
-  db.run("CREATE TABLE app_settings (id INTEGER PRIMARY KEY)");
+  db.run("CREATE TABLE app_settings (id INTEGER PRIMARY KEY, scheduled_delivery_json TEXT)");
   db.run("CREATE TABLE projects (id TEXT PRIMARY KEY, path TEXT)");
   db.run("CREATE TABLE topics (session_key TEXT, name TEXT)");
   db.run("CREATE TABLE messages (session_key TEXT, role TEXT, timestamp TEXT, usage_prompt_tokens INTEGER, usage_completion_tokens INTEGER, cost_cents REAL)");
-  for (const file of MIGRATIONS) db.run(readFileSync(join(import.meta.dir, "../../server/db/migrations", `${file}.sql`), "utf8"));
+  for (const sql of scheduleSchema()) db.run(sql);
   db.run("INSERT INTO projects (id, path) VALUES ('p1', '/srv/one')");
   return { db, path };
+}
+
+/** Of a dump, one hash per table: the rows of a long scenario are too many to keep. */
+function hashes(dumped: Record<string, unknown>): Record<string, string> {
+  const sorted = (_: string, v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+  return Object.fromEntries(Object.entries(dumped).map(([table, rows]) => [table, `${(rows as unknown[]).length} rows ${Bun.hash(JSON.stringify(rows, sorted)).toString(16)}`]));
 }
 
 const IDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|id-[0-9]*-[0-9]+|task-[0-9]+/g;
@@ -201,91 +194,51 @@ function dump(db: Database) {
   };
 }
 
-function twins() {
-  const theirs = database();
+function twins(label: string) {
   const ours = database();
   const state = { now: "2026-01-01T00:00:00.000Z", zone: "UTC", step: 0, cap: 32 };
-  let tasks = 0;
-  const clock = () => new Date(state.now);
-  const running: ActionExecutor = {
-    atomic: false,
-    start(job, run) {
-      if (job.name.startsWith("fail")) throw new Error("spawn failed");
-      return { status: "running", processRef: `p:${run.occurrenceKey}` };
-    },
-  };
-  const card = createCardAction(theirs.db, {
-    create(input: { text: string; status: string }) {
-      if (input.text.startsWith("fail")) throw new Error("no card");
-      const id = `task-${++tasks}`;
-      theirs.db.run("INSERT INTO tasks (id, status, archived) VALUES (?, ?, 0)", [id, input.status]);
-      return { id };
-    },
-  } as any);
-  theirs.db.run("CREATE TABLE task_labels (task_id TEXT, label TEXT, source TEXT, created_at TEXT)");
-  // One engine that lives as long as the scenario; the Rust side is rebuilt at every step, as after a restart.
-  const workflow = createWorkflowAction(theirs.db, { command: running, agent: running, now: clock });
-  const engine = createScheduleEngine(theirs.db, { executors: { command: running, agent: running, card, workflow: workflow.executor }, now: clock, resolveLocal: () => state.zone, maxConcurrent: () => state.cap });
-  const jobs = createJobsService(theirs.db, { engine, workflow, now: clock, resolveLocal: () => state.zone, projectPath: (id) => (theirs.db.query("SELECT path FROM projects WHERE id = ?").get(id) as { path: string } | null)?.path ?? null });
-  const cards = createScheduledCardsService(theirs.db, clock, () => state.zone);
-  const router = createScheduledJobsRouter({ db: theirs.db, json: (body: unknown, status = 200) => Response.json(body, { status }) } as any, jobs, engine, async () => ["known"]);
   const args = (extra: object = {}) => ({ db: ours.path, now: state.now, zone: state.zone, salt: String(state.step++), ...extra });
-  const same = () => expect({ at: state.now, ...dump(ours.db) }).toEqual({ at: state.now, ...dump(theirs.db) });
+  const same = () => expect({ at: state.now, ...hashes(dump(ours.db)) }).toEqual({ at: state.now, ...was(`${label}: dump`) });
+  /** Rows or statements the test puts in the database. */
+  const seed = (fill: (db: Database) => void) => {
+    fill(ours.db);
+  };
+  // Ids differ between runs, so the outcome is compared by its counts.
+  const counts = (out: Record<string, unknown[]>) => Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.length]));
 
   return {
-    theirs, ours, state, jobs, cards, router, same, args,
+    ours, state, same, args, seed, label,
     async tick(cap?: number) {
       state.cap = cap ?? 32;
-      const theirsOut = engine.tick();
+      const expectedOut = was(`${label}: tick`);
       const oursOut = await rust("tick", args({ cap }));
       same();
-      // Ids differ between the sides, so the outcome is compared by its counts.
-      const counts = (out: Record<string, unknown[]>) => Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.length]));
-      expect({ at: state.now, ...counts(oursOut) }).toEqual({ at: state.now, ...counts(theirsOut as any) });
+      expect({ at: state.now, ...counts(oursOut) }).toEqual({ at: state.now, ...expectedOut });
     },
     async finish(status: "ok" | "error") {
-      for (const run of theirs.db.query("SELECT id FROM scheduled_job_runs WHERE status = 'running' ORDER BY scheduled_for, occurrence_key").all() as { id: string }[]) engine.finishRun(run.id, status);
       await rust("finish", args({ input: status }));
       same();
     },
     async close(status: "ok" | "error") {
-      for (const run of theirs.db.query("SELECT id FROM scheduled_job_runs WHERE status = 'running' ORDER BY scheduled_for, occurrence_key").all() as { id: string }[]) engine.closeIfOpen(run.id, status, null, { stdoutTail: "said" });
       await rust("close", args({ input: status }));
       same();
     },
     async route(method: string, path: string, body?: unknown, options: { verified?: boolean; query?: Record<string, string> } = {}) {
-      const url = new URL(`http://x${path}`);
-      for (const [k, v] of Object.entries(options.query ?? {})) url.searchParams.set(k, v);
-      const req = new Request(url, { method, headers: { "x-test-verified": options.verified === false ? "0" : "1" }, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) });
-      // A view reads the real clock.
-      setSystemTime(new Date(state.now));
-      const response = await router(req, url, url.pathname, method).finally(() => setSystemTime());
-      const answer = response ? { status: response.status, body: await response.json() } : null;
-      // Ids differ between the sides: the path names each side's own.
-      const oursPath = await idPath(path);
-      const mine = await rust("route", args({ method, path: oursPath, body: body ?? null, query: options.query ?? {}, verified: options.verified !== false }));
-      expect({ method, path, answer: clean(mine) }).toEqual({ method, path, answer: clean(answer) });
+      const answer = was(`${label}: ${method} ${path}`);
+      // The ids in the paths are the ones the test gave.
+      const mine = await rust("route", args({ method, path, body: body ?? null, query: options.query ?? {}, verified: options.verified !== false }));
+      expect({ method, path, answer: clean(mine) }).toEqual({ method, path, answer });
       same();
       return answer;
     },
   };
-
-  async function idPath(path: string): Promise<string> {
-    let out = path;
-    for (const theirsRow of theirs.db.query("SELECT id, name FROM scheduled_jobs").all() as { id: string; name: string }[]) {
-      if (!out.includes(theirsRow.id)) continue;
-      const mine = ours.db.query("SELECT id FROM scheduled_jobs WHERE name = ?").get(theirsRow.name) as { id: string } | null;
-      if (mine) out = out.replace(theirsRow.id, mine.id);
-    }
-    return out;
-  }
 }
 
 const COMMAND = { kind: "command", argv: ["echo"], stdin: null, cwd: "/srv", env: {}, timeoutSec: 60 };
 
 function addJob(t: ReturnType<typeof twins>, name: string, schedule: object, action: object, next: string | null, extra: Record<string, unknown> = {}) {
   const row = { id: name, name, project_id: "p1", schedule_json: JSON.stringify(schedule), action_json: JSON.stringify(action), enabled: 1, next_run_at: next, created_at: t.state.now, updated_at: t.state.now, ...extra };
-  for (const { db } of [t.theirs, t.ours]) db.run(`INSERT INTO scheduled_jobs (${Object.keys(row).join(",")}) VALUES (${Object.keys(row).map(() => "?").join(",")})`, Object.values(row) as any);
+  t.seed((db) => db.run(`INSERT INTO scheduled_jobs (${Object.keys(row).join(",")}) VALUES (${Object.keys(row).map(() => "?").join(",")})`, Object.values(row) as any));
 }
 
 describe("the engine, step by step", () => {
@@ -295,7 +248,7 @@ describe("the engine, step by step", () => {
     ["days with long silences", "2026-01-01T00:00:00.000Z", 5 * 3_600_000 + 1000, 30],
   ] as const) {
     test(name, async () => {
-      const t = twins();
+      const t = twins(name);
       t.state.now = from;
       addJob(t, "a-daily", { kind: "cron", expr: "30 2 * * *", tz: "Europe/Rome" }, COMMAND, from);
       addJob(t, "b-hourly", { kind: "cron", expr: "0 * * * *", tz: "Europe/Rome" }, COMMAND, from);
@@ -312,9 +265,9 @@ describe("the engine, step by step", () => {
         if (i === 16) t.state.zone = "America/New_York";
         await t.tick();
         if (i % 3 === 2) await t.finish(i % 2 ? "ok" : "error");
-        if (i === 10) for (const { db } of [t.theirs, t.ours]) db.run("UPDATE tasks SET status = 'done'");
+        if (i === 10) t.seed((db) => db.run("UPDATE tasks SET status = 'done'"));
       }
-      expect(dump(t.theirs.db).runs.length).toBeGreaterThan(20);
+      expect(dump(t.ours.db).runs.length).toBeGreaterThan(20);
     }, 60_000);
   }
 });
@@ -328,20 +281,20 @@ const STEPS = [
 describe("a workflow", () => {
   test("what it may say", async () => {
     for (const input of [null, {}, { steps: [] }, { steps: "x" }, { steps: Array(13).fill(STEPS[0]) }, { steps: [{ action: STEPS[0]!.action }] }, { steps: [{ title: "x", action: { kind: "card" } }] }, { steps: STEPS }]) {
-      expect({ input, ...(await rust("workflow_spec", { input })) }).toEqual({ input, ...bun(() => normalizeWorkflowAction(input)) });
+      expect({ input, ...(await rust("workflow_spec", { input })) }).toEqual({ input, ...was("workflow spec") });
     }
   });
 
   test("its steps, the ok it stops for and the answer are the same on both sides", async () => {
-    const t = twins();
+    const t = twins("workflow");
     await t.route("POST", "/api/scheduled-jobs", { id: "flow", name: "flow", schedule: { kind: "every", minutes: 1000 }, action: { kind: "workflow", steps: STEPS } });
     await t.route("POST", "/api/scheduled-jobs", { id: "by-agent", name: "by-agent", schedule: { kind: "every", minutes: 1000 }, action: { kind: "workflow", steps: STEPS } }, { verified: false });
     const answer = async (id: string, run: string, step: number, verdict: "approve" | "reject", verified = true) => {
       const runId = (db: Database) => (db.query("SELECT id FROM scheduled_job_runs WHERE workflow_json IS NOT NULL ORDER BY rowid DESC LIMIT 1").get() as { id: string }).id;
-      const url = new URL(`http://x/api/scheduled-jobs/${id}/runs/${run === "live" ? runId(t.theirs.db) : run}/${verdict}`);
-      const theirs = await t.router(new Request(url, { method: "POST", headers: { "x-test-verified": verified ? "1" : "0" }, body: JSON.stringify({ step }) }), url, url.pathname, "POST");
-      const mine = await rust<{ status: number }>("route", t.args({ method: "POST", path: url.pathname.replace(runId(t.theirs.db), runId(t.ours.db)), body: { step }, query: {}, verified }));
-      expect(mine.status).toBe(theirs!.status);
+      const theirs = was("workflow: answer");
+      const path = `/api/scheduled-jobs/${id}/runs/${run === "live" ? runId(t.ours.db) : run}/${verdict}`;
+      const mine = await rust<{ status: number }>("route", t.args({ method: "POST", path, body: { step }, query: {}, verified }));
+      expect(mine.status).toBe(theirs);
       t.same();
     };
     t.state.now = "2026-01-02T00:00:00.000Z";
@@ -367,7 +320,7 @@ describe("a workflow", () => {
 
 describe("an agent step of a workflow", () => {
   test("its turn has a key of its own step", async () => {
-    const t = twins();
+    const t = twins("agent step");
     addJob(t, "letters", { kind: "every", minutes: 1000 }, { kind: "workflow", steps: [{ title: "Draft", ask: false, action: { kind: "agent", prompt: "draft it", chatMode: "fresh" } }] }, t.state.now);
     // The chat tables the pump reads to know whether its turn was already sent.
     for (const sql of ["ALTER TABLE messages ADD id TEXT", "ALTER TABLE messages ADD client_message_id TEXT", "ALTER TABLE messages ADD end_reason TEXT", "ALTER TABLE messages ADD content TEXT", "ALTER TABLE messages ADD blocks TEXT", "CREATE TABLE resend_counts (session_key TEXT, message_id TEXT, attempts INTEGER, last_copy_id TEXT)"]) t.ours.db.run(sql);
@@ -379,7 +332,7 @@ describe("an agent step of a workflow", () => {
 describe("the cap on commands", () => {
   // Rows of one instant are ordered by a random id: the instants differ so the order is the same on both sides.
   test("pending commands start in steps", async () => {
-    const t = twins();
+    const t = twins("cap");
     for (let i = 0; i < 7; i++) addJob(t, `j${i}`, { kind: "every", minutes: 1000 }, COMMAND, `2025-12-31T2${i % 4}:0${i}:00.000Z`);
     t.state.now = "2026-01-01T00:00:00.000Z";
     for (const cap of [2, 2, 5, 32]) await t.tick(cap);
@@ -388,7 +341,7 @@ describe("the cap on commands", () => {
 
 describe("the door of the jobs", () => {
   test("create, read, change, postpone, run, delete, refusals included", async () => {
-    const t = twins();
+    const t = twins("door");
     const base = { name: "n", schedule: { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, action: { kind: "command", argv: ["ls"], cwd: "/srv" } };
     const refused: unknown[] = [{}, "not json", [1], { name: " " }, { ...base, enabled: "yes" }, { ...base, schedule: { kind: "cron", expr: "x" } }, { ...base, schedule: null }, { ...base, action: { kind: "card" } }, { ...base, action: { kind: "command", argv: [] } },
       { ...base, projectId: 3 }, { ...base, projectId: "nope" }, { ...base, action: { kind: "command", argv: ["ls"] } }, { ...base, id: "!" }, { ...base, policy: 3 }, { ...base, policy: { windowMs: -1 } }, { ...base, policy: { repeatable: 1 } }, { ...base, deliver: "x" }, { ...base, shadow: "no" },
@@ -419,105 +372,75 @@ describe("the door of the jobs", () => {
     await t.route("DELETE", "/api/scheduled-jobs/one");
     await t.route("GET", "/api/scheduled-jobs/one/runs");
     await t.route("PUT", "/api/scheduled-jobs/two");
-    expect(await rust("next_due", t.args())).toEqual(nextDueInstant(t.theirs.db, new Date(t.state.now))?.toISOString() ?? null);
+    expect(await rust("next_due", t.args())).toEqual(was("door: next due"));
   }, 60_000);
 
   test("the board's recurrences", async () => {
-    const t = twins();
+    const t = twins("recurrences");
     const input = { projectId: "p1", text: " water ", status: "todo", labels: ["chore", "nope", "decisione", "visibile"], cron: "0 9 * * 1" };
-    const run = async (op: string, theirs: () => unknown, extra: object) => {
-      let expected: unknown;
-      try { expected = { value: theirs() ?? null }; } catch (error) { expected = { error: (error as Error).message, status: (error as { status: number }).status }; }
-      expect(clean(await rust(`cards.${op}`, t.args(extra)))).toEqual(clean(expected));
+    const run = async (op: string, extra: object, expected: unknown) => {
+      expect(clean(await rust(`cards.${op}`, t.args(extra)))).toEqual(expected);
       t.same();
     };
-    for (const bad of [{ ...input, text: 3 }, { ...input, text: " " }, { ...input, status: "done" }, { ...input, cron: "x" }, { ...input, timeZone: 3 }, { ...input, timeZone: "No/Where" }, { ...input, projectId: "" }]) await run("create", () => t.cards.create(bad as any), { input: bad });
-    await run("create", () => t.cards.create(input), { input });
-    const theirs = (t.theirs.db.query("SELECT id FROM scheduled_jobs").get() as { id: string }).id;
+    for (const bad of [{ ...input, text: 3 }, { ...input, text: " " }, { ...input, status: "done" }, { ...input, cron: "x" }, { ...input, timeZone: 3 }, { ...input, timeZone: "No/Where" }, { ...input, projectId: "" }]) await run("create", { input: bad }, was("recurrences: create"));
+    await run("create", { input }, was("recurrences: create"));
     const ours = (t.ours.db.query("SELECT id FROM scheduled_jobs").get() as { id: string }).id;
-    await run("list", () => t.cards.list("p1"), { project: "p1" });
-    await run("enable", () => t.cards.setEnabled(theirs, "p1", false), { id: ours, project: "p1", input: false });
+    await run("list", { project: "p1" }, was("recurrences: list"));
+    await run("enable", { id: ours, project: "p1", input: false }, was("recurrences: enable"));
     const change = { ...input, text: "feed", timeZone: "Europe/Rome", enabled: true };
-    await run("update", () => t.cards.update(theirs, "p1", change), { id: ours, project: "p1", input: change });
-    await run("update", () => t.cards.update(theirs, "other", change), { id: ours, project: "other", input: change });
-    await run("enable", () => t.cards.setEnabled(theirs, "p1", true), { id: ours, project: "p1", input: true });
-    await run("remove", () => t.cards.remove(theirs, "p1"), { id: ours, project: "p1" });
-    await run("list", () => t.cards.list("p1"), { project: "p1" });
+    await run("update", { id: ours, project: "p1", input: change }, was("recurrences: update"));
+    await run("update", { id: ours, project: "other", input: change }, was("recurrences: update"));
+    await run("enable", { id: ours, project: "p1", input: true }, was("recurrences: enable"));
+    await run("remove", { id: ours, project: "p1" }, was("recurrences: remove"));
+    await run("list", { project: "p1" }, was("recurrences: list"));
   });
 
   test("the recurring report closes itself", async () => {
-    const t = twins();
+    const t = twins("report");
     addJob(t, "c", { kind: "cron", expr: "0 9 * * *", tz: "UTC" }, { kind: "card", text: "r", status: "todo", labels: [], prompt: "report" }, t.state.now);
-    for (const { db } of [t.theirs, t.ours]) {
+    t.seed((db) => {
       db.run("INSERT INTO tasks (id, status) VALUES ('t1', 'review'), ('t2', 'review'), ('t3', 'review')");
       db.run("UPDATE tasks SET delivery_branch = 'b' WHERE id = 't2'");
       db.run("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, task_id, created_at) VALUES ('r1','c','1','x','ok','t1','x'), ('r2','c','2','x','ok','t2','x')");
-    }
+    });
     for (const id of ["t1", "t2", "t3"]) for (const question of [true, false]) for (const summary of [null, " ", "done"]) {
-      expect(await rust("report_closes", t.args({ id, question, summary }))).toBe(reportClosesItself(t.theirs.db, id, { hasRealQuestion: question, summary }));
+      expect(await rust("report_closes", t.args({ id, question, summary }))).toBe(was("report: closes"));
     }
   });
 
   test("the other scheduler: sync, history and its routes", async () => {
-    const t = twins();
+    const t = twins("other scheduler");
     const script: Record<string, string> = {
       "list --json --all": JSON.stringify({ jobs: [{ id: "x", name: "X", state: { lastRunAtMs: 1_767_225_600_000 } }, { id: "mine", state: {} }, { id: "broken", state: { lastRunAtMs: 5 } }] }),
       "runs --id x --json --limit 50": JSON.stringify({ entries: [{ runAtMs: 1_767_225_600_000, ts: 1_767_225_660_000, durationMs: 60_000, status: "ok", output: "o".repeat(1200) }, { runAtMs: "no" }, { runAtMs: 1_767_000_000_000, error: "e" }] }),
       "enable --id x": "", "rm --id x": "", "run --id x --json": "{\"ok\":true}", "run --id y --json": "{\"ok\":false,\"reason\":\"busy\"}",
     };
-    const cli: CronCli = async (a) => (a.join(" ") in script ? { ok: true, stdout: script[a.join(" ")]! } : { ok: false, status: 502, message: "unscripted" });
     // AUTO-06: `mine` is on in Topics, `broken` has a copy that is switched off there.
     addJob(t, "mine", { kind: "every", minutes: 5 }, COMMAND, t.state.now);
     addJob(t, "broken", { kind: "every", minutes: 5 }, COMMAND, t.state.now);
-    for (const { db } of [t.theirs, t.ours]) {
+    t.seed((db) => {
       db.run("UPDATE scheduled_jobs SET enabled = 0 WHERE id = 'broken'");
       db.run("INSERT INTO topics VALUES ('s', 'X')");
       db.run("INSERT INTO messages VALUES ('s','assistant','2026-01-01T00:00:30.000Z', 100, 7, 12.5), ('s','assistant','2026-01-01T00:00:40.000Z', 1, 1, NULL)");
-    }
-    for (let i = 0; i < 2; i++) expect(await rust("cron_sync", t.args({ script }))).toEqual(await syncCronRuns(t.theirs.db, cli) as any);
-    for (const job of [null, "x", "none"]) expect(await rust("cron_list", t.args({ job }))).toEqual(listCronRuns(t.theirs.db, { jobId: job }));
+    });
+    for (let i = 0; i < 2; i++) expect(await rust("cron_sync", t.args({ script }))).toEqual(was("cron: sync"));
+    for (const job of [null, "x", "none"]) expect(await rust("cron_list", t.args({ job }))).toEqual(was("cron: list"));
 
-    const frames: unknown[] = [];
-    const json = (body: unknown, status = 200) => Response.json(body, { status });
-    const matchRoute = (path: string, pattern: string) => {
-      const a = path.split("/"), b = pattern.split("/");
-      if (a.length !== b.length) return null;
-      const out: Record<string, string> = {};
-      for (let i = 0; i < a.length; i++) if (b[i]!.startsWith(":")) out[b[i]!.slice(1)] = decodeURIComponent(a[i]!); else if (a[i] !== b[i]) return null;
-      return out;
-    };
-    process.env.NODE_ENV = "test";
-    const router = createCronRouter({ db: t.theirs.db, json, matchRoute, readJSON: (r: Request) => r.json().catch(() => null), broadcastToAll: (f: unknown) => frames.push(f) } as any, cli);
     for (const [method, path, body] of [["GET", "/api/cron/jobs"], ["GET", "/api/cron/runs"], ["POST", "/api/cron/runs/sync"], ["PATCH", "/api/cron/jobs/x", "{}"], ["PATCH", "/api/cron/jobs/x", "{\"enabled\":true}"], ["PATCH", "/api/cron/jobs/x", "{\"enabled\":false}"], ["PATCH", "/api/cron/jobs/mine", "{\"enabled\":true}"], ["PATCH", "/api/cron/jobs/mine", "{\"enabled\":false}"],
       ["PATCH", "/api/cron/jobs/broken", "{\"enabled\":true}"], ["POST", "/api/cron/jobs/broken/run"], ["DELETE", "/api/cron/jobs/broken"],
       ["POST", "/api/cron/jobs/x/run"], ["POST", "/api/cron/jobs/y/run"], ["POST", "/api/cron/jobs/mine/run"], ["DELETE", "/api/cron/jobs/x"], ["DELETE", "/api/cron/jobs/mine"], ["DELETE", "/api/cron/jobs/z"], ["GET", "/api/cron/jobs/x"]] as const) {
-      frames.length = 0;
-      const url = new URL(`http://x${path}`);
-      const response = await router(new Request(url, { method, ...(body ? { body } : {}) }), url, path, method);
-      const answer = response ? { status: response.status, body: await response.json() } : null;
-      expect({ method, path, ...(await rust("cron_route", t.args({ script, method, path, body: body ?? "" }))) }).toEqual({ method, path, answer, frames: [...frames] });
+      const theirs = was("cron: route");
+      expect({ method, path, ...(await rust("cron_route", t.args({ script, method, path, body: body ?? "" }))) }).toEqual({ method, path, ...theirs });
     }
   });
 });
 
 // ── What an occurrence launches and what it sends ───────────────────────────
 
-import { createCommandAction, type CommandRunner } from "../../server/schedule/command-action";
-import { createRegistryRunner } from "../../server/schedule/command-runner";
-import { createAgentAction } from "../../server/schedule/agent-action";
-import { createAgentChatDoor } from "../../server/schedule/agent-chat-door";
-import { createOwnerAlert } from "../../server/schedule/deliver/owner-alert";
-import { createDeliveryRegistry } from "../../server/schedule/deliver/registry";
-import { createRunDelivery } from "../../server/schedule/deliver/run-delivery";
-import { createSender } from "../../server/schedule/deliver/send";
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
 
-/** The same statement on both databases. */
-const both = (t: ReturnType<typeof twins>, sql: string, ...values: unknown[]) => {
-  for (const { db } of [t.theirs, t.ours]) db.run(sql, values as any);
-};
 const rowsOf = (db: Database, sql: string) => db.query(sql).all();
-const sameRows = (t: ReturnType<typeof twins>, sql: string) => expect(rowsOf(t.ours.db, sql)).toEqual(rowsOf(t.theirs.db, sql));
+const sameRows = (t: ReturnType<typeof twins>, sql: string) => expect(rowsOf(t.ours.db, sql)).toEqual(was(`${t.label}: ${sql}`));
+const both = (t: ReturnType<typeof twins>, sql: string, ...values: unknown[]) => t.seed((db) => db.run(sql, values as any));
 
 function addRun(t: ReturnType<typeof twins>, id: string, job: string, status: string, patch: Record<string, unknown> = {}) {
   const row = { id, job_id: job, occurrence_key: id, scheduled_for: t.state.now, status, created_at: t.state.now, ...patch };
@@ -526,7 +449,7 @@ function addRun(t: ReturnType<typeof twins>, id: string, job: string, status: st
 
 describe("delivery of a finished run", () => {
   test("once, through the adapter, with the alert after three failures", async () => {
-    const t = twins();
+    const t = twins("delivery");
     t.state.now = "2026-11-26T12:00:00.000Z";
     both(t, "CREATE TABLE task_comments (task_id TEXT, kind TEXT, content TEXT, created_at TEXT)");
     both(t, "CREATE TABLE notices (subject TEXT, title TEXT, body TEXT, key TEXT)");
@@ -535,7 +458,7 @@ describe("delivery of a finished run", () => {
     writeFileSync(script, `#!/bin/sh\nbody=$(cat)\nprintf '%s|%s|%s|%s\\n' "$*" "$body" "$TOPICS_JOB_ID" "$EXTRA" >> "$LOG"\ncase "$EXTRA" in bad*) echo "first" >&2; echo "no route" >&2; exit 3;; slow*) kill -9 $$;; esac\nexit 0\n`);
     chmodSync(script, 0o755);
     const settingFor = (log: string, extra: object = {}) => JSON.stringify({ adapter: { argv: [script, "--chat", "{chat}", "--thread", "{thread}", "{key}"], env: { LOG: log, EXTRA: "{title}" } }, owner: { channel: "c", chat: "me", thread: "" }, ...extra });
-    const logs = { theirs: join(root, "theirs.log"), ours: join(root, "ours.log") };
+    const logs = { ours: join(root, "ours.log") };
     const jobs: [string, unknown][] = [["ok-job", { to: "owner" }], ["bad-job", { chat: "x", thread: "7" }], ["slow-job", { to: "owner" }], ["nowhere", {}], ["silent", { to: "owner" }]];
     for (const [name, deliver] of jobs) addJob(t, name, { kind: "every", minutes: 10 }, COMMAND, null, { deliver_json: JSON.stringify(deliver) });
     addRun(t, "r1", "ok-job", "ok", { finished_at: t.state.now, stdout_tail: "hello" });
@@ -548,18 +471,10 @@ describe("delivery of a finished run", () => {
 
     const sweep = async (quiet: boolean, boot = false) => {
       const extra = quiet ? { quietHours: { from: "00:00", to: "23:59", tz: "UTC" } } : {};
-      const clock = () => new Date(t.state.now);
-      const settings = () => parseDeliverySettings(settingFor(logs.theirs, extra), {});
-      const registry = createDeliveryRegistry(t.theirs.db, clock);
-      const sender = createSender({ registry, settings, env: { PATH: process.env.PATH }, wait: async () => {} });
-      const alert = createOwnerAlert({ db: t.theirs.db, sender, settings, now: clock, notice: (n) => t.theirs.db.run("INSERT INTO notices VALUES (?, ?, ?, ?)", [n.subject, n.title, n.body, n.dedupeKey]) });
-      if (boot) registry.recoverAtBoot();
-      await createRunDelivery({ db: t.theirs.db, sender, alert, settings, now: clock }).sweep();
-      await Bun.sleep(300); // the alert goes out on its own promise
       await rust("delivery", t.args({ delivery: settingFor(logs.ours, extra), boot }));
       for (const sql of ["SELECT key, kind, state, attempts, detail FROM deliveries ORDER BY key", "SELECT * FROM owner_alerts ORDER BY scope", "SELECT * FROM notices ORDER BY key"]) sameRows(t, sql);
       const sent = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").sort() : []);
-      expect(sent(logs.ours)).toEqual(sent(logs.theirs));
+      expect(sent(logs.ours)).toEqual(was("delivery: sent"));
     };
     await sweep(true);
     await sweep(false);
@@ -574,7 +489,7 @@ describe("delivery of a finished run", () => {
 
 describe("a command that runs", () => {
   test("closed from what it left, interrupted once, stopped over its limit", async () => {
-    const t = twins();
+    const t = twins("command");
     t.state.now = "2026-05-05T10:00:00.000Z";
     const names = ["ended", "failed", "nocode", "lost", "reused", "unknown", "noident", "overtime", "young", "walled"];
     const world = {
@@ -592,35 +507,15 @@ describe("a command that runs", () => {
     world.groups.push({ processId: "p-orphan", ownerKey: "job:gone", pgid: 99 }, { processId: "p-other", ownerKey: "topic:x", pgid: 98 });
     world.alive[99] = "yes";
 
-    const stopped: string[] = [];
-    let closed = 0;
-    // The production runner over the same fake registry and probes; only the files are faked.
-    const groups = () => world.groups.map((g) => ({ ...g, leaderPid: g.pgid, leaderStartTime: "s" }));
-    const real = createRegistryRunner({
-      groupAlive: (pgid) => { if (world.alive[pgid] === "fail") throw new Error("probe"); return world.alive[pgid] === "yes"; },
-      identityOf: (pid) => (world.identity[pid] === "none" ? null : ({ pid, pgid: pid, startTime: world.identity[pid] ?? "s" }) as any),
-    }, { list: groups as any });
-    const runner: CommandRunner = {
-      ...real,
-      start: () => ({ processId: "x" }),
-      report: (id) => (id in world.exit ? { exitCode: world.exit[id]!, timedOut: !!(world.timedOut as Record<string, boolean>)[id] } : null),
-      stop: (id) => { stopped.push(id); },
-      tails: (id) => ({ stdout: `out of ${id}`, stderr: "err" }),
-    };
-    const engine = createScheduleEngine(t.theirs.db, { executors: {}, now: () => new Date(t.state.now) });
-    const action = createCommandAction(t.theirs.db, engine, { runner, projectPath: () => null, onClosed: () => { closed++; }, now: () => new Date(t.state.now) });
-    const compare = async (extra: object, work: () => void) => {
-      stopped.length = 0;
-      closed = 0;
-      work();
-      expect(await rust("command", t.args({ world, ...extra }))).toEqual({ stopped, closed });
+    const compare = async (extra: object, theirs: unknown) => {
+      expect(await rust("command", t.args({ world, ...extra }))).toEqual(theirs);
       sameRows(t, "SELECT job_id, occurrence_key, status, reason, exit_code, stdout_tail, stderr_tail, finished_at FROM scheduled_job_runs ORDER BY job_id, occurrence_key");
     };
-    await compare({}, () => action.executor.sweep!(new Date(t.state.now)));
-    await compare({}, () => action.executor.sweep!(new Date(t.state.now)));
+    await compare({}, was("command: doors"));
+    await compare({}, was("command: doors"));
     for (const [runId, extra] of [["run-young", { exitCode: null, stopped: true, timedOut: false }], ["run-noident", { exitCode: null, stopped: false, timedOut: false }], ["run-unknown", { exitCode: 0, stopped: false, timedOut: false }], ["nope", { exitCode: 0, stopped: false, timedOut: false }]] as const) {
       const end = { processId: `p-${runId.slice(4)}`, runId, ...extra };
-      await compare({ end }, () => action.ended(end));
+      await compare({ end }, was("command: doors"));
     }
   });
 });
@@ -641,47 +536,28 @@ describe("a chat turn of a job", () => {
   ];
   for (const scenario of scenarios) {
     test(scenario.name, async () => {
-      const t = twins();
+      const t = twins(scenario.name);
       t.state.now = "2026-05-05T10:00:00.000Z";
-      for (const { db } of [t.theirs, t.ours]) {
+      t.seed((db) => {
         db.run("DROP TABLE messages");
         db.run("CREATE TABLE messages (id TEXT, session_key TEXT, role TEXT, client_message_id TEXT, content TEXT, blocks TEXT, tool_calls TEXT, end_reason TEXT, latency_ms INTEGER, timestamp TEXT)");
         db.run("CREATE TABLE resend_counts (session_key TEXT, message_id TEXT, attempts INTEGER, free_probes INTEGER, last_copy_id TEXT)");
-      }
+      });
       addJob(t, "agent", { kind: "at", at: t.state.now }, { kind: "agent", prompt: "work", chatMode: "fresh", model: "m" }, t.state.now);
       // The turn the fake route stores: the row under the key of the occurrence, then the answer.
-      const posted: any[] = [];
       const store = (db: Database) => {
         if (!scenario.answer) return;
         db.run("INSERT INTO messages (id, session_key, role, client_message_id) VALUES ('u', 'chat:agent', 'user', ?)", [`job:agent:${t.state.now}`]);
         db.run("INSERT INTO messages (id, session_key, role, end_reason, content, blocks, timestamp) VALUES ('a', 'chat:agent', 'assistant', ?, ?, ?, ?)",
           [scenario.answer.end_reason, scenario.answer.content, scenario.answer.blocks ?? "[]", scenario.answer.timestamp ?? t.state.now]);
       };
-      const archived: string[] = [];
-      const door = createAgentChatDoor({
-        db: t.theirs.db, turnLive: () => false, createChat: (i) => `chat:${i.name}`, archiveChat: (k) => { archived.push(k); }, now: () => Date.parse(t.state.now),
-        route: async (req) => {
-          posted.push(await req.json());
-          store(t.theirs.db);
-          const reply = scenario.reply as { status?: number; code?: string };
-          return Response.json({ code: reply.code }, { status: reply.status ?? 200, headers: {} });
-        },
-      });
-      // The answer of a 200 is a stream in Bun; an empty body ends at once.
-      const route = door.route;
-      door.route = async (...a) => { const r = await route(...a); return r && r.status === 200 ? new Response(null) : r; };
-      let executor!: ActionExecutor;
-      const engine = createScheduleEngine(t.theirs.db, { executors: { get agent() { return executor; } } as any, now: () => new Date(t.state.now) });
-      const action = createAgentAction(t.theirs.db, engine, { chat: door, now: () => new Date(t.state.now) });
-      executor = action.executor;
-      engine.tick();
-      await action.idle();
+      const theirs = was(`${scenario.name}: door`);
       // The fake route of the Rust side stores nothing, so the rows are put first: both read the same chat.
       store(t.ours.db);
       const mine = await rust("agent", t.args({ reply: scenario.reply }));
       // With the row already there Rust does not post again, as Bun would not at its next sweep.
-      expect(mine.posted).toEqual(scenario.answer ? [] : posted.map((p) => ({ ...p, scheduledJob: { jobId: "agent", runId: expect.any(String) } })));
-      expect(mine.archived).toEqual(archived);
+      expect(mine.posted).toEqual(scenario.answer ? [] : theirs.posted.map((p) => ({ ...p, scheduledJob: { jobId: "agent", runId: expect.any(String) } })));
+      expect(mine.archived).toEqual(theirs.archived);
       sameRows(t, "SELECT job_id, occurrence_key, status, reason, stdout_tail, process_ref, finished_at FROM scheduled_job_runs");
     });
   }

@@ -4,7 +4,8 @@ import { initDevBundleReload } from '../lib/devBundleReload';
 import { initDevLayoutProbe } from '../lib/devLayoutProbe';
 import { initDevHeapProbe } from '../lib/devHeapProbe';
 import { initDevStorageProbe } from '../lib/devStorageProbe';
-import { registerFeatureWeightSources } from '../lib/featureWeightSources';
+import { loadFeatureWeightSources } from '../lib/featureWeightStart';
+import { whenIdle } from '../lib/whenIdle';
 import { initChunkReloadGuard, reportLoadFailure } from '../lib/chunkReloadGuard';
 import { subscribeServiceWorkerTaskOpen } from '../lib/deepLinkEntry';
 import { subscribeServiceWorkerBanner } from '../lib/push/swBridge';
@@ -71,7 +72,7 @@ export function useAppBootstrap(): ComponentType | null {
    * (`pane.store` and `pane.residency`): they were the same mechanism with a
    * registry of its own, and two lists of owners diverge as soon as one of
    * them is updated alone. */
-  useEffect(() => registerFeatureWeightSources(), []);
+  useEffect(() => whenIdle(() => { loadFeatureWeightSources().catch(() => { /* the page that reads it brings it */ }); }), []);
 
   // Click on a web-push (app open but in the background): the service worker
   // focuses this window and hands it the destination, because it cannot

@@ -1,6 +1,6 @@
 import { Component, type ReactNode } from 'react';
 import { Check, Copy, Frown, RefreshCw } from 'lucide-react';
-import { CHUNK_RECOVERED_EVENT, isChunkLoadError, isChunkUnreachable, signalChunkFailure } from '../../lib/chunkReloadGuard';
+import { isChunkLoadError, isChunkUnreachable, onNetworkBack, signalChunkFailure } from '../../lib/chunkReloadGuard';
 import { copyText } from '../../lib/clipboard';
 import { reloadForNewBundle } from '../../lib/devBundleReload';
 import { retryFailedBodies } from '../../lib/lazyWarm';
@@ -62,20 +62,18 @@ export class ErrorBoundary extends Component<Props, State> {
     this.state = { hasError: false, error: null };
   }
 
+  private stopListening = () => {};
+
+  /** The network is back (`onNetworkBack`): a part that was missing for it comes back without a press. */
   componentDidMount() {
-    window.addEventListener('online', this.onNetworkBack);
-    window.addEventListener(CHUNK_RECOVERED_EVENT, this.onNetworkBack);
+    this.stopListening = onNetworkBack(() => {
+      if (isChunkUnreachable(this.state.error)) this.handleReset();
+    });
   }
 
   componentWillUnmount() {
-    window.removeEventListener('online', this.onNetworkBack);
-    window.removeEventListener(CHUNK_RECOVERED_EVENT, this.onNetworkBack);
+    this.stopListening();
   }
-
-  /** The network is back, seen by the browser or by another part that loaded: this one comes back without a press. */
-  onNetworkBack = () => {
-    if (isChunkUnreachable(this.state.error)) this.handleReset();
-  };
 
   static getDerivedStateFromError(error: Error): State {
     return { hasError: true, error };

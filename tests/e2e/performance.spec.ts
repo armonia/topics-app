@@ -437,6 +437,18 @@ test.describe('PERF-01 — Layout Stability & Visual Quality', () => {
   test('No repeated state changes during initial load', async ({ page }) => {
     await page.goto('/');
     await waitForAppReady(page);
+    // «After load» starts when the load is over: the column paints before the restored chat has its
+    // data, and that first fill is not thrashing. A page that never holds still for half a second
+    // (a reconnect loop) fails right here.
+    await page.waitForFunction(() => {
+      const w = window as unknown as { __quiet?: { last: number } };
+      if (!w.__quiet) {
+        const quiet = (w.__quiet = { last: performance.now() });
+        new MutationObserver(() => { quiet.last = performance.now(); })
+          .observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+      }
+      return performance.now() - w.__quiet.last > 500;
+    }, undefined, { timeout: 10_000 });
 
     const mutations = await page.evaluate(() => {
       return new Promise<number>(resolve => {

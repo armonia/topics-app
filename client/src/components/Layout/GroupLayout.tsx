@@ -11,6 +11,7 @@ import { DND_TYPES, dragMatchesScope } from '../../lib/dndTypes';
 import { paneCellBg, paneCellTopInset } from '../../lib/paneCellBg';
 import { TitleCommandsSlot } from './titleCommandsSlot';
 import { CellCommandsSlot } from './CellCommandsSlot';
+import { CellHeaderCommands } from './CellHeader';
 import { CHROME_BAR, CHROME_BAR_CONSUMED, CHROME_BAR_H_VAR, CHROME_BAR_SUB, CHROME_BAR_SUB_H_CLASS } from '../../lib/selectionStyles';
 import { PaneKeepAlive } from './PaneKeepAlive';
 import { PaneEventLevel, PaneStage, StagedPane } from './PaneStage';
@@ -45,7 +46,6 @@ import { PhoneTitle } from './PhoneTitle';
 
 /** A title adds nothing: the project's row in the column has the «+». */
 const NO_PANE_TYPES: never[] = [];
-import { NO_DRAG_REGION } from '../../lib/shell/dragRegion';
 import { getProjectPathFromPaneId } from '../../state/pane/adapters';
 import { usePaneZoomChord } from './usePaneZoomChord';
 import '../../lib/i18n-surface-words';
@@ -288,28 +288,6 @@ export function GroupLayout({
     for (const g of groups) m.set(g.id, g);
     return m;
   }, [groups]);
-
-  // Il gruppo la cui barra ospita il blocco di testa (vedi `leadingSlot`): il
-  // primo della prima riga. Con uno split le righe di chrome sono N, il
-  // progetto uno solo.
-  const leadingGid = rows[0]?.groupIds[0];
-  // One group on screen: nothing beside it, nothing stacked under it.
-  const soloGroup = rows.length === 1 && rows[0].groupIds.length === 1
-    && !Object.values(rows[0].cellStacks ?? {}).some((s) => s.groupIds.length > 0);
-  // The surface in front that puts its own tab on the window's title (see
-  // `titleTabSlot`), and whether it is there: the row hides the project's tab
-  // only while this one stands in its place.
-  const leadGroup = leadingGid ? groupMap.get(leadingGid) : undefined;
-  const leadActive = leadGroup?.activePaneId ? paneMap.get(leadGroup.activePaneId) : undefined;
-  const titleTabPaneId = chromeless && soloGroup && leadActive ? leadActive.id : null;
-  const titleTaken = !!titleTabSlot && (isMobile ? groups.some((g) => g.paneIds.length > 0) : !!titleTabPaneId);
-  // Layout, not passive: the row swaps its tab before the frame is painted, so
-  // the project's tab and the browser's never show together.
-  useLayoutEffect(() => {
-    if (!onTitleTab) return;
-    onTitleTab(titleTaken);
-    return () => onTitleTab(false);
-  }, [onTitleTab, titleTaken]);
 
   // NOTE: the sidebar split mini-map (per-topic cell schematic) is published
   // separately via SplitPositionContext — GroupLayout no longer threads a
@@ -1065,6 +1043,28 @@ export function GroupLayout({
     [isZoomed, zoomTarget, zoomDeps],
   );
 
+  // WHAT IS ON SCREEN, READ ONCE (LAYOUT-52). Which cell leads (its bar hosts `leadingSlot`), whether one stands alone
+  // and so gives its tab to the window's title row: all of it asks about the cells one SEES. Asked of the saved rows,
+  // an expanded cell kept a bar of its own under a title with no name in it, and the project's commands left with the
+  // first cell when another one was expanded.
+  const shownGids = rows.flatMap((r) => r.groupIds).filter((gid) => !isZoomed || zoomCellKeys.has(gid));
+  const leadingGid = shownGids[0];
+  const soloGroup = shownGids.length === 1 && !rows.some((r) => r.cellStacks?.[leadingGid]?.groupIds.length);
+  // The surface in front that puts its own tab on the window's title (see
+  // `titleTabSlot`), and whether it is there: the row hides the project's tab
+  // only while this one stands in its place.
+  const leadGroup = leadingGid ? groupMap.get(leadingGid) : undefined;
+  const leadActive = leadGroup?.activePaneId ? paneMap.get(leadGroup.activePaneId) : undefined;
+  const titleTabPaneId = chromeless && soloGroup && leadActive ? leadActive.id : null;
+  const titleTaken = !!titleTabSlot && (isMobile ? groups.some((g) => g.paneIds.length > 0) : !!titleTabPaneId);
+  // Layout, not passive: the row swaps its tab before the frame is painted, so
+  // the project's tab and the browser's never show together.
+  useLayoutEffect(() => {
+    if (!onTitleTab) return;
+    onTitleTab(titleTaken);
+    return () => onTitleTab(false);
+  }, [onTitleTab, titleTaken]);
+
   // The availability predicate: MORE THAN ONE LIVE CELL EXISTS. It is measured
   // on cells and not on panes, and it is ONE predicate for the plain gesture and
   // for the modified one alike. It agrees with `resolveEntryScope` by
@@ -1415,6 +1415,7 @@ export function GroupLayout({
     // clear is that row's, inherited, and the panes pass under it (CHROME-UNDER-01).
     const underTitle = bareLead && tabsBeside;
     const card = underTitle ? { className: '', style: undefined } : cardVar(rowIdx === 0);
+    const commands = bareLead ? windowCommands : cellCommands[gid] ?? null;
     const edgeDrop = edgeDropTarget?.groupId === gid ? edgeDropTarget.edge : null;
     // Shared split gating (splitRules.ts, one predicate with the standalone
     // surface): splitting the only pane of a group into itself is a visual
@@ -1527,12 +1528,13 @@ export function GroupLayout({
           {leadingSlot && gid === leadingGid && <LeadingSlot node={leadingSlot} />}
           {/* As a title the tab drops its own inset (PaneTabBar, `asTitle`):
               the row gives the 6 instead, as `cell-title-row` does. */}
-          <div data-command-row={tabsBeside ? 'title' : 'strip'} className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? 'pl-1.5' : ''}`}>
+          <div data-command-row={tabsBeside ? 'title' : 'strip'} className={`flex-1 flex items-center min-w-0 overflow-hidden ${tabsBeside ? '@container/title pl-1.5' : ''}`}>
           {tabBar(tabsBeside)}
           <CellCommandsSlot cell={gid} onSlot={onCommandsSlot} />
           </div>
         </div>}
         {bareLead && titleTaken && frontPane?.id === titleTabPaneId && titleTabSlot && createPortal(tabBar(true), titleTabSlot)}
+        {isZoomed && commands && group.activePaneId && createPortal(<CellHeaderCommands paneId={group.activePaneId} isZoomed onToggleZoom={handleToggleZoom} />, commands)}
         {belowSlot && gid === leadingGid && <LeadingSlot node={belowSlot} />}
         {/* Active pane content */}
         {/* La riga dei comandi ha già scavalcato la barra: da qui in giù non va
@@ -1604,7 +1606,7 @@ export function GroupLayout({
               const isPaneActive = pane.id === group.activePaneId;
               return (
                 <StagedPane key={stableKeyOf(pane)} paneKey={stableKeyOf(pane)}>
-                  <TitleCommandsSlot.Provider value={bareLead ? windowCommands : cellCommands[gid] ?? null}>
+                  <TitleCommandsSlot.Provider value={commands}>
                   <PaneAliveContext.Provider value={surfaceAlive && hasBox}>
                     <PaneKeepAlive
                       paneKey={stableKeyOf(pane)}
@@ -1891,7 +1893,7 @@ export function GroupLayout({
       // would make it look like one (`.native-occlude`, `.glass-surface`,
       // `role="dialog"`): with any of those Escape would stop interrupting the
       // streaming turn, and a native browser pane inside the enlarged cell would
-      // freeze the very instant you enlarge it (LAYOUT-38).
+      // freeze the very instant you enlarge it (LAYOUT-38). No frame here: it reaches the project's edges (LAYOUT-52).
       data-pane-zoom={isZoomed ? '1' : undefined}
       // See PanelGrid: mid-drag, neutralise the divider grab band (CSS below)
       // so an edge drop that lands on the divider band still splits the group.
@@ -1943,33 +1945,7 @@ export function GroupLayout({
           );
         });
       })()}
-      {/* THE VEIL. It sits UNDER the stage (z-index), so it is reachable only
-          from the frame band: the "click outside" arrives with no
-          `stopPropagation` scattered around and without touching the surface's
-          drag handlers, which are in capture. It carries its own no-drag
-          attributes because up there that band takes the place that at rest is
-          the title bar.
-
-          Behind `zoomEnabled` rather than always mounted, and that is a
-          DELIBERATE difference from the standalone grid: there the veil is the
-          only child of its kind on the window's only surface, here the same
-          component is also mounted by a task's drawer, where the zoom does not
-          exist and a second `pane-zoom-scrim` in the document would just be a
-          namesake to discard in every assertion. Both halves of `zoomEnabled`
-          are fixed per host — neither `enableZoom` nor `dndScope` changes after
-          the mount — so gating here remounts nothing: it is `isZoomed`, which
-          does change, that is switched off with `hidden`. */}
-      {zoomEnabled && (
-        <div
-          className="pane-zoom-scrim app-no-drag"
-          data-testid="pane-zoom-scrim"
-          aria-hidden="true"
-          hidden={!isZoomed}
-          {...NO_DRAG_REGION}
-          onClick={exitZoom}
-        />
-      )}
-      <div className="pane-zoom-stage relative flex flex-col w-full h-full min-w-0 min-h-0">
+      <div className="relative flex flex-col w-full h-full min-w-0 min-h-0">
         {/* Every pane body of this surface is mounted here once (SPLITPERF-01). */}
         <PaneStage>
         {isMobile

@@ -1,8 +1,10 @@
 /** Parity of `task-dispatcher-turn-end.ts`. */
-import { cardAnswerLines } from "../../../shared/open-questions";
 import { describe, test } from "bun:test";
 import type { Driver } from "../driver";
 import { endsTable, same, type Scenario } from "./flow";
+import { bunShared } from "../../bun-shared";
+
+const { cardAnswerLines } = bunShared(import.meta.path, "open-questions");
 
 const END = { end: "end_turn" };
 const MAX = { end: "max_tokens" };
@@ -20,6 +22,17 @@ const note = (content: string, extra: Record<string, unknown> = {}) => ({ author
 const turnEnd = (end?: object, extra: Record<string, unknown> = {}) => ({ op: "turnEnd", id: "c1", turnMs: 5, end, ...extra });
 
 const OWED = [{ id: "q1", question: "Warm or cool?", answer: 'Cool "grey"\nwith è', commentId: "aaaaaaaa-1" }, { id: "q2", question: "Which size?", answer: "Big", commentId: "bbbbbbbb-2" }];
+
+/** The reopening note says when the owed answer was queued: the time of the run. */
+const maskOwedClock = (out: unknown) => {
+  const mask = (v: any): void => {
+    for (const [key, x] of Object.entries(v)) {
+      if (typeof x === "string") v[key] = x.replace(/\(\d\d:\d\d «/g, "(HH:MM «");
+      else if (x && typeof x === "object") mask(x);
+    }
+  };
+  mask(out);
+};
 
 const s = (name: string, card: Scenario["cards"][number], steps: Scenario["steps"], extra: Partial<Scenario> = {}): Scenario =>
   ({ name, cards: [card], steps, ...extra, script: { ends, ...extra.script } });
@@ -81,6 +94,7 @@ const SCENARIOS: Scenario[] = [
   ].flatMap(({ name, reads }) => [review(), running()].flatMap((card, i) => [turnEnd(END), turnEnd(), turnEnd(MAX)].map((step, j) =>
     s(`${name}, ${["in review", "at work"][i]}, end ${j}`, card, [step], {
       comments: { c1: [note("Done.")] }, script: { turns: [], owed: { c1: { text: "Cool\nBig", commentIds: ["m1"], answers: OWED } }, taskReads: { "topic:abcdefgh": reads } },
+      strip: maskOwedClock,
     })))),
   s("message buffered while in progress", running(), [{ op: "pending", id: "c1", messages: [{ text: "go on", at: 0, commentIds: [] }] }, turnEnd(END)]),
   s("message buffered on a requeued card", { id: "c1", extra: { status: "todo", assignedTopicId: TOPIC } }, [{ op: "pending", id: "c1", messages: [{ text: "go on", at: 0, commentIds: [] }] }, turnEnd(END)]),

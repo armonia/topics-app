@@ -220,6 +220,11 @@ queste regole.
    lui: la sua sessione non ha un progetto, e lì `update_task` risponde
    `no_project`.
 
+   Uno script che chiede su una card e legge lui la risposta apre il blocco con
+   ```` ```question no-resume ````: né la domanda né i suoi bottoni spostano la
+   card o fanno ripartire il suo agente. Parole diverse dalle opzioni rimandano
+   la card come sempre.
+
 1-bis. **Una card in review si deve poter LEGGERE senza rileggere il diff.**
    Quando un turno viene tagliato prima che l'agente commenti (riavvio del
    server, watchdog, sessione morta) la card sale in `review` con un ramo

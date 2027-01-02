@@ -69,6 +69,12 @@ impl<H: GatewayHost> GatewaySseProcessor<H> {
         Self { host, options, content: String::new(), thinking: String::new(), in_thinking: false, chunk_count: 0, last_save: 0, upstream_error: None }
     }
 
+    /// A piece and the place it ends at in its row: `ChatStream::piece` of the chat says why.
+    fn piece(&self, kind: &str, text: String, so_far: &str) -> Value {
+        let end = so_far.chars().map(char::len_utf16).sum::<usize>();
+        self.frame(kind, vec![("content", text.into()), ("messageId", self.options.partial_message_id.clone().into()), ("end", end.into())])
+    }
+
     /// A frame with `topicId`, left out when there is no topic.
     fn frame(&self, kind: &str, rest: Vec<(&str, Value)>) -> Value {
         let mut map = Map::new();
@@ -141,15 +147,18 @@ impl<H: GatewayHost> GatewaySseProcessor<H> {
             let cleaned = without_tags(content);
             if self.in_thinking {
                 self.thinking.push_str(&cleaned);
-                let frame = self.frame("stream:thinking_chunk", vec![("content", cleaned.into())]);
+                self.host.update_stream_content(&self.options.session_key, &self.content, &self.thinking);
+                let frame = self.piece("stream:thinking_chunk", cleaned, &self.thinking);
                 self.publish(frame);
             } else if !cleaned.is_empty() {
                 self.content.push_str(&cleaned);
-                let frame = self.frame("stream:content_chunk", vec![("content", cleaned.into())]);
+                self.host.update_stream_content(&self.options.session_key, &self.content, &self.thinking);
+                let frame = self.piece("stream:content_chunk", cleaned, &self.content);
                 self.publish(frame);
+            } else {
+                self.host.update_stream_content(&self.options.session_key, &self.content, &self.thinking);
             }
             self.chunk_count += 1;
-            self.host.update_stream_content(&self.options.session_key, &self.content, &self.thinking);
             if self.chunk_count - self.last_save >= self.options.save_interval {
                 self.last_save = self.chunk_count;
                 self.save(None);

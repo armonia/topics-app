@@ -84,6 +84,9 @@ impl Board for Remote {
     async fn create(&self, task: NewTask) -> Got<Task> {
         self.host.typed("create", json!([task])).await
     }
+    async fn close_by_system(&self, project_id: &str, task_id: &str, proof: &str) -> Got<Task> {
+        self.host.typed("closeBySystem", json!([project_id, task_id, proof])).await
+    }
     async fn merged_into_twin(&self, project_id: &str, text: &str, description: &str, created_by: &str, fingerprint: &str) -> Got<bool> {
         self.host.typed("mergedIntoTwin", json!([project_id, text, description, created_by, fingerprint])).await
     }

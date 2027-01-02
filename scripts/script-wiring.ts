@@ -63,7 +63,6 @@ export const CALLED_FROM_OUTSIDE: string[] = [
   "scripts/server-program-key.sh",
   "scripts/server-program.ts",
   "scripts/server-reload-gate.sh",
-  "scripts/server-watch.sh",
   "scripts/slot.ts",
   "scripts/start-prod.sh",
   "scripts/test-touched.ts",

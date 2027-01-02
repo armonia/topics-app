@@ -161,11 +161,12 @@ test("BROWSER-TAB-ADDRESS-01: the name and the address together, the address giv
 
 test.describe("tabs on top", () => {
   test.use({ storageState: tabsAt("top") });
-  test("BROWSER-TAB-ADDRESS-01b: in the strip the active tab says both, the others their name", async ({ page, request }) => {
+  test("BROWSER-TAB-ADDRESS-01b: in the strip the active tab says both, the others their name", async ({ page, request, browserName }) => {
     test.info().annotations.push({ type: "spec", description: "BROWSER-TAB-ADDRESS-01" });
-    const front = { id: "browser:e2e-front", type: "browser", title: "Listino", titleSource: "user", url: `${origin}/negozio/listino` };
-    const other = { id: "browser:e2e-other", type: "browser", title: "Ordini", titleSource: "user", url: `${origin}/negozio/ordini` };
-    const third = { ...other, id: "browser:e2e-third", title: "Resi", url: `${origin}/negozio/resi` };
+    // An id for each engine: the server remembers the last address of a page, and the port of this site changes at every run.
+    const front = { id: `browser:e2e-front-${browserName}`, type: "browser", title: "Listino", titleSource: "user", url: `${origin}/negozio/listino` };
+    const other = { id: `browser:e2e-other-${browserName}`, type: "browser", title: "Ordini", titleSource: "user", url: `${origin}/negozio/ordini` };
+    const third = { ...other, id: `browser:e2e-third-${browserName}`, title: "Resi", url: `${origin}/negozio/resi` };
     await leave(page);
     await seed(request, [front, other, third]);
     await page.goto("/");

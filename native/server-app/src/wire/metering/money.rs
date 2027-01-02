@@ -14,7 +14,7 @@ mod routes;
 mod services;
 
 pub(in crate::wire) use quota_use::forget_quota_use;
-pub(in crate::wire) use services::message_quota_pct;
+pub(in crate::wire) use services::{message_quota_pct, points_per_usd};
 
 use std::sync::Arc;
 

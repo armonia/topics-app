@@ -14,6 +14,7 @@ use topics_server_chat::api::{declared_wait, open_questions, TurnLedger};
 use topics_server_chat::external::finished_session_archive::{has_open_todos, reopened_and_not_answered_since, session_is_live, sweep_finished_sessions, LiveProbes};
 use topics_server_chat::external::watched_chat::{chat_is_on_screen, OnScreen};
 use topics_server_chat::ports::{Checkouts, GitOut};
+use topics_server_chat::api::ResumeRefusal;
 use topics_server_chat::resume::native_chat_lock::NativeChatLocks;
 use topics_server_chat::resume::native_chat_sweep::{NativeChatSweeper, SweepGate, SweepOptions, NATIVE_CHAT_SWEEP_EVERY_MS};
 use topics_server_core::js::now_ms;
@@ -249,9 +250,9 @@ pub(super) fn start(app: Arc<App>, handle: Handle) {
         }
     }).expect("a thread starts");
     // A quiet copy shares the folders with the real server: it removes none.
-    if Role.refusal().is_some() {
-        Role.quiet_skip("native-chat checkout sweep");
-        Role.quiet_skip("pinning missed waits (open questions)");
+    if Role(&app).refusal() == Some(ResumeRefusal::Quiet) {
+        Role(&app).quiet_skip("native-chat checkout sweep");
+        Role(&app).quiet_skip("pinning missed waits (open questions)");
         return;
     }
     let restarted = app.clone();

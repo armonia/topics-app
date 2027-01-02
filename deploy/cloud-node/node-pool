@@ -50,7 +50,7 @@ tranne la 22 dal Mac: il Mac ci parla da un tunnel ssh (-L 3401 -> 3341 del nodo
 che vuole l'appaiamento; -R 3301 -> 3391 del Mac, il solo proxy dei modelli: sul nodo nessun login di
 Claude).
 """
-import atexit, base64, http.client, re, shlex, datetime, json, math, os, signal, socket, ssl, subprocess, sys, time, urllib.request
+import atexit, base64, hashlib, http.client, re, shlex, datetime, json, math, os, signal, socket, ssl, subprocess, sys, tarfile, tempfile, time, urllib.request
 
 HOME = os.path.expanduser("~")
 HERE = os.path.dirname(os.path.realpath(__file__))  # realpath: launchd runs a symlink to this file
@@ -106,6 +106,9 @@ CI_REPO = "armonia/topics-app"
 # Behind the Mac commit longer than this with no lossless restart: take no NEW cards (slots follow the
 # running ones, never 0 for hours) until the node realigns
 BEHIND_S = int(os.environ.get("NODE_POOL_BEHIND_MIN", "360")) * 60
+# A node whose server answers nothing for this long makes the lap end with an error, for whoever reads its
+# exit code: every lap ended 0 beside a node that had been dead for an hour and a half (01/01/2027).
+DOWN_ALARM_S = int(os.environ.get("NODE_POOL_DOWN_ALARM_MIN", "15")) * 60
 
 # A realign restarts the node's server: 8-10 s of outage and, without the lossless drop-in, cut turns
 # (measured 18/12: 16 restarts in 12.5 h, one per new main commit). So the node realigns only when the
@@ -115,16 +118,16 @@ BEHIND_S = int(os.environ.get("NODE_POOL_BEHIND_MIN", "360")) * 60
 # primary's: capabilities are declared flags, see the PR notes), so a node a few hours behind is safe.
 NODE_HEAD_TIMEOUT_S = 15   # reading the node checkout HEAD must never hold the lap
 REALIGN_MIN_S = int(os.environ.get("NODE_POOL_REALIGN_MIN_MIN", "120")) * 60
-# What the node's server executes, read from its checkout (prefixes, or an exact file name). Anything
+# What the node's server executes, built from or read from its checkout (prefixes, or an exact file name). Anything
 # else (client/, docs/, openspec/, tests/, .github/, deploy/, landing/, the desktop shell) never reaches
 # the node: deploy/ files are pushed by scp from the Mac, not read from the node's checkout, and the
 # client bundle is a deploy artefact (start-prod builds it only when public/ is empty). A test in
 # test_node_pool.py checks that server code imports nothing outside this list.
-NODE_CODE_PATHS = ("server/", "server.ts", "shared/", "services/", "native/", "scripts/",
+NODE_CODE_PATHS = ("server-rs/", "native/", "runtime/", "shared/", "services/", "scripts/",
                    "desktop-tauri/pty-bridge/", "package.json", "bun.lock", "bunfig.toml", ".bun-version",
                    "tsconfig.server.json")
 # Inside those paths: tests, fixtures and test harnesses are not executed by the server. Prose is NOT
-# ignored here: the server reads some .md files at runtime (the agents' persona under server/agents/),
+# ignored here: the server reads some .md files at runtime (the agents' persona under runtime/agents/),
 # so a .md counts inside these paths and is ignored only outside them (the list above already does that).
 NODE_CODE_IGNORED = re.compile(r"(\.(test|e2e\.test|spec|fixture|harness)\.[cm]?[jt]sx?$)|(/fixtures?/)")
 # A change under these prefixes realigns at once, whatever the interval: the node is a destination of the
@@ -426,6 +429,11 @@ def ssh(ip, cmd, timeout=120, inp=None):
     return subprocess.run(["ssh", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "IPQoS=af41", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
                            *MUX, "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", "-o", "LogLevel=ERROR",
                            f"root@{ip}", cmd], capture_output=True, text=True, timeout=timeout, input=inp)
+
+
+def scp(ip, file, dest, timeout, known=None):
+    subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", f"UserKnownHostsFile={known or known_file(ip)}", file, f"root@{ip}:{dest}"], check=True, timeout=timeout)
 
 
 def machine_row(slot):
@@ -891,8 +899,24 @@ def ensure_permanent(state, fx):
         sl["lossless_pending"] = True   # the running server was started without it
     # persist: a hold on the seats is written to the state before the seats move, so a crash between laps finds it
     align_permanent(sl, ip, key, commit_of_mac(), ci_busy, dropin=dropin is not None, persist=lambda: save_state(state))
+    watch_server(sl, ip, key)
     save_state(state)
     return sl
+
+
+def watch_server(sl, ip, key, now=None):
+    """Writes down since when nothing answers on the node (`down_since`), and says it once past DOWN_ALARM_S."""
+    now = now or time.time()
+    if ssh(ip, LOSSLESS_PROBE, timeout=30).returncode == 0:
+        if sl.pop("down_told", None):
+            log(f"posto {key}: il server del nodo risponde di nuovo")
+        sl.pop("down_since", None)
+        return
+    down = now - sl.setdefault("down_since", now)
+    if down >= DOWN_ALARM_S and not sl.get("down_told"):
+        sl["down_told"] = True
+        log(f"posto {key}: il server del nodo non risponde da {int(down / 60)} min, il perché è in "
+            "`journalctl -u topics.service` sul nodo")
 
 
 def set_slots(sl, key, n):
@@ -914,6 +938,8 @@ LOSSLESS_PROBE = (
 
 
 KILLMODE_PROBE = "systemctl show topics.service -p KillMode --value"
+# 0 when the running service was started with the drop-in's environment.
+DROPIN_IN_USE_PROBE = "tr '\\0' '\\n' < /proc/$(systemctl show topics.service -p MainPID --value)/environ | grep -qx TOPICS_AI_BRIDGE=1"
 UNIT_DROPIN_DIR = "/etc/systemd/system/topics.service.d"
 LOSSLESS_DROPIN_FILE = os.path.join(HERE, "..", "permanent-node", "topics-lossless.conf")
 
@@ -1013,7 +1039,7 @@ def ensure_lossless_dropin(ip, pending=False):
     if pending:
         return "unchanged"
     ok, why = lossless_check(ip)
-    if ok:
+    if ok or dropin_in_use(ip):
         return "unchanged"
     try:
         r = ssh(ip, "systemctl daemon-reload", timeout=60)
@@ -1033,14 +1059,14 @@ def lossless_check(ip):
     with the rest of the cgroup at the restart (KillMode other than control-group)."""
     r = ssh(ip, LOSSLESS_PROBE, timeout=30)
     if r.returncode != 0:
-        return False, f"ssh: exit {r.returncode} {(getattr(r, 'stderr', '') or '').strip()[-120:]}"
+        return False, f"{'ssh' if r.returncode == 255 else 'il server'} non risponde (exit {r.returncode})"
     out = (r.stdout or "").replace(" ", "")
     if not out.strip():
         return False, "healthz senza risposta (token o porta del server non letti)"
     if '"losslessRestart"' not in out:
         return False, "healthz senza il campo losslessRestart"
     if '"losslessRestart":true' not in out:
-        return False, "losslessRestart:false (il server è partito senza il broker)"
+        return False, "losslessRestart:false (un riavvio taglia i turni in corso)"
     k = ssh(ip, KILLMODE_PROBE, timeout=30)
     if k.returncode != 0:
         return False, f"ssh: KillMode non letto (exit {k.returncode})"
@@ -1049,11 +1075,29 @@ def lossless_check(ip):
     return True, ""
 
 
+def dropin_in_use(ip):
+    """The running service already started with the drop-in: a restart adds nothing, whatever its server answers.
+    01/01/2027: one that was still being built was restarted at every lap, 87 times, and then again for good,
+    with no seats, because the Rust server of then always said losslessRestart:false."""
+    return ssh(ip, DROPIN_IN_USE_PROBE, timeout=30).returncode == 0
+
+
 def node_lossless(ip):
     ok, why = lossless_check(ip)
     if not ok:
         log(f"nodo permanente non lossless: {why}")
     return ok
+
+
+# start-prod.sh builds the turn host before it starts the server, and only when one of these changed.
+TURN_HOST_SOURCES = ("native/turn-host/src/", "native/turn-host/Cargo.toml", "native/turn-host/Cargo.lock")
+
+
+def builds_turn_host(aligned, target):
+    """Moving to `target` keeps the server down longer than the broker waits for one: 141 s of build on 01/01/2027
+    against 90 s, after which it ends with its turns. Not knowing what changed counts as yes."""
+    changed = changed_files(aligned, target)
+    return changed is None or any(x.startswith(TURN_HOST_SOURCES) for x in changed)
 
 
 def runs_on_node(path):
@@ -1116,6 +1160,95 @@ def commit_on_origin(ip, c):
     if r.returncode == 0:
         return True, ""
     return False, (getattr(r, "stderr", "") or "").strip()[-200:]
+
+
+# Both run as the node's own user on a file already copied there.
+# $1 key, $2 program: kept only if it says that key itself. The ones neither running nor healthy are forgotten
+# (about 130 MB each, one for every realign).
+KEEP_PROGRAM = """set -e
+d="$HOME/.topics/server-rs"; mkdir -p "$d/$1"; new="$d/$1/.coming"
+trap 'rm -f "$new"' EXIT
+cp "$2" "$new"; chmod 755 "$new"
+"$new" --program | grep -q "$1"
+mv "$new" "$d/$1/topics-server-rs"
+for k in "$d"/*/; do k=$(basename "$k")
+  [ ${#k} = 40 ] && [ "$k" != "$1" ] || continue
+  grep -qs "^$k" "$HOME/.topics/server-engine-healthy" "$HOME/.topics/server-engine-running" || rm -r "${d:?}/$k"
+done"""
+# $1 tar of the front end, index.html last: a cut delivery leaves the old one in place, and is sent again.
+KEEP_BUNDLE = """set -e
+cd "$HOME/topics-app/public"
+tar -xzf "$1"
+tar -tzf "$1" | sed -n 's|^assets/||p' | sort > ../.git/topics-bundle-assets
+ls assets | sort | comm -13 ../.git/topics-bundle-assets - | while IFS= read -r old; do rm -f "assets/$old"; done"""
+
+
+def as_node_user(ip, script, file, *args):
+    """Sends `file` to the node and runs `script` on it as the node's user, the file as last argument."""
+    there = f"/tmp/topics-coming-{os.path.basename(file)}"
+    scp(ip, file, there, 900)
+    words = " ".join(shlex.quote(a) for a in args)
+    r = ssh(ip, f"chmod 644 {there}; su - topics -c {shlex.quote(script)} keep {words} {there}; rc=$?; rm -f {there}; exit $rc", timeout=180)
+    return r.returncode == 0, f"il nodo non lo tiene (exit {r.returncode}) {(r.stderr or '').strip()[-200:]}"
+
+
+def bring_program(ip, c, k, d):
+    """The Rust server CI built and tested for `c`: the node has no GitHub login to take it. Without it
+    `server-engine.ts` starts the program of the previous version on the new migrations and only the node's journal
+    says so; with none at all it compiles for ten minutes."""
+    if ssh(ip, f"test -x /home/topics/.topics/server-rs/{k}/topics-server-rs", timeout=20).returncode == 0:
+        return True, ""
+    # launchd's PATH holds no bun: the one of .bun-version, as start-prod.sh runs the scripts
+    bun = subprocess.run(["bash", os.path.join(APP_DIR, "scripts/pinned-bun.sh")], capture_output=True, text=True).stdout.strip() or BUN
+    got = subprocess.run([bun, os.path.join(APP_DIR, "scripts/server-program.ts"), "fetch", APP_DIR, c, "linux-x64", d],
+                         capture_output=True, text=True, timeout=700)
+    if got.returncode != 0:
+        return False, (got.stdout or got.stderr).strip()[-300:]
+    return as_node_user(ip, KEEP_PROGRAM, got.stdout.strip(), k)
+
+
+def bring_bundle(ip, c, k, d):
+    """The front end of `c`, from the release folder of this computer. The node builds none, and its server is judged
+    not healthy without: started again every two minutes, then left off."""
+    releases = os.path.join(APP_DATA, "releases")
+    public, built = os.path.join(releases, c, "public"), os.path.join(releases, c, ".release-ok")
+    if not os.path.isdir(releases):   # this computer runs from its checkout
+        public = os.path.join(APP_DIR, "public")
+        built = os.path.join(public, ".bundle-generations.json")
+    # Never the checkout's beside the releases: until the new one is built it holds the front end before, and a
+    # node that took it is aligned and is not sent another.
+    if not os.path.exists(built):
+        return False, "la grafica di questa versione non è su questo computer"
+    with open(os.path.join(public, "index.html"), "rb") as f:
+        index = hashlib.sha256(f.read()).hexdigest()
+    if ssh(ip, f"echo '{index}  /home/topics/topics-app/public/index.html' | sha256sum -c --status", timeout=20).returncode == 0:
+        return True, ""
+    with open(os.path.join(public, ".bundle-generations.json")) as f:
+        assets = json.load(f)["generations"][0]["assets"]   # the newest first
+    def writable(t):
+        t.mode = 0o644   # a release folder is read-only
+        return t
+    file = os.path.join(d, "bundle.tgz")
+    with tarfile.open(file, "w:gz", compresslevel=1) as tar:
+        for name in [f"assets/{a}" for a in assets] + ["index.html"]:
+            tar.add(os.path.join(public, name), name, filter=writable)
+    return as_node_user(ip, KEEP_BUNDLE, file)
+
+
+def bring_release(ip, c):
+    """(ready, why not): what the node's server needs to run `c`, carried by this computer before the node moves."""
+    k = subprocess.run(["bash", os.path.join(APP_DIR, "scripts/server-program-key.sh"), APP_DIR, c], capture_output=True, text=True).stdout.strip()
+    if not k:
+        return True, ""   # a commit from before the Rust server needs neither
+    try:
+        with tempfile.TemporaryDirectory(prefix="release-", dir=ST) as d:
+            for bring in (bring_program, bring_bundle):
+                ready, why = bring(ip, c, k, d)
+                if not ready:
+                    return False, why
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as e:
+        return False, f"non consegnato: {e}"
+    return True, ""
 
 
 def hold_seats(sl, key, running, persist=None):
@@ -1211,6 +1344,13 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
             sl["waiting_origin"] = c
         return
     sl.pop("waiting_origin", None)
+    ready, why = bring_release(ip, c)
+    if not ready:
+        if sl.get("waiting_release") != c:
+            log(f"posto {key}: server e grafica di {c[:10]} non ancora sul nodo, il nodo aspetta ({why})")
+            sl["waiting_release"] = c
+        return
+    sl.pop("waiting_release", None)
     sl.setdefault("behind_since", now)
     if sl.get("draining"):
         # state left by an older version of this loop: give the slots back
@@ -1219,9 +1359,10 @@ def align_permanent(sl, ip, key, c, ci_busy, now=None, dropin=False, persist=Non
         set_slots(sl, key, permanent_slots(ci_busy))
     # cards without a turn in flight (waiting on a person) do not hold the restart
     running = slot_busy(sl.get("machine_id"), running_only=True)
-    lossless = None
+    lossless = False if builds_turn_host(sl.get("aligned"), c) else None
     if running:
-        lossless = node_lossless(ip)
+        if lossless is None:
+            lossless = node_lossless(ip)
         if not lossless:
             if dropin and sl.get("lossless_pending") and sl.get("machine_id"):
                 hold_seats(sl, key, running, persist)
@@ -1285,8 +1426,7 @@ PERMANENT_FILES = ("ci-runners.sh", "ci-governor.py", "ci-governor.service", "to
 def push_permanent_files(ip, known):
     pdir = os.path.join(HERE, "..", "permanent-node")
     for f in PERMANENT_FILES:
-        subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new",
-                        "-o", f"UserKnownHostsFile={known}", os.path.join(pdir, f), f"root@{ip}:/root/{f}"], check=True, timeout=120)
+        scp(ip, os.path.join(pdir, f), f"/root/{f}", 120, known)
 
 
 OVERFLOW_LABEL = "permanent-overflow"
@@ -1751,7 +1891,7 @@ def giro():
         state["spend_cap_eur"] = SPEND_CAP_EUR
         save_state(state)
         run_harness_sync(harness_targets(state), force=_REALIGNED)
-    return 0
+    return 1 if any(sl.get("down_told") for sl in state["slots"].values()) else 0
 
 
 def hook():
@@ -1876,8 +2016,7 @@ def sync_repo(sl, origin, repo, git_name, git_email):
             if b.returncode != 0:
                 raise SystemExit(f"node-pool: git bundle fallito: {b.stderr[-200:]}")
             _SERVER_OF_IP[sl["ip"]] = sl["server_id"]
-            known = known_file(sl['ip'])
-            subprocess.run(["scp", "-q", "-i", KEY, "-o", "IPQoS=none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={known}", bundle, f"root@{sl['ip']}:/tmp/{os.path.basename(bundle)}"], check=True, timeout=600)
+            scp(sl["ip"], bundle, f"/tmp/{os.path.basename(bundle)}", 600)
     finally:
         try:
             os.remove(bundle)

@@ -1,11 +1,11 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, forwardRef, createContext, useContext, type ComponentProps, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import type { Topic, ChatMessage, WSMessage, CompactionMarker } from '../../types';
+import type { Topic, ChatMessage, CompactionMarker } from '../../types';
 import type { PlanDecisionHandler } from './planDetection';
 import { ScrollToBottom, NewMessageBanner } from '../Shared/ScrollToBottom';
 import { CompactionDivider } from './CompactionDivider';
 import { LoadOlderDivider } from './LoadOlderDivider';
-import { countItemsAddedAbove } from './itemsAddedAbove';
+import { countItemsAddedAbove, countItemsArrivedBelow } from './itemsAddedAbove';
 import { readerGesture } from './readerGesture';
 import { mergeAtRest, type MergeAtRest } from './mergeAtRest';
 import { coverUntilDrawn, holdRowAt, isJumpScroll, isJumpSettling, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
@@ -17,8 +17,6 @@ import { loadSettings, SETTINGS_CHANGED_EVENT } from '../../lib/settings';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { MessageBubble } from './MessageBubble';
 import { settleRows } from './settleRows';
-import { LiveTurnDock } from './LiveTurnDock';
-import { LIVE_TURN_DOCK_CLEARANCE_PX } from './liveTurnRow';
 import { clampScrollOffset } from '../../state/pane/adapters';
 import {
   SCROLL_TO_MESSAGE_EVENT,
@@ -199,7 +197,6 @@ interface MessageListProps {
   onFork?: () => void;
   onDeleteMessage?: (msg: ChatMessage) => void;
   onSwitchBranch?: (messageId: string, branchIndex: number) => void;
-  onMessage?: (handler: (msg: WSMessage) => void) => () => void;
   onRetry?: () => void;
   inputAreaHeight?: number;
   /** Filled here and called by the composer's observer, in the frame it changes height (`useComposerDock`). */
@@ -269,7 +266,6 @@ export function MessageList({
   onFork,
   onDeleteMessage,
   onSwitchBranch,
-  onMessage,
   onRetry,
   inputAreaHeight = 0,
   composerResizeRef,
@@ -1817,7 +1813,6 @@ export function MessageList({
     const onScroll = () => {
       const st = el.scrollTop;
       const gesto = gesture.scrolled(Date.now());
-      if (gesto && liveFloorRef.current) liveFloorRef.current.letGoUnseen(el.getBoundingClientRect().bottom);
       merger.scrolled();
       if (!topRowFrame && isHistoryIncomplete(completenessRef.current)) topRowFrame = requestAnimationFrame(readTopRow);
       // I cali si SOMMANO, ma solo mentre l'utente ha le mani sopra.
@@ -2160,7 +2155,7 @@ export function MessageList({
     // `currentMessages` prometteva «+3 nuovi» per righe che a schermo non
     // esistono — e cliccando non si trovava niente di nuovo.
     // And only what grew at the BOTTOM: the rest of the history merged above is old (CHAT-HIST-01).
-    const grown = filteredMessages.length - prevMsgCountRef.current - countItemsAddedAbove(countedItemsRef.current, filteredMessages, carrierById);
+    const grown = countItemsArrivedBelow(prevMsgCountRef.current, countedItemsRef.current, filteredMessages, carrierById);
     if (grown > 0 && isScrolledUp) {
       setNewMsgCount(prev => prev + grown);
       setShowNewBanner(true);
@@ -2559,7 +2554,6 @@ export function MessageList({
                   onFork={isLastAssistant && !msg.partial && !isMachineRow(msg.blocks) ? onFork : undefined}
                   onDeleteMessage={onDeleteMessage}
                   onSwitchBranch={onSwitchBranch}
-                  onMessage={onMessage}
                   onRetry={isLastAssistant ? onRetry : undefined}
                   promptNumber={promptNumbers.get(msg.id)}
                   answers={answersOf.get(msg.id)}
@@ -2591,18 +2585,7 @@ export function MessageList({
       )}
 
       <div ref={messagesEndRef} />
-      <LiveTurnDock
-        messages={currentMessages}
-        streaming={_currentStreaming}
-        containerRef={chatContainerRef}
-        bottomInset={inputAreaHeight}
-        sessionKey={topic.sessionKey}
-        topicId={topic.id}
-        provider={topic.provider}
-        onMessage={onMessage}
-      />
-      {/* Scrolled up during a turn, the live dock sits on the bottom edge: the button goes above it. */}
-      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight + (_currentStreaming ? LIVE_TURN_DOCK_CLEARANCE_PX : 0)} />
+      <ScrollToBottom show={isScrolledUp} newCount={newMsgCount} onClick={scrollToBottom} bottomOffset={inputAreaHeight} />
     </div>
     <PromptNav
       topicId={topic.id}

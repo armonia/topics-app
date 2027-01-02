@@ -1247,6 +1247,12 @@ export type ContentBlock =
    */
   | { kind: 'steered'; into?: string; byAgent?: true; route?: MessageRoute }
   /**
+   * THE PROJECT PAUSE STILL HOLDS THIS ROW'S MESSAGE: no turn has read it. Never
+   * stored: the server adds it while the message waits in line, and says
+   * `message:unheld` when it goes.
+   */
+  | { kind: 'held'; reason: 'project-paused' }
+  /**
    * AN AGENT WROTE THIS ROW, not the person (`send_chat_message`,
    * `send_to_agent`): a `user` row because that is the role a provider
    * answers. The client draws it as a message, with its markdown, instead of
@@ -1529,7 +1535,7 @@ export interface Topic {
   };
 }
 
-export type { Project, PublishMode } from './project-types';
+export type { Project } from './project-types';
 
 /** First-class Worktree entity (Phase A · migration 017). */
 export interface Worktree {
@@ -1607,21 +1613,6 @@ export interface Machine {
   updatedAt: string;
 }
 
-/**
- * Which half of the topics table a list wants. `GET /api/topics` is the live
- * half; `GET /api/topics?archived=1` the archive; the store without a filter
- * still walks all of them.
- */
-export interface TopicsFilter {
-  archived?: boolean;
-  /**
-   * The LIST shape, built by the SQL: no `systemPrompt` (only `hasSystemPrompt`,
-   * from the row header) and no `browserState`. A list asks for it so that
-   * dropping those two fields does not cost a per-row read of each prompt.
-   */
-  listShape?: boolean;
-}
-
 /** Corpo della risposta di `GET /api/topics`. */
 export interface TopicsData {
   topics: Record<string, Topic>;
@@ -1633,14 +1624,6 @@ export interface TopicsData {
   workspaceProjects?: string[];
   /** Linked worktree path -> its registered project (main checkout), for the topics' projectPaths. */
   worktreeRoots?: Record<string, string>;
-}
-
-/** Per-topic unread state, as the `unread` table holds it (and `GET /api/unread` returns it). */
-export interface UnreadData {
-  [topicId: string]: {
-    lastReadAt: string;
-    unreadCount: number;
-  };
 }
 
 /** Uno snapshot salvato di un topic (`server/routes/checkpoints.ts`). */
@@ -1724,7 +1707,6 @@ export interface StoredCompactionMarker {
   postTokens?: number;
   createdAt: string;
 }
-
 
 /**
  * Un'approvazione in attesa dell'umano, come la annuncia il broadcast

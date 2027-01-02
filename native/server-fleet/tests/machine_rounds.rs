@@ -14,6 +14,7 @@ use topics_server_fleet::api::machine::*;
 use topics_server_fleet::machine::health::HealthLoop;
 use topics_server_fleet::machine::host;
 use topics_server_fleet::machine::local::{ProbeDeps, ProbeNow};
+use topics_server_fleet::machine::security::{probe_machine_security, ProbeEnv, ProbeIo};
 use topics_server_fleet::ports::machine::*;
 
 fn ready<T: Send + 'static>(value: T) -> Fut<'static, T> {
@@ -183,6 +184,7 @@ async fn the_route_answers_once_a_minute_and_shares_a_running_probe() {
     assert_eq!(runs.load(SeqCst), 2);
 }
 
+/// @covers MACHINE-05
 #[tokio::test(flavor = "multi_thread")]
 async fn a_round_of_the_wired_machines_writes_the_tray_file() {
     let root = dir("round");
@@ -237,6 +239,7 @@ async fn the_host_answers_on_this_system() {
 }
 
 /** @covers MACHINE-86 */
+/// @covers MACHINE-86
 #[tokio::test]
 async fn asking_which_machine_this_is_writes_nothing_while_the_row_is_fresh() {
     let root = dir("local-row");
@@ -271,4 +274,53 @@ async fn asking_which_machine_this_is_writes_nothing_while_the_row_is_fresh() {
     beat("UPDATE machines SET status = 'offline'");
     store.upsert_local().await.unwrap();
     assert!(beat("").ends_with(" online"));
+}
+
+/// A Mac with three agents kept alive, all running and all with a failed last exit.
+struct ThreeAgents;
+
+impl ProbeIo for ThreeAgents {
+    fn run(&self, argv: Vec<String>, _timeout: Option<Duration>) -> Fut<'_, RunResult> {
+        let asked = argv.join(" ");
+        let stdout = match asked.as_str() {
+            "launchctl list" => "700\t-9\tcom.example.settled\n701\t-9\tcom.example.fresh\n702\t1\tcom.example.unaged\n".to_string(),
+            "ps -o pid=,etime= -p 700,701,702" => "  700 1-02:51:16\n  701    01:05\n".to_string(),
+            _ => {
+                let name = argv.last().and_then(|p| p.rsplit('/').next()).and_then(|f| f.strip_suffix(".plist"));
+                let label = name.map(|n| format!("com.example.{n}")).unwrap_or_default();
+                json!({ "Label": label, "KeepAlive": true }).to_string()
+            }
+        };
+        ready(RunResult { code: Some(0), stdout, ..Default::default() })
+    }
+    fn read_file(&self, _path: String) -> Fut<'_, Option<String>> {
+        ready(None)
+    }
+    fn list_dir(&self, _path: String) -> Fut<'_, Option<Vec<String>>> {
+        ready(Some(["settled", "fresh", "unaged"].map(|n| format!("{n}.plist")).to_vec()))
+    }
+    fn mtime_ms(&self, _path: String) -> Fut<'_, Option<f64>> {
+        ready(None)
+    }
+}
+
+/// @covers MACHINE-80
+#[tokio::test]
+async fn an_agent_running_for_a_while_after_one_kill_is_not_a_crash_loop() {
+    let world = Arc::new(World::default());
+    let env = ProbeEnv {
+        platform: "darwin".into(),
+        io: Arc::new(ThreeAgents),
+        app_data_dir: "/data".into(),
+        now: Arc::new(|| 0),
+        machine_health: None,
+        home_dir: "/home/u".into(),
+        calendar: world.clone(),
+        versions: world.clone(),
+        pressure: world,
+    };
+    let report = probe_machine_security(&env).await;
+    let services = report.checks.iter().find(|c| c.key == "services").expect("a services check");
+    let named = services.msgs.as_ref().and_then(|m| serde_json::to_value(m).ok()).expect("a message");
+    assert_eq!(named[0]["params"]["names"], "com.example.fresh, com.example.unaged");
 }

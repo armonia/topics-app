@@ -328,6 +328,7 @@ async fn post(spec: &Value, path: &str, what: &str, name: &str, body: Value, mut
 mod tests {
     use super::*;
 
+    /// @covers SUBAGENT-23
     #[test]
     fn a_profile_narrows_the_tools() {
         let spec = json!({"policy":{"allowed":["read_file","mcp__a__b"],"noDelegation":true}});

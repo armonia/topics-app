@@ -12,7 +12,7 @@ const EMPTY_REPLY_BLOCK: &str = "Nessuna risposta: il turno si è chiuso senza p
 
 impl ChatStream {
     /// `directAnswer`: is the turn the direct answer the resume sweep would resend?
-    fn direct_answer(&self) -> impl Fn() -> bool {
+    pub(super) fn direct_answer(&self) -> impl Fn() -> bool {
         let ports = self.ports.clone();
         let session_key = self.input.session_key.clone();
         let row_id = self.row_id.clone();

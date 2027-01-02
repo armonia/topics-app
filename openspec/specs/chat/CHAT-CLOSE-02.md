@@ -20,15 +20,29 @@ abbia detto prima.
 Sono fatti: turno aperto, lavoro in background, sotto-agenti e comandi; attese su pull request
 (`pr_waits`); card aperte dalla chat e non `done`; domande appuntate; obiettivo attivo; attese
 di mail; lavori programmati che tornano nella chat; l'ultimo messaggio della persona rimasto
-senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con due
-sole eccezioni, che non trattengono una chat dichiarata chiudibile (con lo strumento o a parole):
-una card ferma in `backlog`; una card che vive per conto suo, cioè in `todo` (in coda o in
-calendario), `in_progress` o `review`, con descrizione e barra, e il cui lancio non è fallito.
-L'esito di quella card arriva dalla card. Vale anche per un'attesa dichiarata (`waiting`) su una
-card così, aperta da questa chat o da un'altra: non trattiene la chat, e se non resta altra
-attesa dichiarata (se non già sciolta) la dichiarazione vale come «si può chiudere». Una frase
-«non chiudere» scritta nel messaggio continua invece a valere. Una card senza descrizione o senza barra, fallita, o
-lavorata nella chat stessa SHALL continuare a trattenerla, e la riga la nomina.
+senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con
+tre eccezioni:
+- una card ferma in `backlog` non trattiene una chat dichiarata chiudibile;
+- una card che vive per conto suo, cioè in `todo` (in coda o in calendario), `in_progress` o `review`,
+  con descrizione e barra, e il cui lancio non è fallito, non trattiene una chat dichiarata chiudibile
+  (con lo strumento o a parole), anche se aperta dopo la dichiarazione: l'esito arriva dalla card. Vale
+  anche per un'attesa dichiarata (`waiting`) su una card così, aperta da questa chat o da un'altra: se
+  non resta altra attesa dichiarata (se non già sciolta) la dichiarazione vale come «si può chiudere».
+  Una frase «non chiudere» scritta nel messaggio continua invece a valere;
+- una card aperta PRIMA di una dichiarazione `closable` è lasciata alla board (`handedCards`): in
+  qualunque stato NON SHALL trattenere la chat, nemmeno quando la dichiarazione decade perché la persona
+  scrive. Torna un'attesa solo con una dichiarazione nuova. L'archiviazione automatica (TOPIC-DONE-01)
+  resta però ferma finché va avanti una di quelle card che non vive per conto suo.
+
+Una card che non vive per conto suo e non è lasciata alla board (senza descrizione o senza barra, fallita,
+aperta dopo o nominata in un'attesa), o che è lavorata nella chat stessa, SHALL trattenerla, e la riga la
+nomina.
+
+La domanda con cui un sotto-agente chiude un turno chiesto da un agente, con la chat madre aperta, va a
+quell'agente e NON SHALL risultare un'attesa sulla persona. Lo restano una domanda appuntata, un permesso
+e la domanda con cui risponde a ciò che la persona ha scritto lì. Allo stesso modo un'attesa su una persona
+dichiarata da quel sotto-agente SHALL leggersi come attesa della chat madre, col suo nome, finché non c'è una di
+quelle domande; la dichiarazione registrata NON SHALL cambiare.
 
 Un'attesa su una pull request SHALL sciogliersi quando GitHub la dà unita o chiusa, quella su
 una card quando è `done`, archiviata o eliminata, quella su un orario quando passa. Un'attesa
@@ -71,6 +85,17 @@ finita non ha stato: la chiude la board.
 #### Scenario: «Puoi chiuderla» con una pull request ancora attesa
 - **GIVEN** l'ultimo messaggio dice «Puoi chiuderla.» e la chat ha un'attesa aperta su una pull request
 - **THEN** lo stato è `waiting` e nomina la pull request, finché non è unita o chiusa
+
+#### Scenario: La card lasciata alla board non trattiene
+- **GIVEN** una chat che ha messo il controllo finale su una card e poi si è dichiarata `closable`
+- **WHEN** la persona scrive «vedo ancora che sei in attesa» e l'agente risponde, con la card ancora aperta
+- **THEN** la card non è fra le sue attese, né nel verdetto né nella riga sopra il campo
+
+#### Scenario: Un sotto-agente che dice di aspettare una persona
+- **GIVEN** un sotto-agente con la chat madre aperta, che dichiara di aspettare «chi coordina» e non fa domande
+- **THEN** la sua riga dice che la segue la chat madre, per nome, e non chiede niente alla persona
+- **WHEN** appunta una domanda, o la chat madre viene archiviata
+- **THEN** l'attesa torna sulla persona
 
 #### Scenario: Attesa su una persona
 - **GIVEN** una chat che ha dichiarato di aspettare una persona

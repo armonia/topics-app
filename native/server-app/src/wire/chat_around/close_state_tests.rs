@@ -153,6 +153,117 @@ async fn without_a_declaration_the_records_decide() {
     assert_eq!(w.swept(), ["said", "parked"]);
 }
 
+/// @covers CHAT-CLOSE-02
+/// 31/12: a chat had put its last check on a card and declared itself closable. The card held
+/// it all the same, and asking why it still waited took the declaration back for good.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_left_to_the_board_holds_nobody_even_after_the_person_writes() {
+    let mut w = World::new("handed");
+    w.chat("a", &[("user", "Make the video"), ("assistant", "It renders alone.")]);
+    w.card("check", Some("a"), "todo");
+    assert_eq!(kinds(&w.of("a")), ["card"], "opened and nothing declared: the chat follows it");
+    w.now += 1_000;
+    w.declare("a", json!({ "state": "closable", "reason": "the check is on its card" })).unwrap();
+    assert_eq!(w.of("a"), json!({ "phase": "closable", "waits": [], "handoff": null, "handedCards": ["check"] }));
+    assert!(!w.states.archivable().contains("a"), "the button, not the automatic archive, while its card goes on");
+    w.run("UPDATE tasks SET status = 'backlog'", []);
+    w.pass();
+    assert!(w.states.archivable().contains("a"), "a parked card never held it");
+    w.run("UPDATE tasks SET status = 'todo'", []);
+    w.now += 1_000;
+    w.say("a", "user", "I still see you waiting", None, None);
+    w.say("a", "assistant", "The card follows the video.", None, Some("done"));
+    for status in ["todo", "in_progress", "review", "backlog"] {
+        w.run("UPDATE tasks SET status = ?1", [status]);
+        assert_eq!(w.of("a"), json!({ "phase": "undeclared", "waits": [], "handoff": null, "handedCards": ["check"] }), "{status}");
+    }
+    // What it opens afterwards, and what it names, it does wait for.
+    w.card("later", Some("a"), "todo");
+    assert_eq!(w.of("a")["waits"][0]["taskId"], "later");
+    w.now += 1_000;
+    w.declare("a", json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "card", "task_id": "check" }] })).unwrap();
+    assert_eq!(w.of("a")["waits"].as_array().map(Vec::len), Some(2));
+}
+
+/// @covers SUBAGENT-21
+/// A question pinned in the turn the parent opened is still the person's: that turn is not silent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_that_pins_a_question_for_the_person_is_not_the_parents() {
+    let mut w = World::new("pinned-in-turn");
+    w.chat("lead", &[("user", "x"), ("assistant", "Sent.")]);
+    w.chat("sub", &[]);
+    w.run("INSERT INTO subagents (id, parent_session_key, name, cwd, created_at) VALUES ('sub', 'sk-lead', 'Grips', '/x', 'x')", []);
+    let for_parent = |w: &World| w.app.ctx.db.read_blocking(|db| topics_server_chat::close_state::reader::answers_parent(db, "sub")).unwrap();
+    w.say("sub", "user", "Do the grips.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    assert!(for_parent(&w));
+    w.now += 1_000;
+    let at = iso_time(w.now);
+    w.run("INSERT INTO open_questions (id, topic_id, question, status, created_at) VALUES ('q', 'sub', 'Which colour?', 'open', ?1)", [&at]);
+    assert!(!for_parent(&w));
+    w.say("sub", "user", "And the drop.", Some(r#"[{"kind":"steered","byAgent":true}]"#), None);
+    assert!(!for_parent(&w), "a word added to the same turn does not hide it");
+    w.say("sub", "user", "Go on.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    assert!(for_parent(&w), "told once: the parent's next turn is silent again");
+}
+
+/// @covers CHAT-CLOSE-02
+/// What a sub-agent asks at the end of a turn its parent opened is the parent's to answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_asks_the_agent_that_wrote_to_it_and_not_the_person() {
+    let mut w = World::new("followed");
+    w.chat("lead", &[("user", "x"), ("assistant", "Sent.")]);
+    w.chat("sub", &[("user", "x")]);
+    w.say("sub", "user", "Do the grips.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    w.say("sub", "assistant", "Done.\n\nShall I go on with the drop?", None, Some("done"));
+    let at = iso_time(w.now);
+    assert_eq!(kinds(&w.of("sub")), ["question"], "nobody follows it: it asks the person");
+    w.run("INSERT INTO subagents (id, parent_session_key, name, cwd, created_at) VALUES ('sub', 'sk-lead', 'Grips', '/x', ?1)", [&at]);
+    assert_eq!(w.of("sub"), json!({ "phase": "undeclared", "waits": [], "handoff": null }));
+    // A wake in between goes on with what the agent asked.
+    w.say("sub", "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
+    w.say("sub", "assistant", "Green.\n\nShall I go on?", None, Some("done"));
+    assert!(kinds(&w.of("sub")).is_empty());
+    w.card("c", Some("sub"), "todo");
+    assert_eq!(kinds(&w.of("sub")), ["card"]);
+    // The person wrote there themselves: the question is theirs again.
+    w.say("sub", "user", "And the jump?", None, None);
+    w.say("sub", "assistant", "Two ways.\n\nWhich one?", None, Some("done"));
+    assert_eq!(kinds(&w.of("sub")), ["card", "question"]);
+    w.run("UPDATE topics SET archived = 1 WHERE id = 'lead'", []);
+    w.say("sub", "user", "Go on.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    w.say("sub", "assistant", "Shall I?", None, Some("done"));
+    assert_eq!(kinds(&w.of("sub")), ["card", "question"], "its parent is archived: nobody else answers");
+}
+
+/// @covers CHAT-CLOSE-02
+/// A sub-agent that waits for «whoever coordinates» and asks nobody anything waits for the chat that runs it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sub_agent_that_declares_a_person_and_asks_nothing_waits_for_its_parent() {
+    let mut w = World::new("declared-person");
+    w.chat("lead", &[("user", "x"), ("assistant", "Sent.")]);
+    w.chat("sub", &[]);
+    w.say("sub", "user", "Do the run.", Some(r#"[{"kind":"agent-message"}]"#), None);
+    w.say("sub", "assistant", "The branch is ready.", None, Some("done"));
+    let person = json!({ "kind": "person", "who": "whoever coordinates", "note": "merge the branch" });
+    w.declare("sub", json!({ "state": "waiting", "reason": "r", "waits": [person] })).unwrap();
+    assert_eq!(kinds(&w.of("sub")), ["person"], "nobody runs it");
+    w.run("INSERT INTO subagents (id, parent_session_key, name, cwd, created_at) VALUES ('sub', 'sk-lead', 'Run', '/x', 'x')", []);
+    assert_eq!(w.of("sub"), json!({ "phase": "waiting", "waits": [{ "key": "parent:lead", "kind": "parent", "label": "Chat lead" }], "handoff": null }));
+    let kept: String = w.app.ctx.db.read_blocking(|db| db.query_row("SELECT waits_json FROM chat_close_declarations", [], |r| r.get(0))).unwrap();
+    assert!(kept.contains("whoever coordinates: merge the branch"), "{kept}");
+
+    w.run("INSERT INTO open_questions (id, topic_id, question, status, created_at) VALUES ('q', 'sub', 'Which run?', 'open', 'x')", []);
+    assert_eq!(kinds(&w.of("sub")), ["question", "person"], "it asks the person");
+    w.run("UPDATE open_questions SET status = 'answered'", []);
+    assert_eq!(kinds(&w.of("sub")), ["parent"]);
+    w.run("UPDATE topics SET archived = 1 WHERE id = 'lead'", []);
+    assert_eq!(kinds(&w.of("sub")), ["person"], "its parent is archived");
+    w.run("UPDATE topics SET archived = 0", []);
+    w.say("sub", "user", "And the jump?", None, None);
+    w.say("sub", "assistant", "Ready too.", None, Some("done"));
+    assert_eq!(kinds(&w.of("sub")), ["person"], "the person wrote there last: it answers them");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_keep_open_sentence_settles_with_what_it_names() {
     let mut w = World::new("text");
@@ -208,6 +319,35 @@ async fn a_still_chat_is_read_once_and_a_chat_that_moves_at_once() {
     assert_eq!(w.of("b")["phase"], "closable");
     // The tail and the declaration of the chat that moved, and nothing of the others.
     assert!(w.states.reads() - after_one <= 3, "{} readings for one chat", w.states.reads() - after_one);
+}
+
+/// The last write of a turn can come after its end, and no frame says so (`write_when_free`).
+///
+/// @covers CHAT-CLOSE-05
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_read_half_written_is_read_again_until_it_says_how_it_ended() {
+    for (ended, cut) in [("done", false), ("stopped", true), ("error", true), ("cut-by-restart", true)] {
+        let mut w = World::new(&format!("half-{ended}"));
+        w.chat("a", &[("user", "Count"), ("assistant", "One, two")]);
+        w.run("UPDATE messages SET partial = 1, end_reason = NULL WHERE id = 'a-1'", []);
+        w.working.insert("a".into());
+        assert_eq!(w.of("a")["phase"], "working");
+        w.working.clear();
+        w.now += 1_000;
+        assert_eq!(kinds(&w.of("a")), ["unfinished"], "half written and nobody at work");
+        let again = w.states.next_moment().expect("it is read again by itself");
+        assert!(again - w.now <= 5_000, "{}", again - w.now);
+
+        w.run("UPDATE messages SET partial = 0, end_reason = ?1 WHERE id = 'a-1'", [ended]);
+        w.now = again;
+        let told = w.pass();
+        let state = json!(w.states.published("a"));
+        assert_eq!(kinds(&state), if cut { vec!["unfinished"] } else { vec![] }, "{ended}: {state}");
+        assert_eq!(told.len(), usize::from(!cut), "{ended}: the windows hear of a correction alone");
+        // Settled: nothing more to look at, and a turn cut for real keeps its mark.
+        assert_eq!(w.states.next_moment(), None, "{ended}");
+        assert!(w.pass().is_empty(), "{ended}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -299,25 +439,83 @@ async fn a_declared_wait_on_a_card_that_carries_its_own_work_does_not_hold_the_c
     assert_eq!(w.swept(), ["alone"]);
 }
 
+/// The card is opened before the declaration (left to the board) or after it: one that
+/// carries its own work holds the chat neither way.
+///
+/// @covers CHAT-CLOSE-02, TOPIC-DONE-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_card_that_carries_its_own_work_does_not_hold_the_chat_that_opened_it() {
-    let mut w = World::new("carries");
-    let full = |w: &World, id: &str, status: &str| {
-        w.card(&format!("c-{id}"), Some(id), status);
-        w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card' WHERE origin_topic_id = ?", [id]);
-    };
-    for (id, status) in [("queued", "todo"), ("working", "in_progress"), ("delivered", "review"), ("nobar", "todo"), ("failed", "todo")] {
-        w.chat(id, &[("user", "Do it"), ("assistant", "Delivered.")]);
-        w.declare(id, json!({ "state": "closable", "reason": "delivered" })).unwrap();
-        full(&w, id, status);
+    for before in [true, false] {
+        let mut w = World::new(if before { "carries-before" } else { "carries-after" });
+        for (id, status) in [("queued", "todo"), ("working", "in_progress"), ("delivered", "review"), ("nobar", "todo"), ("failed", "todo")] {
+            w.chat(id, &[("user", "Do it"), ("assistant", "Delivered.")]);
+            let open = |w: &World| {
+                w.card(&format!("c-{id}"), Some(id), status);
+                w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card' WHERE origin_topic_id = ?", [id]);
+            };
+            if before {
+                open(&w);
+            }
+            w.declare(id, json!({ "state": "closable", "reason": "delivered" })).unwrap();
+            if !before {
+                w.now += 1_000;
+                open(&w);
+            }
+        }
+        // Planned for a date, as in the real case.
+        w.run("UPDATE tasks SET scheduled_at = '2027-01-05T09:00:00Z', scheduled_by = 'assistant' WHERE id = 'c-queued'", []);
+        w.run("UPDATE tasks SET bar = ' ' WHERE id = 'c-nobar'", []);
+        w.run("UPDATE tasks SET dispatch_state = 'failed' WHERE id = 'c-failed'", []);
+        let card = |w: &World| {
+            let sql = "SELECT origin_topic_id || status || description || bar || scheduled_at || updated_at FROM tasks WHERE id = 'c-queued'";
+            w.app.ctx.db.read_blocking(|db| db.query_row(sql, [], |r| r.get::<_, String>(0))).unwrap()
+        };
+        let kept = card(&w);
+        assert_eq!(w.of("queued")["phase"], "closable");
+        assert!(kinds(&w.of("queued")).is_empty());
+        // A bare card opened after the declaration is named; one left to the board is not.
+        let bare = if before { vec![] } else { vec!["card"] };
+        assert_eq!((kinds(&w.of("nobar")), kinds(&w.of("failed"))), (bare.clone(), bare), "before: {before}");
+        let mut swept = w.swept();
+        swept.sort();
+        assert_eq!(swept, ["delivered", "queued", "working"], "before: {before}");
+        assert_eq!(card(&w), kept, "the card is untouched and still names its chat");
     }
-    w.run("UPDATE tasks SET bar = ' ' WHERE id = 'c-nobar'", []);
-    w.run("UPDATE tasks SET dispatch_state = 'failed' WHERE id = 'c-failed'", []);
-    assert_eq!(w.of("queued"), json!({ "phase": "closable", "waits": [], "handoff": null }));
-    assert_eq!((kinds(&w.of("nobar")), kinds(&w.of("failed"))), (vec!["card"], vec!["card"]));
-    let mut swept = w.swept();
-    swept.sort();
-    assert_eq!(swept, ["delivered", "queued", "working"]);
+}
+
+/// @covers CHAT-CLOSE-02, TOPIC-DONE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_an_agent_at_work_and_work_in_the_chat_keep_it_open() {
+    let mut w = World::new("keeps-open");
+    for id in ["asks", "busy", "own"] {
+        w.chat(id, &[("user", "Do it"), ("assistant", "Delivered.")]);
+        w.card(&format!("c-{id}"), Some(id), "todo");
+        w.declare(id, json!({ "state": "closable", "reason": "delivered" })).unwrap();
+    }
+    w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card'", []);
+    w.run("INSERT INTO open_questions (id, topic_id, question, status, created_at) VALUES ('q', 'asks', 'Which account?', 'open', 'x')", []);
+    w.run("UPDATE tasks SET assigned_topic_id = 'own', status = 'in_progress' WHERE id = 'c-own'", []);
+    w.working.insert("busy".into());
+    assert_eq!(w.of("asks")["waits"][0]["label"], "Which account?");
+    assert_eq!(w.of("busy")["phase"], "working");
+    assert!(w.swept().is_empty());
+    w.working.clear();
+    assert_eq!(w.swept(), ["busy"], "archived once its agent is done");
+}
+
+/// @covers TOPIC-DONE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_on_screen_is_not_archived_under_the_persons_eyes() {
+    let mut w = World::new("on-screen");
+    w.chat("a", &[("user", "x"), ("assistant", DONE)]);
+    w.now += FINISHED_IDLE_MS + 60_000;
+    w.pass();
+    let (archivable, now) = (w.states.archivable(), w.now);
+    let sweep = |watched: bool| {
+        w.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| watched, &|_| Ok(()), &|_| {})).unwrap()
+    };
+    assert!(sweep(true).is_empty());
+    assert_eq!(sweep(false), ["a"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

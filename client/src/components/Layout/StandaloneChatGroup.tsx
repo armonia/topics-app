@@ -1217,7 +1217,7 @@ export function StandaloneChatGroup({
           ) : (
             <div data-command-row="strip" className="flex-1 flex items-center min-w-0 overflow-hidden app-no-drag" {...NO_DRAG_REGION}>
               {renderTabBar(false)}
-              <div ref={setPageCommandsSlot} className="strip-commands ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden" data-testid="title-page-commands" />
+              <div ref={setPageCommandsSlot} className="ml-auto mr-1.5 flex flex-shrink-0 items-center empty:hidden" data-testid="title-page-commands" />
             </div>
           )}
           {/* The window's way back, at its top right (mock-up 3-6). */}
