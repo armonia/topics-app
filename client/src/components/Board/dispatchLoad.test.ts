@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import enWords from '../../lib/i18n-en';
 import itWords from '../../lib/i18n-card-it';
-import { admissionVerdictText, dispatchLoadReading, nodeStatusLine, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, verdictSentence } from './dispatchLoad';
+import { admissionVerdictText, dispatchLoadReading, nodeStatusLine, gateCoreNumbers, limitDerivation, loadAdvice, loadToneClass, loadWordKey, removedFoldersSize, verdictSentence } from './dispatchLoad';
 import { t } from '../../lib/i18n';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';
 import type { DispatchAdmission, DispatchCapacity } from '../../lib/board';
@@ -427,5 +427,20 @@ describe('nodeStatusLine notes', () => {
       expect(dict['board.gauge.diskUnderFloor']).toContain('{free}');
       expect(dict['board.gauge.diskUnderFloor']).toContain('{floor}');
     }
+  });
+});
+
+/** @covers WORKTREE-FULL-DISK-01 */
+describe('the door to the removed folders', () => {
+  const held = (over: Partial<DispatchAdmission> = {}): DispatchAdmission =>
+    ({ admit: false, blockedBy: 'floor', firstAgentExempt: false, costCoreUnits: 0, removedFoldersGB: 4.2, ...over });
+
+  test('only a disk floor with something removed offers it, sized like the Settings section', () => {
+    expect(removedFoldersSize(held())).toBe('4.2 GB');
+    expect(removedFoldersSize(held({ removedFoldersGB: 0.25 }))).toBe('256 MB');
+    expect(removedFoldersSize(held({ removedFoldersGB: undefined }))).toBeNull();
+    expect(removedFoldersSize(held({ blockedBy: 'memory' }))).toBeNull();
+    expect(removedFoldersSize(held({ admit: true, blockedBy: null }))).toBeNull();
+    expect(removedFoldersSize(null)).toBeNull();
   });
 });

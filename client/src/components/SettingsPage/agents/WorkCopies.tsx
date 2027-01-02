@@ -30,6 +30,7 @@ import { usePageRows } from '../../Shared/rowLook';
 import { Select } from '../../Shared/Select';
 import { Stepper } from '../../Shared/Stepper';
 import { Changed } from '../Changed';
+import { RemovedFolders } from './RemovedFolders';
 import { busiestProject, floorScale, listOf } from './workCopiesModel';
 
 type App = ReturnType<typeof useAppSettingsPatch>;
@@ -100,6 +101,7 @@ export function WorkCopies() {
           <FinishedPhrases app={app} />
           <WorktreesMachines />
           <WorktreesPreview />
+          <RemovedFolders />
       </div>
       {app.error && <p role="alert" className={`px-3.5 py-2 text-compact ${DANGER_TEXT}`}>{tr('settingsPage.saveFailed')}</p>}
     </div>

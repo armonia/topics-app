@@ -142,6 +142,8 @@ const SETTINGS_PAGE_EN: Dict = {
   'settingsPage.words.deletableFolders': 'rm remove empty permissions',
   'settingsPage.item.finishedPhrases': 'Phrases that archive a finished chat',
   'settingsPage.words.finishedPhrases': 'archive close done',
+  'settingsPage.item.removedFolders': 'Removed folders',
+  'settingsPage.words.removedFolders': 'trash bin restore recover cestino cartelle tolte worktree',
   'settingsPage.theme.always': 'Always',
   'settingsPage.theme.follows': 'Changes with the system',
   'settingsPage.reading.title': 'How you read',

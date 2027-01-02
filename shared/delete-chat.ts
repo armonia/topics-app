@@ -27,6 +27,8 @@ export interface DeletionPreview {
   runningSubagents: number;
   /** Files go to the system's Trash; false where this machine has none. */
   trash: boolean;
+  /** With none: they go to Topics' own Trash (`/api/removed-folders`), and only a person empties it. */
+  ownTrash: boolean;
   memoryCards: DeletionMemoryCard[];
   /** Cards of this chat's memory folder with no recorded origin: none is proposed. */
   cardsWithoutOrigin: number;

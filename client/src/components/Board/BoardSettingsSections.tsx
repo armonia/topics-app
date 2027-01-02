@@ -84,11 +84,13 @@ export function SettingsPanelHead({ onClose, dispatchOn, onToggleDispatch }: {
  * mounted behind `hasProject`, so on the board without a project the only
  * surface left was the ▾, the very surface this change exists to stop relying on.
  */
-export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onOpenTask, overflow }: {
+export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onOpenTask, onLeave, overflow }: {
   /** Send heavy work to the PC / Cloud when this Mac is full (per board). */
   overflow?: OverflowSwitch;
   /** Opens a card's drawer (the stopped cards the red box names). */
   onOpenTask?: (id: string) => void;
+  /** Closes the dropdown or sheet around the panel, for a button that leads elsewhere. */
+  onLeave?: () => void;
   dispatchOn: boolean | null;
   onToggleDispatch: () => void;
   /** The board's cards, from which the dashboard derives the queue. Absent = no dashboard. */
@@ -99,7 +101,7 @@ export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onO
     <>
       {/* ONE ORDER: summary card (the single switch is in the panel head), the memory
           chart, the queue, how many cards together, then Advanced (closed). */}
-      {tasks && <DispatchSummary tasks={tasks} dispatchOn={dispatchOn} onTurnOn={onToggleDispatch} onOpenTask={onOpenTask} />}
+      {tasks && <DispatchSummary tasks={tasks} dispatchOn={dispatchOn} onTurnOn={onToggleDispatch} onOpenTask={onOpenTask} onLeave={onLeave} />}
       {tasks && <DispatchDetails tasks={tasks} withHolders={false} />}
       {/* Without the dashboard (no tasks) the switch keeps its own row. */}
       {!tasks && (
@@ -120,7 +122,7 @@ export function GlobalSettingsSection({ dispatchOn, onToggleDispatch, tasks, onO
           track lifted the same way) fall under AA 4.5. The ring keeps the card readable on
           the panel's own background, which these tokens were measured on. */}
       <div className={tasks ? 'py-1' : 'border-y border-app-border-subtle py-2'}>
-        <GlobalCapControl quiet={!!tasks} overflow={overflow} />
+        <GlobalCapControl quiet={!!tasks} overflow={overflow} onLeave={onLeave} />
       </div>
 
       {/* Spend and caps are born empty (= unlimited) and are not the daily question:
@@ -178,7 +180,7 @@ export function GlobalOnlySettingsPanel({ dispatchOn, onToggleDispatch, onClose,
   return (
     <div className={SETTINGS_PANEL_SHELL}>
       <SettingsPanelHead onClose={onClose} dispatchOn={tasks ? dispatchOn : undefined} onToggleDispatch={tasks ? onToggleDispatch : undefined} />
-      <GlobalSettingsSection dispatchOn={dispatchOn} onToggleDispatch={onToggleDispatch} tasks={tasks} onOpenTask={onOpenTask} />
+      <GlobalSettingsSection dispatchOn={dispatchOn} onToggleDispatch={onToggleDispatch} tasks={tasks} onOpenTask={onOpenTask} onLeave={onClose} />
     </div>
   );
 }

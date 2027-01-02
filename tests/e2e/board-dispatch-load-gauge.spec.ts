@@ -39,6 +39,9 @@
  *  - GAUGE-09  the Mac's floor holds the queue while a node has a free seat:
  *    the word says "altrove" (one overflow round away), never the generic
  *    "no room" that is only honest when no `nodes` are on the wire at all.
+ *  - GAUGE-11  the disk floor holds and folders were removed: one button, in the
+ *    popover and in the board settings, opens Settings on "Removed folders";
+ *    with nothing removed there is no button.
  *
  * The cap is left in its default (by count, auto): the derivation line only
  * exists when the machine is what produced the limit, and auto is what the
@@ -47,6 +50,7 @@
  *
  * @covers KANBAN-79
  * @covers MACHINE-60
+ * @covers WORKTREE-FULL-DISK-01
  */
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
@@ -367,6 +371,75 @@ test.describe("Il carico del dispatcher si legge nell'header di In progress", ()
     await popover.getByTestId("dispatch-load-details").locator("summary").click();
     await expect(popover.getByTestId("dispatch-load-nodes")).toHaveText("Nodo 1 1/2 · PC occupato");
     await page.screenshot({ path: join(SHOTS, "09-after-floor-elsewhere.png"), clip: { x: 0, y: 0, width: 1600, height: 500 } });
+  });
+
+  /** A disk under its floor, with or without folders in Topics' own Trash. */
+  async function routeFullDisk(page: Page, removedFoldersGB?: number) {
+    await page.route((url) => url.pathname === "/api/system/dispatch-capacity", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          recommended: 4, cores: 12, totalMemGB: 32, availableMemGB: 18, load1: 2, running: 0,
+          machineCpuPct: 20, machineMemPct: 44, usedCoreUnits: 0, usableCoreUnits: 6.6, otherCoreUnits: 1, frozen: 0,
+          reason: "12 core, base 4",
+          admission: { admit: false, blockedBy: "floor", firstAgentExempt: false, costCoreUnits: 0, reason: "Disco quasi pieno", removedFoldersGB },
+        }),
+      }));
+    await page.route("**/api/removed-folders", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ own: true, folders: [] }) }));
+  }
+
+  const LABEL = "Cartelle tolte (4.2 GB)"; // allow-italian: quotes the UI text
+
+  async function landsOnRemovedFolders(page: Page) {
+    await expect(page.getByTestId("settings-pane")).toHaveAttribute("data-place", "agents");
+    await expect(page.getByTestId("removed-folders")).toBeInViewport();
+  }
+
+  test("GAUGE-11: disco pieno, il popover porta alle cartelle tolte", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await routeFullDisk(page, 4.2);
+    await page.goto("/");
+    await openBoard(page);
+    await gauge(page).click();
+    const popover = page.getByTestId("dispatch-load-popover");
+    const door = popover.getByTestId("dispatch-load-removed-folders");
+    await expect(door).toHaveText(LABEL);
+    await popover.screenshot({ path: join(SHOTS, "11-full-disk-popover-1440.png") });
+    await door.click();
+    await expect(popover).toHaveCount(0);
+    await landsOnRemovedFolders(page);
+  });
+
+  for (const width of [1440, 390]) {
+    test(`GAUGE-11b: disco pieno, nelle impostazioni della board UN bottone solo, a ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await routeFullDisk(page, 4.2);
+      await page.goto("/");
+      await openBoard(page);
+      await openBoardSettings(page);
+      const menu = page.getByTestId("board-settings-menu");
+      const doors = menu.getByRole("button", { name: LABEL });
+      await expect(doors).toHaveCount(1);
+      const box = await doors.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+      await menu.screenshot({ path: join(SHOTS, `11-full-disk-settings-${width}.png`) });
+      await doors.click();
+      // The dropdown (the sheet on the phone) must not stay over the page it opened.
+      await expect(menu).toHaveCount(0);
+      await landsOnRemovedFolders(page);
+    });
+  }
+
+  test("GAUGE-11c: disco pieno senza cartelle tolte, nessun bottone", async ({ page }) => {
+    await routeFullDisk(page);
+    await page.goto("/");
+    await openBoard(page);
+    await gauge(page).click();
+    const popover = page.getByTestId("dispatch-load-popover");
+    await expect(popover.getByTestId("dispatch-load-verdict")).toBeVisible();
+    await expect(popover.getByTestId("dispatch-load-removed-folders")).toHaveCount(0);
   });
 
   // A held queue whose only stop is the 24h spend cap. The restart instant is

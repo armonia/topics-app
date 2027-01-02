@@ -314,6 +314,7 @@ const CARD_EN = {
   // from the gate's own numbers (`admissionVerdictText`); otherwise the
   // sentence stops after the current percentage, no invented target.
   'board.dispatch.verdictWaitFloor': 'Waiting: the Mac is almost full, starts again by itself once room frees up',
+  'board.dispatch.removedFolders': 'Removed folders ({size})',
   'board.dispatch.verdictWaitDrain': 'Waiting: a server restart is on its way, it starts again by itself after',
   'board.dispatch.verdictWaitFrozen': 'Waiting: frozen checks restart first, then new agents start',
   'board.dispatch.verdictFirst': 'the first one starts anyway',
