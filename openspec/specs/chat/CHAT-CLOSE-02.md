@@ -32,7 +32,8 @@ tre eccezioni:
 - una card aperta PRIMA di una dichiarazione `closable` è lasciata alla board (`handedCards`): in
   qualunque stato NON SHALL trattenere la chat, nemmeno quando la dichiarazione decade perché la persona
   scrive. Torna un'attesa solo con una dichiarazione nuova. L'archiviazione automatica (TOPIC-DONE-01)
-  resta però ferma finché va avanti una di quelle card che non vive per conto suo.
+  resta però ferma finché va avanti una di quelle card che non vive per conto suo, e la riga della chat
+  la nomina (`keptBy`) accanto al tasto «Archivia».
 
 Una card che non vive per conto suo e non è lasciata alla board (senza descrizione o senza barra, fallita,
 aperta dopo o nominata in un'attesa), o che è lavorata nella chat stessa, SHALL trattenerla, e la riga la
@@ -136,8 +137,10 @@ finita non ha stato: la chiude la board.
 #### Scenario: La card pianificata che vive per conto suo
 - **GIVEN** una chat dichiarata chiudibile la cui sola attesa è una card da lei creata, in calendario, con descrizione e barra
 - **THEN** lo stato è `closable` e la chat si archivia da sola (TOPIC-DONE-01), la card resta com'era e porta il collegamento alla chat
-- **WHEN** alla card manca la barra
+- **WHEN** alla card manca la barra ed è aperta dopo la dichiarazione
 - **THEN** lo stato è `waiting` e nomina la card
+- **WHEN** è aperta prima della dichiarazione
+- **THEN** lo stato è `closable`, la chat non si archivia da sola e la riga dice che resta aperta per quella card
 
 #### Scenario: L'attesa dichiarata su una card che vive per conto suo
 - **GIVEN** una chat che ha dichiarato di aspettare una card in calendario, con descrizione e barra

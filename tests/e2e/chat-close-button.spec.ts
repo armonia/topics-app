@@ -247,6 +247,21 @@ test.describe("Archivia la chat dal messaggio finale", () => {
     await expect(page.getByText(`Aspetta: ${title}`)).toHaveCount(0);
   });
 
+  test("finita ma trattenuta da una card lasciata alla board senza barra: la riga la nomina accanto al tasto", async ({ page, request }) => {
+    const final = "Il resto sta sulla sua card.";
+    const chat = await seedChat(request, final);
+    const title = `Rifinire il listino ${chat.name}`;
+    await openCard(request, chat, title);
+    const declared = await request.put(`${E2E_BASE}/api/sessions/${encodeURIComponent(chat.sessionKey)}/close-state`, { data: { state: "closable", reason: "the rest is on its card" } });
+    expect(declared.ok(), "the server refused the declaration").toBe(true);
+    await openChat(page, chat, final);
+
+    const row = page.locator('[data-testid="chat-work-row"][data-standing="finished"]').filter({ visible: true });
+    await expect(row).toContainText(`Finita, resta aperta per: ${title}`);
+    await expect(button(page)).toBeVisible();
+    await shoot(page, "close-kept", button(page));
+  });
+
   test("l'attesa dichiarata su una card finisce con la card e compare il tasto senza ricaricare", async ({ page, request }) => {
     const final = "La card è partita.";
     const chat = await seedChat(request, final);

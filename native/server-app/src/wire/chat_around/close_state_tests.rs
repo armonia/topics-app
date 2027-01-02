@@ -320,7 +320,9 @@ async fn a_card_left_to_the_board_holds_nobody_even_after_the_person_writes() {
     assert_eq!(kinds(&w.of("a")), ["card"], "opened and nothing declared: the chat follows it");
     w.now += 1_000;
     w.declare("a", json!({ "state": "closable", "reason": "the check is on its card" })).unwrap();
-    assert_eq!(w.of("a"), json!({ "phase": "closable", "waits": [], "handoff": null, "handedCards": ["check"] }));
+    // It has no description nor bar, so it still needs the chat: the row can name it.
+    let kept = json!([{ "key": "card:check", "kind": "card", "label": "Card check", "taskId": "check" }]);
+    assert_eq!(w.of("a"), json!({ "phase": "closable", "waits": [], "handoff": null, "handedCards": ["check"], "keptBy": kept }));
     assert!(!w.states.archivable().contains("a"), "the button, not the automatic archive, while its card goes on");
     w.run("UPDATE tasks SET status = 'backlog'", []);
     w.pass();
@@ -632,6 +634,10 @@ async fn a_card_that_carries_its_own_work_does_not_hold_the_chat_that_opened_it(
         // A bare card opened after the declaration is named; one left to the board is not.
         let bare = if before { vec![] } else { vec!["card"] };
         assert_eq!((kinds(&w.of("nobar")), kinds(&w.of("failed"))), (bare.clone(), bare), "before: {before}");
+        // Left to the board, it is no wait; it is still said why the chat stays.
+        let named = if before { json!("c-nobar") } else { Value::Null };
+        assert_eq!(w.of("nobar")["keptBy"][0]["taskId"], named, "before: {before}");
+        assert_eq!(w.of("queued")["keptBy"], Value::Null);
         let mut swept = w.swept();
         swept.sort();
         assert_eq!(swept, ["delivered", "queued", "working"], "before: {before}");

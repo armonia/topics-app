@@ -53,6 +53,7 @@ const CHAT_WORK_EN: Dict = {
   'chat.work.more': '{n} more steps',
   'chat.work.moreOne': 'one more step',
   'chat.standing.finished': 'Finished',
+  'chat.standing.finishedKept': 'Finished, kept open by:',
   'chat.standing.answer': 'Answer',
   'chat.standing.archive': 'Archive',
   'chat.closeWaiting': 'Waiting for:',

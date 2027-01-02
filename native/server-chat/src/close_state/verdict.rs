@@ -106,6 +106,10 @@ pub struct CloseState {
     /// The cards it opened and left to the board: nothing it waits for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub handed_cards: Vec<String>,
+    /// On a closable chat: the cards among those that still need it, so it does not
+    /// archive itself.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kept_by: Vec<CloseWait>,
 }
 
 /// What the agent declared at the end of its work, as stored.

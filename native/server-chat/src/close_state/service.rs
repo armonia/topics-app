@@ -10,7 +10,7 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
-use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
+use super::reader::{card_wait, handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, CardRow, ExternalWait, OpenCards, OpenTopic, ParentChat};
 use super::ruling::{Ruling, Unruled};
 use super::tail::{agent_spoke_last, follow_up_done, owner_wrote_after, person_wrote_after, read_tail, ChatTail};
 use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
@@ -160,6 +160,12 @@ pub struct CloseStates {
     wake_at: Option<i64>,
     /// The waits on an owner only the judge can tell about, as of the last pass.
     unruled: Vec<Unruled>,
+}
+
+/// The cards a chat left to the board that still need it, which keeps the automatic archive off.
+/// One in the backlog never held it, and one that carries its own work lives without it.
+fn still_needing<'a>(topic_id: &str, handed: &'a HashMap<&str, Vec<String>>, cards: &'a OpenCards) -> impl Iterator<Item = &'a CardRow> + 'a {
+    handed.get(topic_id).into_iter().flatten().filter_map(|id| cards.get(id)).filter(|c| c.status != "backlog" && !c.carries_itself)
 }
 
 /// The declaration as it reads; the one on record keeps its words.
@@ -388,11 +394,7 @@ impl CloseStates {
                     followers.entry(wait.key.clone()).or_default().push(topic);
                 }
             }
-            // The automatic archive still keeps a chat whose card goes on and may need it. One in the
-            // backlog never held it, and one that carries its own work lives without it.
-            let card_goes_on =
-                handed.get(topic.id.as_str()).is_some_and(|ids| ids.iter().filter_map(|id| cards.get(id)).any(|c| c.status != "backlog" && !c.carries_itself));
-            let archivable = ended && (declared.is_some() || tail.phrase_is_last) && followed && !card_goes_on;
+            let archivable = ended && (declared.is_some() || tail.phrase_is_last) && followed && still_needing(&topic.id, &handed, &cards).next().is_none();
             verdicts.insert(topic.id.clone(), TopicVerdict { archivable, verdict });
         }
 
@@ -402,12 +404,17 @@ impl CloseStates {
         for (id, TopicVerdict { verdict, .. }) in verdicts.iter().filter(|(id, _)| !board.contains_key(id.as_str())) {
             let handoff = if verdict.phase == Phase::Waiting { offer_of(id, &verdict.waits, &followers, &cards, &self.tails) } else { None };
             let follow_up = unfollowed.contains(id).then_some("missing");
+            let kept_by = match verdict.explicit && verdict.phase == Phase::Closable {
+                true => still_needing(id, &handed, &cards).map(card_wait).collect(),
+                false => Vec::new(),
+            };
             let state = CloseState {
                 phase: verdict.phase,
                 waits: verdict.waits.clone(),
                 follow_up,
                 handoff,
                 handed_cards: handed.get(id.as_str()).cloned().unwrap_or_default(),
+                kept_by,
             };
             states.insert(id.clone(), state);
         }
@@ -445,7 +452,7 @@ impl CloseStates {
     pub fn answer_for(&self, topic_id: &str) -> CloseState {
         self.published.get(topic_id).cloned().unwrap_or_else(|| {
             let known = self.verdicts.get(topic_id).map(|v| &v.verdict);
-            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None, handed_cards: Vec::new() }
+            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None, handed_cards: Vec::new(), kept_by: Vec::new() }
         })
     }
 
