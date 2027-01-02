@@ -929,7 +929,7 @@ mod live {
             }
             // i nostri allegati si contano e basta; quelli degli altri si scaricano per l'agente
             if !i.own {
-                for (a, forwarded) in files(&m) {
+                for (a, forwarded) in files(&m).collect::<Vec<_>>() {
                     // a GET can be repeated: one fallen connection must not cost the file
                     let got = match a.download().await {
                         Err(_) => a.download().await,
@@ -2099,7 +2099,7 @@ mod tests {
         let got = reread(&http, &db, "discord", w, 3).await;
         assert_eq!(got.outcome, Outcome::Read);
         assert_eq!(got.fresh.iter().map(|m| m.id.get()).collect::<Vec<_>>(), [new], "si risponde solo entro le 6 ore");
-        assert_eq!(got.old.into_iter().collect::<std::collections::BTreeSet<_>>(), [old, old + 4].into(), "più vecchio: contato, senza turno");
+        assert_eq!(got.old, std::collections::BTreeSet::from([old, old + 4]), "più vecchio: contato, senza turno");
         assert_eq!((got.already, got.bots), (1, 1));
         // rete giù: nessuno ascolta
         let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();

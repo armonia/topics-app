@@ -927,7 +927,6 @@ pub async fn main(home: &Path, argv: &[String]) -> i32 {
     }
 }
 
-/// `--command-env` is a JSON object of string values, only for a command job.
 /// The argv of a command job, from `--command-argv` or `--command`: the same check for `add` and `edit`.
 fn command_argv(o: &HashMap<String, String>) -> Result<Value, String> {
     if let Some(raw) = o.get("command-argv") {
@@ -992,6 +991,7 @@ fn tz_word(tz: &str) -> &str {
     if tz.is_empty() || tz.eq_ignore_ascii_case("local") { "local" } else { tz }
 }
 
+/// `--command-env` is a JSON object of string values, only for a command job.
 fn command_env(raw: &str, run: &Value) -> Result<Value, String> {
     if run["kind"] != "command" {
         return Err("--command-env vale solo per un lavoro a comando (--command o --command-argv)".into());

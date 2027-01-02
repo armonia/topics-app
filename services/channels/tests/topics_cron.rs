@@ -341,7 +341,7 @@ fn an_edit_of_a_clocked_job_reaches_both_sides_or_none() {
 
     let before = (definition(&h, "clock-1"), topics.lock().unwrap()[0].clone());
     for extra in [["--message", "x"], ["--command", ""], ["--command-env", "non json"]] {
-        let o = run(&h, &url, &[&["cron", "edit", "clock-1", "--cron", "0 7 * * *"], &extra[..]].concat());
+        let o = run(&h, &url, &[&["cron", "edit", "clock-1", "--cron", "0 7 * * *"][..], &extra[..]].concat());
         assert!(!o.status.success(), "{extra:?}");
         assert_eq!((definition(&h, "clock-1"), topics.lock().unwrap()[0].clone()), before, "{extra:?}: half an edit");
     }
