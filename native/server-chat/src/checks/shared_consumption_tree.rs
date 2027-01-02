@@ -43,6 +43,10 @@ pub struct ConsumptionNode {
     pub kind: &'static str,
     /// A proper name; `None` when the kind says it all.
     pub title: Option<String>,
+    /// A command's whole line, as the process table has it. Only for the server's
+    /// own reading: it may carry a secret, so it is never sent.
+    #[serde(skip)]
+    pub line: Option<String>,
     /// % of the whole machine.
     pub cpu_pct: Option<f64>,
     #[serde(rename = "memMB")]
@@ -65,6 +69,7 @@ impl ConsumptionNode {
             id: id.into(),
             kind,
             title: None,
+            line: None,
             cpu_pct: None,
             mem_mb: None,
             started_at: None,

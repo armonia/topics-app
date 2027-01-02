@@ -247,6 +247,8 @@ mod mail_wait_tests;
 #[cfg(test)]
 mod no_resume_tests;
 #[cfg(test)]
+mod other_board_tests;
+#[cfg(test)]
 pub(crate) mod owners_tests;
 #[cfg(test)]
 mod second_mail_wait_tests;

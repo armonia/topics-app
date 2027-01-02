@@ -228,6 +228,15 @@ async fn a_lost_get_is_sent_again_once_and_a_lost_post_is_not() {
     assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
 
+/// @covers KANBAN-OTHER-BOARD-CARD-01
+#[tokio::test]
+async fn a_card_of_another_project_says_it_is_only_read() {
+    let card = r#"{"task":{"id":"t","text":"Header","status":"todo"},"comments":[],"otherProject":"Alpha"}"#;
+    let (url, ..) = serve(vec![Reply::Json(200, card)]).await;
+    let (failed, text) = text_of(&bridge(url), "get_task", json!({ "task_id": "t" })).await;
+    assert!(!failed && text.contains("Header") && text.contains("«Alpha»") && text.contains("not change it or comment on it"), "{text}");
+}
+
 /// The card was moved, or taken by a person, while its wait was being written.
 #[tokio::test]
 async fn an_agent_is_not_told_that_a_moved_card_waits() {
