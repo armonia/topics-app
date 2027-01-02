@@ -53,6 +53,7 @@ import {
 } from 'react';
 import { getExtraTopicIds, subscribeExtraTopics, withExtraTopics, getShownTopicIds, subscribeShownTopics } from '../state/topicSubscriptions';
 import { subscribeThreadReconcile } from './threadReconcile';
+import { closeArchivedTabs } from './closeArchivedTabs';
 import type { CreateTopicRequest, PaneType, PanelTab, TerminalSessionInfo, Topic, WSMessage } from '../types';
 import type { ChatStreamHandlers, TerminalOps } from './appHookTypes';
 import {
@@ -856,13 +857,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // store already free of the orphan — no spurious REORDER_PANES).
         if (orphanTopicIdsToPurge.length > 0) {
           const dispatch = usePaneStore.getState().dispatch;
-          // A no-op for a tab that is gone already: a close of the person left its own record.
-          for (const archivedId of archivedTopicIds) {
-            const group = Object.entries(usePaneStore.getState().groups).find(([, g]) => g.paneIds.includes(archivedId));
-            // The history row is read from the pane: it carries the chat's name.
-            if (group) dispatch({ type: 'UPDATE_PANE', payload: { id: archivedId, updates: { title: topics[archivedId]?.name } } });
-            if (group) dispatch({ type: 'CLOSE_PANE', payload: { id: archivedId, groupId: group[0], groupIndex: group[1].paneIds.indexOf(archivedId) } });
-          }
+          closeArchivedTabs(archivedTopicIds, topics);
           for (const orphanId of orphanTopicIdsToPurge) {
             dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id: orphanId } });
           }
