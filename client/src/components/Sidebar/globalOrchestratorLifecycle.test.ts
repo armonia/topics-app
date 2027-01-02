@@ -34,7 +34,7 @@ describe('global Kanban coordinator lifecycle', () => {
     // circle at all (TABPOS-02, the archive glyph comes with Shift).
     expect(topicItem).toContain("{(((onArchive || onCloseTab) && !closedAtRest) || (isStreaming && onStopStreaming)) && !topic.isGlobalOrchestrator && (");
     expect(contextMenu).toContain('{!topic.isGlobalOrchestrator && <>');
-    expect(topicTree).toContain('onStopStreaming={!topic.isGlobalOrchestrator && stopSession ? async () => {');
+    expect(topicTree).toContain('onStopStreaming={keep.keep(`${key}:stop`, !topic.isGlobalOrchestrator && stopSession ? async () => {');
   });
 
   test('does not let stale deferred or unpin callbacks archive a marked coordinator', () => {

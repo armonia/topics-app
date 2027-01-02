@@ -345,7 +345,7 @@
     "client/src/components/Project/GitChanges.tsx": 1859,
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
-    "client/src/components/Sidebar/TopicTree.tsx": 3290,
+    "client/src/components/Sidebar/TopicTree.tsx": 2959,
     "client/src/components/Terminal/SingleTerminalPane.tsx": 1620,
     "client/src/hooks/useChat.ts": 1189,
     "client/src/hooks/usePanelLifecycle.ts": 3097,

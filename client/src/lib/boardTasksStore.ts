@@ -215,6 +215,16 @@ export function useBoardTasks(enabled = true): readonly BoardTask[] {
   );
 }
 
+/**
+ * What the list says to ONE reader, waking it only when the answer changes: a
+ * row that asks a yes or a number of the whole board is not drawn again at every
+ * card that moves (FEEDCOST-11).
+ */
+export function useBoardTasksSelect<T extends string | number | boolean>(select: (tasks: readonly BoardTask[]) => T): T {
+  const read = () => select(tasks);
+  return useSyncExternalStore(subscribeBoardTasks, read, read);
+}
+
 // One index per list, so the rows of the column that ask share a single pass over it.
 let indexedList: readonly BoardTask[] | null = null;
 let cardByChat: ReadonlyMap<string, BoardTask> = new Map();

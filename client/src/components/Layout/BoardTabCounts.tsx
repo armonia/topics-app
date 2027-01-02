@@ -10,7 +10,7 @@
  */
 import { useEffect, useMemo } from 'react';
 import { boardWaitGroups, boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
-import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
+import { useBoardTasks, useBoardTasksLoaded, useBoardTasksSelect } from '../../lib/boardTasksStore';
 import { summarizeRunning, type RunningSummary } from '../../../../shared/work-measure';
 import { useSharedNow } from '../../state/useSharedNow';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
@@ -92,13 +92,11 @@ const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
  * whose path is not resolved yet says nothing rather than every board's total.
  */
 export function useBoardWorkCounts(projectPath?: string): WorkCount[] {
-  const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
-  const live = useMemo(
-    () => (projectPath && !ownId ? [] : boardWorkCounts(tasks, projectId)),
-    [tasks, projectId, ownId, projectPath],
-  );
+  // As text, so a card that moves on another board wakes nobody here.
+  const text = useBoardTasksSelect((tasks) => (projectPath && !ownId ? '[]' : JSON.stringify(boardWorkCounts(tasks, projectId))));
+  const live = useMemo(() => JSON.parse(text) as WorkCount[], [text]);
   // Live only once BOTH inputs exist: the feed, and, for a project tab, its
   // board id. Before that the live value is an empty list that means «not yet»,
   // not «zero», and remembering it would erase a real count.
