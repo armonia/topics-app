@@ -26,6 +26,7 @@ import { SkeletonRows } from '../Shared/Skeleton';
 import { lazyWarm } from '../../lib/lazyWarm';
 import { loadEditorTabs } from '../../state/pane/panePreload';
 import { fileTreeClaimsDrag } from './fileTreeDrag';
+import { WHOLE_AT_FIRST, useNearView } from './nearView';
 import { revealLabelKey, revealOffered } from '../../lib/revealInFinder';
 import { shellKind } from '../../lib/shell';
 import { serverHttpBase } from '../../lib/shell/net';
@@ -66,6 +67,8 @@ const DIR_CHILDREN_LIMIT = 300;
 
 interface TreeNodeProps {
   node: FileNode;
+  /** At the top of its list: drawn whole at once. */
+  first: boolean;
   depth: number;
   selectedPath: string | null;
   expandedDirs: Set<string>;
@@ -161,7 +164,7 @@ function InlineInput({ depth, icon, onSubmit, onCancel }: {
 // it shows changed. The inner function has its own name on purpose: the
 // recursive `<TreeNode>` below must reach the memoized component, not the bare
 // function a named function expression would bind.
-const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expandedDirs, loadingDirs, expandedOverflow, onToggleDir, onExpandOverflow, onSelectFile, focusedPath, onContextMenu, renamingPath, onRenameSubmit, onRenameCancel, newItemParent, newItemType, onNewItemSubmit, onNewItemCancel, gitFileMap, gitDirSet, selectedPaths, cutPaths, dragOverPath, isExternalDrag, onDragStart, onDragOver, onDragEnter, onDragLeave, onDrop, onDragEnd, onNewFile, onNewFolder, onCollapseDir }: TreeNodeProps) {
+const TreeNode = memo(function TreeNodeRow({ node, depth, first, selectedPath, expandedDirs, loadingDirs, expandedOverflow, onToggleDir, onExpandOverflow, onSelectFile, focusedPath, onContextMenu, renamingPath, onRenameSubmit, onRenameCancel, newItemParent, newItemType, onNewItemSubmit, onNewItemCancel, gitFileMap, gitDirSet, selectedPaths, cutPaths, dragOverPath, isExternalDrag, onDragStart, onDragOver, onDragEnter, onDragLeave, onDrop, onDragEnd, onNewFile, onNewFolder, onCollapseDir }: TreeNodeProps) {
   const tr = useT();
   // Il menu dei file esisteva solo col tasto destro: da telefono rinomina,
   // duplica e cestina erano irraggiungibili. Stesso gesto del resto dell'app.
@@ -188,6 +191,9 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
   const renameInputRef = useRef<HTMLInputElement>(null);
   const [renameValue, setRenameValue] = useState(node.name);
   const showNewItemInput = isDir && isExpanded && newItemParent === node.path;
+  const rowRef = useRef<HTMLDivElement>(null);
+  const near = useNearView(rowRef, first);
+  const whole = near || isSelected || isMultiSelected || isFocused || isRenaming;
 
   useEffect(() => {
     if (isRenaming) {
@@ -247,6 +253,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
   return (
     <>
       <div
+        ref={rowRef}
         // `TREE_ROW_CARD`: incasso + raggio + hover in ALPHA. Era una riga a
         // tutta larghezza con `hover:bg-app-hover` — un opaco tarato su
         // `--bg-surface` mentre questa colonna è `--chrome-bg` — cioè una fascia
@@ -296,7 +303,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
         data-path={node.path}
         aria-selected={isSelected || isMultiSelected}
       >
-        {isDir ? (
+        {!whole ? <span className="w-4 h-4 flex-shrink-0" /> : isDir ? (
           <span className="w-4 h-4 flex items-center justify-center flex-shrink-0 text-app-text-tertiary">
             <FoldArrow open={isExpanded} />
           </span>
@@ -351,7 +358,7 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
                 {node.size < 1024 ? `${node.size}B` : node.size < 1048576 ? `${(node.size / 1024).toFixed(1)}K` : `${(node.size / 1048576).toFixed(1)}M`}
               </span>
             )}
-            {isDir && (
+            {isDir && whole && (
               <div className={`ml-auto flex items-center gap-0.5 flex-shrink-0 ${dirActionsReveal}`}
                    onClick={e => e.stopPropagation()}>
                 <button onClick={() => onNewFile?.(node.path)} className="p-0.5 rounded hover:bg-black/10 dark:hover:bg-white/10 text-app-text-tertiary" title={tr('names.newFile')}>
@@ -403,10 +410,11 @@ const TreeNode = memo(function TreeNodeRow({ node, depth, selectedPath, expanded
             const remaining = all.length - DIR_CHILDREN_LIMIT;
             return (
               <>
-                {visible.map(child => (
+                {visible.map((child, i) => (
                   <TreeNode
                     key={child.path}
                     node={child}
+                    first={first && i < WHOLE_AT_FIRST}
                     depth={depth + 1}
                     selectedPath={selectedPath}
                     expandedDirs={expandedDirs}
@@ -1623,10 +1631,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               onCancel={handleNewItemCancel}
             />
           )}
-          {files.map(node => (
+          {files.map((node, i) => (
             <TreeNode
               key={node.path}
               node={node}
+              first={i < WHOLE_AT_FIRST}
               depth={0}
               loadingDirs={loadingDirs}
               selectedPath={selectedFile?.path || null}
@@ -1712,10 +1721,11 @@ export const FileExplorer = forwardRef<FileExplorerHandle, FileExplorerProps>(fu
               onCancel={handleNewItemCancel}
             />
           )}
-          {files.map(node => (
+          {files.map((node, i) => (
             <TreeNode
               key={node.path}
               node={node}
+              first={i < WHOLE_AT_FIRST}
               depth={0}
               loadingDirs={loadingDirs}
               selectedPath={selectedFile?.path || null}
