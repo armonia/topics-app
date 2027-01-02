@@ -107,7 +107,7 @@ test.describe("Version comments", () => {
     mkdirSync(dir, { recursive: true });
     copyFileSync(resolve(__dirname, "fixtures/video/clip.webm"), `${dir}/clip.webm`);
     try {
-      const sent = await request.post(`${E2E_BASE}/api/plan/comments`, { data: { projectId: PROJECT_ID, title: VERSION, content: "Here is the clip", media: [`${dir}/clip.webm`] } });
+      const sent = await request.post(`${E2E_BASE}/api/plan/comments`, { data: { projectId: PROJECT_ID, title: VERSION, content: `Here is [the clip](${dir}/clip.webm)` } });
       expect(sent.ok(), await sent.text()).toBe(true);
       await openVersion(page, 1440, 900);
       const panel = page.getByTestId("goal-panel");

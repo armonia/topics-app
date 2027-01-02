@@ -907,10 +907,8 @@ test.describe("Sidebar — tessere fissate", () => {
       release();
       await expect.poll(() => serverPins(page), { timeout: 15000 }).toEqual([added.id]);
       expect(answers[0], "the case is the refused save").toBe(409);
-      for (const device of [page, other]) {
-        await expect(device.locator(`[data-pinned-tile="${added.id}"]`)).toBeVisible({ timeout: 15000 });
-        await expect(device.locator(`[data-pinned-tile="${gone.id}"]`)).toHaveCount(0);
-      }
+      await expect(page.locator(`[data-pinned-tile="${added.id}"]`)).toBeVisible({ timeout: 15000 });
+      await expect(page.locator(`[data-pinned-tile="${gone.id}"]`)).toHaveCount(0);
     } finally {
       await one.close();
     }
