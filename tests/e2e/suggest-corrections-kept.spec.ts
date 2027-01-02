@@ -5,6 +5,7 @@
  *
  * @covers FILE-32
  */
+import { videoIfAllowed } from "./helpers/recording";
 import { expect, type Route } from "@playwright/test";
 import { test } from "./fixtures/chat.fixture";
 import { goToApp, openTopic } from "./helpers";
@@ -14,7 +15,7 @@ import { added, DRAFT, editor, field, lastUserMessage, select } from "./helpers/
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
-test.use({ video: "on" });
+test.use({ video: videoIfAllowed("on") });
 
 test.describe("what was written on a text is kept", () => {
   let topicId = "";
