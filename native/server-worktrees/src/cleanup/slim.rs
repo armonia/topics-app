@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde::Serialize;
 use topics_server_files::exec;
 
+use super::disk::Env;
 use crate::api::LONG;
 use crate::ports::WorktreePorts;
 
@@ -27,6 +28,19 @@ pub type Skip = HashSet<String>;
 
 pub fn parse_slim_skip(raw: Option<&str>) -> Skip {
     raw.unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
+/// The names no slimming of the server takes: what an operator exempts, and what a run of
+/// tests showed. Whoever reviews a card looks at it, for as long as the card is open.
+pub fn slim_skip(env: Env) -> Skip {
+    let mut skip = parse_slim_skip(env("TOPICS_WORKTREE_SLIM_SKIP").as_deref());
+    skip.extend(SHOWN.iter().cloned());
+    skip
+}
+
+/// Whether the ignored path `git status` names is what a run of tests showed.
+pub(super) fn shown_by_tests(path: &str) -> bool {
+    SHOWN.contains(path.trim_end_matches('/').rsplit('/').next().unwrap_or_default())
 }
 
 pub fn is_slimmable_dir_name(name: &str, has_marker: impl Fn(&str) -> bool, skip: &Skip) -> bool {

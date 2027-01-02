@@ -170,6 +170,8 @@ fn slimming_leaves_a_dist_with_something_precious() {
 fn slimming_obeys_the_skip_list() {
     let b = Bench::new();
     write(b.wt.join("node_modules/x.js"), "x");
+    let named = slim_skip(&|name| (name == "TOPICS_WORKTREE_SLIM_SKIP").then(|| " node_modules, ".to_owned()));
+    assert!(["node_modules", "test-results", "playwright-report"].iter().all(|name| named.contains(*name)), "{named:?}");
     let done = slim_worktree(&StandIn::default(), &b.wt, &parse_slim_skip(Some(" node_modules, ")), &SlimOptions::default());
     assert_eq!(done, SlimResult::default());
 }

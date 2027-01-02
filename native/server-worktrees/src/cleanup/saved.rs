@@ -20,6 +20,7 @@ use super::disk::{canonical_text, inside};
 use super::process_cwds::ProcessRead;
 use super::salvage::only_in_folder;
 use super::session_reap::RESUME_WINDOW_MS;
+use super::slim::shown_by_tests;
 use crate::api::{git, run_git, LONG};
 use crate::lifecycle::{list_repo_worktrees, path_key, read_lock_off_disk, worktree_admin_dir};
 
@@ -281,6 +282,16 @@ fn is_rebuilt_or_copied(p: &str, worktree: &Path, main: &Path) -> bool {
 /// git by presence, never by name: `out/`, `build/` and `*.log` are regenerable
 /// only until a person puts a video in there.
 pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
+    file_git_does_not_hold(path, repo, &|_| false)
+}
+
+/// The same for a folder about to go to a Trash, which takes it whole: what a run of tests
+/// showed can be looked at there, and does not keep the folder where it is.
+fn file_that_keeps(path: &Path, repo: &Path) -> Option<String> {
+    file_git_does_not_hold(path, repo, &shown_by_tests)
+}
+
+fn file_git_does_not_hold(path: &Path, repo: &Path, goes_along: &dyn Fn(&str) -> bool) -> Option<String> {
     // `matching`: the path the ignore rule names (`client/node_modules/`), neither each file inside it nor the folder above.
     let status = run_git(path, &["--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=none"], Vec::new(), LONG);
     if !status.ok() {
@@ -294,7 +305,7 @@ pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
     if let Some(changed) = lines.iter().find(|l| !l.starts_with("!! ")) {
         return Some(format!("file non salvati: {}", tail(changed)));
     }
-    lines.iter().map(|l| tail(l)).find(|p| !is_rebuilt_or_copied(p, path, repo)).map(|p| format!("file ignorato suo: {p}"))
+    lines.iter().map(|l| tail(l)).find(|p| !goes_along(p) && !is_rebuilt_or_copied(p, path, repo)).map(|p| format!("file ignorato suo: {p}"))
 }
 
 /// Every spelling of a folder: as stored, resolved, as the volume stores it.
@@ -501,7 +512,7 @@ pub fn not_fully_saved(f: &CleanupFolder, src: &SavedSources, own_ignored: &dyn 
         Ok(Some(user)) => return Some(user),
         Ok(None) => {}
     }
-    if let Some(early) = file_only_in_folder(path, repo) {
+    if let Some(early) = file_that_keeps(path, repo) {
         return Some(early);
     }
     if let Some(only) = only_in_folder(path, || own_ignored(path, repo)) {
@@ -527,5 +538,5 @@ pub fn not_fully_saved(f: &CleanupFolder, src: &SavedSources, own_ignored: &dyn 
         return Some(format!("processo nella cartella: {command}"));
     }
     // The files again, last of all: the questions above take seconds, and somebody may have written meanwhile.
-    file_only_in_folder(path, repo)
+    file_that_keeps(path, repo)
 }

@@ -225,11 +225,21 @@ Symlinks SHALL never be followed and never removed. The search SHALL NOT descend
 into `.git`, SHALL stop at a bounded depth, and SHALL NOT descend into a
 directory it has already matched.
 
-An operator SHALL be able to exempt names through `TOPICS_WORKTREE_SLIM_SKIP`.
+An operator SHALL be able to exempt names through `TOPICS_WORKTREE_SLIM_SKIP`. The server itself SHALL always
+exempt the QA output directories, at the delivery of a card, under the cap of a project and in the idle sweep:
+the pictures a review looks at are in there. They SHALL stay while the card is open and SHALL NOT keep its folder
+once it is closed: they go to the Trash with it, whole.
 
 #### Scenario: the ordinary case
 - **GIVEN** a worktree carrying `node_modules`, ignored by git and holding no tracked file
 - **THEN** it SHALL be deleted, and the freed bytes SHALL be reported
+
+#### Scenario: the pictures of a delivered card
+- **GIVEN** a card in review whose worktree carries `node_modules` and a `test-results` with a picture, both ignored
+- **WHEN** its delivery slims the worktree, and later the card is closed and a round takes the folder away
+- **THEN** `node_modules` SHALL go at the delivery and the picture SHALL stay; then the folder SHALL go to the Trash with the picture in it
+
+> Tests: `native/server-app/src/wire/dispatcher/host_ports/tests.rs`, `a_delivered_worktree_is_slimmed`; `native/server-worktrees/tests/saved.rs`, `a_finished_folder_goes_to_the_trash_with_what_its_tests_showed`.
 
 #### Scenario: a tracked file inside an artefact directory
 - **GIVEN** a directory on the list that nevertheless contains a tracked file
