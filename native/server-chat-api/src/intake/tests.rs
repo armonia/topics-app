@@ -41,6 +41,23 @@ fn names(port: &FakePort) -> Vec<String> {
     port.recorded().iter().map(|e| e[0].as_str().unwrap_or("").to_string()).collect()
 }
 
+/// The CLI opened a turn by itself, and before its stream was there to see a restart's pick-up
+/// of the same turn came in: two streams on one row.
+/// @covers TIMEDOUT-03
+#[test]
+fn a_woken_turn_holds_its_chat_until_it_is_there_to_see() {
+    let provider = json!({ "name": "claude-code", "streaming": true, "canReattach": true });
+    let port = FakePort::new(world(json!({ "providers": { "claude-code": provider }, "provider": provider })));
+    let state = IntakeState::default();
+    let of_mode = |mode: &str| request(json!({ "sessionKey": "topic:t1", "messages": [], "mode": mode, "provider": "claude-code" }));
+    let woken = intake(&port, &state, of_mode("woken"));
+    assert!(state.room.is_opening("topic:t1"), "{woken:?}");
+    let (status, answer) = answered(intake(&port, &state, of_mode("reattach")));
+    assert_eq!((status, answer["code"].as_str()), (409, Some("stream_in_flight")));
+    drop(woken);
+    assert!(!state.room.is_opening("topic:t1"), "the chat stays taken");
+}
+
 #[test]
 fn holds_leave_no_row() {
     for (extra, code) in [

@@ -108,16 +108,32 @@ fn watch_body(host: &dyn HeadlessHost, mut response: HeadlessResponse, session_k
     Ok(host.take_turn_end(session_key).unwrap_or_else(normal_end))
 }
 
+/// The row of the turn a refusal says is running already.
+fn row_of_refusal(response: &mut HeadlessResponse) -> Option<String> {
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.body.read() {
+        body.extend(chunk);
+    }
+    serde_json::from_slice::<Value>(&body).ok()?["messageId"].as_str().filter(|id| !id.is_empty()).map(str::to_string)
+}
+
 fn start(host: &dyn HeadlessHost, session_key: &str, body: Map<String, Value>, what: &str) -> Result<Result<HeadlessResponse, Value>, String> {
+    Ok(start_or_row(host, session_key, body, what)?.map_err(|(end, _)| end))
+}
+
+/// A refused turn is its end, and the row of the one in its place.
+type Refused = (Value, Option<String>);
+
+fn start_or_row(host: &dyn HeadlessHost, session_key: &str, body: Map<String, Value>, what: &str) -> Result<Result<HeadlessResponse, Refused>, String> {
     // A deposited end nobody took belongs to an older turn.
     host.take_turn_end(session_key);
     let body = topics_server_core::js::stringify(&Value::Object(body));
-    let Some(response) = host.post_chat(&body)? else {
+    let Some(mut response) = host.post_chat(&body)? else {
         let leg = what.strip_prefix("/api/chat").unwrap_or("");
-        return Ok(Err(provider_error(format!("no stream from /api/chat{leg}"))));
+        return Ok(Err((provider_error(format!("no stream from /api/chat{leg}")), None)));
     };
     Ok(match rejected_turn(response.status, what) {
-        Some(end) => Err(end),
+        Some(end) => Err((end, row_of_refusal(&mut response))),
         None => Ok(response),
     })
 }
@@ -155,12 +171,12 @@ pub fn run_headless_reattach(host: &dyn HeadlessHost, session_key: &str, options
     }
     body.insert("provider".into(), json!(provider.unwrap_or("claude-code")));
     let since = topics_server_core::js::now_ms();
-    match start(host, session_key, body, "/api/chat (reattach)")? {
+    match start_or_row(host, session_key, body, "/api/chat (reattach)")? {
         // Somebody follows it already: its end is theirs, not «never started», which would send the card's turn again.
-        Err(end) if end["cause"] == "turn-in-flight" => {
-            Ok(host.follow_live(session_key, since, options.idle_ms.unwrap_or(DEFAULT_STALL_IDLE_MS)).unwrap_or(end))
+        Err((end, row)) if end["cause"] == "turn-in-flight" => {
+            Ok(host.follow_live(session_key, row.as_deref(), since, options.idle_ms.unwrap_or(DEFAULT_STALL_IDLE_MS)).unwrap_or(end))
         }
-        Err(end) => Ok(end),
+        Err((end, _)) => Ok(end),
         Ok(response) => watch_body(host, response, session_key, options, " (reattach)"),
     }
 }
