@@ -3314,6 +3314,7 @@ html:not(.dark) :is([data-project-shell], [data-nested-shell]) .row-card:is([ari
 /* On a phone too a card stands 4px inside the one around it, a chat beside it as well, and the padding gives them back: one line at the right. */
 @media (max-width: 767px) {
   .row-card:where(:has(> .row-end)) { padding-right: 12px; }
+  [data-pinned-tile]:has([data-row-name="pinned"]) { padding-right: 12px; }
   .project-rows [data-nested-shell], .project-rows [data-folder-row] .row-card { margin-right: 4px; }
   :is([data-nested-shell], [data-folder-row]) .row-card:where(:has(> .row-end)) { padding-right: 8px; }
   [data-nested-shell] :is([data-nested-shell], [data-folder-row]) .row-card:where(:has(> .row-end)) { padding-right: 4px; }
