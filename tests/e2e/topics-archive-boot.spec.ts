@@ -219,4 +219,41 @@ test.describe("Topics — the archive is off the boot path", () => {
     answers = true;
     await expect(tab).toHaveCount(0, { timeout: 20000 });
   });
+
+  test("ARCHIVE-BOOT-01d: a closed chat the server does not reopen keeps its tab, says so, and the retry opens it", async ({
+    topicPage,
+    page,
+    request,
+  }) => {
+    const topic = await createTopic(request, `E2E-ArchiveRetry-${Date.now()}`);
+    ids.push(topic.id);
+    for (let i = 0; i < 5; i++) {
+      const later = await createTopic(request, `E2E-Newer-${i}-${Date.now()}`);
+      ids.push(later.id);
+      await archiveTopic(request, later.id);
+    }
+    await archiveTopic(request, topic.id);
+    execFileSync("sqlite3", ["-cmd", ".timeout 5000", join(E2E_DATA_DIR, "topics.db"),
+      `UPDATE topics SET updated_at = '2020-01-01T00:00:00.000Z' WHERE id = '${topic.id}';`]);
+    let refuses = true;
+    let byName = 0;
+    page.on("response", (r) => { if (isByName(r.url()) && r.url().includes(topic.id)) byName++; });
+    await page.route((url) => url.pathname.startsWith(`/api/topics/${topic.id}`), (route) => (refuses ? route.fulfill({ status: 503, body: "{}" }) : route.continue()));
+    await topicPage.goto();
+    await page.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:open-topic", { detail: { topicId: id, mode: "permanent" } })), topic.id);
+    const tab = page.locator(`[data-testid="panel-tab-bar"] [data-pane-id="${topic.id}"]`);
+    const retry = page.getByTestId("chat-reopen-retry");
+    await expect(retry).toBeVisible({ timeout: 10000 });
+    await expect(tab).toBeVisible();
+    // The window now hears that the chat is there, and closed: what it says stays.
+    await expect.poll(() => byName, { timeout: 15000 }).toBeGreaterThan(0);
+    await expect(retry).toBeVisible();
+    await expect(page.locator(`[data-chat-topic-id="${topic.id}"]`)).toHaveCount(0);
+    await page.screenshot({ path: "test-results/reopen-failed.png" });
+    refuses = false;
+    await retry.click();
+    await expect.poll(async () => (await fetchTopic(request, topic.id))?.archived, { timeout: 10000 }).toBe(false);
+    await expect(page.locator(`[data-chat-topic-id="${topic.id}"]`)).toBeVisible({ timeout: 10000 });
+    await expect(tab).toBeVisible();
+  });
 });

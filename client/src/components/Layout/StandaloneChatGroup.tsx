@@ -12,7 +12,7 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { PhoneProjectCrumb, PhoneTitle } from './PhoneTitle';
 import { ChatPanel } from './ChatPanel';
-import { LazyPane } from './LazyPane';
+import { LazyPane, MissingChat, ReopenedChat } from './LazyPane';
 import { useShallow } from 'zustand/react/shallow';
 import { usePaneStore } from '../../state/pane/store';
 import { ProjectToolPane } from './ProjectToolPane';
@@ -313,7 +313,6 @@ export function StandaloneChatGroup({
   hasBox = true,
   onToggleZoom, canZoom, isZoomed,
 }: StandaloneChatGroupProps) {
-  const tr = useT();
   const [claudeSkipPermissions] = useClaudeSkipPermissions();
   // The title row (tabs at the side, desktop): its bar is a tab and one step
   // above and below it, 46, where the strip's bar stays 40 (CHROME_ROW_SIDE_PX).
@@ -1076,9 +1075,10 @@ export function StandaloneChatGroup({
     // which used to leave a blank cell, and NOT a group-wide bail, which used to
     // blank the whole window. The tab strip above stays live so the user can
     // close this tab or switch away. Mirrors ProjectWindow's chat fallback.
-    if (!topic) return <div className="flex-1 flex items-center justify-center text-app-text-muted text-body-lg leading-5">{tr('topic.notFound')}</div>;
+    if (!topic) return <MissingChat topicId={paneId} />;
     const isDraft = isDraftPaneId(paneId);
     return (
+      <ReopenedChat topicId={paneId}>
       <ChatPanel
         topic={topic}
         isFocused={isPaneActive && focusedPanelId === paneId}
@@ -1102,6 +1102,7 @@ export function StandaloneChatGroup({
         initialTab={panelInitialTab?.[paneId]}
         onInitialTabConsumed={onPanelInitialTabConsumed ? () => onPanelInitialTabConsumed(paneId) : undefined}
       />
+      </ReopenedChat>
     );
   };
 

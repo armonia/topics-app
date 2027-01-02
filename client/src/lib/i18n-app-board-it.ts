@@ -64,7 +64,6 @@ const APP_BOARD_IT = {
   'board.counts.working': 'Agenti al lavoro: {n}',
   'board.counts.pending': 'In attesa: {n}',
   'topic.backgroundResuming': 'Il lavoro in background ha risposto e la chat sta per riprendere. Intanto è libera, puoi scrivere',
-  'topic.notFound': 'Topic non trovato',
   'personKey.alarm.mismatch.title': 'Questo computer non può firmare per te',
   'personKey.alarm.mismatch.body': 'Topics riconosce un\'altra chiave. Sostituiscila solo se l\'hai cambiata tu.',
   'personKey.alarm.missing.title': 'Manca la chiave di questo computer',

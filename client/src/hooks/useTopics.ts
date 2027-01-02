@@ -103,6 +103,9 @@ function getInitialWorkspaceProjects(): string[] {
   return [];
 }
 
+/** ONE topic by id; `null` when it is gone (`onGone`) or the server did not answer. */
+export type EnsureTopic = (id: string, opts?: { reopen?: boolean; onGone?: () => void }) => Promise<Topic | null>;
+
 export function useTopics() {
   const [buckets, setBuckets] = useState<TopicBuckets>(getInitialBuckets);
   const bucketsRef = useRefMirror(buckets);
@@ -129,11 +132,16 @@ export function useTopics() {
 
   /** Chats being reopened by this window: an answer read before the server did it must not close their tab. */
   const reopeningRef = useRef(new Map<string, number>());
+  const askLaterRef = useRef<() => void>(() => {});
   const whileReopening = useCallback(async <T,>(id: string, work: () => Promise<T>): Promise<T> => {
     const open = reopeningRef.current;
     open.set(id, (open.get(id) ?? 0) + 1);
     try {
       return await work();
+    } catch (err) {
+      // `lookUp` left it alone until now. It asks again, but not at once: the server has just refused.
+      askLaterRef.current();
+      throw err;
     } finally {
       const left = (open.get(id) ?? 1) - 1;
       if (left > 0) open.set(id, left); else open.delete(id);
@@ -152,7 +160,7 @@ export function useTopics() {
    * archived. The coordinator lives archived by design, and is never unarchived.
    * `null` when the topic is gone (404) or the server did not answer.
    */
-  const ensureTopic = useCallback(async (id: string, opts?: { reopen?: boolean }): Promise<Topic | null> => {
+  const ensureTopic: EnsureTopic = useCallback(async (id, opts) => {
     const known = bucketsRef.current.live[id] ?? bucketsRef.current.archived[id];
     if (known) return known;
     const read = async (): Promise<Topic> => {
@@ -165,6 +173,7 @@ export function useTopics() {
       return topic;
     } catch (err) {
       console.warn(`Topic ${id} could not be resolved:`, err);
+      if (err instanceof ApiError && err.status === 404) opts?.onGone?.();
       return null;
     }
   }, [bucketsRef, whileReopening]);
@@ -262,12 +271,12 @@ export function useTopics() {
    * its tab closes there (`usePanelLifecycle`, validation). What the server did not
    * answer stays unknown, and an unknown chat keeps its tab: only an answer closes it.
    */
-  const lookupRef = useRef({ asking: new Set<string>(), gone: new Set<string>(), failures: 0, timer: null as ReturnType<typeof setTimeout> | null });
+  const lookupRef = useRef({ asking: new Set<string>(), gone: new Set<string>(), refused: false, failures: 0, timer: null as ReturnType<typeof setTimeout> | null });
   const lookUpRef = useRef<() => void>(() => {});
   const lookUp = useCallback((also: readonly string[] = []) => {
     const look = lookupRef.current;
     // Before the live list, every open tab would look unknown.
-    if (!knownRef.current.live || look.timer) return;
+    if (!knownRef.current.live || look.timer || look.refused) return;
     const held = bucketsRef.current;
     const map = mergedRef.current;
     const has = (name: string) => name in held.live || name in held.archived || !!topicBySessionKey(map, name);
@@ -276,23 +285,33 @@ export function useTopics() {
       const parent = t.subagentOf ?? t.adoptedBy;
       if (parent) names.add(parent);
     }
-    const missing = [...names].filter((name) => !look.asking.has(name) && !look.gone.has(name) && !has(name));
+    // One being reopened would answer «archived», which is not taken in while it is: asked
+    // again at each answer, it was a request and a redraw every 10 ms until the server was done.
+    const reopening = reopeningRef.current;
+    const missing = [...names].filter((name) => !look.asking.has(name) && !look.gone.has(name) && !reopening.has(name) && !has(name));
     for (let i = 0; i < missing.length; i += NAMED_PER_REQUEST) {
       const batch = missing.slice(i, i + NAMED_PER_REQUEST);
       for (const name of batch) look.asking.add(name);
       const asked = announcedRef.current.count;
       void topicsApi.getNamed(batch).then((found) => {
         look.failures = 0;
+        if (!found) { look.refused = true; return; }
         const list = Object.values(found);
         const answered = new Set(list.flatMap((t) => [t.id, t.sessionKey]));
         for (const name of batch) if (!answered.has(name)) look.gone.add(name);
         if (list.length > 0) settle(asked, prev => upsertTopics(prev, list));
       }, (err: unknown) => {
         console.warn('Chats could not be looked up:', err);
-        look.timer ??= setTimeout(() => { look.timer = null; lookUpRef.current(); }, topicsRetryDelayMs(look.failures++));
+        askLaterRef.current();
       }).finally(() => { for (const name of batch) look.asking.delete(name); });
     }
   }, [bucketsRef, mergedRef, settle]);
+  useEffect(() => {
+    askLaterRef.current = () => {
+      const look = lookupRef.current;
+      look.timer ??= setTimeout(() => { look.timer = null; lookUpRef.current(); }, topicsRetryDelayMs(look.failures++));
+    };
+  }, []);
   useEffect(() => { lookUpRef.current = lookUp; lookUp(); }, [buckets, lookUp]);
   useEffect(() => subscribeNeededTopics(() => lookUp()), [lookUp]);
   useEffect(() => {
@@ -343,6 +362,7 @@ export function useTopics() {
       // The server answers again: what was given up on, or waits for its retry, is asked now.
       const look = lookupRef.current;
       look.gone.clear();
+      look.refused = false;
       look.failures = 0;
       if (look.timer) { clearTimeout(look.timer); look.timer = null; }
       // A live topic that is in neither half of the fresh list was archived on

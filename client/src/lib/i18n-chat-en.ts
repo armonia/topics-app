@@ -161,6 +161,7 @@ const CHAT_EN: Dict = {
   'mention.header': 'Mention',
   'mention.hint': '↑↓ move · Enter picks · Esc closes',
   'mention.kind.terminal': 'Terminal',
+  'chat.reopenFailed': 'The chat could not be reopened. The server may be restarting.',
   'mention.archiveWait': 'Searching the closed chats too…',
   'mention.empty': 'No matches',
   'mention.insert': 'Insert the mention',

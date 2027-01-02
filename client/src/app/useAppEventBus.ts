@@ -4,6 +4,7 @@ import { openTaskInApp } from '../lib/openTaskLink';
 import type { UsePanelLifecycleReturn } from '../hooks/usePanelLifecycle';
 import type { TerminalSessionInfo, Topic } from '../types';
 import { useRefMirror } from '../hooks/useRefMirror';
+import type { EnsureTopic } from '../hooks/useTopics';
 import { isInProject } from '../state/projectRoots';
 
 type PanelHandlers = UsePanelLifecycleReturn['handlers'];
@@ -18,7 +19,7 @@ interface AppEventBusArgs {
   claudeSkipPermissions: boolean;
   topicsRef: RefObject<Record<string, Topic>>;
   terminalSessions: readonly TerminalSessionInfo[];
-  ensureTopic: (topicId: string) => Promise<Topic | null>;
+  ensureTopic: EnsureTopic;
 }
 
 /**

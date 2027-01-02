@@ -32,12 +32,12 @@ export const topicsApi = {
     return request<TopicsData>('/topics?archived=1&sample=1');
   },
 
-  /** These chats alone, open or closed, by id or session key. One missing from the answer does not exist. */
-  async getNamed(names: readonly string[]): Promise<Record<string, Topic>> {
+  /** These chats alone, open or closed, by id or session key. One missing from the
+   *  answer does not exist; `null` from a server that cannot be asked this. */
+  async getNamed(names: readonly string[]): Promise<Record<string, Topic> | null> {
     const { topics, part } = await request<TopicsData>(`/topics?ids=${names.map(encodeURIComponent).join(',')}`);
     // A server from before this question answers the live list: a chat it leaves out is not gone.
-    if (!part) throw new Error('the server cannot answer chats by name');
-    return topics;
+    return part ? topics : null;
   },
 
   /**

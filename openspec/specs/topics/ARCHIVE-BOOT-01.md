@@ -6,6 +6,8 @@ Of the archive the window SHALL hold a sample: of each folder its latest chat an
 
 An archived chat named on screen (an open tab, a pin, a lit chat, the chat of a card) SHALL be asked to the server by id. An open tab SHALL close when the server answers that its chat is archived, and SHALL NOT close because the answer is late or fails. News of an archived chat the window does not hold SHALL be ignored. The global coordinator SHALL NOT be unarchived by being opened.
 
+A closed chat the person opens, by any road, SHALL keep its tab until the server has reopened it. When the reopening fails the tab SHALL stay, say what happened and offer to try again. A chat of a project SHALL open its project, even one whose tab was closed. While the reopening travels, and after a failure until the next attempt is due, the chat SHALL NOT be asked to the server again. A chat the window does not know SHALL NOT be counted among those that need the person.
+
 #### Scenario: The window starts after a chat was archived elsewhere
 - **GIVEN** a chat this device keeps a copy of, archived from another device
 - **WHEN** the window reloads
@@ -30,3 +32,13 @@ An archived chat named on screen (an open tab, a pin, a lit chat, the chat of a 
 - **GIVEN** a card assigned to an archived chat the window does not hold
 - **WHEN** the card is drawn
 - **THEN** it SHALL offer to open the session, and SHALL say the session is over only if the server has no such chat
+
+#### Scenario: The server is restarting when a closed chat is opened
+- **GIVEN** a closed chat the window does not hold
+- **WHEN** the person opens it from a link or with ⇧⌘T and the server refuses
+- **THEN** its tab SHALL stay and SHALL say it could not be reopened, and «Retry» SHALL reopen it in the same tab
+
+#### Scenario: A closed chat of a project whose tab was closed
+- **GIVEN** a project whose tab the person closed
+- **WHEN** they open one of its closed chats from a link, a card or a notification
+- **THEN** the project SHALL open on that chat

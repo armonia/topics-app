@@ -3,7 +3,7 @@ import { useStableCallback } from '../../hooks/useStableCallback';
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
-import { LazyPane, MissingChat } from './LazyPane';
+import { LazyPane, MissingChat, ReopenedChat } from './LazyPane';
 import { getProjectLabel } from '../../lib/projectLabel';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
@@ -537,13 +537,14 @@ export function ProjectWindowPane({
     switch (pane.type) {
       case 'chat': {
         const topic = pane.topicId ? topics[pane.topicId] : null;
-        if (!topic) return <MissingChat />;
+        if (!topic) return <MissingChat topicId={pane.topicId} />;
         const wrappedSendMessage = pane.preview ? previewSenderFor(pane.id) : sendMessage;
         // Interacting with a provisional tab keeps it: a click or a key inside
         // the chat pins it, like typing in a VS Code preview editor.
         const pinOnInteract = pane.preview ? () => pinPaneById(pane.id) : undefined;
         return (
           <div className="contents" onPointerDownCapture={pinOnInteract} onKeyDownCapture={pinOnInteract} data-preview-tab={pane.preview ? 'true' : undefined}>
+          <ReopenedChat topicId={topic.id}>
           <Suspense fallback={<ChatOpening topicId={topic.id} sessionKey={topic.sessionKey} isMobile={window.innerWidth < 768} />}>
             <ChatPane
               topic={topic}
@@ -571,6 +572,7 @@ export function ProjectWindowPane({
               onOpenFile={handleOpenFile}
             />
           </Suspense>
+          </ReopenedChat>
           </div>
         );
       }
