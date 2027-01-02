@@ -716,3 +716,36 @@ async fn deleting_a_project_stops_the_turns_of_its_chats() {
     let chats = app.ctx.db.read(|db| db.query_row("SELECT COUNT(*) FROM topics WHERE id = 'b' AND archived = 0", [], |r| r.get::<_, i64>(0))).await.expect("chats");
     assert_eq!(chats, 1, "the chat itself stays");
 }
+
+/// The error at the end of the answer and its text, as the window reads them.
+fn last_error(app: &App) -> String {
+    let blocks = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE session_key = 'topic:b' AND role = 'assistant' ORDER BY sort_order DESC LIMIT 1", [], |r| r.get(0))).expect("blocks");
+    let blocks: Vec<Value> = serde_json::from_str(&topics_server_db::decode_col(&blocks).expect("readable").unwrap_or_default()).expect("json");
+    blocks.iter().rev().find(|b| b["kind"] == "error").and_then(|b| b["text"].as_str()).unwrap_or_default().to_string()
+}
+
+/// A turn an outage cut asked the person to send the message again while the sweep was about to do it:
+/// the work ran twice. It asks only where nobody will.
+/// @covers RESUME-07
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cut_turn_asks_for_the_message_again_only_when_nobody_sends_it() {
+    let person = "INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('u0', 'topic:b', 'user', 'go', 0, 'x', 0)";
+    let machine = r#"INSERT INTO messages (id, session_key, role, content, blocks, partial, timestamp, sort_order) VALUES ('u0', 'topic:b', 'user', 'done', '[{"kind":"process-exit","wake":true}]', 0, 'x', 0)"#;
+    let outage = || ProviderEvent::Done(json!({ "turnEnd": { "end": "error", "cause": "api-unavailable", "detail": "API 503" } }));
+    let limit = || ProviderEvent::Error("API 429: rate limit, every retry was spent".into());
+    for (name, row, event, resumes) in [
+        ("cut-of-a-person", person, outage(), true),
+        ("cut-of-a-machine", machine, outage(), false),
+        ("cut-by-the-limit", person, limit(), true),
+    ] {
+        let (app, _fake) = with_fake(name).await;
+        crate::wire::chat::start(&app);
+        sql(&app, row.into()).await;
+        let mut turn = silent_turn(&app, 600_000, 600_000);
+        turn.on_event(ProviderEvent::TextDelta("Half an answer.".into()));
+        turn.on_event(event);
+        let said = last_error(&app);
+        assert!(said.starts_with("Turno interrotto"), "{name}: {said}");
+        assert_eq!((said.contains("Riprende da solo"), said.contains("nuovo messaggio")), (resumes, !resumes), "{name}: {said}");
+    }
+}
