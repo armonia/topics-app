@@ -170,3 +170,17 @@ fn claude_near_its_limit_is_not_chosen() {
 
     assert_eq!(ask(&host, json!({ "effort": "auto" })).unwrap_err().code.as_deref(), Some("task_model_unavailable"));
 }
+
+/// @covers KANBAN-LOCAL-FILES-01
+/// A card kept here only for its words is judged by a model: no answer leaves the text rule.
+#[test]
+fn a_card_held_for_its_words_is_judged_by_a_model() {
+    for (answer, verdict) in [(Ok("{\"touchesLocalFiles\": false}"), Some(false)), (Ok("{\"touchesLocalFiles\": true}"), Some(true)), (Err("over its limit"), None)] {
+        let folder = folder();
+        let (host, asked) = server(&folder, answer);
+        let engine = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let said = engine.block_on(async { host.classify_local_files("The panel shows ~/.zshrc", None).expect("a judge is wired").await });
+        assert_eq!(said.unwrap(), verdict);
+        assert!(asked.lock().unwrap()[0].0.contains("~/.zshrc"));
+    }
+}

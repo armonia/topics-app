@@ -40,6 +40,17 @@ impl DispatcherHost {
         })
     }
 
+    /// Does the card really need the files of this machine, asked of the small model that also
+    /// picks the model of a card. `None`: no board to ask through.
+    pub(super) fn local_files(&self, text: &str, description: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        let board = self.card_board().map_err(|e| eprintln!("[dispatcher] {}", e.message)).ok()?;
+        let (text, description) = (text.to_string(), description.map(str::to_string));
+        Some(on_main(async move {
+            let asked = tokio::task::spawn_blocking(move || auto_model::classify_local_files(&*board, &text, description.as_deref()));
+            asked.await.map_err(|e| refused(e.to_string()))
+        }))
+    }
+
     pub(super) fn auto_model_available(&self) -> Option<bool> {
         let board = self.card_board().map_err(|e| eprintln!("[dispatcher] {}", e.message)).ok()?;
         Some(auto_model::automatic_model_available(&*board))

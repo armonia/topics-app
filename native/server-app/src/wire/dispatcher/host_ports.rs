@@ -564,6 +564,10 @@ impl HostPorts for DispatcherHost {
         Some(self.auto_model(task, selection, options))
     }
 
+    fn classify_local_files(&self, text: &str, description: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        self.local_files(text, description)
+    }
+
     fn automatic_model_available(&self) -> Option<bool> {
         self.auto_model_available()
     }
