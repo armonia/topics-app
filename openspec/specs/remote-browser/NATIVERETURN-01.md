@@ -25,8 +25,12 @@ stays is the layout settling.
 
 The desktop shell SHALL do the same, once, for any caller that shows a pane: it
 resizes when the page answers, within a minute, and not on a delay. One second
-after the show it SHALL write how many surfaces the page holds, how many are
-empty and whether the page is suspended, without changing them.
+after the show it SHALL read how many surfaces the page holds, how many are
+empty and whether the page is suspended, without changing them. It SHALL leave
+that reading in the server log, one line for a return and no address or title,
+when the page holds no surface or an empty one, when it is suspended, or when the
+pane changes size in the seconds after; a page that is drawn and left alone
+SHALL write nothing.
 
 #### Scenario: coming back to a tab
 - **GIVEN** a page hidden behind another tab
@@ -59,3 +63,8 @@ empty and whether the page is suspended, without changing them.
 - **THEN** the line in the server log SHALL say the slot moved, and not by hand
 - **WHEN** it is put back where it was a moment later
 - **THEN** the line SHALL say it was resized by hand
+
+#### Scenario: a page that came back black
+- **GIVEN** a page whose surfaces the system emptied
+- **WHEN** it has been back on screen for a second
+- **THEN** one line in the server log SHALL say how many surfaces are empty, and whether the pane was resized after
