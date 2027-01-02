@@ -67,6 +67,8 @@ fn stat(_: u32) -> Option<(u32, String)> {
     None
 }
 
+/// Which process `pid` is: what a reused pid cannot have, and no correction of the clock
+/// moves. On Linux never `ps`: its `lstart` follows the boot time, worked out from the clock.
 pub fn started_of(pid: u32) -> Option<String> {
     stat(pid).map(|s| s.1)
 }
@@ -269,7 +271,7 @@ pub fn orphans_of(_: &HashSet<String>, _: &[String]) -> Vec<ChatProcess> {
 
 /// The members of a process group, read from the process table alone.
 #[cfg(unix)]
-fn group(pgid: u32) -> Vec<u32> {
+pub fn group(pgid: u32) -> Vec<u32> {
     let Ok(out) = std::process::Command::new("ps").args(["-axo", "pid=,pgid="]).output() else { return Vec::new() };
     String::from_utf8_lossy(&out.stdout)
         .lines()

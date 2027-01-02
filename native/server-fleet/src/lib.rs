@@ -4,6 +4,10 @@
 
 #[path = "../../turn-host/src/connect_ceiling.rs"]
 mod connect_ceiling;
+/// Which process a pid is: the one answer of the turn host and of the server.
+#[path = "../../turn-host/src/chat_procs.rs"]
+#[allow(dead_code)]
+mod chat_procs;
 pub mod api;
 pub mod commands;
 pub mod machine;

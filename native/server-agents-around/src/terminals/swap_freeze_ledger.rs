@@ -396,13 +396,20 @@ fn recorded_pids(steps: &[(bool, i64, String)]) -> Vec<i64> {
     steps.iter().map(|(_, pid, _)| *pid).filter(|pid| seen.insert(*pid)).collect()
 }
 
+/// A date of `ps` (an earlier server wrote it) and a mark of the kernel cannot be compared:
+/// that is no other process. A SIGCONT to one that runs does nothing, one that stays
+/// stopped is lost.
+fn is_another(recorded: &str, now: &str) -> bool {
+    recorded.contains(' ') == now.contains(' ') && recorded != now
+}
+
 /// Signals each step whose identity still matches, all of them when `ps` did not
 /// answer. Returns how many pids were continued and how many steps were skipped.
 fn send_steps(steps: &[(bool, i64, String)], live: Option<&HashMap<i64, String>>, signal: &mut dyn FnMut(i64) -> Result<(), String>) -> (u32, u32) {
     let (mut continued, mut skipped) = (0, 0);
     for (group, pid, lstart) in steps {
         // Pids 0 and 1 and negative ones would signal whole groups or init.
-        if live.is_some_and(|l| l.get(pid) != Some(lstart)) {
+        if live.is_some_and(|l| l.get(pid).is_none_or(|now| is_another(lstart, now))) {
             skipped += 1;
             continue;
         }
@@ -503,6 +510,26 @@ mod tests {
         let out = ledger.thaw_at_boot(|_| None, |p| { sent.push(p); Ok(()) }, |_| {}).unwrap();
         assert_eq!((out, sent), ((2, 0), vec![12, 11, -20]));
         assert_eq!(ledger.snapshot()["active"].as_array().unwrap().len(), 1);
+    }
+
+    /// A command stopped by an earlier server, which wrote the date `ps` told.
+    ///
+    /// @covers PROC-CLOCK-02
+    #[test]
+    fn a_date_and_a_mark_of_the_kernel_do_not_make_another_process() {
+        let (date, mark) = ("Sat Jan  2 05:26:07 2027", "cfb9b65c.14813177");
+        for (recorded, now, continued) in [(date, mark, true), (mark, date, true), (mark, mark, true), (mark, "cfb9b65c.1", false), (date, "Sat Jan  2 05:26:09 2027", false)] {
+            let mut ledger = SwapFreezeLedger::new(Memory::default());
+            ledger.begin(LedgerTree { tree_id: "a".into(), session_key: "s".into(), frozen_at: 5.0, root: LedgerPidRef { pid: 10, lstart: recorded.into() } });
+            ledger.add_batch("a", &LedgerBatch { groups: vec![], pids: vec![LedgerPidRef { pid: 10, lstart: recorded.into() }] }).unwrap();
+            let mut sent = Vec::new();
+            ledger.thaw_at_boot(|_| Some([(10, now.to_string())].into()), |p| { sent.push(p); Ok(()) }, |_| {}).unwrap();
+            assert_eq!(!sent.is_empty(), continued, "{recorded} then {now}");
+        }
+        let mut ledger = frozen();
+        let mut sent = Vec::new();
+        ledger.thaw_tree("a", |_| Some(HashMap::new()), |p| { sent.push(p); Ok(()) });
+        assert!(sent.is_empty(), "a pid that is gone gets no signal: {sent:?}");
     }
 
     #[test]

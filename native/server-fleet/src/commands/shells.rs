@@ -344,6 +344,9 @@ impl Commands {
 }
 
 fn read_start_times_blocking(pids: &[u32]) -> HashMap<u32, String> {
+    if let Some(marks) = crate::processes::tree::kernel_marks(pids) {
+        return marks;
+    }
     let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let mut ps = std::process::Command::new("ps");
     ps.args(["-o", "pid=,lstart=", "-p", &list]);

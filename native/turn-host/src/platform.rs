@@ -93,21 +93,35 @@ mod unix {
     use std::collections::HashMap;
     use std::time::Duration;
 
+    use crate::chat_procs::{group, started_of};
+
     /// How long a tree has to leave by itself before it is forced.
     const GRACE: Duration = Duration::from_secs(5);
     const TABLE_DEADLINE: Duration = Duration::from_secs(5);
 
-    /// Every process: its parent and when it started, which tells a reused pid from the same process.
-    async fn table() -> HashMap<i32, (i32, String)> {
-        let ps = tokio::process::Command::new("ps").args(["-axo", "pid=,ppid=,lstart="]).kill_on_drop(true).output();
-        let Ok(Ok(out)) = tokio::time::timeout(TABLE_DEADLINE, ps).await else { return HashMap::new() };
+    /// Every process and its parent.
+    async fn table() -> Vec<(i32, i32)> {
+        let ps = tokio::process::Command::new("ps").args(["-axo", "pid=,ppid="]).kill_on_drop(true).output();
+        let Ok(Ok(out)) = tokio::time::timeout(TABLE_DEADLINE, ps).await else { return Vec::new() };
         let text = String::from_utf8_lossy(&out.stdout).into_owned();
         let row = |line: &str| {
             let mut fields = line.split_whitespace();
-            let (pid, parent) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
-            Some((pid, (parent, fields.collect::<Vec<_>>().join(" "))))
+            Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
         };
         text.lines().filter_map(row).collect()
+    }
+
+    /// Which process each pid is now; one that is gone, or that nobody can tell, is not there.
+    async fn marks(pids: Vec<i32>) -> HashMap<i32, String> {
+        let mark = |pid: i32| Some((pid, started_of(u32::try_from(pid).ok()?)?));
+        tokio::task::spawn_blocking(move || pids.into_iter().filter_map(mark).collect()).await.unwrap_or_default()
+    }
+
+    async fn members(root: i32) -> Vec<i32> {
+        let Ok(leader) = u32::try_from(root) else { return Vec::new() };
+        let read = tokio::time::timeout(TABLE_DEADLINE, tokio::task::spawn_blocking(move || group(leader)));
+        let found = read.await.ok().and_then(Result::ok).unwrap_or_default();
+        found.into_iter().filter_map(|pid| i32::try_from(pid).ok()).collect()
     }
 
     fn signal(pid: i32, sig: i32) {
@@ -118,24 +132,124 @@ mod unix {
     /// `killProcessTree` with its `group`: the descendants, wherever they moved,
     /// and the group the command leads, which also holds children whose parent is gone.
     pub async fn stop_tree(root: i32) {
-        let before = table().await;
+        let parents = table().await;
         let mut tree = vec![root];
         let mut next = 0;
         while let Some(&parent) = tree.get(next) {
-            tree.extend(before.iter().filter(|(pid, (p, _))| *p == parent && **pid != parent).map(|(pid, _)| *pid));
+            tree.extend(parents.iter().filter(|(pid, p)| *p == parent && *pid != parent).map(|(pid, _)| *pid));
             next += 1;
         }
+        let orphans: Vec<i32> = members(root).await.into_iter().filter(|pid| !tree.contains(pid)).collect();
+        tree.extend(orphans);
+        // Read before the signal: after the grace a pid alone may be somebody else's.
+        let known = marks(tree.clone()).await;
         tree.iter().for_each(|pid| signal(*pid, libc::SIGTERM));
         signal(-root, libc::SIGTERM);
         tokio::time::sleep(GRACE).await;
-        let after = table().await;
-        let started = |at: &HashMap<i32, (i32, String)>, pid: i32| at.get(&pid).map(|(_, s)| s.clone());
-        for pid in tree.iter().filter(|pid| after.contains_key(pid) && started(&before, **pid) == started(&after, **pid)) {
-            signal(*pid, libc::SIGKILL);
-        }
-        // The group's id is the leader's pid: not when that pid is another process by now.
-        if !after.contains_key(&root) || started(&before, root) == started(&after, root) {
+        force(root, &known).await;
+    }
+
+    /// SIGKILL to what is still the process it was in `known`, and to the group while one of
+    /// them is in it: that is the proof the group is still the command's. In doubt a process
+    /// is left alive, and said.
+    async fn force(root: i32, known: &HashMap<i32, String>) {
+        let now = marks(known.keys().copied().collect()).await;
+        let same = |pid: &i32| known.get(pid).is_some_and(|then| now.get(pid) == Some(then));
+        let group = members(root).await;
+        if group.iter().any(same) {
             signal(-root, libc::SIGKILL);
+        } else if !group.is_empty() {
+            eprintln!("[turn-host] the group {root} is left alone: nobody can say that {group:?} are still the command's");
+        }
+        for (pid, mark) in &now {
+            if same(pid) {
+                signal(*pid, libc::SIGKILL);
+            } else {
+                eprintln!("[turn-host] pid {pid} is another process by now ({mark}): left alone");
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Child, Command, Stdio};
+
+        use super::*;
+
+        fn leader(script: &str) -> (Child, i32) {
+            let child = Command::new("/bin/bash").args(["-c", script]).process_group(0).stdout(Stdio::null()).spawn().expect("bash");
+            let pid = child.id() as i32;
+            (child, pid)
+        }
+
+        /// No process, or one that ended and waits for its parent.
+        async fn ended(pid: i32) -> bool {
+            for _ in 0..40 {
+                if started_of(pid as u32).is_none() {
+                    return true;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            false
+        }
+
+        async fn of_group(root: i32, at_least: usize) -> Vec<i32> {
+            for _ in 0..100 {
+                let found = members(root).await;
+                if found.len() >= at_least {
+                    return found;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            panic!("the group {root} never had {at_least} processes");
+        }
+
+        /// @covers PROC-CLOCK-01
+        #[tokio::test]
+        async fn a_command_that_ignores_the_first_signal_is_forced() {
+            let (mut child, pid) = leader("trap '' TERM; while :; do sleep 0.2; done");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stop_tree(pid).await;
+            assert!(ended(pid).await, "still running after the force");
+            child.wait().expect("reaped");
+        }
+
+        /// The pid of a command that ended is another process's by now: it is not ours to kill.
+        ///
+        /// @covers PROC-CLOCK-01
+        #[tokio::test]
+        async fn a_process_that_took_the_pid_of_ours_is_left_alive() {
+            let (mut stranger, pid) = leader("sleep 60 & wait");
+            let group = of_group(pid, 2).await;
+            let ours = |mark: &str| group.iter().map(|pid| (*pid, mark.to_owned())).collect::<HashMap<_, _>>();
+            force(pid, &ours("an earlier process")).await;
+            force(pid, &HashMap::new()).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(group.iter().all(|pid| started_of(*pid as u32).is_some()), "a process that is not ours was killed");
+
+            // Control: the same call with the right marks does force them.
+            force(pid, &marks(group.clone()).await).await;
+            assert!(ended(pid).await && ended(group[1]).await);
+            stranger.wait().expect("reaped");
+        }
+
+        /// The command is over and a child of its group is not: the child proves the group, and
+        /// what that child started meanwhile goes too.
+        ///
+        /// @covers PROC-CLOCK-01
+        #[tokio::test]
+        async fn what_a_finished_command_left_in_its_group_is_forced() {
+            let (mut child, root) = leader("(trap '' TERM; sleep 0.5; sleep 60 & while :; do sleep 0.2; done) & sleep 0.2");
+            let known = marks(of_group(root, 2).await.into_iter().filter(|pid| *pid != root).collect()).await;
+            child.wait().expect("the command is over");
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            let left = members(root).await;
+            assert!(!left.is_empty() && !left.contains(&root), "{left:?}");
+            force(root, &known).await;
+            for pid in left {
+                assert!(ended(pid).await, "{pid} outlived the force");
+            }
         }
     }
 }

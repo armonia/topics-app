@@ -2,8 +2,9 @@
 # continued even when whoever stopped it is dead or stuck. Both servers embed
 # this file and run it as `sh -c <text> thaw-guard <record> <owner> <seconds>`.
 #
-# <record> holds one `pid lstart` line per stopped process, written before the
-# signal. The guard ends quietly when the record is removed (the ordinary thaw).
+# <record> holds one `pid start` line per stopped process, written before the
+# signal: the start as `ps` dates it or, on Linux, as the kernel counts it
+# (`started_of` of `turn-host/src/chat_procs.rs`), which the clock does not move. The guard ends quietly when the record is removed (the ordinary thaw).
 # When the owner is gone, or after <seconds>, it sends SIGCONT to every recorded
 # process whose start time still matches, to its group and to its descendants.
 # A pid whose start time differs belongs to somebody else and is never signalled.
@@ -14,9 +15,22 @@ record=$1
 owner=$2
 max=$3
 
-start_of() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
+date_of() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
+mark_of() {
+  [ -r "/proc/$1/stat" ] || return 0
+  stat=$(cat "/proc/$1/stat" 2>/dev/null)
+  # The name is in brackets and may hold spaces and brackets of its own.
+  set -- ${stat##*) }
+  [ $# -ge 20 ] || return 0
+  shift 19
+  read -r boot </proc/sys/kernel/random/boot_id || return 0
+  echo "${boot%%-*}.$1"
+}
+# $2: what is written of it, which says in which words to ask again. A date has spaces.
+start_of() { case $2 in *' '*) date_of "$1" ;; *) mark_of "$1" ;; esac; }
 
-born=$(start_of "$owner")
+born=$(mark_of "$owner")
+[ -n "$born" ] || born=$(date_of "$owner")
 from=$(date +%s)
 tick=0
 while [ -f "$record" ]; do
@@ -25,7 +39,7 @@ while [ -f "$record" ]; do
   tick=$((tick + 1))
   if [ $((tick % 5)) -eq 0 ]; then
     case $(ps -o stat= -p "$owner" 2>/dev/null) in *Z*) break ;; esac
-    now=$(start_of "$owner")
+    now=$(start_of "$owner" "$born")
     [ -n "$born" ] && [ -n "$now" ] && [ "$now" != "$born" ] && break
   fi
   sleep 1
@@ -38,7 +52,7 @@ while [ -f "$record" ]; do
   while read -r pid started; do
     case $pid in '' | *[!0-9]*) continue ;; esac
     [ "$pid" -gt 1 ] || continue
-    now=$(start_of "$pid")
+    now=$(start_of "$pid" "$started")
     if [ -z "$now" ]; then
       kill -0 "$pid" 2>/dev/null && unread=1
       continue

@@ -126,10 +126,18 @@ fn pid_list(pids: &[u32]) -> String {
     pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
 }
 
+/// The marks of the kernel, which no correction of the clock moves; `None` where only `ps` tells.
+pub(crate) fn kernel_marks(pids: &[u32]) -> Option<HashMap<u32, String>> {
+    cfg!(target_os = "linux").then(|| pids.iter().filter_map(|pid| Some((*pid, crate::chat_procs::started_of(*pid)?))).collect())
+}
+
 /// `getPidStartTimes`. Empty on failure, so that the delayed SIGKILL is skipped.
 pub async fn pid_start_times(pids: &[u32]) -> HashMap<u32, String> {
     if pids.is_empty() {
         return HashMap::new();
+    }
+    if let Some(marks) = kernel_marks(pids) {
+        return marks;
     }
     let argv: Vec<String> = vec!["ps".into(), "-o".into(), "pid=,lstart=".into(), "-p".into(), pid_list(pids)];
     let result = spawn::run_bounded(&argv, SpawnOptions { timeout: spawn_timeout::QUERY, ..Default::default() }).await;
