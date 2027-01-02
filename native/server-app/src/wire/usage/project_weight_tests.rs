@@ -137,6 +137,48 @@ async fn a_slow_growth_and_a_hand_set_ceiling_are_still_caught() {
     .await;
 }
 
+/// Moves everything read so far `days` back, as if the excess had gone on that long.
+fn age(board: &Board, days: i64) {
+    board
+        .app
+        .ctx
+        .db
+        .write_blocking(|c| {
+            c.execute("UPDATE project_weight_samples SET at = at - ?1", [days * DAY_MS])?;
+            c.execute("UPDATE project_weight_alerts SET over_since = over_since - ?1", [days * DAY_MS])?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_excess_that_lasts_for_weeks_keeps_its_card_open() {
+    for (name, days) in [("weeks", 20), ("months", 70)] {
+        blocking(name, move |board| {
+            learned(&board, 5, 1, 500.0);
+            run(&board, 0, &[1200.0, 1200.0, 1200.0, 1200.0]);
+            age(&board, days);
+            // The last reading stays old too: a Mac that slept leaves such a hole.
+            run(&board, 4, &[1200.0, 1200.0, 1200.0, 1200.0]);
+            assert_eq!(cards(&board), vec![("backlog".to_string(), false)], "still over after {days} days");
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_state_not_learned_yet_does_not_say_the_weight_went_back() {
+    blocking("unlearned-state", |board| {
+        learned(&board, 5, 1, 500.0);
+        run(&board, 0, &[1200.0, 1200.0, 1200.0, 1200.0]);
+        let mut at_work = weighing(1200.0);
+        at_work[0].working = true;
+        tick(&board, NOW + 4 * EVERY.as_millis() as i64, &at_work).unwrap();
+        assert_eq!(cards(&board), vec![("backlog".to_string(), false)]);
+    })
+    .await;
+}
+
 fn node(kind: &'static str, title: &str, mem: f64, children: Vec<ConsumptionNode>) -> ConsumptionNode {
     let mut node = ConsumptionNode::new(title, kind);
     (node.title, node.mem_mb, node.cpu_pct, node.children) = (Some(title.to_string()), Some(mem), Some(1.0), children);

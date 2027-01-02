@@ -157,6 +157,8 @@ fn days_of(rows: &[(i64, f64)]) -> usize {
 }
 
 /// `None` while it is still learning. `rows` are `(at, value)` of one project in one state.
+/// The days are counted back from `now`: for an excess still going on that is when
+/// it began, or after two weeks of it there would be no normal left to compare.
 fn normal(rows: &[(i64, f64)], now: i64) -> Option<Normal> {
     let recent: Vec<(i64, f64)> = rows.iter().copied().filter(|(at, _)| now - at <= rules::NORMAL_DAYS * rules::DAY_MS).collect();
     if days_of(&recent) < rules::LEARNING_DAYS {
@@ -231,9 +233,12 @@ pub(crate) fn judge(db: &Connection, now: i64, readings: &[Reading]) -> Sql<Vec<
             };
             let key = (reading.project.clone(), cause.key().to_string());
             let (since, last, card) = alerts.remove(&key).unwrap_or((None, 0, None));
-            let since = since.filter(|_| now - last <= rules::GAP_MS);
-            let usual = normal(&history(db, &reading.project, reading.working, cause, since.unwrap_or(now))?, now);
-            match over(value, cause, usual, cap(db, &reading.project, cause)) {
+            // With a card open the excess began when it began, even across a Mac asleep.
+            let since = since.filter(|_| card.is_some() || now - last <= rules::GAP_MS);
+            let began = since.unwrap_or(now);
+            let usual = normal(&history(db, &reading.project, reading.working, cause, began)?, began);
+            let cap = cap(db, &reading.project, cause);
+            match over(value, cause, usual, cap) {
                 Some(why) => {
                     let since = since.unwrap_or(now);
                     keep(db, &key, Some(since), now, card.as_deref())?;
@@ -242,6 +247,8 @@ pub(crate) fn judge(db: &Connection, now: i64, readings: &[Reading]) -> Sql<Vec<
                         actions.push(Action::Open { project: key.0, cause, value, why, culprit: culprit.clone(), since });
                     }
                 }
+                // Nothing to compare with in this state: that is not "back to normal".
+                None if card.is_some() && usual.is_none() && cap.is_none() => keep(db, &key, since, now, card.as_deref())?,
                 None => {
                     keep(db, &key, None, now, card.as_deref())?;
                     actions.extend(card.map(|card_id| Action::Close { project: key.0, cause, card_id }));
@@ -259,7 +266,12 @@ pub(crate) fn judge(db: &Connection, now: i64, readings: &[Reading]) -> Sql<Vec<
         let cause = if cause == Cause::Cpu.key() { Cause::Cpu } else { Cause::Mem };
         actions.extend(card.map(|card_id| Action::Close { project, cause, card_id }));
     }
-    db.execute("DELETE FROM project_weight_samples WHERE at < ?1", [now - rules::HISTORY_DAYS * rules::DAY_MS])?;
+    // What an excess still going on is compared with outlives the history window.
+    db.execute(
+        "DELETE FROM project_weight_samples AS s WHERE at < ?1 AND NOT EXISTS (SELECT 1 FROM project_weight_alerts a \
+         WHERE a.project = s.project AND s.at >= a.over_since - ?2 AND s.at < a.over_since)",
+        [now - rules::HISTORY_DAYS * rules::DAY_MS, rules::HISTORY_DAYS * rules::DAY_MS],
+    )?;
     Ok(actions)
 }
 
@@ -375,7 +387,7 @@ pub(crate) fn report(db: &Connection, now: i64) -> Sql<Value> {
             let since: Option<i64> = db
                 .query_row("SELECT over_since FROM project_weight_alerts WHERE project = ?1 AND cause = ?2", [&project, cause.key()], |r| r.get(0))
                 .unwrap_or(None);
-            let found = normal(&history(db, &project, working, cause, since.unwrap_or(at))?, now);
+            let found = normal(&history(db, &project, working, cause, since.unwrap_or(at))?, since.unwrap_or(now));
             if over(value, cause, found, cap).is_some() {
                 status = "over";
             } else if found.is_some() && status == "learning" {
