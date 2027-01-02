@@ -19,7 +19,7 @@ use topics_server_shared::services::app_settings::{get_app_settings, resolve_age
 use topics_server_system_around::processes::probes::capture_with_deadline;
 use topics_server_tasks::ports::StatusPorts;
 use topics_server_tasks::AddCommentArgs;
-use topics_server_worktrees::api::{worktree_cargo_target, CargoRoots};
+use topics_server_worktrees::api::{worktree_cargo_env, CargoRoots};
 
 use super::heat::{heat_rows, offload_command};
 use super::host::{topic_key_matches_sql, worktrees_root};
@@ -133,9 +133,8 @@ impl QuotaHost for Quota {
             root: worktrees_root(db, &app.ctx.home),
             default_root: dirs::topics_home().join("worktrees"),
         };
-        worktree_cargo_target(db, session_key, &roots)
-            .map(|dir| vec![("CARGO_TARGET_DIR".to_string(), dir.to_string_lossy().into_owned())])
-            .unwrap_or_default()
+        let env = worktree_cargo_env(db, session_key, &roots);
+        env.into_iter().flatten().map(|(name, path)| (name.to_string(), path.to_string_lossy().into_owned())).collect()
     }
 }
 
