@@ -20,6 +20,8 @@ pub mod record;
 #[cfg(feature = "voce")]
 mod service;
 #[cfg(feature = "voce")]
+mod signals;
+#[cfg(feature = "voce")]
 pub use service::{MSG_PREFIX, Voice, VoiceConfig, load_fillers};
 
 /// C'è una chiamata aperta: una richiesta di chiamata aspetta in coda invece di fallire.

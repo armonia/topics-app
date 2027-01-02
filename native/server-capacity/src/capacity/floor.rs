@@ -58,6 +58,28 @@ pub struct ResourceFloorVerdict {
     pub start_gb: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory_pressure: Option<PressureCause>,
+    /// What Topics' own Trash holds, only on a disk verdict: the page offers the way there.
+    #[serde(rename = "removedFoldersGB", skip_serializing_if = "Option::is_none")]
+    pub removed_folders_gb: Option<f64>,
+}
+
+/// Below this the removed folders free nothing worth a sentence.
+const REMOVED_FOLDERS_WORTH_SAYING_GB: f64 = 0.1;
+
+impl ResourceFloorVerdict {
+    /// Adds to a disk verdict what the removed folders take, and where they are.
+    pub(super) fn with_removed_folders(mut self, gb: f64) -> Self {
+        if gb >= REMOVED_FOLDERS_WORTH_SAYING_GB {
+            self.reason = self.reason.map(|reason| {
+                format!(
+                    "{reason} Le cartelle tolte occupano {} GB: le trovi in Impostazioni › Copie di lavoro, alla voce «Cartelle tolte».", // allow-italian: the sentence shown on the card
+                    num::fixed(gb, 1)
+                )
+            });
+            self.removed_folders_gb = Some(gb);
+        }
+        self
+    }
 }
 
 /// The readings of one verdict.

@@ -95,7 +95,7 @@ impl ShellLink {
         lock(&self.seat).as_ref().is_some_and(|seat| seat.alive)
     }
 
-    fn on_closed(&self, listener: Closed) {
+    pub(super) fn on_closed(&self, listener: Closed) {
         lock(&self.closed).push(listener);
     }
 

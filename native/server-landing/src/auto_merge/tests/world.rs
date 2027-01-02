@@ -51,6 +51,8 @@ pub(super) struct World {
     pub proof: Option<OnMainProof>,
     pub carried: bool,
     pub github: LandViaPr,
+    /// The pull request has checks, and what publishing a new tip for them answers.
+    pub checks_again: Option<Result<(), String>>,
     pub photo: Option<String>,
     pub precheck: Advance,
     pub advance: Advance,
@@ -93,6 +95,7 @@ impl Default for World {
             proof: None,
             carried: false,
             github: LandViaPr::NoPr,
+            checks_again: None,
             photo: Some("refs/topics/land-carry/x".into()),
             precheck: fine.clone(),
             advance: fine,
@@ -359,6 +362,10 @@ impl LandingSteps for World {
     }
     fn land_via_pull_request(&self, _: LandViaPrRequest<'_>) -> Answer<LandViaPr> {
         Ok(self.github.clone())
+    }
+    fn measure_again(&self, _: &str, _: &str, tip: &str) -> Answer<Option<Result<(), String>>> {
+        self.asked.lock().expect("git log").push(format!("checks again on {tip}"));
+        Ok(self.checks_again.clone())
     }
     fn requeue_note(&self, pr: u64, _: &Requeued) -> Answer<String> {
         Ok(format!("back in the queue: {pr}"))

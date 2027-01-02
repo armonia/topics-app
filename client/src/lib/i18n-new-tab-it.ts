@@ -127,6 +127,7 @@ const NEW_TAB_IT: Dict = {
   'newTab.action.theme': 'Cambia tema',
   'newTab.action.themeNow': 'Ora: {name}',
   'newTab.goto': 'Vai a',
+  'newTab.archiveWait': 'Cerco anche fra le chat chiuse…',
   'newTab.noMatch': 'Nessuna chat, file o comando con queste parole.',
   'newTab.kind.project': 'Progetto',
   'newTab.kind.folder': 'Cartella',

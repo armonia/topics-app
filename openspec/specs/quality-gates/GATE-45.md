@@ -27,3 +27,19 @@ la voce del Mac scritta su main (stessa `shared-key`, stessi `workspaces`).
 #### Scenario: una voce grande salvata da una pull request o da un gruppo
 - **GIVEN** un passo che rimette in cache `node_modules`, o che salva da una pull request in quei tre workflow
 - **THEN** `tests/unit/rust-cache.test.ts` SHALL diventare rosso
+
+La quota si libera per ordine di valore, prima che GitHub tolga la voce letta meno di recente:
+`.github/workflows/ci-cache-prune.yml` SHALL eseguire `scripts/ci-cache-prune.ts` dopo «Rust server», «Sidecar smoke»,
+«channels», «Release (Tauri)» e «Warm the shared CI caches», e una volta l'ora, col solo codice di main e il solo
+permesso `actions: write`. NON SHALL partire direttamente su `push`: il push su main ha un tetto di lavori insieme
+(GATE-49), e «Warm the shared CI caches» gira a ogni push su main. Lo
+script SHALL togliere, in quest'ordine: le voci di PR chiuse, rami cancellati e gruppi di coda finiti; le voci fuori da
+main con la chiave gia' su main e le versioni superate della stessa famiglia sullo stesso ramo; sopra 8,5 GB le voci
+grandi fuori da main (non quelle di `topics/rust-port`), poi `channels` e smoke di main; sopra 10 GB le altre voci
+grandi di main. Le voci `v0-rust-tauri-*` e `playwright-*` piu' recenti di main NON SHALL essere cancellate. Con
+`--dry-run` SHALL stampare senza cancellare.
+
+#### Scenario: la voce del Mac e' la meno letta e lo spazio e' oltre il tetto
+- **GIVEN** la voce `v0-rust-tauri-macos-latest` piu' recente di main
+- **WHEN** lo script sceglie cosa togliere
+- **THEN** non SHALL sceglierla, e `tests/unit/rust-cache.test.ts` SHALL diventare rosso se la sceglie

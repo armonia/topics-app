@@ -278,7 +278,13 @@ squilla, 1 col motivo se non parte, 2 se il servizio non la prende in 20 s). Sol
   (WAV scritto mentre si parla, poi AAC con `afconvert`, ~6 KB/s), tenute 30 giorni. Quella di una chiamata per conto
   arriva al proprietario insieme all'esito; a chi è chiamato per conto Jarvis dice subito che la chiamata è registrata.
 - Registro: `voce/chiamate.jsonl` nella cartella del servizio (latenze, turni con ciò che ha sentito e detto, affidi,
-  interruzioni, costo stimato col piano a pagamento); nel registro del servizio `chiamata_iniziata|finita`.
+  interruzioni, costo stimato col piano a pagamento); nel registro del servizio (tabella `log` di `channels.sqlite`)
+  `chiamata_iniziata|finita|non_accettata`.
+- **Una chiamata in arrivo non presa** si legge in `voce/chiamate.jsonl`, in ordine, sotto lo stesso id: `offerta`
+  (`tipo`: `diretta`, `aggiunta` a una chiamata in corso, `chat_di_gruppo`; `rele`; `ripetuta`), i `segnale` arrivati
+  prima che fosse aperta (`terminate` o `reject`, col `motivo` e da chi: `un_nostro_dispositivo`, `chi_ha_aperto`,
+  `servizio`, `altro`), poi `accettata` o `non_accettata` coi millisecondi. Ruoli, mai numeri o nomi. Una `offerta`
+  senza esito e senza altro = esclusa (chat di gruppo, non proprietario, linea occupata) o risposta rimasta appesa.
 
 Prova contro il Gemini vero, senza WhatsApp (voce di macOS a tempo reale): con il proprietario saluto, 17 × 23, affido col
 risultato riferito, interruzione, saluto finale; per conto, Jarvis che chiama «mamma», si presenta come assistente e

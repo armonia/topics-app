@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, Notify};
+use topics_server_agents_around::terminals::fleet_summary::FleetSessionRef;
 use topics_server_agents_around::terminals::terminal_activity::{self, ActivityMarks};
 use topics_server_agents_around::terminals::terminal_bridge_send::{self as send, DroppedInput};
 use topics_server_agents_around::terminals::terminal_bridge_socket::{self as bridge_socket, BridgeClient, BridgeConfig};
@@ -140,6 +141,11 @@ impl Terminals {
     /// Every agent pane with the pid of its CLI, for the swap freezer.
     pub fn agent_cli_pids(&self) -> Vec<serde_json::Value> {
         queries::agent_pty_cli_pids(&lock(&self.inner).state)
+    }
+
+    /// Every terminal and every chat of `chats` with its pid, by name.
+    pub fn running_sessions(&self, chats: Vec<(String, i64)>) -> Vec<FleetSessionRef> {
+        queries::running_sessions(&lock(&self.inner).state, chats)
     }
 
     /// Needs a tokio runtime. `root` is the checkout the server runs from.

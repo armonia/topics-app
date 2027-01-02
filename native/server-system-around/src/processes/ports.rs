@@ -197,6 +197,10 @@ pub trait FreezerWorld: FreezerProcesses + LedgerPort + MemSignalPort {
     /// The card's thread.
     fn note(&mut self, task_id: &str, text: &str);
     fn announce(&mut self, event: super::swap_freeze::FreezeEvent);
+    /// Waits a moment, a twentieth of a second. `false`: this world does not wait.
+    fn wait_a_moment(&mut self) -> bool {
+        false
+    }
     /// Stops and re-arms a native command's own deadline, and tells the agent.
     fn on_freeze_tree(&mut self, root: &super::agent_tool_children::ToolRoot);
     fn on_thaw_tree(&mut self, root: &super::agent_tool_children::ToolRoot, frozen_ms: i64);

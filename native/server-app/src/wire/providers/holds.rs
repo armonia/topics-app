@@ -109,6 +109,12 @@ fn held(app: &App) -> bool {
     app.services.find::<ProviderHolds>().is_some_and(|h| h.provider_hold(h.now(), None).is_some())
 }
 
+/// Whether the engine of the accounts has one that can serve now; `None` when it does not say.
+pub(crate) async fn engine_has_room(app: &App) -> Option<bool> {
+    let access = app.services.find::<Access>()?;
+    base_url::engine_has_free_account(&access.env).await
+}
+
 async fn release_if_engine_free(app: &Arc<App>) {
     let Some(access) = app.services.find::<Access>() else { return };
     if !held(app) {

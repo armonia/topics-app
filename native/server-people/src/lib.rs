@@ -14,6 +14,7 @@ mod install;
 mod js;
 mod people;
 mod profile;
+pub use profile::owner_name;
 pub mod solo;
 
 use serde_json::Value;

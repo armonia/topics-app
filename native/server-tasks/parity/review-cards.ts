@@ -65,7 +65,9 @@ export const REVIEW_CARDS: Record<string, ReviewCard> = {
   // Questions.
   question: { is: "ask.question", says: [{ text: ask("Keep the old name?", "yes", "no") }] },
   question_then_summary: { is: "ask.question", says: [{ text: ask("Which of the two?", "A", "B"), turn: "m1" }, { text: "The delivery in short", kind: "delivery", at: 52, turn: "m1" }] },
-  question_of_an_older_turn: { is: "at.queued", says: [{ text: ask("Which of the two?", "A", "B") }, { text: "The delivery in short", kind: "delivery", at: 52 }] },
+  // Not what Bun answered: a question without an anchor stays open under the delivery that follows it (the open question
+  // wins over the report), so the card asks. The bench sets the two fields this moves aside (`asRecorded`).
+  question_of_an_older_turn: { is: "ask.question", says: [{ text: ask("Which of the two?", "A", "B") }, { text: "The delivery in short", kind: "delivery", at: 52 }] },
   question_answered: { is: "ask.you_wrote", says: [{ text: ask("Keep the old name?", "yes", "no") }, { by: "user", text: "yes", at: 53 }] },
   asked_at_work: { is: "ask.question", rows: [["open_questions", { topic_id: "t", question: "Warm or cool?", options_json: OPTIONS, created_at: at(40) }]] },
   answered_at_work: { is: "at.queued", rows: [["open_questions", { topic_id: "t", question: "Warm or cool?", options_json: OPTIONS, status: "answered", answer: "Cool", created_at: at(40) }]] },

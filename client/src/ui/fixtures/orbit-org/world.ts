@@ -90,7 +90,7 @@ export const ORBIT_WORLD: OrgWorld = {
     'orbit-turni': 'clock',
     'orbit-varianti': 'file-pen',
   },
-  programRoles: { send: ['posta'], registry: ['rentri'], writes: ['sap', 'enviro', 'winwaste', 'zucchetti', 'excel', 'word'] },
+  programRoles: { send: ['posta'], registry: ['rentri'], writes: ['sap', 'ambientepro', 'winwaste', 'zucchetti', 'excel', 'word'] },
   flowSplits: ORBIT_SPLITS,
   dataTables: [
     { id: 'segnalazioni', flows: ['orbit-segnalazioni', 'orbit-foglie'] }, // allow-italian: address segment and flow ids, compared by value
@@ -125,7 +125,7 @@ export const ORBIT_WORLD: OrgWorld = {
     persons: ['orbit-avvocato', 'ag-contratti', 'orbit-callcenter', 'ag-segnalazioni'],
     flows: ['orbit-segnalazioni', 'orbit-varianti', 'orbit-fatture'],
     flowSteps: [['orbit-segnalazioni', 's3'], ['orbit-varianti', 's6']],
-    programs: ['sap', 'enviro', 'zucchetti', 'excel'],
+    programs: ['sap', 'ambientepro', 'zucchetti', 'excel'],
     contracts: ['c-castelmodello', 'c-carburante', 'c-vallo', 'c-accordo-turni'],
     clauses: [['c-castelmodello', 'art-9'], ['c-carburante', 'art-5']],
     contractObligations: ['c-castelmodello', 'c-foglie'],

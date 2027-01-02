@@ -15,7 +15,8 @@ use super::js::num;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerPidRef {
     pub pid: i64,
-    /// `ps -o lstart=`: the same pid started at another time is another process.
+    /// Its start, as no clock and no zone moves it: the same pid with another is another process.
+    /// An earlier server wrote the date of `ps`, which says no zone.
     pub lstart: String,
 }
 
@@ -291,8 +292,8 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
     }
 
     /// Gives its speed back to what the previous server left slowed, only where
-    /// the identity is proven: unlike a SIGCONT, this changes a process that is
-    /// merely running. Without an answer from `ps` the lines stay.
+    /// it is not proven another: one wrongly sped up loses nothing, one left slowed stays
+    /// so to its end. Without an answer from `ps` the lines stay.
     pub fn unslow_at_boot(&mut self, lstart_of: impl FnOnce(&[i64]) -> Option<HashMap<i64, String>>, mut unslow: impl FnMut(i64)) {
         let slowed = self.slowed();
         if slowed.is_empty() {
@@ -300,7 +301,7 @@ impl<I: LedgerIo> SwapFreezeLedger<I> {
         }
         let Some(now) = lstart_of(&slowed.iter().map(|p| p.pid).collect::<Vec<_>>()) else { return };
         for p in slowed {
-            if now.get(&p.pid) == Some(&p.lstart) {
+            if !now.get(&p.pid).is_some_and(|now| is_another(&p.lstart, now)) {
                 unslow(p.pid);
             }
             self.unslow(p.pid);
@@ -403,13 +404,15 @@ fn is_another(recorded: &str, now: &str) -> bool {
     recorded.contains(' ') == now.contains(' ') && recorded != now
 }
 
-/// Signals each step whose identity still matches, all of them when `ps` did not
-/// answer. Returns how many pids were continued and how many steps were skipped.
+/// Signals each step but those another process holds by now; all of them when `ps` did not
+/// answer. A pid missing from the answer is signalled too: `ps` that fails says the same of one
+/// that is there, and its record goes right after. Returns how many pids were continued and
+/// how many steps were skipped.
 fn send_steps(steps: &[(bool, i64, String)], live: Option<&HashMap<i64, String>>, signal: &mut dyn FnMut(i64) -> Result<(), String>) -> (u32, u32) {
     let (mut continued, mut skipped) = (0, 0);
     for (group, pid, lstart) in steps {
         // Pids 0 and 1 and negative ones would signal whole groups or init.
-        if live.is_some_and(|l| l.get(pid).is_none_or(|now| is_another(lstart, now))) {
+        if live.and_then(|l| l.get(pid)).is_some_and(|now| is_another(lstart, now)) {
             skipped += 1;
             continue;
         }
@@ -529,7 +532,8 @@ mod tests {
         let mut ledger = frozen();
         let mut sent = Vec::new();
         ledger.thaw_tree("a", |_| Some(HashMap::new()), |p| { sent.push(p); Ok(()) });
-        assert!(sent.is_empty(), "a pid that is gone gets no signal: {sent:?}");
+        // `ps` that failed answers so, and the record is gone after this: nobody would try again.
+        assert_eq!((sent, ledger.snapshot()["active"].clone()), (vec![12, 11, -20], json!([])));
     }
 
     #[test]
@@ -553,7 +557,11 @@ mod tests {
         ledger.unslow_at_boot(|_| None, |p| sped.push(p));
         assert_eq!((sped.len(), ledger.slowed().len()), (0, 2));
         ledger.unslow_at_boot(|_| Some([(10, "t10".into()), (11, "other".into())].into()), |p| sped.push(p));
-        assert_eq!((sped, ledger.slowed().len()), (vec![10], 0));
+        assert_eq!((&sped, ledger.slowed().len()), (&vec![10], 0));
+        // Written by an earlier server, as a local date with no zone.
+        ledger.slow(&LedgerPidRef { pid: 12, lstart: "Sat Jan  2 05:26:07 2027".into() });
+        ledger.unslow_at_boot(|_| Some([(12, "Sat_Jan_2_04:26:07_2027".into())].into()), |p| sped.push(p));
+        assert_eq!(sped, vec![10, 12]);
     }
 
     #[test]
@@ -603,7 +611,7 @@ mod tests {
         let mut child = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
         let mut owner = Command::new("sleep").arg("60").spawn().unwrap();
         let target = [LedgerPidRef { pid: i64::from(child.id()), lstart: ps("lstart", child.id()) }];
-        let other = [LedgerPidRef { pid: i64::from(child.id()), lstart: "Thu Jan  1 00:00:00 1970".into() }];
+        let other = [LedgerPidRef { pid: i64::from(child.id()), lstart: "Thu_Jan_1_00:00:00_1970".into() }];
 
         // Another start time is another process: left stopped.
         start_thaw_guard(&dir, "other", &other, std::process::id(), 0).unwrap();

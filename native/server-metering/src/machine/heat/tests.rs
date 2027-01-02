@@ -8,6 +8,8 @@ use super::*;
 use crate::machine::governor::{register_freezable_run, BudgetGovernor, FreezableRun, Signal};
 use crate::machine::ports::GovernorHost;
 
+mod short_jobs;
+
 const HOT: HeatSample = HeatSample { cpu_pct: Some(97.0), gpu_pct: None, thermal: None, load_per_core: Some(1.2), memory_pressure: false };
 const COOL: HeatSample =
     HeatSample { cpu_pct: Some(50.0), gpu_pct: Some(20.0), thermal: Some(0.0), load_per_core: Some(0.6), memory_pressure: false };

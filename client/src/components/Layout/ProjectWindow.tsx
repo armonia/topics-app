@@ -537,7 +537,7 @@ export function ProjectWindowPane({
     switch (pane.type) {
       case 'chat': {
         const topic = pane.topicId ? topics[pane.topicId] : null;
-        if (!topic) return <MissingChat />;
+        if (!topic) return <MissingChat topicId={pane.topicId} />;
         const wrappedSendMessage = pane.preview ? previewSenderFor(pane.id) : sendMessage;
         // Interacting with a provisional tab keeps it: a click or a key inside
         // the chat pins it, like typing in a VS Code preview editor.

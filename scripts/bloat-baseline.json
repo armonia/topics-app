@@ -301,9 +301,9 @@
   "min_clone_lines": 20,
   "duplicated_lines": 597,
   "clone_groups": 23,
-  "max_over_files": 144,
+  "max_over_files": 143,
   "files": {
-    "client/src/App.tsx": 1140,
+    "client/src/App.tsx": 1143,
     "client/src/components/Board/Card.tsx": 2275,
     "client/src/components/Board/FloatingTaskComposer.tsx": {
       "lines": 908,
@@ -345,7 +345,7 @@
     "client/src/components/Project/GitChanges.tsx": 1859,
     "client/src/components/Project/ProjectSidebar.tsx": 1379,
     "client/src/components/Sidebar/PinnedTiles.tsx": 1207,
-    "client/src/components/Sidebar/TopicTree.tsx": 3290,
+    "client/src/components/Sidebar/TopicTree.tsx": 2959,
     "client/src/components/Terminal/SingleTerminalPane.tsx": 1620,
     "client/src/hooks/useChat.ts": 1189,
     "client/src/hooks/usePanelLifecycle.ts": 3097,
@@ -384,7 +384,6 @@
     "native/server-app/src/wire/chat_api/sessions/ports.rs": 1327,
     "native/server-app/src/wire/chat_api/topics/ports.rs": 913,
     "native/server-app/src/wire/chat_api/turn/intake.rs": 933,
-    "native/server-app/src/wire/chat_around/wakes.rs": 822,
     "native/server-app/src/wire/claude_code.rs": 1356,
     "native/server-app/src/wire/fleet/machines/routes.rs": 936,
     "native/server-app/src/wire/fleet/processes/routes.rs": 843,
@@ -427,6 +426,7 @@
     "native/server-review/src/ci/phase.rs": 858,
     "native/server-shared/src/driver/g6.rs": 910,
     "native/server-shared/src/shared/types.rs": 2142,
+    "native/server-tasks/src/service/status/update.rs": 809,
     "native/server-subagents/src/routes.rs": 1064,
     "native/server-system-around/src/bin/parity_integrations.rs": 1022,
     "native/server-tasks-api/src/board.rs": 1553,
@@ -514,10 +514,6 @@
       "expires": "2027-02-28"
     },
     "native/server-app/src/wire/chat_api/turn/intake.rs": {
-      "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
-      "expires": "2027-02-28"
-    },
-    "native/server-app/src/wire/chat_around/wakes.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
       "expires": "2027-02-28"
     },
@@ -715,6 +711,14 @@
     },
     "native/server-tasks/src/api.rs": {
       "why": "2026-12-26: a file of the Rust port of the server (change server-on-rust), written as a whole on its branch; splitting it is its own change, after the switch.",
+      "expires": "2027-02-28"
+    },
+    "native/server-tasks/src/service/status/update.rs": {
+      "why": "2027-01-01: +11 lines, a delivery sent by a status change keeps the fields of its question (short sentence, answers, what a yes does); the block moves to ask_fields.rs in a change that compiles the Rust.",
+      "expires": "2027-02-28"
+    },
+    "client/src/App.tsx": {
+      "why": "2027-01-01: +3 lines, a delivery read full screen on the phone takes the bottom row away, as a chat does.",
       "expires": "2027-02-28"
     },
     "native/server-tasks/src/service/mapping.rs": {

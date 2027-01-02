@@ -133,6 +133,19 @@ pub struct StoredMessage {
     pub cache_creation_1h_tokens: Option<f64>,
     pub cost_cents: Option<f64>,
     pub model: Option<String>,
+    pub blocks: Option<Value>,
+}
+
+/// The flag on the text block of a row the server wrote into a chat on its own,
+/// such as the note about the preview.
+pub const SYSTEM_NOTE_FLAG: &str = "systemNote";
+
+impl StoredMessage {
+    /// Words of the assistant: an `assistant` row that is not a server note.
+    pub fn is_reply(&self) -> bool {
+        let noted = self.blocks.as_ref().and_then(Value::as_array).is_some_and(|blocks| blocks.iter().any(|b| b[SYSTEM_NOTE_FLAG] == true));
+        self.role == "assistant" && !noted
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

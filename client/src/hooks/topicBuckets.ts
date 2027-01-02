@@ -8,9 +8,10 @@
  * any topic - the journal had reached 5 GB. So:
  *
  *  - the live half is the boot list (`GET /api/topics`) and `topics-cache`;
- *  - the archived half comes later (`GET /api/topics?archived=1`, in idle or
- *    when a surface asks for it) and is NOT cached: nothing draws it on the
+ *  - the archived half comes later and is NOT cached: nothing draws it on the
  *    first frame, and its 1,535 rows were 99% of the 5 MiB localStorage quota.
+ *    It is a sample (`sweepArchive`) plus the chats somebody names, and the whole
+ *    archive only while a surface searches it (`state/topicNeeds.ts`).
  *    The copy an earlier build left under `topics-archived-cache` is removed
  *    once (see `useTopics`).
  *
@@ -135,6 +136,33 @@ export function replaceArchived(b: TopicBuckets, archived: Record<string, Topic>
     }
   }
   return { live: live ?? b.live, archived };
+}
+
+/** Closed chats the sample keeps of a folder, as the server does (`topics/list.rs`). */
+const SAMPLE_PER_FOLDER = 4;
+
+/**
+ * The archive without what nobody needs: of each folder its latest chat and the
+ * latest that no agent started, plus the chats `needed` names by id or session
+ * key. Every folder stays, so what reads the projects out of the topics finds the
+ * same ones with the archive in or out.
+ */
+export function sweepArchive(b: TopicBuckets, needed: ReadonlySet<string>): TopicBuckets {
+  const latest = Object.values(b.archived).sort((x, y) => (y.updatedAt ?? '').localeCompare(x.updatedAt ?? ''));
+  const taken = new Map<string, number>();
+  const archived: Record<string, Topic> = {};
+  let kept = 0;
+  for (const topic of latest) {
+    const folder = topic.projectPath ?? '';
+    const own = taken.get(folder);
+    const count = (own ?? 0) + (topic.subagentOf ? 0 : 1);
+    taken.set(folder, count);
+    const sampled = topic.subagentOf ? own === undefined : count <= SAMPLE_PER_FOLDER;
+    if (!sampled && !needed.has(topic.id) && !needed.has(topic.sessionKey)) continue;
+    archived[topic.id] = topic;
+    kept++;
+  }
+  return kept === latest.length ? b : { live: b.live, archived };
 }
 
 /**

@@ -98,7 +98,7 @@ export const ORBIT_PROGRAMS: OrbitProgram[] = [
     ],
   },
   {
-    id: 'enviro', name: 'AmbientePro', sub: 'segnalazioni e servizi sul territorio', monogram: 'E', color: '#15803d', group: 'territory', flowName: 'AmbientePro', link: 'api', // allow-italian: fixture data, shown as written
+    id: 'ambientepro', name: 'AmbientePro', sub: 'segnalazioni e servizi sul territorio', monogram: 'E', color: '#15803d', group: 'territory', flowName: 'AmbientePro', link: 'api', // allow-italian: fixture data, shown as written
     how: "API della piattaforma: legge segnalazioni dei cittadini, passaggi dei mezzi e formulari dei ritiri; scrive solo l'esito di una segnalazione confermata.", // allow-italian: fixture data, shown as written
     account: 'chiave API di VERDEA, lettura più esito delle segnalazioni', // allow-italian: fixture data, shown as written
     every: 'ogni 10 minuti', // allow-italian: fixture data, shown as written

@@ -5,6 +5,8 @@
  * @covers HUBBR-07
  * @covers LEAK-06
  */
+// The bell takes the person rule from the chunk it is loaded in: here it is simply in.
+import './personWait';
 import { describe, expect, test } from 'bun:test';
 import { NO_HUB, bellLayout, bellSum, bellTone, numberWords, type BellCard, type BellEntry, type BellOpenQuestion, liveBellHub, questionsOfCards, questionsOfLiveChats } from './bellGroups';
 import { bellTimeLabel } from './bellTime';
@@ -58,24 +60,26 @@ const placeFor = (askClass: string | undefined): CardReviewPlace => askClass && 
   ? { section: 'you', reason: { key: 'board.review.ask.question', vars: {} }, lands: true }
   : { section: 'moving', at: { key: 'board.review.at.checks' }, lands: true };
 const card = (id: string, humanAskClass: string | undefined, extra: Partial<BellCard> = {}): BellCard => ({
-  reviewPlace: placeFor(humanAskClass), id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `ask ${id}` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
+  reviewPlace: placeFor(humanAskClass), id, text: id, status: 'review', archived: false, humanAsk: humanAskClass ? `Do I go on with ${id} now?` : undefined, humanAskClass, reviewAt: new Date(NOW - DAY).toISOString(), assignedTopicId: `chat-${id}`, ...extra,
 });
 const openQ = (id: string, topicId: string, question: string): BellOpenQuestion => ({
   question: { id, topicId, question, options: [], createdAt: new Date(NOW - HOUR).toISOString() }, chatName: topicId, sessionKey: topicId,
 });
 
 describe('HUBBR-06: the rule of the bell', () => {
-  test('a card in review counts when it waits on the person and its question has a class only a person answers, in the order of the classes; the rest is listed under «Other»', () => {
+  test('a card in review counts when it waits on the person and asks something that is theirs, in the order of the classes; the rest is listed under «Other»', () => {
     const l = layout({ cards: [
       card('m', 'money'), card('pe', 'people'), card('pu', 'public'), card('i', 'irreversible'), card('v', 'visual'),
       card('d', 'decision'), card('t', 'technical'), card('s', 'system'), card('none', undefined),
+      // A question with no class is the person's too, as on the Board.
+      card('bare', undefined, { humanAsk: 'Do I go on with it now?', reviewPlace: placeFor('decision') }),
       // No question at all: it waits for a yes that whoever runs the board can give.
       card('left', undefined, { reviewPlace: placeFor('decision') }),
       card('gone', 'money', { archived: true }), card('todo', 'money', { status: 'todo' }),
     ] });
     expect(keys(l.top)).toEqual(['card:m', 'card:pe', 'card:pu', 'card:i', 'card:v']);
-    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d']]]);
-    expect(l.total).toBe(6);
+    expect(l.groups.map((g) => [g.key, keys(g.entries)])).toEqual([['decisions', ['card:d', 'card:bare']]]);
+    expect(l.total).toBe(7);
     expect(l.other.map((g) => [g.key, keys(g.entries)])).toEqual([['sorted', ['card:left']], ['cards', ['card:t', 'card:s', 'card:none']]]);
   });
 
@@ -102,14 +106,14 @@ describe('HUBBR-06: the rule of the bell', () => {
 
   test('a card that asks while it works is one row, its first question, answered from the bell; the next ones come after it', () => {
     const asks = (id: string, question: string) => ({ id, topicId: 'chat-a', taskId: 'a', question, class: 'visual' as const, options: [], createdAt: '2026-12-29T10:00:00Z' });
-    const two = [asks('q1', 'Warm or cool?'), asks('q2', 'Which size?')];
-    const working = { ...card('a', undefined), projectId: 'p', text: 'The palette', status: 'in_progress', waitOnPerson: { reason: 'question' as const, detail: 'Warm or cool?' }, reviewPlace: undefined, openQuestions: two };
+    const two = [asks('q1', 'Do you want it warm or cool?'), asks('q2', 'Which size?')];
+    const working = { ...card('a', undefined), projectId: 'p', text: 'The palette', status: 'in_progress', waitOnPerson: { reason: 'question' as const, detail: 'Do you want it warm or cool?' }, reviewPlace: undefined, openQuestions: two };
     // The attention row of the card says the same question again: it is not one more thing.
-    const row: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', detail: 'Warm or cool?' };
+    const row: InboxItem = { ...topicsItem('task:a', NOW), kind: 'card', id: 'a', detail: 'Do you want it warm or cool?' };
     const bell = (one: typeof working, waiting: InboxItem[] = [row]) => layout({ cards: [one], openQuestions: questionsOfCards([one as never]), model: { waiting, finished: [] } });
     expect(keys(all(bell(working)))).toEqual(['card:a']);
     expect(bell(working).top[0]).toMatchObject({ question: { id: 'q1' }, card: { id: 'a', projectId: 'p' }, chatName: 'The palette' });
-    const delivered = { ...working, status: 'review', reviewPlace: { section: 'you' as const, lands: false, reason: { key: 'board.review.ask.question', vars: { question: 'Warm or cool?' } } } };
+    const delivered = { ...working, status: 'review', reviewPlace: { section: 'you' as const, lands: false, reason: { key: 'board.review.ask.question', vars: { question: 'Do you want it warm or cool?' } } } };
     expect(bell(delivered as never, []).total).toBe(1);
     // Stopped on another question meanwhile: still the same card.
     expect(bell(working, [{ ...row, detail: 'Delete it?' }]).total).toBe(1);

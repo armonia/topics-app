@@ -15,6 +15,22 @@ fn call(session: &str, owned: Value, command: &str) -> (String, Vec<Value>) {
     (out.content, events)
 }
 
+/// @covers WORKTREE-STD-04
+#[test]
+fn a_command_builds_with_what_the_server_says_of_its_chat() {
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let base = std::env::temp_dir();
+    let asked = |processes: Value| {
+        let (_abort_tx, abort) = watch::channel(None);
+        let (_ctl_tx, ctl) = mpsc::unbounded_channel();
+        let spec = json!({"sessionKey": "topic:rs-build", "processes": processes});
+        rt.block_on(run("call", &json!({"command": "echo \"[$CARGO_TARGET_DIR]\""}), &base, &base, &spec, abort, ctl, &mut |_: Value| {})).content
+    };
+    let said = asked(json!({"serverPid": 0, "owned": [], "env": [["CARGO_TARGET_DIR", "/shared/app"]]}));
+    assert_eq!(said.trim(), "[/shared/app]");
+    assert_eq!(asked(json!({"serverPid": 0, "owned": []})).trim(), "[]");
+}
+
 fn alive(pid: u32) -> bool {
     crate::chat_procs::started_of(pid).is_some()
 }
@@ -97,6 +113,67 @@ fn a_later_command_of_the_same_turn_already_knows_it() {
     let pid: u32 = said.trim().parse().unwrap();
     let (said, _) = call("topic:rs-turn", json!([]), &format!("kill {pid}"));
     assert!(!said.contains("refused"), "{said}");
+}
+
+/// Scripts ask in loops whether a process is there, and every `bash` below an agent
+/// runs the preamble: hundreds of programs a second on a busy computer.
+/// @covers CHAT-NTOOL-09
+#[test]
+fn asking_whether_a_process_lives_starts_no_other_program() {
+    let base = std::env::temp_dir().join(format!("topics-cheap-guard-{}", std::process::id()));
+    let (bin, log) = (base.join("bin"), base.join("started"));
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["ps", "awk", "basename", "dirname", "tr", "grep", "paste"] {
+        let file = bin.join(name);
+        std::fs::write(&file, format!("#!/bin/sh\necho {name} >> '{}'\n", log.display())).unwrap();
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    }
+    let started = |command: &str| {
+        let _ = std::fs::remove_file(&log);
+        let (said, _) = call("topic:rs-cheap", json!([]), &format!("export PATH='{}':$PATH; {command}", bin.display()));
+        (said.trim().to_string(), std::fs::read_to_string(&log).unwrap_or_default())
+    };
+    let asked = started("kill -0 $$; echo $?; bash -c 'kill -0 $$; echo $?'; kill -0 999999999 2>/dev/null; echo $?");
+    let looked_into = started("kill 1");
+    let _ = std::fs::remove_dir_all(&base);
+    assert_eq!(asked, ("0\n0\n1".to_string(), String::new()));
+    assert!(looked_into.1.contains("ps"), "a real signal is still looked into: {looked_into:?}");
+}
+
+/// A temporary folder written with `//` or `/./`: the guard did not know itself in PATH,
+/// took itself for the real `kill` and called itself for ever.
+/// @covers CHAT-NTOOL-09
+#[test]
+fn a_guard_reached_by_an_untidy_path_still_sends_the_signal() {
+    use std::os::unix::process::CommandExt;
+    let base = std::env::temp_dir().canonicalize().unwrap();
+    let name = format!("topics-signal-guard-untidy-{}", std::process::id());
+    let dir = base.join(&name);
+    write_guard(&dir, GUARD).unwrap();
+    for between in ["//", "/./"] {
+        let preamble = format!("{}{between}{name}/preamble.sh", base.display());
+        let line = format!("source '{preamble}' /; /bin/sleep 60 & kill $!; wait $!; echo $?");
+        let mut shell = std::process::Command::new("/bin/bash")
+            .args(["-c", &line])
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+            .stdout(std::process::Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let ended = (0..150).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            shell.try_wait().unwrap().is_some()
+        });
+        if !ended {
+            // SAFETY: the group this test started, still led by the shell it holds.
+            unsafe { libc::killpg(shell.id() as libc::pid_t, libc::SIGKILL) };
+        }
+        let said = shell.wait_with_output().unwrap().stdout;
+        assert!(ended, "{between}: the guard never ended");
+        assert_eq!(String::from_utf8_lossy(&said).trim(), "143", "{between}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

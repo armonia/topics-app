@@ -48,7 +48,7 @@ fn board_project(db: &Connection, session_key: &str) -> rusqlite::Result<Option<
 }
 
 /// `worktreeRootDir()`, as `server-projects` reads it.
-pub(super) fn worktrees_root(db: &Connection, home: &Path) -> PathBuf {
+pub(in crate::wire) fn worktrees_root(db: &Connection, home: &Path) -> PathBuf {
     let env = topics_server_projects::Env {
         home: home.to_path_buf(),
         topics_home: dirs::topics_home(),

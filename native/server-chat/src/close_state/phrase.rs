@@ -125,11 +125,6 @@ fn normalize(p: &Patterns, text: &str) -> String {
     js_trim(&p.line_end.replace_all(&text, "\n")).to_string()
 }
 
-/// [`normalize`], for the parity with Bun.
-pub fn normalize_message(text: &str) -> String {
-    patterns().map_or_else(String::new, |p| normalize(p, text))
-}
-
 fn is_markup(c: char) -> bool {
     matches!(c, '*' | '_')
 }

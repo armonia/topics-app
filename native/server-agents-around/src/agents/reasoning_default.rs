@@ -4,8 +4,6 @@
 
 use super::js;
 use crate::ports::Reasoning;
-use std::path::Path;
-use std::sync::Arc;
 
 const DEFAULT_LANGUAGE: &str = "it";
 /// The `ui_state` key the client publishes its settings under.
@@ -25,27 +23,4 @@ pub fn resolve_reasoning_target(port: &dyn Reasoning) -> &'static str {
         .and_then(|v| js::parse(&v))
         .and_then(|v| chat_language(v.get("language").and_then(|l| l.as_str())))
         .unwrap_or(DEFAULT_LANGUAGE)
-}
-
-/// Built on first use, never at boot.
-pub struct ReasoningDefault<S> {
-    helper_override: Option<String>,
-    current: Option<Arc<S>>,
-}
-
-impl<S> Default for ReasoningDefault<S> {
-    fn default() -> Self {
-        Self { helper_override: None, current: None }
-    }
-}
-
-impl<S> ReasoningDefault<S> {
-    /// `build(cache_dir, helper_path)` makes the service of the other slice.
-    pub fn service(&mut self, data_dir: &Path, build: impl FnOnce(&Path, Option<&str>) -> S) -> Arc<S> {
-        let helper = self.helper_override.clone().or_else(|| std::env::var("TOPICS_REASONING_HELPER").ok());
-        let helper = helper.filter(|h| !h.is_empty());
-        self.current
-            .get_or_insert_with(|| Arc::new(build(&data_dir.join("cache"), helper.as_deref())))
-            .clone()
-    }
 }

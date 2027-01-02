@@ -6,3 +6,8 @@ Archiving a chat from the chat itself, archiving a whole project, and discarding
 - **GIVEN** the same chat prepared once for each road
 - **WHEN** each road archives its own and a step is missing from one of them
 - **THEN** the test of the roads SHALL fail, naming the road and the effect
+
+#### Scenario: A message lands on a chat already archived
+- **GIVEN** an archived chat, its unread at zero
+- **WHEN** a message is written in it afterwards
+- **THEN** its unread SHALL stay where it was, since nobody opens the chat again to clear it

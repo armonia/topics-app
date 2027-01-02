@@ -267,7 +267,7 @@ pub fn validate(body: &Map<String, Value>, machine: &Machine) -> Result<Validate
     // The server decides where the cleanup may look: the root is judged against the disk.
     if let Some(raw) = body.get("worktreeRoot").and_then(Value::as_str).filter(|r| !trim(r).is_empty()) {
         errors.retain(|e| e["field"] != "worktreeRoot");
-        match worktree_root::judge(raw, &machine.home, &machine.projects, &default_worktree_root())? {
+        match worktree_root::judge(raw, &machine.home, &machine.projects, &default_worktree_root()) {
             Ok(root) => {
                 patch.insert("worktreeRoot".into(), root.into());
             }

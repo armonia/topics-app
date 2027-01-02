@@ -703,6 +703,8 @@ export interface DispatchAdmission {
   memClause?: "quota" | "footprint" | null;
   /** The sentence the floor or the drain composed, numbers included. */
   reason?: string | null;
+  /** Set only when the disk floor holds and Topics' own Trash is worth opening: what it takes, in GB (2^30). */
+  removedFoldersGB?: number;
 }
 
 /** Il tetto globale come sta scritto: `auto` (dimensionato dalla macchina) o il

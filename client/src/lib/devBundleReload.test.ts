@@ -142,6 +142,67 @@ describe("devBundleReload — prompt, never auto-reload", () => {
   });
 
   /**
+   * Kept awake while a chat works, a window behind the others has
+   * `document.hidden` false: the shell says it is unseen instead.
+   *
+   * @covers IDLE-09
+   */
+  test("a window kept awake but unseen reloads itself too", async () => {
+    const shell = globalThis as { __topicsWindowUnseen?: boolean };
+    shell.__topicsWindowUnseen = true;
+    const { initDevBundleReload, BUNDLE_STALE_EVENT } = await import("./devBundleReload");
+    const { dispatchFrame } = await import("./wsFrameBus");
+    const stop = initDevBundleReload();
+    try {
+      dispatchFrame({ type: "ui:bundle-updated", rev: "/assets/index-DIFFERENT" });
+      expect(fake.replaceCalls.length).toBe(1);
+      expect(fake.dispatched).not.toContain(BUNDLE_STALE_EVENT);
+    } finally {
+      stop();
+      delete shell.__topicsWindowUnseen;
+    }
+  });
+
+  /**
+   * The reload closes the native views: one at work is waited for.
+   *
+   * @covers IDLE-09
+   */
+  test("an unseen window waits for the agent's page, then reloads once", async () => {
+    const shell = globalThis as { __topicsWindowUnseen?: boolean };
+    shell.__topicsWindowUnseen = true;
+    const { initDevBundleReload, BUNDLE_STALE_EVENT } = await import("./devBundleReload");
+    const { dispatchFrame } = await import("./wsFrameBus");
+    const { AGENT_PAGES_HOLD } = await import("../state/agentPagesInUse");
+    const { markBrowserViewUnattended } = await import("./shell/nativeBrowserRoster");
+    markBrowserViewUnattended("form-page", true);
+    markBrowserViewUnattended("other-page", true);
+    const stop = initDevBundleReload(AGENT_PAGES_HOLD);
+    try {
+      dispatchFrame({ type: "ui:bundle-updated", rev: "/assets/index-DIFFERENT" });
+      dispatchFrame({ type: "ui:bundle-updated", rev: "/assets/index-LATER" });
+      expect(fake.replaceCalls.length).toBe(0);
+      expect(fake.dispatched).toContain(BUNDLE_STALE_EVENT);
+      markBrowserViewUnattended("other-page", false);
+      expect(fake.replaceCalls.length).toBe(0);
+      markBrowserViewUnattended("form-page", false);
+      expect(fake.replaceCalls.length).toBe(1);
+
+      // Somebody is back before the page is done: the notice is theirs to press.
+      markBrowserViewUnattended("form-page", true);
+      dispatchFrame({ type: "ui:bundle-updated", rev: "/assets/index-DIFFERENT" });
+      shell.__topicsWindowUnseen = false;
+      markBrowserViewUnattended("form-page", false);
+      expect(fake.replaceCalls.length).toBe(1);
+    } finally {
+      stop();
+      markBrowserViewUnattended("form-page", false);
+      markBrowserViewUnattended("other-page", false);
+      delete shell.__topicsWindowUnseen;
+    }
+  });
+
+  /**
    * A reload does not unmount the native child webviews: a browser pane's
    * WKWebView belongs to the window, not to the document, so `location.replace`
    * leaves it alive with no React owner and no later `browser_close` aimed at

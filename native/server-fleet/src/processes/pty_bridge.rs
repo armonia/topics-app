@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use serde_json::Value;
 use topics_server_core::js;
 
 use super::js_space;
@@ -101,7 +100,4 @@ pub fn with_bridge_process(active: ActiveBridge, info: &BridgeProcess) -> Active
 }
 
 impl ActiveBridge {
-    pub fn to_json(&self) -> Value {
-        serde_json::json!({ "implementation": self.implementation, "reason": self.reason, "path": self.path, "pid": self.pid, "startedAt": self.started_at })
-    }
 }

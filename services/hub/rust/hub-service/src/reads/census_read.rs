@@ -574,7 +574,7 @@ pub fn read_sessions(dir: &Path, alive: &HashSet<i64>) -> Vec<Value> {
 pub fn read_topics_scripts(file: &Path) -> Vec<Value> {
     let Some(j) = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return vec![] };
     ["running", "recent"].iter().flat_map(|k| j[*k].as_array().cloned().unwrap_or_default()).map(|s| json!({
-        "processId": s["processId"], "scriptName": s["scriptName"], "command": s["command"], "pid": s["pid"], "pidLstart": s["pidLstart"],
+        "processId": s["processId"], "scriptName": s["scriptName"], "command": s["command"], "pid": s["pid"], "pidLstart": s["pidLstart"], "startedAt": s["startedAt"],
         "status": s["status"], "topicId": s["cmd"]["topicId"], "sessionKey": s["cmd"]["sessionKey"], "projectPath": s["projectPath"],
     })).collect()
 }

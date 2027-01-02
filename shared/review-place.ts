@@ -54,6 +54,12 @@ export function launchesSpent(humanAsk: string | null | undefined): string | nul
   return text.startsWith(CARD_CAP_NOTE_PREFIX) ? /^\s*(\d+)/.exec(text.slice(CARD_CAP_NOTE_PREFIX.length))?.[1] ?? null : null;
 }
 
+/** Why its last launch ended, as the same note says it; null when nobody wrote it down. */
+export function lastLaunchCause(humanAsk: string | null | undefined): string | null {
+  const cause = launchesSpent(humanAsk) === null ? null : /ultima causa: ([\s\S]+?)\.* Non riparte da sola/.exec(humanAsk!)?.[1]?.trim(); // allow-italian: matched against the server's note
+  return cause && cause !== "non scritta" ? cause : null; // allow-italian: matched against the server's note
+}
+
 export type ReviewAskCode =
   | "question" | "spent" | "asks_to_look" | "approve" | "taken" | "bounce_cap" | "you_wrote" | "conflict_resolved"
   | "conflict_stuck" | "reserved" | "land_failed" | "run_error" | "open_steps" | "checks_red" | "checks_missing"

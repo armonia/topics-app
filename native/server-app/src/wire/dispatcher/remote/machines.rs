@@ -234,7 +234,7 @@ pub(in crate::wire::dispatcher) fn mac_bridge_covers(app: &App, task: &Value, ro
         return None;
     }
     let text = |key: &str| task.get(key).and_then(Value::as_str);
-    Some(bridge_covers(&cfg, text("text"), text("description"), roots))
+    Some(bridge_covers(&cfg, text("text"), text("description"), text("bar"), roots))
 }
 
 /// Bun gives the dispatcher no credit reading: the pace brake is the limit.

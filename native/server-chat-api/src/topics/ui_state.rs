@@ -149,10 +149,6 @@ pub fn purge_topic_from_ui_state(ports: &dyn TopicsPorts, topic_id: &str) -> Res
     mutate_all(ports, &mut |_, v| remove_topic_from_ui_state_value(v, topic_id, ports.now_ms()))
 }
 
-pub fn unpin_project_from_ui_state(ports: &dyn TopicsPorts, project_path: &str) -> Result<(), String> {
-    mutate_all(ports, &mut |_, v| remove_project_pin_from_ui_state_value(v, project_path))
-}
-
 /// Unarchive: best effort, a failure must not fail the unarchive.
 pub fn restore_topic_in_ui_state(ports: &dyn TopicsPorts, topic_id: &str) {
     let _ = mutate_all(ports, &mut |_, v| retract_topic_tombstone_from_ui_state_value(v, topic_id));

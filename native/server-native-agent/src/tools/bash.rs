@@ -233,6 +233,7 @@ pub(super) async fn run_command(
     let mut env = proc::agent_base_env();
     if let Some(session) = session {
         env.push(("TOPICS_SESSION_KEY".into(), session.to_string()));
+        env.extend(deps.commands.build_env(session));
     }
     // A chat's command is marked, so what it leaves running is recorded as the chat's.
     let chat = session.filter(|_| owner.command.is_some()).map(|session| (session.to_string(), chat_procs::new_mark()));

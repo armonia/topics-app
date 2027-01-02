@@ -27,6 +27,7 @@ rustls-pki-types = { version = "1", features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
+toml = "0.9"
 topics-disk = { path = "../disk" }
 topics-server-core = { path = "../server-core" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "fs", "signal", "process", "time", "sync"] }

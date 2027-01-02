@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex};
 use topics_server_core::{rusqlite, Db, SOLE_WRITER};
 use topics_server_providers::api::{Handler, StreamEvent};
 use topics_server_remote_agents::adapter::Deps;
-use topics_server_remote_agents::commands::EngineCommands;
 
 pub struct Scratch(pub PathBuf);
 
@@ -49,7 +48,6 @@ pub fn deps(scratch: &Scratch) -> Deps {
     Deps {
         db: Db::new(Some(path), [SOLE_WRITER.to_string()]),
         env: Arc::new(env),
-        commands: Arc::new(EngineCommands::default()),
     }
 }
 

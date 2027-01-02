@@ -155,7 +155,6 @@ fn minutes_ms(minutes: f64) -> i64 {
 }
 
 impl Engine {
-    /// The subscription to the project pause is `Handle::project_resumed`: nothing to open here.
     pub fn resume_init(self: &Rc<Self>) {}
 
     pub fn build_resume(self: &Rc<Self>, task: &Task, message: &str) -> String {
@@ -166,7 +165,10 @@ impl Engine {
             _ => true,
         });
         let clock_line = user_clock_line(self.ports.as_ref(), self.clock());
-        let prompt = resume_prompt(task.id(), message, has_bar, &clock_line);
+        let mut prompt = resume_prompt(task.id(), message, has_bar, &clock_line);
+        // A resumed turn is lean: nothing else says where its files go.
+        prompt.push('\n');
+        prompt.push_str(&crate::kickoff::evidence_folder_line(&self.ports.card_evidence_dir(task.id())));
         let branch = self.ports.work_branch(task.project_id());
         prompt.replace("LOCAL merge onto main", &format!("LOCAL merge onto {branch}"))
     }
@@ -544,6 +546,12 @@ impl Engine {
         self.clear_slot_wait(&task_id, true);
         self.forget_hold(&task_id);
         self.resume.person_wrote.borrow_mut().remove(&task_id);
+        // A reply whoever asked already read from the thread is not sent a second time as a message.
+        if let Some(ids) = opts.comment_ids.as_ref().filter(|ids| !ids.is_empty()) {
+            if self.ports.mark_replies_sent(ids).is_empty() {
+                return Ok(());
+            }
+        }
         let session_key = topic_session_key(topic_id);
         let mut deadline_at = None;
         if matches!(policy, Delegation::Policy(_)) {

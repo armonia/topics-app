@@ -103,6 +103,9 @@ impl Ports for HostPorts {
     fn comment_author_label(&self, author: Option<&Value>) -> String {
         topics_server_tasks::pure::comment_author::comment_author_label(author.and_then(Value::as_str)).label
     }
+    fn unclear_ask(&self, task: &Value) -> Option<String> {
+        topics_server_tasks::unclear_ask(task, topics_server_core::js::now_ms())
+    }
     fn acceptance_bar_line(&self, bar: &Value) -> String {
         topics_server_tasks::pure::board_base::acceptance_bar_line(bar.as_str().unwrap_or(""))
     }

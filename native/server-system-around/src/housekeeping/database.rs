@@ -1,6 +1,5 @@
-//! `lib/db-incremental-vacuum.ts` and `lib/db-slow-log.ts`.
+//! `lib/db-incremental-vacuum.ts`; the slow statements are in `server-core`.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -142,41 +141,4 @@ pub fn run_incremental_vacuum<E>(
     Ok(VacuumOutcome::Vacuumed { pages: released, remaining: free, stopped_by })
 }
 
-pub const SLOW_SQL_MS: f64 = 250.0;
-const REPEAT_MS: f64 = 60_000.0;
-const SQL_CHARS: usize = 200;
-
-/// One line per slow statement per minute. The wiring calls [`SlowSql::observe`]
-/// around each statement it runs.
-pub struct SlowSql {
-    threshold_ms: f64,
-    last: HashMap<String, (f64, u64)>,
-}
-
-impl SlowSql {
-    pub fn new(threshold_ms: f64) -> Self {
-        Self { threshold_ms, last: HashMap::new() }
-    }
-
-    /// `end` is the clock when the statement returned, `rows` for an `all`.
-    pub fn observe(&mut self, sql: &str, method: &str, ms: f64, rows: Option<usize>, end: f64) -> Option<String> {
-        if ms < self.threshold_ms {
-            return None;
-        }
-        let seen = self.last.get_mut(sql);
-        let mut skipped = 0;
-        if let Some(seen) = seen {
-            if end - seen.0 < REPEAT_MS {
-                seen.1 += 1;
-                return None;
-            }
-            skipped = seen.1;
-        }
-        self.last.insert(sql.to_owned(), (end, 0));
-        let rows = rows.map_or(String::new(), |n| format!(" rows={n}"));
-        let skipped = if skipped > 0 { format!(" (+{skipped} slow in the last minute)") } else { String::new() };
-        let spaced = sql.split(|c: char| c.is_whitespace() || c == '\u{feff}').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
-        let cut: Vec<u16> = spaced.encode_utf16().take(SQL_CHARS).collect();
-        Some(format!("[DB-SLOW] {}ms {method}{rows}{skipped} {}", js_round(ms), String::from_utf16_lossy(&cut)))
-    }
-}
+pub use topics_server_core::slow_sql::{SlowSql, SLOW_SQL_MS};

@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{json, Map, Value};
 
-use crate::environment::{entries, join, read_json, truncate};
+use crate::environment::{entries, home, join, read_json, truncate};
 use crate::Host;
 
 /// chrome-devtools spawns a real Chrome per session: denied unless asked for.
@@ -19,8 +19,8 @@ fn csv(host: &Host, name: &str) -> Vec<String> {
 fn app_data_dir(host: &Host) -> Option<String> {
     host.var("APP_DATA_DIR")
         .or_else(|| host.var("TOPICS_HOME"))
-        .or_else(|| host.var("HOME").map(|home| join(&home, &[".topics"])))
-        .filter(|dir| dir.starts_with('/'))
+        .or_else(|| home(host).map(|home| join(&home, &[".topics"])))
+        .filter(|dir| Path::new(dir).is_absolute())
 }
 
 /// The servers parked from the Tools page (`agent-tools.json`).
@@ -65,7 +65,7 @@ struct Fleet {
 }
 
 fn resolve(host: &Host) -> Option<Fleet> {
-    let path = host.var("TOPICS_MCP_CONFIG_FILE").or_else(|| host.var("HOME").map(|home| join(&home, &[".claude.json"])));
+    let path = host.var("TOPICS_MCP_CONFIG_FILE").or_else(|| home(host).map(|home| join(&home, &[".claude.json"])));
     let unscoped = |source| Some(Fleet { servers: None, excluded: Vec::new(), source });
     if host.var("TOPICS_SESSION_MCP_INHERIT_ALL").as_deref() == Some("1") {
         return unscoped(path);

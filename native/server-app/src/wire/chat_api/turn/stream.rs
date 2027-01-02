@@ -25,12 +25,15 @@ use topics_server_metering::money::api::TurnUsage;
 use topics_server_metering::money::pricing;
 use topics_server_prompt::{EndStreamOpts};
 use topics_server_providers::{Capability, StopCause};
+use topics_server_shared::api::{get_app_settings, process_env};
+use topics_server_shared::server::device_time_zone::device_time_zone;
 use topics_server_shared::server::provider_hold::{ProviderHolds};
 use topics_server_shared::server::{abort_cause, cancelled_notice};
 
 use super::{around};
 use super::ports::{lock, skipped, Ports};
 use crate::wire::browser::pages;
+use crate::wire::chat::resume::Resume;
 use crate::wire::chat::TurnEnds;
 use crate::wire::metering::money::message_quota_pct;
 use crate::wire::providers::plan_limits;
@@ -545,13 +548,18 @@ impl StreamPorts for Ports {
         Value::Array(blocks)
     }
 
-    fn cancelled_notice(&self, info: &Value, _has_produced: bool, _resumes_by_itself: bool) -> Option<String> {
-        let info: cancelled_notice::TurnEndInfo = serde_json::from_str(&info.to_string()).ok()?;
-        cancelled_notice::cancelled_notice(&info).map(str::to_string)
+    fn cancelled_notice(&self, info: &Value, has_produced: bool, resumes_by_itself: bool) -> Option<String> {
+        let info: cancelled_notice::TurnEndInfo = serde_json::from_value(info.clone()).ok()?;
+        let settings = self.db("time zone", |db| Ok(get_app_settings(db))).unwrap_or_default();
+        cancelled_notice::avviso_per_turno(&info, has_produced, resumes_by_itself, &device_time_zone(&settings, &process_env()))
     }
 
-    fn outage_cut_picked_up(&self, _session_key: &str, _row_id: &str, _topic_id: Option<&str>) -> bool {
-        false
+    fn outage_cut_picked_up(&self, session_key: &str, row_id: &str, topic_id: Option<&str>) -> bool {
+        let Some(resume) = self.app.services.find::<Resume>() else {
+            skipped("wire::chat::Resume");
+            return false;
+        };
+        self.db("who picks the cut up", |db| resume.outage_cut_picked_up(db, session_key, row_id, topic_id)).unwrap_or(false)
     }
 
     fn outage_cut_not_resent(&self, cause: Option<&str>, blocks: &[Value], direct_answer: &dyn Fn() -> bool) -> bool {

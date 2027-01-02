@@ -19,12 +19,13 @@ export function samePress() {
     // A finger that scrolls: no click follows.
     onPointerCancelCapture: () => { down = undefined; },
     onClickCapture: (event: Pick<MouseEvent, 'target' | 'detail' | 'preventDefault' | 'stopPropagation'>) => {
+      // `detail` 0: a key or the code clicked. A press still held meanwhile keeps what it came down on.
+      if (event.detail === 0) return;
       const pressed = down;
-      // One click per press: the second one of a label, and those no pointer made, have nothing to match.
+      // One click per press: the second one of a label has nothing to match.
       down = undefined;
       const released = actsOn(event.target);
-      // `detail` 0: a key or the code clicked.
-      if (pressed === undefined || event.detail === 0 || released === pressed) return;
+      if (pressed === undefined || released === pressed) return;
       // Pressed on a switch and released on its own label: the browser takes it for the switch.
       if (released?.tagName === 'LABEL' && released.contains(pressed)) return;
       event.preventDefault();

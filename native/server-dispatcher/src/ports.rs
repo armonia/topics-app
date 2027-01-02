@@ -60,6 +60,18 @@ pub trait TaskStore: Send + Sync {
     fn release(&self, args: Value) -> PortResult<Value>;
     fn update(&self, args: Value) -> PortResult<Value>;
     fn add_comment(&self, args: Value) -> PortResult<Value>;
+    /// The open cards of a board that wait for a pull request: `(task id, number)`.
+    fn pr_waiters(&self, _project_id: &str) -> PortResult<Vec<(String, i64)>> {
+        Ok(Vec::new())
+    }
+    /// Paints the chip of a queued card that waits; the card only when it changed.
+    fn show_pr_wait(&self, _task_id: &str) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
+    /// `outcome`: `merged`, `closed` or `missing`.
+    fn end_pr_wait(&self, _task_id: &str, _outcome: &str, _successor: Option<i64>) -> PortResult<Option<Value>> {
+        Ok(None)
+    }
     fn set_dispatch_state(&self, args: Value) -> PortResult<Value>;
     fn set_dispatch_weight(&self, args: Value) -> PortResult<Value>;
     fn set_model(&self, args: Value) -> PortResult<Value>;
@@ -236,6 +248,11 @@ pub trait HostPorts: Send + Sync {
     }
 
     fn resolve_project(&self, project_id: &str) -> Option<ResolvedProject>;
+    /// The pull request of the repository checked out at `project_path`: its snapshot, `Null`
+    /// when there is no such number, `None` when the origin is not on GitHub.
+    fn read_card_pr(&self, _project_path: &str, _pr: i64) -> Option<PortFuture<PortResult<Option<Value>>>> {
+        None
+    }
     fn create_topic(&self, opts: Value) -> PortResult<CreatedTopic>;
     fn run_turn(&self, session_key: &str, content: &str, opts: Value) -> PortFuture<PortResult<Option<TurnEndInfo>>>;
 

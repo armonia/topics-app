@@ -27,6 +27,8 @@ import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { cardWaitsOnPerson } from "../../shared/review-place-field";
+import { asksAlone, notPersonOf } from "../../shared/person-wait";
+import { openBoardSettings } from "./helpers/board-sheet";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 // Hermetic boundary: this file restarts from the globalSetup baseline, not from
@@ -182,10 +184,8 @@ test.describe("Kanban board", () => {
     }
     // The ▾ next to the title — a SECOND way into the same settings, carrying a
     // copy of the state of its own — was taken out in 2f5be1ef6. ONE door is
-    // left: the ⚙, title `board.toolbar.dispatchSettings`.
-    const dispatchMenu = page.getByTitle(/Impostazioni avvio automatico/);
-    await expect(dispatchMenu).toBeVisible();
-    await dispatchMenu.click();
+    // left: the ⚙, title `board.toolbar.dispatchSettings`, in the sheet of the bar.
+    await openBoardSettings(page);
     const autoDispatch = page.getByTestId("dispatch-dashboard-switch").or(page.locator("label", { hasText: "Auto-dispatch" }).getByRole("checkbox"));
     await expect(autoDispatch).toBeVisible();
     await expect(autoDispatch).not.toBeChecked();
@@ -294,6 +294,9 @@ test.describe("Kanban board", () => {
     // exact:true — the dnd-kit card is itself role=button and its accessible
     // name (whole card text) also contains the label.
     await reviewCol.getByRole("button", { name: "Approva", exact: true }).click();
+    // The approval waits for «Stop» first: the card moves once its countdown is over, not before.
+    await expect(reviewCol.getByTestId("review-count")).toBeVisible();
+    await expect(page.getByTestId("review-count")).toHaveCount(0, { timeout: 15_000 });
     await expect(page.getByTestId("kanban-column-done").getByText(text)).toBeVisible({ timeout: 10000 });
     await expect(reviewCol.getByText(text)).not.toBeVisible();
   });
@@ -306,9 +309,7 @@ test.describe("Kanban board", () => {
     // The same single door as BOARD-01 (the ▾ went away in 2f5be1ef6). The
     // BEHAVIOUR under test does not change: one GLOBAL switch for every board,
     // whose state survives the round trip through the server.
-    const dispatchMenu = page.getByTitle(/Impostazioni avvio automatico/);
-    await expect(dispatchMenu).toBeVisible({ timeout: 10000 });
-    await dispatchMenu.click();
+    await openBoardSettings(page);
     const autoDispatch = page.getByTestId("dispatch-dashboard-switch").or(page.locator("label", { hasText: "Auto-dispatch" }).getByRole("checkbox"));
     await expect(autoDispatch).toBeVisible({ timeout: 5000 });
     await expect(autoDispatch, "the test env starts manual").not.toBeChecked();
@@ -329,7 +330,7 @@ test.describe("Kanban board", () => {
     const sessionKey = `topic:${projectTopicId!.slice(0, 8)}`;
     const res = await page.request.post(
       `${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${task.id}/comments`,
-      { data: { content: "Quale opzione preferisci?", options: ["Opzione alfa", "Opzione beta"] } },
+      { data: { content: "Quale opzione preferisci?", options: ["Opzione alfa", "Opzione beta"], humanAskShort: "Quale opzione preferisci?", humanAskYes: "Il lavoro segue la prima." } },
     );
     expect(res.status()).toBe(201);
 
@@ -495,9 +496,9 @@ test.describe("Kanban board", () => {
     const stamp = Date.now();
     const t1 = await apiCreateTask(page.request, { text: `Tab count A ${stamp}`, status: "in_progress" });
     const patch = await page.request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${t1.id}`, {
-      data: { status: "review" },
+      data: { status: "review", human_ask: "Va bene il disegno nuovo?", human_ask_class: "visual" },
     });
-    expect(patch.ok()).toBe(true);
+    expect(patch.ok(), await patch.text()).toBe(true);
     await putAgentOnCard(page.request, (await apiCreateTask(page.request, { text: `Tab count B ${stamp}`, status: "in_progress" })).id);
 
     await resetPaneStore(page.request, []);
@@ -510,10 +511,16 @@ test.describe("Kanban board", () => {
     // stesso feed che alimenta la tab).
     const atteso = async (status: string) => {
       const r = await page.request.get(`${BASE}/api/all-boards/tasks`);
-      const { tasks } = (await r.json()) as { tasks: (Parameters<typeof cardWaitsOnPerson>[0] & { status: string; dispatchState: string | null })[] };
-      // Not the columns: the number is every open card that waits for the person, in whatever column, and the ring the agents at work.
+      type Card = Parameters<typeof cardWaitsOnPerson>[0] & { humanAskShort?: string; status: string; dispatchState: string | null; humanAsk?: string; humanAskClass?: string; humanAskKind?: string; reviewAt?: string | null; updatedAt: string; waitOnPerson?: { reason: string; detail?: string } | null };
+      const { tasks } = (await r.json()) as { tasks: Card[] };
+      // Not the columns: the number is every open card with a question written to the person, in whatever column and with
+      // or without a class (BOARD-08 leaves one in the thread of a card at work), and the ring the agents at work.
       const open = tasks.filter((t) => t.status !== "done");
-      return (status === "review" ? open.filter(cardWaitsOnPerson) : open.filter((t) => t.dispatchState === "working" && !cardWaitsOnPerson(t))).length;
+      const mine = (t: Card) => {
+        const asked = !!t.humanAsk || t.waitOnPerson?.reason === "question";
+        return cardWaitsOnPerson(t) && notPersonOf({ automatic: false, stopped: false, kind: t.humanAskKind, askClass: t.humanAskClass, asked, landOrderOnly: false, anyQuestion: asked, since: Date.parse(t.reviewAt ?? t.updatedAt), readable: () => !!t.humanAskShort || asksAlone(t.humanAsk ?? t.waitOnPerson?.detail ?? ""), saidClass: () => null, unclearUntil: null }, Date.now()) === null;
+      };
+      return (status === "review" ? open.filter(mine) : open.filter((t) => t.status !== "review" && t.dispatchState === "working" && !mine(t))).length;
     };
 
     const tab = page.locator('[data-pane-id="__board__"]');

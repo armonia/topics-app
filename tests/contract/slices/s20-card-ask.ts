@@ -74,13 +74,13 @@ export function cases(target: Target, _repo: string): Case[] {
     post("the card", () => "/api/boards/contract/tasks", () => ({ text: "Contract card that asks", description: "Described." }), { match: "keys", keep: keep("card", (b) => (b.task ?? b).id) }),
     post("the chat works on the card", () => `/api/test/tasks/${kept.card}/bind-topic`, () => ({ topicId: kept.topic, dispatchState: "working" }), { match: "keys" }),
 
-    ask("the agent asks, first leg", () => question("Which one?")),
+    ask("the agent asks, first leg", () => question("Which one do you want now?")),
     card("the question is in the thread", "first"),
-    ask("the second leg writes nothing", () => question("Which one?")),
-    ask("another question of the same chat waits its turn", () => question("And then?")),
+    ask("the second leg writes nothing", () => question("Which one do you want now?")),
+    ask("another question of the same chat waits its turn", () => question("And which one comes after that?")),
     card("still one question"),
     reply("the person presses a button on the card", "Yes", "first"),
-    ask("the next leg has the answer of the card", () => question("Which one?")),
+    ask("the next leg has the answer of the card", () => question("Which one do you want now?")),
     card("after the answer"),
     reply("the same button pressed again", "No", "first"),
     card("after the second press"),
@@ -96,18 +96,18 @@ export function cases(target: Target, _repo: string): Case[] {
       keep: keep("picture", (b) => b.path),
     }),
     // Attachments: a picture the media route serves is attached, another path is not.
-    ask("a question with pictures", () => question("Which picture?", { images: [kept.picture, "/etc/hostname"] })),
+    ask("a question with pictures", () => question("Which picture do you like more?", { images: [kept.picture, "/etc/hostname"] })),
     card("the question with its picture", "pictured"),
     reply("a written answer, no button", "The first"),
-    ask("the next leg has the written answer", () => question("Which picture?")),
+    ask("the next leg has the written answer", () => question("Which picture do you like more?")),
 
     post("a row with the question in the chat", () => `/api/test/topics/${kept.topic}/session-row`, () => ({
       role: "assistant", content: "",
-      toolCalls: [{ id: "contract-card-ask", name: "mcp__topics__ask_user_question", args: { questions: [question("From where?")] }, status: "waiting_for_input" }],
+      toolCalls: [{ id: "contract-card-ask", name: "mcp__topics__ask_user_question", args: { questions: [question("From where do I start it?")] }, status: "waiting_for_input" }],
     }), { match: "keys" }),
     later({
       name: "the leg that gets the chat's answer", method: "POST", path: () => `${session()}/ask-user`,
-      body: () => { answerInChatSoon("From where?"); return { questions: [question("From where?")], legMs: 20_000 }; },
+      body: () => { answerInChatSoon("From where do I start it?"); return { questions: [question("From where do I start it?")], legMs: 20_000 }; },
       match: "value",
     }),
     card("the question answered in the chat", "chatted"),
@@ -115,17 +115,17 @@ export function cases(target: Target, _repo: string): Case[] {
     card("after the dead button"),
 
     status("review"),
-    ask("a question from a card in review", () => question("Ship it?")),
+    ask("a question from a card in review", () => question("Do I ship the page this evening?")),
     card("the question on the card in review", "reviewed"),
     reply("answered on the card in review", "Yes", "reviewed"),
-    ask("the next leg has the answer given in review", () => question("Ship it?")),
+    ask("the next leg has the answer given in review", () => question("Do I ship the page this evening?")),
     card("the card in review after the answer"),
 
     status("done"),
-    ask("a question from a closed card", () => question("One more?")),
+    ask("a question from a closed card", () => question("Do you want one more now?")),
     card("the closed card after the question", "closed"),
     reply("answered on the closed card", "Yes", "closed"),
-    ask("the next leg of the closed card", () => question("One more?")),
+    ask("the next leg of the closed card", () => question("Do you want one more now?")),
     card("the closed card after the answer"),
   ];
 }

@@ -246,7 +246,7 @@ def test_promises_waiting_due_and_expired():
         "Resta aperto: aspetto <@92> per riaccenderlo e <@75> sulle due descrizioni.",
         "<@15> ti va? Resta aperto: aspetto il tuo ok.",
         "Fatto: in anteprima. Resta aperto: aspetto il tuo parere sulla landing e le correzioni dell'app.",
-        "Resta aperto: aspetto l'ok di Giuseppe.",
+        "Resta aperto: aspetto l'ok di Marco.",
         "Resta aperto: aspetto la scelta di Attilio sui limiti.",
         "Resta aperto: aspetto che lo accenda tu, Attilio.",
         "Pronta da provare. Resta aperto: <@92>, ti va bene questa intro? Per me sì.",

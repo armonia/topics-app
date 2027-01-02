@@ -244,6 +244,35 @@ fn as_project_dir(folder: &str) -> String {
     folder.replace(['\\', '/', '.'], "-")
 }
 
+/// The project whose name says the most about `folder`: whole folder names
+/// before parts of one, then the deepest, then the longest. The home folder is
+/// in the path of everything a person has, so a name found inside it (the user
+/// name) speaks for the home folder alone.
+fn most_specific<'a>(folder: &str, home: &str, projects: &'a [HubProject]) -> Option<&'a HubProject> {
+    let folder = folder.trim_end_matches(['/', '\\']);
+    let dir = as_project_dir(folder);
+    let home = as_project_dir(home.trim_end_matches(['/', '\\']));
+    let is_edge = |at: usize| at >= folder.len() || matches!(folder.as_bytes()[at], b'/' | b'\\');
+    let below_home = !home.is_empty() && dir.len() > home.len() && dir.starts_with(&home) && is_edge(home.len());
+    let mut best: Option<((bool, usize, usize), &HubProject)> = None;
+    for project in projects {
+        for name in &project.match_list {
+            for (start, _) in dir.match_indices(name.as_str()) {
+                let end = start + name.len();
+                if below_home && end <= home.len() {
+                    continue;
+                }
+                let whole = (start == 0 || is_edge(start) || is_edge(start - 1)) && is_edge(end);
+                let score = (whole, end, name.len());
+                if best.as_ref().is_none_or(|(top, _)| score > *top) {
+                    best = Some((score, project));
+                }
+            }
+        }
+    }
+    best.map(|(_, project)| project)
+}
+
 fn get(source: &dyn HubSource, base: &str, path: &str) -> Result<Value, String> {
     source.get_json(&format!("{base}/api/{path}"))
 }
@@ -293,8 +322,8 @@ impl HubBudget {
 
     /// The hub project this folder belongs to, by the hub's `match`.
     pub fn project_of_folder(&self, folder: Option<&str>, now: f64) -> Option<HubProject> {
-        let dir = as_project_dir(filled(folder)?);
-        self.projects(now)?.into_iter().find(|x| x.match_list.iter().any(|m| dir.contains(m)))
+        let projects = self.projects(now)?;
+        most_specific(filled(folder)?, &topics_server_core::dirs::home().to_string_lossy(), &projects).cloned()
     }
 
     pub fn is_client_folder(&self, folder: Option<&str>, now: f64) -> bool {
@@ -351,5 +380,68 @@ impl HubBudget {
             }
             _ => "failed",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    const HOME: &str = "/Users/ada";
+
+    /// In the order the hub listed them on the day the cap stopped counting.
+    fn projects() -> Vec<HubProject> {
+        let settings = json!({ "projects": {
+            "harbor": { "match": ["harbor"] },
+            "harbor-branding": { "match": ["harbor-branding"] },
+            "assistant": { "match": ["-Users-ada--claude-assistant"], "budgetPct": 25 },
+            "arc": { "match": ["Projects-arc", "Projects/arc"] },
+            "monsters": { "match": ["procedural-monsters"] },
+        } });
+        let live = json!({ "projects": [
+            { "name": "topics-app", "claude": 34.6 }, { "name": "ada", "claude": 2.4 }, { "name": "sands", "claude": 14.1 }, { "name": "ledger", "claude": 1 },
+        ] });
+        parse_hub_budgets(&settings, &live)
+    }
+
+    /// @covers USAGE-33
+    #[test]
+    fn a_folder_spends_the_most_specific_project_and_the_user_name_only_the_home() {
+        let projects = projects();
+        let of = |folder: &str| most_specific(folder, HOME, &projects).map(|p| p.name.as_str());
+        for (folder, want) in [
+            ("/Users/ada/Projects/Games/sands", Some("sands")),
+            ("/Users/ada/Projects/Games/sands/", Some("sands")),
+            ("/Users/ada", Some("ada")),
+            ("/Users/ada/Projects/Games/pixel-console", None),
+            ("/Users/ada/Projects/Web/harbor-branding", Some("harbor-branding")),
+            ("/Users/ada/Projects/Web/harbor", Some("harbor")),
+            ("/Users/ada/.claude/assistant", Some("assistant")),
+            ("/Users/ada/Projects/arc", Some("arc")),
+            ("/Users/ada/Projects/Games/procedural-monsters-demo", Some("monsters")),
+            ("/Users/ada/Projects/Topics/topics-app/.claude/worktrees/ledger-fix", Some("topics-app")),
+            ("/Users/ada/.topics/worktrees/topics-app/mural-badger", Some("topics-app")),
+        ] {
+            assert_eq!(of(folder), want, "{folder}");
+        }
+        assert_eq!(most_specific("C:\\Users\\ada\\work\\sands", "C:\\Users\\ada", &projects).map(|p| p.name.as_str()), Some("sands"));
+    }
+
+    /// @covers USAGE-33
+    #[test]
+    fn the_cap_a_person_raised_counts_for_its_folder() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE hub_budget_overrides (project TEXT PRIMARY KEY, raised_pct REAL, raised_until REAL, pass_once INTEGER, pass_until REAL, updated_at TEXT)").unwrap();
+        let hub = HubBudget::default();
+        let now = js::now_ms();
+        hub.set_snapshot(Some(projects()), now);
+        let folder = Some("/srv/ada/games/sands");
+        assert_eq!(hub.weekly_overrun(folder, now, Some(&db)).map(|p| p.name), Some("sands".into()), "14.1% on the 10% every project starts with");
+        raise_until(&db, "sands", 20.0, now + 1_000.0).unwrap();
+        assert_eq!(hub.weekly_overrun(folder, now, Some(&db)), None);
+        raise_until(&db, "sands", 12.0, now + 1_000.0).unwrap();
+        assert_eq!(hub.weekly_overrun(folder, now, Some(&db)).map(|p| p.budget_pct), Some(12.0));
     }
 }

@@ -23,7 +23,8 @@ import {
   firstFailedTool,
   formatDurationMs,
   formatToolCounts,
-  isActiveTool,
+  groupShows,
+  hotTools,
   isWhollyFailed,
   partitionToolGroup,
   summarizeToolGroup,
@@ -38,16 +39,20 @@ import '../../lib/i18n-surface-words';
  * While the run is still LIVE (some call pending/running) the container stays
  * mounted and shows the summary of settled work PLUS the active call(s) with
  * their auto-open body — one persistent "hot" panel that hands off from tool
- * to tool instead of N rows flashing open and closed. On settle it collapses
- * to the single summary row.
+ * to tool instead of N rows flashing open and closed.
+ *
+ * `growing`: this run is the end of a turn still being written, so its next
+ * call lands here. The panel stays open through the seconds the model thinks
+ * between two calls, and collapses to the summary row ONCE, when something
+ * else follows or the turn ends.
  */
-function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
+function ToolGroupRow({ tools, growing, turnOpen, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; growing?: boolean; turnOpen?: boolean; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const tr = useT();
   const locale = useLocale();
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const settledMetricClass = useSettledMetricClass();
-  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
   const firstFailure = useMemo(() => (summary.errors > 0 ? firstFailedTool(tools) : null), [summary.errors, tools]);
   // The failed row the badge opened the group on: ringed and scrolled into
@@ -66,7 +71,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const [seenFindSeq, setSeenFindSeq] = useState(0);
   if (findFocus.seq !== 0 && findFocus.seq !== seenFindSeq) {
     setSeenFindSeq(findFocus.seq);
-    setOpen(true);
+    setChosen(true);
   }
   // Live while any call is unsettled, queued ones included: the run is not
   // over. Its stopwatch counts from the first call that really started.
@@ -76,12 +81,10 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   // What the group took, in the unit every surface uses.
   const groupCost = usageText({ listCents: onPlan ? summary.costCents : null, costCents: summary.costCents, metered, tokens: summary.tokens });
 
-  // Il corpo è aperto anche mentre la corsa è VIVA: lì mostra le azioni in
-  // corso, ed è il pannello caldo che passa di tool in tool. Il chevron deve
-  // dire QUESTO, non lo stato di `open`: puntato a destra su un corpo aperto
-  // era semplicemente falso, e il click sembrava non fare niente. Aperto, il
-  // click continua a scegliere fra tutte le azioni e le sole attive.
-  const expanded = open || live;
+  // Open by itself while the run is live or growing, on the call it is on. The
+  // chevron says what is SHOWN, and a click takes away what is shown.
+  const shows = groupShows(chosen, live || !!growing);
+  const expanded = shows !== 'none';
 
   // A click on the row holds it where it is while the body unrolls under it
   // (`transcriptDisclosure.ts`). The failure badge does not: it is a jump to
@@ -90,7 +93,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
   const onRowResize = useContext(TranscriptRowResizeContext);
   const toggle = (e: MouseEvent<HTMLElement>) => {
     disclose(e.currentTarget);
-    setOpen((v) => !v);
+    setChosen(!expanded);
   };
   // The menu's verbs have no event: they anchor the disclosure on the summary
   // row itself, as a click on it would.
@@ -103,14 +106,14 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
         id: expanded ? 'collapse' : 'expand',
         label: tr(expanded ? 'objectMenu.collapse' : 'objectMenu.expand'),
         icon: expanded ? ChevronDown : ChevronRight,
-        run: () => { disclose(summaryRef.current); setOpen((v) => !v); },
+        run: () => { disclose(summaryRef.current); setChosen(!expanded); },
       },
       // The failure badge's own verb.
       summary.errors > 0 && {
         id: 'jump-to-failure',
         label: tr('toolgroup.jumpToFailure'),
         icon: X,
-        run: () => { setOpen(true); if (firstFailure) setFocusId(firstFailure.id); },
+        run: () => { setChosen(true); if (firstFailure) setFocusId(firstFailure.id); },
       },
     ],
   });
@@ -176,7 +179,7 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
               title={firstFailure?.firstLine || tr('toolgroup.jumpToFailure')}
               onClick={(e) => {
                 e.stopPropagation();
-                setOpen(true);
+                setChosen(true);
                 if (firstFailure) setFocusId(firstFailure.id);
               }}
               className="flex-shrink-0 inline-flex items-center gap-0.5 text-mini tabular-nums text-red-500 rounded px-0.5 -mx-0.5 hover:bg-red-500/10 hover:underline"
@@ -218,8 +221,8 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
           e che non c'era. Senza, le azioni del gruppo stavano sulla stessa
           colonna della riga che le contiene, e la gerarchia spariva. */}
       <DisclosureBody open={expanded} className="ml-2.25 pl-3 border-l border-app-border/50 space-y-px" onMotion={onRowResize ?? undefined}>
-        {(open ? tools : tools.filter(isActiveTool)).map((tc) => (
-          <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} highlighted={tc.id === focusId} />
+        {(shows === 'all' ? tools : hotTools(tools)).map((tc) => (
+          <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} highlighted={tc.id === focusId} turnOpen={turnOpen} />
         ))}
       </DisclosureBody>
     </div>
@@ -233,12 +236,12 @@ function ToolGroupRow({ tools, sessionKey, messageId, onPlanDecision }: { tools:
  * per-call rows below it. This is the single entry MessageContent (blocks
  * timeline + legacy bucket) uses for tool runs.
  */
-export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
+export const GroupedToolRows = memo(function GroupedToolRows({ tools, growing, turnOpen, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; /** The run ends a turn still being written. */ growing?: boolean; /** The turn they belong to is still being written. */ turnOpen?: boolean; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const segments = useMemo(() => partitionToolGroup(tools), [tools]);
   const flat = useContext(FlatToolRowsContext);
   return (
     <>
-      {segments.map((seg) =>
+      {segments.map((seg, i) =>
         seg.kind === 'browser' ? (
           <BrowserOpenMarker key={`br-${seg.marker.id}`} marker={seg.marker} />
         ) : seg.kind === 'view' ? (
@@ -246,11 +249,11 @@ export const GroupedToolRows = memo(function GroupedToolRows({ tools, sessionKey
         ) : seg.kind === 'sent' ? (
           <SentMessages key={`sent-${seg.tools[0].id}`} tools={seg.tools} sessionKey={sessionKey} messageId={messageId} />
         ) : seg.kind === 'solo' ? (
-          <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
+          <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} turnOpen={turnOpen} />
         ) : !flat && seg.tools.length >= GROUP_MIN ? (
-          <ToolGroupRow key={`grp-${seg.tools[0].id}`} tools={seg.tools} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
+          <ToolGroupRow key={`grp-${seg.tools[0].id}`} tools={seg.tools} growing={growing && i === segments.length - 1} turnOpen={turnOpen} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
         ) : (
-          seg.tools.map((tc) => <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />)
+          seg.tools.map((tc) => <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} turnOpen={turnOpen} />)
         ),
       )}
     </>

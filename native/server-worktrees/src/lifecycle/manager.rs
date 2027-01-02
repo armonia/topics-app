@@ -436,13 +436,6 @@ impl WorktreeManager {
         Ok(worktree_port(path, &known))
     }
 
-    /// `None` for a folder that is no worktree of ours: a main checkout gets no port.
-    pub fn known_worktree_port(&self, path: &str) -> Result<Option<u32>> {
-        let target = paths::resolve(path);
-        let known = self.store.list(None, None)?.iter().any(|row| paths::resolve(&row.abs_path) == target);
-        if known { self.port_for_path(path).map(Some) } else { Ok(None) }
-    }
-
     /// Kept until the server restarts.
     pub fn setup_result(&self, id: &str) -> Option<SetupResult> {
         lock(&self.setups).get(id).cloned()

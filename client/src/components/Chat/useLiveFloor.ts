@@ -2,7 +2,7 @@
  * THE LIVE TURN'S BUBBLE ONLY GROWS (CHAT-SCROLL-02).
  *
  * While a turn runs, what is above its status row grows and shrinks once per
- * command: a body opens by itself and closes when the command is over, three
+ * command: a body opens by itself and goes with its group, three
  * rows fold into one group, a group opens on the running call and closes
  * between two. Each shrink pulled the status row, and with a reader at the
  * bottom the whole transcript, back down: 1673 px of it over thirty commands

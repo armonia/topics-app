@@ -20,7 +20,6 @@ use crate::acp_host::DbHost;
 use crate::cloud::commands::GithubGate;
 use crate::cloud::provider::ClaudeCloudProvider;
 use crate::cloud::BoxFuture;
-use crate::commands::EngineCommands;
 use crate::provider::{Event, EventSink, Provider, SendOptions};
 
 /// What an ACP provider takes from the server.
@@ -29,8 +28,6 @@ pub struct Deps {
     pub db: Db,
     /// `process.env` as the server started.
     pub env: Arc<HashMap<String, String>>,
-    /// The slash commands the engines announced.
-    pub commands: Arc<EngineCommands>,
 }
 
 /// The server's one door to GitHub, as the cloud's git asks for it.

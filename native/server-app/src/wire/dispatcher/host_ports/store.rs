@@ -113,6 +113,20 @@ impl DispatcherHost {
 }
 
 impl TaskStore for DispatcherHost {
+    fn pr_waiters(&self, project_id: &str) -> PortResult<Vec<(String, i64)>> {
+        self.read_card(|svc| svc.pr_waiters(project_id))
+    }
+
+    fn show_pr_wait(&self, task_id: &str) -> PortResult<Option<Value>> {
+        let id = task_id.to_string();
+        self.changed_opt(move |svc| svc.show_pr_wait(&id))
+    }
+
+    fn end_pr_wait(&self, task_id: &str, outcome: &str, successor: Option<i64>) -> PortResult<Option<Value>> {
+        let (id, outcome) = (task_id.to_string(), outcome.to_string());
+        self.changed_opt(move |svc| svc.end_pr_wait(&id, &outcome, successor))
+    }
+
     fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>> {
         let found = self.read_card(|svc| svc.get(task_id, project_id))?;
         found.map(|detail| serde_json::to_value(detail).map_err(bad_json)).transpose()

@@ -266,3 +266,24 @@ fn a_dropped_run_is_recalled_with_its_outcome_and_its_log() {
     assert_eq!((recalled.project_path.as_str(), recalled.exit_code), ("/mine", Some(3)));
     assert_eq!(recalled.output, ["[log no longer on disk: only the outcome is known]"]);
 }
+
+/// Ten rows that owe a wake fill the list: the one somebody waits on ended, left the list at once, and the
+/// wait went on reading it as running.
+/// @covers CMDRUN-08
+#[test]
+fn a_run_somebody_waits_on_stays_in_the_list_when_it_ends() {
+    let f = fixture("awaited");
+    for i in 0..10 {
+        let id = format!("owed{i}");
+        f.commands.insert_running(row(&id, Some(CommandMeta { wake: true, ..meta("s", "t") })));
+        f.commands.add_to_recent(&id);
+    }
+    for (id, awaited) in [("awaited", true), ("nobody", false)] {
+        f.commands.insert_running(row(id, Some(meta("s", "t"))));
+        if awaited {
+            f.host.state().watched.insert(id.into());
+        }
+        f.commands.add_to_recent(id);
+        assert_eq!(f.commands.row(id).is_some(), awaited, "{id}");
+    }
+}

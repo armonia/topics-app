@@ -7,7 +7,7 @@ import { projectNameFromId, resolveProjectRefs, UNKNOWN_PROJECT_NAME } from './b
  *
  * Il ripiego per un progetto che l'indice non conosce toglieva l'ultimo pezzo
  * dell'id e chiamava nome quel che restava. Su un id di board funziona
- * (`acquapub-oz86j7` → `acquapub`), su un UUID no: usciva
+ * (`bottegablu-oz86j7` → `bottegablu`), su un UUID no: usciva
  * `405fbb0d-6fdd-4874-b52d`, lo stesso codice con quattro cifre in meno.
  *
  * Misurato sui dati veri prima di toccare il codice: quindici `projectId` nei
@@ -18,7 +18,7 @@ import { projectNameFromId, resolveProjectRefs, UNKNOWN_PROJECT_NAME } from './b
  */
 describe('un id non è un nome', () => {
   test('un id di board perde il suffisso: quello un nome ce l\'ha dentro', () => {
-    expect(projectNameFromId('acquapub-oz86j7')).toBe('acquapub');
+    expect(projectNameFromId('bottegablu-oz86j7')).toBe('bottegablu');
     expect(projectNameFromId('armonia-site-rr0tuo')).toBe('armonia-site');
     expect(projectNameFromId('fase2-i18n-unit-pts9bf')).toBe('fase2-i18n-unit');
   });
@@ -41,7 +41,7 @@ describe('un id non è un nome', () => {
 
   test('il progetto sconosciuto resta FILTRABILE: sparire nasconde i suoi task', () => {
     const uuid = '405fbb0d-6fdd-4874-b52d-ce96180f9e2a';
-    const refs = resolveProjectRefs([uuid, 'acquapub-oz86j7'], []);
+    const refs = resolveProjectRefs([uuid, 'bottegablu-oz86j7'], []);
     expect(refs).toHaveLength(2);
     // L'id resta intatto: è la chiave con cui il filtro seleziona i task.
     expect(refs.map((r) => r.projectId)).toContain(uuid);

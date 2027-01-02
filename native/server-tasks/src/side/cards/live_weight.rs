@@ -79,17 +79,6 @@ impl<V> Ordered<V> {
     }
 }
 
-/// Cumulative bytes a process read and wrote; `None` where it cannot be read.
-pub fn proc_disk_bytes(pid: i64) -> Option<f64> {
-    if !cfg!(target_os = "linux") {
-        // Bun reads it through `libSystem` on macOS: not ported, reads unknown.
-        return None;
-    }
-    let text = std::fs::read_to_string(format!("/proc/{pid}/io")).ok()?;
-    let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.trim().parse::<f64>().ok());
-    Some(field("read_bytes:")? + field("write_bytes:")?)
-}
-
 pub struct CardLiveWeights {
     live: Ordered<CardLiveWeight>,
     finished: Ordered<CardLiveWeight>,
@@ -243,10 +232,11 @@ impl CardLiveWeights {
     }
 
     /// `sampleCardLiveWeights` once the consumption table has been read: the
-    /// caller measures the CPU time around that read.
-    pub fn note_sample(&mut self, loads: &[CardLoadSample], table_at: Option<i64>, cpu_ms: f64, now: i64) {
+    /// caller measures the CPU time around that read and says how a process's
+    /// disk counter is read.
+    pub fn note_sample(&mut self, loads: &[CardLoadSample], table_at: Option<i64>, cpu_ms: f64, now: i64, disk_bytes: &dyn Fn(i64) -> Option<f64>) {
         if let Some(at) = table_at {
-            self.record(loads, Some(at), now, &proc_disk_bytes);
+            self.record(loads, Some(at), now, disk_bytes);
         }
         self.note_cost(cpu_ms, now);
     }

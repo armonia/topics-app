@@ -52,9 +52,7 @@ async fn fallback(port: &impl IntakePort, scope: &TurnScope, messages: &Value) -
     let turn = Turn { topic, topic_id: topic.and_then(|t| t.get("id")).cloned(), key };
     if !scope.topic_provider.has_stream_http {
         let content = port.complete(provider, messages, key).await.map_err(FallbackFail::Unreachable)?;
-        if let Some(carry) = &scope.carry {
-            port.relay_heard(carry);
-        }
+        super::carried_heard(port, scope);
         let stored = append_answer(port, key, &content)?;
         if turn.topic.is_some() {
             message_new(port, &turn, stored.get("id"), &content);
@@ -63,8 +61,8 @@ async fn fallback(port: &impl IntakePort, scope: &TurnScope, messages: &Value) -
     }
     let reply = port.stream_http(provider, messages, key).await.map_err(|(aborted, error)| if aborted { FallbackFail::Aborted } else { FallbackFail::Unreachable(error) })?;
     let ok = (200..300).contains(&reply.status);
-    if let (true, Some(carry)) = (ok, &scope.carry) {
-        port.relay_heard(carry);
+    if ok {
+        super::carried_heard(port, scope);
     }
     if !ok {
         let error = if reply.status == 429 || mentions_rate_limit(&reply.text) {

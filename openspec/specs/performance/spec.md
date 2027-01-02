@@ -1482,12 +1482,12 @@ measured end to end, from the client to a remote primary, by F0.2 of the
 
 ### Requirement: DBSLOW-01 — A statement that holds the loop names itself in the log
 
-Every statement the server runs through `query`, `prepare` or `run` SHALL be
-timed, and one that takes 250 ms or more SHALL print a `[DB-SLOW]` line with its
-duration, the method, the rows of a list result and the first 200 characters of
-its SQL. The same SQL SHALL print at most once a minute, and the next line SHALL
+Every statement that runs on the server's pool of readers or on its writer SHALL
+be timed, and one that takes 250 ms or more SHALL print a `[DB-SLOW]` line with
+its duration, `read` or `write`, and the first 200 characters of its SQL, without
+the values bound to it. The same SQL SHALL print at most once a minute, and the next line SHALL
 carry how many slow calls it skipped. A cached statement SHALL be timed once per
-call, however many times `query` handed it out.
+call.
 
 On 15/10/2026 a stall of the live server was sampled while it happened: the main
 thread was in `sqlite3_step`, walking a b-tree and waiting on `pread`, with 50 ms
@@ -1498,8 +1498,8 @@ line can.
 
 #### Scenario: a slow statement prints its SQL
 - **GIVEN** a statement that takes 300 ms
-- **WHEN** it runs through `all`, `get`, `values` or `run`, or through `run` on the database
-- **THEN** the log SHALL have one `[DB-SLOW] 300ms` line with the method and the SQL on one line
+- **WHEN** a reader or the writer of the server runs it
+- **THEN** the log SHALL have one `[DB-SLOW] 300ms` line with `read` or `write` and the SQL on one line
 
 #### Scenario: a fast statement prints nothing
 - **WHEN** statements under 250 ms run

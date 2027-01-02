@@ -13,28 +13,32 @@
  * plumbing.
  *
  * WHAT THE DECISION IS FOR. An agent's turn is a burst of tool calls, most of
- * them finishing in tens of milliseconds. Opening a panel for each one turns
- * the transcript into a strobe light: the page jumps, and the thing you were
- * reading moves under your eyes. Two thresholds keep that from happening, and
- * they fail in opposite directions:
+ * them over in a second or two. Opening a panel for each one turns the
+ * transcript into a strobe light: the page jumps, and the thing you were
+ * reading moves under your eyes. Two rules keep that from happening:
  *
- *  - open too eagerly and instant tools flash open and closed;
- *  - close too eagerly and a 500 ms tool opens a panel you never get to read,
- *    which is the same flash wearing a different hat.
+ *  - only a command worth waiting for opens: the closed row already says what
+ *    it does, that it runs and for how long, from its first instant;
+ *  - what opened by itself does not fold when the command ends. It goes with
+ *    its group, or with the turn, so the text moves once and not twice.
  *
  * Neither failure throws. Both are only visible to a person watching the
  * screen, which is exactly the kind of regression that survives a green suite.
  */
 
 /**
- * Running must persist this long before the body auto-opens, so instant tools
- * (a sub-250 ms Read) never flash a panel open and closed.
+ * A command must run this long before its body opens by itself. Measured on 54
+ * real turns (02/01): at 250 ms eight bodies a turn opened and closed, at 5 s
+ * three do.
  */
-export const AUTO_OPEN_DELAY_MS = 250;
+export const AUTO_OPEN_DELAY_MS = 5_000;
+
+/** A file being written is its text: its card opens as soon as there is some (CHAT-TOOL-19). */
+export const FILE_OPEN_DELAY_MS = 250;
 
 /**
- * Once auto-opened, the body stays visible at least this long even if the tool
- * finishes earlier, so short tools remain readable.
+ * Once auto-opened, the body stays visible at least this long even if the turn
+ * ends right after, so what it says can be read.
  */
 export const AUTO_OPEN_MIN_DWELL_MS = 1500;
 
@@ -52,25 +56,48 @@ export type AutoOpenSchedule =
  * runs the effect's cleanup, and the row never opened. That cancellation is
  * the anti-flash rule — this function's job is to make sure the only thing
  * pending at that moment IS a cancellable timer, never an already-applied
- * open.
+ * open. It is also the state of a body that opened by itself while its turn
+ * goes on: it waits for the turn.
  *
  * @param isRunning whether the tool is still running
  * @param autoOpen  whether the body is currently auto-opened
  * @param openedAt  epoch ms at which it auto-opened (meaningless when closed)
  * @param now       epoch ms; a parameter so a test can pin it
+ * @param call      when the call started (the delay counts from there, also for
+ *                  a chat opened in the middle of it), what it waits before
+ *                  opening, and whether its turn is still being written
  */
 export function autoOpenSchedule(
   isRunning: boolean,
   autoOpen: boolean,
   openedAt: number,
   now: number,
+  call: { startedAt?: number; delayMs?: number; turnOpen?: boolean } = {},
 ): AutoOpenSchedule {
-  if (isRunning) return { action: "open", delayMs: AUTO_OPEN_DELAY_MS };
-  if (!autoOpen) return null;
+  const delay = call.delayMs ?? AUTO_OPEN_DELAY_MS;
+  if (isRunning) {
+    // Never longer than the delay: the clock of another device may be behind.
+    const ran = typeof call.startedAt === "number" ? Math.max(0, now - call.startedAt) : 0;
+    return autoOpen ? null : { action: "open", delayMs: Math.max(0, delay - ran) };
+  }
+  if (!autoOpen || call.turnOpen) return null;
   // The residual, not the full dwell: a tool that ran for two seconds has
   // already paid it, and re-arming the whole 1.5 s would keep finished rows
   // expanded long after the turn ended.
   return { action: "close", delayMs: Math.max(0, AUTO_OPEN_MIN_DWELL_MS - (now - openedAt)) };
+}
+
+/**
+ * Whether a row is born with its body already auto-opened.
+ *
+ * The third call of a run turns loose rows into a group, and every row in it is
+ * mounted again; the same happens to a chat opened in the middle of a command.
+ * Starting from closed, the open body of a running command shut and opened
+ * again a moment later. The delay counts from the start of the
+ * CALL: one that already ran past it has nothing left to wait for.
+ */
+export function opensAtMount(isRunning: boolean, startedAt: number | undefined, now: number, delayMs = AUTO_OPEN_DELAY_MS): boolean {
+  return isRunning && typeof startedAt === "number" && now - startedAt >= delayMs;
 }
 
 /** The inputs that can open a row's body, in the order they are considered. */

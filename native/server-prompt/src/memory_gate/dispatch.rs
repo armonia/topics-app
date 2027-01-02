@@ -83,11 +83,6 @@ pub fn is_cli_runtime(runtime: &str) -> bool {
     runtime == "cli"
 }
 
-/// `pinMemoryForE2E`: the held memory the e2e server reports instead of the real one.
-pub fn pinned_held_memory(topics_e2e: Option<&str>) -> Option<Value> {
-    (topics_e2e == Some("1")).then(|| json!({ "measurable": false, "latestGB": null, "heldGB": null, "coveredMs": 0 }))
-}
-
 // ── Opaque references ───────────────────────────────────────────────────
 
 const PREFIX: &str = "MQ_";
@@ -415,14 +410,6 @@ impl<P: MemoryStartPorts> MemoryStartController<P> {
 
     pub fn has_pending(&self, task_id: &str) -> bool {
         lock(&self.state).pending.contains_key(task_id)
-    }
-
-    pub fn clear_admitted_when_idle(&self, task_id: &str) {
-        let in_flight = self.ports.is_in_flight(task_id);
-        let mut state = lock(&self.state);
-        if !state.pending.contains_key(task_id) && !in_flight {
-            state.admitted.remove(task_id);
-        }
     }
 }
 

@@ -82,11 +82,8 @@ export function rowState({ tier, working = false, asks = false, news = 0, waitin
 /** The two states whose words take the place of the last message. */
 export const wantsPerson = (state: RowState): boolean => state === 'needs-you' || state === 'error';
 
-/** The states a row wears in full: what it asks, what is new, what broke. */
+/** The states a row wears in full, and the only ones with a second line: what it asks, what is new, what broke. */
 export const fillsRow = (state: RowState): boolean => FACT_SIGNALS[state].fill !== null;
-
-/** The states with a second line: those, and what a quiet row waits for. */
-export const saysMore = (state: RowState): boolean => fillsRow(state) || state === 'waiting';
 
 /** What a folded row says for the ones it hides. */
 export function mostUrgent(states: Iterable<RowState>): RowState {

@@ -154,6 +154,35 @@ fn owed_answers_go_first_and_return_when_the_turn_does_not_start() {
     assert!(names(&port).contains(&"notCarried".to_string()));
 }
 
+/// @covers SUBAGENT-45
+#[test]
+fn results_kept_back_go_before_the_words_of_any_turn_but_the_one_that_brings_results() {
+    let kept = json!({ "heldResults": { "id": 7, "text": "<subagent-result>" } });
+    let taken = |mut body: Value, server_built: bool| {
+        if server_built {
+            body["fromAgent"] = Value::Null;
+        }
+        let port = FakePort::new(world(kept.clone()));
+        let outcome = intake(&port, &IntakeState::default(), ChatRequest { server_built, ..request(body) });
+        let Outcome::Proceed(scope) = outcome else { panic!("should proceed") };
+        (scope.turn_user_content.clone(), scope.held_results.is_some(), scope.last_user_msg["content"].clone())
+    };
+    assert_eq!(taken(say("go on"), false), (json!("<subagent-result>\n\ngo on"), true, json!("go on")), "the model reads both, the chat keeps the words");
+    let mut exit = say("a command ended");
+    exit["processExit"] = json!({ "processId": "x" });
+    assert!(taken(exit, true).1, "a wake for another reason takes them too");
+    let mut results = say("a child ended");
+    results["subagentResults"] = json!([{}]);
+    assert!(!taken(results, true).1);
+    assert!(!taken(say("/compact"), false).1, "a command goes alone");
+
+    // The turn does not start: they are owed again.
+    let mut failing = kept.clone();
+    failing["appendError"] = "disk".into();
+    let (_, port) = run(failing, say("go on"));
+    assert!(names(&port).contains(&"resultsLost".to_string()));
+}
+
 #[test]
 fn what_a_mention_cites_is_told_to_the_model_and_not_stored() {
     let text = "ask [@cleanup](/tab/chat/c1)";

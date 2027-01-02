@@ -51,9 +51,10 @@ function seedArchive(): void {
   ]);
 }
 
-/** Opens the app and waits for the archive, which is asked for in idle after the boot. */
+/** Opens the app with the archived rows on, which is what holds the whole archive in the map. */
 async function openWithArchive(page: Page): Promise<void> {
-  const archive = page.waitForResponse((r) => r.url().includes("/api/topics?archived=1") && r.ok(), { timeout: 20_000 });
+  await page.request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode: "timeline", showArchived: true, expandedNodes: [], pinnedItems: [] } });
+  const archive = page.waitForResponse((r) => r.url().endsWith("/api/topics?archived=1") && r.ok(), { timeout: 20_000 });
   await goToApp(page);
   await (await archive).finished();
 }

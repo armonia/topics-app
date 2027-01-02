@@ -45,7 +45,7 @@ pub use places::{classify_delivery, may_land_alone_by_place, person_place, Deliv
 pub use req_ids::{req_id_collisions, SpecText};
 pub use scripts::{generated_baseline_script, run_repo_script, ProjectScripts};
 pub use service::{MergeLog, MergePorts, TaskAutoMerge};
-pub use steps::{green_head, CrateSteps};
+pub use steps::{green_head, measure_again, CrateSteps};
 pub use target::{choose_merge_target, declared_delivery_for, DeclaredTask, MergeTargetChoice};
 pub use types::*;
 pub use verdict::{

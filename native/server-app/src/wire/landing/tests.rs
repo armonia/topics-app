@@ -648,6 +648,7 @@ fn card(app: &Arc<App>) -> (String, Option<String>) {
 
 mod approve;
 mod conflicts;
+mod free_gate;
 mod live_turn;
 mod nodes;
 mod other_base;
@@ -657,6 +658,7 @@ mod person_ok;
 mod pulls;
 mod reconciler;
 mod reviews;
+mod standing;
 mod work_branch;
 
 /// The wiring of `queue_red_hold`: the state from `origin/ci-state`, the repair card from the board.

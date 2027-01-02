@@ -10,6 +10,7 @@ import { useImperativeHandle, useMemo, useState, type Ref, type RefObject } from
 import { AtSign } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { useTerminalSessions, useTopics } from '../../contexts/TopicsContext';
+import { useArchive } from '../../state/topicNeeds';
 import { useBoardTasks } from '../../lib/boardTasksStore';
 import { boardIdForPath, isProjectlessId } from '../../lib/board';
 import { familyLabelForId, familyLabelForPath } from '../../lib/boardProjectsStore';
@@ -123,6 +124,7 @@ export function MentionMenu({ query, topicId, projectPath, onSelect, onClose, in
   const tr = useT();
   const all = useMentionCandidates(topicId, projectPath);
   const cut = useProjectFilesCut(projectPath);
+  const archive = useArchive(true);
   const found = useMemo(() => searchMentions(all, query), [all, query]);
   // The row picked for one query: a new query starts from its first row.
   const [picking, setPicking] = useState({ query, index: 0 });
@@ -161,8 +163,12 @@ export function MentionMenu({ query, topicId, projectPath, onSelect, onClose, in
       headerIcon={<AtSign size={12} className="text-app-text-secondary" />}
       headerLabel={tr('mention.header')}
       hint={tr('mention.hint')}
+      // Nothing found while the closed chats are on their way is not «no results».
+      loading={archive.pending && found.length === 0}
+      loadingLabel={tr('mention.archiveWait')}
       emptyLabel={tr('mention.empty')}
-      footer={cut ? <div data-testid="mention-files-cut" className="px-3 py-1 text-mini text-app-text-muted">{tr('mention.filesCut')}</div> : undefined}
+      footer={archive.slow && found.length > 0 ? <div role="status" className="px-3 py-1 text-mini text-app-text-muted">{tr('mention.archiveWait')}</div>
+        : cut ? <div data-testid="mention-files-cut" className="px-3 py-1 text-mini text-app-text-muted">{tr('mention.filesCut')}</div> : undefined}
       // Above the composer, which stands on the on-screen keyboard: a share of what is left in view.
       maxHeightClass="max-h-[min(20rem,calc(var(--visible-h,100dvh)*0.45))]"
       rootAttrs={{ 'data-mention-menu': true }}

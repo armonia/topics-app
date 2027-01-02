@@ -65,9 +65,9 @@ impl MuseHost for Server {
 
     async fn apply_job_quota(&self, session_key: &str, env: &mut BTreeMap<String, String>) {
         let mut pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        if Server::apply_job_quota(self, session_key, &mut pairs).is_some() {
-            env.extend(pairs);
-        }
+        // A chat of no card has no quota, and still a cargo folder to share.
+        let _ = Server::apply_job_quota(self, session_key, &mut pairs);
+        env.extend(pairs);
     }
 
     async fn demote_agent_cli(&self, session_key: &str, workspace: &str, pid: u32) {

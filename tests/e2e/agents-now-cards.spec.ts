@@ -30,7 +30,7 @@ test.beforeAll(async ({ request }) => {
   const project = await request.post(`${E2E_BASE}/api/projects`, { data: { name: "Sito Orchidea", slug: `now-cards-${Date.now()}`, path: ROOT } });
   expect(project.ok(), await project.text()).toBe(true);
   boardId = ((await (await request.get(`${E2E_BASE}/api/all-boards/projects`)).json()) as { projects: Array<{ projectId: string; name: string }> }).projects.find((p) => p.name === "Sito Orchidea")!.projectId;
-  for (const [text, ask] of [["Logo della testata", "Quale dei due loghi uso?"], ["Prezzi di gennaio", "Li alzo del 5%?"]]) {
+  for (const [text, ask] of [["Logo della testata", "Quale dei due loghi uso?"], ["Prezzi di gennaio", "Alzo i prezzi del 5%?"]]) {
     const made = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text, status: "todo" } });
     expect(made.ok(), await made.text()).toBe(true);
     cards.push((await made.json() as { id: string }).id);

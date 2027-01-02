@@ -64,7 +64,8 @@ export function chromeAttentionSubjects(
     if (!a.lit) continue;
     const k = kindOf(subject);
     if (!k) continue;
-    if (k.kind === 'chat' && topics[k.id]?.archived) continue;
+    // One this window does not know is not counted until the server says whether it is open.
+    if (k.kind === 'chat' && (!topics[k.id] || topics[k.id].archived)) continue;
     if (k.kind === 'terminal' && !(roster ??= new Set(terminalSessions.map((t) => t.id))).has(k.id)) continue;
     out.push({ key: subject, kind: k.kind, id: k.id });
   }

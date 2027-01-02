@@ -57,6 +57,13 @@ describe('a press on the board', () => {
     expect(click(press, on(label))).toBe(false);
   });
 
+  test('a key pressed while the finger is down does not make it forget what it came down on', () => {
+    const press = samePress();
+    press.onPointerDownCapture({ target: approve });
+    expect(click(press, other, 0)).toBe(true);
+    expect(click(press, other)).toBe(false);
+  });
+
   test('a key, a second click of a label and a click after a scroll are left alone', () => {
     const press = samePress();
     press.onPointerDownCapture({ target: card });

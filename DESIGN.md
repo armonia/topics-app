@@ -98,7 +98,8 @@ capire a colpo d'occhio cosa sta succedendo e perché, senza aprire un log.
 Grigi neutri leggermente freddi (tinta 220) su tre piani: chrome della finestra, sfondo,
 superfici. Un accento solo, il blu; verde e ambra solo per stati (riuscito, attenzione). Un'eccezione:
 la risposta consigliata è verde e viene per prima, ovunque si risponda a un agente (card, campanella,
-chat), da `lib/recommendedAnswer.ts` (29/12, chat «Design»). Il tema
+chat), da `lib/recommendedAnswer.ts` (29/12, chat «Design»). La parola «consigliata» accanto sta solo
+su ciò che ha consigliato chi chiede: «Approva» è verde come azione della card, «Riprova» è neutro (2/1). Il tema
 scuro ha gli stessi ruoli con valori suoi, mai il chiaro invertito.
 
 ## Typography
@@ -527,7 +528,11 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 31/12 «alcune tab hanno la domanda senza illuminarsi e altre invece sono gialle che hanno bisogno di me.. ci dovrebbe
   distinguere bene anche lo stato in attesa» → un fatto, un segnale: colore, segno e parole vengono da una tabella sola
   (`client/src/lib/rowState.ts`, LAYOUT-51). Chi chiede è ambra anche al lavoro: campanella se è fermo, fumetto se va avanti.
-  Chi aspetta altro è neutro, con la clessidra grigia e «Aspetta: …». Chi aspetta la persona per nome le chiede.
+  Chi aspetta altro è neutro, con la clessidra grigia; cosa aspetta lo dicono la chat e la card, non la colonna (1/1). Chi aspetta
+  la persona per nome le chiede.
+- 1/1 «non c'è bisogno di metterlo anche nelle tab secondo me perché tanto ci sono le icone e le animazioni che lo fanno capire» → nella
+  colonna chi aspetta sta su una riga sola, nome e clessidra; cosa aspetta si legge al passaggio sulla clessidra e sopra il campo
+  della chat (LAYOUT-51).
 - 28/12 «quante card si perdono però? potremmo sfruttare bene tutto lo spazio» → due righe di testo solo a chi chiede, a chi
   ha una novità e a chi è in errore; tutte le altre stanno su una. Che un lavoro è in corso lo dicono i puntini.
 - 27/12 «uniformiamo anche su tutta l'app l'uso della freccia accordion [...] i figli ce l'hanno a sx mentre i progetti a
@@ -546,8 +551,10 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
 - 23/12 «sparisce la tab dalla sidebar», «ho perso la sessione» → una chat aperta non si perde con un
   ricarico: la tab di un sotto-agente si chiude da sola solo se la riga di chi l'ha lanciato si vede
   comunque, senza di lei (TOPIC-LISTED-02).
-- 23/12 «con la linea sempre anche nella colonna» → chi lavora ha sul bordo basso la linea del tempo sulla stima, tutta a puntini
-  senza stima; mai sulle righe colorate, e l'altezza non cambia (KANBAN-WORK-METER-02).
+- 23/12 «con la linea sempre anche nella colonna» → chi lavora ha sul bordo basso la linea del tempo sulla stima; mai sulle righe
+  colorate, e l'altezza non cambia (KANBAN-WORK-METER-02).
+- 02/01 «mi è comparsa una linea strana sotto le tab tratteggiate che non capisco il senso» → senza stima la linea non c'è:
+  a puntini da un capo all'altro non misurava niente.
 - 17, 21 e 22/12, i numeri della Board divisi per stato → una pillola sola con al più due numeri: chi aspetta te, chi lavora (LAYOUT-47).
 - 31/12 «gli allineamenti comunque non mi piacciono, lo stato loading etc potrebbe essere direttamente a fine del nome.
   [...] dovrebbero essere visibili anche dalla cartella e parent i totali» → il segno dello stato sta un passo dopo il nome,
@@ -610,6 +617,16 @@ entro 24 ore, non per ogni account che finisce prima del rinnovo.
   agenti, lo Stop acceso a risposta finita da 11 minuti → a turno finito lo spazio si chiude subito sotto la riga dell'ora
   (CHAT-SCROLL-02); sul telefono, dentro una chat, un avviso di sistema è un segno nel pannello (CHAT-WORK-02); Stop c'è solo
   mentre la chat risponde (CHAT-FIELD-02).
+- 27/12 «nella kanban dovrei visualizzare quando un task è previsto l'automerge no? tutte le logiche fissate e modificabili
+  dovrebbero essere visualizzabili bene con ui ux top», e sul primo disegno «non mi convince il senso e ui ux di aspettano
+  tranne..» → nessuna frase di regola in cima alla bacheca: un segno piccolo sulla card che entra da sola, col perché al
+  passaggio e il cambio dai tre punti (KANBAN-LANDING-MARK-01).
+- 28/12 «dobbiamo mostrare le opzioni già da card… gestire tutto da board velocemente senza aprire task» e «il sistema di
+  domande dovrebbe esserci anche sulla board» → una scelta mostra le scelte, anche per una card al lavoro, e sta in alto
+  senza scorrere (KANBAN-REVIEW-OPTIONS-01, KANBAN-ASK-WORKING-01).
+  Visto sulle tavole il 31/12 (chat «Topics: design dell'app»): il segno è a parole («entra da sola») accanto al progetto,
+  un'icona sola col dito non si capisce; verde solo il tasto che chi chiede ha marcato come consigliato; «Altro» sulla riga
+  dell'ultima opzione; niente «L'agente aspetta la tua risposta», lo dice già «Tocca a te».
 - 31/12 «vedo ancora che sei in attesa», «vedo tua sotto sessione che aspetta me ma sei tu o autonomo» → chi aspetta
   e chi è aspettato lo decide il server, su ogni superficie: una card lasciata alla board non tiene in attesa la sua chat, e
   una chat figlia si accende solo per ciò che può dare la persona, mai per il resoconto a chi l'ha lanciata (CHAT-CLOSE-02, SUBAGENT-21).

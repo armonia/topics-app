@@ -245,6 +245,27 @@ export function mergeSidebarStates(remote: SidebarState, local: SidebarState): S
   };
 }
 
+/** A local change, written as what the person did, so it can be applied again
+ *  on top of another starting state. */
+type SidebarEdit = (prev: SidebarState) => SidebarState;
+
+/** Replays the edits made before the first server answer on top of that answer.
+ *  Not `mergeSidebarStates`: a union cannot tell a removed pin from one this
+ *  client never had, and would bring it back. Exported for unit tests. */
+export function replaySidebarEdits(base: SidebarState, edits: readonly SidebarEdit[]): SidebarState {
+  return edits.reduce((s, change) => change(s), base);
+}
+
+/** Pin or unpin. The direction is explicit, so a replay cannot flip it.
+ *  Exported for unit tests. */
+export function withPin(prev: SidebarState, id: string, pinned: boolean): SidebarState {
+  if (prev.pinnedItems.includes(id) === pinned) return prev;
+  const pinnedItems = pinned ? [...prev.pinnedItems, id] : prev.pinnedItems.filter(p => p !== id);
+  // List and layout move in the SAME update: apart, the layout would hold cells
+  // that resolve to nothing (unpin) or pins with no place (pin).
+  return { ...prev, pinnedItems, pinnedLayout: reconcilePinnedLayout(pinnedItems, prev.pinnedLayout) };
+}
+
 function loadFromStorage(): SidebarState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -289,6 +310,23 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
    *  di prima), perché condizionare su un numero inventato bloccherebbe la
    *  prima scrittura per sempre. */
   const serverSeqRef = useRef<number | null>(null);
+  /** Edits made before the first server answer. That answer replaces the state,
+   *  so they are replayed on top of it. */
+  const earlyEditsRef = useRef<SidebarEdit[]>([]);
+
+  /** Every change made by the person goes through here. */
+  const edit = useCallback((change: SidebarEdit) => {
+    lastLocalChangeRef.current = Date.now();
+    if (!hydratedRef.current) earlyEditsRef.current.push(change);
+    setStateRaw(change);
+  }, []);
+
+  /** A server payload as the state to show: before hydration the early edits
+   *  stay on top of it. */
+  const fromServer = useCallback((sv: PartialSidebarState): SidebarState => {
+    const remote = hydrateSidebarState(sv);
+    return hydratedRef.current ? remote : replaySidebarEdits(remote, earlyEditsRef.current);
+  }, []);
 
   useEffect(() => () => { mountedRef.current = false; }, []);
 
@@ -298,17 +336,32 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
   // as of migration 012; unwrap .value for the legacy consumer shape.
   useEffect(() => {
     apiFetch(`/api/ui-state/${encodeURIComponent(SERVER_KEY)}`) // PANE-01-ALLOWED: sidebar-state key, not pane state
-      .then((r): Promise<unknown> | null => r.ok ? r.json() : null)
-      .then((envelope: unknown) => {
+      // Wrapped in `{ body }`: a key the server never stored answers `null`,
+      // which is not the same as a failed read.
+      .then((r): Promise<{ body: unknown }> | null => r.ok ? r.json().then((body: unknown) => ({ body })) : null)
+      .then((answer) => {
+        if (!answer) return;
+        const envelope = answer.body;
         // La versione va letta dalla BUSTA, prima che il sanitize scenda dentro
         // `value`: è la `base` con cui le scritture successive si condizionano.
         serverSeqRef.current = readServerSeq(envelope);
         // PANE-01-ALLOWED: sanitize = unwrap v2 envelope (recursively, healing
         // the historical double-wrap corruption) + strip unknown keys.
         const sv = sanitizeSidebarPayload(envelope);
-        if (!mountedRef.current || !sv) return;
-        const merged = hydrateSidebarState(sv);
-        isFromServerRef.current = true;
+        if (!mountedRef.current) return;
+        const edited = earlyEditsRef.current.length > 0;
+        if (!sv) {
+          // Nothing stored yet: publish what the person already did.
+          if (edited) {
+            hydratedRef.current = true;
+            setStateRaw(prev => ({ ...prev }));
+          }
+          return;
+        }
+        const merged = fromServer(sv);
+        hydratedRef.current = true;
+        // With early edits this state differs from the server's: let it publish.
+        isFromServerRef.current = !edited;
         setStateRaw(merged);
         saveToStorage(merged);
       })
@@ -316,7 +369,7 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
       // Success OR failure: only after the initial fetch settles may this
       // client publish. On failure the PUT would fail too, so nothing is lost.
       .finally(() => { hydratedRef.current = true; });
-  }, []);
+  }, [fromServer]);
 
   // WS listener — skip if user made a local change recently (prevents overwrite race)
   useEffect(() => {
@@ -333,7 +386,7 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
         // vecchio (che verrebbe rifiutato per sempre).
         const seq = readServerSeq(msg);
         if (seq !== null) serverSeqRef.current = seq;
-        const merged = hydrateSidebarState(sv);
+        const merged = fromServer(sv);
         isFromServerRef.current = true;
         setStateRaw(merged);
         saveToStorage(merged);
@@ -343,13 +396,13 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
         if (!sv) return;
         const seq = readServerSeq(msg.data[SERVER_KEY]);
         if (seq !== null) serverSeqRef.current = seq;
-        const merged = hydrateSidebarState(sv);
+        const merged = fromServer(sv);
         isFromServerRef.current = true;
         setStateRaw(merged);
         saveToStorage(merged);
       }
     });
-  }, [onMessage]);
+  }, [onMessage, fromServer]);
 
   // Cross-tab sync via storage events
   useEffect(() => {
@@ -448,22 +501,23 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
 
   // Helper to update a single field
   const updateField = useCallback(<K extends keyof SidebarState>(key: K, value: SidebarState[K]) => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => ({ ...prev, [key]: value }));
-  }, []);
+    edit(prev => ({ ...prev, [key]: value }));
+  }, [edit]);
 
   // Memoize the Set so consumers get a stable reference when contents don't change
   const expandedNodes = useMemo(() => new Set(state.expandedNodes), [state.expandedNodes]);
 
   const toggleNode = useCallback((id: string) => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => {
+    // A toggle decides its direction on the first run and keeps it on replay.
+    let open: boolean | undefined;
+    edit(prev => {
+      if (open === undefined) open = !prev.expandedNodes.includes(id);
       const set = new Set(prev.expandedNodes);
-      if (set.has(id)) set.delete(id);
-      else set.add(id);
+      if (open) set.add(id);
+      else set.delete(id);
       return { ...prev, expandedNodes: Array.from(set) };
     });
-  }, []);
+  }, [edit]);
 
   // Pinning ("Fissati") — pure pin-state ops. The unpin-while-closed archive
   // semantics live in the App-level wrapper (it needs openPanels/topics);
@@ -471,29 +525,23 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
   const pinnedIds = useMemo(() => new Set(state.pinnedItems), [state.pinnedItems]);
 
   const togglePin = useCallback((rawId: string) => {
-    lastLocalChangeRef.current = Date.now();
     const id = normalizePinKey(rawId);
-    setStateRaw(prev => {
-      const pinnedItems = prev.pinnedItems.includes(id)
-        ? prev.pinnedItems.filter(p => p !== id)
-        : [...prev.pinnedItems, id];
-      // Lista e disposizione si muovono nello STESSO setState. Separarle
-      // lascerebbe il layout con celle che non si risolvono (unpin) o fissati
-      // senza posto (pin), per tutto il tempo fra i due aggiornamenti.
-      return { ...prev, pinnedItems, pinnedLayout: reconcilePinnedLayout(pinnedItems, prev.pinnedLayout) };
+    let pin: boolean | undefined;
+    edit(prev => {
+      if (pin === undefined) pin = !prev.pinnedItems.includes(id);
+      return withPin(prev, id, pin);
     });
-  }, []);
+  }, [edit]);
 
   /** A pin on a worktree folder becomes a pin on its project, in the same slot. */
   const movePins = useCallback((moves: ReadonlyMap<string, string>) => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => {
+    edit(prev => {
       const pinnedItems = [...new Set(prev.pinnedItems.map(p => moves.get(p) ?? p))];
       const pinnedLayout = prev.pinnedLayout?.map(row => ({ ...row, keys: [...row.keys] }));
       for (const row of pinnedLayout ?? []) row.keys = row.keys.map(k => moves.get(k) ?? k);
       return { ...prev, pinnedItems, pinnedLayout: reconcilePinnedLayout(pinnedItems, pinnedLayout) };
     });
-  }, []);
+  }, [edit]);
 
   /**
    * Fissa una cosa arrivata da fuori E la mette dove è stata lasciata cadere.
@@ -508,9 +556,8 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
    * `togglePin` la SFISSEREBBE (è un interruttore) — il contrario del gesto.
    */
   const pinAt = useCallback((rawId: string, target: PinnedDropTarget, griglia?: PinnedRow[]) => {
-    lastLocalChangeRef.current = Date.now();
     const id = normalizePinKey(rawId);
-    setStateRaw(prev => {
+    edit(prev => {
       if (prev.pinnedItems.includes(id)) return prev;
       const pinnedItems = [...prev.pinnedItems, id];
       // Con `griglia` gli indici di `target` sono già stati risolti da chi li ha
@@ -522,13 +569,12 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
         : placePinnedTile(pinnedItems, prev.pinnedLayout, id, target);
       return { ...prev, pinnedItems, pinnedLayout };
     });
-  }, []);
+  }, [edit]);
 
   /** The hand order after a drag in the column (lib/listOrder.ts). */
   const setListOrder = useCallback((next: string[]) => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => ({ ...prev, listOrder: next }));
-  }, []);
+    edit(prev => ({ ...prev, listOrder: next }));
+  }, [edit]);
 
   /**
    * La disposizione dopo un drag. Riconciliata comunque: chi chiama passa una
@@ -543,15 +589,14 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
    * rimette accanto ai vicini con cui stavano.
    */
   const setPinnedLayout = useCallback((next: PinnedRow[]) => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => ({
+    edit(prev => ({
       ...prev,
       pinnedLayout: reconcilePinnedLayout(
         prev.pinnedItems,
         mergePinnedLayout(prev.pinnedLayout ?? [], next),
       ),
     }));
-  }, []);
+  }, [edit]);
 
   /**
    * I Fissati com'erano un istante fa, e come rimetterli.
@@ -572,13 +617,22 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
   }), []);
 
   const restorePinned = useCallback((snap: PinnedSnapshot) => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => ({
-      ...prev,
-      pinnedItems: snap.items,
-      pinnedLayout: reconcilePinnedLayout(snap.items, snap.layout),
-    }));
-  }, []);
+    // What the undo takes back, read on the first run. A replay applies that
+    // difference, not the whole snapshot, which may predate the server's list.
+    let removed: Set<string> | undefined;
+    let added = new Set<string>();
+    edit(prev => {
+      if (!removed) {
+        removed = new Set(prev.pinnedItems.filter(p => !snap.items.includes(p)));
+        added = new Set(snap.items.filter(p => !prev.pinnedItems.includes(p)));
+      }
+      const pinnedItems = [
+        ...snap.items.filter(p => added.has(p) || prev.pinnedItems.includes(p)),
+        ...prev.pinnedItems.filter(p => !snap.items.includes(p) && !removed!.has(p)),
+      ];
+      return { ...prev, pinnedItems, pinnedLayout: reconcilePinnedLayout(pinnedItems, snap.layout) };
+    });
+  }, [edit]);
 
   // Stable predicate (reads through stateRef) so ref-backed consumers — the
   // usePanelLifecycle archive guards — never re-bind on pin changes.
@@ -590,14 +644,20 @@ export function useSidebarState(onMessage?: (handler: (msg: WSMessage) => void) 
   // New view mode controls
   const setViewMode = useCallback((v: SidebarViewMode) => updateField('viewMode', v), [updateField]);
   const toggleViewMode = useCallback(() => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => ({ ...prev, viewMode: nextSidebarViewMode(prev.viewMode) }));
-  }, []);
+    let next: SidebarViewMode | undefined;
+    edit(prev => {
+      if (next === undefined) next = nextSidebarViewMode(prev.viewMode);
+      return { ...prev, viewMode: next };
+    });
+  }, [edit]);
   const setShowArchived = useCallback((v: boolean) => updateField('showArchived', v), [updateField]);
   const toggleShowArchived = useCallback(() => {
-    lastLocalChangeRef.current = Date.now();
-    setStateRaw(prev => ({ ...prev, showArchived: !prev.showArchived }));
-  }, []);
+    let show: boolean | undefined;
+    edit(prev => {
+      if (show === undefined) show = !prev.showArchived;
+      return { ...prev, showArchived: show };
+    });
+  }, [edit]);
 
   // Legacy setters (still used during transition by App.tsx browser section etc.)
   const setShowProjects = useCallback((v: boolean) => updateField('showProjects', v), [updateField]);

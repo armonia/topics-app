@@ -11,7 +11,7 @@
 // Il contratto della board sta in `shared/board.ts`, dichiarato UNA volta e
 // letto dai due lati del filo: `export … from` ri-esporta ma non porta i nomi
 // in scope locale, e qui sotto servono, quindi l'import gemello non è ridondante.
-export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, parseQuestionBlocks, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
+export { MAX_FANOUT, TASK_STATUSES, PARKED_STOPPED, PARKED_WAITED_OUT, ciVerdictMissing, isAgentWorking, isThreadSpeech, parseStatusEvent, hasPlanApproveOption, parseQuestionBlock, showsLandingDebt, showsDeployProposal, splitDeliverySummary } from '../../../shared/board';
 import type { MachinePayment } from '../../../shared/usage-amount';
 // The board's columns (`shared/workflow.ts`): which ones, and which a card is in.
 import type { CardWorkFields } from '../../../shared/work-measure';
@@ -101,7 +101,7 @@ import { serverHttpBase, apiFetch } from './shell/net';
 import type { GestureInit } from './shell/personGesture';
 import type { CardOwnership, Step, StepChoices, StepOwner } from '../../../shared/step-owners';
 import type { CardReviewPlace } from '../../../shared/review-place-field';
-import type { CardAsks } from '../../../shared/open-questions';
+import type { AskKind, CardAsks } from '../../../shared/open-questions';
 import type { DiffRevs } from '../../../shared/diff-revs';
 import type { ChangeSet, ChangeSetFile } from '../../../shared/change-set';
 
@@ -184,11 +184,12 @@ export const STATUS_GLYPH_PX = 14;
  * Cause diverse = decisioni diverse per il reviewer — perciò testi diversi e non
  * un generico "chiuso dal sistema".
  */
-export const SYSTEM_DELIVERY_REASON: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children', string> = {
+export const SYSTEM_DELIVERY_REASON: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | 'pr_closed', string> = {
   retries_exhausted: 'board.systemDelivery.retriesExhausted',
   model_refused: 'board.systemDelivery.modelRefused',
   fanout: 'board.systemDelivery.fanout',
   parked_children: 'board.systemDelivery.parkedChildren',
+  pr_closed: 'board.systemDelivery.prClosed',
 };
 
 /** Il testo giusto per una consegna di sistema, causa nota o meno. */
@@ -213,11 +214,12 @@ export function systemDeliveryNote(reason: BoardTask['deliveredReason'], tr: Tra
  * esiste. Il segnale che vale — «nessun agente ha dichiarato di aver finito» —
  * resta intero: cambia la parola, non il chip.
  */
-const SYSTEM_DELIVERY_CHIP: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children', string> = {
+const SYSTEM_DELIVERY_CHIP: Record<'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | 'pr_closed', string> = {
   retries_exhausted: 'board.systemDelivery.chip.retriesExhausted',
   model_refused: 'board.systemDelivery.chip.modelRefused',
   fanout: 'board.systemDelivery.chip.fanout',
   parked_children: 'board.systemDelivery.chip.parkedChildren',
+  pr_closed: 'board.systemDelivery.chip.prClosed',
 };
 
 /**
@@ -765,8 +767,22 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   stage?: string | null;
   /** The question for the person the delivery carried. */
   humanAsk?: string;
+  /** The answers offered beside `humanAsk`: a card draws them as buttons. */
+  humanAskOptions?: string[];
+  /** The question in one sentence, what a yes does, what kind of thing it is and what it goes with. */
+  humanAskShort?: string;
+  humanAskYes?: string;
+  humanAskKind?: AskKind;
+  humanAskTopic?: string;
+  humanAskBy?: string;
+  /** Who asked `humanAsk` (`humanAskBy` is who said its fields): an agent, or null for an automatic notice. */
+  humanAskAuthor?: 'agent' | null;
+  /** Its question cannot be read in a list: until when the card is put aside for it (ISO). */
+  unclearUntil?: string;
   /** The class it was asked under (`shared/ask-class.ts`); `system` is the board's own. */
   humanAskClass?: string | null;
+  /** Set on this device, never by the server: answered here, the server has not said so yet (`setAnsweredCards`). */
+  answeredHere?: boolean;
   /** Who decided the work goes to main ('human' | 'auto'): the card is in, or will return to, the CI phase. */
   landIntent?: "human" | "auto";
   landIntentCommit?: string;
@@ -776,6 +792,8 @@ export interface BoardTask extends CardWorkFields, CardAsks {
   effort?: string | null;
   /** Root task this one is gated on — the dispatcher won't start it until that task is done. */
   blockedByTaskId: string | null;
+  /** The pull request this card waits to see merged. */
+  blockedByPr?: number | null;
   /** Lo stesso bloccante risolto dal server (titolo + stato + archiviato). È la
    *  fonte del chip «in attesa di»: la lista fetchata non lo contiene sempre.
    *  null = nessun link, o la riga puntata non esiste più. */
@@ -865,7 +883,7 @@ export interface BoardTask extends CardWorkFields, CardAsks {
    *  male che qualcuno deve guardare, e sotto può non esserci un deliverable. */
   deliveredBy: 'agent' | 'human' | 'system' | null;
   /** Perché, quando `deliveredBy === 'system'`. La prosa sta nel thread. */
-  deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | null;
+  deliveredReason: 'retries_exhausted' | 'model_refused' | 'fanout' | 'parked_children' | 'pr_closed' | null;
   /** Chi ha chiuso la card l'ultima volta: 'human' = una decisione di Attilio
    *  (approvazione o trascinamento) e un agent non la riapre. */
   doneActor: 'human' | 'agent' | 'system' | null;

@@ -74,6 +74,9 @@ pub struct LiveInputs {
     /// Boxed: most of the subjects held have none.
     pub card: Option<Box<LiveCard>>,
     pub turn_open: bool,
+    /// When the open turn began. `SavedRow::since` cannot say it: a chat with a wait
+    /// of its own stays `working` between its turns, for days.
+    pub turn_since: Option<String>,
     pub background_grace: bool,
 }
 

@@ -18,7 +18,7 @@ use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension};
 use topics_server_core::{Ctx, Reply};
 use topics_server_agents_around::terminals::terminal_bridge_socket;
-use topics_server_metering::machine::fleet::{own_cpu_ms, Fleet};
+use topics_server_metering::machine::fleet::{own_cpu_ms, proc_disk_bytes, Fleet};
 use topics_server_metering::money::api::{backfill_card_actions, unknown_priced_models};
 use topics_server_providers::registry::small::NATIVE_USAGE;
 use topics_server_system_around::api::{author_for_sender, merge_channel_person, parse_sender, sender_allowed};
@@ -228,7 +228,7 @@ fn sample_card_weights(app: &Arc<App>) {
         .into_iter()
         .map(|l| CardLoadSample { task_id: l.task_id, mem_mb: l.mem_mb, cpu_pct: l.cpu_pct, pids: l.pids })
         .collect();
-    weights.lock().unwrap_or_else(PoisonError::into_inner).note_sample(&loads, sources.table_at(), spent, now_ms());
+    weights.lock().unwrap_or_else(PoisonError::into_inner).note_sample(&loads, sources.table_at(), spent, now_ms(), &proc_disk_bytes);
 }
 
 fn not_wired(what: &str) -> Response {

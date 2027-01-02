@@ -191,11 +191,3 @@ pub async fn drive_outcome(port: &impl IntakePort, seam: &mut impl StreamSeam, t
     }
 }
 
-/// The outer `catch`: a synchronous failure while setting the send up. The
-/// answer is still the SSE stream; this writes into it.
-pub async fn setup_failed(port: &impl IntakePort, seam: &mut impl StreamSeam, turn: &TurnScope, partial_id: &str, error: &str) {
-    port.unregister_stream_handler(&turn.topic_provider.name, &turn.session_key);
-    seam.set_finalized();
-    let sentence = seam.close_turn_with_failure(error, partial_id);
-    end_in_error(seam, sentence).await;
-}

@@ -1,3 +1,4 @@
+import '../../lib/i18n-system-health-words';
 import { useCallback, useEffect, type RefObject } from 'react';
 import type { Topic, ChatMessage, CompactionMarker, UpdateTopicRequest } from '../../types';
 import type { SendMessageOptions } from '../../hooks/useChat';

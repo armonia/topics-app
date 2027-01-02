@@ -314,11 +314,18 @@ pub enum Release {
     KeepStatus,
 }
 
+pub type MergedPullsOfEach = std::collections::HashMap<String, Result<Vec<MergedPull>, String>>;
+
 /// GitHub, for the branches a squash merge left behind. A lookup that fails is an
 /// `Err`: it proves nothing.
 pub trait MergedPullPorts: Send + Sync {
     /// The merged pull requests of one branch, newest first.
     fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<MergedPull>, String>;
+    /// `merged_pulls_of` for many branches in one lookup, each answer as if asked
+    /// alone. A branch the map lacks is asked on its own.
+    fn merged_pulls_of_each(&self, _repo: &Path, _branches: &[String]) -> MergedPullsOfEach {
+        MergedPullsOfEach::new()
+    }
     /// Every merged pull request of the repository, by head branch.
     fn merged_pulls(&self, repo: &Path) -> Result<MergedPullsByBranch, String>;
     /// `git fetch origin`, best effort: the clone may lack a merge commit.

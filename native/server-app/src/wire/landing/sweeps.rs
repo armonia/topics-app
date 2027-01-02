@@ -19,7 +19,7 @@ use topics_server_landing::history::carried::OutsideMain;
 use topics_server_landing::api::LandingState;
 use topics_server_landing::history::delivery_ref_keep::{keep_delivery_commit, prune_delivery_refs, DeliveryRefLife};
 use topics_server_landing::history::land_carry::prune_land_carry_refs;
-use topics_server_landing::history::landing_audit_pass::{run_landing_audit, AuditWiring};
+use topics_server_landing::history::landing_audit_pass::{audit_one_landing, run_landing_audit, AuditWiring};
 use topics_server_landing::history::landing_candidates::list_landing_audit_candidates;
 use topics_server_landing::history::publish_delivery_branch::MergedTip;
 use topics_server_landing::history::merged_pr_settle::{close_card_merged_on_github, merged_pr_is_cards, settle_merged_pull_requests, MergedPrCandidate};
@@ -86,6 +86,15 @@ impl Sweeps {
         if let Err(error) = done {
             eprintln!("[landing] {pass:?} fallito {error}"); // allow-italian: the line Bun logs
         }
+    }
+
+    fn wiring(&self) -> AuditWiring<'_> {
+        AuditWiring { runner: self.desk.runner().as_ref(), repos: &self.desk.host, text: &self.desk.host, board: self, projects: self, memory: &self.judged }
+    }
+
+    /// The verdict on one card, for a land that did not see its own outcome. Blocks.
+    pub(super) fn audit_card(&self, task_id: &str) {
+        audit_one_landing(&self.wiring(), task_id);
     }
 
     fn read<T>(&self, query: impl FnOnce(&Connection) -> topics_server_core::rusqlite::Result<T>) -> Option<T> {
@@ -264,13 +273,11 @@ impl CardPullRequests for Sweeps {
 
 impl BootPasses for Sweeps {
     fn audit(&self) {
-        let runner = self.desk.runner().as_ref();
-        let wiring = AuditWiring { runner, repos: &self.desk.host, text: &self.desk.host, board: self, projects: self, memory: &self.judged };
         let list = || {
             let now = js::iso_time(js::now_ms());
             self.app.ctx.db.read_blocking(|db| Ok(list_landing_audit_candidates(db, &now))).map_err(|e| e.to_string())?
         };
-        run_landing_audit(&wiring, &list);
+        run_landing_audit(&self.wiring(), &list);
     }
     fn projects(&self) -> Vec<String> {
         self.read(|db| column(db, "SELECT path FROM projects WHERE archived = 0")).unwrap_or_default()

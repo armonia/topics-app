@@ -1,7 +1,8 @@
 ### Requirement: WORKTREE-22 — A closed card takes its folders with it
 
 Every card SHALL have an evidence folder of its own, named to the agent in the kickoff of a card that runs on
-this machine. When a card becomes `done` or is archived the system SHALL remove, within a minute and without
+this machine and again in every message that resumes it. Whatever asks the agent for a file (a preview, an attachment, a
+picture of a question) SHALL name that folder and not the media folder alone, where nobody takes files away. When a card becomes `done` or is archived the system SHALL remove, within a minute and without
 any timed job, the checkouts the card worked in and its evidence folder, through the Trash and never by a
 plain deletion. The branch SHALL stay. A checkout SHALL stay whole when its work is not on the remote, merged locally
 or not, when it holds an unsaved change or a file only it has, when a process is inside it, or when it

@@ -136,6 +136,10 @@ impl RuntimeHost for Host {
         }
     }
 
+    fn default_model(&self, provider: Option<&str>) -> Option<String> {
+        self.inner.upgrade()?.server.default_model(provider)
+    }
+
     fn machine_room(&self) -> Option<ChildRoom> {
         self.inner.upgrade()?.server.machine_room()
     }

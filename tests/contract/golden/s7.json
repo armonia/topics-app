@@ -1121,6 +1121,7 @@
    "dispatchWeight": "null",
    "doneActor": "null",
    "effort": "null",
+   "humanAskAuthor": "null",
    "id": "string",
    "kanbanOrder": "number",
    "labels": [],

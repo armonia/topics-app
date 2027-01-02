@@ -906,7 +906,23 @@ async fn disk_auto(Extension(m): St, ctx: Ctx, method: Method, uri: Uri, headers
     if method != Method::PUT || !is_entry_id(&id) {
         return not_found();
     }
-    let Some(on) = read_json(&body).as_ref().and_then(|b| b["auto"].as_bool()) else {
+    let asked = read_json(&body);
+    if let Some(hours) = asked.as_ref().and_then(|b| b.get("quietHours")) {
+        let chosen = hours.as_f64().filter(|h| h.fract() == 0.0 && (1.0..=720.0).contains(h));
+        let (Some(hours), true) = (chosen, asked.as_ref().is_some_and(|b| b.get("auto").is_none())) else {
+            return answer(400, json!({ "error": "quietHours must be a whole number from 1 to 720, alone" }));
+        };
+        if let Some(refused) = not_the_person(&m, &ctx, &method, &uri, &headers, &body, "choosing when disk space is freed") {
+            return refused;
+        }
+        return match m.disk.set_quiet_hours(&id, hours as u64) {
+            Ok(true) => ok(m.disk.state()),
+            Ok(false) => disk_refusal(Choice::NotSaved),
+            Err("unknown") => disk_refusal(Choice::Unknown),
+            Err(word) => answer(409, json!({ "error": word })),
+        };
+    }
+    let Some(on) = asked.as_ref().and_then(|b| b["auto"].as_bool()) else {
         return answer(400, json!({ "error": "auto must be true or false" }));
     };
     // Turning one off removes nothing and stays open.
@@ -974,66 +990,4 @@ pub async fn repository_key_of_folder(path: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod disk_tests {
-    use super::*;
-    use topics_server_system_around::security::person_key::PersonKeys;
-
-    /// `disk-space-clear.test.ts`: turning an entry on and "free now" are the
-    /// person's; turning one off stays open. Only ids that start nothing and
-    /// write nothing are used: the service here sees the real machine.
-    ///
-    /// The key store is named by the test: on macOS the installed one sits behind
-    /// the root anchor, where the interface alone is never the person.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn the_gestures_that_remove_files_are_the_persons() {
-        let app = crate::wire::nodes::test_app("disk-gate");
-        app.services.put(Arc::new(PersonKeys::new(app.ctx.home.clone(), None, None)));
-        let m = app.services.find::<Machines>().expect("machines");
-        let interface = || {
-            let mut headers = HeaderMap::new();
-            headers.insert("x-topics-action-origin", HeaderValue::from_static("interface"));
-            headers
-        };
-        let mut agent = interface();
-        agent.insert("x-agent-token", HeaderValue::from_str(&"a".repeat(64)).expect("header"));
-        let ask = |method: Method, id: &str, headers: HeaderMap, body: &str| {
-            let (m, ctx, id, body) = (m.clone(), app.ctx.clone(), id.to_string(), Bytes::from(body.to_string()));
-            let clear = method == Method::POST;
-            async move {
-                let path = format!("/api/disk-space/entries/{id}{}", if clear { "/clear" } else { "" });
-                let uri: Uri = path.parse().expect("uri");
-                if clear {
-                    disk_clear(Extension(m), ctx, method, uri, headers, Path(id), body).await.status().as_u16()
-                } else {
-                    disk_auto(Extension(m), ctx, method, uri, headers, Path(id), body).await.status().as_u16()
-                }
-            }
-        };
-        for headers in [HeaderMap::new(), agent.clone()] {
-            assert_eq!(ask(Method::POST, "npm", headers.clone(), "").await, 403);
-            assert_eq!(ask(Method::PUT, "npm", headers, r#"{"auto":true}"#).await, 403);
-        }
-        // The safe direction is open to anyone (an unknown id writes nothing).
-        assert_eq!(ask(Method::PUT, "nope", agent, r#"{"auto":false}"#).await, 404);
-        assert_eq!(ask(Method::PUT, "npm", interface(), r#"{"auto":"yes"}"#).await, 400);
-        assert_eq!(ask(Method::PUT, "npx", interface(), r#"{"auto":true}"#).await, 409);
-        assert_eq!(ask(Method::POST, "nope", interface(), "").await, 404);
-        assert_eq!(ask(Method::POST, "npx", interface(), "").await, 409);
-        assert_eq!(ask(Method::POST, "Npm", interface(), "").await, 404);
-    }
-
-    /// Behind the root anchor (macOS) with no key enrolled, a click of the
-    /// interface is not enough. Run on every system.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn behind_the_root_anchor_the_interface_alone_frees_nothing() {
-        let app = crate::wire::nodes::test_app("disk-gate-anchored");
-        let anchor = app.ctx.home.join("anchor/person-key.pub");
-        app.services.put(Arc::new(PersonKeys::new(app.ctx.home.clone(), Some(anchor), None)));
-        let m = app.services.find::<Machines>().expect("machines");
-        let mut headers = HeaderMap::new();
-        headers.insert("x-topics-action-origin", HeaderValue::from_static("interface"));
-        let uri: Uri = "/api/disk-space/entries/npx/clear".parse().expect("uri");
-        let answered = disk_clear(Extension(m), app.ctx.clone(), Method::POST, uri, headers, Path("npx".into()), Bytes::new()).await;
-        assert_eq!(answered.status().as_u16(), 403);
-    }
-}
+mod disk_tests;

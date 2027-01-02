@@ -180,6 +180,7 @@
    "messages": 1,
    "name": "Chat gone",
    "openCards": [],
+   "ownTrash": true,
    "runningSubagents": 0,
    "subagents": 0,
    "token": "<hex>",

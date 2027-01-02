@@ -508,7 +508,11 @@ impl Nodes {
             if confined {
                 self.confined(call, &id)?;
             }
-            return self.read_run(call);
+            let mut answer = self.read_run(call)?;
+            if tail.is_empty() && !confined {
+                self.add_doing(&id, &mut answer);
+            }
+            return Ok(answer);
         }
         if method != "DELETE" || !tail.is_empty() {
             return Ok(unclaimed());
@@ -558,6 +562,22 @@ impl Nodes {
             return Ok(passthrough(&reply.body, reply.status));
         }
         Ok(json_answer(200, json!({ "ok": true, "runId": id })))
+    }
+
+    /// The board's live line of a run at work. Memory of this process, so it is not
+    /// in the report built from the database; without it the report still goes.
+    fn add_doing(&self, id: &str, answer: &mut Answer) {
+        let Body::Json(Value::Object(report)) = &mut answer.body else { return };
+        if answer.status != 200 || report.get("status").and_then(Value::as_str) != Some("in_progress") {
+            return;
+        }
+        match self.host.run_doing(id) {
+            Ok(Some(doing)) => {
+                report.insert("doing".into(), doing);
+            }
+            Ok(None) => {}
+            Err(NotWired(missing)) => eprintln!("[nodes] what run {id} is doing: not wired: {missing}"),
+        }
     }
 
     fn read_run(&self, call: &Call) -> Routed {

@@ -433,6 +433,7 @@ impl RemoteNodeLane {
         }
         node.fails = 0;
         node.setup_fails = 0;
+        node.doing = report["doing"].clone();
         self.ports.breaker_success("hang", &node.machine_id);
         if !node.primed && status == "review" && self.is_previous_delivery(task_id, &report) {
             if self.retire_previous_mirror(task_id, node).await {

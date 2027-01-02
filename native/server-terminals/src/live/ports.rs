@@ -23,6 +23,8 @@ use topics_server_claude_code::turn::session::{cleanup_mcp_config_for_session, w
 use topics_server_core::rusqlite::params_from_iter;
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::{dirs, js};
+use topics_server_fleet::api::processes::identify_bridge_process;
+use topics_server_fleet::wiring::Processes;
 use topics_server_shared::server::{child_env, low_priority, subagent_store};
 use topics_server_shared::utils::path_env;
 use topics_server_system_around::processes::bridge as system;
@@ -120,6 +122,14 @@ impl BlockingWrite for topics_server_core::Db {
     }
 }
 
+/// Who holds the socket of the bridge, which one it is and since when: it
+/// outlives the server, so its age is not the server's. Asked off the async threads.
+fn bridge_holder(lsof: &str, socket: &str) -> Option<(i64, String, String)> {
+    let runtime = tokio::runtime::Handle::try_current().ok()?;
+    let found = runtime.block_on(identify_bridge_process(&Processes, lsof, socket, std::process::id(), None, cfg!(windows)))?;
+    Some((i64::from(found.pid), found.implementation.to_string(), found.started_at))
+}
+
 /// What the bridge client asks of the rest of the server.
 pub(super) struct BridgeSide {
     terminals: Weak<Terminals>,
@@ -174,8 +184,8 @@ impl BridgeHost for BridgeSide {
         env.into_iter().collect()
     }
 
-    fn identify_bridge(&self, _socket: &str) -> Option<(i64, String, String)> {
-        None
+    fn identify_bridge(&self, socket: &str) -> Option<(i64, String, String)> {
+        bridge_holder(if cfg!(target_os = "macos") { "/usr/sbin/lsof" } else { "lsof" }, socket)
     }
 
     fn on_bridge_message(&self, frame: Value) {
@@ -600,3 +610,30 @@ impl SessionCreatePorts for Terminals {
     }
 }
 
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// @covers TERM-BRIDGE-AGE-01
+    #[test]
+    fn the_bridge_says_its_process_and_since_when() {
+        let mut bridge = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let lsof = std::env::temp_dir().join(format!("bridge-holder-{}", std::process::id()));
+        std::fs::write(&lsof, format!("#!/bin/sh\necho {}\n", bridge.id())).unwrap();
+        std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // As in the server: a runtime of this thread alone would never move what `block_on` waits for.
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
+        let found = {
+            let _inside = runtime.enter();
+            bridge_holder(lsof.to_str().unwrap(), "/tmp/any.sock")
+        };
+        let _ = (bridge.kill(), bridge.wait(), std::fs::remove_file(&lsof));
+        let (pid, implementation, since) = found.expect("the holder of the socket");
+        assert_eq!((pid, implementation.as_str()), (i64::from(bridge.id()), "unknown"));
+        let age = js::now_ms() - date_ms(&since).unwrap();
+        assert!((0..60_000).contains(&age), "{since}");
+    }
+}

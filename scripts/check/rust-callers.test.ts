@@ -1,6 +1,6 @@
 /**
  * The scan that finds the Rust code no program reaches, on small sources.
- * @covers KANBAN-15
+ * @covers GATE-51
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -45,6 +45,41 @@ describe("what no program reaches", () => {
 
   test("a crate that cannot see another does not call it", () => {
     expect(darkOf({ "app/main.rs": "fn main() { stop(); } fn stop() {}", "engine/lib.rs": "pub fn stop() {}" }, { app: [], engine: [] })).toEqual(["engine::stop"]);
+  });
+});
+
+describe("the questions nobody answers", () => {
+  const crate = (name: string, uses: string[]): Crate => ({ name, dir: name, uses: new Set(uses), files: [name === "app" ? "app/main.rs" : `${name}/lib.rs`] });
+  const unwiredIn = (crates: Crate[], sources: Record<string, string>) => scan(crates, new Set(["app/main.rs"]), (file) => sources[file]!).unwired.map((fn) => fn.id);
+  const unwiredOf = (host: string, port = "fn landed(&self) -> bool { false } fn said(&self);", asks = "if p.landed() { p.said(); }") =>
+    unwiredIn([crate("app", ["engine"]), crate("engine", [])], {
+      "app/main.rs": `use engine::{run, Port}; struct Host; impl Port for Host { ${host} } fn main() { run(&Host); }`,
+      "engine/lib.rs": `pub trait Port { ${port} } pub fn run(p: &impl Port) { ${asks} }`,
+    });
+  const said = "fn said(&self) { print(); }";
+
+  test("a standard answer of no that the product never replaces is named, one it replaces is not", () => {
+    expect(unwiredOf(said)).toEqual(["engine::Port::landed"]);
+    expect(unwiredOf(`${said} fn landed(&self) -> bool { probe() }`)).toEqual([]);
+  });
+
+  test("an answer the product writes as nothing is an empty hook too, a work whose result is thrown away is not", () => {
+    expect(unwiredOf(`${said} fn landed(&self) -> bool { let _ = self; false }`)).toEqual(["engine::Port::landed"]);
+    expect(unwiredOf("fn said(&self) { let _ = db.execute(1); } fn landed(&self) -> bool { true }")).toEqual([]);
+    expect(unwiredOf("#[cfg(unix)] fn said(&self) { print(); } #[cfg(windows)] fn said(&self) {} fn landed(&self) -> bool { true }")).toEqual([]);
+  });
+
+  test("what nobody asks is a dark function, not an empty hook; a yes is an answer", () => {
+    expect(unwiredOf(said, undefined, "p.said();")).toEqual([]);
+    expect(unwiredOf(said, "fn landed(&self) -> bool { true } fn said(&self);")).toEqual([]);
+  });
+
+  test("two traits of one name are not mixed up", () => {
+    expect(unwiredIn([crate("app", ["engine", "other"]), crate("engine", []), crate("other", [])], {
+      "app/main.rs": "use engine::{run, Port}; use other::Port as Second; struct A; impl Port for A { fn landed(&self) -> bool { probe() } } struct B; impl Second for B { fn room(&self) -> u8 { 1 } } fn main() { run(&A); other::go(&B); }",
+      "engine/lib.rs": "pub trait Port { fn landed(&self) -> bool { false } } pub fn run(p: &impl Port) { p.landed(); }",
+      "other/lib.rs": "pub trait Port { fn room(&self) -> u8 { 0 } fn full(&self) -> bool { false } } pub fn go(p: &impl Port) { p.room(); p.full(); }",
+    })).toEqual(["other::Port::full"]);
   });
 });
 

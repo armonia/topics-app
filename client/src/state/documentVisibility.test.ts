@@ -1,8 +1,9 @@
 /**
  * @covers RUNTIME-23
+ * @covers IDLE-09
  */
-import { describe, expect, test } from 'bun:test';
-import { startVisibleInterval, type VisibleIntervalEnv } from './documentVisibility';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { isDocumentVisible, startVisibleInterval, type VisibleIntervalEnv } from './documentVisibility';
 
 function createEnv(visible: boolean) {
   const listeners = new Set<() => void>();
@@ -57,5 +58,39 @@ describe('startVisibleInterval', () => {
     env.setVisible(true);
     expect(env.timers.size).toBe(0);
     expect(calls).toBe(0);
+  });
+});
+
+describe('a window the shell says nobody can see (IDLE-09)', () => {
+  const g = globalThis as { document?: unknown; window?: unknown; __topicsWindowUnseen?: boolean };
+  const real = { document: g.document, window: g.window };
+  afterEach(() => {
+    for (const key of ['document', 'window'] as const) {
+      if (real[key] === undefined) delete g[key]; else g[key] = real[key];
+    }
+    delete g.__topicsWindowUnseen;
+  });
+
+  test('periodic reads stop while it is covered and read once on return, the live channel goes on', async () => {
+    g.document = Object.assign(new EventTarget(), { hidden: false });
+    const shell = new EventTarget();
+    g.window = shell;
+    const tell = (unseen: boolean) => {
+      g.__topicsWindowUnseen = unseen;
+      shell.dispatchEvent(new Event('topics:window-unseen'));
+    };
+    let reads = 0;
+    const stop = startVisibleInterval(() => { reads += 1; }, 5);
+    try {
+      tell(true);
+      await Bun.sleep(40);
+      expect(reads).toBe(0);
+      // What writes the live frames in asks this, and WebKit keeps the page running.
+      expect(isDocumentVisible()).toBe(true);
+      tell(false);
+      expect(reads).toBe(1);
+    } finally {
+      stop();
+    }
   });
 });

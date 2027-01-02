@@ -79,7 +79,7 @@ async function delivered(request: APIRequestContext, title: string, branch = fal
   return {
     task, detail,
     ask: async (content: string, options: string[]) => {
-      const res = await request.post(`${agent}/comments`, { data: { content, options } });
+      const res = await request.post(`${agent}/comments`, { data: { content, options, humanAskShort: content, humanAskYes: 'La versione entra.' } });
       expect(res.ok(), await res.text()).toBe(true);
     },
     status: async () => ((await (await request.get(detail)).json()) as { task: { status: string } }).task.status,
@@ -127,7 +127,8 @@ for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) 
 
     await box.getByTestId('open-question-option').filter({ hasText: 'Sì' }).click();
     const said = drawer.getByTestId('task-answer-stale').last();
-    await expect(said).toHaveText(SUPERSEDED);
+    // A choice leaves 8 seconds after the press (`HOLD_MS`): only then can the server say the question is over.
+    await expect(said).toHaveText(SUPERSEDED, { timeout: 20_000 });
     await expect(said, 'the sentence is in view, whole').toBeInViewport({ ratio: 1 });
     await expect(box).toContainText('seconda versione', { timeout: 15_000 });
     expect(await card.status(), 'the yes merged nothing').toBe('review');
@@ -153,14 +154,14 @@ test('a card not redrawn yet: «Landa su main» of a replaced question orders no
   test.info().annotations.push({ type: 'spec', description: 'OUTBOUND-03' });
   await resetPaneStore(request, []);
   const card = await delivered(request, `Card ferma ${test.info().retry}`, true);
-  await card.ask('La unisco?', ['Landa su main', 'Non adesso']);
+  await card.ask('Unisco questa versione della pagina?', ['Landa su main', 'Non adesso']);
   const held = await hold(page);
   await openSceneBoard(page, 'all');
   const face = page.getByTestId('kanban-board').locator(`[data-task-card="${card.task}"]`);
   const button = face.getByTestId('review-answers').getByRole('button', { name: /Landa su main/ });
   await expect(button).toBeVisible({ timeout: 30_000 });
   held.on = true;
-  await card.ask('La unisco, ora che è cambiata?', ['Landa su main', 'Non adesso']);
+  await card.ask('Unisco la versione che è cambiata?', ['Landa su main', 'Non adesso']);
   await shot(page, 'card-before');
   // The land cannot be undone: the card holds it for a few seconds before it leaves, with the question seen now.
   const sent = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/tasks/${card.task}/land`), { timeout: 30_000 });

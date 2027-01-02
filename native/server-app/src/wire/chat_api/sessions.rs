@@ -4,6 +4,7 @@
 
 mod child_weight;
 mod ports;
+pub(super) use ports::register_chat_project;
 
 use std::sync::Arc;
 

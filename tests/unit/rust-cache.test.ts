@@ -10,6 +10,7 @@
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { CAP, type Entry, family, MAIN, plan } from "../../scripts/ci-cache-prune";
 
 type Step = { id?: string; uses?: string; if?: string; with?: Record<string, string>; run?: string };
 type Job = { "runs-on"?: string; steps?: Step[]; strategy?: { matrix?: { os?: string[] | string } } };
@@ -121,5 +122,117 @@ describe("an entry only its own scope can read does not take the quota of main",
     const m = CHECK.replace('save-if: "false"', 'save-if: "true"');
     expect(m).not.toBe(CHECK);
     expect(quotaGaps(CI, CHANNELS, SIDECAR, m)).toContain("the Mac check saves on a pull request");
+  });
+});
+
+/**
+ * the pruner deletes by value before GitHub evicts by last read. The list is the one the runs of 01/01/2027 saved
+ * (keys, refs, sizes and times read from their logs), and the refs below were already gone that evening.
+ */
+describe("the entries are deleted by order of value", () => {
+  const SAVED = JSON.parse(read("tests/fixtures/ci-cache-entries.json")) as Entry[];
+  const DEAD = new Set(
+    SAVED.map((e) => e.ref).filter((r) => r.includes("/gh-readonly-queue/") || r.endsWith("before-3-last") || r.endsWith("final-3-0")),
+  );
+  const MAC = "v0-rust-tauri-macos-latest-";
+  const macOfMain = (list: Entry[]) =>
+    list.filter((e) => e.ref === MAIN && e.key.startsWith(MAC)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]!;
+  const ids = (list: Entry[], dead = DEAD) => plan(list, dead).map((d) => d.entry.id);
+  const entry = (id: number, key: string, gb: number, ref = MAIN, day = 1): Entry => {
+    const at = `2027-01-0${day}T00:00:00Z`;
+    return { id, ref, key, size_in_bytes: gb * 1e9, created_at: at, last_accessed_at: at };
+  };
+
+  it("keeps the newest Mac and Playwright entries of main on the real list, and drops the older Mac one", () => {
+    const doomed = new Set(ids(SAVED));
+    expect(doomed.has(macOfMain(SAVED).id)).toBe(false);
+    const older = SAVED.filter((e) => e.ref === MAIN && e.key.startsWith(MAC) && e.id !== macOfMain(SAVED).id);
+    expect(older.length).toBeGreaterThan(0);
+    for (const e of older) expect(doomed.has(e.id)).toBe(true);
+    for (const e of plan(SAVED, DEAD).filter((d) => d.tier !== "b")) {
+      expect(e.entry.ref === MAIN && e.entry.key.startsWith("playwright-")).toBe(false);
+    }
+  });
+
+  it("keeps them when they are the least read and everything else is over the cap", () => {
+    const list = [
+      entry(1, `${MAC}Darwin-x64-7e9a58cf-8800106f`, 0.9),
+      entry(2, `playwright-v2-X64-ubuntu24-20261129.29.1-chromium-${"a".repeat(64)}`, 0.6),
+      entry(3, "v0-rust-macos-latest-build-Darwin-x64-2259bfeb-2d49c7d0", 12, MAIN, 2),
+    ];
+    expect(ids(list, new Set())).toEqual([3]);
+  });
+
+  it("keeps the entries of the release branch until main has the key or the branch is gone", () => {
+    const kept = "refs/heads/topics/rust-port";
+    const list = [entry(1, "v0-rust-parity-parity-Linux-x64-15d7adf4-2d49c7d0", 11, kept)];
+    expect(ids(list, new Set())).toEqual([]);
+    expect(ids(list, new Set([kept]))).toEqual([1]);
+    expect(ids([...list, entry(2, list[0]!.key, 1)], new Set())).toEqual([1]);
+  });
+
+  it("keeps one copy of a key that carries the commit", () => {
+    const key = (sha: string) => `server-arm64-lines-202612224fe8-${"b".repeat(64)}-${sha.repeat(40)}`;
+    expect(family(key("c"))).toBe("server-arm64-lines");
+    expect(ids([entry(1, key("c"), 1), entry(2, key("d"), 1, MAIN, 2)], new Set())).toEqual([1]);
+  });
+
+  it("stops at the limit, channels before smoke", () => {
+    const list = [
+      entry(1, "v0-rust-ubuntu-latest-smoke-rust-Linux-x64-24d365c7-6eb81dbf", 4, MAIN, 1),
+      entry(2, `channels-Linux-${"e".repeat(64)}`, 1.4, MAIN, 2),
+      entry(3, "v0-rust-parity-parity-Linux-x64-15d7adf4-2d49c7d0", 4),
+    ];
+    expect(ids(list, new Set())).toEqual([2]);
+    expect(ids([...list, entry(4, "v0-rust-x-build-Linux-x64-15d7adf4-2d49c7d0", 1)], new Set())).toEqual([2, 1]);
+    expect(CAP).toBe(10e9);
+  });
+
+  function workflowGaps(text: string): string[] {
+    type W = Doc & {
+      on?: { workflow_run?: { workflows?: string[] }; schedule?: unknown[] };
+      permissions?: Record<string, string>;
+    };
+    const doc = parse(text) as W;
+    const out: string[] = [];
+    if (JSON.stringify(doc.permissions) !== '{"actions":"write"}') out.push("the token can do more than delete caches");
+    // A push to main has a ceiling of jobs at once: the run after the warmer, which starts on each one, covers it.
+    if (doc.on && "push" in doc.on) out.push("takes a machine on every push to main");
+    if (!doc.on?.schedule?.length) out.push("no hourly run");
+    for (const file of ["server-rs", "sidecar-smoke", "channels", "ci-cache-warm"]) {
+      const name = read(`.github/workflows/${file}.yml`).match(/^name: (.*)$/m)![1]!;
+      if (!doc.on?.workflow_run?.workflows?.includes(name)) out.push(`no run after ${name}`);
+    }
+    for (const job of Object.values(doc.jobs ?? {})) {
+      const checkout = job.steps?.find((s) => s.uses?.startsWith("actions/checkout@"));
+      if (checkout?.with?.ref !== "${{ github.event.repository.default_branch }}") out.push("runs code that is not of main");
+    }
+    return out;
+  }
+  const PRUNE = read(".github/workflows/ci-cache-prune.yml");
+  it("the workflow runs the code of main, with one permission", () => expect(workflowGaps(PRUNE)).toEqual([]));
+
+  it("mutation: a run on every push to main, red", () => {
+    const m = PRUNE.replace("  schedule:\n", "  push:\n    branches: [main]\n  schedule:\n");
+    expect(m).not.toBe(PRUNE);
+    expect(workflowGaps(m)).toContain("takes a machine on every push to main");
+  });
+
+  it("mutation: no run after the warmer, red", () => {
+    const m = PRUNE.replace(', "Warm the shared CI caches"', "");
+    expect(m).not.toBe(PRUNE);
+    expect(workflowGaps(m)).toContain("no run after Warm the shared CI caches");
+  });
+
+  it("mutation: a second permission, red", () => {
+    const m = PRUNE.replace("  actions: write\n", "  actions: write\n  contents: write\n");
+    expect(m).not.toBe(PRUNE);
+    expect(workflowGaps(m)).toContain("the token can do more than delete caches");
+  });
+
+  it("mutation: the checkout of the run that triggered it, red", () => {
+    const m = PRUNE.replace("ref: ${{ github.event.repository.default_branch }}", "ref: ${{ github.event.workflow_run.head_sha }}");
+    expect(m).not.toBe(PRUNE);
+    expect(workflowGaps(m)).toContain("runs code that is not of main");
   });
 });

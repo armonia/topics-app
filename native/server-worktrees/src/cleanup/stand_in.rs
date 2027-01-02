@@ -157,6 +157,12 @@ pub struct ScriptedHost {
     pub github_mute: Option<String>,
     #[serde(skip)]
     pub acts: Mutex<Vec<String>>,
+    /// How long the lookup of many branches takes.
+    #[serde(default)]
+    pub lookup_ms: u64,
+    /// One line per lookup on GitHub. Apart from `acts`: a lookup changes nothing.
+    #[serde(skip)]
+    pub lookups: Mutex<Vec<String>>,
 }
 
 impl ScriptedHost {
@@ -170,7 +176,15 @@ impl ScriptedHost {
 
 impl MergedPullPorts for ScriptedHost {
     fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<MergedPull>, String> {
+        self.lookups.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(format!("branch {branch}"));
         Ok(self.merged_pulls(repo)?.remove(branch).unwrap_or_default())
+    }
+    fn merged_pulls_of_each(&self, repo: &Path, branches: &[String]) -> MergedPullsOfEach {
+        self.lookups.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(format!("{} branches of {}", branches.len(), repo.display()));
+        std::thread::sleep(std::time::Duration::from_millis(self.lookup_ms));
+        let listed = self.merged_pulls(repo);
+        let of = |branch: &String| listed.clone().map(|mut all| all.remove(branch).unwrap_or_default());
+        branches.iter().map(|branch| (branch.clone(), of(branch))).collect()
     }
     fn merged_pulls(&self, _: &Path) -> Result<MergedPullsByBranch, String> {
         self.github_mute.clone().map_or_else(|| Ok(self.merged_pulls.clone()), Err)

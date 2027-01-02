@@ -9,8 +9,24 @@ use crate::ports::{IntakePort, ResolveError};
 /// The relay ignores those already heard. The stream half calls it when the
 /// request is over, however it ended.
 pub fn end_request(port: &impl IntakePort, turn: &TurnScope) {
-    if let (Some(carry), false) = (&turn.carry, turn.turn_started) {
+    if turn.turn_started {
+        return;
+    }
+    if let Some(carry) = &turn.carry {
         port.relay_not_carried(carry);
+    }
+    if let Some(results) = &turn.held_results {
+        port.held_results_lost(results);
+    }
+}
+
+/// The model has what this turn carries besides its own words.
+pub fn carried_heard(port: &impl IntakePort, turn: &TurnScope) {
+    if let Some(carry) = &turn.carry {
+        port.relay_heard(carry);
+    }
+    if let Some(results) = &turn.held_results {
+        port.held_results_heard(results);
     }
 }
 

@@ -433,6 +433,27 @@ fn a_pull_request_github_cannot_use_falls_back_to_the_local_merge() {
     assert_eq!(merges(&asked), 0);
 }
 
+/// LAND-37: two halves that touch the same file are never merged on the green of one of them.
+#[test]
+fn a_land_realigned_over_its_own_files_goes_back_to_its_checks() {
+    let moved = |theirs: &str, checks_again| {
+        World { github: LandViaPr::HeadDiffers, checks_again, ..World::default() }
+            .behind()
+            .answers("rev-parse --verify --quiet topics/card", 0, "01d")
+            .answers("diff --name-only --no-renames main...01d", 0, "client/it.ts\nclient/en.ts\n")
+            .answers("diff --name-only --no-renames 01d...main", 0, theirs)
+    };
+    let why = moved("client/it.ts\nREADME.md\n", Some(Ok(()))).refuses(None, Code::ChecksOnNewBase);
+    assert!(why.contains("stessi file (client/it.ts): rifaccio i controlli"), "{why}");
+    moved("client/it.ts\n", Some(Err("no network".into()))).refuses(None, Code::PullRequestLandFailed);
+    // Other files, or a pull request with no check to run again: as ever.
+    for world in [moved("README.md\n", Some(Ok(()))), moved("client/it.ts\n", None)] {
+        let (result, asked) = world.land(None);
+        merged(result);
+        assert_eq!(merges(&asked), 1);
+    }
+}
+
 #[test]
 fn a_requeue_is_said_on_the_card() {
     let github = LandViaPr::Queued { pr: 7, requeued: Some(Requeued { attempt: 1, max: 2, why: None }) };

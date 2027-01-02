@@ -91,7 +91,9 @@ async fn a_turn_streams_grants_permissions_and_is_remembered() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(log(&scratch).contains(r#""optionId":"once""#));
-    assert_eq!(deps.commands.commands_for(Some("chat:1"), "stub", None).unwrap().1, "session");
+    // @covers CMDUI-01: what the agent says it runs is in the list the «/» menu reads.
+    let menu = topics_server_shared::server::slash_command_source::engine_commands_for(Some("chat:1"), "stub", None).expect("the agent's commands");
+    assert_eq!((menu.from, menu.commands.is_empty()), ("session", false));
     assert_eq!(provider.default_model().as_deref(), Some("small"));
     assert_eq!(provider.list_models().await.unwrap().unwrap(), ["small", "big"]);
     assert_eq!(provider.owns_session("chat:1"), Some(true));

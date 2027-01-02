@@ -703,7 +703,7 @@ const PROC_PEC: KnowledgeDoc = {
   status: { text: 'Approvata', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
-    writtenBy: 'ag-pec', writtenAt: '2026-10-05', state: 'approved', approver: 'cn-protocollo', approvedAt: '2026-10-12', area: 'protocollo',
+    writtenBy: 'ag-pec', writtenAt: '2026-10-05', state: 'approved', approver: 'cp-protocollo', approvedAt: '2026-10-12', area: 'protocollo',
     flows: ['pontesempio-pec'], programs: ['PEC il gestore', 'CatastoPro', 'ContaPro'], // allow-italian: fixture data, shown as written
     time: 'circa 4 minuti a PEC', // allow-italian: fixture data, shown as written
     basedOn: 'le PEC protocollate nelle prime due settimane di ottobre', // allow-italian: fixture data, shown as written
@@ -772,7 +772,7 @@ const PROC_CROSSING: KnowledgeDoc = {
   status: { text: "scritta dall'agente, da approvare", tone: 'amber' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
-    writtenBy: 'ag-concessioni', writtenAt: '2026-11-04', state: 'draft', approver: 'cn-dg', area: 'tecnica',
+    writtenBy: 'ag-concessioni', writtenAt: '2026-11-04', state: 'draft', approver: 'cp-dg', area: 'tecnica',
     flows: ['pontesempio-concessioni'], programs: ['CatastoPro', 'MappePro', 'DisegnoPro', 'PEC il gestore', 'ContaPro'], // allow-italian: fixture data, shown as written
     time: "entro 30 giorni dall'istanza (esempio)", // allow-italian: fixture data, shown as written
     basedOn: "le richieste di attraversamento e di scarico dell'anno", // allow-italian: fixture data, shown as written
@@ -845,7 +845,7 @@ const PROC_REPORT: KnowledgeDoc = {
   status: { text: 'Approvata', tone: 'green' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
-    writtenBy: 'ag-polizia', writtenAt: '2026-09-10', state: 'approved', approver: 'cn-polizia', approvedAt: '2026-09-18', area: 'polizia',
+    writtenBy: 'ag-polizia', writtenAt: '2026-09-10', state: 'approved', approver: 'cp-polizia', approvedAt: '2026-09-18', area: 'polizia',
     flows: ['pontesempio-polizia'], programs: ['MappePro', 'ContaPro', 'SEND'], // allow-italian: fixture data, shown as written
     time: 'subito dopo il sopralluogo (esempio)', // allow-italian: fixture data, shown as written
     basedOn: 'i verbali notificati dell\'estate', // allow-italian: fixture data, shown as written
@@ -922,7 +922,7 @@ const PROC_IRRIGATION: KnowledgeDoc = {
   status: { text: "scritta dall'agente, da approvare", tone: 'amber' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
-    writtenBy: 'ag-irrigazione', writtenAt: '2026-11-05', state: 'draft', approver: 'cn-dg', area: 'irrigazione',
+    writtenBy: 'ag-irrigazione', writtenAt: '2026-11-05', state: 'draft', approver: 'cp-dg', area: 'irrigazione',
     flows: ['pontesempio-irrigazione'], programs: ['CatastoPro'], // allow-italian: fixture data, shown as written
     time: 'circa 6 minuti a richiesta', // allow-italian: fixture data, shown as written
     basedOn: "le richieste di turno dell'estate", // allow-italian: fixture data, shown as written
@@ -990,7 +990,7 @@ const PROC_APPEAL: KnowledgeDoc = {
   status: { text: "scritta dall'agente, da approvare", tone: 'amber' }, // allow-italian: fixture data, shown as written
   facts: [],
   procedure: {
-    writtenBy: 'ag-pec', writtenAt: '2026-11-03', state: 'draft', approver: 'cn-dg', area: 'legale',
+    writtenBy: 'ag-pec', writtenAt: '2026-11-03', state: 'draft', approver: 'cp-dg', area: 'legale',
     flows: ['pontesempio-pec'], programs: ['PEC il gestore', 'CatastoPro', 'LegalePro', 'ContaPro'], // allow-italian: fixture data, shown as written
     time: 'termine di 60 giorni dalla notifica del ricorso', // allow-italian: fixture data, shown as written
     basedOn: 'le controdeduzioni dei ricorsi già depositati', // allow-italian: fixture data, shown as written

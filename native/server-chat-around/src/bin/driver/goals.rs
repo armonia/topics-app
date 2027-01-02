@@ -480,6 +480,9 @@ impl WakeHost for Fake {
         }
         self.get("canWake")[agent].as_str().unwrap_or("wake").into()
     }
+    fn child_at_work(&self, _agent: &str) -> bool {
+        false
+    }
     fn paused_project(&self, _s: &str) -> Option<String> {
         self.flag("paused").then(|| "p1".into())
     }
@@ -544,7 +547,7 @@ async fn wake(script: &[Value]) -> Value {
         fake.apply(step);
         match str_of(&step["do"]) {
             "request" => {
-                let request = WakeRequest { id: step["id"].as_u64().unwrap_or(0), parent_session_key: str_of(&step["parent"]).into(), result: step["result"].clone(), row_written: step["rowWritten"] == true };
+                let request = WakeRequest { id: step["id"].as_u64().unwrap_or(0), parent_session_key: str_of(&step["parent"]).into(), result: step["result"].clone(), row_written: step["rowWritten"] == true, held: false };
                 parents.extend(sub.request(request));
             }
             "rows" => sub.write_queued_as_rows(str_of(&step["parent"])),

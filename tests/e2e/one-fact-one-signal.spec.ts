@@ -1,16 +1,16 @@
 /**
  * ONE FACT, ONE SIGNAL (LAYOUT-51): a question lights its row and its tab while the
- * agent works too, with the sign of work still by the name; a chat that waits says
- * for what, neutral, with the hourglass at its head and the words of the line over
- * its field; a shut project says the most urgent of what it holds.
+ * agent works too, with the sign of work still by the name; a chat that waits is one
+ * neutral line with the hourglass at its head, which says for what under the pointer, in
+ * the words of the line over its field; a shut project says the most urgent of what it holds.
  *
  * @covers LAYOUT-51, CHAT-WORK-02, ATTN-12
  */
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerPanes } from "./helpers/api-fixtures";
 import { attentionUpdated, sessionKeyOf } from "./helpers/attention";
-import { dropRowScene, openRowScene, QUESTION, RECIPES, ROWS, seedRowScene, type RowScene } from "./helpers/row-scene";
+import { dropRowScene, openRowScene, PHOTOS, QUESTION, RECIPES, ROWS, seedRowScene, SHOP, type RowScene } from "./helpers/row-scene";
 import { E2E_BASE } from "./helpers/test-server";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 
@@ -42,6 +42,8 @@ for (const view of [{ name: "288", width: 1440, height: 900, column: 288, touch:
       const page = await context.newPage();
       try {
         const live = await openRowScene(page, request, scene, { width: view.column, states: states() });
+        await expect(row(page, ROWS.still)).toHaveAttribute("data-row-state", "still");
+        const atRest = (await row(page, ROWS.still).boundingBox())!.height;
         for (const frame of verdicts()) live.send(frame);
 
         const going = row(page, ROWS.both);
@@ -66,8 +68,12 @@ for (const view of [{ name: "288", width: 1440, height: 900, column: 288, touch:
         }
         const waits = row(page, ROWS.still);
         await expect(waits).toHaveAttribute("data-row-state", "waiting");
-        await expect(waits.getByTestId("row-waits")).toHaveText(WAITS);
         await expect(lead(waits)).toHaveClass(/lucide-hourglass/);
+        // One line of words, as tall as a row at rest: what it waits for is the hourglass's to say.
+        await expect(waits.locator(".row-second")).toHaveCount(0);
+        await expect(waits).not.toContainText("Aspetta");
+        await expect(waits.getByRole("img", { name: `${ROWS.still} · ${WAITS}`, exact: true })).toHaveAttribute("title", `${ROWS.still} · ${WAITS}`);
+        expect((await waits.boundingBox())!.height, "as tall as it was at rest").toBeCloseTo(atRest, 1);
         expect(await ground(waits), "a wait has no colour").not.toBe(AMBER);
         await expect(waits.getByTestId("row-end")).not.toHaveAttribute("data-fill", /./);
 
@@ -88,6 +94,47 @@ for (const view of [{ name: "288", width: 1440, height: 900, column: 288, touch:
     });
   }
 }
+
+test("whoever waits has the hourglass: a pinned project, a pinned chat, a shut folder, a terminal", async ({ browser, request }, info) => {
+  const sidebar = (pinnedItems: string[]) => request.put(`${E2E_BASE}/api/ui-state/sidebar-state`, { data: { viewMode: "timeline", showArchived: false, expandedNodes: [], pinnedItems, pinnedLayout: [] } });
+  const FOLDER = "Foto e archivi";
+  const made = await request.post(`${E2E_BASE}/api/sidebar-folders`, { data: { name: FOLDER, items: [`project:${scene.path(PHOTOS)}`] } });
+  expect(made.status(), await made.text()).toBe(201);
+  const { folderId } = (await made.json()) as { folderId: string };
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  try {
+    const photos = scene.ids["Doppioni nella cartella estate"]!;
+    const background = [{ id: "b", kind: "bash", label: "build", startedAt: new Date().toISOString() }];
+    // The list of the terminals is staged: a machine that cannot open one draws the row all the same.
+    const name = "Server del negozio", terminalPane = { id: `terminal:${scene.terminal}`, type: "terminal", title: name };
+    const session = { id: scene.terminal, name, type: "claude-code", cwd: scene.path(SHOP), command: "claude", clients: 0, createdAt: new Date().toISOString() };
+    await seedProjectInnerPanes(request, scene.path(SHOP), [terminalPane]);
+    await page.route("**/api/terminal/sessions", (route) => route.request().method() === "GET" ? route.fulfill({ json: [session] }) : route.fallback());
+    const live = await openRowScene(page, request, scene, { width: 288, states: [...states(), attentionUpdated(`terminal:${scene.terminal}`, { state: "working", background })] });
+    await sidebar([`project:${scene.path(RECIPES)}`, scene.ids[ROWS.still]!]);
+    await page.reload();
+    const tile = (name: string) => page.getByTestId("pinned-tile").and(page.getByLabel(name, { exact: true }));
+    await expect(tile(RECIPES)).toBeVisible({ timeout: 30_000 });
+    const hour = { key: "time:2", kind: "time", label: "", at: new Date(Date.now() + 3 * 3_600_000).toISOString() };
+    for (const frame of [...verdicts(), { ...verdicts()[1]!, topicId: photos, state: { ...verdicts()[1]!.state, waits: [hour] } }]) live.send(frame);
+
+    const hourglass = (scope: Locator, says: string | RegExp) => scope.locator('[role="img"]:has(.lucide-hourglass)').and(page.getByTitle(says));
+    await expect(hourglass(tile(RECIPES), `${RECIPES} · In attesa`), "the tile of a project whose chat waits").toBeVisible({ timeout: 15_000 });
+    await expect(hourglass(tile(ROWS.still), `${ROWS.still} · ${WAITS}`), "the tile of a chat says for what").toBeVisible();
+    const fold = page.getByTestId(`folder-chevron-${FOLDER}`);
+    if ((await fold.getAttribute("aria-expanded")) === "true") await fold.click();
+    await expect(hourglass(page.getByTestId(`sidebar-folder-${FOLDER}`), `${FOLDER} · In attesa`), "a shut folder").toBeVisible();
+    const terminal = page.locator(".row-card", { has: page.locator('[data-row-name="terminal"]') });
+    await expect(hourglass(terminal, /^Server del negozio · ./), "a terminal says what it left running").toBeVisible();
+    await expect(page.locator(".row-card .row-second").filter({ hasText: /^(Aspetta|In attesa)/ })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("whoever-waits.png"), clip: { x: 0, y: 0, width: 288, height: 900 } });
+  } finally {
+    await sidebar([]);
+    await request.delete(`${E2E_BASE}/api/sidebar-folders/${folderId}`);
+    await context.close();
+  }
+});
 
 test("the tab of a chat that asks while it works is lit as its row, and one that waits has the hourglass", async ({ page, request }, info) => {
   await page.setViewportSize({ width: 1440, height: 900 });

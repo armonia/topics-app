@@ -11,6 +11,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { Bell, Bot, ChevronLeft, ChevronRight, Palette, PanelLeft, Search } from 'lucide-react';
 import { useMobile } from '../../hooks/useMobile';
 import { useT } from '../../hooks/useT';
+import { retryingChunk } from '../../lib/chunkReloadGuard';
 import { addCatalogue } from '../../lib/i18n';
 import SETTINGS_IT from '../../lib/i18n-settings-page-it';
 import SETTINGS_EN from '../../lib/i18n-settings-page-en';
@@ -20,16 +21,19 @@ import { PageRowsContext } from '../Shared/rowLook';
 import { AppearanceSettings } from './AppearanceSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { SidebarSettings } from './SidebarSettings';
+import { useRemovedFoldersHere } from './agents/useRemovedFoldersHere';
 import { SETTINGS_SECTIONS, searchSettings, settingsPlaceFromHash, writeSettingsPlace, type SettingHit, type SettingsPlace, type SettingsSection } from './settingsNav';
 import { PressArea, SearchInput } from '../../ui/primitives/Bare';
 
 addCatalogue('it', SETTINGS_IT);
 addCatalogue('en', SETTINGS_EN);
 
-const AgentSettings = lazy(async () => {
-  const { AgentSettings: Body } = await import('./AgentSettings');
-  return { default: Body };
+// Retried around the import and not around `lazy`: a second try hands back the file's own exports, with no `default`.
+const loadAgentSettings = retryingChunk('AgentSettings', async () => {
+  const { AgentSettings } = await import('./AgentSettings');
+  return { AgentSettings };
 });
+const AgentSettings = lazy(async () => ({ default: (await loadAgentSettings()).AgentSettings }));
 
 const SECTION_ICON = { appearance: Palette, sidebar: PanelLeft, notifications: Bell, agents: Bot } as const;
 
@@ -53,7 +57,9 @@ export function SettingsPane() {
   // Counts the arrivals, so asking twice for the same setting lights it twice.
   const [arrival, setArrival] = useState(0);
   const section: SettingsSection | null = place?.section ?? (isMobile ? null : 'appearance');
-  const hits = useMemo(() => searchSettings(query, tr), [query, tr]);
+  // «Removed folders» is not on every system: asked only once somebody searches.
+  const removed = useRemovedFoldersHere(query.trim() !== '');
+  const hits = useMemo(() => searchSettings(query, tr, removed ? [] : ['removedFolders']), [query, tr, removed]);
 
   const go = useCallback((next: SettingsPlace | null) => {
     setPlace(next);

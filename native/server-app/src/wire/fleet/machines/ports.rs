@@ -11,6 +11,7 @@ use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_core::{js, write_fence, Db};
 use topics_server_fleet::api::machine::{capabilities_from_wire, requires_from_wire, Machine, MachineStore, SecurityCheck};
 use topics_server_fleet::machine::store::Reported;
+use topics_server_fleet::nodes::disk_rust::RustPlaces;
 use topics_server_fleet::nodes::transport::{FetchRequest, HttpTransport, Transport};
 use topics_server_fleet::ports::machine::{AlertBoard, AlertCard, CpuGate, Fut, HostGauges, MachineSettings, MemoryPressure, NodeAccess, Versions};
 use topics_server_fleet::ports::nodes::{DiskHost, MachineRow, NodeRegistry, NodeWiring, Volume};
@@ -24,10 +25,12 @@ use topics_server_system_around::security::services::Secrets as SecretService;
 use topics_server_system_around::security::small::strip_ctrl;
 use topics_server_tasks::side::misc::dedupe;
 use topics_server_tasks::TaskError;
+use topics_server_worktrees::lifecycle::{cargo_target_dir, CargoRoots};
 
 use topics_server_chat::api::ResumeGate;
 
 use crate::wire::chat::ports::Role;
+use crate::wire::metering::money::host::worktrees_root;
 use crate::wire::restart::Restarter;
 use crate::wire::tasks::Board;
 use crate::App;
@@ -527,6 +530,30 @@ impl Secrets for SecretFiles {
 /// The lease settings of the environment, when any is present.
 pub fn lease_settings() -> lease_store::Env {
     lease_store::process_env()
+}
+
+/// Where Rust may have been built for the projects Topics knows: their checkouts
+/// and the folder their agents share.
+pub fn rust_places(db: Db, home: PathBuf, package_dir: PathBuf) -> RustPlaces {
+    fn column(db: &Db, sql: &str) -> Vec<String> {
+        db.read_blocking(|c| c.prepare(sql)?.query_map([], |r| r.get::<_, Option<String>>(0))?.collect::<Result<Vec<_>, _>>())
+            .map(|rows| rows.into_iter().flatten().filter(|v| !v.is_empty()).collect())
+            .unwrap_or_default()
+    }
+    let projects = db.clone();
+    RustPlaces {
+        checkouts: Arc::new(move || column(&projects, "SELECT path AS value FROM projects UNION SELECT abs_path AS value FROM worktrees")),
+        shared: Arc::new(move || {
+            let Ok(root) = db.read_blocking(|c| Ok(worktrees_root(c, &home))) else { return Vec::new() };
+            let roots = CargoRoots { shared: true, root: root.clone(), default_root: root };
+            column(&db, "SELECT slug AS value FROM projects")
+                .iter()
+                .filter_map(|slug| cargo_target_dir(&roots, slug))
+                .map(|dir| dir.to_string_lossy().into_owned())
+                .collect()
+        }),
+        package_dir,
+    }
 }
 
 #[cfg(test)]

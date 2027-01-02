@@ -81,7 +81,7 @@ export const BOARD_NEW_AREA: Record<OrgKey, string> = {
   pontesempio: 'da Board', // allow-italian: fixture data, shown as written
   orbit: 'da Board', // allow-italian: fixture data, shown as written
   armonia: 'assistenza', // allow-italian: fixture data, shown as written
-  euro: 'avvio', // allow-italian: fixture data, shown as written
+  modello: 'avvio', // allow-italian: fixture data, shown as written
 };
 
 /** One line on who the organization is. Impianti Modello has none: the scenario says nothing more than that it is starting. */

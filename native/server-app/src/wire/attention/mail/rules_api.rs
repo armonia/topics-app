@@ -1,7 +1,6 @@
 //! `/api/mail-rules` (`server/routes/mail-rules.ts`): the rules, their history and their writes.
 //! The reads are `server-machine`'s queries, mounted here.
 
-use std::path::Path as FsPath;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -17,6 +16,7 @@ use topics_server_core::{js, Ctx, Reply, Role};
 use topics_server_machine::mail_rules as queries;
 
 use super::Settings;
+use crate::wire::attention::bridge_topic_map;
 use crate::wire::attention::notices::open_connection;
 use crate::wire::tasks::Board;
 use crate::App;
@@ -28,11 +28,7 @@ struct Bridge {
 
 impl BridgeThreads for Bridge {
     fn session_key_of_bridge_thread(&self, thread_id: &str) -> Option<String> {
-        let env = topics_server_shared::api::process_env();
-        let channels = topics_server_shared::services::channels_db_path::channels_db_path(&env, &self.home.to_string_lossy());
-        let set = std::env::var("JARVIS_CHANNELS_TOPICS").ok();
-        let path = topics_server_chat::external::bridge_topic_map::bridge_topic_map_path(set.as_deref(), FsPath::new(&channels));
-        topics_server_chat::external::bridge_topic_map::session_key_of_bridge_thread(thread_id, &path)
+        topics_server_chat::external::bridge_topic_map::session_key_of_bridge_thread(thread_id, &bridge_topic_map(&self.home))
     }
 }
 

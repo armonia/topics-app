@@ -1,11 +1,12 @@
 import '../../lib/i18n-board-words';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Maximize2, Play } from 'lucide-react';
 import { Button, RowButton } from '../../ui/primitives/Button';
 import { useT } from '../../hooks/useT';
+import { REFLEX_MS } from '../../lib/answerKeys';
 import { getMediaUrl } from '../../lib/api';
 import { isVideoPath } from '../../lib/mediaKind';
-import { RECOMMENDED_VARIANT } from '../../lib/recommendedAnswer';
+import { RECOMMENDED_VARIANT, answerLook } from '../../lib/recommendedAnswer';
 
 /** One answer the card offers. The recommended one is filled and comes first. */
 export interface CardAnswer {
@@ -16,6 +17,8 @@ export interface CardAnswer {
   picture?: string;
   title?: string;
   recommended?: boolean;
+  /** The card's own action, with nobody asking: filled, and no one's recommendation. */
+  main?: boolean;
   testId?: string;
   /** A second way (the free answer): it opens something instead of deciding, so it weighs less. */
   quiet?: boolean;
@@ -32,36 +35,67 @@ function KeyMark({ keys }: { keys: string }) {
   return <span aria-hidden="true" data-testid="answer-key" className={KEY}>{keys}</span>;
 }
 
-function Answer({ answer, at, enterKey, keys, busy, className }: { answer: CardAnswer; at: number; enterKey: string | null; keys: boolean; busy: boolean; className: string }) {
+/** When an answer was last given by a press, on any card. */
+let givenAt = -Infinity;
+
+/**
+ * Buttons that take the place of the ones just pressed rest for a moment, as the keys do (`REFLEX_MS`): the second tap
+ * of a quick two belongs to the question before. `appears`: every time they come, whatever brought them.
+ */
+function useRest(appears: boolean): boolean {
+  const [rests, setRests] = useState(() => appears || performance.now() - givenAt < REFLEX_MS);
+  useEffect(() => {
+    if (!rests) return;
+    const done = setTimeout(() => setRests(false), REFLEX_MS);
+    return () => clearTimeout(done);
+  }, [rests]);
+  return rests;
+}
+
+function Answer({ answer, at, enterKey, keys, busy, rests, lost, neutral, className }: { answer: CardAnswer; at: number; enterKey: string | null; keys: boolean; busy: boolean; rests: boolean; lost: boolean; neutral: boolean; className: string }) {
+  const tr = useT();
+  const look = answerLook(answer);
+  const filled = look.filled && !neutral;
+  // The word says whose pick it is; the colour only adds to it.
+  const pick = look.said && <span className="text-mini font-normal opacity-70"> · {tr('board.review.recommendedPick')}</span>;
   return (
     <span className={`relative flex min-w-0 max-w-full ${className}`}>
       {keys && <KeyMark keys={`${at + 1}${enterKey ?? ''}`} />}
       <Button
         testId={answer.testId ?? `review-answer-${answer.id}`} title={answer.title} answerAt={at} keyShortcuts={String(at + 1)} expanded={answer.open}
-        variant={answer.quiet ? 'ghost' : answer.recommended ? RECOMMENDED_VARIANT : 'outline'} onClick={busy ? false : answer.onPick}
+        variant={answer.quiet ? 'ghost' : filled ? RECOMMENDED_VARIANT : 'outline'} onClick={busy ? false : () => { givenAt = performance.now(); answer.onPick(); }} resting={rests}
         // An answer is as long as whoever asked wrote it: it wraps, it is never cut.
-        className={`h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''}`}
+        className={`${lost ? 'ring-2 ring-amber-500 ' : ''}h-auto! min-h-7 max-w-full shrink! whitespace-normal! py-1 leading-4 coarse:min-h-11 coarse:px-4 ${answer.why || className.includes('flex-1') || className.includes('w-full') ? 'w-full' : ''} ${answer.why ? 'justify-start! text-left' : 'text-center'} ${answer.open ? 'bg-app-hover' : ''} ${answer.quiet ? 'px-0! coarse:min-w-11 coarse:justify-start!' : ''}`}
       >
         {answer.why
-          ? <span className="min-w-0 break-words"><span className="block">{answer.label}</span><span className={`block text-mini font-normal leading-4 ${answer.recommended ? 'text-white/85' : 'text-app-text-secondary'}`}>{answer.why}</span></span>
-          : <span className="min-w-0 break-words">{answer.label}</span>}
+          ? <span className="min-w-0 break-words"><span className="block"><span className="font-semibold">{answer.label}</span>{pick}</span><span className={`block text-mini font-normal leading-4 ${filled ? 'text-white/85' : 'text-app-text-secondary'}`}>{answer.why}</span></span>
+          : <span className="min-w-0 break-words">{answer.label}{pick}</span>}
       </Button>
     </span>
   );
 }
 
 /** Every answer of a card. `marked`: where the arrows are, and `enter` the key that gives that one. */
-export function AnswerButtons({ answers, marked, enter, keys = true, busy, onPicture }: {
+export function AnswerButtons({ answers, marked, enter, keys = true, busy, even = false, lostAt = -1, neutral = false, appears = false, onPicture }: {
   answers: readonly CardAnswer[];
   marked: number | null;
   enter: string;
   /** The numbers answer here: not while words are being written. */
   keys?: boolean;
   busy: boolean;
+  /** One per row, all as wide and centred alike: for answers too long to stand side by side in one shape. */
+  even?: boolean;
+  /** The answer chosen earlier that never left: ringed, to be confirmed. */
+  lostAt?: number;
+  /** The question cannot be taken back: no button is filled, the recommended one included. */
+  neutral?: boolean;
+  /** They always come where a finger may still be answering what was there before: they rest each time. */
+  appears?: boolean;
   onPicture: (at: number) => void;
 }) {
+  const rests = useRest(appears);
   const one = (a: CardAnswer, at: number, className = '') => (
-    <Answer key={a.id} answer={a} at={at} keys={keys} busy={busy} className={className} enterKey={at === marked ? enter : null} />
+    <Answer key={a.id} answer={a} at={at} keys={keys} busy={busy} rests={rests} lost={at === lostAt} neutral={neutral} className={className} enterKey={at === marked ? enter : null} />
   );
   if (answers.some((a) => a.picture)) {
     return (
@@ -75,6 +109,7 @@ export function AnswerButtons({ answers, marked, enter, keys = true, busy, onPic
       </div>
     );
   }
+  if (even) return <div className="flex flex-col gap-1.5">{answers.map((a, i) => one(a, i, 'w-full'))}</div>;
   if (answers.some((a) => a.why)) {
     // A row each, and the free answer beside the last one.
     const last = answers.findLastIndex((a) => !a.quiet);

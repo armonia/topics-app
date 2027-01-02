@@ -246,6 +246,9 @@ impl Landing<'_> {
             if let Some(handed) = self.github_said(cwd, &tip, answer)? {
                 return Ok(handed);
             }
+            if let Some(held) = self.checked_on_an_older_main(&tip)? {
+                return Ok(Handed::Refused(held));
+            }
         }
         if self.pr_only {
             let realigned = self.realigned.as_deref().map(|why| format!(" ({why})")).unwrap_or_default();
@@ -266,6 +269,28 @@ impl Landing<'_> {
         let why = said(&merge, 300, &format!("git merge exited {}", merge.code));
         self.ports.log(&format!("[automerge] local merge failed with no unmerged file for {}: {why}", self.task_id));
         Ok(Handed::Refused(AutoMergeResult::skipped(LandSkipCode::MergeFailed, format!("the merge into '{}' failed with no conflicting file, nothing was landed: {why}", self.main))))
+    }
+
+    /// The checks of the pull request ran before this land brought main into the branch. When main
+    /// changed the card's own files, git may have merged two halves no check ever tried together:
+    /// the branch goes back to its checks, and the land resumes on their green.
+    fn checked_on_an_older_main(&self, tip: &str) -> Answer<Option<AutoMergeResult>> {
+        let Some(old) = self.tip_before_realign.as_deref().filter(|old| *old != tip) else { return Ok(None) };
+        let changed = |from: &str, to: &str| self.git(&self.repo, &["diff", "--name-only", "--no-renames", &format!("{from}...{to}")]);
+        let (mine, theirs) = (changed(&self.base, old)?, changed(old, &self.base)?);
+        let on_main = listed(&theirs);
+        let shared: Vec<String> = listed(&mine).into_iter().filter(|file| on_main.contains(file)).collect();
+        // Files git could not list are not said to be apart.
+        if shared.is_empty() && mine.code == 0 && theirs.code == 0 {
+            return Ok(None);
+        }
+        Ok(self.ports.steps.measure_again(&self.repo, &self.branch, tip)?.map(|pushed| match pushed {
+            Ok(()) => {
+                let files = if shared.is_empty() { String::new() } else { format!(" ({})", shared.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ")) };
+                AutoMergeResult::skipped(LandSkipCode::ChecksOnNewBase, format!("main è cambiato negli stessi file{files}: rifaccio i controlli sull'insieme, poi atterra da sola")) // allow-italian: shown on the card
+            }
+            Err(why) => AutoMergeResult::skipped(LandSkipCode::PullRequestLandFailed, format!("main è cambiato negli stessi file dopo i controlli di '{}' e non riesco a farli ripartire sull'insieme: {why}", self.branch)), // allow-italian: shown on the card
+        }))
     }
 
     /// `None` = nothing GitHub can merge as it is: the local merge goes on.

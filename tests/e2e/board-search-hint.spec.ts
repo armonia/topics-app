@@ -1,8 +1,8 @@
 /**
- * board-search-hint.spec.ts - what gives way in a full bar: the search's long hint, never the first project filter.
+ * board-search-hint.spec.ts - the search on the board's bar shows a hint that is whole, in every frame and at every width.
  *
- * At 1440 with «Delivery» lit and two projects there is no room for both in a wide font: the filter lost its place to a hint. The hint is a
- * help and has a short form; the filter is a command with its number.
+ * The bar holds the two pages, the search at its own width and one button for the projects (`BoardCommands`): the filters of each project
+ * and «Delivery» are behind «⋯» and that button, so nothing takes room from the hint any more. What stays to check is that no frame cuts it.
  *
  * @covers KANBAN-SEARCH-ROOM-01, KANBAN-DELIVERY-READS-01
  */
@@ -12,6 +12,7 @@ import { test } from "./fixtures/layout.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { deleteTask, resetPaneStore } from "./helpers/api-fixtures";
 import { addSceneProjects, openSceneBoard } from "./helpers/board-scene";
+import { openBoardSheet } from "./helpers/board-sheet";
 import { AA_TESTO, paintedContrast } from "./helpers/contrast";
 import { apiCreateTask, stubProbes, unlandedTitles } from "./helpers/board-topbar";
 
@@ -68,65 +69,60 @@ const frames = (page: Page) => page.evaluate(() => {
 });
 const bar = (page: Page) => page.getByTestId("board-toolbar").evaluate((el) => {
   const input = el.querySelector<HTMLInputElement>('[data-testid="filter-token-input"]')!;
-  return {
-    hint: input.placeholder, field: input.clientWidth, over: el.scrollWidth - el.clientWidth,
-    filters: [...el.querySelectorAll('[data-testid^="project-filter-chip-"]')].filter((c) => getComputedStyle(c).visibility !== "hidden").length,
-  };
+  return { hint: input.placeholder, field: input.clientWidth, over: el.scrollWidth - el.clientWidth, row: !!el.querySelector('[data-testid="filter-project-chip"]') };
 });
 
-test("at 1440 with «Consegna» lit the first project keeps its place and its numbers, and the hint is whole", async ({ page }) => {
+test("at 1440 the search shows one whole hint from its first frame, and the projects beside it say their numbers", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
-  await expect(page.getByTestId("delivery-badge")).toContainText("2");
   await expect(page.locator("[data-task-card]").first()).toBeVisible();
   const opened = await frames(page);
   const m = await bar(page);
   console.log(`search-hint 1440 ${JSON.stringify({ ...m, opened })}`);
   await page.screenshot({ path: `${SHOTS}/1440.png`, animations: "disabled" });
-  const first = page.getByTestId(`project-filter-chip-${projects.boards.alfa}`);
-  await expect(first).toBeVisible();
-  await expect(first.getByTestId("project-task-counts")).toHaveText("111");
   expect([LONG, SHORT]).toContain(m.hint);
   expect(m.over).toBeLessThanOrEqual(1);
   expect(opened.cut, "no frame showed a cut hint, the first included").toBe(0);
   expect(opened.hints.length, `one hint from the first frame: ${opened.hints.join(" > ")}`).toBe(1);
   await expect(page.getByTestId("filter-token-input")).toHaveAccessibleName("Cerca nei task");
 
-  // With words in it the field grows, and the first project is still there.
+  // The bar has one button for the projects: each with its numbers is in its list.
+  const projectsButton = page.getByTestId("board-toolbar").getByTestId("filter-project-chip");
+  await projectsButton.click();
+  await expect(page.getByRole("option", { name: /^alfa/ }).getByTestId("project-task-counts")).toHaveText("111");
+  await page.keyboard.press("Escape");
+
+  // With words in it the search pushes nothing out: the projects are still there.
   await page.getByTestId("filter-token-input").fill("alfa");
-  await expect(first).toBeVisible();
+  await expect(projectsButton).toBeVisible();
+  expect((await bar(page)).over).toBeLessThanOrEqual(1);
 });
 
-test("resizing goes from one hint to the other once, with no cut frame, and the first project outlives the long hint", async ({ page }) => {
+test("resizing never shows a cut hint, nor another one for a frame in between", async ({ page }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
-  // From 1536 up the views carry their names, and take back the room a wider window gives: hence this far.
   await page.setViewportSize({ width: 2000, height: 900 });
   await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
-  await expect(page.getByTestId("delivery-badge")).toContainText("2");
-  expect(await bar(page), "wide enough for the hint and both projects").toMatchObject({ hint: LONG, filters: 2 });
+  await expect(page.getByTestId("filter-token-input")).toBeVisible();
+  const settled = [(await bar(page)).hint];
   await frames(page);
   const seen: string[] = [];
-  const settled = [LONG];
-  let shortWithFilter = false;
   for (let width = 1980; width >= 1290; width -= 20) {
     await page.setViewportSize({ width, height: 900 });
     // Two painted frames at this width: what the person sees while dragging the window's edge.
     await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
     const m = await bar(page);
-    seen.push(`${width}:${m.hint === LONG ? "long" : "short"}+${m.filters}`);
+    seen.push(`${width}:${m.hint === LONG ? "long" : "short"}`);
     if (m.hint !== settled.at(-1)) settled.push(m.hint);
-    if (m.hint === SHORT && m.filters > 0) shortWithFilter = true;
   }
   const swept = await frames(page);
   console.log(`search-hint sweep ${JSON.stringify({ seen, swept })}`);
   expect(swept.cut, "no frame showed a cut hint").toBe(0);
-  expect(shortWithFilter, "there is a width where the short hint makes the room for the filter").toBe(true);
   expect(swept.hints, "the hint changes only where the width asks for it, never for a frame in between").toEqual(settled);
 });
 
 for (const lit of [true, false]) {
-  test(`from 1200 to 1760 a project filter is always in the row, with «Consegna» ${lit ? "lit" : "at rest"}, and no word is cut`, async ({ page }) => {
+  test(`from 1200 to 1760 the projects' button is always in the row, with «Consegna» ${lit ? "lit" : "at rest"} in the sheet, and no word is cut`, async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
     // At rest: the closed cards answer as the server has them, with no debt.
     if (!lit) await page.route((url) => url.pathname === "/api/all-boards/tasks", (route) => route.continue());
@@ -138,31 +134,18 @@ for (const lit of [true, false]) {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 0)))));
       const m = await bar(page);
-      const words = await page.getByTestId("board-toolbar").evaluate((el) => {
-        const drawn = [...el.querySelectorAll<HTMLElement>("button, button span")].filter((n) => n.clientWidth > 0 && getComputedStyle(n).visibility !== "hidden");
-        const name = el.querySelector<HTMLElement>('[data-testid="board-view-grid"] span')!;
-        const conductor = el.querySelector<HTMLElement>('[data-testid="board-open-orchestrator"] span');
-        return {
-          row: !!el.querySelector('[data-testid="filter-project-chip"]'),
-          cut: drawn.filter((n) => n.scrollWidth - n.clientWidth > 1).map((n) => n.textContent),
-          views: name.offsetWidth > 0, conductor: !!conductor && conductor.offsetWidth > 0,
-        };
-      });
-      seen.push({ width, ...m, ...words });
+      const cut = await page.getByTestId("board-toolbar").evaluate((el) => [...el.querySelectorAll<HTMLElement>("button, button span")]
+        .filter((n) => n.clientWidth > 0 && getComputedStyle(n).visibility !== "hidden" && n.scrollWidth - n.clientWidth > 1).map((n) => n.textContent));
+      seen.push({ width, ...m, cut });
     }
-    console.log(`bar-sweep ${lit ? "lit" : "rest"} ${JSON.stringify(seen.map((s) => `${s.width}:${s.row ? "row" : "folded"} f${s.filters} ${s.hint === LONG ? "long" : "short"}${s.views ? " views" : ""}${s.conductor ? " orch" : ""}${s.over ? ` over${s.over}` : ""}`))}`);
-    const badge = page.getByTestId("delivery-badge");
-    if (lit) await expect(page.getByTestId("delivery-unlanded-count")).toHaveText("2");
-    else await expect(badge).toHaveText("Consegna");
-    expect(seen.filter((s) => s.row).length, "most of these widths have the projects on the bar").toBeGreaterThan(25);
-    expect(seen.filter((s) => s.row && !s.filters).map((s) => s.width), "widths with the projects on the bar and no filter of theirs").toEqual([]);
+    console.log(`bar-sweep ${lit ? "lit" : "rest"} ${JSON.stringify(seen.map((s) => `${s.width}:${s.row ? "row" : "folded"} ${s.hint === LONG ? "long" : "short"}${s.over ? ` over${s.over}` : ""}`))}`);
+    expect(seen.filter((s) => !s.row).map((s) => s.width), "widths without the projects on the bar").toEqual([]);
     expect(seen.filter((s) => (s.cut as string[]).length).map((s) => [s.width, s.cut]), "words cut").toEqual([]);
     expect(seen.filter((s) => (s.over as number) > 1).map((s) => s.width), "widths where the bar runs past the edge").toEqual([]);
     expect((await frames(page)).cut, "no frame showed a cut hint").toBe(0);
-    await page.setViewportSize({ width: 2200, height: 900 });
-    await expect.poll(() => bar(page), { message: "wide enough for the long hint and a filter" }).toMatchObject({ hint: LONG });
-    await expect(page.getByTestId("board-view-grid").locator("span"), "and for the views' names").toBeVisible();
-    await expect(page.getByTestId("board-open-orchestrator").locator("span")).toBeVisible();
+    await openBoardSheet(page);
+    if (lit) await expect(page.getByTestId("delivery-unlanded-count")).toHaveText("2");
+    else await expect(page.getByTestId("delivery-badge")).toHaveText("Consegna");
   });
 }
 
@@ -173,6 +156,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize({ width: 1440, height: 900 });
     await openSceneBoard(page, "all", TABS_AT_THE_SIDE);
+    await openBoardSheet(page);
     const count = page.getByTestId("delivery-unlanded-count");
     await expect(count).toHaveText("2");
     const ratio = await paintedContrast(count);

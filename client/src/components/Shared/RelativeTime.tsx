@@ -13,7 +13,7 @@
  * FOGLIA e non nella riga: al tick si ri-renderizza uno `<span>`, non la card con
  * il suo albero di glifi, badge e menu.
  */
-import { useSharedNow } from '@/state/useSharedNow';
+import { useSharedNowSelect } from '@/state/useSharedNow';
 import { formatRelative } from '@/state/workLongevity';
 import { useActiveLocale } from '@/hooks/useT';
 
@@ -31,13 +31,15 @@ export function RelativeTime({
   /** Template with `{label}`: «12m» becomes «12m fa», so it never reads as a duration of work or of waiting. */
   suffix?: string;
 }) {
-  const now = useSharedNow();
   const locale = useActiveLocale();
   const ms = typeof at === 'string' ? Date.parse(at) : at;
-  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return null;
+  const known = typeof ms === 'number' && Number.isFinite(ms) && ms > 0;
+  // The words and not the time: «3h» is the same for an hour of ticks (FEEDCOST-11).
+  const label = useSharedNowSelect((now) => (known ? formatRelative(ms, now, locale) : ''), known);
+  if (!known) return null;
   return (
     <span className={className} title={title ?? new Date(ms).toLocaleString()}>
-      {relativeLabel(formatRelative(ms, now, locale), suffix)}
+      {relativeLabel(label, suffix)}
     </span>
   );
 }

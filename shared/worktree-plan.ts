@@ -25,6 +25,8 @@ export interface WorktreePlanEntryPayload {
   bytes: number | null;
   /** A folder in quarantine: where it came from. Moving it back there restores it. */
   from: string | null;
+  /** The preview has not said yet what would happen to it. */
+  judging?: boolean;
 }
 
 export interface WorktreePlanPayload {
@@ -33,6 +35,10 @@ export interface WorktreePlanPayload {
   foreignCount: number;
   scanMs: number;
   overCap: Array<{ projectId: string; projectName: string | null; count: number; max: number }>;
+  /** Entries still to judge. */
+  pending?: number;
+  /** Set while the preview is still working: ask again with `?run=`. */
+  run?: number;
 }
 
 /**

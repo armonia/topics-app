@@ -314,6 +314,9 @@ asimmetrici: `unlanded` è l'unico che ACCUSA, e ogni dubbio SHALL cadere su
 decidibile o una supersessione sospetta SHALL dare `unverifiable`, mai
 `unlanded`.
 
+Un land che non ha visto il proprio esito SHALL farlo leggere su main subito, sulla
+sola card che ha chiesto di atterrare, e NON SHALL lasciarlo al giro periodico.
+
 `superseded` NON SHALL mai essere prodotto dall'audit: lo scrive soltanto un
 gesto umano esplicito, e l'audit SHALL lasciare in pace le card che lo portano.
 Un rifiuto NON SHALL scriverlo nemmeno se richiesto.
@@ -693,6 +696,16 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 #### Scenario: una nota dell'automazione non è la parola di una persona
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
+
+#### Scenario: una card ferma in fase CI
+- **GIVEN** una card in fase CI, con il land chiesto, su cui non si scrive da più di un'ora e che la coda di unione di GitHub non tiene
+- **THEN** il ripasso SHALL farne una domanda per una persona, una volta sola, con da quanto è ferma e perché, senza toglierla dalla coda
+
+#### Scenario: un tentativo rimasto in corso dopo la fine del turno
+- **GIVEN** una card con un tentativo scritto `running` la cui sessione non ha nessun turno aperto
+- **WHEN** la consegna entra in review
+- **THEN** il tentativo SHALL chiudersi come consegnato, e la sua riga da sola SHALL NOT trattenere il land né il riallineamento del ramo
+- **AND** un tentativo col turno ancora aperto SHALL restare in corso fino alla fine del turno
 
 #### Scenario: card silenziosa con la PR nella merge queue di GitHub
 - **GIVEN** una card in fase CI senza una parola da oltre 60 minuti, consegnata alla merge queue di GitHub

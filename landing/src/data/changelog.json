@@ -1,5 +1,125 @@
 [
   {
+    "version": "3.1.0",
+    "date": "2027-01-02",
+    "sections": {
+      "new": [
+        {
+          "text": "The Board opens on «For you»: one list of the cards that wait for you, the newest on top. Answer and the next request opens, with 8 seconds to cancel. The whole board is one click away, «All cards»",
+          "scope": null
+        },
+        {
+          "text": "Questions that cannot be understood by themselves stand apart, under «To be rewritten», and after 24 hours they are back in the list",
+          "scope": null
+        },
+        {
+          "text": "on Windows, and on Linux without a desktop, the folders Topics removed are in Settings › «Working copies», with when each one goes, and you can take one back",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "an answer given on a card just before Topics restarts reaches the agent, once; if it is about money or something that cannot be undone, the question comes back",
+          "scope": null
+        },
+        {
+          "text": "in the sidebar a row that waits for something else has only the hourglass beside its name: what it waits for is read by pointing at it",
+          "scope": null
+        },
+        {
+          "text": "on a computer, with many tabs on top the names can still be read and the strip scrolls, and a number says how many questions are out of sight",
+          "scope": null
+        },
+        {
+          "text": "commands at work no longer open and close all the time in the chat",
+          "scope": null
+        },
+        {
+          "text": "voice messages can be read in the light theme too, and links can be read inside your own messages",
+          "scope": null
+        },
+        {
+          "text": "with a Claude subscription (not with your own key, nor with OpenAI), when the connection drops halfway the answer goes on by itself from where it was; there it may repeat or skip a word",
+          "scope": null
+        },
+        {
+          "text": "an answer slow to start no longer says «timed out», and after a restart that notice no longer covers a finished answer",
+          "scope": null
+        },
+        {
+          "text": "a restart of the server no longer stops the agents that were going on by themselves towards their goal",
+          "scope": null
+        },
+        {
+          "text": "a button left on a card after you answered in the chat no longer carries out the order",
+          "scope": null
+        },
+        {
+          "text": "a message held because the machine is full says so, instead of saying the project is paused",
+          "scope": null
+        },
+        {
+          "text": "a paused card put back in the queue no longer ends as «failed»",
+          "scope": null
+        },
+        {
+          "text": "the list of open terminals no longer empties when one Terminal window does not answer",
+          "scope": null
+        },
+        {
+          "text": "on the board a press counts for the button you touched, even when the column moves in that instant",
+          "scope": null
+        },
+        {
+          "text": "Stop stops the right answer, even when pressed at the last moment",
+          "scope": null
+        },
+        {
+          "text": "an agent that is starting again no longer goes silent, and work taken up by a finished command no longer hangs for ever",
+          "scope": null
+        },
+        {
+          "text": "on Discord a thread no longer stays on «answering»",
+          "scope": null
+        },
+        {
+          "text": "when a limit or an outage cuts an answer that resumes by itself, the chat says so and no longer asks you to write again",
+          "scope": null
+        },
+        {
+          "text": "on Mac and Linux, a short command paused because the computer is overloaded usually waits a minute at most, and a change of time zone no longer leaves it stopped",
+          "scope": null
+        },
+        {
+          "text": "on Windows the session environment panel opens again, and you can choose where agents' folders go",
+          "scope": null
+        },
+        {
+          "text": "a card on a free model is no longer always sent back: it asks you to look at the work",
+          "scope": null
+        },
+        {
+          "text": "Disk space lists the Rust build folders again",
+          "scope": null
+        },
+        {
+          "text": "pictures taken by an agent in the cloud come back to the card with the work",
+          "scope": null
+        },
+        {
+          "text": "with «Closing a tab archives it» on, closing a tab from another device archives its chat at once",
+          "scope": null
+        }
+      ],
+      "perf": [
+        {
+          "text": "the server reads much less: a delivery is judged again only when something moved",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "3.0.1",
     "date": "2027-01-02",
     "sections": {

@@ -130,10 +130,10 @@ test.describe("at 1440", () => {
     }
   });
 
-  test("with more projects the search still comes first: they open only in the room it leaves", async ({ page, request }) => {
+  test("with more projects the search keeps its whole hint, and they are all behind one button", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-SEARCH-ROOM-01" });
-    // «agenda» sorts before the scene's own projects and is short: it is the one that finds room at 1440.
-    const more = await addSceneProjects(request, ["agenda", "blog", "corsi", "negozio", "turni"]);
+    const names = ["agenda", "blog", "corsi", "negozio", "turni"];
+    const more = await addSceneProjects(request, names);
     try {
       // Tabs at the side: five more projects are five tabs, and a strip of them leaves the board one button.
       await openSceneBoard(page, "all", { "app-settings": JSON.stringify({ tabsPosition: "side" }) });
@@ -142,33 +142,31 @@ test.describe("at 1440", () => {
       const measure = () => page.getByTestId("board-toolbar").evaluate((bar) => {
         const el = bar.querySelector<HTMLInputElement>('[data-testid="filter-token-input"]')!;
         const box = (id: string) => bar.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
-        const [views, chip] = [box("board-view-selector"), box("filter-project-chip")];
+        const [field, chip] = [box("filter-token-field"), box("filter-project-chip")];
         const ctx = document.createElement("canvas").getContext("2d")!;
         const cs = getComputedStyle(el);
         ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
         return {
           bar: bar.clientWidth, over: bar.scrollWidth - bar.clientWidth,
           room: el.clientWidth, hint: ctx.measureText(el.placeholder).width,
-          open: [...bar.querySelectorAll('[data-testid^="project-filter-chip-"]')].filter((c) => getComputedStyle(c).visibility !== "hidden").length,
-          clear: views && chip ? views.left - chip.right : 0,
+          clear: field && chip ? chip.left - field.right : 0,
         };
       });
       const seen: Record<number, Awaited<ReturnType<typeof measure>>> = {};
       for (const width of [1440, 1200, 1024, 834]) {
         await page.setViewportSize({ width, height: 900 });
-        // The chips are counted by a ResizeObserver, one frame after the row has moved.
+        // The bar is measured by a ResizeObserver, one frame after the row has moved.
         await expect(async () => {
           const m = seen[width] = await measure();
-          expect(m.clear, `the project filter clears the views at ${width}`).toBeGreaterThanOrEqual(0);
-          if (m.open > 0) expect(m.room, `a project is open at ${width}, so the hint is whole`).toBeGreaterThanOrEqual(m.hint);
+          expect(m.clear, `the project filter clears the search at ${width}`).toBeGreaterThanOrEqual(0);
+          expect(m.room, `the hint is not cut at ${width}`).toBeGreaterThanOrEqual(m.hint);
           expect(m.over, `no control past the edge at ${width}`).toBeLessThanOrEqual(1);
-          if (width === 1440) {
-            expect(m.room, "the hint is not cut").toBeGreaterThanOrEqual(m.hint);
-            expect(m.open, "the room left over still opens a project").toBeGreaterThanOrEqual(1);
-          }
         }, `the bar at ${width}`).toPass({ timeout: 10_000 });
       }
       console.log(`search-room ${JSON.stringify(seen)}`);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByTestId("board-toolbar").getByTestId("filter-project-chip").click();
+      for (const name of names) await expect(page.getByRole("option", { name: new RegExp(`^${name}`) })).toBeVisible();
     } finally {
       await more.dispose();
     }
@@ -218,7 +216,7 @@ test.describe("at 1440", () => {
       await openMenu();
       // One list, whatever the view: this is the whole of it for a card nobody works.
       const rows = (await menu.getByRole("menuitem").allInnerTexts()).map((t) => t.trim());
-      expect(rows).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Priorità", "Rimanda a…", "Archivia"]);
+      expect(rows).toEqual(["Apri la scheda", "Copia task", "Copia il link", "Sposta in", "Entra da sola", "Priorità", "Rimanda a…", "Archivia"]);
       await page.getByTestId("card-menu-priority").click();
       await page.getByTestId("card-menu-priority-4").click();
       await expect.poll(async () => (await onServer(page, "map")).priority).toBe(4);
@@ -263,13 +261,17 @@ test.describe("at 1440", () => {
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test("one button on the bar and the search in its row; the sheet holds the rest, and more cards fit", async ({ page }) => {
+  test("one button on the bar, the two pages and the search in their row; the sheet holds the rest, and more cards fit", async ({ page }) => {
     test.info().annotations.push({ type: "spec", description: "KANBAN-PHONE-SHEET-01" });
     await openSceneBoard(page, "all");
     await expect(card(page, "gallery")).toBeVisible();
     const search = (await page.getByTestId("board-phone-search").getByTestId("filter-token-field").boundingBox())!;
-    expect(search.width, "the search is a row").toBeGreaterThanOrEqual(390 * 0.75);
+    const pages = (await page.getByTestId("board-phone-search").getByTestId("board-page").boundingBox())!;
+    expect(pages.x, "the two pages start the row").toBeLessThanOrEqual(9);
+    expect(search.x - (pages.x + pages.width), "the search is beside them").toBeLessThanOrEqual(9);
+    expect(390 - (search.x + search.width), "and takes the rest of the row").toBeLessThanOrEqual(9);
     expect(search.height).toBeGreaterThanOrEqual(44);
+    expect(pages.height).toBeGreaterThanOrEqual(44);
     const bar = page.getByTestId("board-toolbar");
     expect(await bar.evaluate((el) => el.scrollWidth - el.clientWidth), "the bar does not scroll sideways").toBeLessThanOrEqual(1);
     expect((await card(page, "gallery").boundingBox())!.y, "the first card starts higher (it was 199)").toBeLessThan(160);

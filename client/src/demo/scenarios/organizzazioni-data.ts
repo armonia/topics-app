@@ -215,49 +215,49 @@ export const ORGANIZATIONS: Organization[] = [
     name: "Impianti Modello", color: "#e5484d",
     cards: [
       { status: "done", priority: 2,
-        title: "Procedura di fermo lavori con l'istruzione operativa", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: il 20/10/2026 l'azienda ha pubblicato sul sito la procedura di fermo lavori con l'istruzione operativa. Chi è coinvolto nelle attività è invitato a fermare subito un lavoro che mette a rischio persone, ambiente o beni di terzi." }, // allow-italian: scenario data, shown as written
+        title: "Nuova procedura di fermo ascensore", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: l'azienda inventata ha scritto come si mette fuori servizio un ascensore. Chi vede un rischio lo ferma subito e avvisa il coordinatore." }, // allow-italian: scenario data, shown as written
       { status: "todo", priority: 3,
-        title: "Timbrature senza cantiere: assegnare il cantiere · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: nella squadra di Borgoprova 3 timbrature di ieri sono senza cantiere. L'ufficio assegna il cantiere e corregge i giorni passati salvando prima i valori vecchi." }, // allow-italian: scenario data, shown as written
+        title: "Interventi senza impianto: assegnare l'impianto · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: nella squadra di Borgoprova 3 interventi di ieri non hanno un impianto. L'ufficio lo assegna e corregge i giorni passati salvando prima i valori vecchi." }, // allow-italian: scenario data, shown as written
       { status: "todo", priority: 2,
-        title: "Rapportini con foto della settimana da archiviare · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: rapportini di fine giornata con le foto dei lavori, da controllare e archiviare sotto il cantiere giusto." }, // allow-italian: scenario data, shown as written
+        title: "Verbali con foto della settimana da archiviare · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: verbali di fine visita con le foto, da controllare e archiviare sotto l'impianto giusto." }, // allow-italian: scenario data, shown as written
       { status: "todo", priority: 2,
-        title: "Ripristino marciapiede dopo un intervento · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: un committente chiede di ripristinare il manto su circa 40 m di strada comunale entro 10 giorni lavorativi. La richiesta è collegata al cantiere già chiuso." }, // allow-italian: scenario data, shown as written
+        title: "Sostituzione della pulsantiera al piano terra · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: un amministratore di condominio chiede di sostituire la pulsantiera entro 10 giorni lavorativi. La richiesta è collegata all'impianto già censito." }, // allow-italian: scenario data, shown as written
       { status: "in_progress", priority: 3,
-        title: "Attestati e visite in scadenza delle squadre · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: attestati di formazione e visite mediche che scadono nel mese, divisi per sede operativa, con un promemoria per l'ufficio del personale." }, // allow-italian: scenario data, shown as written
+        title: "Patentini e visite in scadenza dei tecnici · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: patentini e visite mediche che scadono nel mese, con un promemoria per l'ufficio del personale." }, // allow-italian: scenario data, shown as written
       { status: "in_progress", priority: 2,
-        title: "Richieste di permesso delle squadre · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio sui permessi retribuiti e sulla flessibilità di orario: raccogliere le richieste delle squadre e registrarle." }, // allow-italian: scenario data, shown as written
+        title: "Richieste di ferie dei tecnici · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio su ferie e turni di reperibilità: raccogliere le richieste dei tecnici e registrarle." }, // allow-italian: scenario data, shown as written
       { status: "review", priority: 2,
-        title: "Bozza di presa in carico al committente · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: risposta al committente sul ripristino stradale. Non è stata inviata: aspetta che la rilegga una persona." }, // allow-italian: scenario data, shown as written
+        title: "Bozza di risposta all'amministratore · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: risposta sulla pulsantiera da sostituire. Non è stata inviata: aspetta che la rilegga una persona." }, // allow-italian: scenario data, shown as written
       { status: "review", priority: 2,
-        title: "Richiesta di acconto da passare all'amministrazione · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: un dipendente chiede un acconto sullo stipendio. La richiesta la vede solo l'amministrazione, che la approva o la rifiuta." }, // allow-italian: scenario data, shown as written
+        title: "Richiesta di anticipo da passare all'amministrazione · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: un dipendente chiede un anticipo. La richiesta la vede solo l'amministrazione, che la approva o la rifiuta." }, // allow-italian: scenario data, shown as written
       { status: "backlog", priority: 1,
-        title: "Valutare una RdO su MePA per opere stradali · esempio", // allow-italian: scenario data, shown as written
-        description: "Caso di esempio: richiesta di offerta su MePA per manutenzione stradale. Verificare che la qualificazione richiesta copra il lavoro e che una delle squadre sia libera." }, // allow-italian: scenario data, shown as written
+        title: "Valutare il contratto annuale di un condominio · esempio", // allow-italian: scenario data, shown as written
+        description: "Caso di esempio: richiesta di offerta per la manutenzione annuale di quattro impianti. Verificare che una squadra sia libera." }, // allow-italian: scenario data, shown as written
     ],
     chats: [
-      { title: "Ripristino dopo uno scavo · caso di esempio", // allow-italian: scenario data, shown as written
+      { title: "Pulsantiera da sostituire · caso di esempio", // allow-italian: scenario data, shown as written
         turns: [
-          { role: "user", text: "È arrivata una mail di un committente con foto e una planimetria. Di che si tratta?" }, // allow-italian: scenario data, shown as written
-          { role: "assistant", text: "È una richiesta di ripristino stradale dopo uno scavo (caso di esempio). Ecco l'originale e il riepilogo affiancati.\nCommittente: azienda per cui lavoriamo in subappalto.\nDove: marciapiede su strada comunale, provincia di Borgoprova.\nCosa chiede: ripristino del manto in asfalto su circa 40 m, con segnaletica.\nEntro: 10 giorni lavorativi.\nAllegati: 4 foto e 1 planimetria.\nLa assegnerei a una delle squadre." }, // allow-italian: scenario data, shown as written
-          { role: "user", text: "Abbiamo già un cantiere aperto su quella tratta?" }, // allow-italian: scenario data, shown as written
-          { role: "assistant", text: "Sì: c'è l'intervento sulla stessa strada, chiusa la settimana scorsa con rapportino e foto. Collego la richiesta a quel cantiere invece di aprirne uno nuovo, così le foto di prima e di dopo restano insieme.\nTi propongo tre passi: 1) collego la richiesta al cantiere; 2) apro una card per la squadra con la scadenza; 3) preparo una bozza di presa in carico per il committente." }, // allow-italian: scenario data, shown as written
+          { role: "user", text: "È arrivata una mail di un amministratore con due foto. Di che si tratta?" }, // allow-italian: scenario data, shown as written
+          { role: "assistant", text: "È una richiesta di sostituzione di una pulsantiera (caso di esempio). Ecco l'originale e il riepilogo affiancati.\nCliente: un condominio inventato.\nDove: Borgoprova.\nCosa chiede: la pulsantiera del piano terra, entro 10 giorni lavorativi." }, // allow-italian: scenario data, shown as written
+          { role: "user", text: "Abbiamo già quell'impianto in elenco?" }, // allow-italian: scenario data, shown as written
+          { role: "assistant", text: "Sì: l'impianto è censito, con l'ultima visita della settimana scorsa e le foto. Collego la richiesta a quell'impianto.\nTi propongo tre passi: 1) collego la richiesta; 2) apro una card per la sostituzione con la scadenza; 3) preparo la risposta, senza mandarla." }, // allow-italian: scenario data, shown as written
           { role: "user", text: "Ok a tutte e tre. La mail non mandarla, la rileggo io." }, // allow-italian: scenario data, shown as written
-          { role: "assistant", text: "Fatto. La richiesta è collegata al cantiere e la card «Ripristino marciapiede dopo un intervento» è in To do con la scadenza. La bozza di risposta è in Review e non è partita: la invii tu quando l'hai riletta." }, // allow-italian: scenario data, shown as written
+          { role: "assistant", text: "Fatto. La richiesta è collegata all'impianto e la card «Sostituzione della pulsantiera al piano terra» è in To do con la scadenza. La bozza di risposta è in Review e non è partita: la invii tu quando l'hai riletta." }, // allow-italian: scenario data, shown as written
         ] },
-      { title: "Fermo lavori: messaggio alle squadre · caso di esempio", // allow-italian: scenario data, shown as written
+      { title: "Fermo ascensore: messaggio alle squadre · caso di esempio", // allow-italian: scenario data, shown as written
         turns: [
-          { role: "user", text: "Sul sito c'è la pagina sul fermo lavori. Cosa dice, in breve?" }, // allow-italian: scenario data, shown as written
-          { role: "assistant", text: "Dalla pagina pubblicata sul sito: chiunque sia coinvolto nelle attività dell'azienda è invitato a interrompere subito qualsiasi lavoro che presenti rischi per le persone, l'ambiente o i beni di terzi. Il dettaglio sta nei documenti scaricabili dalla stessa pagina, istruzione operativa compresa." }, // allow-italian: scenario data, shown as written
+          { role: "user", text: "C'è la procedura sul fermo ascensore. Cosa dice, in breve?" }, // allow-italian: scenario data, shown as written
+          { role: "assistant", text: "Chiunque veda un rischio per le persone mette l'ascensore fuori servizio, espone il cartello e avvisa il coordinatore. Si riattiva solo dopo il controllo di un tecnico." }, // allow-italian: scenario data, shown as written
           { role: "user", text: "Prepara un messaggio breve per i capisquadra." }, // allow-italian: scenario data, shown as written
-          { role: "assistant", text: "Bozza, non inviata: «Sul sito è pubblicata la procedura di fermo lavori: se un lavoro mette a rischio persone, ambiente o beni di terzi, chiunque di voi può fermarlo subito. Policy e istruzione operativa sono sul sito, alla pagina Fermo lavori.» Come si segnala lo stop lo aggiungo dopo aver letto l'istruzione operativa: non lo scrivo a memoria." }, // allow-italian: scenario data, shown as written
+          { role: "assistant", text: "Bozza, non inviata: «Se un ascensore mette a rischio qualcuno, fermatelo subito, esponete il cartello e avvisatemi. Si riaccende solo dopo il controllo.»" }, // allow-italian: scenario data, shown as written
         ] },
     ],
   },

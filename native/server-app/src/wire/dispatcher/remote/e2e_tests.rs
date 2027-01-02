@@ -27,12 +27,12 @@ use crate::App;
 const NODE_TOOL: &str = "fake-sdk";
 
 /// One server runtime for the process: `set_main_runtime` keeps the first one.
-fn server() -> &'static tokio::runtime::Runtime {
+pub(super) fn server() -> &'static tokio::runtime::Runtime {
     static SERVER: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     SERVER.get_or_init(|| tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap())
 }
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
     assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
     String::from_utf8_lossy(&out.stdout).trim().to_string()
@@ -59,6 +59,8 @@ struct NodeState {
     /// `None` while the run goes, then what it delivered.
     delivered: Option<Delivery>,
     comments: Vec<Value>,
+    /// What the node says its run is doing; `None` as an older node.
+    doing: Option<Value>,
     log: NodeLog,
 }
 
@@ -71,7 +73,7 @@ struct Delivery {
 }
 
 #[derive(Clone)]
-struct FakeNode {
+pub(super) struct FakeNode {
     state: Arc<Mutex<NodeState>>,
     url: String,
 }
@@ -99,15 +101,18 @@ async fn read(State(state): State<Arc<Mutex<NodeState>>>, Segment(_id): Segment<
     }
     node.log.reads += 1;
     let done = node.delivered.clone();
-    Json(json!({
+    let mut report = json!({
         "status": if done.is_some() { "review" } else { "in_progress" },
         "dispatchState": if done.is_some() { "delivered" } else { "working" },
         "comments": node.comments,
         "deliveryBranch": done.as_ref().map(|d| d.branch.clone()),
         "deliveryCommit": done.as_ref().map(|d| d.commit.clone()),
         "baseSha": done.as_ref().map(|d| d.base.clone()),
-    }))
-    .into_response()
+    });
+    if let Some(doing) = &node.doing {
+        report["doing"] = doing.clone();
+    }
+    Json(report).into_response()
 }
 
 async fn bundle(State(state): State<Arc<Mutex<NodeState>>>, Segment(_id): Segment<String>) -> Response {
@@ -126,7 +131,7 @@ async fn cancel(State(state): State<Arc<Mutex<NodeState>>>, Segment(_id): Segmen
 
 impl FakeNode {
     fn start(mode: Mode) -> Self {
-        let state = Arc::new(Mutex::new(NodeState { mode, delivered: None, comments: Vec::new(), log: NodeLog::default() }));
+        let state = Arc::new(Mutex::new(NodeState { mode, delivered: None, comments: Vec::new(), doing: None, log: NodeLog::default() }));
         let router = Router::new()
             .route("/api/nodes/runs", post(create))
             .route("/api/nodes/runs/{id}", get(read).delete(cancel))
@@ -180,7 +185,7 @@ impl FakeNode {
     }
 }
 
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Drop for Folder {
     fn drop(&mut self) {
@@ -190,9 +195,9 @@ impl Drop for Folder {
 
 /// A database, a project with its origin, and a card asking for Linux and the
 /// tool only the nodes have.
-struct World {
-    folder: Folder,
-    app: Arc<App>,
+pub(super) struct World {
+    pub(super) folder: Folder,
+    pub(super) app: Arc<App>,
     engine: Option<Arc<Handle>>,
 }
 
@@ -227,7 +232,7 @@ fn boot(app: &Arc<App>) -> Arc<Handle> {
 }
 
 impl World {
-    fn new(nodes: &[(&str, &FakeNode)]) -> Self {
+    pub(super) fn new(nodes: &[(&str, &FakeNode)]) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let path = std::env::temp_dir().join(format!("remote-lane-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::SeqCst)));
         let _ = std::fs::remove_dir_all(&path);
@@ -280,11 +285,11 @@ impl World {
         World { folder, app, engine: Some(engine) }
     }
 
-    fn card(&self) -> Value {
+    pub(super) fn card(&self) -> Value {
         DispatcherHost { app: self.app.clone() }.get("card", None).unwrap().expect("the card")["task"].clone()
     }
 
-    fn thread(&self) -> Vec<String> {
+    pub(super) fn thread(&self) -> Vec<String> {
         let found = DispatcherHost { app: self.app.clone() }.get("card", None).unwrap().expect("the card");
         found["comments"].as_array().unwrap().iter().map(|c| c["content"].as_str().unwrap_or("").to_string()).collect()
     }
@@ -294,7 +299,7 @@ impl World {
     }
 
     /// Rounds until `done`, or a panic that shows the card.
-    fn until(&self, what: &str, done: impl Fn(&World) -> bool) {
+    pub(super) fn until(&self, what: &str, done: impl Fn(&World) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(90);
         while !done(self) {
             assert!(Instant::now() < deadline, "{what}: never happened\ncard: {}\nthread: {:#?}", self.card(), self.thread());
@@ -492,3 +497,31 @@ fn a_delivery_that_speaks_for_one_requirement_enters_review_with_the_boards_own_
     assert_eq!(git(&world.folder.0.join("origin.git"), &["rev-parse", &branch]), tip, "what is reviewed is on origin");
     assert_eq!(node.creates().len(), 1, "no second run");
 }
+
+/// MACHINE-87: the primary repeats what the node last said, and forgets it with the run.
+#[test]
+fn a_card_on_a_node_says_what_it_is_doing_until_it_leaves() {
+    let node = FakeNode::start(Mode::Works);
+    let mut world = World::new(&[("pc", &node)]);
+    let doing = json!({ "tool": "Bash", "lines": ["Running the tests."], "since": "2026-10-15T09:00:00.000Z" });
+    let heard = |w: &World| w.engine.as_ref().unwrap().node_run_doing("card");
+    node.state.lock().unwrap().doing = Some(doing.clone());
+    world.until("what the run is doing", |w| heard(w).is_some());
+    assert_eq!(heard(&world), Some(doing.clone()));
+
+    // A restart keeps nothing of it: the next poll brings it back.
+    world.restart();
+    assert_eq!(heard(&world), None);
+    world.until("said again after the restart", |w| heard(w) == Some(doing.clone()));
+
+    // A report without it (an older node) leaves nothing behind.
+    node.state.lock().unwrap().doing = None;
+    world.until("nothing to say", |w| heard(w).is_none());
+
+    node.state.lock().unwrap().doing = Some(doing.clone());
+    world.until("said again", |w| heard(w).is_some());
+    let db = Connection::open(topics_server_db::database_file_path(&world.app.ctx.data_dir, false)).unwrap();
+    db.execute("UPDATE tasks SET machine_id = NULL WHERE id = 'card'", []).unwrap();
+    assert_eq!(heard(&world), None, "{}", world.card());
+}
+

@@ -25,6 +25,10 @@ export function stripPlan(measure: StripMeasure, tabs: readonly StripTab[], byNa
   };
 }
 
+/** Whether tabs this wide need more than the strip has: its own room, not what the number at its end leaves it. */
+export const stripOverflows = ({ availablePx, gapPx }: StripMeasure, widths: readonly number[]): boolean =>
+  widths.reduce((total, width) => total + width + gapPx, -gapPx) > availablePx + 1;
+
 const tabsOf = (strip: HTMLElement) => strip.querySelectorAll<HTMLElement>('[role="tab"][data-pane-id]');
 
 export function writeLiveWidths(strip: HTMLElement, tabs: readonly StripTab[], widths: readonly number[]): void {

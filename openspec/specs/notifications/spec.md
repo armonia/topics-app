@@ -1793,8 +1793,8 @@ archiviata NON SHALL contare, e un passo NON SHALL contare in più della card ch
 card, non le domande che fanno.
 
 La campanella (e il Dock e la tray, che dicono il suo numero) risponde a un'altra domanda: le cose a cui può rispondere
-solo la persona. Di queste card conta quelle con una domanda di classe «persona», più le chat, i passi fermi e le voci
-del hub (HUBBR-06); le altre le elenca sotto «Altro». `/api/needs-you` resta l'elenco delle cose chieste, domande comprese.
+solo la persona. Delle card conta le stesse di questa casella, più le chat, i passi fermi e le voci del hub (HUBBR-06):
+può dire di più, mai di meno. Le card che aspettano qualcun altro le elenca sotto «Altro». `/api/needs-you` resta l'elenco delle cose chieste, domande comprese.
 
 #### Scenario: la casella e la board nello stesso istante
 - **GIVEN** la board di tutti i progetti a «Progetti», senza filtri

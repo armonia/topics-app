@@ -32,9 +32,11 @@ fn text(folders: usize, bytes: u64, dir: &Path, english: bool, own: bool) -> (St
             let end = if own { "it deletes them for good after 7 days, sooner if the disk runs short but never before 24 hours" } else { "Topics never empties the Trash" };
             format!("At least 24 hours from now, {how_many} to {to} (up to {gb} GB; {end}).")
         };
+        // The way back, by the names the Settings page gives.
+        let back = if own { " A removed folder can be taken back from Settings › Models and accounts › Working copies, under Removed folders." } else { "" };
         return (
             "Finished work folders are now cleaned up by themselves".into(),
-            format!("Only folders whose work is already saved in full, and that nobody is using. {what} To switch it off, ask an agent to set worktreeGcMode to list, or create the file {dir}/disabled"),
+            format!("Only folders whose work is already saved in full, and that nobody is using. {what}{back} To switch it off, ask an agent to set worktreeGcMode to list, or create the file {dir}/disabled"),
         );
     }
     let what = if folders == 0 {
@@ -45,9 +47,10 @@ fn text(folders: usize, bytes: u64, dir: &Path, english: bool, own: bool) -> (St
         let end = if own { "dopo 7 giorni le elimina davvero, prima se il disco è quasi pieno ma mai prima di 24 ore" } else { "Topics non svuota mai il Cestino" };
         format!("Fra almeno 24 ore {how_many} nel {to} (fino a {} GB; {end}).", gb.replace('.', ","))
     };
+    let back = if own { " Una cartella tolta si riprende da Impostazioni › Modelli e account › Copie di lavoro, alla voce Cartelle tolte." } else { "" };
     (
         "Le cartelle dei lavori finiti ora si puliscono da sole".into(),
-        format!("Solo quelle con il lavoro già salvato per intero e che nessuno sta usando. {what} Per spegnerla chiedi a un agente di impostare worktreeGcMode su list, oppure crea il file {dir}/disabled"),
+        format!("Solo quelle con il lavoro già salvato per intero e che nessuno sta usando. {what}{back} Per spegnerla chiedi a un agente di impostare worktreeGcMode su list, oppure crea il file {dir}/disabled"),
     )
 }
 

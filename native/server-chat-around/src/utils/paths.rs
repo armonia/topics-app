@@ -45,7 +45,6 @@ const DENY_REFRESH_MIN_MS: i64 = 500;
 struct Known {
     at: i64,
     dirs: Vec<PathBuf>,
-    inputs: HashSet<String>,
 }
 
 /// The project allowlist with its window of validity. One per server.
@@ -63,8 +62,8 @@ impl KnownDirs {
         &self
             .cache
             .get_or_insert_with(|| {
-                let (dirs, inputs) = ports.known_project_dirs();
-                Known { at: now_ms, dirs, inputs: inputs.into_iter().collect() }
+                let (dirs, _) = ports.known_project_dirs();
+                Known { at: now_ms, dirs }
             })
             .dirs
     }
@@ -72,13 +71,6 @@ impl KnownDirs {
     /// A project was created: the next question computes the list again.
     pub fn forget(&mut self) {
         self.cache = None;
-    }
-
-    /// A topic was saved: only a folder the sources had not given empties the list.
-    pub fn topic_saved(&mut self, project_path: &str) {
-        if !project_path.is_empty() && self.cache.as_ref().is_some_and(|k| !k.inputs.contains(project_path)) {
-            self.cache = None;
-        }
     }
 
     /// `resolveProjectPath`.

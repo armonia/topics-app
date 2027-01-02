@@ -137,9 +137,22 @@ pub fn remove_card_evidence(db: &Db, task_id: &str, dir: &Path, attachments: &Pa
     if let Err(error) = keep_what_is_named(db, task_id, dir, attachments) {
         return Some(format!("lettura fallita: {error}"));
     }
-    match trash(dir) {
-        Err(error) => Some(format!("Cestino: {error}")),
-        Ok(()) if dir.exists() => Some("Cestino: la cartella è ancora lì".into()),
-        Ok(()) => None,
-    }
+    leave_marked(dir, trash)
+}
+
+/// Inside an evidence folder that went to the Trash. Found in its place with this, it was
+/// taken out again by a person: the round at the start of the server leaves it alone.
+pub(super) const LEFT_ONCE: &str = ".topics-removed";
+
+/// Into the Trash with its mark. `None` when it is gone, else why it stays, without the mark.
+pub(super) fn leave_marked(dir: &Path, trash: &TrashDoor) -> Option<String> {
+    let mark = dir.join(LEFT_ONCE);
+    let _ = fs::write(&mark, "");
+    let why = match trash(dir) {
+        Err(error) => format!("Cestino: {error}"),
+        Ok(()) if dir.exists() => "Cestino: la cartella è ancora lì".to_owned(),
+        Ok(()) => return None,
+    };
+    let _ = fs::remove_file(&mark);
+    Some(why)
 }
