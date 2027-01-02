@@ -38,7 +38,7 @@ use topics_server_attention::attention::store::AttentionStore;
 use topics_server_browser::socket::PaneHub;
 use topics_server_browser::{BrowserEngine, ChromiumEngine};
 use topics_server_chat::checks::global_orchestrator_session::is_global_orchestrator_topic;
-use topics_server_chat::external::archive_topic::archive_topic_fully;
+use topics_server_chat::external::archive_topic::{archive_topic_fully, reopen_topic_fully};
 use topics_server_chat::external::chat_tools::{limited_chat_keys, read_chat_tools};
 use topics_server_chat::external::topic_browser_teardown::purge_topic_browser_state;
 use topics_server_chat::ports::ArchiveHost;
@@ -47,7 +47,7 @@ use topics_server_chat_around::ports::TopicPorts;
 use topics_server_chat_around::utils::{store, topics};
 use topics_server_claude_code::api::SessionTracker;
 use topics_server_claude_code::session::tracker::Tracker;
-use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection};
+use topics_server_core::rusqlite::{self, params, types::ValueRef, Connection, OptionalExtension};
 use topics_server_core::{dirs, js, pane_marks, Ctx, Reply};
 use topics_server_db::Database;
 use topics_server_fleet::api::commands::Commands;
@@ -289,6 +289,24 @@ pub(crate) fn stop_session_processes(app: &Arc<App>, session_key: &str) {
     let (db, key) = (app.ctx.db.clone(), session_key.to_string());
     let spared = app.services.find::<Commands>().map(|commands| commands.list_running_script_pids()).unwrap_or_default();
     std::thread::spawn(move || chat_processes::stop(&db, &key, &spared));
+}
+
+/// An archived chat back among the open ones, so the turn that follows is taken.
+pub(crate) fn reopen_chat(app: &Arc<App>, session_key: &str) {
+    let (taken, key) = (app.clone(), session_key.to_string());
+    let done = app.ctx.db.write_blocking(move |db| {
+        let found = db
+            .query_row("SELECT id FROM topics WHERE session_key = ? AND archived = 1 LIMIT 1", [&key], |r| r.get::<_, String>(0))
+            .optional()?;
+        let Some(topic_id) = found else { return Ok(Ok(None)) };
+        let host = Archive { app: &taken, db, reason: "system" };
+        Ok(reopen_topic_fully(&host, &topic_id, &js::iso_time(js::now_ms())))
+    });
+    match done {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => eprintln!("[retirement] {session_key} not reopened: {error}"),
+        Err(error) => eprintln!("[retirement] {session_key} not reopened: {error}"),
+    }
 }
 
 /// The dependencies of `archiveTopicFully` at boot, when no window is connected yet.

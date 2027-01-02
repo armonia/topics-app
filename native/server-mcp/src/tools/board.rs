@@ -113,6 +113,7 @@ impl Bridge {
         }
         if patch.contains_key("status") {
             copy(&mut patch, args, "summary", "summary", is_text);
+            copy(&mut patch, args, "reason", "reason", has_words);
         }
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
@@ -474,7 +475,7 @@ impl Bridge {
         allowed.insert("task_id".into(), json!(id));
         copy(&mut allowed, args, "status", "status", is_text);
         copy(&mut allowed, args, "priority", "priority", is_number);
-        for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class", "bar", "source"] {
+        for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class", "bar", "source", "reason"] {
             copy(&mut allowed, args, key, key, is_text);
         }
         let out = self.update_task(&Value::Object(allowed), Some(self.global_task(id))).await?;
