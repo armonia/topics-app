@@ -21,7 +21,10 @@ export function registerPersonRule(next: Rule): void {
 /** Null: the card is the person's. Only asked about cards once `usePersonRuleReady` says so. */
 export const whyNotPersonNow: Rule = (task, now) => (rule ? rule(task, now) : null);
 
-const load = retryingChunk('personWait', () => import('./personWait'));
+const load = retryingChunk('personWait', async () => {
+  const { whyNotPerson } = await import('./personWait');
+  return whyNotPerson;
+});
 
 function subscribe(cb: () => void): () => void {
   listeners.add(cb);

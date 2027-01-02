@@ -8,7 +8,7 @@
  * the others, because the person decides by looking: it opens with them in
  * view, and folds to its question when the conversation is needed.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion, ToolUserResponse } from '../../types';
@@ -51,7 +51,7 @@ interface FlowWords {
   less: string;
   /** A warning the surface draws on a line of its own: while typing on a phone it stands here, before the
    *  question, so it stays in view and the first answer keeps its room. */
-  warning?: string;
+  warning?: ReactNode;
 }
 
 function FlowQuestion({ text, words }: { text: string; words: FlowWords }) {
@@ -70,7 +70,7 @@ function FlowQuestion({ text, words }: { text: string; words: FlowWords }) {
   return (
     <>
       <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>
-        {words.warning && <span data-testid="questions-deck-warning" className="hidden text-compact font-medium text-amber-700 in-data-[keyboard=open]:inline dark:text-amber-400">{words.warning}. </span>}
+        {words.warning && <span data-testid="questions-deck-warning" className="hidden in-data-[keyboard=open]:inline">{words.warning}</span>}
         {text}
       </span>
       {(cut || whole) && (

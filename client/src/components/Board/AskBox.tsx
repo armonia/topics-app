@@ -63,7 +63,7 @@ export function AskBox({ taskId, steps, busy, classOfCard, phone, onAnswer }: {
           />}
           </>
         )}
-        flow={phone ? { more: tr('board.task.readAll'), less: tr('board.task.descLess'), warning: cannotUndo && !decision && now?.options.length ? tr('board.review.noUndo') : undefined } : undefined}
+        flow={phone ? { more: tr('board.task.readAll'), less: tr('board.task.descLess'), warning: cannotUndo && !decision && now?.options.length ? <b className="text-compact font-medium text-amber-700 dark:text-amber-400">{tr('board.review.noUndo')}. </b> : undefined } : undefined}
         onAnswer={async (_q, answer) => {
           if (busy || decision) throw new Error('busy');
           const all = [...answers, now?.options.find((o) => o.label === answer)?.words ?? answer];
