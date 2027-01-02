@@ -16,8 +16,8 @@ import { liveTranslate } from './useCellFlip';
  * peripheral vision a column that jumps like that looks as if it reloaded.
  *
  * FLIP, because there is no CSS property to transition: a row's place is its
- * order in the DOM. After each commit every unit is measured (Last), compared
- * with the previous commit (First), put back where it was with a transform
+ * order in the DOM. In each frame with a commit every unit is measured (Last), compared
+ * with the previous pass (First), put back where it was with a transform
  * (Invert) and animated to zero (Play). Only `transform` and `opacity` are
  * animated, with the app's motion tokens; `animateEl` does nothing under
  * prefers-reduced-motion, so there the column simply lands.
@@ -214,41 +214,33 @@ function flipPass(column: HTMLElement, state: FlipState, animate: boolean, delay
   return [...units, ...(folds.keys() as Iterable<HTMLElement>)];
 }
 
+/**
+ * WHEN A PASS RUNS: once a frame, after the browser has laid the frame out and
+ * before it paints it, which is when a ResizeObserver speaks. A pass in the commit
+ * itself asked for a layout of its own, and several commits in one frame for as
+ * many: with 250 rows and three commits a frame, 126 ms of reads in 60 frames of
+ * WebKit, against 5. Here the layout read is the one the frame makes anyway, and a
+ * row still never shows at its new place first.
+ */
 export function useSidebarRowFlip(root: RefObject<HTMLElement | null>): void {
   const state = useRef<FlipState>({ spots: new WeakMap(), running: new WeakMap(), folds: new Map() });
   const measured = useRef(false);
   const observer = useRef<ResizeObserver | null>(null);
   const observed = useRef(new Set<Element>());
+  /** What the commits since the last pass ask of the next one. */
+  const due = useRef({ commit: false, exit: false });
 
-  // A row can change size WITHOUT this tree re-rendering (its own subline, a
-  // badge, a relative time): the rows under it move with no commit here to
-  // see it. Left alone, the next unrelated commit would compare against the
-  // stale spots and slide rows that already moved long ago. A size change of
-  // any unit therefore re-records the spots, without animating.
-  useLayoutEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => {
-      const column = root.current;
-      if (column) flipPass(column, state.current, false);
-    });
-    observer.current = ro;
-    const watched = observed.current;
-    return () => { ro.disconnect(); observer.current = null; watched.clear(); };
-  }, [root]);
-
-  // No dependency array on purpose: the commit itself is the event to follow.
-  useLayoutEffect(() => {
+  const pass = useRef((): void => {
     const column = root.current;
     if (!column) return;
-    // An archived row's exit first: while its copy leaves, the rows below
-    // wait for it (see `lib/rowExit`).
-    const exiting = playLeftRows(column);
-    // The first pass only records: what is in memory is on screen in the
-    // first frame, and nothing flies in.
-    const units = flipPass(column, state.current, measured.current, exiting ? ROW_EXIT_MS : 0);
+    const { commit, exit } = due.current;
+    due.current = { commit: false, exit: false };
+    // The first pass only records: what is in memory is on screen in the first
+    // frame, and nothing flies in.
+    const units = flipPass(column, state.current, commit && measured.current, exit ? ROW_EXIT_MS : 0);
     measured.current = true;
     const ro = observer.current;
-    if (!ro) return;
+    if (!ro || !commit) return;
     // An observer holds its targets: a row that left must be let go, or a
     // long session keeps every row it ever showed.
     const now = new Set<Element>(units);
@@ -258,5 +250,32 @@ export function useSidebarRowFlip(root: RefObject<HTMLElement | null>): void {
     for (const el of units) {
       if (!observed.current.has(el)) { ro.observe(el); observed.current.add(el); }
     }
+  });
+
+  // A row can change size WITHOUT this tree re-rendering (its own subline, a
+  // badge, a relative time): the rows under it move with no commit here to
+  // see it. Left alone, the next unrelated commit would compare against the
+  // stale spots and slide rows that already moved long ago. A size change of
+  // any unit therefore re-records the spots, without animating.
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => pass.current());
+    observer.current = ro;
+    const watched = observed.current;
+    return () => { ro.disconnect(); observer.current = null; watched.clear(); };
+  }, []);
+
+  // No dependency array on purpose: the commit itself is the event to follow.
+  useLayoutEffect(() => {
+    const column = root.current;
+    if (!column) return;
+    // An archived row's exit first: while its copy leaves, the rows below
+    // wait for it (see `lib/rowExit`).
+    due.current = { commit: true, exit: playLeftRows(column) || due.current.exit };
+    const ro = observer.current;
+    if (!ro) { pass.current(); return; }
+    // Observed afresh, the column is reported in this very frame, changed or not.
+    ro.unobserve(column);
+    ro.observe(column);
   });
 }

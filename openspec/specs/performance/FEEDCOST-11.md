@@ -22,3 +22,9 @@ of an age) SHALL wake it only when that answer changes.
 - **GIVEN** a project's row that says how many cards of its board are open
 - **WHEN** a card of another board changes
 - **THEN** that row SHALL NOT be drawn again
+
+#### Scenario: several changes in one frame are one measure
+- **GIVEN** the column with its rows, which slide to a new place when their order changes
+- **WHEN** the column is drawn three times before the next frame is painted
+- **THEN** its rows are measured once, on the layout the frame makes anyway
+- **AND** a row that changed place travels from where it was last seen
