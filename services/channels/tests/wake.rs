@@ -4254,6 +4254,90 @@ async fn a_command_launched_after_a_check_at_the_end_of_the_turn_is_followed_wit
     h.done();
 }
 
+/// 2/1, turn 1003978: the pull request the chat waited for was merged, and the command launched in that round was in no
+/// registry: «the two fixes are online» stayed in Topics.
+#[tokio::test]
+async fn a_command_launched_when_a_wait_is_over_is_followed_for_the_chat_of_the_work_before_it() {
+    let h = Harness::new("wait-launch", "printf mai");
+    h.job("1", "dm", &owner_dm(), "agent", "ag1", "Correzioni");
+    set_live(&h, vec![live_agent("ag1", "Correzioni", "working", day(), None)]);
+    let scripts = |v: Vec<Value>| *h.probe.scripts.lock().unwrap() = json!({"scripts": v});
+    let mut rows = vec![
+        wake_agents("w0", &["ag1"], day() + MIN),
+        answer("a0", "w0", Some("done"), "NO_REPLY", day() + MIN),
+        json!({"id": "p1", "role": "user", "parentId": "a0", "clientMessageId": "mail-wait:9dfb8175", "content": "Pull request a/b#1: merged (wait 9dfb8175). You decide what to do now.",
+            "timestamp": iso(day() + 5 * MIN), "blocks": [{"kind": "dispatched-envelope", "wake": true}]}),
+        answer("a1", "p1", Some("done"), "NO_REPLY", day() + 5 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    scripts(vec![script("c1", "running", None, day() + 5 * MIN + 5_000)]);
+    h.tick(day() + 7 * MIN).await;
+    assert_eq!(jobs_of(&h, "c1").len(), 1);
+    rows.extend([wake_exit("w1", "c1", day() + 10 * MIN), answer("a2", "w1", Some("done"), "Le due correzioni sono online.", day() + 10 * MIN)]);
+    h.set_messages(rows);
+    scripts(vec![script("c1", "done", Some(0), day() + 5 * MIN + 5_000)]);
+    for m in [12, 15] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.texts().iter().filter(|t| *t == "Le due correzioni sono online.").count(), 1, "{:?}", h.lines());
+    h.done();
+}
+
+/// 2/1: the checks the owner was waiting for were done, and what the agent wrote to him about it stayed in Topics.
+#[tokio::test]
+async fn the_words_written_when_a_wait_is_over_reach_the_chat_once() {
+    let h = Harness::new("wait-words", "printf mai");
+    h.job("1", "dm", &owner_dm(), "agent", "ag1", "Chiamate");
+    set_live(&h, vec![live_agent("ag1", "Chiamate", "working", day(), None)]);
+    let mut rows = vec![
+        wake_agents("w0", &["ag1"], day() + MIN),
+        answer("a0", "w0", Some("done"), "NO_REPLY", day() + MIN),
+        json!({"id": "p1", "role": "user", "parentId": "a0", "clientMessageId": "mail-wait:348596a3", "content": "Pull request a/b#1: checks done (SUCCESS) (wait 348596a3). You decide what to do now.",
+            "timestamp": iso(day() + 5 * MIN), "blocks": [{"kind": "dispatched-envelope", "wake": true}]}),
+        answer("a1", "p1", None, "", day() + 5 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    *h.probe.activity.lock().unwrap() = Ok(Some(day() + 5 * MIN));
+    h.tick(day() + 6 * MIN).await;
+    let said = || h.all_outbox_text().matches("Chiamate: non ancora").count();
+    assert_eq!(said(), 0, "the answer still in flight is waited for");
+    rows[3] = answer("a1", "p1", Some("done"), "Chiamate: non ancora, circa un'ora.", day() + 5 * MIN);
+    h.set_messages(rows);
+    h.tick(day() + 9 * MIN).await;
+    let reads = h.probe.calls("messages");
+    for m in [12, 15] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(said(), 1, "{}", h.all_outbox_text());
+    assert!(h.probe.calls("messages") <= reads + 2, "nothing new was written: only the road of the running agent reads");
+    h.done();
+}
+
+/// 2/1, jobs 3802 and 3842: on a full machine the wake of a finished command came after the ten minutes it is waited for. The
+/// chat had the neutral line, and the words answered to the late wake stayed in Topics.
+#[tokio::test]
+async fn words_answered_to_the_late_wake_of_a_command_already_closed_reach_the_chat_once() {
+    let h = Harness::new("late-exit", "printf mai");
+    let id = h.job("1", "dm", &owner_dm(), "command", "p1", "Controlli");
+    let started = h.db.lock().unwrap().query_row("SELECT started FROM bg_jobs WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
+    *h.probe.scripts.lock().unwrap() = json!({"scripts": [script("p1", "done", Some(0), started)]});
+    h.set_messages(vec![]);
+    for m in [5, 20, 32] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.state(id).0, "closed");
+    let before = h.texts();
+    let late = vec![wake_exit("w1", "p1", day() + 35 * MIN), answer("a1", "w1", Some("done"), "I controlli sono verdi, pubblico alle 19.", day() + 35 * MIN)];
+    h.set_messages(late);
+    for m in [37, 40, 43] {
+        h.tick(day() + m * MIN).await;
+    }
+    let after = h.texts();
+    assert_eq!(after.len(), before.len() + 1, "{after:?}");
+    assert_eq!(after.iter().filter(|t| *t == "I controlli sono verdi, pubblico alle 19.").count(), 1);
+    h.done();
+}
+
 /// The same check after a message a person wrote in Topics: what it launches answers there, never in the channel.
 #[tokio::test]
 async fn a_command_launched_after_a_check_in_a_conversation_opened_in_topics_stays_there() {

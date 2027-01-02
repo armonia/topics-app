@@ -277,12 +277,16 @@ pub fn wakes_in(messages: &Value) -> Vec<Wake> {
     out
 }
 
-/// A round Topics opens by itself when a check at the end of a turn sends the agent back to work (`hook-nudge`, `goal-nudge`).
+/// A round Topics opens by itself: a check at the end of a turn sends the agent back to work (`hook-nudge`, `goal-nudge`), or
+/// something the chat was waiting for is over (a pull request, a file, a mail, a card: a `dispatched-envelope` with `wake`).
 struct Nudge {
     at: i64,
     /// Until when its answer worked, `None` while in flight.
     until: Option<i64>,
     from: Opened,
+    /// Set when the round was opened by the end of a wait: the id of its message, and the words of its answer. Those of a check
+    /// are not here: they write again a report the chat already has.
+    wait: Option<(String, String)>,
 }
 
 /// What opened the conversation the nudge goes on with.
@@ -296,7 +300,8 @@ enum Opened {
 fn nudges_in(messages: &Value) -> Vec<Nudge> {
     let rows = messages["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
     let has = |m: &Value, kinds: &[&str]| m["blocks"].as_array().is_some_and(|bs| bs.iter().any(|b| b["kind"].as_str().is_some_and(|k| kinds.contains(&k))));
-    let nudge = |m: &Value| m["role"] == "user" && has(m, &["hook-nudge", "goal-nudge"]);
+    let wait_over = |m: &Value| m["blocks"].as_array().is_some_and(|bs| bs.iter().any(|b| b["kind"] == "dispatched-envelope" && b["wake"] == true));
+    let nudge = |m: &Value| m["role"] == "user" && (has(m, &["hook-nudge", "goal-nudge"]) || wait_over(m));
     let parent = |m: &Value| m["parentId"].as_str().and_then(|p| rows.iter().find(|r| r["id"] == p));
     let opened = |m: &Value| {
         // each step goes to an older row, so the number of rows is a bound even on a broken chain
@@ -323,7 +328,12 @@ fn nudges_in(messages: &Value) -> Vec<Nudge> {
             let answer = rows.iter().rev().find(|c| c["role"] == "assistant" && c["parentId"] == m["id"]);
             // an answer that ended badly counts too: what it launched is running all the same
             let until = answer.filter(|c| c["endReason"].as_str().is_some_and(|e| !e.is_empty())).map(|c| instant(&c["timestamp"]).unwrap_or(at) + c["latencyMs"].as_i64().unwrap_or(0) + 10_000);
-            Some(Nudge { at, until, from })
+            let words = answer
+                .filter(|c| c["endReason"] == "done" && !c["blocks"].as_array().is_some_and(|bs| bs.iter().any(|b| b["kind"] == "error")))
+                .map(|c| crate::engine::reply_text(c).trim().to_string())
+                .unwrap_or_default();
+            let wait = m["id"].as_str().filter(|_| wait_over(m)).map(|id| (id.to_string(), words));
+            Some(Nudge { at, until, from, wait })
         })
         .collect()
 }
@@ -449,22 +459,29 @@ fn read_to(db: &Db, id: i64) -> Option<i64> {
 const LATER_FOR_MS: i64 = 24 * 3_600_000;
 const LATER_EVERY_MS: i64 = 2 * 60_000;
 
+/// How old the end of a wait can be for its words to still go out: longer than a night, when they are held.
+const WAIT_WORDS_MS: i64 = 12 * 3_600_000;
+
 /// A chat looked at by `wake_launches`: when, and the work found there that no wake of ours launched.
 #[derive(Default)]
 pub(crate) struct Looked {
     at: i64,
     /// When `mid_job_words` last read the chat.
     words_at: i64,
+    /// The last message of the chat when `wait_words` last read it with nothing left to wait for.
+    waits_to: i64,
     not_ours: std::collections::HashSet<String>,
 }
 
-/// The closed agents whose chat is due for a new look (`TurnQueue::later_turns`), with a wake or a time to read on from.
+/// The closed jobs whose chat is due for a new look (`TurnQueue::later_turns`), with a wake or a time to read on from. A
+/// command has one wake only, so it is here just when it was closed before that wake came: on a full machine Topics holds it
+/// for longer than `CAP_MS`, and on 2/1 (jobs 3802 and 3842) the chat got «finished» and never the words that followed.
 /// Those closed as stalled or stopped are not here: `stale_back` puts them back to running.
 fn later_owed(db: &Db, now: i64) -> Vec<Job> {
     crate::tick::jobs_where(
         db,
         &format!(
-            "kind = 'agent' AND state = 'closed' AND (wake_msg IS NOT NULL OR id IN (SELECT job_id FROM bg_notes WHERE mark LIKE '{READ_TO}%')) AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
+            "kind IN ('agent', 'command') AND state = 'closed' AND ((wake_msg IS NOT NULL AND kind = 'agent') OR (wake_msg IS NULL AND id IN (SELECT job_id FROM bg_notes WHERE mark LIKE '{READ_TO}%'))) AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
              AND id NOT IN (SELECT job_id FROM bg_notes WHERE mark IN ('{STALE}', 'fermato'))",
             now - LATER_FOR_MS,
             now - LATER_EVERY_MS
@@ -555,12 +572,16 @@ fn told_while_running(db: &Db, j: &Job) -> bool {
 }
 
 fn agent_wrote_since(db: &Db, j: &Job, since: i64) -> bool {
+    agent_wrote_in(db, &j.channel, &j.chat, j.thread.as_deref(), since)
+}
+
+fn agent_wrote_in(db: &Db, channel: &str, chat: &str, thread: Option<&str>, since: i64) -> bool {
     db.lock()
         .unwrap()
         .query_row(
             "SELECT COUNT(*) FROM outbox WHERE channel = ?1 AND chat = ?2 AND COALESCE(thread, '') = COALESCE(?3, '')
              AND created >= ?4 AND status <> 'revocato' AND (origin LIKE 'invio:%' OR origin LIKE 'manda:%')",
-            rusqlite::params![j.channel, j.chat, j.thread, since],
+            rusqlite::params![channel, chat, thread, since],
             |r| r.get::<_, i64>(0),
         )
         .unwrap_or(0)
@@ -691,7 +712,8 @@ impl TurnQueue {
     /// The same for the round a check at the end of a turn opens (`Nudge`): the turn has registered its launches by then, so
     /// none of the commands born there was known (9 of 9, 26/12 to 1/1), nor was anything launched while answering them. On
     /// 1/1 that was a whole evening: eight commands, and the last words («it is online») stayed in Topics. That is why the
-    /// chats of the recent turns are looked at too, even when they have no job yet.
+    /// chats of the recent turns are looked at too, even when they have no job yet. The round opened by the end of a wait is
+    /// the same: on 2/1 two commands born there brought «it is online» to nobody.
     /// Messages are heavy: they are read only when Topics lists work of the chat that the registry does not know. Night
     /// included, since only the last messages can be read and in the morning the wake may be out of them.
     async fn wake_launches(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
@@ -713,6 +735,9 @@ impl TurnQueue {
             for t in &topics {
                 looked.entry(t.clone()).or_default().at = now;
             }
+        }
+        for topic in &topics {
+            self.wait_words(probe, topic, now).await;
         }
         if topics.is_empty() {
             return;
@@ -762,11 +787,7 @@ impl TurnQueue {
                     }
                     // old ones stay out: after a long stop the chat would get the day's outcomes all at once
                     Err(n) if now - at < CAP_MS => {
-                        let origin = match &n.from {
-                            Opened::Turn(id) => launch::Origin::from_turn(&self.db, *id),
-                            Opened::Work(refs) => refs.iter().find_map(|r| crate::bg::find(&self.db, &topic, r)).and_then(|id| launch::Origin::from_job(&self.db, id)),
-                        };
-                        let Some(origin) = origin else { continue };
+                        let Some(origin) = self.opened_by(&topic, &n.from) else { continue };
                         let mut found: Vec<launch::Launch> = unknown.iter().filter(|l| (at..=until).contains(&l.started)).cloned().collect();
                         launch::complete_from_messages(&mut found, &Value::Null, at, Some(until), || Ok(messages.clone()));
                         found.retain(|l| crate::bg::find(&self.db, &topic, &l.reference).is_none());
@@ -784,6 +805,53 @@ impl TurnQueue {
                 unknown.retain(|l| crate::bg::find(&self.db, &topic, &l.reference).is_none());
                 self.launches_looked.lock().unwrap().entry(topic).or_default().not_ours.extend(unknown.into_iter().map(|l| l.reference));
             }
+        }
+    }
+
+    /// The words the agent writes when something the chat was waiting for is over. No turn and no job reads that answer: on 2/1
+    /// the owner was told that the calls were not ready yet, and it stayed in Topics. The chat is read only if something was
+    /// written there after the last look: a light question first, the heavy read after.
+    async fn wait_words(self: &Arc<Self>, probe: &Arc<dyn Probe>, topic: &str, now: i64) {
+        let (p, t) = (Arc::clone(probe), topic.to_string());
+        let Ok(Ok(Some(last))) = tokio::task::spawn_blocking(move || p.agent_last_activity(&t)).await else { return };
+        if self.launches_looked.lock().unwrap().get(topic).is_some_and(|l| last <= l.waits_to) {
+            return;
+        }
+        let (p, t) = (Arc::clone(probe), topic.to_string());
+        let Ok(Ok(messages)) = tokio::task::spawn_blocking(move || p.messages(&t)).await else { return };
+        let mut waiting = false;
+        for n in nudges_in(&messages).iter().filter(|n| now - n.at < WAIT_WORDS_MS) {
+            let Some((id, words)) = &n.wait else { continue };
+            if n.until.is_none() {
+                waiting = true;
+                continue;
+            }
+            let Some(to) = self.opened_by(topic, &n.from) else { continue };
+            let meta: crate::turn::Meta = serde_json::from_str(&to.meta).unwrap_or_default();
+            if words.is_empty() || meta.explicit_send_only || crate::engine::service_failure(words) || matches!(crate::policy::decide(words), crate::policy::Verdict::Cancel(_)) {
+                continue;
+            }
+            // the same rule of the night as an outcome (`Job::waits_for_day`)
+            let urgent = meta.owner && to.chat_type == "dm";
+            if !urgent && chrono::DateTime::from_timestamp_millis(now).is_some_and(crate::cron::is_night) && !crate::tick::owner_awake(&self.db, now) {
+                waiting = true;
+                continue;
+            }
+            if agent_wrote_in(&self.db, &to.channel, &to.chat, to.thread.as_deref(), n.at) {
+                continue;
+            }
+            self.outbox.enqueue_once(Message { channel: &to.channel, chat: &to.chat, thread: to.thread.as_deref(), text: words, origin: &format!("attesa:{id}"), media: None });
+        }
+        if !waiting {
+            self.launches_looked.lock().unwrap().entry(topic.to_string()).or_default().waits_to = last;
+        }
+    }
+
+    /// Where the work of a round Topics opened by itself reports.
+    fn opened_by(&self, topic: &str, from: &Opened) -> Option<launch::Origin> {
+        match from {
+            Opened::Turn(id) => launch::Origin::from_turn(&self.db, *id),
+            Opened::Work(refs) => refs.iter().find_map(|r| crate::bg::find(&self.db, topic, r)).and_then(|id| launch::Origin::from_job(&self.db, id)),
         }
     }
 
