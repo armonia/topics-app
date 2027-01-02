@@ -33,6 +33,9 @@ impl WakeHost for Silent {
     fn can_wake(&self, _s: &str, _a: &str) -> String {
         "wake".into()
     }
+    fn child_at_work(&self, _a: &str) -> bool {
+        false
+    }
     fn paused_project(&self, _s: &str) -> Option<String> {
         None
     }
@@ -78,7 +81,7 @@ impl WakeHost for Silent {
 async fn requests_before_the_start_wait_and_a_silent_stream_is_cancelled() {
     let host = Arc::new(Silent::default());
     let hub = SubagentWakeHub::default();
-    let request = WakeRequest { id: 1, parent_session_key: "p".into(), result: json!({ "agentId": "a", "status": "completed", "turn": 1 }), row_written: false };
+    let request = WakeRequest { id: 1, parent_session_key: "p".into(), result: json!({ "agentId": "a", "status": "completed", "turn": 1 }), row_written: false, held: false };
     assert_eq!(hub.request(request), None);
     let (wake, parents) = hub.start(SubagentWake::new(host.clone(), WakeOptions::default()));
     assert_eq!(parents, ["p"]);

@@ -592,6 +592,18 @@ impl IntakePort for Ports {
         }
     }
 
+    fn take_held_results(&self, key: &str) -> Option<Value> {
+        crate::wire::chat_around::wakes::take_held_results(&self.app, key)
+    }
+
+    fn held_results_heard(&self, carried: &Value) {
+        crate::wire::chat_around::wakes::held_results_heard(&self.app, carried);
+    }
+
+    fn held_results_lost(&self, carried: &Value) {
+        crate::wire::chat_around::wakes::held_results_lost(&self.app, carried);
+    }
+
     fn register_recall(&self, key: &str, place: Value) {
         let Some(recall) = self.app.services.find::<ChannelRecall>() else { return skipped("server-chat-around::ChannelRecall") };
         let text = |name: &str| place[name].as_str().map(str::to_string);

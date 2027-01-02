@@ -23,6 +23,7 @@ use topics_server_claude_code::api::BackgroundState;
 use topics_server_core::js::{iso_time, now_ms};
 use topics_server_core::rusqlite::{params, Connection, OptionalExtension};
 use topics_server_fleet::api::commands::{CommandWakeState, Commands};
+use topics_server_native_agent::subagent::NativeSubagents;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::background_notice::rows_back;
 use topics_server_shared::server::provider_hold::ProviderHolds;
@@ -217,7 +218,9 @@ pub(super) fn can_wake(app: &App) -> bool {
 pub(super) fn request_wake(app: &App, request: ExitWake) {
     let (Some(wakes), Some(hub)) = (app.services.find::<Wakes>(), app.services.find::<SubagentWakeHub>()) else { return };
     let id = wakes.next.fetch_add(1, Ordering::Relaxed) + 1;
-    let asked = WakeRequest { id, parent_session_key: request.parent_session_key.clone(), result: request.result.clone(), row_written: request.row_written };
+    // Asked before the locks below: it reads the child's own waits.
+    let held = child(app, request.result["agentId"].as_str().unwrap_or_default(), NativeSubagents::waits_on_its_own);
+    let asked = WakeRequest { id, parent_session_key: request.parent_session_key.clone(), result: request.result.clone(), row_written: request.row_written, held };
     {
         let mut callbacks = lock(&wakes.callbacks);
         callbacks.insert(id, request);
@@ -228,6 +231,33 @@ pub(super) fn request_wake(app: &App, request: ExitWake) {
     // `request` asks the host for a key only; no row is written under the lock.
     let running = lock(&wakes.running);
     if let (Some(parent), Some((wake, runtime))) = (hub.request(asked), running.as_ref()) {
+        spawn_worker(runtime, wake.clone(), parent);
+    }
+}
+
+fn child(app: &App, id: &str, asked: fn(&NativeSubagents, &str) -> bool) -> bool {
+    app.services.find::<NativeSubagents>().is_some_and(|natives| blocking(|| asked(&natives, id)))
+}
+
+/// What the children of this chat said while they waited for something of their own goes with the turn it opens
+/// now: `{id, text}`, the text for its model. Given back with one of the two below.
+pub(crate) fn take_held_results(app: &App, session_key: &str) -> Option<Value> {
+    let hub = app.services.find::<SubagentWakeHub>()?;
+    let carried = blocking(|| hub.carry(session_key))?;
+    Some(json!({ "id": carried.id, "text": carried.text }))
+}
+
+pub(crate) fn held_results_heard(app: &App, carried: &Value) {
+    if let (Some(hub), Some(id)) = (app.services.find::<SubagentWakeHub>(), carried["id"].as_u64()) {
+        blocking(|| hub.carried_heard(id));
+    }
+}
+
+/// The turn ended before its model read them.
+pub(crate) fn held_results_lost(app: &App, carried: &Value) {
+    let (Some(wakes), Some(hub), Some(id)) = (app.services.find::<Wakes>(), app.services.find::<SubagentWakeHub>(), carried["id"].as_u64()) else { return };
+    let running = lock(&wakes.running);
+    if let (Some(parent), Some((wake, runtime))) = (hub.carried_lost(id), running.as_ref()) {
         spawn_worker(runtime, wake.clone(), parent);
     }
 }
@@ -342,6 +372,10 @@ impl WakeHost for WakeWorld {
             Ok(wake_adoption::launching_chat_can_wake(db, &Deps(topic, default), &holds, &key, Some(&launch)).to_string())
         })
         .unwrap_or_else(|| "wait".into())
+    }
+
+    fn child_at_work(&self, subagent_id: &str) -> bool {
+        self.app.upgrade().is_some_and(|app| child(&app, subagent_id, NativeSubagents::child_at_work))
     }
 
     fn paused_project(&self, session_key: &str) -> Option<String> {

@@ -1055,6 +1055,25 @@ impl NativeSubagents {
         self.inner.runtime.wake_owed(session_key) || self.host().background_work(session_key) || self.host().open_waits(session_key)
     }
 
+    /// The child waits for something of its own, so it will speak again: its result does not have to wake the parent.
+    pub fn waits_on_its_own(&self, id: &str) -> bool {
+        self.running_session(id).is_some_and(|key| self.still_working_for(&key))
+    }
+
+    /// The same, or the turn that wait opened is on its way: its result comes next.
+    pub fn child_at_work(&self, id: &str) -> bool {
+        let Some(key) = self.running_session(id) else { return false };
+        let speaking = {
+            let state = self.state();
+            state.driving.contains(id) || state.open(id).is_some() || state.reports.contains_key(id)
+        };
+        speaking || self.busy(&key) || self.still_working_for(&key)
+    }
+
+    fn running_session(&self, id: &str) -> Option<String> {
+        self.store().get(id).filter(|r| r.state == "running")?.session_key.filter(|k| !k.is_empty())
+    }
+
     /// What a waiting child still waits for, in words for its parent.
     fn waited_for(&self, session_key: &str) -> String {
         let mut parts: Vec<String> = self

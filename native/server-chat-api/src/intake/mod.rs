@@ -25,7 +25,7 @@ pub use gate::{followed_by_key, intake, steer_status, ChatRequest, IntakeState, 
 pub use waiting::{held_mark, mark_held_row, Opening, Waiting, WaitingRoom, Batch, Taken, WaitingStore, HELD_ROWS_SQL, PAUSED_PROJECT};
 pub use notices::{background_for_attention, bump_topic_activity, end_turn_attention, finalize_turn_activity, start_turn_attention, supersede_open_questions, close_crashed_turn};
 pub use prepare::{prepare_turn_messages, take_turn_checkpoint};
-pub use provider::{end_request, finish_scope, resolve_turn_provider};
+pub use provider::{carried_heard, end_request, finish_scope, resolve_turn_provider};
 pub use rows::mark_held_rows;
 pub use run::{drive_outcome, prepare_send, DriveEnd, SendMode, SendPlan, setup_failed};
 pub use saving::{paint_panel, settle_panel, store_user_row};
@@ -84,6 +84,8 @@ pub struct TurnScope {
     pub continuation: bool,
     /// `{answers: [..]}` of the answer relay.
     pub carry: Option<Value>,
+    /// `{id, text}`: results of sub-agents this turn takes along.
+    pub held_results: Option<Value>,
     /// Set by the stream half at the first model event: the answers reached it.
     pub turn_started: bool,
     /// `(rowId, content)` of the rows this message carries: owed answers, and

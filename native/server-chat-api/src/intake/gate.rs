@@ -122,15 +122,20 @@ fn refuse(answer: Answer) -> Outcome {
 /// the checkpoint, assembles the context and calls `resolve_turn_provider`.
 /// Owed answers taken by a request that ends here are given back.
 pub fn intake(port: &impl IntakePort, state: &IntakeState, mut req: ChatRequest) -> Outcome {
-    let mut carry = None;
-    let outcome = route_chat(port, state, &mut req, &mut carry);
-    if let (Some(carry), false) = (&carry, matches!(outcome, Outcome::Proceed(_))) {
-        port.relay_not_carried(carry);
+    let (mut carry, mut results) = (None, None);
+    let outcome = route_chat(port, state, &mut req, &mut carry, &mut results);
+    if !matches!(outcome, Outcome::Proceed(_)) {
+        if let Some(carry) = &carry {
+            port.relay_not_carried(carry);
+        }
+        if let Some(results) = &results {
+            port.held_results_lost(results);
+        }
     }
     outcome
 }
 
-fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest, held_carry: &mut Option<Value>) -> Outcome {
+fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest, held_carry: &mut Option<Value>, held_results: &mut Option<Value>) -> Outcome {
     let mut body = match req.body.take() {
         Some(body) if js::truthy(&body) => body,
         _ => return refuse(Answer::json(400, json!({ "error": "body required" }))),
@@ -652,6 +657,10 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
             }
         }
     }
+    // So do the results of sub-agents that woke nobody: any turn takes them, but the one that brings results.
+    if user_text.is_some_and(|text| !js::trim(text).starts_with('/')) && !adotta && body["steer"] != Value::Bool(true) && !js::truthy(&body["subagentResults"]) {
+        *held_results = port.take_held_results(&session_key);
+    }
     // Who else waits for this chat goes in this turn: one row each, in order of arrival.
     let Taken { before, after, own } = match words {
         Some(_) => {
@@ -689,12 +698,16 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         read.extend(after.iter().map(read_of));
         Value::from(read.join("\n\n"))
     };
+    let turn_user_content = match (held_results.as_ref().and_then(|r| r["text"].as_str()), turn_user_content) {
+        (Some(results), Value::String(words)) => Value::from(format!("{results}\n\n{words}")),
+        (_, content) => content,
+    };
     let mut scope = TurnScope {
         body, session_key, matched_topic, messages, last_user_msg: last, turn_user_content,
         idempotency_key, idempotency_slot: slot, resume_attempt, dispatched, dispatched_for, board_agent_turn,
         global_orchestrator, forced_global_provider: forced, explicit_provider: explicit, turn_model_override,
         plan_mode, fast_mode_requested, is_reattach, is_woken, adotta_turno_vivo: adotta,
-        native_child_chat: native_child, sent_by_agent, sent_by_person, sender: message_sender, continuation, carry, carried, opening,
+        native_child_chat: native_child, sent_by_agent, sent_by_person, sender: message_sender, continuation, carry, held_results: held_results.clone(), carried, opening,
         ..TurnScope::default()
     };
     if let Some(answer) = super::prepare_turn_messages(port, req, &mut scope) {

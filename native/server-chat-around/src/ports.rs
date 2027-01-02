@@ -241,6 +241,8 @@ pub trait WakeHost: Send + Sync {
     fn is_busy(&self, session_key: &str) -> bool;
     /// `wake`, `wait` (provider held) or `row` (never wake this one).
     fn can_wake(&self, session_key: &str, subagent_id: &str) -> String;
+    /// Does this child still wait for something of its own, or is its next turn open?
+    fn child_at_work(&self, subagent_id: &str) -> bool;
     /// The project of the chat when its quota brake is on.
     fn paused_project(&self, session_key: &str) -> Option<String>;
     /// The machine ceiling on turns: takes a place for the wake of this chat, or
