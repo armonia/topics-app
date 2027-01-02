@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createTopic, patchTopic, resetPaneStore } from "./api-fixtures";
 import { restartTestServer } from "./restart-test-server";
-import { E2E_BASE, E2E_DATA_DIR, E2E_HOME } from "./test-server";
+import { E2E_BASE, E2E_DATA_DIR, E2E_HOME, testServerEnv } from "./test-server";
 
 export const row = (page: Page, name: string) => page.getByRole("treeitem", { name, exact: true });
 export const dialog = (page: Page) => page.getByTestId("delete-chat-dialog");
@@ -87,7 +87,11 @@ export async function expectGoneAfterRestart(request: APIRequestContext, s: Seed
   expect(await search(request, s.secret)).toEqual([]);
   for (const path of [s.own, s.transcript]) expect(existsSync(path), path).toBe(false);
   expect(existsSync(s.card), "a card nobody ticked stays").toBe(opts.cardKept);
-  expect([...filesHolding(E2E_DATA_DIR, s.secret)], "no file of the server holds the chat's words").toEqual([]);
+  // This server has no Trash of the system's: what the chat left waits for a person in Topics' own.
+  const trash = join(testServerEnv().TOPICS_HOME!, "removed-folders");
+  const holding = filesHolding(E2E_DATA_DIR, s.secret);
+  expect(holding.filter((path) => !path.startsWith(trash)), "no file of the server holds the chat's words").toEqual([]);
+  expect(holding.some((path) => path.startsWith(trash)), "the files can be taken back").toBe(true);
   // The second chat and the file it shares are intact.
   expect((await request.get(`${E2E_BASE}/api/topics/${s.kept.id}`)).status()).toBe(200);
   expect(existsSync(s.shared)).toBe(true);

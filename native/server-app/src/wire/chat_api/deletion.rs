@@ -10,7 +10,7 @@
 mod tests;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,8 @@ use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::Registry;
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::native_parity::claude_memory_dir;
+use topics_server_worktrees::api as wt;
+use topics_server_worktrees::cleanup::disk::process_env;
 
 use super::topics::host::Host;
 use super::topics::{provider_for, url_pairs};
@@ -67,8 +69,14 @@ struct Places {
     folders: Folders,
     engine_home: PathBuf,
     claude_projects: PathBuf,
-    /// The system's Trash; `None` where this machine has none.
-    trash: Option<TrashDoor>,
+    bin: Bin,
+}
+
+/// Where the files of a deleted chat go.
+enum Bin {
+    System(TrashDoor),
+    /// The folder of Topics' own Trash, where this machine has none.
+    Own(PathBuf),
 }
 
 /// From the environment, as Bun reads it.
@@ -88,8 +96,11 @@ fn places(app: &App) -> Places {
     let engine_home = crate::wire::context::paths(app).engine_home;
     Places {
         claude_projects: claude_projects_home(&home.to_string_lossy(), config_dir.as_deref()),
-        trash: topics_server_files::has_trash(&|name| std::env::var(name).ok())
-            .then(|| -> TrashDoor { Arc::new(|path: &std::path::Path| topics_server_files::move_to_trash(path)) }),
+        bin: if topics_server_files::has_trash(&process_env) {
+            Bin::System(Arc::new(|path: &Path| topics_server_files::move_to_trash(path)))
+        } else {
+            Bin::Own(wt::own_trash_dir(&process_env))
+        },
         folders: Folders {
             files: FileRoots { uploads: paths::resolve(state.join("uploads")), context: paths::resolve(state.join("context-files")), media, home: home.clone(), startup: home.join("Library/LaunchAgents"), channels: engine_home.clone() },
             topic_memory: state.join("memory"),
@@ -336,8 +347,19 @@ impl DeletionHost for Work<'_> {
         decode
     }
 
-    fn trash(&self) -> Option<TrashDoor> {
-        self.places.trash.clone()
+    fn trash(&self) -> TrashDoor {
+        match &self.places.bin {
+            Bin::System(door) => door.clone(),
+            // Asked for twice it is still one entry: it is found by the chat.
+            Bin::Own(dir) => {
+                let (dir, chat, title) = (dir.clone(), self.text("id").to_string(), self.text("name").to_string());
+                Arc::new(move |path: &Path| wt::move_to_chat_entry(path, &dir, &chat, &title, js::now_ms()))
+            }
+        }
+    }
+
+    fn own_trash(&self) -> bool {
+        matches!(self.places.bin, Bin::Own(_))
     }
 
     fn begin_watch(&self) -> Result<i64, String> {

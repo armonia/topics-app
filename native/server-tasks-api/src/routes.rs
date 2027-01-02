@@ -906,7 +906,7 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
     let requested = body.get("media").map(|m| strings(m).len()).unwrap_or(0);
     let media = filter_media(call, body.get("media").unwrap_or(&Value::Null));
     if requested > 0 && media.as_ref().map_or(0, Vec::len) < requested {
-        return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
+        return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into your evidence folder under ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
     }
     let unanswered = call.ports.comment_ask_refusal(asked_on(task_id, session.topic_id.as_deref()), body.clone())?;
     if truthy(&unanswered) {

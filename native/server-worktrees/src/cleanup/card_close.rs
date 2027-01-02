@@ -16,7 +16,7 @@ use topics_server_core::chat_evidence::{chat_attachments_dir, chat_evidence_dir,
 use topics_server_core::rusqlite::{self, OptionalExtension};
 use topics_server_core::{js, Db};
 
-use super::card_evidence::{card_attachments_dir, card_evidence_dir, remove_card_evidence};
+use super::card_evidence::{card_attachments_dir, card_evidence_dir, leave_marked, remove_card_evidence, LEFT_ONCE};
 use super::chat_evidence::keep_shown_evidence;
 use super::disk::{canonical_text, exists, inside};
 use super::gate::{CleanupGate, CleanupRoad, GateOptions, TrashDoor};
@@ -151,11 +151,13 @@ impl CardCloser {
     }
 
     /// The evidence folders of cards closed and chats archived while the server was
-    /// down. The folder of an open card or chat is left alone by the turn itself.
+    /// down. The folder of an open card or chat is left alone by the turn itself, and one
+    /// that a person took out of the Trash by its mark.
     pub fn close_leftovers(self: &Arc<Self>) {
         let ids = |of_any: PathBuf| -> Vec<String> {
             let Some(names) = of_any.parent().and_then(|root| std::fs::read_dir(root).ok()) else { return Vec::new() };
-            names.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+            let left_over = names.flatten().filter(|entry| !entry.path().join(LEFT_ONCE).exists());
+            left_over.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
         };
         for root in self.roots() {
             for id in ids(card_evidence_dir(root, "any")) {
@@ -415,11 +417,7 @@ impl CardCloser {
             if let Some(why) = keep_shown_evidence(&self.db, topic_id, &dir, &attachments, &|| self.chat_taken_back(topic_id)) {
                 return Some(why);
             }
-            match trash(&dir) {
-                Err(error) => Some(format!("Cestino: {error}")),
-                Ok(()) if dir.exists() => Some("Cestino: la cartella è ancora lì".into()),
-                Ok(()) => None,
-            }
+            leave_marked(&dir, trash)
         });
         self.gate.report(&[], &[]);
         kept

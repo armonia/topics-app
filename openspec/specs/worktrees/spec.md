@@ -387,7 +387,8 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where the system has none (a headless Linux, Windows) the folder SHALL go to Topics' own,
+never as freed. Where nobody sits at a desktop to empty one (Windows, whose Trash Topics cannot fill, and a
+headless Linux, whose XDG Trash folder is there since the first thing moved into it) the folder SHALL go to Topics' own,
 `~/.topics/removed-folders`, an expired quarantine included: one door (`trash_door`) serves the
 timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
@@ -440,7 +441,7 @@ Known limit: two servers with databases of their own over one `~/.topics/removed
 cards, and one may delete the folder of a card open in the other. One server per home.
 Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give
 `own`, true where folders go to Topics' own Trash, and for each folder its id, name, where it was, its card,
-its `title`, whether it holds evidence (`files`), when it went in, and either when it may be deleted (7 days
+its `title`, whether it holds evidence (`files`) or the files of a deleted chat (`chat`, CHAT-DELETE-01: its `from` is empty, and no round deletes it), when it went in, and either when it may be deleted (7 days
 after, sooner on a full disk) or why it stays: the sentence, a code (`keptBy`: `card`, `files`, `work`, `clock`, `off`)
 and, with `clock`, the hours Topics still has to be on (`holdHours`). The title SHALL be taken as the folder
 goes in, since the tie is lost afterwards: of a checkout the title of its card, else the name of its chat; of a
@@ -452,13 +453,32 @@ its branch when that still points at its commit and git gives it (no other check
 on the commit; with the project's folder no longer there it SHALL come back as it is, unregistered; the restore SHALL refuse when
 something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
 A restore and a round that deletes SHALL NOT run on an entry together.
+An entry that stays for what only it holds (`keptBy: files`), a file that came later included, SHALL be deletable by a person, and by nobody
+else: `POST /api/removed-folders/{id}/delete` SHALL take a signature of the person over that very request, and
+with no key registered SHALL refuse everybody: the mark of the interface is a header any process can write. It
+SHALL refuse before it says whether the folder is there; it SHALL refuse a folder kept by anything else
+(an open card, a commit nobody can ask about) and one that goes by itself. Before that gesture the person SHALL
+have been shown what would be lost: `GET /api/removed-folders/{id}/inside` SHALL give the files its commit does
+not have or has otherwise, ten by name (the repositories first, each as one, then the heaviest), how many they are and what they weigh,
+nothing that can be rebuilt; with no project to ask (`toldByGit` false) every file SHALL count. When that
+cannot be read there SHALL be no question and no deletion. A commit no branch has SHALL keep its ref: the
+person was shown files, and it stays in the project.
 What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
 for 7 days the door into Topics' own Trash SHALL refuse that folder before touching any file of it, saying
 who took it back and when: the rounds take up finished work again. Every gate of the cleanup SHALL ask this
 first, its preview too: for a folder somebody wanted back no process is stopped, no archive script run and, on
 Windows, no name tried. A note that cannot be read SHALL count as empty; one that cannot be written SHALL NOT
 stop the restore. The answer to a restore SHALL say when git no longer knows the folder (`outOfGit`).
-The notice of the first round SHALL NOT say that the computer has no Trash.
+The working copies of the Settings page SHALL show it under the cleanup preview as «Removed folders», found by
+the search: not at all when `own` is false and nothing is in there; the title and one line when `own` is true
+and nothing is in there; else one row per folder headed by its title (with none: the name of a working copy,
+or that it holds screenshots and test files), a line saying what it is when the heading does not, when it was
+removed, its size, one sentence on what happens to it (worded from the code, with the server's sentence as its
+tooltip, as the full path is the heading's) and one button that puts it back, with no confirmation. While it works the button
+SHALL NOT be pressed again; then the row SHALL say where the folder is, and that git does not see it when its
+project is gone; a refusal SHALL be said on the row, with the button usable again. A list that cannot be read
+SHALL say so with «Retry». No id SHALL be read on the page, its accessible names included. The notice of the first round SHALL say where a folder is taken back from when
+folders go to Topics' own Trash, and SHALL NOT say that the computer has no Trash.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
@@ -581,6 +601,13 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **GIVEN** a folder with an ignored `out/video.mp4` only it has, and a land or a losing attempt
 - **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
 
+#### Scenario: a headless node whose Trash folder is already there
+- **GIVEN** a Linux server with no desktop session, and a `~/.local/share/Trash` that something was moved into once
+- **WHEN** a finished folder goes, and when a person deletes a chat
+- **THEN** both SHALL go to Topics' own Trash, and what the other one already holds SHALL be left as it is
+
+> Tests: `native/server-files/src/trash.rs`, `a_trash_folder_with_nobody_at_a_desktop_is_no_trash`.
+
 #### Scenario: a node with no Trash of its own
 - **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away
 - **THEN** it SHALL be in `~/.topics/removed-folders` with its card; it SHALL be put back on its commit from the app's server; 7 days later it SHALL be gone for good, and nothing outside that folder with it
@@ -614,6 +641,15 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** a `node_modules` it filled again SHALL hold nothing, nor a link made or removed elsewhere; once the file is gone the folder SHALL go in time
 
 > Tests: `native/server-worktrees/tests/own_trash_late.rs`, `work_that_arrives_after_the_folder_went_in_keeps_it`.
+
+#### Scenario: a person deletes a folder that waits for them
+- **GIVEN** an entry kept for an ignored `out/` with a video and a repository, on a commit no branch has
+- **WHEN** its owner presses «Elimina» in the settings
+- **THEN** the question SHALL name the repository and then the heaviest files, say how many they are and what they weigh, and that the commits of the repository go with it
+- **AND** once confirmed the folder SHALL be gone and the commit SHALL still be in the project
+- **AND** the same request from an agent, or with no signature, SHALL answer 403 and delete nothing; for an entry whose card is open, or that goes in time, 409
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `what_waits_for_a_person_names_what_git_does_not_have`, `a_person_deletes_the_files_they_were_shown_and_never_a_commit`; `native/server-app/src/wire/worktrees/gate/removed_folders.rs`, `only_a_signed_person_deletes_a_folder_and_only_one_that_waits_for_them`; `tests/contract/person-routes.test.ts`; `tests/e2e/settings-removed-folders.spec.ts`.
 
 #### Scenario: a full disk and a clock put ahead by less than a day
 - **GIVEN** an entry an hour old on a full disk, and the clock put 23 hours ahead
@@ -692,6 +728,15 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** both folders of the chat SHALL go in under its name, and only the entry over its time SHALL be kept by `clock`
 
 > Tests: `native/server-app/src/wire/worktrees/tests.rs`, `a_chats_folders_go_in_under_the_name_of_the_chat`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`; `native/server-worktrees/tests/own_trash.rs`, `what_is_shown_says_when_a_folder_goes_or_why_it_stays`.
+
+#### Scenario: who has only the app sees Topics' own Trash and takes a folder back
+- **GIVEN** folders in Topics' own Trash: one with its time to come, one of an open card, one with work published nowhere, one over its time and held by the clock, a checkout and the evidence of a chat with no card
+- **WHEN** the owner opens the working copies in Settings
+- **THEN** each row SHALL say, in the app's language, whose work it was and when it is deleted or why it stays, never an id
+- **AND** the button of a row SHALL put its folder back and say where, and a refusal SHALL say why
+- **AND** with nothing in there the section SHALL be one line where `own` is true, and not there at all where it is false
+
+> Tests: `client/src/components/SettingsPage/agents/removedFoldersModel.test.ts`; `tests/e2e/settings-removed-folders.spec.ts`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`, `where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_seven_days`; `native/server-worktrees/tests/saved.rs`, `the_first_round_only_tells_and_the_next_day_it_acts`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user
