@@ -4,7 +4,7 @@ Un lavoro creato dal servizio dei canali (`jarvis-channels`) parte da un lanciat
 
 Ciò che è giudicato e ciò che parte SHALL essere lo stesso testo: il lanciatore SHALL ricevere la definizione insieme all'ordine di partire, e l'avvio SHALL essere rifiutato se non è quella giudicata. SHALL aspettare la persona, senza che un modello sia interpellato, un lanciatore che non dice che cosa farà, che porta altre variabili o un'altra configurazione, l'id di un altro lavoro, un campo che Topics non conosce o un altro lanciatore dentro, e una definizione data a un programma che non è quello dei canali.
 
-Con qualunque policy, un esito che va a qualcuno che non è la proprietaria SHALL far aspettare il lavoro (PERSON-SIG-16). È della proprietaria la destinazione scritta in Topics (`scheduledDelivery.owner`) e ogni chat che il servizio dei canali conosce come sua.
+Con qualunque policy, un esito che va a qualcuno che non è la proprietaria SHALL far aspettare il lavoro (PERSON-SIG-16). È della proprietaria la destinazione scritta in Topics (`scheduledDelivery.owner`), tutta intera, e la chat privata di chi il servizio dei canali conosce come suo proprietario: su Discord `user:<id>`, mai un numero da solo. Con un `thread` la chat accanto non prova niente, perché su Discord si scrive lì e la chat non viene letta: il lavoro SHALL aspettare la persona, tranne quando canale, chat e `thread` sono quelli scritti in Topics.
 
 Quando nel servizio il lavoro cambia dopo il giudizio (il testo, il comando, chi riceve l'esito), il server SHALL rigiudicarlo da sé, una volta per ogni testo. Un nome nuovo non è un altro lavoro, e l'ora è giudicata dove cambia (PERMPOL-08): da soli SHALL NOT far rigiudicare il lavoro né togliere un'approvazione. Se passa, il lavoro resta acceso o si riaccende con la prossima ora; se non passa SHALL spegnersi e aspettare la persona, e SHALL NOT girare né il testo nuovo né quello di prima. Lo stesso SHALL valere, una volta, per i lavori dei canali che aspettavano la persona da prima di questa regola, tranne quelli scaduti, quelli che la persona ha spento e quelli che il servizio dei canali esegue già da sé, che partirebbero due volte. Con `agentJobs` su `ask` il server SHALL NOT accendere niente: un lavoro in attesa SHALL solo prendere il testo nuovo, così la persona accende ciò che girerà. Se il revisore tace il server SHALL NOT scrivere niente, e SHALL riprovare dopo qualche minuto. Un lavoro che la persona ha acceso prima di questa regola SHALL continuare come prima.
 
@@ -36,6 +36,10 @@ Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancor
 #### Scenario: un esito per un'altra persona
 - **WHEN** il lavoro manda il suo esito a una chat che non è della proprietaria, anche con la policy `auto-apply`
 - **THEN** il lavoro nasce spento, e il motivo nomina quella chat
+
+#### Scenario: un thread accanto alla chat della proprietaria
+- **WHEN** il lavoro nomina la chat privata della proprietaria su Discord e un `thread`, di un altro canale o `user:` di un'altra persona
+- **THEN** il lavoro nasce spento, e il motivo nomina quel `thread`
 
 #### Scenario: un lavoro che aspettava da prima
 - **GIVEN** un lavoro dei canali fermo in attesa della persona, con l'ora ancora da venire

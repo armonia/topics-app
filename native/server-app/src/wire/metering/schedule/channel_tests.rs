@@ -73,7 +73,7 @@ impl World {
         std::fs::write(home.join("jarvis-channels"), "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(home.join("jarvis-channels"), std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(home.join("engine.json"), json!({ "agents": { "main": { "workspace": agent } } }).to_string()).unwrap();
-        std::fs::write(home.join("config.json"), json!({ "rules": { "owners": ["whatsapp:+39000"] } }).to_string()).unwrap();
+        std::fs::write(home.join("config.json"), json!({ "rules": { "owners": ["whatsapp:+39000", "discord:900"] } }).to_string()).unwrap();
         let settings = [policy.to_string(), json!({ "agentJobs": "auto" }).to_string()];
         app.ctx
             .db
@@ -291,15 +291,39 @@ async fn a_work_changed_after_it_was_judged_is_judged_again() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_outcome_for_somebody_else_waits_for_the_owner() {
+    let to = |channel: &str, chat: &str, thread: Option<&str>| match thread {
+        Some(thread) => json!({ "channel": channel, "chat": chat, "thread": thread }),
+        None => json!({ "channel": channel, "chat": chat }),
+    };
     // With no reviewer in the way too: the rule is not the model's.
     for policy in ["auto-apply", "review"] {
         let w = World::new(&format!("channel-away-{policy}"), policy).await;
-        for (id, chat, want) in [("owner", "39000@lid", ON), ("main", "principale", ON), ("other", "39111", HELD), ("group", "39000-1@g.us", HELD)] {
+        w.sql("UPDATE app_settings SET scheduled_delivery_json = '{\"agentJobs\":\"auto\",\"owner\":{\"channel\":\"discord\",\"chat\":\"700\",\"thread\":\"701\"}}'").await;
+        for (id, deliver, want) in [
+            ("owner", to("whatsapp", "39000@lid", None), ON),
+            ("main", to("whatsapp", "principale", None), ON),
+            ("other", to("whatsapp", "39111", None), HELD),
+            ("group", to("whatsapp", "39000@g.us", None), HELD),
+            ("private", to("discord", "user:900", None), ON),
+            ("other-private", to("discord", "user:901", None), HELD),
+            // The number of a person names no channel: whose it is cannot be told.
+            ("bare", to("discord", "900", None), HELD),
+            // On Discord the thread is the place, and the chat beside it is not read.
+            ("thread-elsewhere", to("discord", "user:900", Some("555")), HELD),
+            ("thread-private", to("discord", "user:900", Some("user:901")), HELD),
+            ("main-thread", to("discord", "principale", Some("555")), HELD),
+            ("owner-thread", to("whatsapp", "39000", Some("555")), HELD),
+            // What the person wrote in Topics is theirs as a whole.
+            ("written", to("discord:work", "700", Some("701")), ON),
+            ("written-chat", to("discord", "700", None), HELD),
+            ("written-thread", to("discord", "700", Some("702")), HELD),
+        ] {
             let mut job = turn(id, "Read the notes");
-            job["deliver"] = json!({ "channel": "whatsapp", "chat": chat });
+            job["deliver"] = deliver.clone();
             let (status, made) = w.add(&job).await;
             assert_eq!((status, state(&made)), (201, want), "{policy} {id}: {made}");
-            assert_eq!(made["waitsBecause"].as_str().is_some_and(|why| why.contains(chat)), want == HELD, "{made}");
+            let named = deliver["thread"].as_str().or(deliver["chat"].as_str()).unwrap();
+            assert_eq!(made["waitsBecause"].as_str().is_some_and(|why| why.contains(named)), want == HELD, "{made}");
         }
     }
 }

@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use topics_server_metering::schedule::channel_job::{self, FIRE, HOME_VAR, LOOK_UP};
 use topics_server_metering::schedule::command::normalize_command_action;
 use topics_server_metering::schedule::deliver::send::Sender;
+use topics_server_metering::schedule::deliver::settings::Destination;
 use topics_server_metering::schedule::ports::CommandSpec;
 use topics_server_native_agent::guard::review;
 
@@ -33,8 +34,8 @@ pub struct Channels {
     pub home: PathBuf,
     /// `$HOME`, which the service writes out in a command.
     pub user_home: PathBuf,
-    /// Where the person has the outcomes sent, `(channel, chat)`.
-    pub owner: Option<(String, String)>,
+    /// Where the person has the outcomes sent, as they wrote it in Topics.
+    pub owner: Option<Destination>,
 }
 
 /// The work behind a launcher.
@@ -63,15 +64,19 @@ fn channel_of(text: &str) -> &str {
     text.split(':').next().unwrap_or(text)
 }
 
-/// A chat as the service compares it: a WhatsApp number comes with and without its tail.
-fn chat_of(text: &str) -> String {
-    text.trim().trim_start_matches('+').split('@').next().unwrap_or_default().to_lowercase()
+/// The person whose private chat this is, as the service names them: on Discord only
+/// `user:<id>` is one, a WhatsApp number comes with and without its tail.
+fn person_of(channel: &str, chat: &str) -> Option<String> {
+    let chat = if channel_of(channel) == "discord" { chat.strip_prefix("user:")? } else { chat };
+    let (id, tail) = chat.trim().split_once('@').unwrap_or((chat.trim(), ""));
+    let id = id.trim_start_matches('+').to_lowercase();
+    (!id.is_empty() && ["", "s.whatsapp.net", "lid"].contains(&tail)).then_some(id)
 }
 
 impl Channels {
     pub fn of(app: &App) -> Self {
         let owner = app.services.find::<Sender>().and_then(|sender| sender.settings().owner);
-        Self { home: registry_home(&app.ctx.home), user_home: app.ctx.home.clone(), owner: owner.map(|o| (o.channel, o.chat)) }
+        Self { home: registry_home(&app.ctx.home), user_home: app.ctx.home.clone(), owner }
     }
 
     /// How this action starts a round of the service, if it does: the program must be
@@ -173,18 +178,26 @@ impl Channels {
         of(agent).or_else(|| of(fallback)).filter(|w| Path::new(w).is_absolute())
     }
 
+    /// Who hears of it, unless that is proved to be the owner. On Discord a thread is the
+    /// place that is written to, and the chat beside it is not even read: with one, only
+    /// the whole destination the person wrote in Topics is theirs.
     fn away(&self, deliver: &Value) -> Option<String> {
-        let (channel, chat) = (deliver["channel"].as_str().unwrap_or_default(), deliver["chat"].as_str().unwrap_or_default());
-        (!deliver.is_null() && chat != OWNER_CHAT && !self.is_owner(channel, chat)).then(|| format!("{channel} {chat}"))
+        let text = |part: &str| deliver[part].as_str().unwrap_or_default();
+        let (channel, chat, thread) = (text("channel"), text("chat"), text("thread"));
+        let written = |o: &Destination| channel_of(&o.channel) == channel_of(channel) && o.thread == thread && !chat.is_empty() && (o.chat == chat || person_of(&o.channel, &o.chat).is_some_and(|p| person_of(channel, chat) == Some(p)));
+        let alone = deliver["thread"].is_null();
+        if deliver.is_null() || self.owner.as_ref().is_some_and(written) || (alone && (chat == OWNER_CHAT || self.is_owner(channel, chat))) {
+            return None;
+        }
+        Some(if alone { format!("{channel} {chat}") } else { format!("{channel} {chat}, thread {thread}") })
     }
 
-    /// The owner as the person wrote it in Topics, or as the service knows them.
+    /// A private chat of somebody the service knows as its owner.
     fn is_owner(&self, channel: &str, chat: &str) -> bool {
-        let same = |c: &str, id: &str| channel_of(c) == channel_of(channel) && !chat_of(id).is_empty() && chat_of(id) == chat_of(chat);
-        let listed = || read(&self.home.join("config.json")).is_some_and(|config| {
-            config["rules"]["owners"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|o| o.split_once(':')).any(|(c, id)| id != "*" && same(c, id))
-        });
-        self.owner.as_ref().is_some_and(|(c, id)| same(c, id)) || listed()
+        let Some(person) = person_of(channel, chat) else { return false };
+        let config = read(&self.home.join("config.json")).unwrap_or_default();
+        let mut owners = config["rules"]["owners"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|o| o.split_once(':'));
+        owners.any(|(c, id)| c == channel_of(channel) && id.trim().trim_start_matches('+').to_lowercase() == person)
     }
 
     fn is_shared(&self) -> bool {
