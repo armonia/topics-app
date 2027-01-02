@@ -6,6 +6,7 @@
 //! after it, on a thread of its own.
 
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -43,6 +44,28 @@ fn verdict(db: &Connection, session_key: &str) -> rusqlite::Result<WakeVerdict> 
     Ok(wake_verdict(topic.as_ref(), |id| running_task_owns_topic(db, id), |id| stopped_subagent_chat(db, id), None))
 }
 
+/// How long a wake waits for the turn that is opening in its chat.
+const OPENING_MAX: Duration = Duration::from_secs(60);
+
+/// Sends the wake once nobody is opening a turn in its chat. `None`: whoever was took this turn too.
+fn once_it_is_open(opening: impl Fn() -> bool, held: impl Fn() -> bool, mut send: impl FnMut() -> Result<Value, String>) -> Option<Result<Value, String>> {
+    let began = Instant::now();
+    loop {
+        while opening() && began.elapsed() < OPENING_MAX {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !held() {
+            return None;
+        }
+        let sent = send();
+        let refused = sent.as_ref().is_ok_and(|end| end["cause"] == "turn-in-flight");
+        // Taken again between the look and the door.
+        if !refused || !opening() || began.elapsed() >= OPENING_MAX {
+            return Some(sent);
+        }
+    }
+}
+
 /// Drives the turn through the chat route, as any other, until it ends.
 fn adopt(app: &Arc<App>, runtime: &Handle, session_key: &str, events: &[Value], ticket: WakeTicket) {
     if let Some(tracker) = app.services.find::<Tracker>() {
@@ -51,10 +74,13 @@ fn adopt(app: &Arc<App>, runtime: &Handle, session_key: &str, events: &[Value], 
         let _inside = runtime.enter();
         tracker.note_watch_delivered(session_key, None);
     }
-    match run_headless_woken(&*app.services.get::<chat::Headless>(), session_key, events) {
-        Ok(end) if end["end"] != "end_turn" => eprintln!("[woken] {session_key}: {end}"),
-        Ok(_) => {}
-        Err(error) => eprintln!("[woken] {session_key} not adopted: {error}"),
+    let held = || app.services.find::<ClaudeCodeEngine>().and_then(|e| e.get()).is_none_or(|engine| engine.holds_woken_turn(session_key, ticket));
+    let send = || run_headless_woken(&*app.services.get::<chat::Headless>(), session_key, events);
+    match once_it_is_open(|| chat_api::is_opening(app, session_key), held, send) {
+        Some(Ok(end)) if end["end"] != "end_turn" => eprintln!("[woken] {session_key}: {end}"),
+        Some(Ok(_)) => {}
+        Some(Err(error)) => eprintln!("[woken] {session_key} not adopted: {error}"),
+        None => eprintln!("[woken] {session_key}: the turn that was opening took it"),
     }
     // After an adoption nothing is held any more. Refused before it, the turn is
     // dropped here instead of landing in the next one somebody asks for.
@@ -279,5 +305,29 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         panic!("the row of a shell that exited waits for the detector");
+    }
+
+    /// A restart's pick-up is opening the chat when the CLI wakes by itself: two streams on one turn.
+    /// The wake waits, and comes in only if the pick-up left that turn.
+    /// @covers TIMEDOUT-03
+    #[test]
+    fn a_wake_waits_for_the_turn_that_is_opening_and_is_not_lost() {
+        use std::cell::Cell;
+        let (looks, sent) = (Cell::new(0), Cell::new(0));
+        let opening = || { looks.set(looks.get() + 1); looks.get() < 4 };
+        let send = || { sent.set(sent.get() + 1); Ok(serde_json::json!({ "end": "end_turn" })) };
+        assert!(once_it_is_open(opening, || looks.get() >= 4, send).is_some_and(|end| end.is_ok()));
+        assert_eq!((looks.get(), sent.get()), (4, 1));
+        // The pick-up took the turn: nothing is sent.
+        assert!(once_it_is_open(|| false, || false, send).is_none());
+        assert_eq!(sent.get(), 1);
+        // Somebody took the chat between the look and the door: it is tried again.
+        let (looks, tries) = (Cell::new(0), Cell::new(0));
+        let opening = || { looks.set(looks.get() + 1); looks.get() == 2 };
+        let end = once_it_is_open(opening, || true, || {
+            tries.set(tries.get() + 1);
+            Ok(match tries.get() { 1 => serde_json::json!({ "end": "cancelled", "cause": "turn-in-flight" }), _ => serde_json::json!({ "end": "end_turn" }) })
+        });
+        assert_eq!((tries.get(), end.expect("sent").expect("end")["end"].as_str()), (2, Some("end_turn")));
     }
 }

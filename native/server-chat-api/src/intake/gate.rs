@@ -585,9 +585,16 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
     }
 
     // A wake holds the chat too until its stream is there to see: a pick-up that came in
-    // between opened a second stream on the turn. It is refused for nobody: that turn runs.
+    // between opened a second stream on the turn. And while a pick-up is opening the wake is
+    // the one refused: who adopts it comes back once that stream is there.
     if is_woken {
         opening = state.room.open(&session_key);
+        if opening.is_none() {
+            return refuse(Answer::json(409, obj(vec![
+                ("error", Some("a turn is opening in this chat".into())),
+                ("code", Some("stream_in_flight".into())),
+            ])));
+        }
     }
 
     // A turn already followed here is not picked up again: after a restart the card's
