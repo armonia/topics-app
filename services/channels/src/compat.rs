@@ -1145,15 +1145,15 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let db = crate::store::open(home.join("channels.sqlite").to_str().unwrap()).unwrap();
         db.lock().unwrap().execute("INSERT INTO turns (id, key, channel, chat, chat_type, text, status, created) VALUES (7, 'k', 'whatsapp', '500000000004@s.whatsapp.net', 'dm', 'ricordami', 'pending', 0)", []).unwrap();
-        let a: Vec<String> = ["add", "--turn", "7", "--at", "2026-11-05T09:00", "--remind", "chiamare Luigi di Armatore"].iter().map(|s| s.to_string()).collect();
+        let a: Vec<String> = ["add", "--turn", "7", "--at", "2026-11-05T09:00", "--remind", "chiamare Luigi in officina"].iter().map(|s| s.to_string()).collect();
         assert_eq!(cron(&home, &a), 0);
         let jobs: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(home.join("jobs.json")).unwrap()).unwrap();
         let j = &jobs[0];
-        assert_eq!(j["name"], "chiamare Luigi di Armatore");
+        assert_eq!(j["name"], "chiamare Luigi in officina");
         assert_eq!(j["deliver"], json!({"channel": "whatsapp", "chat": "500000000004@s.whatsapp.net"}));
         assert_eq!(j["schedule"]["at"], "2026-11-05T09:00:00+01:00");
         assert_eq!(j["run"]["argv"][1], "echo");
-        assert_eq!(j["run"]["argv"][2], "⏰ chiamare Luigi di Armatore");
+        assert_eq!(j["run"]["argv"][2], "⏰ chiamare Luigi in officina");
         // il job vale per il servizio: si legge come Job
         let _: crate::cron::Job = serde_json::from_value(j.clone()).unwrap();
         // un turno chiuso da più di 24 ore (created 0) non presta più la sua chat

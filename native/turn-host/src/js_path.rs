@@ -169,7 +169,7 @@ pub fn in_windows_temp(p: &str) -> bool {
         return false;
     }
     let temp = std::env::temp_dir().to_string_lossy().into_owned();
-    // The variable can hold the short spelling (`C:\Users\ZORAH~1`).
+    // The variable can hold the short spelling (`C:\Users\PROPRI~1`).
     [Some(temp.clone()), realpath(&temp)].into_iter().flatten().any(|t| inside(p, &t) && !relative(&t, p).is_empty())
 }
 
