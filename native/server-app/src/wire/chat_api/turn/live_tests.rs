@@ -281,6 +281,20 @@ async fn a_followed_turn_that_is_stuck_is_judged_and_a_working_one_is_left_alone
     }
 }
 
+/// The Stop was left to a task: on a loaded computer it ran after the next message was sent.
+/// One thread here, so a task cannot have run yet.
+/// @covers TIMEDOUT-01
+#[tokio::test(flavor = "current_thread")]
+async fn a_stop_has_reached_the_provider_before_its_route_answers() {
+    let (app, fake) = with_fake("live-stop-now").await;
+    *lock(&fake.alive) = Some(true);
+    let _turn = silent_turn(&app, 600_000, 600_000);
+    let ports = Ports::new(app.clone(), HeaderMap::new(), None, false, false).expect("ports");
+    lock(&ports.live).provider = app.services.get::<Registry>().try_get(None);
+    AbortPorts::provider_abort(&ports, "topic:b", "user");
+    assert_eq!(*lock(&fake.aborts), [AbortReason::User], "whoever writes next is stopped in its place");
+}
+
 /// CHAT-REL-03, the hard cap.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_hard_cap_spares_a_live_process_and_closes_a_provider_that_cannot_tell() {

@@ -20,6 +20,11 @@ start afterwards.
 - **WHEN** the person writes another message
 - **THEN** that message SHALL be answered: the Stop was for the one before
 
+#### Scenario: The answer to a Stop
+- **GIVEN** a chat with a turn at work
+- **WHEN** the route of the Stop answers
+- **THEN** the provider SHALL have been told already, so that a message sent next is not stopped by it
+
 ### Requirement: TIMEDOUT-02 - A stream whose row was closed by another leaves it as it is
 
 A row SHALL keep the answer of the stream that closed it. Another stream still open on the same
