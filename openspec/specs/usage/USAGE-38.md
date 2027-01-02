@@ -42,3 +42,8 @@ The Processes view, the panel of a card at work and a chat's context panel SHALL
 #### Scenario: The tree could not be read
 - **WHEN** the server answers 500
 - **THEN** the view SHALL say so with «Retry», and SHALL NOT say that nothing weighs
+
+#### Scenario: The server is never what a chat left running
+- **GIVEN** a server started under the process of a chat, or registered for an instant as that process
+- **WHEN** the chat's process is gone and the server still runs
+- **THEN** the server and what it runs SHALL NOT be a command of that chat, and its weight SHALL stay shared among the sessions at work
