@@ -143,6 +143,9 @@ impl Hub {
         if path == "/api/backup-mac" && method == Method::GET {
             return Some(self.backup_mac());
         }
+        if path == "/api/mac/backup" && method == Method::GET {
+            return Some(self.mac_backup());
+        }
         if path == "/api/memory-sync" && method == Method::GET {
             return Some(self.memory_sync());
         }
@@ -198,6 +201,18 @@ impl Hub {
             return Some(self.bridged(uri).await);
         }
         None
+    }
+
+    /// The Mac's backup as Topics draws it (one line: last run and the runs before it), from the same state file.
+    /// No module of the Node hub answered this path: every poll started a process to say 404.
+    fn mac_backup(&self) -> Response<Body> {
+        let state = std::fs::read_to_string(self.root.join("state/backup-mac.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let ticks = state.as_ref().and_then(|v| v["runs"].as_array());
+        let (Some(v), Some(ticks), Some(last)) = (&state, ticks, ticks.and_then(|r| r.last())) else {
+            return json_reply(StatusCode::NOT_FOUND, &json!({"error": "nessuno stato di backup"}));
+        };
+        let detail = if last["ok"] == json!(true) { Value::Null } else { v["last_error"].clone() };
+        json_reply(StatusCode::OK, &json!({"last": {"at": last["at"], "ok": last["ok"], "detail": detail}, "ticks": ticks}))
     }
 
     /// Same JSON as server.mjs: the state written by scripts/backup-mac, plus when the private repo was last saved.
@@ -410,6 +425,22 @@ mod tests {
             assert!(v.get(k).is_some(), "{k} missing: {v}");
         }
         assert!(!v["hogs"].as_array().unwrap().is_empty(), "{v}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// @covers HUBBR-24
+    /// Topics polls this for its backup line: answered here, from the state file, with no Node process.
+    #[tokio::test]
+    async fn the_backup_line_is_served_from_the_state_file() {
+        let dir = std::env::temp_dir().join(format!("hub-mac-backup-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("state")).unwrap();
+        std::fs::write(dir.join("state/backup-mac.json"), r#"{"last_error":"disk full","runs":[{"at":3,"ok":true},{"at":9,"ok":false}]}"#).unwrap();
+        let mut h = Hub::at(None, vec![41360], reqwest::Client::new(), Some(dir.clone()));
+        h.root = dir.clone();
+        let r = h.native(&Method::GET, &"/api/mac/backup".parse().unwrap(), &HeaderMap::new(), &Bytes::new()).await.expect("native");
+        assert_eq!(r.status(), StatusCode::OK);
+        let v: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap()).unwrap();
+        assert_eq!(v, json!({"last": {"at": 9, "ok": false, "detail": "disk full"}, "ticks": [{"at": 3, "ok": true}, {"at": 9, "ok": false}]}));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

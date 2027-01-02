@@ -51,6 +51,9 @@ pub fn ttl_for(path: &str) -> Duration {
         "/api/services" => 60,
         "/api/pc" => 50,
         "/api/mac/trust" => 120,
+        // Polled all day and each miss starts a Node process: the stale copy is served at once, so a longer life
+        // only means fewer starts.
+        "/api/overview" => 120,
         "/api/mac" | "/api/machines" => 15,
         // Z1: i giri del Node residente non ci sono più. Gli agenti vivi costano una scansione intera (footprint, ps):
         // la stessa copia di 45 s che teneva l'hub; report e sessioni pesanti sono copie del job di 5 min.
@@ -173,6 +176,13 @@ mod tests {
         let got = tokio::time::timeout(Duration::from_secs(5), b.get("/api/live")).await.expect("il percorso è rimasto bloccato");
         assert_eq!(got.unwrap().body, "ok");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// @covers HUBBR-24
+    #[test]
+    fn the_polled_overview_outlives_the_polls() {
+        // Topics asks every 30 s: a copy that lives less than two polls starts a Node process each time
+        assert!(ttl_for("/api/overview?x=1") >= Duration::from_secs(60));
     }
 
     #[tokio::test(flavor = "current_thread")]
