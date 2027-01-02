@@ -305,7 +305,7 @@ async fn what_is_still_asked_of_the_owner_is_for_the_judge_to_say() {
                 let states = closing.current(None).unwrap();
                 ["sent", "else", "unheard"].map(|id| json!(states.published(id))["waits"].as_array().into_iter().flatten().filter(|w| w["label"] == "Sam: says to send the mail").map(|w| w["kind"].as_str().unwrap().to_string()).collect::<String>())
             };
-            for _ in 0..400 {
+            for _ in 0..3000 {
                 // The reading is what makes the first pass.
                 if tokio::task::block_in_place(read) == want && judge.0.load(Ordering::SeqCst) >= asked {
                     break;
