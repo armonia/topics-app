@@ -1,12 +1,12 @@
 #!/bin/bash
 # Prova del guardiano sul caso finto: 10% libero finto e niente da togliere deve dare rosso (exit 1, rosso:true nello
 # stato), 60% finto deve dare verde. Sul nodo sempre a secco (NODE_DISK_DRY=1): cancella solo in alberi finti suoi.
-# @covers SYSTEM-DISK-06
+# @covers SYSTEM-DISK-06, SYSTEM-DISK-15
 set -u
 G=${G:-/usr/local/sbin/node-disk-guard}; t=$(mktemp -d); holders=(); fail=0
 trap '[ ${#holders[@]} -gt 0 ] && kill "${holders[@]}" 2>/dev/null; rm -rf "$t"' EXIT
 # the real /srv only slows this down (the daily dedup scan): the runner basins have test-node-disk-guard-runners.sh
-export NODE_DISK_SRV=$t/no-srv
+export NODE_DISK_SRV=$t/no-srv NODE_DISK_ROOT_HOME=$t/no-root
 NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=10 NODE_DISK_STATE=$t/s.json "$G" >/dev/null; rc=$?
 [ $rc = 1 ] && grep -q '"rosso":true' $t/s.json && echo "ok   10% libero finto: rosso" || { echo "FAIL 10% finto: exit $rc $(cat $t/s.json)"; fail=1; }
 grep -q '"pressure":1' $t/s.json && echo "ok   10% libero finto: pulizia sotto soglia avviata" || { echo "FAIL pressione non avviata"; fail=1; }
@@ -72,15 +72,30 @@ tag "$b/job/repo/services/x/target"; tag "$b/.cache/rust-target-1"; tag "$b/w/co
 mkdir -p "$b/job/repo/node_modules/dep" "$b/job/repo/out" "$b/other/target"
 : > "$b/job/repo/package.json"; : > "$b/job/repo/out/result"; : > "$b/other/target/result"
 ( cd "$b/running" && exec sleep 300 >/dev/null 2>&1 ) & holders+=("$!"); sleep 1
-strays() {  # hours from now
-  env NODE_DISK_OFFLOAD="$b" NODE_DISK_STATE="$t/b.json" NODE_DISK_DRY=1 NODE_DISK_FREE_PCT=60 \
+strays() {  # hours from now, free % (60), env...
+  local h=$1 pct=${2:-60}; shift $(( $# > 2 ? 2 : $# ))
+  env NODE_DISK_OFFLOAD="$b" NODE_DISK_STATE="$t/b.json" NODE_DISK_DRY=1 NODE_DISK_FREE_PCT="$pct" \
     NODE_DISK_TMP="$t/no-tmp" NODE_DISK_TOPICS_HOME="$t/no-home" NODE_DISK_CARGO_SHARED="$t/no-cargo" \
-    NODE_DISK_NOW=$(( $(date +%s) + $1 * 3600 )) "$G" | grep ' stray-build ' | awk '{print $NF}'
+    NODE_DISK_NOW=$(( $(date +%s) + h * 3600 )) "$@" "$G" | grep ' stray-build ' | awk '{print $NF}' | sort
 }
 out=$(strays 25)
 want=$(printf '%s\n' "$b/.cache/rust-target-1" "$b/job/repo/services/x/target" | sort)
-[ "$(printf '%s\n' "$out" | sort)" = "$want" ] && echo "ok   idle builds outside the copies go, nothing else" || { echo "FAIL strays: $out"; fail=1; }
+[ "$out" = "$want" ] && echo "ok   idle builds outside the copies go, nothing else" || { echo "FAIL strays: $out"; fail=1; }
 [ -z "$(strays 23)" ] && echo "ok   written 23 hours ago: kept" || { echo "FAIL strays under a day"; fail=1; }
+
+# The same builds left by root, over ssh: in its .cache, in a checkout of its home, in /tmp. Cargo's own folder carries
+# the same tag and stays; so does a build whose checkout has a process. Under the threshold 3 hours are enough.
+r=$t/root; m=$t/tmp-root
+tag "$r/.cache/steady-target"; tag "$r/bench/native/x/target"; tag "$m/job/target"; tag "$m/mine-target"
+tag "$r/.cargo/registry"; tag "$r/.rustup/x"; tag "$r/live/target"; mkdir -p "$r/.cache/browser" "$m/elsewhere"
+for d in "$r/live" "$r/.cache/browser" "$m/elsewhere"; do ( cd "$d" && exec sleep 200 >/dev/null 2>&1 ) & holders+=("$!"); done; sleep 1
+by_root() { strays "$1" "$2" NODE_DISK_OFFLOAD="$t/no-off" NODE_DISK_ROOT_HOME="$r" NODE_DISK_TMP="$m"; }
+want=$(printf '%s\n' "$r/.cache/steady-target" "$r/bench/native/x/target" "$m/job/target" "$m/mine-target" | sort)
+same() { [ "$1" = "$2" ] && echo "ok   $3" || { echo "FAIL $3: $1"; fail=1; }; }
+same "$(by_root 25 60)" "$want" "root's idle builds go after a day, cargo's own folder and a live checkout stay"
+same "$(by_root 23 60)" "" "root's builds written 23 hours ago stay"
+same "$(by_root 4 10)" "$want" "under the threshold 4 hours are enough"
+same "$(by_root 2 10)" "" "under the threshold 2 hours are not"
 
 # Real removal on fake trees, sourcing the guard's functions. A guard without them would fail here, not run a round.
 grep -q '^offload_pressure()' "$G" || { echo "FAIL $G has no offload_pressure"; exit 1; }

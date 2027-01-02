@@ -15,6 +15,7 @@
 set -u
 G=${G:-$(dirname "$0")/node-disk-guard.sh}
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT; fail=0
+export NODE_DISK_ROOT_HOME=$t/no-root  # never the real /root
 off=$t/offload; mkdir -p "$off/w/.vivi"
 old=$(date -d '-2 days' +%Y%m%d%H%M); older=$(date -d '-10 days' +%Y%m%d%H%M)
 mk() {  # nome data

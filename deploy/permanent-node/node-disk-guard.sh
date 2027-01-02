@@ -6,7 +6,7 @@
 #   sempre      copie offload private ferme da 3 ore, copie condivise e anteprime devremote ferme da 7 giorni,
 #               cestino offload oltre 2 giorni, Cestino di Topics (file uguali uniti, voci oltre 14 giorni),
 #               _work/_temp dei runner fermi, browser Playwright non piu' l'ultimo,
-#               target cargo fermi da 24 ore (o oltre 10 GB), cartelle /tmp dei test di topics-app ferme da 1 giorno, /tmp privati dei runner fermi da 6 ore
+#               target cargo fermi da 24 ore (o oltre 10 GB), anche quelli lasciati sotto /root e /tmp, cartelle /tmp dei test di topics-app ferme da 1 giorno, /tmp privati dei runner fermi da 6 ore
 #   sotto THRESHOLD% libero (25), fino a TARGET% (40), in ordine dal meno costoso da rifare:
 #               copie offload senza processi ne' scritture da 6 ore (dalla piu' vecchia), anteprime ferme da 1 giorno, stack e2e /var/tmp fermi da 1 giorno, target cargo fermi da 3 ore,
 #               cache dei runner fermi (bun, npm, pnpm, next), node_modules dei worktree Topics fermi da 7 giorni, checkout _work dei runner fermi
@@ -14,7 +14,7 @@
 # Mai, in nessuno dei due casi, una copia offload col file di vita del giro fresco (w/.vivi).
 # "Fermo" = nessun processo con cwd o eseguibile li' dentro, e per le cache nessun processo dell'utente proprietario.
 # Mai toccati: dati del nodo Topics (~topics fuori dal Cestino, dai node_modules dei worktree e dalla cache cargo condivisa,
-# primary-precopy), /root, sistema.
+# primary-precopy), /root tranne i target cargo fermi, sistema.
 # Scrive lo stato in $STATE (lo legge il maintainer del Mac via ssh) ed esce 1 se dopo la pulizia resta sotto THRESHOLD:
 # quello e' il rosso, il guardiano da solo non basta.
 # Prove: NODE_DISK_FREE_PCT finge la percentuale libera, NODE_DISK_DRY=1 elenca senza cancellare,
@@ -29,6 +29,7 @@ CARGO_SHARED=${NODE_DISK_CARGO_SHARED:-/home/topics/.topics/worktrees/_cache/car
 TMP_ROOT=${NODE_DISK_TMP:-/tmp}
 SRV=${NODE_DISK_SRV:-/srv}
 TOPICS_HOME=${NODE_DISK_TOPICS_HOME:-/home/topics}
+ROOT_HOME=${NODE_DISK_ROOT_HOME:-/root}
 CGROUP_ROOT=${NODE_DISK_CGROUP:-/sys/fs/cgroup}
 TMP_OWNER=${NODE_DISK_TMP_OWNER:-0}  # uid systemd creates the private /tmp folders with
 mkdir -p "$(dirname "$STATE")"
@@ -180,10 +181,12 @@ under_cap() {  # folder GB: true also when the size cannot be read
   out=$(du -xsm "$1" 2>/dev/null) || return 0
   [ "${out%%[!0-9]*}" -lt $(( $2 * 1024 )) ]
 }
-# The fourth level is a Topics checkout inside a copy: w/<copy>/repo/native/<program>/target.
+# The fourth level is a Topics checkout inside a copy: w/<copy>/repo/native/<program>/target. A folder of w can also be
+# the target itself (CARGO_TARGET_DIR=/srv/offload/w/<name>): on 01/01/2027 one went from 11 to 48 GB in three hours and
+# nobody looked at it, because it has no target/ inside.
 cargo_targets() {  # cap in GB (0 = all), idle minutes that drop a target at any size
   local t c why
-  for t in "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$OFF"/w/*/*/*/*/target "$CARGO_SHARED"/*; do
+  for t in "$OFF"/w/* "$OFF"/w/*/target "$OFF"/w/*/*/target "$OFF"/w/*/*/*/target "$OFF"/w/*/*/*/*/target "$CARGO_SHARED"/*; do
     [ -f "$t/CACHEDIR.TAG" ] || continue
     why=""
     case "$t" in
@@ -279,7 +282,7 @@ empty_shared() {  # folder
 cargo_emergency() {
   local t
   disk_low || return 0
-  for t in "$CARGO_SHARED"/*; do
+  for t in "$CARGO_SHARED"/* "$OFF"/w/*; do
     [ -f "$t/CACHEDIR.TAG" ] && [ ! -L "$t" ] && empty_shared "$t"
   done
 }
@@ -448,18 +451,21 @@ job_tmp() {
 # cargo_targets only looks under w/, so 26/12 found 18 GB of them idle for days. Only a target tagged by cargo, which
 # the next build writes again, with nothing written for STRAY_IDLE_MIN minutes (1440). Never node_modules: some are
 # tools installed once by hand (pw-srv), and nothing puts them back. w/ has its own rule, cestino* goes whole.
+# 01/01/2027: agents also build as root, over ssh. One chat left 33 GB in /root/.cache in an hour, the disk was at 5%
+# and every round ended red with nothing it could remove: root's home and /tmp follow the same rule.
 stray_list() {
-  find "$OFF" -mindepth 1 -maxdepth 9 \
-    \( -type d \( -path "$OFF/w" -o -path "$OFF/dr" -o -path "$OFF/cestino*" -o -path "$OFF/.cargo" \) -prune \) \
+  find "$OFF" "$ROOT_HOME" "$TMP_ROOT" -xdev -mindepth 1 -maxdepth 9 \
+    \( -type d \( -path "$OFF/w" -o -path "$OFF/dr" -o -path "$OFF/cestino*" -o -name .cargo -o -name .rustup \
+      -o -name node_modules -o -path "$TMP_ROOT/systemd-private-*" \) -prune \) \
     -o \( -type f -name CACHEDIR.TAG -exec grep -qs 'created by cargo' {} \; -printf '%h\0' \) 2>/dev/null
 }
 stray_free() {  # folder
   local w owner
   w=$(copy_written "$1") && COPY_IDLE_MIN=${STRAY_IDLE_MIN:-1440} copy_old "$w" || return 1
   BUSY=$(busy_list)
-  # a build or a server runs beside its output, not inside it; .cache is shared by unrelated processes
+  # a build or a server runs beside its output, not inside it; these folders are shared by unrelated processes
   owner=${1%/*}
-  [ "$owner" = "$OFF/.cache" ] || ! busy "$owner" || return 1
+  case "$owner" in */.cache|"$ROOT_HOME"|"$TMP_ROOT") ;; *) ! busy "$owner" || return 1 ;; esac
   ! busy "$1"
 }
 stray_builds() {
@@ -566,6 +572,7 @@ if [ "$(free_pct)" -lt "$THRESHOLD" ]; then
   ok_now || empty_bins 120
   ok_now || for d in /var/tmp/zeno-e2e-*; do [ -d "$d" ] && idle_min "$d" 1440 1 && drop e2e-stack "$d"; done
   ok_now || cargo_targets "${TARGET_CAP_GB:-10}" 180
+  ok_now || STRAY_IDLE_MIN=180 stray_builds
   ok_now || caches 0
   ok_now || for w in "$TOPICS_HOME"/.topics/worktrees/*/*/node_modules; do [ -d "$w" ] && idle_min "$(dirname "$w")" 10080 1 && drop worktree-moduli "$w"; done
   ok_now || runner_work
