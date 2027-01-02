@@ -20,6 +20,11 @@ start afterwards.
 - **WHEN** the person writes another message
 - **THEN** that message SHALL be answered: the Stop was for the one before
 
+#### Scenario: The answer to a Stop
+- **GIVEN** a chat with a turn at work
+- **WHEN** the route of the Stop answers
+- **THEN** the provider SHALL have been told already, so that a message sent next is not stopped by it
+
 ### Requirement: TIMEDOUT-02 - A stream whose row was closed by another leaves it as it is
 
 A row SHALL keep the answer of the stream that closed it. Another stream still open on the same
@@ -30,3 +35,21 @@ the provider nothing.
 - **GIVEN** two streams on one row, and a provider that speaks only to the second
 - **WHEN** the second ends with the whole answer, and the first reaches its deadline
 - **THEN** the row SHALL still hold the whole answer, and no turn SHALL be stopped
+
+### Requirement: TIMEDOUT-03 - A turn this server follows is not picked up a second time
+
+A request to pick a turn up again SHALL be refused while a stream of this server follows, or is
+opening, a turn of that chat. Who asked, the dispatcher of a card as the boot, SHALL wait for
+that turn and read its real end: it SHALL NOT count an attempt nor send the turn again. A turn
+whose stream is gone with no end written is read from its row, and only `done` is a good end.
+While it waits, the silence of that turn SHALL be judged as that of a turn of its own.
+
+#### Scenario: A command's wake and the dispatcher after a restart
+- **GIVEN** a card at work whose chat was opened again by the wake of a finished command
+- **WHEN** the dispatcher goes to pick up the turn the restart left running
+- **THEN** the provider SHALL be asked nothing, and the dispatcher SHALL end with the end of that turn
+
+#### Scenario: The followed turn is stuck
+- **GIVEN** a dispatcher that waits for a turn a wake opened, whose process is alive
+- **WHEN** the turn writes nothing for the idle time of the card, and the judge finds it stuck
+- **THEN** the turn SHALL be stopped, and the dispatcher SHALL end with a stall

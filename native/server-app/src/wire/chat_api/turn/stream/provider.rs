@@ -1,6 +1,9 @@
 //! The stream and the engine behind a turn: started, followed, stopped, held.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Waker};
 
 use serde_json::{Value};
 use topics_server_chat_api::api::TurnMessage;
@@ -54,14 +57,29 @@ impl Ports {
     }
 
     pub(super) fn provider_abort(&self, session_key: &str, reason: &str) {
-        let Some(provider) = self.provider() else { return };
-        let reason = abort_reason(reason);
-        let key = session_key.to_string();
-        tokio::spawn(async move {
+        if let Some(stop) = self.stop_of(session_key, reason) {
+            tokio::spawn(stop);
+        }
+    }
+
+    /// The Stop of the route reaches the provider before the route answers. Left to a task, on
+    /// a loaded computer it could run after the message sent next, and stop that one.
+    /// Not for a stream's own clocks: the provider may call the stream back, which they hold.
+    pub(in crate::wire::chat_api::turn) fn provider_abort_now(&self, session_key: &str, reason: &str) {
+        let Some(mut stop) = self.stop_of(session_key, reason) else { return };
+        if stop.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending() {
+            tokio::spawn(stop);
+        }
+    }
+
+    fn stop_of(&self, session_key: &str, reason: &str) -> Option<Pin<Box<dyn Future<Output = ()> + Send>>> {
+        let provider = self.provider()?;
+        let (reason, key) = (abort_reason(reason), session_key.to_string());
+        Some(Box::pin(async move {
             if let Err(error) = provider.abort(&key, None, reason).await {
                 eprintln!("[chat] abort of {key} failed: {error}");
             }
-        });
+        }))
     }
 
     pub(super) fn set_provider_hold(&self, hold: Value) {
