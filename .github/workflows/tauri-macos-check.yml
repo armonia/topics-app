@@ -91,6 +91,16 @@ jobs:
           FLIGHT_SHOTS="$RUNNER_TEMP/tear-off/flight" ./target/debug/examples/window_flight
         working-directory: desktop-tauri/src-tauri
 
+      # The window closed with the red button or hidden with Cmd+H while a chat works: its page goes on
+      # counting and nothing of it is on the screen (IDLE-09).
+      - name: Put a real window away
+        timeout-minutes: 12
+        run: |
+          mkdir -p "$RUNNER_TEMP/tear-off/put-away"
+          cargo build --example window_put_away
+          PUT_AWAY_SHOTS="$RUNNER_TEMP/tear-off/put-away" ./target/debug/examples/window_put_away
+        working-directory: desktop-tauri/src-tauri
+
       # A page with a filled form and a running counter changes window, and its
       # window closes: the same page must still be there.
       - name: Move a browser page between real windows
