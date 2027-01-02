@@ -53,7 +53,7 @@
   "heavy": [
     "ps aux | grep -c . ; cargo build --release",
     "awk 'BEGIN { system(\"cargo build\") }'",
-    "cat jobs.txt | awk '{print \"vitest run \" $1 | \"sh\"}'",
+    "awk 'BEGIN { print \"cargo build\" | \"sh\" }'",
     "grep -o \"cargo build\" Makefile | sh",
     "xcrun simctl boot trial",
     "xcrun simctl boot \"iPhone 17 Pro\" && xcrun simctl launch booted app.example",
