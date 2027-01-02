@@ -4,7 +4,7 @@ An `<img>` or `<video>` with a percentage height, laid out in the flow of a box
 that keeps a proportion, stops WebKit inside the board's panels: the layout never
 ends and the window freezes, while Chromium draws it. Under `client/src` such a
 picture SHALL be anchored to its box (`absolute inset-0`) or sit in a box of plain
-height, and `check:media-height` SHALL fail on any other. A box the check cannot
+height or stretched itself on its own, and `check:media-height` SHALL fail on any other. A box the check cannot
 read SHALL be declared in the check with the number of pictures and the reason.
 
 #### Scenario: A thumbnail loses its anchor

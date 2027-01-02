@@ -9,8 +9,8 @@
  * (`absolute inset-0`) the same picture costs a few milliseconds.
  *
  * The box is looked for among the JSX ancestors of the same file: a plain
- * height (`h-5`, `size-4`, `h-[12rem]`) is safe, an `h-full` one is looked
- * through. A box of another file cannot be seen, so it is red until the picture
+ * height (`h-5`, `size-4`, `h-[12rem]`) or one stretched on its own box
+ * (`absolute inset-0`) is safe, an `h-full` one is looked through. A box of another file cannot be seen, so it is red until the picture
  * is anchored or declared below with its reason.
  *
  * Run: `bun run check:media-height`
@@ -33,6 +33,7 @@ export interface Hit { file: string; line: number; problem: string }
 const PERCENT_HEIGHT = /(?:^|[\s:])!?(?:h|size)-(?:full|\d+\/\d+|\[[\d.]+%\])/;
 const PLAIN_HEIGHT = /(?:^|\s)!?(?:h|size)-(?:px|\d+(?:\.\d+)?(?![\d./])|\[[\d.]+(?:px|rem|em)\])/;
 const ANCHORED = /(?:^|\s)!?(?:absolute|fixed)(?![\w-])/;
+const STRETCHED = /(?:^|\s)!?inset-(?:y-)?0(?![\w./])/;
 const PROPORTION = /(?:^|[\s:])!?aspect-/;
 
 type Element = ts.JsxOpeningElement | ts.JsxSelfClosingElement;
@@ -81,13 +82,15 @@ function boxProblem(element: Element, names: Map<string, ts.Node>): string | nul
     const box = node.openingElement;
     const classes = strings(attribute(box, "className"), names);
     if (classes.some((c) => PROPORTION.test(c)) || styled(box, "aspectRatio")) return "in a box that keeps a proportion";
-    if (classes.some((c) => PLAIN_HEIGHT.test(c))) return null;
+    if (classes.some((c) => PLAIN_HEIGHT.test(c) || (ANCHORED.test(c) && STRETCHED.test(c)))) return null;
     if (!classes.some((c) => PERCENT_HEIGHT.test(c))) return "in a box with no plain height";
   }
   return "in a box this file does not show";
 }
 
 export function scan(file: string, text: string): Hit[] {
+  // Parsing the whole client takes seconds, and few files draw a picture.
+  if (!/<(motion\.)?(img|video)\b/.test(text)) return [];
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const names = new Map<string, ts.Node>();
   const hits: Hit[] = [];
@@ -134,7 +137,7 @@ export function sources(): { file: string; text: string }[] {
 
 if (import.meta.main) {
   const files = sources();
-  const left = judge(files.flatMap(({ file, text }) => (/<(motion\.)?(img|video)\b/.test(text) ? scan(file, text) : [])));
+  const left = judge(files.flatMap(({ file, text }) => scan(file, text)));
   if (left.length) {
     console.error(`check:media-height: ${left.length} picture(s) that can stop WebKit.`);
     for (const h of left) console.error(`  ${h.file}:${h.line}  ${h.problem}`);

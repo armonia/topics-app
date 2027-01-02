@@ -35,6 +35,7 @@ describe("check-media-height", () => {
   test("lets through an anchored picture, a box of plain height and a height that is not a percentage", () => {
     expect(jsx('<div className="relative aspect-video"><img className="absolute inset-0 h-full w-full" /></div>')).toEqual([]);
     expect(jsx('<span className="h-5 w-5"><img className="h-full w-full" /></span>')).toEqual([]);
+    expect(jsx('<div className="aspect-video"><button className="absolute inset-0 block"><img className="h-full" /></button></div>')).toEqual([]);
     expect(jsx('<div className={`flex ${tall ? "h-52" : "h-40"}`}>{images.map(() => <figure className="h-full"><img className="h-full" /></figure>)}</div>')).toEqual([]);
     expect(jsx('<div className="aspect-video"><img className="max-h-full" /><img className="aspect-[4/3] w-full" /><img className="h-8" /></div>')).toEqual([]);
   });
