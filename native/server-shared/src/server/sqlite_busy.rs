@@ -75,12 +75,3 @@ fn retried(label: &str, delay: u64, tries: usize) -> String {
     format!("[sqlite-busy] {label}: database busy, write retried in {delay} ms (try {tries})")
 }
 
-/// The `catch` of a pass nobody awaits: a busy refusal is a warning, anything
-/// else comes back.
-pub fn warn_if_busy<E>(label: &str, error: E, busy: impl Fn(&E) -> bool, warn: impl FnOnce(String, &E)) -> Result<(), E> {
-    if !busy(&error) {
-        return Err(error);
-    }
-    warn(format!("[sqlite-busy] {label}: database busy, this pass skipped"), &error);
-    Ok(())
-}

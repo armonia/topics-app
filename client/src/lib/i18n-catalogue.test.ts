@@ -22,8 +22,14 @@
  * @covers I18N-05, SYSTEM-03
  */
 import { describe, expect, it } from 'bun:test';
-import IT from './i18n-it';
-import EN from './i18n-en';
+import ENTRY_IT from './i18n-it';
+import ENTRY_EN from './i18n-en';
+import BROWSER_TAB_IT from './i18n-browser-tab-it';
+import BROWSER_TAB_EN from './i18n-browser-tab-en';
+import DELETE_CHAT_IT from './i18n-delete-chat-it';
+import DELETE_CHAT_EN from './i18n-delete-chat-en';
+import SYSTEM_HEALTH_IT from './i18n-system-health-it';
+import SYSTEM_HEALTH_EN from './i18n-system-health-en';
 import { PERMISSION_HINT_KEY, PERMISSION_LABEL_KEY } from '../../../shared/permission-decision';
 import { INPUT_LOSS_MESSAGE_KEY } from '../components/Terminal/inputQueue';
 import { QUEUE_REASON_MESSAGE_KEYS, type QueueReasonKind } from '../../../shared/board';
@@ -31,6 +37,10 @@ import { QUEUE_REASON_MESSAGE_KEYS, type QueueReasonKind } from '../../../shared
 import { DISPATCH_CHIP } from '../components/Board/constants';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+// The catalogue as a person reads it: the entry's words plus the fragments that travel with their modules.
+const IT: Record<string, string> = { ...ENTRY_IT, ...BROWSER_TAB_IT, ...DELETE_CHAT_IT, ...SYSTEM_HEALTH_IT };
+const EN: Record<string, string> = { ...(ENTRY_EN as Record<string, string>), ...BROWSER_TAB_EN, ...DELETE_CHAT_EN, ...SYSTEM_HEALTH_EN };
 
 const queueReasonKeys = (kind: QueueReasonKind): string[] =>
   QUEUE_REASON_MESSAGE_KEYS[kind].flatMap((base) => [`${base}.head`, `${base}.detail`, `${base}.title`]);

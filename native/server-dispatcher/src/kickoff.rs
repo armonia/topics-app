@@ -65,8 +65,8 @@ fn language_line(facts: &KickoffFacts) -> String {
 }
 
 /// Where the agent's throwaway files go, so closing the card knows what is its own.
-fn evidence_folder_line(facts: &KickoffFacts) -> String {
-    format!("- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in {} (create it). Closing the card removes it; attached files are kept.", facts.evidence_dir)
+pub(crate) fn evidence_folder_line(dir: &str) -> String {
+    format!("- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in {dir} (create it). Closing the card removes it; attached files are kept.")
 }
 
 /// The task's text framed as DATA, shared by both kickoffs: the guard against
@@ -170,9 +170,9 @@ pub fn render_kickoff(task: &Task, facts: &KickoffFacts) -> String {
     say("  · TAB \u{2014} a live page the reviewer has to see or navigate (dev server, HTML report, dashboard, page) is one YOU open with open_browser_pane({url, name}): inside a task that becomes a tab OF THE TASK, it stays on the task after your turn ends, and that is where the reviewer finds it. The `name` is the tab's label AND its identity: reusing the same name re-navigates that tab, a new name opens another one \u{2014} so you deliver ONE tab per surface that is actually needed (e.g. name:\"App\", name:\"Report\"), no more, and without always overwriting the first.");
     say("  · TAB BEHIND A LOGIN \u{2014} log in once yourself in that tab and call browser_save_state({handle}): whoever opens it later lands logged in.");
     say("  · LOGIN WALL \u{2014} a password, passkey or 2FA you never type: call request_login({url}) instead of asking in a comment; on `waiting` call it again with the returned resume, on `needs_input` move the card to needs_input with the tab open.");
-    say("  · DELIVERED FILES \u{2014} PDFs, reports, screenshots, clips: attach with comment_task media[] (they become the task's download list). Only files under ~/.topics/media/ or the workspace are accepted: copy first.");
+    say("  · DELIVERED FILES \u{2014} PDFs, reports, screenshots, clips: attach with comment_task media[] (they become the task's download list). Only files under ~/.topics/media/ or the workspace are accepted: copy first, into your evidence folder.");
     say("  · PREVIEW \u{2014} the only DURABLE evidence (see below): a live tab dies with the server that serves it, a screenshot or a video does not.");
-    say(&evidence_folder_line(facts));
+    say(&evidence_folder_line(&facts.evidence_dir));
     say("- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.");
     say(PREVIEW_KICKOFF_LINE);
     say(&format!("- {}", board(facts, "commentAudienceRule")));
@@ -210,7 +210,7 @@ pub fn render_kickoff(task: &Task, facts: &KickoffFacts) -> String {
     if facts.ci_unit {
         say(UNIT_CI_KICKOFF_LINE);
     }
-    say(&format!("- ATTACH `human_ask` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id=\"{id}\", status=\"review\", human_ask=<what to look at or decide>). Without it a green delivery lands unread."));
+    say(&format!("- ATTACH `human_ask` WHEN A PERSON MUST LOOK: if your delivery spends money, goes public, touches real people's data, cannot be undone, needs a login, or changes a text a person reads (UI copy, push notifications, Discord presence, messages to channels, emails), move to review with update_task(task_id=\"{id}\", status=\"review\", human_ask=<what to look at or decide>). Without it a green delivery lands unread. A QUESTION FOR A PERSON SAYS ITSELF, in the delivery and in a comment alike: human_ask_short (the question in one sentence, max 90 characters, in their language) and, for a choice (the default), its answers (human_ask_options; `options` on a comment: your pick first, marked \"(recommended)\", \"(consigliata)\" in Italian) with human_ask_yes (what a yes does, max 140). Not a choice? human_ask_kind=\"open\" | \"password\" | \"phone\" | \"hands\" | \"news\". One question asks one thing: a short is one sentence ending with its only «?», and so is the one question of the long text. Nothing to decide is \"news\", without answers. human_ask_topic keeps related questions together. Short and yes carry no card or PR numbers, ids, paths, file names or commands: the person reads them alone. Without them the server refuses, with every reason and a rewriting."));
     say("- A TECHNICAL DELIVERY DOES NOT ASK FOR APPROVAL: no \"ok?\", no \"va bene così?\", no \"(consigliata)\" suffix, no extra option beside the land action (that one is the delivery). Say what changed and the proof, then move to review; ask only through `human_ask`, or on a real doubt (name it)."); // allow-italian: courtesy phrases quoted verbatim
     say(&format!("- When the work is complete move the task to `review` with: update_task(task_id=\"{id}\", status=\"review\"). You can NOT take it to `done` (that needs the human's ok)."));
     say("- A DECISION THAT IS THE PERSON'S BUT DOES NOT STOP YOU: ask_open_question (class, 2-6 options, one with recommended: true), not comment_task, and keep working on your pick. Ask as soon as you meet it: a pick told only in the delivery is one the person never made. It shows on the card with its buttons, and the answer reaches you as a message when this turn ends. Deliver as usual even if nobody answered yet.");
@@ -242,7 +242,7 @@ pub fn render_fanout_kickoff(task: &Task, facts: &KickoffFacts, idx: u32, total:
     let mut say = |line: &str| rules.push(line.to_string());
     say("Rules for THIS round (different from usual \u{2014} read them):");
     say("- Work only this task, in this working directory: it is YOUR worktree, the other attempts cannot reach it.");
-    say(&evidence_folder_line(facts));
+    say(&evidence_folder_line(&facts.evidence_dir));
     say("- Do NOT move the task's status (no update_task(status=...)): the human decides which attempt to keep, and the server refuses the change anyway while the fan-out is open.");
     say(&format!("- Do NOT create subtasks and do NOT rename the task: the board is ONE and shared between the {total} attempts \u{2014} you would get {total} copies of everything."));
     say("- Do NOT write in the task thread (it is shared): your report is the LAST message of this turn, and that is what goes into the comparison.");

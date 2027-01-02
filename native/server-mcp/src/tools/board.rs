@@ -62,6 +62,14 @@ fn or_value(v: &Value, key: &str, fallback: &str) -> String {
     js::or(v, key, fallback)
 }
 
+/// How a question for a person is said, passed on as the call wrote it: the server judges it.
+fn copy_ask_fields(into: &mut Map<String, Value>, args: &Value) {
+    for key in ["human_ask_short", "human_ask_yes", "human_ask_kind", "human_ask_topic"] {
+        copy(into, args, key, key, is_text);
+    }
+    copy(into, args, "human_ask_options", "human_ask_options", Value::is_array);
+}
+
 impl Bridge {
     fn task_path(&self, id: &str, rest: &str) -> String {
         self.session_path(&format!("/tasks/{}{rest}", js::encode(id)))
@@ -117,9 +125,13 @@ impl Bridge {
         }
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
+        copy_ask_fields(&mut patch, args);
         copy(&mut patch, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         if let Some(by) = blocked_by(args) {
             patch.insert("blockedByTaskId".into(), if by.is_empty() { Value::Null } else { json!(by) });
+        }
+        if let Some(pr) = js::field(args, "blocked_by_pr").filter(|v| v.is_number()) {
+            patch.insert("blockedByPr".into(), if js::truthy(Some(pr)) { pr.clone() } else { Value::Null });
         }
         copy(&mut patch, args, "requires", "requires", Value::is_array);
         if patch.is_empty() {
@@ -175,6 +187,9 @@ impl Bridge {
         if let Some(by) = blocked_by(args).filter(|b| !b.is_empty()) {
             body.insert("blockedByTaskId".into(), json!(by));
         }
+        if let Some(pr) = js::field(args, "blocked_by_pr").filter(|v| v.is_number() && js::truthy(Some(v))) {
+            body.insert("blocked_by_pr".into(), pr.clone());
+        }
         copy(&mut body, args, "blockedByTaskIds", "blockedByTaskIds", Value::is_array);
         copy(&mut body, args, "requires", "requires", Value::is_array);
         copy(&mut body, args, "bar", "bar", has_words);
@@ -218,6 +233,9 @@ impl Bridge {
             lines.push(self.ports.acceptance_bar_line(bar));
         }
         lines.extend(card_answer_lines(answers));
+        if let Some(why) = self.ports.unclear_ask(task) {
+            lines.push(format!("THIS CARD'S QUESTION CANNOT BE UNDERSTOOD IN THE PERSON'S LIST, so it may be put aside. Ask it again. {why}"));
+        }
         let children = js::array(res, "children").map_or(&[] as &[Value], Vec::as_slice);
         if !children.is_empty() {
             lines.push("subtasks:".into());
@@ -407,6 +425,7 @@ impl Bridge {
         if js::field(args, "for_person") == Some(&Value::Bool(true)) {
             body.insert("forPerson".into(), json!(true));
         }
+        copy_ask_fields(&mut body, args);
         let media: Vec<&str> = js::array(args, "media").into_iter().flatten().filter_map(Value::as_str).filter(|m| m.starts_with('/')).collect();
         if !media.is_empty() {
             body.insert("media".into(), json!(media));
@@ -475,7 +494,11 @@ impl Bridge {
         allowed.insert("task_id".into(), json!(id));
         copy(&mut allowed, args, "status", "status", is_text);
         copy(&mut allowed, args, "priority", "priority", is_number);
-        for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class", "bar", "source", "reason"] {
+        for key in ["assignee", "text", "description", "summary", "human_ask", "human_ask_class"] {
+            copy(&mut allowed, args, key, key, is_text);
+        }
+        copy_ask_fields(&mut allowed, args);
+        for key in ["bar", "source", "reason"] {
             copy(&mut allowed, args, key, key, is_text);
         }
         let out = self.update_task(&Value::Object(allowed), Some(self.global_task(id))).await?;

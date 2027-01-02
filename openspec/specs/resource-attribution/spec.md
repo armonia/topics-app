@@ -60,6 +60,12 @@ restare invariati: l'attribuzione si affianca, non ripartisce.
 - **WHEN** l'uso di risorse viene riportato
 - **THEN** la sua CPU SHALL essere dichiarata non misurata, distinta da una CPU misurata pari a zero
 
+#### Scenario: a session says its name and its project
+- **GIVEN** a terminal, a chat of a topic with a project, and a terminal outside any topic
+- **WHEN** the use by session is read
+- **THEN** the terminals SHALL carry their name, the chat its topic and the project of that topic, and the terminal outside any topic the folder it runs in
+- **AND** a database that does not answer SHALL leave the measures, without a project
+
 ### Requirement: RES-ATTR-02 — La shell attribuisce ogni processo webview alla sua pane
 
 La shell SHALL associare ogni processo WebContent alla pane che lo ospita, e SHALL

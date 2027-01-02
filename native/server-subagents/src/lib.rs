@@ -123,6 +123,8 @@ pub trait Server: Send + Sync {
     fn folder_allowed(&self, folder: &str) -> bool;
     /// `resolveSubagentModelFor` of the project `cwd` (else the launcher) belongs to.
     fn task_subagent_model(&self, cwd: &str, who: &Launcher<'_>) -> Option<String>;
+    /// The model a chat of this provider runs on when it pins none (the default provider when `None`).
+    fn default_model(&self, provider: Option<&str>) -> Option<String>;
     /// `boardSpawnRefusal`; `Err` when the board's cap cannot be asked.
     fn board_refusal(&self, parent_key: &str) -> Result<Option<(u16, String)>, Refusal>;
     /// The dispatcher's answer for one more child; `None`: the machine cannot be measured.

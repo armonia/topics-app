@@ -93,7 +93,7 @@ describe("migration 095 — autore sui messaggi", () => {
     const db = dbBefore();
     semina(db);
     persona(db, "attilio", true, 1);
-    persona(db, "mircea", true, 0);
+    persona(db, "marco", true, 0);
     db.run(MIGRATION_SQL);
     expect(autori(db).every((x) => x.a === null)).toBe(true);
     db.close();

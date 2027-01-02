@@ -19,6 +19,7 @@ use super::accounts::{AccountBlock, AccountRotation};
 use super::api::{CloudApi, CloudError, CloudSource, CreateSession, Environment};
 use super::capacity::EnvironmentStatus;
 use super::commands::{Commands, Git};
+use super::delivery_bundle::{delivery_bundle, DeliveryBundle};
 use super::events::{blocks, is_permission_ask, text};
 use super::flight::Flight;
 use super::origin::{cloud_model_for, companion_sources, resolve_github_slug, ModelCatalog};
@@ -26,6 +27,8 @@ use super::permission_policy::decide_cloud_permission;
 use super::push_refusal::{watch_push, PushWatch};
 use super::repo_refusals::{RepoRefusal, RepoRefusals};
 use super::declared_wait::declared_wait;
+use super::doing::DoingWatch;
+use topics_server_tasks::pure::task_session_peek::TaskSessionDoing;
 use super::session_prompt::{session_prompt, CreateRunBody};
 use super::slots::{is_quota_refusal, measure_cloud_slots, CloudSlots, Measure, SlotProbe, CLOUD_SLOTS_CEILING};
 use super::{js, lock, Clock};
@@ -165,6 +168,9 @@ pub struct RunReport {
     /// Time of the last cloud event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alive_at: Option<i64>,
+    /// What the live session is doing now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<TaskSessionDoing>,
 }
 
 impl RunReport {
@@ -182,6 +188,7 @@ impl RunReport {
             account: None,
             alive_at: None,
             wait_minutes: None,
+            doing: None,
         }
     }
 
@@ -240,6 +247,7 @@ struct CloudRun {
     /// The lane swallows the first report: it stays empty on purpose.
     reported: bool,
     done: bool,
+    doing: DoingWatch,
     background: Option<Background>,
     /// A turn ended well while background work was at it: an update, not the delivery.
     held_result: bool,
@@ -273,6 +281,7 @@ impl CloudRun {
             cursor: None,
             reported: false,
             done: false,
+            doing: DoingWatch::default(),
             background: None,
             held_result: false,
             replaying: false,
@@ -304,6 +313,7 @@ impl CloudRun {
 
     fn apply(&mut self, ev: &Value, with_bridge: bool) {
         watch_push(&mut self.pushes, ev);
+        self.doing.watch(ev);
         let kind = text(ev, "type").unwrap_or_default();
         let subtype = text(ev, "subtype");
         if with_bridge && kind == "assistant" && !js::truthy(ev.get("parent_tool_use_id")) {
@@ -386,6 +396,8 @@ pub type EndedHook = Arc<dyn Fn(&str, i64) + Send + Sync>;
 
 struct Shared {
     deps: CloudNodeDeps,
+    /// Kept for `fetch_media`, by media path.
+    branch_pictures: Mutex<HashMap<String, Vec<u8>>>,
     runs: Arc<Mutex<HashMap<String, Run>>>,
     account: Arc<Mutex<Account>>,
     refusals: Arc<RepoRefusals>,
@@ -408,7 +420,9 @@ pub struct CloudNode {
 
 const ORIGIN_RETRIES: u32 = 10;
 /// An origin that does not answer must not stop the round of all remote cards.
-const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const GIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// The media paths of the pictures read from a delivery branch.
+const BRANCH_PICTURE: &str = "cloud-proof:";
 const ACCOUNT_EVERY_MS: i64 = 60_000;
 
 fn load_persisted(path: Option<&Path>) -> Map<String, Value> {
@@ -432,23 +446,6 @@ fn repo_refused_message(slug: &str, account: Option<&str>) -> String {
 }
 
 /// A folder only this user reads, as `mkdtemp` makes it: it will hold the card's code.
-fn private_dir(path: &Path) -> std::io::Result<()> {
-    #[cfg_attr(not(unix), allow(unused_mut))]
-    let mut builder = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(path)
-}
-
-/// The temporary repository of a bundle, gone however the work ends.
-struct TempDir(PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 impl Shared {
     fn now(&self) -> i64 {
         (self.deps.now)()
@@ -593,49 +590,6 @@ impl Shared {
         self.forget(sid)?;
         let _ = self.deps.api.stop_session(sid, pin.as_deref()).await;
         Ok(())
-    }
-
-    /// The bundle of the delivered branch against a commit the checkout ALREADY
-    /// has: the merge-base with its HEAD. Built in a temporary bare repository
-    /// that borrows the checkout's objects, so the checkout is left untouched.
-    async fn prepare_bundle(&self, task_id: &str, origin_url: &str, branch: &str) -> Result<(String, BundleResult), String> {
-        let repo = (self.deps.repo_path_of_task)(task_id).ok_or("questo progetto non ha un checkout su questa macchina")?;
-        let dir = self.deps.temp_dir.join(format!("topics-cloud-bundle-{}", js::head(&Uuid::new_v4().simple().to_string(), 12)));
-        private_dir(&dir).map_err(|e| e.to_string())?;
-        let dir = TempDir(dir);
-        let work = dir.0.as_path();
-        let must = |args: Vec<String>, cwd: PathBuf, what: String| async move {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            let r = self.git(&args, Some(&cwd)).await;
-            if r.code == 0 {
-                return Ok(js::trim(&r.stdout).to_owned());
-            }
-            let why = js::trim(&r.stderr);
-            Err(format!("{what}: {}", if why.is_empty() { format!("exit {}", r.code) } else { why.to_owned() }))
-        };
-        let list = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
-        // In the throwaway repo only: no automatic maintenance and none of the user's hooks. It borrows
-        // the whole checkout, and a `reference-transaction` hook run per ref costs thousands of processes.
-        let scratch = |args: &[&str]| list(&[&["-c", "maintenance.auto=false", "-c", "core.hooksPath=/dev/null"], args].concat());
-        let tip_ref = format!("refs/heads/{branch}");
-        let dir_text = work.to_string_lossy().into_owned();
-
-        let objects = must(list(&["rev-parse", "--path-format=absolute", "--git-common-dir"]), repo.clone(), "checkout illeggibile".into()).await?;
-        let local_head = must(list(&["rev-parse", "HEAD"]), repo, "HEAD del checkout".into()).await?;
-        must(scratch(&["init", "--bare", "-q", &dir_text]), self.deps.temp_dir.clone(), "repo temporaneo".into()).await?;
-        let alternates = format!("{}\n", Path::new(&objects).join("objects").display());
-        std::fs::write(work.join("objects").join("info").join("alternates"), alternates).map_err(|e| e.to_string())?;
-        // `--no-tags`: with the objects already borrowed, git would follow every tag of the repo.
-        must(scratch(&["fetch", "-q", "--no-tags", origin_url, &format!("+{tip_ref}:{tip_ref}")]), work.into(), format!("fetch del ramo {branch}")).await?;
-        let base = must(scratch(&["merge-base", &tip_ref, &local_head]), work.into(), "il ramo non ha storia in comune col checkout".into()).await?;
-        let tip = must(scratch(&["rev-parse", &tip_ref]), work.into(), "punta del ramo".into()).await?;
-        if tip == base {
-            return Ok((base, BundleResult::Empty));
-        }
-        let file = work.join("out.bundle");
-        must(scratch(&["bundle", "create", &file.to_string_lossy(), &tip_ref, &format!("^{base}")]), work.into(), "bundle".into()).await?;
-        let bytes = std::fs::read(&file).map_err(|e| e.to_string())?;
-        Ok((base, BundleResult::Bytes(bytes)))
     }
 
     fn announce(&self, key: String, title: &str, body: String) {
@@ -988,7 +942,7 @@ impl Shared {
             }
         }
         if first {
-            return Ok(RunReport::working(comments));
+            return Ok(RunReport { doing: Some(lock(&run).doing.doing()), ..RunReport::working(comments) });
         }
 
         let (done, held, background, waiting, last_event_at) = {
@@ -1005,7 +959,7 @@ impl Shared {
             lock(&run).done = true;
         } else if !done {
             if !silent {
-                return Ok(RunReport { alive_at: Some(last_event_at), ..RunReport::working(comments) });
+                return Ok(RunReport { alive_at: Some(last_event_at), doing: Some(lock(&run).doing.doing()), ..RunReport::working(comments) });
             }
             let minutes = js::minutes(silence_ms);
             self.stop(sid).await?;
@@ -1104,12 +1058,24 @@ impl Shared {
             };
             return Ok(RunReport::needs_input("cloud_no_branch", comments, why));
         };
-        match self.prepare_bundle(&base.task_id, &base.origin_url, &branch).await {
+        let repo = (self.deps.repo_path_of_task)(&base.task_id);
+        match delivery_bundle(self.deps.git.as_ref(), &self.deps.temp_dir, repo.as_deref(), &base.origin_url, &branch).await {
             Err(why) => {
                 let why = format!("il ramo `{branch}` è su origin ma non si è potuto preparare qui ({why})");
                 Ok(RunReport::needs_input("cloud_bundle_failed", comments, why))
             }
-            Ok((base_sha, bundle)) => {
+            Ok(DeliveryBundle { base: base_sha, result: bundle, pictures }) => {
+                if !pictures.is_empty() {
+                    let id = format!("{}-proof-{sid}", js::head(&commit, 8));
+                    let mut note = self.note(id, "Immagini della sessione cloud.".into()); // allow-italian: text a person reads
+                    let kept = pictures.into_iter().map(|p| {
+                        let path = format!("{BRANCH_PICTURE}{sid}/{}", p.name);
+                        lock(&self.branch_pictures).insert(path.clone(), p.bytes);
+                        path
+                    });
+                    note.media = Some(kept.collect());
+                    comments.push(note);
+                }
                 {
                     let mut run = lock(run);
                     run.bundle = Some(bundle);
@@ -1188,7 +1154,7 @@ impl CloudNode {
                 .collect()
         });
         let load = AccountLoad::new(now, on_disk, in_memory);
-        let shared = Shared { deps, runs, account, refusals, load, slots, disk: Mutex::default(), on_ended: Mutex::default(), choosing: Mutex::default() };
+        let shared = Shared { deps, branch_pictures: Mutex::default(), runs, account, refusals, load, slots, disk: Mutex::default(), on_ended: Mutex::default(), choosing: Mutex::default() };
         Self { shared: Arc::new(shared), probing: Flight::default() }
     }
 
@@ -1337,6 +1303,10 @@ impl CloudNode {
 
     /// A bridge attachment's bytes: only files the bridge itself wrote.
     pub async fn fetch_media(&self, path: &str) -> Option<Vec<u8>> {
+        // A picture read from a delivery branch, never another path.
+        if path.starts_with(BRANCH_PICTURE) {
+            return lock(&self.shared.branch_pictures).get(path).cloned();
+        }
         if !self.shared.deps.bridge.as_ref()?.owns_media(path) {
             return None;
         }

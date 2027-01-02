@@ -14,3 +14,8 @@ restart for as long as a listed one does (7 days).
 - **WHEN** the chat calls `read_process_output` or `wait_for_process`
 - **THEN** it gets status `error`, exit code 3 and the log of the run
 - **AND** a chat of another project still gets 404
+
+#### Scenario: a run that leaves the list while the chat waits on it
+- **GIVEN** a list full of runs that still owe a wake, and a chat in `wait_for_process` on a run without wake
+- **WHEN** that run ends
+- **THEN** the wait returns within seconds with its status, its exit code and its whole log

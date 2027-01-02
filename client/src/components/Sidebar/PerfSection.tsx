@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import '../../lib/i18n-perf-words';
 import { useEffect, useMemo, useState } from 'react';
 import { Activity, HardDrive } from 'lucide-react';

@@ -15,7 +15,7 @@ import { DND_TYPES } from '@/lib/dndTypes';
 import { useSessionActivity, useTopicLoading } from '@/state/signals';
 import { useTopicLoaderState } from '@/state/agentActionHooks';
 import { useTopicAttention } from '@/state/attention';
-import { fillsRow, mostUrgent, rowState, saysMore, signOf, type RowState } from '@/lib/rowState';
+import { fillsRow, mostUrgent, rowState, signOf, type RowState } from '@/lib/rowState';
 import { useAskOfOwner, useStandsWaiting } from '@/state/chatStandsWaiting';
 import { useTopicRunningServices } from '@/state/runningServices';
 import { WorkedMinutes } from '@/components/Board/WorkMeter';
@@ -46,6 +46,7 @@ import { useAsked, useChatCounts } from './useChatCounts';
 import { useWaitingWords } from '../Shared/useWaitingWords';
 import { RowEnd, RowSign, RowTitle } from './RowEnd';
 import { StateGlyph } from './StateGlyph';
+import { WaitSign } from './WaitSign';
 import type { TopicPagesChipState } from './TopicPagesNest';
 import { TopicColorDot } from '@/components/Shared/TopicColorDot';
 import { CHANNEL_MARKS } from '@/lib/brandIcons';
@@ -53,6 +54,7 @@ import { topicColorInk } from '@/lib/topicColor';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
 import { RenameField } from '@/components/Shared/RenameField';
+import { sameJsonValue } from '@/lib/sameJsonValue';
 import { endInlineRename, useInlineRename } from '@/state/inlineRename';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
@@ -244,7 +246,7 @@ export const TopicItem = memo(function TopicItem({
     subagents?.needsYou && !subagents.open ? 'needs-you' : 'still',
   ]);
   /** Only a row with something to say has a second line; a command held stopped says why. */
-  const second = saysMore(state) || !!swapFreeze;
+  const second = fillsRow(state) || !!swapFreeze;
   const turnSince = useSessionActivity(topic.id)?.turnSince;
   const asked = useAsked(here);
   /** It asks, and its agent or what it waits for goes on. */
@@ -520,7 +522,9 @@ export const TopicItem = memo(function TopicItem({
         </button>
       ) : (depth > 0 || lead) && !channelMark ? (
         // Under a parent the arrow's column IS the step in: the names of a level start at one x, arrow or not.
-        <span className={ROW_LEAD_SLOT}><StateGlyph state={state} going={going} on={waits?.on} /></span>
+        state === 'waiting'
+          ? <WaitSign lead name={shownName} chat={topic} words={waits?.text} waits={waits} />
+          : <span className={ROW_LEAD_SLOT}><StateGlyph state={state} going={going} /></span>
       ) : null}
 
       {/* IL GLIFO D'ARCHIVIO IN TESTA NON C'È PIÙ, ed è la metà visibile della
@@ -589,6 +593,8 @@ export const TopicItem = memo(function TopicItem({
             <span data-row-name="chat" title={worktree && fillsRow(state) ? `${shownName} · ${tr('sidebar.inWorktree', { nome: worktree.name || tr('sidebar.worktree') })}` : shownName} className={cn('truncate-tight', fillsRow(state) && 'font-semibold')}>{shownName}</span>
             <RowSign
               state={state}
+              name={shownName}
+              chat={topic}
               waits={waits}
               going={going}
               led={lead}
@@ -610,7 +616,7 @@ export const TopicItem = memo(function TopicItem({
             "what is going on", and the name above keeps all its width. */}
         {swapFreeze
           ? <SwapFreezeLabel freeze={swapFreeze} variant="line" />
-          : second ? <RowSecondLine topicId={topic.id} sessionKey={topic.sessionKey} state={state} asking={here} ask={askOfOwner} />
+          : second ? <RowSecondLine topicId={topic.id} state={state} asking={here} ask={askOfOwner} />
             : state === 'working' && !saveName && <RowLine work={work} leads={Number(!!subagents || hasChildren || (depth > 0 && !channelMark)) + Number(!!channelMark)} />}
       </div>
 
@@ -708,4 +714,4 @@ export const TopicItem = memo(function TopicItem({
       )}
     </div>
   );
-});
+}, sameJsonValue);

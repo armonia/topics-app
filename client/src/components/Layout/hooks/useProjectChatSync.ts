@@ -30,6 +30,7 @@
  * pane → topicId) requires it. Added as an additive arg — the component
  * already has it on `layout.state.focusedGroupId`, so no caller burden.
  */
+import { keepsItsTab, wasPutAway } from '../../../state/reopenings';
 import { UNNAMED_CHAT } from '../../../../../shared/chat-name';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Pane, PaneGroup, PaneType, Topic } from '../../../types';
@@ -226,7 +227,8 @@ export function useProjectChatSync(
       if (p.type !== 'chat') continue;
       if (!p.topicId) { remove.push(p.id); continue; }
       if (!topics[p.topicId]) continue; // still loading → keep
-      if (!currentSet.has(p.topicId)) remove.push(p.id);
+      // Nor one the person is opening: it is archived until the server has reopened it.
+      if (!currentSet.has(p.topicId) && !keepsItsTab(topics[p.topicId])) remove.push(p.id);
     }
 
     const add: Pane[] = [];
@@ -353,6 +355,7 @@ export function useProjectChatSync(
       for (const tid of topicIds) {
         if (survivingChatTopicIds.has(tid)) continue;
         if (prevSet.has(tid)) continue; // not new — was here last time
+        if (wasPutAway(tid)) continue; // closed by the person while it was being reopened
         const topic = topics[tid];
         // A sub-agent spawned by a chat is a new topic of the project too: it does not open a tab.
         if (topic?.subagentOf) continue;

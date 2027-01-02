@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 use topics_server_core::js;
+use topics_server_shared::server::cancelled_notice::is_rate_limit_notice;
 use topics_server_shared::server::wake_adoption::chat_takes_turns;
 use topics_server_core::rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension, Result};
 
@@ -640,7 +641,8 @@ fn lock(said: &Mutex<Said>) -> MutexGuard<'_, Said> {
 
 fn cut_by_rate_limit(sweep: &Sweep, blocks: Option<&[Value]>, role: &str, last_end: Option<&RecordedEnd>, row_ms: f64) -> bool {
     if role != "user" {
-        return sweep.last_interruption(blocks).is_some_and(|(cause, _)| cause.is_some_and(|c| c == "rate-limit"));
+        // A turn that failed with the limit's own error writes the notice without a cause beside it.
+        return sweep.last_interruption(blocks).is_some_and(|(cause, text)| cause.map_or_else(|| is_rate_limit_notice(text.as_deref()), |c| c == "rate-limit"));
     }
     last_end.is_some_and(|e| e.at_ms >= row_ms && e.info["cause"] == "rate-limit")
 }

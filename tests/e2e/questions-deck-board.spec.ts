@@ -135,7 +135,7 @@ test.describe("Board question deck", () => {
       const sessionKey = `topic:${projectTopicId!.slice(0, 8)}`;
       const res = await page.request.post(
         `${BASE}/api/sessions/${encodeURIComponent(sessionKey)}/tasks/${task.id}/comments`,
-        { data: { content: "Quale opzione preferisci?", options: ["Opzione alfa", "Opzione beta"] } },
+        { data: { content: "Quale opzione preferisci?", options: ["Opzione alfa", "Opzione beta"], humanAskShort: "Quale opzione preferisci?", humanAskYes: "Il lavoro segue la prima." } },
       );
       expect(res.status()).toBe(201);
       // The agent asks and then goes to review: a status step sits between the

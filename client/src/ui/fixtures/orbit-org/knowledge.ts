@@ -699,7 +699,7 @@ const REGISTER: KnowledgeDoc = {
   versions: [
     { id: 'v-da', label: 'Dichiarazione Ambientale 2025, convalidata il 15/05/2026', detail: 'Il documento pubblico che riporta iscrizione e categorie.', status: { text: 'Valida', tone: 'green' }, current: true }, // allow-italian: fixture data, shown as written
   ],
-  keywords: 'albo gestori na00165 iscrizione categorie', // allow-italian: fixture data, shown as written
+  keywords: 'albo gestori xx00000 iscrizione categorie', // allow-italian: fixture data, shown as written
 };
 
 const PORTAL: KnowledgeDoc = {

@@ -11,7 +11,6 @@ pub mod acp;
 mod acp_host;
 pub mod adapter;
 pub mod cloud;
-pub mod commands;
 pub mod provider;
 mod util;
 

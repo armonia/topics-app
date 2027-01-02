@@ -38,11 +38,16 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => { try { localStorage.removeItem("pane-store-v2"); } catch { /* about:blank has none */ } });
 });
 
-/** Tabs the field covers in part: half a name at its end reads as a mistake. */
-const cutTabs = (field: { x: number; width: number }, tabs: Awaited<ReturnType<typeof rowBoxes>>, own: string) => tabs.filter(([id, left, width]) => {
-  const from = Number(left), to = from + Number(width), end = field.x + field.width;
+/**
+ * Tabs the field covers in part: half a name at its end reads as a mistake. A full strip scrolls (LAYOUT-TABS-02), so of a
+ * tab past its ends only what it shows can be covered, and that is what is measured.
+ */
+const cutTabs = (field: { x: number; width: number }, tabs: Awaited<ReturnType<typeof rowBoxes>>, strip: { x: number; width: number }, own: string) => tabs.filter(([id, left, width]) => {
+  const from = Math.max(Number(left), strip.x), to = Math.min(Number(left) + Number(width), strip.x + strip.width), end = field.x + field.width;
   return id !== own && ((from < end - 0.6 && to > end + 0.6) || (from < field.x - 0.6 && to > field.x + 0.6));
 }).map(([id]) => id);
+/** Where the tabs scroll: nothing of them is drawn outside it. */
+const stripOf = (page: Page) => boxOf(page.locator('[data-testid="panel-tab-bar"] [data-tab-list]'));
 /** Nothing is drawn around the words: the tab is the field. */
 const expectBareWords = async (page: Page) => {
   await expect(addressInput(page)).toBeFocused();
@@ -104,7 +109,7 @@ test.describe("tabs on top: the field is over the row", () => {
     await tab.getByTestId("pane-tab-label").click();
     const field = await settledField(addressField(page));
     expect(field.width).toBeGreaterThanOrEqual(420);
-    expect(cutTabs(field, rest, FRONT.id), "no neighbour is cut in two").toEqual([]);
+    expect(cutTabs(field, rest, await stripOf(page), FRONT.id), "no neighbour is cut in two").toEqual([]);
     await expectBareWords(page);
     expect(Math.abs(field.x - tabBox.x)).toBeLessThanOrEqual(0.5);
     expect(await rowBoxes(page), "no neighbour moved").toEqual(rest);
@@ -125,7 +130,7 @@ test.describe("tabs on top: the field is over the row", () => {
       expect(field.width, "wide enough to write in").toBeGreaterThanOrEqual(420);
       expect(field.x + field.width, "inside the window").toBeLessThanOrEqual(width);
       expect(field.x, "the column is not covered, nor touched").toBeGreaterThanOrEqual(await columnEdge(page) + 5);
-      expect(cutTabs(field, rest, TWELVE[TWELVE.length - 1]!.id), "no neighbour is cut in two").toEqual([]);
+      expect(cutTabs(field, rest, await stripOf(page), TWELVE[TWELVE.length - 1]!.id), "no neighbour is cut in two").toEqual([]);
       expect(await rowBoxes(page), "no neighbour moved").toEqual(rest);
       await photos(page, `last-${width}-edit`);
     });

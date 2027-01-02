@@ -10,6 +10,7 @@ pub mod entry;
 pub mod external;
 pub mod fake;
 pub(crate) mod js;
+pub mod named;
 pub mod needs_you;
 pub mod store;
 pub mod tracker;

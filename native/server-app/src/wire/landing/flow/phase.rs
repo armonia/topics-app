@@ -105,10 +105,15 @@ impl FlowCiPhase for Host {
         self.wait(async move { phase.red_comment_of(&task).await })
     }
     /// The marks of the lands still to measure go back in their queue. The CI of
-    /// main has its own watch, armed by the review wiring.
+    /// main has its own watch, armed by the review wiring. A card silent in the phase for an hour
+    /// is raised to a person.
     fn sweep_after_land(&self) {
         let Some(phase) = self.find::<ci_api::CiPhase>() else { return };
-        if let Err(error) = self.wait(async move { phase.resume_after_measures().await }) {
+        let passes = async move {
+            phase.resume_after_measures().await;
+            phase.raise_stalled_path(topics_server_core::js::now_ms()).await
+        };
+        if let Err(error) = self.wait(passes).and_then(|raised| raised) {
             eprintln!("[ci-after] {error}");
         }
     }

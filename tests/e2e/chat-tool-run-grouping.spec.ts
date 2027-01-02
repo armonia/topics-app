@@ -19,6 +19,7 @@ import { goToApp, openTopic } from "./helpers";
 import { isEvidenceRun } from "./helpers/evidence";
 import { createTopic, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { seedMessage } from "./helpers/seed-messages";
+import { installSlowTurnCli } from "./helpers/fake-claude-cli";
 import { hermetic } from "./fixtures/hermetic";
 
 hermetic(test);
@@ -259,3 +260,122 @@ async function scattoDiConsegna(page: Page, gruppi: Locator): Promise<void> {
     clip: { x, y, width, height },
   });
 }
+
+/**
+ * A LIVE RUN OPENS ONCE AND CLOSES ONCE.
+ *
+ * Reported 02/01: "the chat closes and opens some folds while it streams". The
+ * group was open only while a call was running, so in the seconds the model
+ * thinks between two calls it folded away, and unfolded at the next one.
+ */
+test.describe("A live run of tools", () => {
+  test("stays open between its calls and folds once, when the answer arrives", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-TOOL-02" });
+    const removeCli = installSlowTurnCli();
+    const topic = await createTopic(request, `tool-live-${Date.now()}`);
+    try {
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await openTopic(page, new RegExp(topic.name));
+      // Every change of the group's fold, as the page makes it.
+      await page.evaluate(() => {
+        const seen: string[] = [];
+        (window as unknown as { __folds: string[] }).__folds = seen;
+        const read = () => {
+          const now = document.querySelector('[data-testid="tool-group-toggle"]')?.getAttribute("aria-expanded");
+          if (now && now !== seen[seen.length - 1]) seen.push(now);
+        };
+        new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded"] });
+      });
+      const field = page.locator('[data-testid="chat-input-area"]:visible [data-testid="chat-message-input"]').first();
+      await field.fill("TOOLRUN:5:1200:900");
+      await field.press("Enter");
+      if (isEvidenceRun()) {
+        await expect(page.getByTestId("tool-group-summary")).toContainText("4 azioni", { timeout: 30_000 });
+        await page.screenshot({ path: "test-results/daily-annoyances/folds-between-calls.png" });
+      }
+      await expect(page.locator('[data-testid="chat-message"]').filter({ hasText: "END of the run." })).toBeVisible({ timeout: 40_000 });
+      await expect(page.getByTestId("tool-group-toggle")).toHaveAttribute("aria-expanded", "false");
+      expect(await page.evaluate(() => (window as unknown as { __folds: string[] }).__folds)).toEqual(["true", "false"]);
+    } finally {
+      removeCli();
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
+
+  test("closed by a click it stays closed while the run goes on", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-TOOL-02" });
+    const removeCli = installSlowTurnCli();
+    const topic = await createTopic(request, `tool-click-${Date.now()}`);
+    try {
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await openTopic(page, new RegExp(topic.name));
+      const field = page.locator('[data-testid="chat-input-area"]:visible [data-testid="chat-message-input"]').first();
+      await field.fill("TOOLRUN:6:1200:900");
+      await field.press("Enter");
+      const fold = page.getByTestId("tool-group-toggle");
+      await expect(fold).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
+      await page.getByTestId("tool-group-summary").click();
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
+      // Two calls later it still is, with nothing under it.
+      await expect(page.getByTestId("tool-group-summary")).toContainText("/5 azioni", { timeout: 30_000 });
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
+      // And the next click shows all of them, not the running one alone.
+      await page.getByTestId("tool-group-summary").click();
+      await expect(page.locator('[data-testid="tool-group-row"] [data-testid^="tool-call-row-"]')).not.toHaveCount(1);
+      await expect(fold).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      removeCli();
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
+
+  test("a long command says it works from its first second, opens at five and folds with its turn", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-TOOL-03" });
+    const removeCli = installSlowTurnCli();
+    const topic = await createTopic(request, `tool-long-${Date.now()}`);
+    try {
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await openTopic(page, new RegExp(topic.name));
+      // Every change of the row's fold: when, and the seconds the row was saying.
+      await page.evaluate(() => {
+        const seen: { open: string; at: number; says: number }[] = [];
+        (window as unknown as { __folds: typeof seen }).__folds = seen;
+        const read = () => {
+          const now = document.querySelector('[data-testid^="tool-call-row-"] button')?.getAttribute("aria-expanded");
+          if (!now || now === seen[seen.length - 1]?.open) return;
+          const says = Number.parseInt(document.querySelector('[data-testid^="tool-call-row-"] [data-testid="tool-elapsed"]')?.textContent ?? "", 10);
+          seen.push({ open: now, at: performance.now() / 1000, says });
+        };
+        new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded"] });
+      });
+      const field = page.locator('[data-testid="chat-input-area"]:visible [data-testid="chat-message-input"]').first();
+      await field.fill("TOOLRUN:1:4000:7000");
+      await field.press("Enter");
+      const row = page.locator('[data-testid^="tool-call-row-"]').first();
+      const head = row.getByRole("button").first();
+      // Closed, it says what it does and for how long, with nothing written yet.
+      await expect(row.getByTestId("tool-elapsed")).toHaveText(/^1\s?s$/, { timeout: 30_000 });
+      await expect(head).toHaveAttribute("aria-expanded", "false");
+      await expect(row.getByTestId("tool-call-name")).not.toBeEmpty();
+      await expect(head).toContainText("echo step 1");
+      if (isEvidenceRun()) await page.screenshot({ path: "test-results/daily-annoyances/long-command-1s.png" });
+      await expect(head).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+      // The command is over, the turn is not: it stays open.
+      await expect(row).toHaveAttribute("data-status", "success", { timeout: 15_000 });
+      await expect(head).toHaveAttribute("aria-expanded", "true");
+      if (isEvidenceRun()) await page.screenshot({ path: "test-results/daily-annoyances/long-command-over.png" });
+      await expect(page.locator('[data-testid="chat-message"]').filter({ hasText: "END of the run." })).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __folds: { open: string }[] }).__folds.map((f) => f.open))).toEqual(["false", "true", "false"]);
+      const [, opened, closed] = await page.evaluate(() => (window as unknown as { __folds: { at: number; says: number }[] }).__folds);
+      // The delay counts from the start of the command, which the row's clock reads too: the row may be drawn a second late.
+      expect(opened!.says, "not before five seconds").toBeGreaterThanOrEqual(4);
+      expect(closed!.at - opened!.at, "not as the command ends: with the turn").toBeGreaterThan(4);
+    } finally {
+      removeCli();
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
+});

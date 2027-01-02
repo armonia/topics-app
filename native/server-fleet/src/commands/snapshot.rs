@@ -99,14 +99,6 @@ impl Commands {
             .collect()
     }
 
-    /// `getScriptsSnapshot`.
-    pub fn scripts_snapshot(&self) -> Vec<Value> {
-        self.with(|state, effects| {
-            self.load_locked(state, effects);
-            Self::snapshot_locked(state)
-        })
-    }
-
     /// `broadcastScriptsUpdate`: an identical snapshot is not sent again.
     pub(crate) fn broadcast(&self, state: &mut State, effects: &mut Effects) {
         if !self.attached.load(Ordering::Relaxed) {

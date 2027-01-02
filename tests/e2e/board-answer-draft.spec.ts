@@ -59,8 +59,8 @@ test.afterAll(async ({ request }) => {
 
 test('TDRAFT-01: what is typed under «Altro» stays with its card', async ({ page, request }, testInfo) => {
   test.info().annotations.push({ type: 'spec', description: 'TDRAFT-01' });
-  const first = await asking(request, 'Sfondo della home', 'Quale sfondo uso?');
-  const second = await asking(request, 'Titolo della home', 'Quale titolo uso?');
+  const first = await asking(request, 'Sfondo della home', 'Quale sfondo uso per la home?');
+  const second = await asking(request, 'Titolo della home', 'Quale titolo uso per la home?');
 
   await page.goto('/');
   const projects = page.getByRole('button', { name: /sezione Progetti/ });
@@ -78,12 +78,12 @@ test('TDRAFT-01: what is typed under «Altro» stays with its card', async ({ pa
     await expect(ask).toContainText(question, { timeout: 15_000 });
   };
 
-  await open(first, 'Quale sfondo uso?');
+  await open(first, 'Quale sfondo uso per la home?');
   await other.fill('il grigio caldo');
-  await open(second, 'Quale titolo uso?');
+  await open(second, 'Quale titolo uso per la home?');
   await expect(other).toHaveValue('');
   await testInfo.attach('second-card', { body: await page.screenshot({ path: testInfo.outputPath('second-card.png') }), contentType: 'image/png' });
-  await open(first, 'Quale sfondo uso?');
+  await open(first, 'Quale sfondo uso per la home?');
   await expect(other).toHaveValue('il grigio caldo');
   await testInfo.attach('first-card', { body: await page.screenshot({ path: testInfo.outputPath('first-card.png') }), contentType: 'image/png' });
 });

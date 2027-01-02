@@ -247,18 +247,26 @@ fn apply_cascade(db: &Connection, previous: &Value, next: &Value) -> rusqlite::R
 }
 
 /// After the write has committed: a failure here never fails the PUT.
-async fn cascade(app: &App, ctx: &Ctx, previous: Value, next: Value) {
+async fn cascade(app: &Arc<App>, ctx: &Ctx, previous: Value, next: Value) {
     let consequences = match ctx.db.write(move |db| apply_cascade(db, &previous, &next)).await {
         Ok(found) => found,
         Err(why) => return eprintln!("[ui-state] the retirement cascade failed: {why}"),
     };
     for consequence in consequences {
         match consequence {
-            // The chat area keeps its `ArchiveHost` to itself: the retirement row
-            // stays divergent and the boot reconciliation finds it.
-            Consequence::ArchiveTopic(topic) => eprintln!("[retirement] not wired: server-chat::external::archive_topic::archive_topic_fully ({topic})"),
+            Consequence::ArchiveTopic(topic) => archive_topic(app, topic).await,
             Consequence::RetireTerminal(terminal) => retire_terminal(app, terminal).await,
         }
+    }
+}
+
+/// A failure leaves the retirement row, which the next boot reconciles.
+async fn archive_topic(app: &Arc<App>, topic: String) {
+    let (owner, id) = (app.clone(), topic.clone());
+    match tokio::task::spawn_blocking(move || crate::wire::shared::release_topic(&owner, &id, "tab-close")).await {
+        Ok(Ok(())) => {}
+        Ok(Err(why)) => eprintln!("[retirement] the chat {topic} was not archived: {why}"),
+        Err(why) => eprintln!("[retirement] the chat {topic} was not archived: {why}"),
     }
 }
 
@@ -454,6 +462,51 @@ mod tests {
         let body: Value = serde_json::from_slice(&bytes).expect("json");
         let keys: Vec<&String> = body["data"].as_object().expect("data").keys().collect();
         assert_eq!(keys, ["topic-browser:a", "topic-browser:b"]);
+    }
+
+    /// The tab closed on another device archives its chat now, not at the next boot. Without the preference it stays.
+    /// @covers RETIRE-02
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tab_closed_elsewhere_archives_its_chat_at_once() {
+        use axum::handler::Handler;
+        for archives in [true, false] {
+            let app = crate::wire::nodes::test_app(&format!("ui-state-close-{archives}"));
+            app.ctx
+                .db
+                .write(move |db| {
+                    db.execute_batch(
+                        "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t1', 'one', 'a', 'topic:t1', 'x', 'x'), ('t2', 'two', 'b', 'topic:t2', 'x', 'x');",
+                    )?;
+                    db.execute(
+                        "INSERT INTO ui_state (key, value, payload_version, server_seq, updated_at) VALUES (?1, ?2, 2, 1, 'x')",
+                        [writes::SETTINGS_KEY, &json!({ "closeArchives": archives }).to_string()],
+                    )
+                })
+                .await
+                .expect("rows");
+            let now = js::now_ms();
+            let open = json!({ "panes": { "a": { "id": "a", "type": "topic", "topicId": "t1" }, "b": { "id": "b", "type": "topic", "topicId": "t2" } }, "tombstones": {} });
+            let closed = json!({ "panes": { "b": { "id": "b", "type": "topic", "topicId": "t2" } }, "tombstones": { "a": now } });
+            for value in [open, closed] {
+                let router = app.router().with_state(app.ctx.clone());
+                let mut request = Request::builder()
+                    .method("PUT")
+                    .uri(format!("/api/ui-state/{PANE_STORE_KEY}"))
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(value.to_string()))
+                    .expect("request");
+                request.extensions_mut().insert(topics_server_core::Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
+                let response = Handler::call(axum::routing::any_service(router), request, ()).await;
+                assert!(response.status().is_success(), "{}", response.status());
+            }
+            let archived: Vec<(String, bool)> = app
+                .ctx
+                .db
+                .read(|db| db.prepare("SELECT id, COALESCE(archived, 0) FROM topics WHERE id IN ('t1', 't2') ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+                .await
+                .expect("topics");
+            assert_eq!(archived, [("t1".to_string(), archives), ("t2".to_string(), false)]);
+        }
     }
 
     #[test]

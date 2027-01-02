@@ -355,9 +355,4 @@ impl Commands {
         let (running, recent) = self.listed_rows(None);
         (Commands::service_rows(&running), Commands::service_rows(&recent))
     }
-
-    /// The last line a row printed, as `liveCommandsOf` and the frames show it.
-    pub fn last_line(&self, row: &ScriptProcess) -> String {
-        self.line_of(Some(row))
-    }
 }

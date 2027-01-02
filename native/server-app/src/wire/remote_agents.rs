@@ -9,9 +9,8 @@
 //! environment probe, the seat measure and the «Cloud Claude» machine row.
 //! Whoever wires the fleet's heartbeat must not repeat it.
 //!
-//! In the registry: `Arc<EngineCommands>` (the command lists the ACP agents
-//! announce, for the «/» menu) and `Arc<CloudLane>` (node, gate, rotation, pace
-//! brake, where the API answers) for the dispatcher and the fleet.
+//! In the registry: `Arc<CloudLane>` (node, gate, rotation, pace brake, where
+//! the API answers) for the dispatcher and the fleet.
 //!
 //! The «Cloud Claude» machine row is written through the `MachineStore` of the
 //! registry, or one over the same database when the fleet puts none there.
@@ -64,7 +63,6 @@ use topics_server_remote_agents::cloud::origin::ModelCatalog;
 use topics_server_remote_agents::cloud::provider::{ClaudeCloudDeps, ClaudeCloudProvider};
 use topics_server_remote_agents::cloud::usage::USAGE_URL;
 use topics_server_remote_agents::cloud::{system_clock, Clock, Log};
-use topics_server_remote_agents::commands::EngineCommands;
 use topics_server_remote_agents::topic_workspace_blocking;
 
 use crate::App;
@@ -560,9 +558,7 @@ async fn play_cloud(app: Arc<App>, body: Bytes) -> Response {
 }
 
 pub fn install(app: &Arc<App>) {
-    let commands = Arc::new(EngineCommands::default());
-    app.services.put(commands.clone());
-    let deps = Deps { db: app.ctx.db.clone(), env: Arc::new(process_env()), commands };
+    let deps = Deps { db: app.ctx.db.clone(), env: Arc::new(process_env()) };
     let cloud = build_cloud(app);
     match &cloud {
         Ok(lane) => app.services.put(lane.clone()),

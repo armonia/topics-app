@@ -63,6 +63,12 @@ export function projectChatIds(projectPath: string, topics: Record<string, Topic
   return projectChildSubjects(projectPath, topics, []).map((c) => c.id);
 }
 
+/** Whose questions a tab says: its chat's, or those of a project that is not in front, where the chats say them. */
+export function paneChatIds(pane: Pick<Pane, 'type' | 'topicId' | 'projectPath'>, inFront: boolean, topics: Record<string, Topic>): string[] {
+  if (pane.type === 'chat') return pane.topicId ? [pane.topicId] : [];
+  return pane.type === 'project' && pane.projectPath && !inFront ? projectChatIds(pane.projectPath, topics) : [];
+}
+
 /** The lit children of a project, by name: the tooltip and the tab's accessible name say who. */
 export function projectAttentionChildren(
   rows: AttentionRows,

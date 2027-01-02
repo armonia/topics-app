@@ -364,6 +364,10 @@ pub trait LandingSteps: Send + Sync {
     fn green_pull_request_head(&self, _repo: &str, _branch: &str, _tip: &str) -> Answer<Option<String>> {
         Ok(None)
     }
+    /// Sends `tip` back to the checks of the branch's pull request. `None`: it has none to run.
+    fn measure_again(&self, _repo: &str, _branch: &str, _tip: &str) -> Answer<Option<Result<(), String>>> {
+        Ok(None)
+    }
     fn requeue_note(&self, pr: u64, requeued: &Requeued) -> Answer<String>;
     /// `land-carry.ts`: the ref that keeps the work, or `None`.
     fn photograph_work(&self, cwd: &str, task_id: &str) -> Answer<Option<String>>;

@@ -1,0 +1,2 @@
+# The board opens on «For you»: two tabs, a shorter search, three dots for the filters.
+visual-phone/board.png

@@ -518,8 +518,8 @@ async fn environment(State(t): App, Path(id): Path<String>) -> Response {
         }
         // Kept as 501 on purpose: these inputs make Bun's answer depend on how
         // JavaScript treats them, and a different 200 would show a person the
-        // wrong hooks or rules. They are: Windows (the paths are joined the Windows
-        // way); a HOME that is not absolute; a settings file with a lone surrogate
+        // wrong hooks or rules. They are: a home that is not absolute; a settings
+        // file with a lone surrogate
         // or nested past serde's depth; `hooks` or `skillOverrides` that is an array
         // (or a string, for the second); a text cut at 200 units through a
         // surrogate pair; a file name that is not UTF-8; an MCP server or argument

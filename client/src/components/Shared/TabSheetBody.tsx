@@ -17,6 +17,7 @@
  * occlusion watcher (`lib/shell/browserOcclusion`) matches to park a WKWebView
  * under the panel; the levels carry `role="menu"`, which it matches too.
  */
+import '../../lib/i18n-browser-tab-words';
 import type { Topic } from '../../types';
 import { useDeleteChatAsk } from '../../state/deleteChat';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';

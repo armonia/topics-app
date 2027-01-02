@@ -217,6 +217,11 @@ pub struct Task {
     pub human_ask: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub human_ask_class: Option<String>,
+    /// Who asked `human_ask`: "agent", or null (the server's own notice, or no question). Always written.
+    pub human_ask_author: Option<String>,
+    /// `humanAskOptions`, `humanAskShort` and the others, of the question this card asks (`ask_fields`).
+    #[serde(flatten)]
+    pub ask_fields: serde_json::Map<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub land_intent: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -235,6 +240,9 @@ pub struct Task {
     pub run_initiator_device_name: Option<String>,
     pub effort: Option<String>,
     pub blocked_by_task_id: Option<String>,
+    /// The pull request the card waits to see merged; absent on a card that waits for none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_by_pr: Option<i64>,
     /// `{ id, text, status, archived }`: the first blocker still open, else the first.
     pub blocked_by: Option<Value>,
     /// Every card this one comes after, with `done` on each.
@@ -254,6 +262,9 @@ pub struct Task {
     pub review_place: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait_on_person: Option<Value>,
+    /// Its question cannot be read in a list: until when the card is put aside for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unclear_until: Option<String>,
     /// What its agent asks while it goes on working: answered on the card.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open_questions: Vec<Value>,
@@ -352,6 +363,7 @@ pub struct CreateTaskInput {
     pub blocked_by_task_id: Option<String>,
     /// The whole list; wins over `blocked_by_task_id`.
     pub blocked_by_task_ids: Option<Vec<String>>,
+    pub blocked_by_pr: Option<i64>,
     pub reuse_blocker_context: Option<bool>,
     pub created_by_topic_id: Option<String>,
     pub created_by: Option<String>,
@@ -414,6 +426,9 @@ pub struct UpdateTaskPatch {
     pub blocked_by_task_id: Patch<String>,
     /// The whole list of blockers; wins over `blocked_by_task_id`.
     pub blocked_by_task_ids: Option<Vec<String>>,
+    /// `Some(None)` takes the wait away.
+    #[serde(deserialize_with = "present")]
+    pub blocked_by_pr: Patch<i64>,
     pub reuse_blocker_context: Option<bool>,
     pub plan_first: Option<bool>,
     #[serde(deserialize_with = "present")]
@@ -426,6 +441,12 @@ pub struct UpdateTaskPatch {
     pub human_ask: Patch<String>,
     #[serde(deserialize_with = "present")]
     pub human_ask_class: Patch<String>,
+    #[serde(deserialize_with = "present")]
+    pub human_ask_options: Patch<Vec<String>>,
+    pub human_ask_short: Patch<String>,
+    pub human_ask_yes: Patch<String>,
+    pub human_ask_kind: Patch<String>,
+    pub human_ask_topic: Patch<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

@@ -30,3 +30,8 @@ dirlo.
 - **GIVEN** Topics tiene il lucchetto e sta liberando `debug`
 - **WHEN** parte una build nella stessa cartella
 - **THEN** la build aspetta, poi riparte da zero e finisce bene
+
+#### Scenario: la voce è in «Spazio su disco»
+- **GIVEN** un progetto conosciuto con una cartella `target/debug` scritta da Cargo
+- **WHEN** Topics misura lo spazio su disco
+- **THEN** fra le voci SHALL esserci «Rust», con il suo peso e il comando `cargo clean --profile dev`

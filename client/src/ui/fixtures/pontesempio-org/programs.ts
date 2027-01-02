@@ -33,15 +33,15 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       'Delibere, determine e albo con le date di pubblicazione', // allow-italian: fixture data, shown as written
     ],
     writes: [
-      { what: 'Protocolla una PEC o un atto dopo la conferma del Protocollo', confirmedBy: 'cn-protocollo' }, // allow-italian: fixture data, shown as written
-      { what: "Apre il fascicolo e assegna l'atto al team", confirmedBy: 'cn-protocollo' }, // allow-italian: fixture data, shown as written
-      { what: "Pubblica una determina all'albo dopo la firma della direzione", confirmedBy: 'cn-dg' }, // allow-italian: fixture data, shown as written
+      { what: 'Protocolla una PEC o un atto dopo la conferma del Protocollo', confirmedBy: 'cp-protocollo' }, // allow-italian: fixture data, shown as written
+      { what: "Apre il fascicolo e assegna l'atto al team", confirmedBy: 'cp-protocollo' }, // allow-italian: fixture data, shown as written
+      { what: "Pubblica una determina all'albo dopo la firma della direzione", confirmedBy: 'cp-dg' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:22'),
     test: ['Raggiunge ContaPro', "Entra con l'utente di servizio", 'Legge i protocolli di oggi', "Controlla il permesso di protocollare e di aprire un fascicolo"], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '09:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato ContaPro con l'utente di servizio del Protocollo" }, // allow-italian: fixture data, shown as written
-      { at: at('11-03', '08:15'), who: 'cn-protocollo', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '09:30'), who: 'cp-dg', kind: 'connect', what: "Ha collegato ContaPro con l'utente di servizio del Protocollo" }, // allow-italian: fixture data, shown as written
+      { at: at('11-03', '08:15'), who: 'cp-protocollo', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '06:00'), who: 'program:comunepro', kind: 'read', what: 'Registro di ieri letto: 41 protocolli, nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -61,8 +61,8 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '06:00'),
     test: ['Raggiunge il database di CatastoPro', "Entra con l'utente di sola lettura", 'Legge un contribuente di esempio con i suoi immobili', 'Controlla di non poter scrivere'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '10:10'), who: 'cn-dg', kind: 'connect', what: "Ha collegato CatastoPro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
-      { at: at('11-04', '07:40'), who: 'cn-catasto', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '10:10'), who: 'cp-dg', kind: 'connect', what: "Ha collegato CatastoPro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
+      { at: at('11-04', '07:40'), who: 'cp-catasto', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '06:00'), who: 'program:visurepro', kind: 'read', what: 'Lettura notturna di avvisi e ruoli: nessuna differenza' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -78,14 +78,14 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       'Impegni e determine di spesa', // allow-italian: fixture data, shown as written
     ],
     writes: [
-      { what: 'Registra la liquidazione di una fattura visata', confirmedBy: 'cn-ragioneria' }, // allow-italian: fixture data, shown as written
-      { what: 'Prepara il mandato di pagamento di una fattura o di un rimborso', confirmedBy: 'cn-ragioneria' }, // allow-italian: fixture data, shown as written
+      { what: 'Registra la liquidazione di una fattura visata', confirmedBy: 'cp-ragioneria' }, // allow-italian: fixture data, shown as written
+      { what: 'Prepara il mandato di pagamento di una fattura o di un rimborso', confirmedBy: 'cp-ragioneria' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:28'),
     test: ['Trova acceso il PC PC-RAGIONERIA-02', "Apre PersonalePro con l'utenza dell'agente", "Legge la registrazione di una fattura d'esempio", 'Chiude PersonalePro senza salvare'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-28', '14:20'), who: 'cn-dg', kind: 'connect', what: "Ha installato l'agente sul PC della Ragioneria e collegato PersonalePro" }, // allow-italian: fixture data, shown as written
-      { at: at('11-05', '08:05'), who: 'cn-ragioneria', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
+      { at: at('10-28', '14:20'), who: 'cp-dg', kind: 'connect', what: "Ha installato l'agente sul PC della Ragioneria e collegato PersonalePro" }, // allow-italian: fixture data, shown as written
+      { at: at('11-05', '08:05'), who: 'cp-ragioneria', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -103,7 +103,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '07:00'),
     test: ['Apre la cartella condivisa del Personale', "Trova i file di oggi", 'Legge contratti e scadenze', 'Confronta il numero di righe con ieri'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-28', '09:00'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato la cartella condivisa del Personale' }, // allow-italian: fixture data, shown as written
+      { at: at('10-28', '09:00'), who: 'cp-dg', kind: 'connect', what: 'Ha collegato la cartella condivisa del Personale' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '07:00'), who: 'program:publisys', kind: 'read', what: 'File di stamattina letti: 3 scadenze entro 30 giorni' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -122,7 +122,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '07:30'),
     test: ['Apre LegalePro', "Entra con l'utente di sola lettura", 'Legge i ricorsi aperti con la prossima udienza', 'Esce senza modificare niente'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-29', '11:30'), who: 'cn-dg', kind: 'connect', what: "Ha collegato LegalePro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
+      { at: at('10-29', '11:30'), who: 'cp-dg', kind: 'connect', what: "Ha collegato LegalePro con l'utente di sola lettura" }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '07:30'), who: 'program:palegal', kind: 'read', what: 'Giro del mattino: nessuna udienza nuova' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -141,7 +141,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '07:45'),
     test: ['Apre la piattaforma di gara', "Entra con l'utenza del Consorzio", 'Legge le procedure in corso', 'Esce senza scaricare niente'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-29', '12:00'), who: 'cn-dg', kind: 'connect', what: "Ha collegato GarePro con l'utenza del Consorzio" }, // allow-italian: fixture data, shown as written
+      { at: at('10-29', '12:00'), who: 'cp-dg', kind: 'connect', what: "Ha collegato GarePro con l'utenza del Consorzio" }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '07:45'), who: 'program:traspare', kind: 'read', what: 'Giro del mattino: 2 procedure in corso, nessuna scadenza nei prossimi 3 giorni' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -159,8 +159,8 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '10:20'),
     test: ['Raggiunge il PC-TECNICO-04', 'Apre il progetto del comprensorio', 'Cerca una particella di Castel Prova e il canale più vicino', 'Controlla di non poter salvare il progetto'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-30', '10:40'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato il programma delle mappe sul PC del Tecnico' }, // allow-italian: fixture data, shown as written
-      { at: at('11-05', '16:10'), who: 'cn-tecnico', kind: 'use', what: 'Ha guardato sulla mappa il tracciato di una richiesta di concessione' }, // allow-italian: fixture data, shown as written
+      { at: at('10-30', '10:40'), who: 'cp-dg', kind: 'connect', what: 'Ha collegato il programma delle mappe sul PC del Tecnico' }, // allow-italian: fixture data, shown as written
+      { at: at('11-05', '16:10'), who: 'cp-tecnico', kind: 'use', what: 'Ha guardato sulla mappa il tracciato di una richiesta di concessione' }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -177,7 +177,7 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
     lastRead: at('11-06', '10:00'),
     test: ['Apre la cartella tavole', 'Trova i DWG modificati di recente', 'Legge nome e revisione di una tavola', 'Controlla di non poter scrivere'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-30', '10:50'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato la cartella tavole del Tecnico' }, // allow-italian: fixture data, shown as written
+      { at: at('10-30', '10:50'), who: 'cp-dg', kind: 'connect', what: 'Ha collegato la cartella tavole del Tecnico' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '10:00'), who: 'program:autocad', kind: 'read', what: 'Cartella letta: 212 tavole, 2 modificate da ieri' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -192,14 +192,14 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       'Fogli Excel dei team: turni, scadenze, conteggi', // allow-italian: fixture data, shown as written
     ],
     writes: [
-      { what: 'Crea la bozza di una lettera o di una determina in un documento nuovo', confirmedBy: 'cn-legale' }, // allow-italian: fixture data, shown as written
-      { what: 'Crea il foglio dei conteggi di uno sgravio in un file nuovo', confirmedBy: 'cn-catasto' }, // allow-italian: fixture data, shown as written
+      { what: 'Crea la bozza di una lettera o di una determina in un documento nuovo', confirmedBy: 'cp-legale' }, // allow-italian: fixture data, shown as written
+      { what: 'Crea il foglio dei conteggi di uno sgravio in un file nuovo', confirmedBy: 'cp-catasto' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:25'),
     test: ['Entra con il conto di servizio', 'Apre la cartella dei modelli', 'Legge un modello di lettera', 'Crea e cancella un documento di prova'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '11:40'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato le cartelle scelte dai team' }, // allow-italian: fixture data, shown as written
-      { at: at('11-02', '17:30'), who: 'cn-legale', kind: 'use', what: "Ha aperto la bozza di determina preparata da Topics" }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '11:40'), who: 'cp-dg', kind: 'connect', what: 'Ha collegato le cartelle scelte dai team' }, // allow-italian: fixture data, shown as written
+      { at: at('11-02', '17:30'), who: 'cp-legale', kind: 'use', what: "Ha aperto la bozza di determina preparata da Topics" }, // allow-italian: fixture data, shown as written
     ],
   },
   {
@@ -213,14 +213,14 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       'Ricevute di accettazione e di consegna', // allow-italian: fixture data, shown as written
     ],
     writes: [
-      { what: "Prepara la risposta o la concessione da inviare via PEC", confirmedBy: 'cn-protocollo' }, // allow-italian: fixture data, shown as written
+      { what: "Prepara la risposta o la concessione da inviare via PEC", confirmedBy: 'cp-protocollo' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-06', '10:29'),
     source: { label: 'pontesempio.example, contatti', url: 'https://www.pontesempio.example' }, // allow-italian: fixture data, shown as written
     test: ['Entra nella casella PEC', 'Legge le ultime 10 PEC senza segnarle come lette', 'Trova le ricevute di consegna', 'Controlla che nessun invio parta da solo'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-27', '09:00'), who: 'cn-dg', kind: 'connect', what: 'Ha collegato la casella PEC del protocollo' }, // allow-italian: fixture data, shown as written
-      { at: at('11-03', '08:30'), who: 'cn-protocollo', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
+      { at: at('10-27', '09:00'), who: 'cp-dg', kind: 'connect', what: 'Ha collegato la casella PEC del protocollo' }, // allow-italian: fixture data, shown as written
+      { at: at('11-03', '08:30'), who: 'cp-protocollo', kind: 'test', what: 'Ha provato il collegamento: tutto a posto' }, // allow-italian: fixture data, shown as written
       { at: at('11-06', '09:12'), who: 'program:pec-aruba', kind: 'read', what: 'PEC delle 09:12 letta: un ricorso da leggere con il Legale' }, // allow-italian: fixture data, shown as written
     ],
   },
@@ -236,13 +236,13 @@ export const PONTESEMPIO_PROGRAMS: OrbitProgram[] = [
       'Data di perfezionamento della notifica', // allow-italian: fixture data, shown as written
     ],
     writes: [
-      { what: 'Invia la notifica firmata di un verbale o di un provvedimento', confirmedBy: 'cn-dg' }, // allow-italian: fixture data, shown as written
+      { what: 'Invia la notifica firmata di un verbale o di un provvedimento', confirmedBy: 'cp-dg' }, // allow-italian: fixture data, shown as written
     ],
     lastRead: at('11-05', '16:45'),
     source: { label: 'pontesempio.example, notizie', url: 'https://www.pontesempio.example/notizie/esempio-2/' }, // allow-italian: fixture data, shown as written
     test: ['Raggiunge la piattaforma', "Controlla le credenziali dell'ente", "Legge lo stato dell'ultima notifica", 'Non invia niente: la prova non manda notifiche'], // allow-italian: fixture data, shown as written
     history: [
-      { at: at('10-29', '15:00'), who: 'cn-dg', kind: 'connect', what: "Ha caricato le credenziali dell'ente mittente" }, // allow-italian: fixture data, shown as written
+      { at: at('10-29', '15:00'), who: 'cp-dg', kind: 'connect', what: "Ha caricato le credenziali dell'ente mittente" }, // allow-italian: fixture data, shown as written
       { at: at('11-05', '16:45'), who: 'program:send', kind: 'read', what: 'Notifica di un verbale perfezionata: lo stato è tornato alla card' }, // allow-italian: fixture data, shown as written
     ],
   },

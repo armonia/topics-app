@@ -193,10 +193,9 @@ impl Host for WireHost {
         };
         let mut pairs: Vec<(String, String)> = env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         let path = env_var("PATH").unwrap_or_default();
-        match self.ctx.db.read_blocking(|db| Ok(quota.apply(db, session_key, &mut pairs, &path))) {
-            Ok(Some(_)) => env.extend(pairs),
-            // Not a card's chat: the environment stays as it was.
-            Ok(None) => {}
+        match self.ctx.db.read_blocking(|db| Ok(quota.launch_env(db, session_key, &mut pairs, &path))) {
+            // With no quota, a chat of no card: the cargo folder alone.
+            Ok(_) => env.extend(pairs),
             Err(error) => eprintln!("[processes] the core quota of {session_key} was not read: {error}"),
         }
     }

@@ -551,9 +551,4 @@ impl ProcessGroups {
             threads.into_iter().map(|t| t.join().unwrap_or(false)).collect()
         })
     }
-
-    /// `reconcileClosedCardProcessGroups`.
-    pub fn reconcile_closed_cards(&self, card_is_closed: impl Fn(&str) -> bool, hooks: &(dyn GroupHooks + Sync)) -> Vec<bool> {
-        self.close_matching(|group| group.card_id.as_deref().is_some_and(|c| !c.is_empty() && card_is_closed(c)), hooks)
-    }
 }

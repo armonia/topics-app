@@ -27,7 +27,7 @@ export function TileCount({ tone, title, testId, state, className, children }: {
   children: ReactNode;
 }) {
   return (
-    <span data-testid={testId} data-loader-state={state} title={title} aria-label={title} className={`${NAV_TILE_COUNT} ${STATUS_CHIP[tone]} ${className}`}>
+    <span data-testid={testId} data-loader-state={state} data-digits={typeof children === 'number' ? String(children).length : undefined} title={title} aria-label={title} className={`${NAV_TILE_COUNT} ${STATUS_CHIP[tone]} ${className}`}>
       {children}
     </span>
   );

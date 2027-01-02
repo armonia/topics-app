@@ -165,10 +165,6 @@ pub fn choose_pty_bridge_command(input: &PtyBridgeInput) -> PtyBridgeSelection {
     rust(binary, "checkout")
 }
 
-pub fn pty_bridge_override() -> Option<String> {
-    std::env::var("TOPICS_PTY_BRIDGE_BIN").ok().filter(|v| !v.is_empty())
-}
-
 /// `statSync(path).mtimeMs`.
 fn mtime_ms(path: &Path) -> Option<f64> {
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;

@@ -101,6 +101,9 @@ pub struct NodeSlot {
     /// Questions already brought here, with their pictures.
     pub asked: BTreeSet<String>,
     pub stall: Value,
+    /// What the last report said the run is doing. In memory with the slot: the next poll refills it.
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub doing: Value,
 }
 
 impl NodeSlot {
@@ -192,6 +195,10 @@ fn delegation_of(policy: &Value) -> Value {
     })
 }
 
+fn is_cloud_run(base_url: Option<&str>) -> bool {
+    base_url.is_some_and(|url| url.starts_with("claude-cloud:"))
+}
+
 fn requeue_args(task_id: &str) -> Value {
     json!({ "taskId": task_id, "requeue": true, "rollbackAttempt": true })
 }
@@ -253,6 +260,11 @@ impl RemoteNodeLane {
     /// The runs in flight on one node.
     pub fn runs_on(&self, machine_id: &str) -> Vec<Run> {
         park::runs_on(self, machine_id)
+    }
+
+    /// For the board's live line; nothing once the card left the node, or while the node stopped answering.
+    pub fn run_doing(&self, task_id: &str) -> Option<Value> {
+        park::run_doing(self, task_id)
     }
 
     /// The launches whose node has not named the run yet.

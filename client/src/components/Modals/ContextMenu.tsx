@@ -1,3 +1,4 @@
+import '../../lib/i18n-delete-chat-words';
 import { useState, useEffect, useRef } from 'react';
 import { useT } from '../../hooks/useT';
 import { chatLabel } from '../../lib/chatLabel';

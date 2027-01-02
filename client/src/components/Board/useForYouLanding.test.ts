@@ -4,7 +4,7 @@ import { WORKFLOW_COLUMNS } from '../../../../shared/workflow';
 import type { BoardTask } from '../../lib/board';
 import { forYouColumn } from './useForYouLanding';
 
-const asks = { id: 'a', status: 'review', reviewPlace: { section: 'you' } } as unknown as BoardTask;
+const asks = { id: 'a', status: 'review', humanAsk: 'Is the new page right?', humanAskClass: 'visual', reviewPlace: { section: 'you', reason: { key: 'board.review.ask.question', vars: {} }, lands: true } } as unknown as BoardTask;
 const moves = { id: 'm', status: 'review', reviewPlace: { section: 'moving' } } as unknown as BoardTask;
 const plain = { id: 'p', status: 'todo' } as unknown as BoardTask;
 const land = (cards: Record<string, BoardTask[]>) => forYouColumn(WORKFLOW_COLUMNS, new Map(Object.entries(cards)));

@@ -14,7 +14,7 @@ use crate::call::{
 };
 use crate::feed::{feed_page, feed_rows, DONE_FEED_LIMIT};
 use crate::guards::{
-    after_agent_update, as_task_status, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
+    after_agent_update, as_task_status, asked_on, said_as_question, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
     proven_global_orchestrator, proven_session, refuse_archived, reject_delivery_patch, reject_unexpected_global_fields,
     resolve_explicit_global_board, resolve_global_task, resolve_session, review_delivery_gate, step_timeout, take_leg_ms, take_status_reason, with_status_reason, Chat,
 };
@@ -196,6 +196,14 @@ fn peek(call: &mut Call, reference: &str) -> Routed {
         }
         let none = || ok(json!({ "peek": null }));
         let task = call.task(&task_id, None)?.unwrap_or(Value::Null);
+        if task.is_null() {
+            return none();
+        }
+        // A run on another machine outranks the chat left here by an earlier turn of the card.
+        let doing = if call.has("dispatcher")? { call.ports.dispatcher_node_run_doing(json!(task_id))? } else { Value::Null };
+        if !doing.is_null() {
+            return ok(json!({ "peek": call.ports.remote_session_peek(task, doing)? }));
+        }
         if !truthy(&task["assignedTopicId"]) {
             return none();
         }
@@ -869,6 +877,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             ("autoMergeIntent", (auto_merge_intent(&body) == Some("no")).then(|| json!("no"))),
             ("blockedByTaskId", Some(json!(blocked_by))),
             ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
+            ("blockedByPr", body.get("blocked_by_pr").filter(|v| v.is_number()).cloned()),
             ("requires", requires.get("value").cloned()),
         ]))?;
         let shown = defer_new_card(call, &task, &body, "agent:session")?;
@@ -898,15 +907,20 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
     let requested = body.get("media").map(|m| strings(m).len()).unwrap_or(0);
     let media = filter_media(call, body.get("media").unwrap_or(&Value::Null));
     if requested > 0 && media.as_ref().map_or(0, Vec::len) < requested {
-        return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
+        return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into your evidence folder under ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
     }
+    let unanswered = call.ports.comment_ask_refusal(asked_on(task_id, session.topic_id.as_deref()), body.clone())?;
+    if truthy(&unanswered) {
+        return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
+    }
+    let content = said_as_question(call, &body)?;
     guarded(call, |call| {
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
         let comment = call.comment(object([
             ("taskId", Some(json!(task_id))),
             ("author", Some(json!(session.actor))),
             ("origin", Some(json!(origin))),
-            ("content", body.get("content").cloned()),
+            ("content", content),
             ("mentions", body.get("mentions").filter(|m| m.is_array()).cloned()),
             ("media", media.map(|m| json!(m))),
             ("projectId", Some(json!(session.project_id))),
@@ -916,6 +930,7 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
             // A note between agents unless a person must read it.
             ("agentNote", Some(json!(body.get("forPerson") != Some(&json!(true))))),
         ]))?;
+        call.ports.store_comment_ask(json!(task_id), body.clone(), json!(session.actor))?;
         let task = call.task(task_id, Some(&session.project_id))?;
         call.task_updated(&session.project_id, task.clone().unwrap_or(Value::Null))?;
         status(201, spread(&comment, object([("taskTitle", task.and_then(|t| t.get("text").cloned()))])))
@@ -1184,7 +1199,7 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
     if let Some(gated) = review_delivery_gate(call, task_id, project, &body, leg_ms, path, chat)? {
         return Ok(Some(gated));
     }
-    let patch = match parse_patch(call, &body, Scope::Agent)? {
+    let patch = match parse_patch(call, &body, Scope::Agent, &asked_on(task_id, session.topic_id.as_deref()))? {
         Parsed::Patch(patch) => Value::Object(patch),
         Parsed::Refused(refusal) => return status(400, refusal),
     };

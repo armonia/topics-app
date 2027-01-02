@@ -30,6 +30,7 @@ export interface RawNavError {
   code: number;
 }
 
+import '../../lib/i18n-browser-tab-words';
 import type { Translate } from '../../../../shared/queue-reason-text';
 
 export interface NavErrorText {

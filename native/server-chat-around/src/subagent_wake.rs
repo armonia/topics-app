@@ -15,6 +15,8 @@ use crate::ports::{WakeHost, WakeReply};
 
 /// Urgent results within this long of one another wake the parent once.
 pub const SUBAGENT_WAKE_DEBOUNCE_MS: i64 = 2_000;
+/// The longest the result of a child that waits for something of its own is kept from its parent.
+pub const HELD_RESULT_MS: i64 = 20 * 60_000;
 const DELIVERED_CAP: usize = 500;
 const NO_NEWS_MAX_CHARS: usize = 300;
 
@@ -157,6 +159,17 @@ pub struct WakeRequest {
     pub result: Value,
     /// The card is already a row of the chat: only the parent's turn is owed.
     pub row_written: bool,
+    /// The child closed its turn waiting for something of its own (an event, a command, a child):
+    /// it will speak again, and this result wakes nobody by itself.
+    pub held: bool,
+}
+
+/// Held results that go with a turn the parent opens for another reason.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CarriedResults {
+    pub id: u64,
+    /// What the model reads before the message of that turn.
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -168,6 +181,8 @@ pub struct WakeOptions {
     /// After the chat route answered it is busy (`BUSY_RETRY_MS`).
     pub busy_retry_ms: Option<i64>,
     pub end_grace_ms: Option<i64>,
+    /// `HELD_RESULT_MS`.
+    pub held_ms: Option<i64>,
 }
 
 struct Queued {
@@ -186,6 +201,9 @@ struct State {
     workers: HashSet<String>,
     /// Results kept back by the project pause.
     parked: HashMap<String, Vec<Queued>>,
+    /// Results on their way with a turn of the parent, until its model speaks.
+    carried: HashMap<u64, (String, Vec<Queued>)>,
+    next_carried: u64,
 }
 
 pub struct SubagentWake {
@@ -196,6 +214,7 @@ pub struct SubagentWake {
     poll_ms: i64,
     busy_retry_ms: i64,
     grace_ms: i64,
+    held_ms: i64,
     state: Mutex<State>,
 }
 
@@ -212,6 +231,7 @@ impl SubagentWake {
             poll_ms: options.poll_ms.unwrap_or(500),
             busy_retry_ms: options.busy_retry_ms.unwrap_or(30_000),
             grace_ms: options.end_grace_ms.unwrap_or(20_000),
+            held_ms: options.held_ms.unwrap_or(HELD_RESULT_MS),
             state: Mutex::default(),
         }
     }
@@ -324,6 +344,56 @@ impl SubagentWake {
         taken
     }
 
+    /// Is this result still kept back? Not a failure, a stop or a question, not past its time, and not
+    /// once the child is over with nothing more to say.
+    fn is_held(&self, request: &WakeRequest, at: i64) -> bool {
+        request.held
+            && result_wakes_parent(&request.result)
+            && !is_urgent_result(&request.result)
+            && self.host.now_ms() - at < self.held_ms
+            && self.host.child_at_work(&template(request.result.get("agentId")))
+    }
+
+    /// The results not kept back. One is enough to wake the parent, and takes the others along.
+    fn due(&self, parent: &str) -> Vec<(WakeRequest, i64)> {
+        let queued: Vec<(WakeRequest, i64)> = self.state().pending.get(parent).into_iter().flatten().map(|q| (q.request.clone(), q.at)).collect();
+        queued.into_iter().filter(|(request, at)| !self.is_held(request, *at)).collect()
+    }
+
+    /// The parent opens a turn for another reason: the results kept back go with it, their cards as rows first.
+    pub fn carry(&self, parent: &str) -> Option<CarriedResults> {
+        let mut batch = self.split_pending(parent, |q| q.request.held && result_wakes_parent(&q.request.result));
+        if batch.is_empty() {
+            return None;
+        }
+        self.write_ahead_of_turn(&mut batch);
+        let results: Vec<Value> = batch.iter().map(|q| q.request.result.clone()).collect();
+        let bodies: Vec<String> = results.iter().map(|r| self.host.exit_body(r)).collect();
+        let mut state = self.state();
+        state.next_carried += 1;
+        let id = state.next_carried;
+        state.carried.insert(id, (parent.to_owned(), batch));
+        Some(CarriedResults { id, text: subagent_wake_text(&results, &bodies) })
+    }
+
+    /// The model of that turn spoke: the results are delivered.
+    pub fn carried_heard(&self, id: u64) {
+        let carried = self.state().carried.remove(&id);
+        if let Some((_, batch)) = carried {
+            self.as_rows(&batch);
+        }
+    }
+
+    /// That turn never got to the model: the results are owed again. `Some(parent)` as in [`Self::request`].
+    pub fn carried_lost(&self, id: u64) -> Option<String> {
+        let mut state = self.state();
+        let (parent, mut batch) = state.carried.remove(&id)?;
+        let list = state.pending.entry(parent.clone()).or_default();
+        batch.append(list);
+        *list = batch;
+        state.workers.insert(parent.clone()).then_some(parent)
+    }
+
     fn snapshot(&self, parent: &str) -> Vec<(u64, Value, i64)> {
         self.state().pending.get(parent).into_iter().flatten().map(|q| (q.request.id, q.request.result.clone(), q.at)).collect()
     }
@@ -374,7 +444,8 @@ impl SubagentWake {
         // Always yield once: entries queued together join one batch.
         self.host.sleep(0).await;
         loop {
-            let entries: Vec<(i64, bool)> = self.snapshot(parent).iter().map(|(_, r, at)| (*at, is_urgent_result(r))).collect();
+            // The quiet time is counted on what is due, not on what is kept back.
+            let entries: Vec<(i64, bool)> = self.due(parent).iter().map(|(request, at)| (*at, is_urgent_result(&request.result))).collect();
             let Some(deadline) = self.host.wake_deadline(&entries, self.debounce_ms, self.quiet_ms, self.max_wait_ms) else { break };
             let left = deadline - self.host.now_ms();
             if left <= 0 {
@@ -405,6 +476,11 @@ impl SubagentWake {
             let refused = self.split_pending(parent, |q| verdicts.get(&q.request.id).is_some_and(|v| v == "row"));
             self.as_rows(&refused);
             if self.snapshot(parent).is_empty() {
+                return Ok(());
+            }
+            if self.due(parent).is_empty() {
+                // Back to the start of the worker: what arrives meanwhile has its own quiet time.
+                self.host.sleep(self.poll_ms * 4).await;
                 return Ok(());
             }
             if let Some(project) = self.host.paused_project(parent).filter(|p| !p.is_empty()) {
@@ -519,6 +595,24 @@ impl SubagentWakeHub {
         if let Some(wake) = wake {
             wake.write_queued_as_rows(parent);
         }
+    }
+
+    fn wake(&self) -> Option<Arc<SubagentWake>> {
+        self.hub().wake.clone()
+    }
+
+    pub fn carry(&self, parent: &str) -> Option<CarriedResults> {
+        self.wake()?.carry(parent)
+    }
+
+    pub fn carried_heard(&self, id: u64) {
+        if let Some(wake) = self.wake() {
+            wake.carried_heard(id);
+        }
+    }
+
+    pub fn carried_lost(&self, id: u64) -> Option<String> {
+        self.wake()?.carried_lost(id)
     }
 
     /// Wakes start going out. The second value lists the parents to run.

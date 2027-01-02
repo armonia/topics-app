@@ -97,7 +97,7 @@ const NIGHTLY_ONLY_SPECS = [
   "dictation-real-mic",
   // Seeds 2,000 messages and 1,203 cards one request at a time in its
   // beforeAll: the tag alone would still pay that seeding on the PR gate.
-  "dom-node-budget",
+  "dom-node-budget", "restart-card-question", // The second restarts the shared server: the specs beside it would pay for it.
 ].map((name) => `**/${name}.spec.ts`).concat(WEBKIT_NIGHTLY_SPECS);
 
 // The specs in the versioned quarantine (scripts/e2e-quarantine.json) leave the tier that blocks the
@@ -729,7 +729,7 @@ export default defineConfig({
         // The row is moved before the first drawing: the phone's own engine has to show no frame of it.
         "**/phone-for-you.spec.ts",
         "**/board-card-measure.spec.ts",
-        "**/board-ask-while-working.spec.ts",
+        "**/board-ask-while-working.spec.ts", "**/board-asks-with-answers.spec.ts", "**/restart-card-question.spec.ts", "**/board-double-press.spec.ts",
         // A running shell action must not move the chat: WebKit has no scroll anchoring, so a row above the view that changes height moves it (card f3f2f6d7).
         // The free answer under the question list: the phone is Safari.
         // An open command says what is happening, and the title row with no «+».

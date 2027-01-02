@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use topics_server_dispatcher::ports::{PortError, PortFuture, PortResult, TaskStore};
 use topics_server_dispatcher::ports_remote::{NodeError, NodeResult};
 use topics_server_remote_agents::cloud::node::{is_cloud_base_url, BundleResult as CloudBundle};
+use topics_server_shared::services::cloud_visual_proof;
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
 use topics_server_shared::services::red_bounce::{self, RedBounceComment};
 
@@ -166,6 +167,17 @@ pub(super) fn node_pre_review_bounces(lane: &RemoteNodes, comments: &[Value]) ->
     };
     let rows: Vec<RedBounceComment> = comments.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
     red_bounce::node_pre_review_bounces(&*words, &rows) as i64
+}
+
+/// `picturelessRounds` over the card's thread, a person's word read as the board reads it.
+pub(in crate::wire::dispatcher) fn pictureless_rounds(app: &App, comments: &[Value]) -> i64 {
+    let Some(words) = app.services.find::<SharedPorts>() else {
+        eprintln!("[node-delivery] not wired: server-app::wire::shared::SharedPorts (rounds without pictures are not counted)");
+        // As if one was spent: an uncounted round must not repeat for ever.
+        return 1;
+    };
+    let person = |c: &Value| serde_json::from_value::<RedBounceComment>(c.clone()).is_ok_and(|row| red_bounce::is_person_word(&*words, &row));
+    cloud_visual_proof::pictureless_rounds(comments, &person) as i64
 }
 
 pub(super) fn node_pre_review_red_message(_lane: &RemoteNodes, round: i64, red: &str) -> String {

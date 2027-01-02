@@ -42,6 +42,7 @@ const attentionSnapshotSchema = z.looseObject({
   outcome: z.nullable(z.string()),
   detail: z.nullable(z.string()),
   since: z.string(),
+  turnSince: z.optional(z.nullable(z.string())),
   epoch: z.number(),
   seenEpoch: z.number(),
   lit: z.boolean(),

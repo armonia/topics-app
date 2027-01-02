@@ -62,7 +62,8 @@ test('an option pressed in the drawer of a card in review reaches its agent', as
   const delivered = await request.patch(agent, { data: { status: 'review', summary: '**Cosa e perché**: a colour to choose.' } });
   expect(delivered.status(), await delivered.text()).toBe(200);
   // Asked after the delivery: a summary written after a question closes it.
-  const asked = await request.post(`${agent}/comments`, { data: { content: 'Quale colore tengo?', options: ['Blu notte', option] } });
+  const asked = await request.post(`${agent}/comments`, { data: { content: 'Quale colore tengo?', options: ['Blu notte', option],
+    human_ask_short: 'Quale colore tengo per la pagina?', human_ask_yes: 'La pagina prende il colore che scegli.' } });
   expect(asked.ok(), await asked.text()).toBe(true);
   expect(received(option)).toHaveLength(0);
 

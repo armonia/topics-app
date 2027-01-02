@@ -8,8 +8,11 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { deadLoopbackNotice, isLoopbackUrl, navErrorMessage, pageTarget, serverNavErrorText } from './navErrorMessage';
-import IT from '../../lib/i18n-it';
+import ENTRY_IT from '../../lib/i18n-it';
+import BROWSER_TAB_IT from '../../lib/i18n-browser-tab-it';
 import { interpolate } from '../../lib/i18n';
+
+const IT = { ...ENTRY_IT, ...BROWSER_TAB_IT };
 
 /**
  * The catalogue lookup the pane does, minus React. The strip used to build its

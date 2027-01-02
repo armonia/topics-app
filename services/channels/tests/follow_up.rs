@@ -287,7 +287,7 @@ async fn an_owner_question_in_a_chat_where_a_client_writes_too_gets_no_extra_rou
         "INSERT INTO turns (key, channel, chat, thread, chat_type, text, status, created, meta) VALUES ('f:g:th', 'f', 'g', 'th', 'group', 'ciao', 'done', ?1, '{\"agent\":\"main\",\"sender_id\":\"9\"}')",
         [jarvis_channels::store::now_ms() - 3_600_000],
     ).unwrap();
-    owner(&h, "f:g:th", "group", "Giuseppe, la mail di Jarvis ti è arrivata?");
+    owner(&h, "f:g:th", "group", "Marco, la mail di Jarvis ti è arrivata?");
     h.queue.idle().await;
     assert_eq!(h.calls().len(), 1, "niente giro in più");
     assert_eq!(h.logged("proprietario_senza_risposta"), 0);

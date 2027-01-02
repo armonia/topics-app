@@ -16,7 +16,7 @@ pub fn dispatch_resource_block(source: &dyn ResourceBlockSource, rules: &dyn Cap
     };
     let verdict = dispatch_resource_verdict(readings, hold, rules);
     if verdict.kind == Some(ResourceFloorKind::Disk) {
-        return verdict;
+        return verdict.with_removed_folders(source.removed_folders_gb());
     }
     match source.memory_pressure() {
         Ok(Some(pressure)) => ResourceFloorVerdict {
@@ -25,6 +25,7 @@ pub fn dispatch_resource_block(source: &dyn ResourceBlockSource, rules: &dyn Cap
             memory_first_card_exempt: false,
             start_gb: verdict.start_gb,
             memory_pressure: Some(pressure.cause),
+            removed_folders_gb: None,
         },
         _ => verdict,
     }
@@ -33,6 +34,8 @@ pub fn dispatch_resource_block(source: &dyn ResourceBlockSource, rules: &dyn Cap
 #[cfg(test)]
 mod tests {
     use super::super::testing::Rules;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
     use crate::ports::{HeldMemory, PortError, PressureCause, PressureVerdict};
 
@@ -40,6 +43,8 @@ mod tests {
         disk: f64,
         held: f64,
         pressure: Result<Option<PressureVerdict>, PortError>,
+        removed: f64,
+        removed_asked: AtomicUsize,
     }
 
     impl ResourceBlockSource for Round {
@@ -61,17 +66,45 @@ mod tests {
         fn memory_pressure(&self) -> Result<Option<PressureVerdict>, PortError> {
             self.pressure.clone()
         }
+        fn removed_folders_gb(&self) -> f64 {
+            self.removed_asked.fetch_add(1, Ordering::Relaxed);
+            self.removed
+        }
     }
 
     #[test]
     fn the_pressure_gate_closes_even_for_the_first_card() {
         let closed = Ok(Some(PressureVerdict { cause: PressureCause::Swap, reason: "swap".into() }));
-        let ask = |disk, held, pressure| dispatch_resource_block(&Round { disk, held, pressure }, &Rules, &MemoryFloorHold::default());
+        let ask = |disk, held, pressure| {
+            let round = Round { disk, held, pressure, removed: 0.0, removed_asked: AtomicUsize::new(0) };
+            dispatch_resource_block(&round, &Rules, &MemoryFloorHold::default())
+        };
         let verdict = ask(500.0, 4.0, closed.clone());
         assert_eq!((verdict.kind, verdict.memory_pressure, verdict.start_gb), (Some(ResourceFloorKind::MemoryPressure), Some(PressureCause::Swap), Some(12.0)));
         assert!(!verdict.memory_first_card_exempt);
         assert_eq!(ask(1.0, 20.0, closed).kind, Some(ResourceFloorKind::Disk));
         assert_eq!(ask(500.0, 20.0, Ok(None)).reason, None);
         assert!(ask(500.0, 4.0, Err("no sample".into())).memory_first_card_exempt);
+    }
+
+    /// @covers KANBAN-FULL-DISK-01
+    #[test]
+    fn a_short_disk_says_what_the_removed_folders_take() {
+        let ask = |disk, removed| {
+            let round = Round { disk, held: 20.0, pressure: Ok(None), removed, removed_asked: AtomicUsize::new(0) };
+            let verdict = dispatch_resource_block(&round, &Rules, &MemoryFloorHold::default());
+            (verdict, round.removed_asked.load(Ordering::Relaxed))
+        };
+        let plain = "Disco quasi pieno: 3.5 GB liberi, sotto il pavimento di 12 GB. Ogni agente apre una worktree (~0,9 GB), e un disco pieno fa fallire le scritture del DB. Riprendo appena si libera spazio: niente è andato perso."; // allow-italian: the sentence under test
+        let told = format!("{plain} Le cartelle tolte occupano 4.2 GB: le trovi in Impostazioni › Copie di lavoro, alla voce «Cartelle tolte»."); // allow-italian: the sentence under test
+
+        let (full, _) = ask(3.5, 4.2);
+        assert_eq!((full.reason, full.removed_folders_gb), (Some(told), Some(4.2)));
+        for nothing in [0.0, 0.09] {
+            let (bare, _) = ask(3.5, nothing);
+            assert_eq!((bare.reason.as_deref(), bare.removed_folders_gb), (Some(plain), None));
+        }
+        let (roomy, asked) = ask(500.0, 4.2);
+        assert_eq!((roomy.reason, roomy.removed_folders_gb, asked), (None, None, 0));
     }
 }

@@ -20,7 +20,7 @@
 //! (metering), `TaskTimerReads` (tasks), `PortProbe` (mcp, async there), and the
 //! live-state traits of g6 (`PermissionBridge`,
 //! `NoticeContext`, `ChatTools`, `SubagentWaitEvents`, `TerminalRoster`,
-//! `WorktreeBranches`, `BoardQuestions`).
+//! `BoardQuestions`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

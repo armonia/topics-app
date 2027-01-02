@@ -294,10 +294,9 @@ test.describe("transcript motion", () => {
     await installProbe(page);
     await openAtRest(page, request, chat.topicId, "TOOL-END");
 
-    // The tool runs 1200 ms, far past AUTO_OPEN_DELAY_MS (250). At the helper's
-    // default 300 ms a loaded runner delivered start and result close enough
-    // that the anti-flash rule rightly never opened the body (run 46211293421).
-    await composer(page).fill("TOOLTURN:600:1200 tool motion");
+    // The tool runs past AUTO_OPEN_DELAY_MS (5 s), with room for a loaded runner that
+    // delivers its start late: a shorter one rightly never opens its body.
+    await composer(page).fill("TOOLTURN:600:7000 tool motion");
     await startProbe(page, {
       row: '[data-testid^="tool-call-row-toolu_slow_"]',
       ref: "msg:TOOLTURN:600",
@@ -310,7 +309,7 @@ test.describe("transcript motion", () => {
       const hs = (window as unknown as { __tm: Probe }).__tm.frames.map((x) => x.boxes.row?.h ?? 0).filter((h) => h > 0);
       return hs.length > 0 && Math.max(...hs) - hs[0]! >= 20;
     }, null, { timeout: 15_000 });
-    // ...and closes after its dwell: wait for it, then a tail.
+    // ...and folds as its turn ends: wait for it, then a tail.
     await page.waitForFunction(() => {
       const f = (window as unknown as { __tm: Probe }).__tm.frames;
       const hs = f.map((x) => x.boxes.row?.h ?? 0).filter((h) => h > 0);
@@ -350,7 +349,7 @@ test.describe("transcript motion", () => {
       }
     }
     expect(moves.filter((r) => r.total > 0).length, `the live body opened: ${moves.map((r) => r.total.toFixed(1)).join(", ")}`).toBeGreaterThanOrEqual(1);
-    expect(moves.filter((r) => r.total < 0).length, `and closed after its dwell: ${moves.map((r) => r.total.toFixed(1)).join(", ")}`).toBeGreaterThanOrEqual(1);
+    expect(moves.filter((r) => r.total < 0).length, `and closed with its turn: ${moves.map((r) => r.total.toFixed(1)).join(", ")}`).toBeGreaterThanOrEqual(1);
     expect(lurches, "no one-frame lurch when the body opens or closes").toEqual([]);
   });
 

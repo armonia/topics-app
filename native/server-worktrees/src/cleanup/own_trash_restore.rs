@@ -11,6 +11,7 @@ use topics_server_core::js;
 
 use super::disk::{canonical_text, DAY_MS};
 use super::own_trash::{own_trash_entries, own_trash_turn, trash_ref, OwnTrashEntry, OwnTrashHold, OwnTrashKeptBy, KEEP_MS};
+use super::own_trash_chat::restore_chat;
 use super::own_trash_clock::OwnTrashClock;
 use crate::api::{git, run_git, LONG};
 use crate::lifecycle::worktree_admin_dir;
@@ -69,6 +70,8 @@ pub struct OwnTrashListed {
     pub title: Option<String>,
     /// An evidence folder (screenshots and test files), not a working copy.
     pub files: bool,
+    /// The files of a deleted chat, each from a place of its own: `from` is empty.
+    pub chat: bool,
     pub at: String,
     pub bytes: u64,
     /// When the rounds may delete it (sooner on a full disk); `None` while something keeps it.
@@ -117,6 +120,7 @@ pub fn list_own_trash(
             card: entry.task,
             title: entry.title,
             files: entry.files,
+            chat: entry.chat.is_some(),
             at: entry.at,
             bytes: entry.bytes,
         }
@@ -125,11 +129,15 @@ pub fn list_own_trash(
 }
 
 /// Puts the folder of the entry `id` back where it was. `Ok(None)`: there is no such
-/// entry. `Err`: why it is not back; the entry is then still there, whole.
+/// entry. `Err`: why it is not back; the entry is then still there, whole. Of a deleted
+/// chat, which had many places, the path is empty and the entry keeps what could not go back.
 pub fn restore_own_trash(dir: &Path, id: &str, now_ms: i64) -> Result<Option<PathBuf>, String> {
     // Not while a round is deleting it.
     let _turn = own_trash_turn();
     let Some((_, entry)) = own_trash_entries(dir).into_iter().find(|(_, entry)| entry.id == id) else { return Ok(None) };
+    if entry.chat.is_some() {
+        return restore_chat(dir, entry).map(|()| Some(PathBuf::new()));
+    }
     let (at, from) = (dir.join(&entry.id), PathBuf::from(&entry.from));
     if !from.is_absolute() {
         return Err(format!("{} non è un percorso completo", entry.from));

@@ -11,6 +11,7 @@
  * Driven through the real hook with `reactHarness` (no DOM in this project).
  *
  * @covers LAYOUT-01
+ * @covers ARCHIVE-BOOT-01
  * @covers TOPIC-BROWSER-01
  * @covers TOPIC-LISTED-02
  */
@@ -18,6 +19,7 @@ import { describe, test, expect } from 'bun:test';
 import { createElement, useEffect } from 'react';
 import { mount } from '../../../test/reactHarness';
 import { useProjectChatSync } from './useProjectChatSync';
+import { __resetReopened, forgetReopening, startReopening } from '../../../state/reopenings';
 import { publishTopicPages } from '../../../state/topicBrowserPages';
 import type { ChatReconciliation } from './types';
 import type { Pane, PaneGroup, Topic } from '../../../types';
@@ -481,5 +483,56 @@ describe('useProjectChatSync, a chat asked for as the window mounts', () => {
   test('the saved chat does not take its place; with no request it is restored', () => {
     expect(restored('B')).toEqual([]);
     expect(restored(null)).toEqual(['chat:A']);
+  });
+});
+
+describe('useProjectChatSync, a closed chat', () => {
+  test('its tab goes, but not while the person is reopening it', () => {
+    const removed = (): string[] => {
+      const applied: ChatReconciliation[] = [];
+      const topics = { A: topic('A', 0), B: { ...topic('B', 1), archived: true } as Topic };
+      const panes = ['A', 'B'].map((id) => ({ id: `chat:${id}`, type: 'chat', topicId: id, title: id }) as Pane);
+      function Probe() {
+        useProjectChatSync({
+          projectPath: PROJECT, topics, initial: null, panes, groups: [], focusedGroupId: null,
+          applyChatReconciliation: (r) => { applied.push(r); }, reopenChatPane: () => {},
+          gateRefs: { initialChatsSyncedRef: { current: false } }, markChatSyncDone: () => {},
+        });
+        return null;
+      }
+      mount(createElement(Probe)).unmount();
+      return applied.flatMap((r) => r.remove);
+    };
+    expect(removed()).toEqual(['chat:B']);
+    startReopening('B', () => new Promise(() => {}));
+    try {
+      expect(removed()).toEqual([]);
+    } finally { __resetReopened(); }
+  });
+
+  test('closed by the person before the server answered, it opens no tab when it does; asked for again, it does', () => {
+    const added = (asksAgain: boolean) => {
+      const applied: ChatReconciliation[] = [];
+      let topics: Record<string, Topic> = { A: topic('A', 0) };
+      const gateRefs = { initialChatsSyncedRef: { current: false } };
+      function Probe() {
+        useProjectChatSync({
+          projectPath: PROJECT, topics, initial: null, panes: [], groups: [], focusedGroupId: null,
+          applyChatReconciliation: (r) => { applied.push(r); }, reopenChatPane: () => {}, gateRefs, markChatSyncDone: () => {},
+        });
+        return null;
+      }
+      const h = mount(createElement(Probe));
+      startReopening('B', () => new Promise(() => {}));
+      forgetReopening('B');
+      if (asksAgain) startReopening('B', () => new Promise(() => {}));
+      topics = { ...topics, B: topic('B', 1) };
+      h.rerender();
+      h.unmount();
+      __resetReopened();
+      return applied.flatMap((r) => r.add.map((p) => p.topicId));
+    };
+    expect(added(false)).toEqual([]);
+    expect(added(true)).toEqual(['B']);
   });
 });

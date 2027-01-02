@@ -25,8 +25,8 @@ const row = (id: string, reason: string) => ({
 (useAttentionStore as unknown as { getInitialState: unknown }).getInitialState = useAttentionStore.getState;
 
 const tasks = [
-  { id: 'r1', projectId: 'p1', status: 'review', text: 'Review me', waitOnPerson: { reason: 'review' } },
-  { id: 'w1', projectId: 'p1', status: 'backlog', text: 'Which plan do we buy?', waitOnPerson: { reason: 'waits' } },
+  { id: 'r1', projectId: 'p1', status: 'review', text: 'Review me', waitOnPerson: { reason: 'review' }, humanAsk: 'Is the new page right?', humanAskClass: 'visual' },
+  { id: 'w1', projectId: 'p1', status: 'backlog', text: 'Which plan do we buy?', waitOnPerson: { reason: 'waits' }, humanAsk: 'Which of the plans do we buy?', humanAskClass: 'visual' },
   { id: 'd1', projectId: 'p1', status: 'done', text: 'Closed, its row still lit' },
   { id: 'a1', projectId: 'p1', status: 'in_progress', dispatchState: 'working', text: 'An agent is on it' },
   { id: 'q1', projectId: 'p1', status: 'in_progress', dispatchState: 'queued', text: 'In line' },

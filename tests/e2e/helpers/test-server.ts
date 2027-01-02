@@ -275,6 +275,26 @@ export function resolveChromiumPath(): string {
   return "";
 }
 
+/**
+ * The headless shell of the same Playwright build as `chrome`, or `chrome` itself
+ * where that build is not on disk (macOS, Windows, a browser of the system).
+ *
+ * The test server drives its own Chromium, one per process of the suite: with
+ * the full browser it weighed 290 MB against the 109 MB of the shell (PSS, two
+ * servers, 24 spec files). The browser under test is already the shell.
+ */
+export function headlessShellOf(chrome: string): string {
+  const build = /^(.*)\/chromium-(\d+)\/chrome-linux(64)?\/chrome$/.exec(chrome);
+  if (!build) return chrome;
+  const [, root, revision, x64] = build;
+  const shell = join(
+    root,
+    `chromium_headless_shell-${revision}`,
+    x64 ? "chrome-headless-shell-linux64/chrome-headless-shell" : "chrome-linux/headless_shell",
+  );
+  return existsSync(shell) ? shell : chrome;
+}
+
 export function testServerEnv(port: number = E2E_PORT): Record<string, string> {
   const dataDir = dataDirForPort(port);
   return {
@@ -296,8 +316,8 @@ export function testServerEnv(port: number = E2E_PORT): Record<string, string> {
     // Phase 30 plan 30-05: server's playwright-core ships an older
     // chromium manifest, but @playwright/test installs the current binary.
     // Pin to the actually-installed binary. Override via CHROMIUM_PATH env.
-    CHROMIUM_PATH: process.env.CHROMIUM_PATH ||
-      resolveChromiumPath(),
+    // On Linux the server gets the headless shell of that build (headlessShellOf).
+    CHROMIUM_PATH: headlessShellOf(process.env.CHROMIUM_PATH || resolveChromiumPath()),
     // TOPICS_HOME dedicata: il lock del daemon (`daemon-process.lock`) è per-home,
     // e quello vero ce l'ha il server di sviluppo.
     TOPICS_HOME: join(dataDir, ".topics-home"),

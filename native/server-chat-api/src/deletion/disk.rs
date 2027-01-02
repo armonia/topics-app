@@ -11,7 +11,8 @@ pub fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()
 }
 
-/// To the Trash where there is one, never `rm` instead of it. A link goes, never its target.
+/// To the Trash, never `rm` instead of it; for good only with no door, which is for a secret.
+/// A link goes, never its target.
 pub fn discard(trash: Option<&TrashDoor>, path: &Path) -> Result<(), String> {
     let Ok(meta) = fs::symlink_metadata(path) else { return Ok(()) };
     if let Some(trash) = trash {

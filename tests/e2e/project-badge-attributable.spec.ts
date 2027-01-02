@@ -1,7 +1,7 @@
 /**
  * Il numero su una tab «Progetto» deve avere un PROPRIETARIO che si possa trovare.
  *
- * Il caso vero, misurato il 03/08. Il progetto «Guido AI» mostrava `1` e nessuna
+ * Il caso vero, misurato il 03/08. Il progetto «Bottega Blu» mostrava `1` e nessuna
  * tab dentro rivendicava quel numero. Il conteggio era giusto — una chat ferma su
  * `awaiting-user` — ma non era ATTRIBUIBILE, e per una ragione che nessuna delle
  * due parti sbagliava da sola:

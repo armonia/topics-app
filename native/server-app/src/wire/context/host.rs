@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
-use topics_server_context::Paths;
+use topics_server_context::{Paths, RuleConflict};
 use topics_server_core::rusqlite::{Connection, OpenFlags};
+use topics_server_prompt::service::PromptService;
 use topics_server_providers::registry::snapshot::SnapshotManager;
 
 use crate::App;
@@ -68,5 +69,24 @@ impl topics_server_context::Host for Host {
             // Without the providers no window is declared: the table answers.
             None => HashMap::new(),
         }
+    }
+
+    fn latest_envelope(&self) -> Option<(Value, usize)> {
+        let prompt = self.app.services.find::<PromptService>()?;
+        let envelope = prompt.snapshots.latest()?;
+        let tools_chars = prompt.snapshots.turn_tools_size(&envelope.topic_id);
+        Some((serde_json::to_value(envelope).ok()?, tools_chars))
+    }
+
+    fn rule_conflicts(&self) -> Vec<RuleConflict> {
+        let mut env = topics_server_agents::Env::from_process(self.app.root.clone());
+        env.channels_home = self.paths.engine_home.clone();
+        let Some(registry) = topics_server_agents::registry::read(&env) else { return Vec::new() };
+        let text = |v: &Value| v.as_str().map(str::to_owned);
+        let issues = registry["issues"].as_array().into_iter().flatten();
+        issues
+            .filter(|i| i["type"] == "source-contradiction")
+            .filter_map(|i| Some(RuleConflict { text: text(&i["text"])?, sources: i["sources"].as_array()?.iter().filter_map(text).collect() }))
+            .collect()
     }
 }

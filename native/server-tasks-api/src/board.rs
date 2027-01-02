@@ -11,7 +11,7 @@ use crate::call::{
     either, field, flag, match_route, not_found, object, ok, param, refuse, reply, reply_text, revalidate, spread, status, str_of, string, strings, task_not_found, truthy,
     utf16_head, Call, Detached, Routed,
 };
-use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch, take_status_reason, with_status_reason};
+use crate::guards::{asked_on, checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch, said_as_question, take_status_reason, with_status_reason};
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
@@ -331,6 +331,7 @@ fn create_card(call: &mut Call, board: &Board, project_id: &str) -> Routed {
             ("topicsRouting", Some(json!(flag(&body, "topicsRouting")))),
             ("blockedByTaskId", text_of("blockedByTaskId")),
             ("blockedByTaskIds", body.get("blockedByTaskIds").filter(|v| v.is_array()).cloned()),
+            ("blockedByPr", body.get("blockedByPr").filter(|v| v.is_number()).cloned()),
             ("reuseBlockerContext", Some(json!(get("reuseBlockerContext") == &json!(true)))),
             ("machineId", machine),
             ("stayLocal", Some(json!(get("stayLocal") == &json!(true)))),
@@ -796,7 +797,8 @@ fn review(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Ro
         // Reject re-kicks the SAME agent. A node's card goes back to todo instead.
         let sent_back = !approve && str_of(&task, "status") == Some("in_progress");
         let dispatching = call.has("dispatcher")?;
-        if dispatching && sent_back && truthy(&task["assignedTopicId"]) && !truthy(&call.ports.is_node_card(task.clone())?) {
+        // Nor is a card that waits for a pull request: resuming it starts the very round the wait exists to stop.
+        if dispatching && sent_back && truthy(&task["assignedTopicId"]) && !truthy(&task["blockedByPr"]) && !truthy(&call.ports.is_node_card(task.clone())?) {
             let person = call.constant("PERSON")?;
             let opts = match &reject_comment {
                 Some(id) => json!({ "commentIds": [id], "origin": person }),
@@ -963,6 +965,26 @@ fn waits_for_a_yes(call: &Call, card: &Value) -> Result<bool, PortError> {
         && !truthy(&card["archived"]))
 }
 
+/// The door that fills in how an already open question is said, without moving the card or commenting on it: no status
+/// change, no turn woken. `human_ask` is the question as read, so a question rewritten in the meantime is not filled.
+fn ask_fields(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Routed {
+    let body = call.body();
+    let by = if truthy(&call.ports.is_person_by_interface(call.headers())?) { "user" } else { "agent" };
+    call.tried(|call| {
+        if call.task(task_id, Some(project_id))?.is_none() {
+            return task_not_found();
+        }
+        let written = call.ports.write_ask_fields(json!(task_id), body.clone(), json!(by))?;
+        if written["ok"] != json!(true) {
+            let code = written["status"].as_u64().unwrap_or(400) as u16;
+            return status(code, json!({ "error": written["error"], "code": written["code"] }));
+        }
+        let task = call.task(task_id, Some(project_id))?;
+        call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
+        ok(task.unwrap_or(Value::Null))
+    })
+}
+
 /// A person's approval (`approvalIsPersons`) is theirs alone at every door that approves or merges.
 fn persons_approval(call: &mut Call, project_id: &str, task_id: &str) -> Result<Option<(u16, Value)>, PortError> {
     let card = call.task(task_id, Some(project_id))?.unwrap_or(Value::Null);
@@ -1029,6 +1051,12 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 sight_ok_wanted = json!("plain yes");
             }
         }
+        if !is_person {
+            let unanswered = call.ports.comment_ask_refusal(asked_on(task_id, Some(author)), body.clone())?;
+            if truthy(&unanswered) {
+                return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
+            }
+        }
         let nobody_resumes = !quiet && resumes_nobody(call, project_id, task_id, str_of(&body, "content").unwrap_or(""))?;
         let mentions = body.get("mentions").filter(|m| m.is_array()).cloned();
         let media = filter_media(call, body.get("media").unwrap_or(&Value::Null)).map(|m| json!(m));
@@ -1050,18 +1078,27 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 over = call.ports.stale_answer(thread, json!(answer_to), content.clone(), json!(yes))?;
             }
         }
+        let written = if is_person { body.get("content").cloned() } else { said_as_question(call, &body)? };
+        // The answers an agent offers are buttons here as at its own door: dropped, a plan waited for nobody. A text with
+        // a block of its own already holds them.
+        let fenced = str_of(&body, "content").is_some_and(|said| said.contains("```"));
+        let options = body.get("options").filter(|o| o.is_array() && !is_person && !fenced).map(|o| json!(strings(o)));
         let saved = call.comment(object([
             ("taskId", Some(json!(task_id))),
             ("author", Some(json!(author))),
-            ("content", body.get("content").cloned()),
+            ("content", written),
             ("mentions", mentions),
             ("media", media),
             ("projectId", Some(json!(project_id))),
+            ("questionOptions", options),
             ("origin", Some(json!(board.origin))),
             // The gesture is kept on the row.
             ("quiet", Some(json!(quiet || over.is_string()))),
             ("agentNote", Some(json!(!is_person && body.get("forPerson") != Some(&json!(true))))),
         ]))?;
+        if !is_person {
+            call.ports.store_comment_ask(json!(task_id), body.clone(), json!(author))?;
+        }
         drop(answering);
         let task = call.task(task_id, Some(project_id))?;
         call.task_updated(project_id, task.clone().unwrap_or(Value::Null))?;
@@ -1158,7 +1195,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             if let Some(card) = task.as_ref().filter(|_| dispatching && !is_step) {
                 if str_of(card, "status") == Some("review") && !truthy(&call.ports.is_landed_work(card.clone())?) && !truthy(&card["archived"]) {
                     let id = field(card, "id");
-                    if truthy(&call.ports.is_node_card(card.clone())?) || (!truthy(&card["assignedTopicId"]) && has_pending_delivery(call, &id)) {
+                    if truthy(&call.ports.is_node_card(card.clone())?) || truthy(&card["blockedByPr"]) || (!truthy(&card["assignedTopicId"]) && has_pending_delivery(call, &id)) {
                         let rejected = call.ports.svc_review_decision(json!({ "taskId": id, "by": board.signer, "decision": "reject", "projectId": project_id, "origin": board.origin }))?;
                         call.task_updated(project_id, rejected.clone())?;
                         if str_of(&rejected, "status") == Some("in_progress") && requeue_unbound_reject(call, board, &id, project_id)?.1 {
@@ -1223,7 +1260,7 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         return Ok(Some(refusal));
     }
     let reason = take_status_reason(&mut body);
-    let mut patch = match parse_patch(call, &body, Scope::Human)? {
+    let mut patch = match parse_patch(call, &body, Scope::Human, &Value::Null)? {
         Parsed::Patch(patch) => patch,
         Parsed::Refused(refusal) => return status(400, refusal),
     };
@@ -1504,6 +1541,7 @@ pub(crate) fn board_routes(call: &mut Call, path: &str) -> Routed {
     card_route!("/api/boards/:projectId/tasks/:taskId/preview", m == "POST", |project, task| preview(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/retitle", m == "POST", |project, task| retitle(call, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/answers", m == "POST", |project, task| crate::card_answers::answer(call, &board, project, task));
+    card_route!("/api/boards/:projectId/tasks/:taskId/ask-fields", m == "PUT", |project, task| ask_fields(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId/comments", m == "POST", |project, task| comment(call, &board, project, task));
     card_route!("/api/boards/:projectId/tasks/:taskId", true, |project, task| match m {
         "GET" => get_card(call, project, task),

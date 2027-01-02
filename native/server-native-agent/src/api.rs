@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 pub use crate::access::{anthropic_messages_url, get_access_token, newest_claude_id, recover_after_401};
 pub use crate::engine::{compact_to_budget, estimate_tokens, run_agent_turn, DROPPED};
 pub use crate::guard::{decide, ToolDecision, TurnScope};
-pub use crate::mcp::{execute_mcp_tool, is_mcp_tool, mcp_tool_specs};
+pub use crate::mcp::{execute_mcp_tool, is_mcp_tool};
 pub use crate::tools::{coding_tools, execute_tool, is_blank_for_api, load_skill};
 pub use crate::session::provider::{CompleteOptions, KeepAlive, ProviderDeps, SendOptions};
 pub use crate::session::{compact_session_now, CompactNow, NativeProvider, ProviderConfig};

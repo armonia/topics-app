@@ -123,11 +123,28 @@ const isTestAttribute = (text: string) =>
   /^cfg \( (?:(?:all|any) \( )?(?:test|feature = "(?:fake|testing|test-support|driver)")/.test(text) || /^(?:\w+ : : )?test\b/.test(text);
 
 /** The files `#[cfg(test)] mod x;` names, as the module names of a file. */
-export interface ParsedFile { items: Item[]; testModules: string[]; aliases: [string, string][] }
+/** A trait, or one `impl` of a trait, with what each of its functions answers. */
+export interface Hooks { trait: string; crate: string; file: string; /** name -> its line, and whether it can only answer "nothing" (`null`: no body). */ functions: Map<string, { line: number; empty: boolean | null }> }
+
+export interface ParsedFile { items: Item[]; testModules: string[]; aliases: [string, string][]; ports: Hooks[]; impls: Hooks[] }
+
+const NOTHING = new Set(["None", "false", "Ok", "Vec", "String", "HashMap", "HashSet", "BTreeMap", "Map", "new", "Default", "default", "0", "0.0", "Value", "serde_json", "Null", "Box", "pin", "async", "move", "std", "future", "ready"]);
+
+/** `{}`, `{ None }`, `{ Ok(Vec::new()) }`, `{ let _ = id; false }`: whoever asks always hears "no" or "nothing". */
+function saysNothing(body: Token[]): boolean {
+  let rest = body;
+  while (rest[0]?.text === "let" && rest[1]?.text === "_") {
+    const end = rest.findIndex((t) => t.text === ";");
+    // `let _ = (id, at);` only silences a warning; `let _ = db.execute(…);` does the work.
+    if (rest.slice(3, end).some((t, i, all) => t.text === "." || t.text === "!" || (t.text === "(" && all[i - 1]?.kind === "word"))) return false;
+    rest = rest.slice(end + 1);
+  }
+  return rest.every((t) => (t.kind === "word" ? NOTHING.has(t.text) : t.kind === "mark" && !["|", "!", "?"].includes(t.text)));
+}
 
 export function parseFile(source: string, file: string, crate: string): ParsedFile {
   const list = tokens(source);
-  const parsed: ParsedFile = { items: [], testModules: [], aliases: [] };
+  const parsed: ParsedFile = { items: [], testModules: [], aliases: [], ports: [], impls: [] };
   const words = (from: number, to: number, into = new Set<string>()) => {
     let attribute = 0;
     for (let i = from; i < to; i++) {
@@ -140,7 +157,7 @@ export function parseFile(source: string, file: string, crate: string): ParsedFi
     return into;
   };
 
-  const walk = (from: number, to: number, owner: string | null, trait: string | null, ownerMentions: Set<string>) => {
+  const walk = (from: number, to: number, owner: string | null, trait: string | null, hooks: Hooks | null = null) => {
     let i = from;
     while (i < to) {
       let test = false;
@@ -189,7 +206,7 @@ export function parseFile(source: string, file: string, crate: string): ParsedFi
         const name = list[i + 1]!.text;
         if (list[i + 2]?.text === ";") { if (test) parsed.testModules.push(name); i += 3; continue; }
         const end = closing(list, i + 2);
-        if (!test) walk(i + 3, end - 1, null, null, new Set());
+        if (!test) walk(i + 3, end - 1, null, null);
         i = end;
         continue;
       }
@@ -209,6 +226,9 @@ export function parseFile(source: string, file: string, crate: string): ParsedFi
           const mentions = words(i + 2, end, new Set(attributes));
           const called = list.slice(start, i).some((t) => t.kind === "text") || attributes.has("no_mangle") || attributes.has("export_name");
           parsed.items.push({ fn, name, owner, trait, crate, mentions, isRoot: called });
+          // Written once per system (`#[cfg(unix)]`), it is empty only where every copy is.
+          const empty = list[body]?.text === "{" ? saysNothing(list.slice(body + 1, end - 1)) : null;
+          hooks?.functions.set(name, { line: head.line, empty: empty && (hooks.functions.get(name)?.empty ?? true) });
         }
         i = end;
         continue;
@@ -232,7 +252,9 @@ export function parseFile(source: string, file: string, crate: string): ParsedFi
           if (forAt >= 0) traitName = lastPathWord(flat.slice(0, forAt)) ?? "?";
           // A type is known by whoever implements for it: `impl Port for App` brings `Port` along.
         }
-        walk(body + 1, end - 1, ownerName, traitName, ownerMentions);
+        const own: Hooks | null = traitName ? { trait: traitName, crate, file, functions: new Map() } : null;
+        if (own) (head.text === "trait" ? parsed.ports : parsed.impls).push(own);
+        walk(body + 1, end - 1, ownerName, traitName, own);
         // What the header names (bounds, the trait) is reached with the type.
         parsed.items.push({ fn: null, name: ownerName, owner: null, trait: null, crate, mentions: words(i + 1, body), isRoot: false });
         i = end;
@@ -273,7 +295,7 @@ export function parseFile(source: string, file: string, crate: string): ParsedFi
       i = start === i ? i + 1 : Math.max(i, start + 1);
     }
   };
-  walk(0, list.length, null, null, new Set());
+  walk(0, list.length, null, null);
   return parsed;
 }
 
@@ -309,12 +331,14 @@ function lastPathWord(list: Token[]): string | null {
 
 export interface Crate { name: string; dir: string; /** Names of the crates it can call. */ uses: Set<string>; files: string[] }
 
-export interface Scan { all: RustFn[]; dark: RustFn[]; /** Dark functions no other dark function names: where a chain starts. */ heads: Set<RustFn> }
+export interface Scan { all: RustFn[]; dark: RustFn[]; /** Dark functions no other dark function names: where a chain starts. */ heads: Set<RustFn>; /** Functions of a trait the product asks, and nobody wired. */ unwired: RustFn[] }
 
 /** `mains`: the files whose `main` a person's program starts from. */
 export function scan(crates: Crate[], mains: Set<string>, read: (file: string) => string): Scan {
   const items: Item[] = [];
   const alias = new Map<string, Set<string>>();
+  const ports: Hooks[] = [];
+  const impls: Hooks[] = [];
   for (const crate of crates) {
     const parsed = new Map<string, ParsedFile>();
     for (const file of crate.files) parsed.set(file, parseFile(read(file), file, crate.name));
@@ -330,6 +354,8 @@ export function scan(crates: Crate[], mains: Set<string>, read: (file: string) =
         if (item.name === "main" && !item.owner && mains.has(file)) item.isRoot = true;
         items.push(item);
       }
+      ports.push(...one.ports);
+      for (const impl of one.impls) impls.push({ ...impl, trait: one.aliases.find(([as]) => as === impl.trait)?.[1] ?? impl.trait });
       for (const [as, of] of one.aliases) alias.set(as, (alias.get(as) ?? new Set()).add(of));
     }
   }
@@ -376,7 +402,28 @@ export function scan(crates: Crate[], mains: Set<string>, read: (file: string) =
   const dark = items.filter((i) => i.fn && !live.has(i));
   const heads = new Set<RustFn>();
   for (const item of dark) if (!dark.some((other) => other !== item && other.mentions.has(item.name) && other.fn!.name !== item.name)) heads.add(item.fn!);
-  return { all, dark: dark.map((i) => i.fn!), heads };
+  const asked = new Map(items.filter((i) => i.fn && i.trait === i.owner && live.has(i)).map((i) => [`${i.crate}::${i.trait}::${i.name}`, i.fn!]));
+  return { all, dark: dark.map((i) => i.fn!), heads, unwired: unwired(ports, impls, (port, name) => asked.get(`${port.crate}::${port.trait}::${name}`) ?? null, (from, to) => reaches.get(to)!.has(from)) };
+}
+
+/**
+ * The functions of a trait that answer "no" or "nothing" on their own, and that no `impl` of the
+ * product answers for real: the code that asks is complete, and the answer never comes.
+ *
+ * Two traits may share a name (`Host`, `Ports`): an `impl` belongs to the one that declares all it writes.
+ */
+function unwired(ports: Hooks[], impls: Hooks[], asked: (port: Hooks, name: string) => RustFn | null, sees: (from: string, to: string) => boolean): RustFn[] {
+  const out: RustFn[] = [];
+  for (const port of ports) {
+    const mine = impls.filter((i) => i.trait === port.trait && sees(i.crate, port.crate) && [...i.functions.keys()].every((name) => port.functions.has(name)));
+    // Nobody implements it: the trait itself is dark, and named as such.
+    if (mine.length === 0) continue;
+    for (const [name, own] of port.functions) {
+      const fn = asked(port, name);
+      if (fn && mine.every((i) => i.functions.get(name)?.empty ?? own.empty)) out.push(fn);
+    }
+  }
+  return out;
 }
 
 /** Folders and files that hold tests, contract drivers and fakes. */

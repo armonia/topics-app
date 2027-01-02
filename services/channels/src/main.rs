@@ -669,7 +669,7 @@ fn send_to(home: &Path, channel: &str, chat: &str, rest: &[String]) {
         std::process::exit(1);
     }
     // da Topics il turno non passa JARVIS_TURN_ID (325 `send-to` su 325 in una settimana, 11/11): senza id il messaggio
-    // passava per un'iniziativa e apriva un thread nuovo («hai scritto in un altro thread», Migrazione server Giuseppe).
+    // passava per un'iniziativa e apriva un thread nuovo («hai scritto in un altro thread», Migrazione server Studio).
     // Se in quella chat c'è UN solo turno in corso, è il suo: il messaggio segue il suo thread e la sua menzione
     // Mai per un comando di un cron (`JARVIS_CRON_JOB`): non è l'agente di quel turno, e finirebbe nel suo thread con la sua menzione
     let from_cron = jarvis_channels::envvar::var("JARVIS_CRON_JOB").is_ok_and(|j| !j.is_empty());

@@ -24,17 +24,3 @@ pub fn compare(a: &str, b: &str) -> Ordering {
 pub fn filled(value: Option<&str>) -> Option<&str> {
     value.filter(|v| !v.is_empty())
 }
-
-/// The same text where a character past U+FFFF counts two, as it does in a
-/// JavaScript repetition such as `{0,40}`. Only for yes or no questions.
-pub fn widened(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c > '\u{ffff}' {
-            out.push_str("\u{fffd}\u{fffd}");
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}

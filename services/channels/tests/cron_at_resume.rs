@@ -1,4 +1,4 @@
-//! 10-12/11, tre cron a data unica della migrazione dei siti di Giuseppe finiti con «Non riesco a rispondere ora: riprova
+//! 10-12/11, tre cron a data unica della migrazione dei siti dimostrativi finiti con «Non riesco a rispondere ora: riprova
 //! tra qualche minuto» dopo ore di lavoro: il credito API finito alle 02:07, Switchboard irraggiungibile per 10 minuti,
 //! un riavvio di Topics. Un cron a data unica non ha un prossimo orario: se si ferma per un guasto che passa, il lavoro
 //! si perdeva. Ora aspetta e riparte da solo, e quando si arrende dice la causa vera.
@@ -50,7 +50,7 @@ fn scheduler(db: &Db, q: &Arc<TurnQueue>, now: i64) -> Arc<Scheduler> {
 fn job(id: &str, schedule: Schedule) -> Job {
     Job {
         id: id.into(),
-        name: "Posta Giuseppe: controllo backup solo posta".into(),
+        name: "Posta Studio: controllo backup solo posta".into(),
         paused: false,
         schedule,
         run: Run::Agent { prompt: "controlla il backup".into(), agent: None, model: None },
@@ -99,7 +99,7 @@ async fn a_one_shot_cron_that_runs_out_of_credit_waits_and_resumes_when_the_quot
     assert_eq!(run_state(&db), ("running".to_string(), false, None), "il giro resta aperto: riparte da solo");
     let lines = said(&db);
     assert_eq!(lines.len(), 1, "una riga sola: {lines:?}");
-    assert!(lines[0].0.contains("senza quota") && lines[0].0.contains("da solo") && lines[0].0.contains("Posta Giuseppe"), "dice cosa è successo e che riparte: {}", lines[0].0);
+    assert!(lines[0].0.contains("senza quota") && lines[0].0.contains("da solo") && lines[0].0.contains("Posta Studio"), "dice cosa è successo e che riparte: {}", lines[0].0);
     assert!(!lines[0].0.contains("riprova tra qualche minuto"), "{}", lines[0].0);
     held_at(&db, now);
     // la quota torna (qui dopo 31 minuti, il blocco senza ora dura mezz'ora): il lavoro riparte e chiude il suo giro
@@ -129,7 +129,7 @@ async fn a_one_shot_cron_left_after_half_a_day_without_quota_says_so_in_its_thre
     assert!((status.as_str(), closed) == ("error", true) && error.as_deref().is_some_and(|e| e.contains("mezza giornata")), "il giro non resta aperto per sempre: {status} {closed} {error:?}");
     let left: Vec<_> = said(&db).into_iter().filter(|(_, o)| o.starts_with("quota:lasciato")).collect();
     assert_eq!(left.len(), 1, "{left:?}");
-    assert!(left[0].0.contains("Posta Giuseppe") && left[0].0.contains("mezza giornata"), "{}", left[0].0);
+    assert!(left[0].0.contains("Posta Studio") && left[0].0.contains("mezza giornata"), "{}", left[0].0);
 }
 
 /// 11/11 alle 23:07: Switchboard irraggiungibile per 10 minuti. Il lavoro riparte dopo una pausa, al più tre volte; poi si

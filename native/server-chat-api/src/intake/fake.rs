@@ -194,6 +194,9 @@ impl IntakePort for FakePort {
     fn relay_take_owed(&self, key: &str) -> Option<Value> { self.some("owed") }
     fn relay_not_carried(&self, carry: &Value) { self.record("notCarried", carry.clone()) }
     fn relay_heard(&self, carry: &Value) { self.record("heard", carry.clone()) }
+    fn take_held_results(&self, key: &str) -> Option<Value> { self.some("heldResults") }
+    fn held_results_heard(&self, carried: &Value) { self.record("resultsHeard", carried.clone()) }
+    fn held_results_lost(&self, carried: &Value) { self.record("resultsLost", carried.clone()) }
     fn register_recall(&self, key: &str, place: Value) { self.record("recall", place) }
 
     fn takes_steer(&self, key: &str) -> bool { self.world["steerTargets"][key] == Value::Bool(true) }

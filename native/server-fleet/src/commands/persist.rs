@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 use topics_server_core::js;
 
 use super::groups::lock;
+use super::process::parse_iso_ms;
 use super::state::{Commands, ScriptProcess, State, SAVE_STATE_COALESCE_MS};
 
 /// Stdout of a short command, or `None` when it cannot start or overruns.
@@ -33,31 +34,58 @@ pub(crate) fn output_within(mut command: Command, limit: Duration) -> Option<Str
 }
 
 /// Which process `pid` is, `None` when it is gone: kept with its row and compared after a
-/// restart. On Linux the mark of the kernel, elsewhere the start time `ps` tells.
+/// restart. What the kernel holds, never a date: that one moves with the time zone.
 pub(crate) fn pid_start_time(pid: i64) -> Option<String> {
-    if cfg!(target_os = "linux") {
-        return crate::chat_procs::started_of(u32::try_from(pid).ok()?);
-    }
-    lstart(pid)
+    #[cfg(target_os = "macos")]
+    return super::groups::read_process_group_identity(pid).map(|found| found.start_time);
+    #[cfg(not(target_os = "macos"))]
+    crate::chat_procs::started_of(u32::try_from(pid).ok()?)
 }
 
-/// Written by a server before the marks of the kernel: a date, with its spaces.
+/// Written by an earlier server: a date, with its spaces.
 pub(super) fn is_lstart(stored: &str) -> bool {
     stored.contains(' ')
 }
 
-/// The same question in the words of `stored`, which an earlier server may have written.
-pub(super) fn pid_start_like(pid: i64, stored: &str) -> Option<String> {
-    if is_lstart(stored) { lstart(pid) } else { pid_start_time(pid) }
-}
-
-/// `ps -o lstart=`.
-fn lstart(pid: i64) -> Option<String> {
+/// `ps -o lstart=` in `zone`, or as this server would have written it.
+fn lstart(pid: i64, zone: Option<&str>) -> Option<String> {
     let mut ps = Command::new("ps");
     ps.args(["-o", "lstart=", "-p", &pid.to_string()]);
+    if let Some(zone) = zone {
+        ps.env("LC_ALL", "C").env("TZ", zone);
+    }
     let out = output_within(ps, Duration::from_secs(3))?;
     Some(out.trim().to_string()).filter(|s| !s.is_empty())
 }
+
+/// The seconds a date of `ps` stands for, read as if it were UTC.
+fn seconds_of(date: &str) -> Option<i64> {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let words: Vec<&str> = date.split_whitespace().collect();
+    let [_, month, day, time, year] = words[..] else { return None };
+    let month = MONTHS.iter().position(|name| *name == month)? + 1;
+    parse_iso_ms(&format!("{year}-{month:02}-{day:0>2}T{time}.000Z")).map(|ms| ms / 1000)
+}
+
+/// Whether `pid` is the process an earlier server dated `stored`. That date is in the zone the
+/// computer was in, and nobody wrote which. So another zone is believed only when the two dates
+/// are apart by what zones are apart, and the process started when its row did (`started_at`,
+/// which is UTC): whoever took the pid since started later.
+pub(super) fn dated_as(pid: i64, stored: &str, started_at: &str) -> bool {
+    if lstart(pid, None).is_some_and(|live| live == stored) {
+        return true;
+    }
+    let live = lstart(pid, Some("UTC")).as_deref().and_then(seconds_of);
+    let (Some(live), Some(written), Some(row)) = (live, seconds_of(stored), parse_iso_ms(started_at)) else { return false };
+    let apart = written - live;
+    // Zones go by quarters of an hour, from UTC-12 to UTC+14. Two seconds: Linux dates a start by the clock of now.
+    let zone = (apart + QUARTER / 2).div_euclid(QUARTER) * QUARTER;
+    (apart - zone).abs() <= 2 && (-12 * 3600..=14 * 3600).contains(&zone) && (live - row / 1000).abs() <= ROW_SLACK
+}
+
+const QUARTER: i64 = 15 * 60;
+/// A row is written just before its process starts; a loaded computer takes its time.
+const ROW_SLACK: i64 = 60;
 
 /// `readoptVerdict`: true to adopt. A pid alone is not an identity.
 pub fn readopt_verdict(pid: Option<i64>, lstart: Option<&str>, probe: impl Fn(i64) -> Option<String>) -> bool {
@@ -73,17 +101,14 @@ mod tests {
     /// @covers PROC-CLOCK-02
     #[cfg(unix)]
     #[test]
-    fn a_row_of_an_earlier_server_is_read_in_its_own_words() {
+    fn a_process_is_known_by_what_the_kernel_says() {
         let pid = i64::from(std::process::id());
-        let (date, now) = (lstart(pid).expect("ps"), pid_start_time(pid).expect("a mark"));
-        assert!(is_lstart(&date));
-        assert_eq!(is_lstart(&now), !cfg!(target_os = "linux"), "{now}");
-        for stored in [&date, &now] {
-            assert!(readopt_verdict(Some(pid), Some(stored), |pid| pid_start_like(pid, stored)), "{stored}");
-        }
-        for another in ["Mon Jan  5 10:00:00 2026", "cfb9b65c.1"] {
-            assert!(!readopt_verdict(Some(pid), Some(another), |pid| pid_start_like(pid, another)), "{another}");
-        }
+        let (date, now) = (lstart(pid, None).expect("ps"), pid_start_time(pid).expect("a mark"));
+        assert!(is_lstart(&date) && !is_lstart(&now), "{date} / {now}");
+        assert!(readopt_verdict(Some(pid), Some(&now), pid_start_time));
+        assert!(!readopt_verdict(Some(pid), Some("cfb9b65c.1"), pid_start_time));
+        assert_eq!(seconds_of("Thu Jan  1 00:01:40 1970"), Some(100));
+        assert_eq!(seconds_of("Sab Gen  3 00:01:40 1970"), None);
     }
 }
 

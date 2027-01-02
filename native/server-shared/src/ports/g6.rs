@@ -78,11 +78,6 @@ pub trait TerminalRoster {
     fn child_phase(&self, id: &str) -> Option<Value>;
 }
 
-/// `worktreeStore.getByAbsPath(cwd)?.branchName` (card of the worktrees).
-pub trait WorktreeBranches: Send + Sync {
-    fn branch_at(&self, abs_path: &str) -> Result<Option<String>, String>;
-}
-
 /// `shared/board-questions.ts` (`pendingQuestionComment`).
 pub trait BoardQuestions: QuestionBlocks {
     /// The `content` of the pending question comment.

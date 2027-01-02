@@ -62,7 +62,31 @@ pub fn green_head(github: &dyn GithubPulls, repo_path: &str, branch: &str, tip: 
     (!state.checks_pending && state.checks_green).then(|| tip.to_string())
 }
 
+/// Publishes `tip` on the branch of its open pull request, so that the checks run on it. `None`:
+/// there is no pull request, `tip` is already its head, or no check ever passed there and there
+/// would be nothing to wait for.
+pub fn measure_again(github: &dyn GithubPulls, repo_path: &str, branch: &str, tip: &str) -> Option<Result<(), String>> {
+    let repo = github.repo(repo_path).ok()?;
+    let pr = github.open_pull_request(repo_path, &repo, branch).ok()??;
+    if pr.head_ref_oid.as_deref() == Some(tip) {
+        return None;
+    }
+    let state = github.pull_request_state(repo_path, &repo, pr.number).ok()?;
+    if !state.checks_pending && !state.checks_green {
+        return None;
+    }
+    Some(match github.push(repo_path, tip, branch, pr.head_ref_oid.as_deref()) {
+        Ok(Pushed::Pushed) => Ok(()),
+        Ok(Pushed::NonFastForward) => Err(format!("{branch} si è mosso su origin durante il land")), // allow-italian: shown on the card
+        Err(error) => Err(error),
+    })
+}
+
 impl LandingSteps for CrateSteps {
+    fn measure_again(&self, repo: &str, branch: &str, tip: &str) -> Answer<Option<Result<(), String>>> {
+        Ok(measure_again(self.github.as_ref(), repo, branch, tip))
+    }
+
     fn green_pull_request_head(&self, repo: &str, branch: &str, tip: &str) -> Answer<Option<String>> {
         Ok(green_head(self.github.as_ref(), repo, branch, tip))
     }

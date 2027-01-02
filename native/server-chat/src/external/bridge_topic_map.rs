@@ -48,10 +48,6 @@ fn field<'a>(value: &'a Value, name: &str) -> Option<&'a str> {
     .filter(|s| !s.is_empty())
 }
 
-pub fn parse_bridge_topic_map(text: &str) -> HashMap<String, Vec<String>> {
-    serde_json::from_str(text).map(|data| invert(&data)).unwrap_or_default()
-}
-
 fn invert(data: &Value) -> HashMap<String, Vec<String>> {
     let mut out: HashMap<String, Vec<String>> = HashMap::new();
     for (key, value) in entries(data) {

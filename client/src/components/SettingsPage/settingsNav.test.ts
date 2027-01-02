@@ -59,6 +59,11 @@ describe('SETPAGE-02: the search finds a setting by what the person wants', () =
     expect(searchSettings('agents', en).map((h) => h.id)).toContain('providers');
   });
 
+  test('SETPAGE-02h: a setting this installation does not draw is not a result', () => {
+    expect(searchSettings('cestino', it).find((h) => h.id === 'removedFolders')).toMatchObject({ section: 'agents' });
+    expect(searchSettings('cestino', it, ['removedFolders']).map((h) => h.id)).not.toContain('removedFolders');
+  });
+
   test('SETPAGE-02g: both languages name every setting and its synonyms', () => {
     for (const s of SETTINGS) {
       for (const catalogue of [SETTINGS_IT, SETTINGS_EN]) {

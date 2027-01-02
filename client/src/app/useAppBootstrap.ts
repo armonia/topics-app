@@ -1,6 +1,7 @@
 import { useState, useEffect, type ComponentType } from 'react';
 import { sweepAskDrafts } from '../components/Chat/askDraft';
 import { initDevBundleReload } from '../lib/devBundleReload';
+import { AGENT_PAGES_HOLD } from '../state/agentPagesInUse';
 import { initDevLayoutProbe } from '../lib/devLayoutProbe';
 import { initDevHeapProbe } from '../lib/devHeapProbe';
 import { initDevStorageProbe } from '../lib/devStorageProbe';
@@ -48,7 +49,7 @@ export function useAppBootstrap(): ComponentType | null {
   // "Ricarica" prompt (DevBundleToast), never an auto-reload under the user.
   // See lib/devBundleReload.ts + lib/chunkReloadGuard.ts.
   useEffect(() => {
-    const offRev = initDevBundleReload();
+    const offRev = initDevBundleReload(AGENT_PAGES_HOLD);
     const offChunk = initChunkReloadGuard();
     return () => { offRev(); offChunk(); };
   }, []);

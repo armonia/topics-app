@@ -92,10 +92,8 @@ pub trait OutboundGatePort: Sync {
     fn last_tool_row(&self, session_key: &str, tool_name: &str) -> Result<Option<crate::server::outbound_gate::ToolRowColumns>, String>;
     /// `deps.paint`.
     fn paint(&self, session_key: &str, tool_call_id: &str, schema: &Value, row_id: Option<&str>) -> Result<(), String>;
-    /// `deps.unattended`.
-    fn unattended(&self, _session_key: &str) -> bool {
-        false
-    }
+    /// `deps.unattended`: nobody opened the turn. No default, or a host that forgets it asks nobody and waits.
+    fn unattended(&self, session_key: &str) -> bool;
     /// `deps.now`, the clock of the lease, in milliseconds.
     fn now(&self) -> f64 {
         topics_server_core::js::now_ms() as f64

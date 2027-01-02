@@ -14,6 +14,7 @@ pub mod disk;
 pub mod fleet;
 pub mod governor;
 pub mod heat;
+pub mod holds;
 pub mod index_budget;
 pub mod job_quota;
 pub mod limit_resume;

@@ -33,7 +33,7 @@ import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { useDispatchBrakes } from '../../state/dispatchBrakes';
 import {
   admissionVerdictText, dispatchLoadReading, gateCoreNumbers, limitDerivation,
-  loadToneClass, loadWordKey, nodeStatusLine, verdictSentence, type DispatchLoadReading,
+  loadToneClass, loadWordKey, nodeStatusLine, removedFoldersSize, verdictSentence, type DispatchLoadReading,
 } from './dispatchLoad';
 import { useQuotaShare } from '../../state/quotaRate';
 import { spendWhy } from './brakeText';
@@ -45,6 +45,8 @@ import { useCardLiveWeights } from '../../state/cardLiveWeights';
 import { fmtCostPct, fmtMem, liveWeightTotal } from './liveWeight';
 import type { DispatchCapacity, GlobalDispatchCap } from '../../lib/board';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
+import { Button } from '../../ui/primitives/Button';
+import { openSettingsPlace } from '../SettingsPage/settingsNav';
 import '../../lib/i18n-card-words';
 /** Heavy checks waiting for a place: the board draws it as a row below the column header, not inside it. */
 export { CheckQueueChip } from './CheckQueueChip';
@@ -180,6 +182,7 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
   const derived = limitDerivation(s);
   const mem = reading.byResources ? memoryLine(cap) : null;
   const verdict = reading.heldBy && cap?.admission ? admissionVerdictText(cap.admission, cap) : null;
+  const removedSize = removedFoldersSize(cap?.admission);
   const agents = agentsLineKey(reading);
   const nodeLine = nodeStatusLine(s.nodes, tr);
   const live = useCardLiveWeights();
@@ -236,6 +239,14 @@ export function DispatchLoadGauge({ onOpenSettings }: { onOpenSettings?: () => v
             <p className={`tabular-nums ${DANGER_TEXT}`} data-testid="dispatch-load-verdict" title={verdict.title}>
               {verdictSentence(verdict, tr, locale)}
             </p>
+          )}
+          {removedSize && (
+            <Button
+              size="sm"
+              className="coarse:min-h-11"
+              testId="dispatch-load-removed-folders"
+              onClick={() => { setOpen(false); openSettingsPlace('agents', 'removedFolders'); }}
+            >{tr('board.dispatch.removedFolders', { size: removedSize })}</Button>
           )}
 
           {/* WHAT IS TRUE BUT NOT READ AT EVERY OPENING: the brake mechanics,

@@ -41,6 +41,7 @@ const DOORS: Array<[method: string, path: string, body: unknown]> = [
   ["POST", "/api/usage/weekly-budgets/nobody/continue", {}],
   ["POST", "/api/home-files/unlock", {}],
   ["POST", "/api/home-files/lock", {}],
+  ["POST", "/api/removed-folders/1700000000000-aaaaaa/delete", {}],
 ];
 
 /** Methods the reading of the sources lists (it errs toward saying more) and no handler serves. */

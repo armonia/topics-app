@@ -198,6 +198,10 @@ pub trait ResourceBlockSource: Send + Sync {
     fn free_disk_gb(&self, path: &str) -> Option<f64>;
     /// `resolveWorktreeDiskFloorGb()` of the settings.
     fn disk_floor_gb(&self) -> f64;
+    /// What Topics' own Trash holds, in GB. Asked only once the disk is short.
+    fn removed_folders_gb(&self) -> f64 {
+        0.0
+    }
     fn memory_owners(&self) -> Vec<MemoryFamily> {
         Vec::new()
     }

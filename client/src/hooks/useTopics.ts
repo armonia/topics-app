@@ -22,11 +22,15 @@ import {
   toListShape,
   upsertTopics,
   removeTopic,
+  sweepArchive,
   vanishedFrom,
   type BucketsKnown,
   type TopicBuckets,
 } from './topicBuckets';
-import { hydrateTopicPreviews } from '../state/topicPreviews';
+import { forgetTopicPreviews } from '../state/topicPreviews';
+import { reopenedOnServer } from '../state/reopenings';
+import { attachArchive, neededTopics, subscribeNeededTopics } from '../state/topicNeeds';
+import { topicBySessionKey } from '../lib/topicList';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
 import { markRowLeaving, topicRowExitKey } from '../lib/rowExit';
 import { isInProject } from '../state/projectRoots';
@@ -48,9 +52,9 @@ import { tNow } from './useT';
  * whole minute and write only what changed (`createTopicsCacheWriter`).
  *
  * And the map is in TWO halves (see `topicBuckets.ts`): the live topics are
- * the boot list and `topics-cache`; the archived ones - 1,535 of 1,554 on the
- * workspace this was measured on - come later, in idle or when a surface asks,
- * and are not cached at all.
+ * the boot list and `topics-cache`; of the archived ones - 1,535 of 1,554 on the
+ * workspace this was measured on - a window holds a sample and the chats somebody
+ * names, and all of them only while a surface searches them. None is cached.
  */
 const TOPICS_CACHE_DEBOUNCE_MS = 2000;
 const liveCacheWriter = createTopicsCacheWriter();
@@ -72,6 +76,11 @@ function dropLegacyArchivedCache(): void {
 }
 
 interface Announced { count: number; last: Map<string, number> }
+
+/** Chats asked by name in one request (the server takes 200). */
+const NAMED_PER_REQUEST = 100;
+/** Archived chats that gather past the last sweep before the next one. */
+const SWEEP_SLACK = 200;
 
 const announcedSince = (announced: Announced, asked: number): string[] =>
   [...announced.last].filter(([, at]) => at > asked).map(([id]) => id);
@@ -95,12 +104,16 @@ function getInitialWorkspaceProjects(): string[] {
   return [];
 }
 
+/** For who waits for the answer and says itself what went wrong. */
+export interface TopicAskOpts { signal?: AbortSignal; onFail?: (err: unknown) => void }
+/** ONE topic by id; `null` when it is gone or the server did not answer. */
+export type EnsureTopic = (id: string, opts?: TopicAskOpts & { reopen?: boolean }) => Promise<Topic | null>;
+
 export function useTopics() {
   const [buckets, setBuckets] = useState<TopicBuckets>(getInitialBuckets);
   const bucketsRef = useRefMirror(buckets);
-  /** Which halves the server has answered for at least once (see persistBuckets). */
+  /** Whether the live list was answered once (see persistBuckets), and whether the WHOLE archive is in memory now. */
   const knownRef = useRef<BucketsKnown>({ live: false, archived: false });
-  const archivedLoadRef = useRef<Promise<void> | null>(null);
   const archiveScheduledRef = useRef(false);
   const [workspaceProjects, setWorkspaceProjects] = useState<string[]>(getInitialWorkspaceProjects);
   const [worktreeRoots, setWorktreeRoots] = useState<Record<string, string>>({});
@@ -118,81 +131,196 @@ export function useTopics() {
 
   /** The one map every consumer reads: both halves, one lookup. */
   const topics = useMemo(() => mergeBuckets(buckets), [buckets]);
+  const mergedRef = useRefMirror(topics);
+
+  /** Chats being reopened by this window: an answer read before the server did it must not close their tab. */
+  const reopeningRef = useRef(new Map<string, number>());
+  const askLaterRef = useRef<() => void>(() => {});
+  const whileReopening = useCallback(async <T,>(id: string, work: () => Promise<T>): Promise<T> => {
+    const open = reopeningRef.current;
+    open.set(id, (open.get(id) ?? 0) + 1);
+    try {
+      return await work();
+    } catch (err) {
+      // `lookUp` left it alone until now. It asks again, but not at once: the server has just refused.
+      askLaterRef.current();
+      throw err;
+    } finally {
+      const left = (open.get(id) ?? 1) - 1;
+      if (left > 0) open.set(id, left); else open.delete(id);
+      // Newer than any list asked for before now.
+      const announced = announcedRef.current;
+      announced.last.set(id, ++announced.count);
+    }
+  }, []);
 
   /**
    * ONE topic, from the map or from the server. The map is the live list plus
-   * whatever of the archive has arrived; a link, a notification or a tab can
-   * name a closed chat before that, and `GET /api/topics/:id` answers for any
-   * one of them. `reopen` is the 2-state model's "open": an archived topic is
-   * unarchived on the server BEFORE it enters the map, so the validation that
-   * evicts archived tabs never sees it archived. `null` when the topic is
-   * gone (404) or the server did not answer.
+   * a part of the archive; a link, a notification or a tab can name any closed
+   * chat, and `GET /api/topics/:id` answers for any one of them. `reopen` is the
+   * 2-state model's "open": an archived topic is unarchived on the server BEFORE
+   * it enters the map, so the validation that evicts archived tabs never sees it
+   * archived. The coordinator lives archived by design, and is never unarchived.
+   * `null` when the topic is gone (404) or the server did not answer.
    */
-  const ensureTopic = useCallback(async (id: string, opts?: { reopen?: boolean }): Promise<Topic | null> => {
+  const ensureTopic: EnsureTopic = useCallback(async (id, opts) => {
     const known = bucketsRef.current.live[id] ?? bucketsRef.current.archived[id];
     if (known) return known;
+    const read = async (): Promise<Topic> => {
+      const topic = toListShape(await topicsApi.get(id, opts?.signal));
+      return opts?.reopen && topic.archived && !topic.isGlobalOrchestrator ? toListShape(await topicsApi.archive(id, false, opts.signal)) : topic;
+    };
     try {
-      let topic = toListShape(await topicsApi.get(id));
-      if (opts?.reopen && topic.archived) topic = toListShape(await topicsApi.archive(id, false));
+      const topic = await (opts?.reopen ? whileReopening(id, read) : read());
       setBuckets(prev => upsertTopics(prev, [topic]));
       return topic;
     } catch (err) {
       console.warn(`Topic ${id} could not be resolved:`, err);
+      opts?.onFail?.(err);
       return null;
     }
-  }, [bucketsRef]);
+  }, [bucketsRef, whileReopening]);
 
   /**
-   * The archive, once. Deduplicated: every surface that needs the archived
-   * topics (the sidebar's archived section, the search palette, the idle load
-   * after boot) calls this and the first call is the only request.
-   *
-   * Their SUBLINES come from here too. `/api/topics/previews` no longer
-   * carries the archive at boot, and an archived row draws the same preview an
-   * open one draws: this is the one place that knows the archive is being
-   * asked for, so the previews follow the rows instead of needing a second
-   * rule about when the archived section opens.
+   * Puts an answer about archived chats in the map, leaving alone what moved
+   * while it travelled: a chat announced since, or one this window is reopening.
    */
-  const ensureArchivedTopics = useCallback((): Promise<void> => {
-    if (knownRef.current.archived) return Promise.resolve();
-    if (archivedLoadRef.current) return archivedLoadRef.current;
-    const load = (async () => {
-      try {
-        const asked = announcedRef.current.count;
-        const data = await topicsApi.getArchived();
-        knownRef.current.archived = true;
-        const newer = announcedSince(announcedRef.current, asked);
-        setBuckets(prev => keepAnnounced(replaceArchived(prev, data.topics), prev, newer));
-        // The whole topic set is known now: a history whose topic is not in it
-        // belongs to a deleted topic (see `browserHistoryPrune.ts`).
-        pruneBrowserHistory(new Set([...Object.keys(bucketsRef.current.live), ...Object.keys(data.topics)]));
-        // Best-effort and after the rows: a preview that does not arrive
-        // leaves a mute subline, a list that does not arrive leaves no row.
-        void hydrateTopicPreviews({ archived: true });
-      } catch (err) {
-        console.error('Failed to load archived topics:', err);
-        // ONCE ONLY, AND THAT ONCE WENT BADLY.
-        //
-        // `knownRef.archived` stays false, so whoever ASKS for the archive
-        // (the sidebar's archived section, the search palette) retries by
-        // itself. But the boot load is nobody's question: it comes from
-        // `loadTopics` behind `archiveScheduledRef`, which was raised for good
-        // on the first attempt. Lowering it here is what makes the round
-        // repeatable, and what repeats it is `loadTopics` - the mount, and
-        // every return of the socket (`useReconnectCatchUp`).
-        //
-        // ON THE SOCKET'S RETURN, NEVER ON A TIMER: this list weighs a
-        // measured 872 KB (1,535 archived rows out of 1,554), and it is the
-        // load the first frame was deliberately moved away from. A poll would
-        // put it back on the boot through the service entrance.
-        archiveScheduledRef.current = false;
-      } finally {
-        archivedLoadRef.current = null;
-      }
-    })();
-    archivedLoadRef.current = load;
-    return load;
-  }, [bucketsRef]);
+  const settle = useCallback((asked: number, put: (prev: TopicBuckets) => TopicBuckets, along?: () => void) => {
+    whenArrivalsOpen(() => {
+      const newer = announcedSince(announcedRef.current, asked);
+      const reopening = [...reopeningRef.current.keys()];
+      setBuckets(prev => {
+        const next = keepAnnounced(put(prev), prev, [...newer, ...reopening]);
+        return reopening.filter((id) => !(id in prev.live) && !(id in prev.archived)).reduce(removeTopic, next);
+      });
+      along?.();
+    });
+  }, []);
+
+  // Who waits for the archive is told once it is DRAWN: told when it lands, a search would
+  // draw one frame that waits for nothing and finds nothing. The count commits with it.
+  const [arrivals, setArrivals] = useState(0);
+  const onArrivalRef = useRef<(() => void) | null>(null);
+  useEffect(() => { onArrivalRef.current?.(); onArrivalRef.current = null; }, [arrivals]);
+
+  /** The whole archive, while a surface searches it (`state/topicNeeds.ts`). */
+  const loadArchive = useCallback(async (): Promise<boolean> => {
+    try {
+      const asked = announcedRef.current.count;
+      const data = await topicsApi.getArchived();
+      knownRef.current.archived = true;
+      await new Promise<void>((drawn) => {
+        onArrivalRef.current = drawn;
+        settle(asked, prev => replaceArchived(prev, data.topics), () => setArrivals((n) => n + 1));
+      });
+      // The whole topic set is known now: a history whose topic is not in it
+      // belongs to a deleted topic (see `browserHistoryPrune.ts`).
+      pruneBrowserHistory(new Set([...Object.keys(bucketsRef.current.live), ...Object.keys(data.topics)]));
+      return true;
+    } catch (err) {
+      console.error('Failed to load archived topics:', err);
+      return false;
+    }
+  }, [bucketsRef, settle]);
+
+  const sweptRef = useRef(0);
+  const sweep = useCallback(() => {
+    knownRef.current.archived = false;
+    setBuckets(prev => {
+      const next = sweepArchive(prev, neededTopics());
+      sweptRef.current = Object.keys(next.archived).length;
+      return next;
+    });
+  }, []);
+  useEffect(() => attachArchive({ load: loadArchive, drop: sweep }), [loadArchive, sweep]);
+
+  // What left the archive takes its preview with it. And chats closed one by one,
+  // here or elsewhere, gather in it: past a few hundred they are swept too.
+  const archivedBefore = useRef(buckets.archived);
+  useEffect(() => {
+    const before = archivedBefore.current;
+    archivedBefore.current = buckets.archived;
+    if (before === buckets.archived) return;
+    forgetTopicPreviews(Object.keys(before).filter((id) => !(id in buckets.archived) && !(id in buckets.live)));
+    if (!knownRef.current.archived && Object.keys(buckets.archived).length > sweptRef.current + SWEEP_SLACK) sweep();
+  }, [buckets, sweep]);
+
+  /**
+   * What stands for the archive the rest of the time. ONCE, after the first frame,
+   * and again with the next `loadTopics` (the mount, every return of the socket)
+   * when it did not arrive: never on a timer, the boot was freed of this on purpose.
+   */
+  const loadSample = useCallback(async (): Promise<void> => {
+    try {
+      const asked = announcedRef.current.count;
+      const data = await topicsApi.getArchiveSample();
+      // `sweepArchive` after: a server that does not know the sample sends the whole archive.
+      settle(asked, prev => {
+        const next = upsertTopics(prev, Object.values(data.topics));
+        if (data.part || knownRef.current.archived) { sweptRef.current = Object.keys(next.archived).length; return next; }
+        const swept = sweepArchive(next, neededTopics());
+        sweptRef.current = Object.keys(swept.archived).length;
+        return swept;
+      });
+    } catch (err) {
+      console.error('Failed to load the archive sample:', err);
+      archiveScheduledRef.current = false;
+    }
+  }, [settle]);
+
+  /**
+   * The chats somebody names and the map does not hold: an open tab, a pin, a lit
+   * chat, the parent of a live one. A closed one enters the archived half, and
+   * its tab closes there (`usePanelLifecycle`, validation). What the server did not
+   * answer stays unknown, and an unknown chat keeps its tab: only an answer closes it.
+   */
+  const lookupRef = useRef({ asking: new Set<string>(), gone: new Set<string>(), refused: false, failures: 0, timer: null as ReturnType<typeof setTimeout> | null });
+  const lookUpRef = useRef<() => void>(() => {});
+  const lookUp = useCallback((also: readonly string[] = []) => {
+    const look = lookupRef.current;
+    // Before the live list, every open tab would look unknown.
+    if (!knownRef.current.live || look.timer || look.refused) return;
+    const held = bucketsRef.current;
+    const map = mergedRef.current;
+    const has = (name: string) => name in held.live || name in held.archived || !!topicBySessionKey(map, name);
+    const names = new Set([...neededTopics(), ...also]);
+    for (const t of Object.values(held.live)) {
+      const parent = t.subagentOf ?? t.adoptedBy;
+      if (parent) names.add(parent);
+    }
+    // One being reopened would answer «archived», which is not taken in while it is: asked
+    // again at each answer, it was a request and a redraw every 10 ms until the server was done.
+    const reopening = reopeningRef.current;
+    const missing = [...names].filter((name) => !look.asking.has(name) && !look.gone.has(name) && !reopening.has(name) && !has(name));
+    for (let i = 0; i < missing.length; i += NAMED_PER_REQUEST) {
+      const batch = missing.slice(i, i + NAMED_PER_REQUEST);
+      for (const name of batch) look.asking.add(name);
+      const asked = announcedRef.current.count;
+      void topicsApi.getNamed(batch).then((found) => {
+        look.failures = 0;
+        if (!found) { look.refused = true; return; }
+        const list = Object.values(found);
+        const answered = new Set(list.flatMap((t) => [t.id, t.sessionKey]));
+        for (const name of batch) if (!answered.has(name)) look.gone.add(name);
+        if (list.length > 0) settle(asked, prev => upsertTopics(prev, list));
+      }, (err: unknown) => {
+        console.warn('Chats could not be looked up:', err);
+        askLaterRef.current();
+      }).finally(() => { for (const name of batch) look.asking.delete(name); });
+    }
+  }, [bucketsRef, mergedRef, settle]);
+  useEffect(() => {
+    askLaterRef.current = () => {
+      const look = lookupRef.current;
+      look.timer ??= setTimeout(() => { look.timer = null; lookUpRef.current(); }, topicsRetryDelayMs(look.failures++));
+    };
+  }, []);
+  useEffect(() => { lookUpRef.current = lookUp; lookUp(); }, [buckets, lookUp]);
+  useEffect(() => subscribeNeededTopics(() => lookUp()), [lookUp]);
+  useEffect(() => {
+    const look = lookupRef.current;
+    return () => { if (look.timer) clearTimeout(look.timer); };
+  }, []);
 
   /**
    * The retry waiting to fire, and how many have failed in a row before it.
@@ -234,10 +362,16 @@ export function useTopics() {
       // The server answered: the retry ladder starts over, so the next failure
       // waits three seconds and not a minute.
       retryAttemptRef.current = 0;
+      // The server answers again: what was given up on, or waits for its retry, is asked now.
+      const look = lookupRef.current;
+      look.gone.clear();
+      look.refused = false;
+      look.failures = 0;
+      if (look.timer) { clearTimeout(look.timer); look.timer = null; }
       // A live topic that is in neither half of the fresh list was archived on
-      // another device while this one was disconnected, or deleted. Asked for
-      // one by one - usually none - only once the archive is loaded: before
-      // that the archive load itself brings them.
+      // another device while this one was disconnected, or deleted. While a search
+      // holds the whole archive it is asked for, or the search would miss it; the
+      // rest of the time only a chat somebody names matters, and `lookUp` asks it.
       const vanished = knownRef.current.archived ? vanishedFrom(bucketsRef.current, data.topics) : [];
       const apply = () => {
         const newer = announcedSince(announcedRef.current, asked);
@@ -249,7 +383,7 @@ export function useTopics() {
       const { live, archived } = bucketsRef.current;
       if (Object.keys(data.topics).some((id) => !live[id] && !archived[id])) whenArrivalsOpen(apply);
       else apply();
-      for (const id of vanished) void ensureTopic(id);
+      if (vanished.length > 0) lookUp(vanished);
       if (data.worktreeRoots) setWorktreeRoots(data.worktreeRoots);
       if (data.workspaceProjects) {
         setWorkspaceProjects(data.workspaceProjects);
@@ -259,7 +393,7 @@ export function useTopics() {
       // boot path and every WS reconnect, and 99% of the rows are archived.
       if (!archiveScheduledRef.current) {
         archiveScheduledRef.current = true;
-        whenIdle(() => { void ensureArchivedTopics(); });
+        whenIdle(() => { void loadSample(); });
       }
     } catch (err: unknown) {
       console.error('Failed to load topics:', err);
@@ -310,7 +444,7 @@ export function useTopics() {
     } finally {
       setLoading(false);
     }
-  }, [bucketsRef, ensureTopic, ensureArchivedTopics]);
+  }, [bucketsRef, lookUp, loadSample]);
 
   const createTopic = useCallback(async (data: CreateTopicRequest): Promise<Topic | null> => {
     try {
@@ -338,13 +472,14 @@ export function useTopics() {
     }
   }, []);
 
-  const archiveTopic = useCallback(async (id: string, archived: boolean = true): Promise<boolean> => {
+  const archiveTopic = useCallback(async (id: string, archived: boolean = true, opts?: TopicAskOpts): Promise<boolean> => {
+    const before = bucketsRef.current.live[id] ?? bucketsRef.current.archived[id];
+    const stamp = new Date().toISOString();
     // The flag flip moves the topic from one half to the other: `upsertTopics`
     // reads the flag and does the move, optimistic and reconciled alike.
-    const flip = (prev: TopicBuckets, to: boolean): TopicBuckets => {
+    const flip = (prev: TopicBuckets, to: boolean, when: (t: Topic) => boolean = () => true): TopicBuckets => {
       const topic = prev.live[id] ?? prev.archived[id];
-      if (!topic) return prev;
-      return upsertTopics(prev, [{ ...topic, archived: to, updatedAt: new Date().toISOString() }]);
+      return topic && when(topic) ? upsertTopics(prev, [{ ...topic, archived: to, updatedAt: stamp }]) : prev;
     };
     try {
       setError(null);
@@ -353,18 +488,20 @@ export function useTopics() {
       if (archived) markRowLeaving(topicRowExitKey(id));
       // Optimistic update: immediately set archived flag to prevent count flash
       setBuckets(prev => flip(prev, archived));
-      const topic = await topicsApi.archive(id, archived);
+      const topic = await (archived ? topicsApi.archive(id, true) : whileReopening(id, () => topicsApi.archive(id, false, opts?.signal)));
       // Reconcile with server response
       setBuckets(prev => upsertTopics(prev, [topic]));
       return true;
     } catch (err) {
       console.error('Failed to archive topic:', err);
-      // Rollback optimistic update on failure
-      setBuckets(prev => flip(prev, !archived));
-      setError(err instanceof Error ? err.message : tNow('topics.archiveFailed'));
+      // Rollback to what it was, and not to the opposite of what was asked: a chat that was
+      // open already became archived here alone. What the server said meanwhile stays.
+      setBuckets(prev => flip(prev, before?.archived ?? !archived, (t) => t.updatedAt === stamp));
+      if (opts?.onFail) opts.onFail(err);
+      else setError(err instanceof Error ? err.message : tNow('topics.archiveFailed'));
       return false;
     }
-  }, []);
+  }, [bucketsRef, whileReopening]);
 
   /** `false` when refused; a restore answers with what the archive had been told to `remember`. */
   const archiveProject = useCallback(async (projectPath: string, archived: boolean = true, closedTabs: ClosedTabRecord[] = [], remember?: unknown): Promise<false | { remember?: unknown }> => {
@@ -463,12 +600,18 @@ export function useTopics() {
   }, [buckets]);
 
   // Apply a topic update from WebSocket (cross-window sync). The flag decides
-  // the half: a `topic:archived` for a chat closed elsewhere moves it over.
+  // the half: a `topic:archived` for a chat closed elsewhere moves it over. News of
+  // a closed chat this window does not hold is nobody's: it is not taken in.
   const applyTopicFromWS = useCallback((topic: Topic) => {
+    if (!topic.archived) reopenedOnServer(topic.id);
     whenArrivalsOpen(() => {
       const announced = announcedRef.current;
       announced.last.set(topic.id, ++announced.count);
-      setBuckets(prev => upsertTopics(prev, [topic]));
+      lookupRef.current.gone.delete(topic.id);
+      lookupRef.current.gone.delete(topic.sessionKey);
+      const needed = neededTopics();
+      const wanted = !topic.archived || knownRef.current.archived || needed.has(topic.id) || needed.has(topic.sessionKey);
+      setBuckets(prev => (wanted || topic.id in prev.live || topic.id in prev.archived ? upsertTopics(prev, [topic]) : prev));
     });
   }, []);
 
@@ -497,6 +640,5 @@ export function useTopics() {
     linkTopics,
     unlinkTopics,
     ensureTopic,
-    ensureArchivedTopics,
   };
 }

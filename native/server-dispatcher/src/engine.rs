@@ -344,12 +344,6 @@ impl Handle {
         let task = task_id.to_string();
         self.call(move |e| e.defer_wait(&task, wait)).unwrap_or_else(|| Err(PortError::new("dispatcher stopped")))
     }
-
-    /// `onProjectResumed`: a person pressed "Continua" on a paused project.
-    pub fn project_resumed(&self, project_id: &str) {
-        let id = project_id.to_string();
-        self.call(move |e| e.on_project_resumed(&id));
-    }
 }
 
 impl Dispatch for Handle {
@@ -552,6 +546,11 @@ impl Dispatch for Handle {
 
     fn busy_turns(&self) -> Vec<Run> {
         self.call(|e| e.busy_turns()).unwrap_or_default()
+    }
+
+    fn node_run_doing(&self, task_id: &str) -> Option<Value> {
+        let id = task_id.to_string();
+        self.call(move |e| e.node_run_doing(&id)).unwrap_or_default()
     }
 
     fn node_runs_on(&self, machine_id: &str) -> Vec<Run> {

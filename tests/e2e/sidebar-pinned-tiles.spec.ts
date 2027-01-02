@@ -1,10 +1,10 @@
 /**
- * @covers PINTILE-01 @covers PINTILE-02 @covers PINTILE-03
+ * @covers PINTILE-01 @covers PINTILE-02 @covers PINTILE-03 @covers SIDEBAR-HYDRATE-01
  */
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import fs from "node:fs";
 import { E2E_BASE } from "./helpers/test-server";
-import { createTopic, deleteTopic, putAgentOnCard } from "./helpers/api-fixtures";
+import { askPersonOnCard, createTopic, deleteTopic, putAgentOnCard } from "./helpers/api-fixtures";
 import { waitForLayoutSettled } from "./helpers/layout";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot } from "./helpers/file-project";
@@ -56,6 +56,31 @@ async function setPins(page: Page, ids: string[], layout?: string[][]): Promise<
 async function gotoSidebar(page: Page): Promise<void> {
   await page.goto("/");
   await page.waitForSelector('[aria-label="Topics sidebar"]', { state: "visible", timeout: 15000 });
+}
+
+async function serverPins(page: Page): Promise<string[]> {
+  const res = await page.request.get(`${E2E_BASE}/api/ui-state/sidebar-state`);
+  const env = await res.json();
+  return (env?.value ?? env)?.pinnedItems ?? [];
+}
+
+/** Reloads the page with the first read of the sidebar state held back. The
+ *  column is drawn from the local cache meanwhile. Returns the release. */
+async function reloadHoldingSidebarState(page: Page): Promise<() => Promise<void>> {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/ui-state/sidebar-state", async (route) => {
+    if (route.request().method() === "GET") await held;
+    await route.continue();
+  });
+  const asked = page.waitForRequest((r) => r.url().endsWith("/api/ui-state/sidebar-state") && r.method() === "GET");
+  await page.reload();
+  await asked;
+  return async () => {
+    const answered = page.waitForResponse((r) => r.url().endsWith("/api/ui-state/sidebar-state") && r.request().method() === "GET");
+    release();
+    await (await answered).finished();
+  };
 }
 
 /** The review and in-progress numbers the Board row paints (0 when it draws none). */
@@ -756,10 +781,7 @@ test.describe("Sidebar — tessere fissate", () => {
     // Un fissato serve solo a far esistere la griglia su cui lasciar cadere.
     await page.request.put(`${E2E_BASE}/api/ui-state/panels`, { data: { openPanels: [t.id] } });
     await setPins(page, [gia.id]);
-    // A pin made before the server's first answer is overwritten by it (useSidebarState): the gesture waits for that answer.
-    const known = page.waitForResponse((r) => r.url().includes("/api/ui-state/sidebar-state") && r.request().method() === "GET");
     await gotoSidebar(page);
-    await (await known).finished();
     await expect(tiles(page)).toHaveCount(1, { timeout: 15000 });
     await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
     await expect(page.locator(`[data-pane-id="${t.id}"]`).first()).toBeVisible({ timeout: 10000 });
@@ -789,6 +811,61 @@ test.describe("Sidebar — tessere fissate", () => {
         return (v?.pinnedItems ?? []).includes(t.id);
       }, { timeout: 15000 })
       .toBe(true);
+  });
+
+  test("TILE-9b: a tab pinned before the first server answer stays pinned and is saved", async ({ page, request }) => {
+    const t = await createTopic(request, `E2E-EarlyPin-${Date.now()}`);
+    const seed = await createTopic(request, `E2E-EarlyPinSeed-${Date.now()}`);
+    created.push(t.id, seed.id);
+    await page.request.put(`${E2E_BASE}/api/ui-state/panels`, { data: { openPanels: [t.id] } });
+    await setPins(page, [seed.id]);
+    await gotoSidebar(page);
+    await expect(tiles(page)).toHaveCount(1, { timeout: 15000 });
+
+    const release = await reloadHoldingSidebarState(page);
+    await expect(tiles(page)).toHaveCount(1, { timeout: 15000 });
+    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+    await expect(page.locator(`[data-pane-id="${t.id}"]`).first()).toBeVisible({ timeout: 10000 });
+    await page.evaluate((paneId) => {
+      const tab = document.querySelector(`[data-pane-id="${paneId}"]`) as HTMLElement | null;
+      const grid = document.querySelector('[data-testid="sidebar-pinned-section"]') as HTMLElement | null;
+      if (!tab || !grid) throw new Error("tab or grid missing");
+      const dt = new DataTransfer();
+      tab.dispatchEvent(new DragEvent("dragstart", { dataTransfer: dt, bubbles: true }));
+      grid.dispatchEvent(new DragEvent("dragover", { dataTransfer: dt, bubbles: true, cancelable: true }));
+      grid.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+      tab.dispatchEvent(new DragEvent("dragend", { dataTransfer: dt, bubbles: true }));
+    }, t.id);
+    await expect(tiles(page)).toHaveCount(2, { timeout: 10000 });
+    expect(await serverPins(page), "nothing is written while the read is held").toEqual([seed.id]);
+
+    await release();
+    await expect.poll(() => serverPins(page), { timeout: 15000 }).toEqual([seed.id, t.id]);
+    await expect(tiles(page)).toHaveCount(2);
+  });
+
+  test("TILE-9c: a pin removed before the first server answer stays removed and is saved", async ({ page, request }) => {
+    const gone = await createTopic(request, `E2E-EarlyUnpin-${Date.now()}`);
+    const kept = await createTopic(request, `E2E-EarlyUnpinKept-${Date.now()}`);
+    const elsewhere = await createTopic(request, `E2E-EarlyUnpinElsewhere-${Date.now()}`);
+    created.push(gone.id, kept.id, elsewhere.id);
+    await setPins(page, [gone.id, kept.id]);
+    await gotoSidebar(page);
+    await expect(tiles(page)).toHaveCount(2, { timeout: 15000 });
+
+    const release = await reloadHoldingSidebarState(page);
+    await expect(tiles(page)).toHaveCount(2, { timeout: 15000 });
+    await waitForLayoutSettled(page, '[aria-label="Topics sidebar"]');
+    await page.locator(`[data-pinned-tile="${gone.id}"]`).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Togli pin" }).click(); // allow-italian: the label under test
+    await expect(page.locator(`[data-pinned-tile="${gone.id}"]`)).toHaveCount(0);
+    // Another device pins something meanwhile: the held answer carries it.
+    await setPins(page, [gone.id, kept.id, elsewhere.id]);
+
+    await release();
+    await expect.poll(() => serverPins(page), { timeout: 15000 }).toEqual([kept.id, elsewhere.id]);
+    await expect(page.locator(`[data-pinned-tile="${gone.id}"]`)).toHaveCount(0);
+    await expect(tiles(page)).toHaveCount(2);
   });
 
   test("TILE-10: riordinare dentro una riga mostra l'anteprima, non solo il risultato", async ({ page, request }) => {
@@ -1113,6 +1190,8 @@ test.describe("Sidebar — il ritmo verticale del blocco fissati", () => {
         expect(res.ok()).toBe(true);
         const { id } = (await res.json()) as { id: string };
         creati.push(id);
+        // A card in review waits for the person only with a question that is theirs (`whyNotPerson`).
+        if (status === "review") await askPersonOnCard(request, "_none", id, "Va bene la pagina nuova?");
         if (status !== "in_progress") continue;
         await putAgentOnCard(request, id);
         // The page is open, and that route tells no window: an edit of the card does.

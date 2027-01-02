@@ -12,7 +12,6 @@ mod warm_lister;
 pub mod reaper;
 pub mod reaper_rules;
 pub mod shell_text;
-pub mod snapshot;
 pub mod spawn;
 mod sys;
 pub mod tree;

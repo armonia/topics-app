@@ -98,7 +98,7 @@ export const ROLES: RoleDef[] = [
 ];
 
 export const PERSONAS: Persona[] = [
-  { id: 'attilio', name: 'Attilio', monogram: 'A', color: '#1f2937', role: 'operatore', orgs: ['pontesempio', 'orbit', 'armonia', 'euro'], offices: [], home: '/panoramica', example: false },
+  { id: 'attilio', name: 'Attilio', monogram: 'A', color: '#1f2937', role: 'operatore', orgs: ['pontesempio', 'orbit', 'armonia', 'modello'], offices: [], home: '/panoramica', example: false },
   { id: 'direzione', name: 'Direttore generale (esempio)', monogram: 'DG', color: '#0f766e', role: 'direzione', orgs: ['pontesempio'], offices: [], home: '/panoramica', example: true }, // allow-italian: fixture data, shown as written
   { id: 'legale', name: 'Avvocato dell\'ente (esempio)', monogram: 'AV', color: '#7c3aed', role: 'legale', orgs: ['pontesempio'], offices: ['legale'], home: '/oggi', example: true }, // allow-italian: fixture data, shown as written
   { id: 'protocollo', name: 'Operatore del protocollo (esempio)', monogram: 'OP', color: '#15803d', role: 'protocollo', orgs: ['pontesempio'], offices: ['protocollo'], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
@@ -125,8 +125,8 @@ export const OFFICE_LABEL: Record<Office, string> = {
 
 /** The organizations, as the sidebar groups them (they add up, there is no switcher). */
 export const ORGS: Array<{ id: OrgKey; name: string; monogram: string; color: string }> = [
-  { id: 'pontesempio', name: 'Consorzio di Pontesempio', monogram: 'CN', color: '#15803d' },
-  { id: 'orbit', name: 'VERDEA', monogram: 'SA', color: '#b45309' },
+  { id: 'pontesempio', name: 'Consorzio di Pontesempio', monogram: 'CP', color: '#15803d' },
+  { id: 'orbit', name: 'VERDEA', monogram: 'VE', color: '#b45309' },
   { id: 'armonia', name: 'Armonia', monogram: 'A', color: '#1f2937' },
-  { id: 'euro', name: 'Impianti Modello', monogram: 'EI', color: '#c53030' },
+  { id: 'modello', name: 'Impianti Modello', monogram: 'IM', color: '#c53030' },
 ];

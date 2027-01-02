@@ -13,7 +13,7 @@ UNA LINEA SOLA A DESTRA. Le pillole e gli orari SHALL finire sulla stessa vertic
 con pillole finisce con l'ultima, una senza finisce col suo orario, e le due cose NON SHALL stare insieme. Fa eccezione,
 col dito, la sola riga davanti, che tiene il suo cerchio in fondo.
 
-DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore, chi aspetta (LAYOUT-51) e chi Topics tiene fermo: tutte le
+DUE RIGHE DI TESTO SHALL averle solo chi chiede, chi ha una novità, chi è in errore e chi Topics tiene fermo, mai chi aspetta (LAYOUT-51): tutte le
 altre SHALL stare su una, e che un lavoro è in corso lo dicono i puntini e la linea del tempo sul bordo basso, che non è
 una riga di testo e non cambia l'altezza (KANBAN-WORK-METER-02). L'ALTEZZA SHALL essere una sola per
 ogni riga (cartella, progetto, chat, terminale, pagina), con una riga di testo o con due: 32 px col mouse e 40 col dito.

@@ -629,7 +629,9 @@ nativo per tutti) di `subagent-nativi`; dove si vede, questo requisito.
 
 The end of every turn of a native child SHALL produce one result (SUBAGENT-11)
 read from its chat: the last assistant row of the turn, and the turn's end in
-the turn-end registry. A child's chat SHALL have at most ONE open turn, from
+the turn-end registry. A row the server wrote on its own into the chat, such as
+the note about its preview, SHALL NOT be read as the child's words: it stays in
+the child's chat and the result carries the child's last message. A child's chat SHALL have at most ONE open turn, from
 its start to the first end recorded on the chat. A turn's name is the id of
 the user row it answers: the chat route says it when the turn opens and puts
 it on the ends it records (its finalize, its watchdog, the abort route), and
@@ -1493,8 +1495,8 @@ suoi figli al lavoro.
 - La tab della chat SHALL mostrare quel numero dentro l'anello del loader
   (`pane-tab-agents`, `data-agents`), nell'inchiostro del loader, quando niente le
   chiede la persona; il numero di ciò che chiede la persona SHALL vincere (TABSLOT-02).
-- La riga della sidebar della chat che aspetta i figli SHALL dire «N sottoagenti al
-  lavoro» (BGVIS-10), e l'intestazione della fisarmonica dei sottoagenti SHALL dire
+- La riga della sidebar della chat che aspetta i figli SHALL dire
+  quanti ne aspetta nel suggerimento della clessidra (BGVIS-10), e l'intestazione della fisarmonica dei sottoagenti SHALL dire
   quanti lavorano (`subagents-accordion`, `data-agents`).
 - La riga della striscia di un figlio `awaiting` SHALL essere disegnata al lavoro,
   col loader e il numero dei suoi agenti al lavoro (`data-state="working"`,

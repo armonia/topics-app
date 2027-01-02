@@ -123,31 +123,31 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     counterparty: 'Raggruppamento di professionisti, lotto 1 (esempio)', counterpartyKind: 'Professionisti', // allow-italian: fixture data, shown as written
     object: 'Progettazione, direzione dei lavori, coordinamento della sicurezza e prestazioni accessorie degli interventi del Piano Triennale OO.PP. 2026/2028', // allow-italian: fixture data, shown as written
     value: 945000, valuePeriod: 'totale', start: '2026-11-02', end: '2028-11-01', renewal: { kind: 'opzione', months: 12, noticeDays: 90 }, // allow-italian: fixture data, shown as written
-    status: 'attivo', owner: 'cn-legale', area: 'legale', // allow-italian: fixture data, shown as written
+    status: 'attivo', owner: 'cp-legale', area: 'legale', // allow-italian: fixture data, shown as written
     versions: [
-      { n: 1, author: 'cn-legale', draftedBy: 'agent:ag-contratti', at: '2026-10-14T17:30:00+02:00', reason: "Schema dall'avviso e dal disciplinare di gara", clauses: revise(BASE['ct-ingegneria-lotto1'], { // allow-italian: fixture data, shown as written
+      { n: 1, author: 'cp-legale', draftedBy: 'agent:ag-contratti', at: '2026-10-14T17:30:00+02:00', reason: "Schema dall'avviso e dal disciplinare di gara", clauses: revise(BASE['ct-ingegneria-lotto1'], { // allow-italian: fixture data, shown as written
         'art-2': "L'accordo quadro dura 24 mesi dalla data della firma. Il Consorzio può prorogarlo di ulteriori 12 mesi, dandone comunicazione all'Aggiudicatario almeno 90 giorni prima della scadenza.", // allow-italian: fixture data, shown as written
         'art-3': "Ogni incarico è affidato con un ordinativo del RUP che indica l'intervento, le prestazioni richieste e il compenso, calcolato con il ribasso offerto in gara. L'accordo quadro non obbliga il Consorzio a raggiungere l'importo massimo.", // allow-italian: fixture data, shown as written
         'art-5': "L'importo massimo dell'accordo quadro è pari a euro 945.000,00 oltre IVA e oneri previdenziali. Il compenso di ogni incarico è pagato per stati di avanzamento delle prestazioni, entro 30 giorni dal ricevimento della fattura elettronica, dopo il visto del RUP. L'Aggiudicatario assume gli obblighi di tracciabilità dei flussi finanziari della legge 136/2010.", // allow-italian: fixture data, shown as written
         'art-6': "Per ogni giorno di ritardo nella consegna di un livello di progettazione si applica una penale pari all'1 per mille dell'importo dell'incarico.", // allow-italian: fixture data, shown as written
       }) },
-      { n: 2, author: 'cn-legale', at: '2026-10-30T12:00:00+01:00', reason: 'Accordo quadro firmato', clauses: BASE['ct-ingegneria-lotto1'], signed: true }, // allow-italian: fixture data, shown as written
+      { n: 2, author: 'cp-legale', at: '2026-10-30T12:00:00+01:00', reason: 'Accordo quadro firmato', clauses: BASE['ct-ingegneria-lotto1'], signed: true }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
-      { id: 'ob-ing1-1', clause: 'art-7', version: 2, what: 'Garanzia definitiva e polizza professionale, consegnate prima della firma', owner: 'cn-legale', kind: 'garanzia', due: '2026-10-28', done: true, quote: "Prima della firma l'Aggiudicatario consegna la garanzia definitiva e la polizza di responsabilità civile professionale" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing1-2', clause: 'art-3', version: 2, what: 'Ordinativo del RUP con termine di consegna per ogni incarico', owner: 'cn-tecnico', kind: 'ricorrente', every: 'a ogni incarico', quote: 'il termine di consegna e il compenso' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing1-3', clause: 'art-5', version: 2, what: 'Pagamento degli stati di avanzamento, con il numero di ordinativo in fattura', owner: 'cn-ragioneria', kind: 'ricorrente', every: 'entro 30 giorni dalla fattura, dopo il visto del RUP', quote: 'entro 30 giorni dal ricevimento della fattura elettronica, dopo il visto del RUP' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing1-4', clause: 'art-6', version: 2, what: 'Ritardo nella consegna di un livello di progettazione: 1 per mille al giorno', owner: 'cn-tecnico', kind: 'penale', quote: "si applica una penale pari all'1 per mille dell'importo dell'incarico" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing1-5', clause: 'art-2', version: 2, what: 'Decidere la proroga di 12 mesi', owner: 'cn-legale', kind: 'rinnovo', due: '2028-08-03', quote: 'almeno 90 giorni prima della scadenza' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing1-1', clause: 'art-7', version: 2, what: 'Garanzia definitiva e polizza professionale, consegnate prima della firma', owner: 'cp-legale', kind: 'garanzia', due: '2026-10-28', done: true, quote: "Prima della firma l'Aggiudicatario consegna la garanzia definitiva e la polizza di responsabilità civile professionale" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing1-2', clause: 'art-3', version: 2, what: 'Ordinativo del RUP con termine di consegna per ogni incarico', owner: 'cp-tecnico', kind: 'ricorrente', every: 'a ogni incarico', quote: 'il termine di consegna e il compenso' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing1-3', clause: 'art-5', version: 2, what: 'Pagamento degli stati di avanzamento, con il numero di ordinativo in fattura', owner: 'cp-ragioneria', kind: 'ricorrente', every: 'entro 30 giorni dalla fattura, dopo il visto del RUP', quote: 'entro 30 giorni dal ricevimento della fattura elettronica, dopo il visto del RUP' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing1-4', clause: 'art-6', version: 2, what: 'Ritardo nella consegna di un livello di progettazione: 1 per mille al giorno', owner: 'cp-tecnico', kind: 'penale', quote: "si applica una penale pari all'1 per mille dell'importo dell'incarico" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing1-5', clause: 'art-2', version: 2, what: 'Decidere la proroga di 12 mesi', owner: 'cp-legale', kind: 'rinnovo', due: '2028-08-03', quote: 'almeno 90 giorni prima della scadenza' }, // allow-italian: fixture data, shown as written
     ],
     comments: [
-      { id: 'cm-ing1-1', clause: 'art-5', version: 1, author: 'cn-ragioneria', at: '2026-10-16T10:10:00+02:00', text: "Il pagamento per stati di avanzamento va legato al visto del RUP e al numero dell'ordinativo, altrimenti alla Ragioneria arrivano fatture che non sappiamo a quale incarico collegare.", resolved: true, replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-legale', at: '2026-10-16T11:05:00+02:00', text: "Aggiunto nella versione 2: la fattura riporta il numero dell'ordinativo." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-ing1-1', clause: 'art-5', version: 1, author: 'cp-ragioneria', at: '2026-10-16T10:10:00+02:00', text: "Il pagamento per stati di avanzamento va legato al visto del RUP e al numero dell'ordinativo, altrimenti alla Ragioneria arrivano fatture che non sappiamo a quale incarico collegare.", resolved: true, replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-legale', at: '2026-10-16T11:05:00+02:00', text: "Aggiunto nella versione 2: la fattura riporta il numero dell'ordinativo." }, // allow-italian: fixture data, shown as written
       ] },
-      { id: 'cm-ing1-2', clause: 'art-3', version: 1, author: 'cn-tecnico', at: '2026-10-20T15:00:00+02:00', text: "Il termine di consegna scritto nell'ordinativo serve: senza, la penale dell'articolo 6 non si può applicare.", resolved: true, replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-legale', at: '2026-10-20T16:20:00+02:00', text: "Sì, è nella versione 2: lo mette il RUP in ogni ordinativo." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-ing1-2', clause: 'art-3', version: 1, author: 'cp-tecnico', at: '2026-10-20T15:00:00+02:00', text: "Il termine di consegna scritto nell'ordinativo serve: senza, la penale dell'articolo 6 non si può applicare.", resolved: true, replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-legale', at: '2026-10-20T16:20:00+02:00', text: "Sì, è nella versione 2: lo mette il RUP in ogni ordinativo." }, // allow-italian: fixture data, shown as written
       ] },
-      { id: 'cm-ing1-3', clause: 'art-3', version: 2, author: 'cn-tecnico', at: '2026-11-03T14:10:00+01:00', text: "Primo incarico: ripristino della sponda del Canale Tiglio, 38.500 euro (CT-2403). L'ordinativo porta il termine di consegna, come dice l'articolo 3." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-ing1-3', clause: 'art-3', version: 2, author: 'cp-tecnico', at: '2026-11-03T14:10:00+01:00', text: "Primo incarico: ripristino della sponda del Canale Tiglio, 38.500 euro (CT-2403). L'ordinativo porta il termine di consegna, come dice l'articolo 3." }, // allow-italian: fixture data, shown as written
     ],
     attachments: [
       signedCopy('at-ing1-v2', 2, '2026-10-30T12:00:00+01:00', [
@@ -169,10 +169,10 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     ],
     variants: [],
     approvals: [
-      step('ap-1', 'cn-legale', 'redige', 'fatto', '2026-10-20T17:00:00+02:00', "Bozza dell'agente contratti e gare rivista: articoli 3, 5 e 6"), // allow-italian: fixture data, shown as written
-      step('ap-2', 'cn-tecnico', 'rivede', 'fatto', '2026-10-23T11:20:00+02:00', 'Prestazioni e ordinativi uguali al disciplinare'), // allow-italian: fixture data, shown as written
-      step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-10-28T09:45:00+01:00'), // allow-italian: fixture data, shown as written
-      step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-10-30T12:00:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
+      step('ap-1', 'cp-legale', 'redige', 'fatto', '2026-10-20T17:00:00+02:00', "Bozza dell'agente contratti e gare rivista: articoli 3, 5 e 6"), // allow-italian: fixture data, shown as written
+      step('ap-2', 'cp-tecnico', 'rivede', 'fatto', '2026-10-23T11:20:00+02:00', 'Prestazioni e ordinativi uguali al disciplinare'), // allow-italian: fixture data, shown as written
+      step('ap-3', 'cp-dg', 'approva', 'fatto', '2026-10-28T09:45:00+01:00'), // allow-italian: fixture data, shown as written
+      step('ap-4', 'cp-dg', 'firma', 'fatto', '2026-10-30T12:00:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
     links: { flows: ['pontesempio-contratti'], cards: ['CT-2403'] },
     tags: ['CUC del Lago Finto', 'Programmazione triennale OO.PP. 2026-2028', 'D.Lgs. 36/2023'], // allow-italian: fixture data, shown as written
@@ -182,23 +182,23 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     counterparty: 'Società di ingegneria, lotto 2 (esempio)', counterpartyKind: 'Professionisti', // allow-italian: fixture data, shown as written
     object: 'Verifica della progettazione e del processo di gestione informativa e dei modelli BIM degli interventi del Piano Triennale OO.PP. 2026/2028', // allow-italian: fixture data, shown as written
     value: 240000, valuePeriod: 'totale', start: '2026-11-02', end: '2028-11-01', renewal: { kind: 'nessuno', months: 0, noticeDays: 0 }, // allow-italian: fixture data, shown as written
-    status: 'attivo', owner: 'cn-legale', area: 'legale', // allow-italian: fixture data, shown as written
+    status: 'attivo', owner: 'cp-legale', area: 'legale', // allow-italian: fixture data, shown as written
     versions: [
-      { n: 1, author: 'cn-legale', draftedBy: 'agent:ag-contratti', at: '2026-10-14T17:50:00+02:00', reason: "Schema dall'avviso e dal disciplinare di gara", clauses: revise(BASE['ct-ingegneria-lotto2'], { // allow-italian: fixture data, shown as written
+      { n: 1, author: 'cp-legale', draftedBy: 'agent:ag-contratti', at: '2026-10-14T17:50:00+02:00', reason: "Schema dall'avviso e dal disciplinare di gara", clauses: revise(BASE['ct-ingegneria-lotto2'], { // allow-italian: fixture data, shown as written
         'art-2': "L'accordo quadro dura 24 mesi dalla data della firma. Non è prevista proroga.", // allow-italian: fixture data, shown as written
         'art-4': "Per ogni progetto l'Aggiudicatario verifica il processo di gestione informativa e i modelli BIM secondo il capitolato informativo del Consorzio e consegna la relazione di verifica, con il rapporto di validazione dei modelli, entro 15 giorni dall'ordinativo.", // allow-italian: fixture data, shown as written
       }) },
-      { n: 2, author: 'cn-legale', at: '2026-10-30T12:10:00+01:00', reason: 'Accordo quadro firmato', clauses: BASE['ct-ingegneria-lotto2'], signed: true }, // allow-italian: fixture data, shown as written
+      { n: 2, author: 'cp-legale', at: '2026-10-30T12:10:00+01:00', reason: 'Accordo quadro firmato', clauses: BASE['ct-ingegneria-lotto2'], signed: true }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
-      { id: 'ob-ing2-1', clause: 'art-3', version: 2, what: "Controllo dell'incompatibilità con i progettisti del lotto 1 prima di ogni ordinativo", owner: 'cn-tecnico', kind: 'ricorrente', every: 'a ogni ordinativo', quote: "L'Aggiudicatario non può verificare un progetto che ha redatto" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing2-2', clause: 'art-4', version: 2, what: 'Relazione di verifica e rapporto di validazione dei modelli BIM', owner: 'cn-tecnico', kind: 'ricorrente', every: "entro 15 giorni dall'ordinativo, fino a 25 per i modelli complessi", quote: "entro 15 giorni dall'ordinativo" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing2-3', clause: 'art-6', version: 2, what: 'Ritardo nella relazione di verifica: 1 per mille al giorno', owner: 'cn-tecnico', kind: 'penale', quote: "si applica una penale pari all'1 per mille dell'importo dell'incarico" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-ing2-4', clause: 'art-7', version: 2, what: 'Garanzia definitiva e polizza professionale, consegnate prima della firma', owner: 'cn-legale', kind: 'garanzia', due: '2026-10-28', done: true, quote: "Prima della firma l'Aggiudicatario consegna la garanzia definitiva" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing2-1', clause: 'art-3', version: 2, what: "Controllo dell'incompatibilità con i progettisti del lotto 1 prima di ogni ordinativo", owner: 'cp-tecnico', kind: 'ricorrente', every: 'a ogni ordinativo', quote: "L'Aggiudicatario non può verificare un progetto che ha redatto" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing2-2', clause: 'art-4', version: 2, what: 'Relazione di verifica e rapporto di validazione dei modelli BIM', owner: 'cp-tecnico', kind: 'ricorrente', every: "entro 15 giorni dall'ordinativo, fino a 25 per i modelli complessi", quote: "entro 15 giorni dall'ordinativo" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing2-3', clause: 'art-6', version: 2, what: 'Ritardo nella relazione di verifica: 1 per mille al giorno', owner: 'cp-tecnico', kind: 'penale', quote: "si applica una penale pari all'1 per mille dell'importo dell'incarico" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-ing2-4', clause: 'art-7', version: 2, what: 'Garanzia definitiva e polizza professionale, consegnate prima della firma', owner: 'cp-legale', kind: 'garanzia', due: '2026-10-28', done: true, quote: "Prima della firma l'Aggiudicatario consegna la garanzia definitiva" }, // allow-italian: fixture data, shown as written
     ],
     comments: [
-      { id: 'cm-ing2-1', clause: 'art-4', version: 1, author: 'cn-tecnico', at: '2026-10-21T12:20:00+02:00', text: "15 giorni bastano per un progetto semplice; per un modello BIM complesso ne servono 25. Lo scriviamo nell'ordinativo o cambiamo qui il termine?", resolved: true, replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-legale', at: '2026-10-21T14:00:00+02:00', text: "Scritto nella versione 2: l'ordinativo può indicare un termine più lungo, fino a 25 giorni." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-ing2-1', clause: 'art-4', version: 1, author: 'cp-tecnico', at: '2026-10-21T12:20:00+02:00', text: "15 giorni bastano per un progetto semplice; per un modello BIM complesso ne servono 25. Lo scriviamo nell'ordinativo o cambiamo qui il termine?", resolved: true, replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-legale', at: '2026-10-21T14:00:00+02:00', text: "Scritto nella versione 2: l'ordinativo può indicare un termine più lungo, fino a 25 giorni." }, // allow-italian: fixture data, shown as written
       ] },
     ],
     attachments: [
@@ -215,10 +215,10 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     ],
     variants: [],
     approvals: [
-      step('ap-1', 'cn-legale', 'redige', 'fatto', '2026-10-20T17:20:00+02:00', "Bozza dell'agente contratti e gare rivista: articoli 2 e 4"), // allow-italian: fixture data, shown as written
-      step('ap-2', 'cn-tecnico', 'rivede', 'fatto', '2026-10-23T11:40:00+02:00', 'Tempi di verifica e formato dei modelli'), // allow-italian: fixture data, shown as written
-      step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-10-28T09:50:00+01:00'), // allow-italian: fixture data, shown as written
-      step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-10-30T12:10:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
+      step('ap-1', 'cp-legale', 'redige', 'fatto', '2026-10-20T17:20:00+02:00', "Bozza dell'agente contratti e gare rivista: articoli 2 e 4"), // allow-italian: fixture data, shown as written
+      step('ap-2', 'cp-tecnico', 'rivede', 'fatto', '2026-10-23T11:40:00+02:00', 'Tempi di verifica e formato dei modelli'), // allow-italian: fixture data, shown as written
+      step('ap-3', 'cp-dg', 'approva', 'fatto', '2026-10-28T09:50:00+01:00'), // allow-italian: fixture data, shown as written
+      step('ap-4', 'cp-dg', 'firma', 'fatto', '2026-10-30T12:10:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
     links: { flows: ['pontesempio-contratti'], cards: ['CT-2400'] },
     tags: ['CUC del Lago Finto', 'BIM', 'verifica del progetto'], // allow-italian: fixture data, shown as written
@@ -228,25 +228,25 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     counterparty: "Professionisti iscritti all'albo (esempio)", counterpartyKind: 'Professionisti', // allow-italian: fixture data, shown as written
     object: "Disciplinare firmato da ogni professionista dell'albo per gli incarichi di assistenza e patrocinio legale: scelta con rotazione, compenso, termini degli atti", // allow-italian: fixture data, shown as written
     value: 45000, valuePeriod: 'anno', start: '2026-02-10', end: '', renewal: { kind: 'nessuno', months: 0, noticeDays: 0 }, // allow-italian: fixture data, shown as written
-    status: 'attivo', owner: 'cn-legale', area: 'legale', // allow-italian: fixture data, shown as written
+    status: 'attivo', owner: 'cp-legale', area: 'legale', // allow-italian: fixture data, shown as written
     versions: [
-      { n: 1, author: 'cn-legale', at: '2026-02-10T12:00:00+01:00', reason: 'Disciplinare firmato dopo la Deliberazione n. 4 del 12/02/2026', signed: true, clauses: revise(BASE['ct-albo-legali'], { // allow-italian: fixture data, shown as written
+      { n: 1, author: 'cp-legale', at: '2026-02-10T12:00:00+01:00', reason: 'Disciplinare firmato dopo la Deliberazione n. 4 del 12/02/2026', signed: true, clauses: revise(BASE['ct-albo-legali'], { // allow-italian: fixture data, shown as written
         'art-3': "Il Consorzio sceglie il professionista dall'albo secondo il tipo di causa e la competenza richiesta.", // allow-italian: fixture data, shown as written
       }) },
-      { n: 2, author: 'cn-legale', at: '2026-09-15T11:30:00+02:00', reason: 'Rotazione: nessun nuovo incarico a chi ne ha avuto uno negli ultimi 12 mesi', signed: true, clauses: BASE['ct-albo-legali'] }, // allow-italian: fixture data, shown as written
+      { n: 2, author: 'cp-legale', at: '2026-09-15T11:30:00+02:00', reason: 'Rotazione: nessun nuovo incarico a chi ne ha avuto uno negli ultimi 12 mesi', signed: true, clauses: BASE['ct-albo-legali'] }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
-      { id: 'ob-alb-1', clause: 'art-3', version: 2, what: 'Rotazione: nessun nuovo incarico a chi ne ha avuto uno negli ultimi 12 mesi', owner: 'cn-legale', kind: 'ricorrente', every: 'a ogni incarico', quote: 'non riceve un nuovo incarico chi ne ha avuto uno negli ultimi 12 mesi' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-alb-2', clause: 'art-5', version: 2, what: "Opposizione al decreto ingiuntivo 1487/2026: prova del deposito 5 giorni prima del 14/12", owner: 'cn-legale', kind: 'scadenza', due: '2026-12-09', quote: 'ne dà prova al Consorzio almeno 5 giorni prima della scadenza' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-alb-3', clause: 'art-6', version: 2, what: "Informazione scritta all'avvocato interno dopo ogni udienza", owner: 'cn-legale', kind: 'ricorrente', every: 'entro 7 giorni da ogni udienza', quote: "informa per iscritto l'avvocato interno del Consorzio entro 7 giorni" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-alb-4', clause: 'art-4', version: 2, what: 'Saldo del compenso al deposito della sentenza', owner: 'cn-ragioneria', kind: 'ricorrente', every: 'entro 30 giorni dalla fattura', quote: 'entro 30 giorni dal ricevimento della fattura' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-alb-5', clause: 'art-7', version: 2, what: 'Copia annuale della polizza di responsabilità civile professionale', owner: 'cn-legale', kind: 'garanzia', due: '2027-02-10', every: 'ogni anno, il 10 febbraio', quote: 'di cui consegna copia ogni anno' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-alb-1', clause: 'art-3', version: 2, what: 'Rotazione: nessun nuovo incarico a chi ne ha avuto uno negli ultimi 12 mesi', owner: 'cp-legale', kind: 'ricorrente', every: 'a ogni incarico', quote: 'non riceve un nuovo incarico chi ne ha avuto uno negli ultimi 12 mesi' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-alb-2', clause: 'art-5', version: 2, what: "Opposizione al decreto ingiuntivo 1487/2026: prova del deposito 5 giorni prima del 14/12", owner: 'cp-legale', kind: 'scadenza', due: '2026-12-09', quote: 'ne dà prova al Consorzio almeno 5 giorni prima della scadenza' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-alb-3', clause: 'art-6', version: 2, what: "Informazione scritta all'avvocato interno dopo ogni udienza", owner: 'cp-legale', kind: 'ricorrente', every: 'entro 7 giorni da ogni udienza', quote: "informa per iscritto l'avvocato interno del Consorzio entro 7 giorni" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-alb-4', clause: 'art-4', version: 2, what: 'Saldo del compenso al deposito della sentenza', owner: 'cp-ragioneria', kind: 'ricorrente', every: 'entro 30 giorni dalla fattura', quote: 'entro 30 giorni dal ricevimento della fattura' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-alb-5', clause: 'art-7', version: 2, what: 'Copia annuale della polizza di responsabilità civile professionale', owner: 'cp-legale', kind: 'garanzia', due: '2027-02-10', every: 'ogni anno, il 10 febbraio', quote: 'di cui consegna copia ogni anno' }, // allow-italian: fixture data, shown as written
     ],
     comments: [
-      { id: 'cm-alb-1', clause: 'art-3', version: 2, author: 'cn-dg', at: '2026-09-10T10:00:00+02:00', text: 'La rotazione la voglio scritta nel disciplinare, non solo nella determina di ogni incarico.', resolved: true, replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-legale', at: '2026-09-10T12:00:00+02:00', text: 'Fatto nella versione 2, articolo 3: 12 mesi, con l\'eccezione per la competenza che nessun altro iscritto ha.' }, // allow-italian: fixture data, shown as written
+      { id: 'cm-alb-1', clause: 'art-3', version: 2, author: 'cp-dg', at: '2026-09-10T10:00:00+02:00', text: 'La rotazione la voglio scritta nel disciplinare, non solo nella determina di ogni incarico.', resolved: true, replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-legale', at: '2026-09-10T12:00:00+02:00', text: 'Fatto nella versione 2, articolo 3: 12 mesi, con l\'eccezione per la competenza che nessun altro iscritto ha.' }, // allow-italian: fixture data, shown as written
       ] },
-      { id: 'cm-alb-2', clause: 'art-5', version: 2, author: 'cn-legale', at: '2026-11-05T12:10:00+01:00', text: "Per il decreto ingiuntivo di PEC-2412 l'opposizione scade il 14/12: la prova del deposito si chiede al legale entro il 09/12." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-alb-2', clause: 'art-5', version: 2, author: 'cp-legale', at: '2026-11-05T12:10:00+01:00', text: "Per il decreto ingiuntivo di PEC-2412 l'opposizione scade il 14/12: la prova del deposito si chiede al legale entro il 09/12." }, // allow-italian: fixture data, shown as written
     ],
     attachments: [
       signedCopy('at-alb-v1', 1, '2026-02-10T12:00:00+01:00', [
@@ -269,10 +269,10 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     ],
     variants: [],
     approvals: [
-      step('ap-1', 'cn-legale', 'redige', 'fatto', '2026-09-08T16:00:00+02:00', 'Rotazione scritta nel disciplinare'), // allow-italian: fixture data, shown as written
-      step('ap-2', 'cn-ragioneria', 'rivede', 'fatto', '2026-09-10T11:00:00+02:00', 'Stanziamento annuo e pagamenti'), // allow-italian: fixture data, shown as written
-      step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-09-12T09:30:00+02:00'), // allow-italian: fixture data, shown as written
-      step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-09-15T11:30:00+02:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
+      step('ap-1', 'cp-legale', 'redige', 'fatto', '2026-09-08T16:00:00+02:00', 'Rotazione scritta nel disciplinare'), // allow-italian: fixture data, shown as written
+      step('ap-2', 'cp-ragioneria', 'rivede', 'fatto', '2026-09-10T11:00:00+02:00', 'Stanziamento annuo e pagamenti'), // allow-italian: fixture data, shown as written
+      step('ap-3', 'cp-dg', 'approva', 'fatto', '2026-09-12T09:30:00+02:00'), // allow-italian: fixture data, shown as written
+      step('ap-4', 'cp-dg', 'firma', 'fatto', '2026-09-15T11:30:00+02:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
     links: { flows: ['pontesempio-contratti', 'pontesempio-pec'], cards: ['PEC-2412', 'CT-2404'] },
     tags: ['albo dei professionisti', 'rotazione degli incarichi', 'Deputazione Amministrativa n. 16 del 12.02.2026'], // allow-italian: fixture data, shown as written
@@ -282,27 +282,27 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     counterparty: 'Energia Esempio S.p.A. (esempio)', counterpartyKind: 'Fornitore', // allow-italian: fixture data, shown as written
     object: "Energia elettrica per i 32 punti di prelievo degli impianti di sollevamento dell'acqua irrigua, uno per ogni pozzo", // allow-italian: fixture data, shown as written
     value: 290000, valuePeriod: 'anno', start: '2025-04-01', end: '2027-03-31', renewal: { kind: 'opzione', months: 12, noticeDays: 90 }, // allow-italian: fixture data, shown as written
-    status: 'rinnovo', owner: 'cn-ragioneria', area: 'ragioneria', cig: 'EXA515EC74', // allow-italian: fixture data, shown as written
+    status: 'rinnovo', owner: 'cp-ragioneria', area: 'ragioneria', cig: 'EXA515EC74', // allow-italian: fixture data, shown as written
     versions: [
-      { n: 1, author: 'cn-ragioneria', at: '2025-03-18T11:00:00+01:00', reason: 'Accordo firmato', signed: true, clauses: revise(BASE['ct-energia-pozzi'], { // allow-italian: fixture data, shown as written
+      { n: 1, author: 'cp-ragioneria', at: '2025-03-18T11:00:00+01:00', reason: 'Accordo firmato', signed: true, clauses: revise(BASE['ct-energia-pozzi'], { // allow-italian: fixture data, shown as written
         'art-3': "L'elenco dei punti di prelievo indica per ciascuno la potenza impegnata e il bacino di irrigazione. Il Consorzio può aggiungere un punto di prelievo con una comunicazione via PEC; il prezzo resta quello dell'accordo.", // allow-italian: fixture data, shown as written
         'art-8': 'Il Consorzio non può ridurre la quantità di energia concordata su un punto di prelievo.', // allow-italian: fixture data, shown as written
       }) },
-      { n: 2, author: 'cn-ragioneria', at: '2026-02-10T12:00:00+01:00', reason: "Impianti fotovoltaici: riduzione dell'energia senza penale", signed: true, clauses: BASE['ct-energia-pozzi'] }, // allow-italian: fixture data, shown as written
+      { n: 2, author: 'cp-ragioneria', at: '2026-02-10T12:00:00+01:00', reason: "Impianti fotovoltaici: riduzione dell'energia senza penale", signed: true, clauses: BASE['ct-energia-pozzi'] }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
-      { id: 'ob-en-1', clause: 'art-2', version: 2, what: 'Rinnovo di 12 mesi, da comunicare via PEC o lasciare scadere', owner: 'cn-ragioneria', kind: 'rinnovo', due: '2026-12-31', quote: 'almeno 90 giorni prima della scadenza' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-en-2', clause: 'art-5', version: 2, what: 'Letture dei contatori dei pozzi di novembre', owner: 'cn-irrigazione', kind: 'ricorrente', due: '2026-12-05', every: 'entro il 5 di ogni mese', quote: 'entro il giorno 5 di ogni mese' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-en-3', clause: 'art-6', version: 2, what: 'Pagamento della fattura di ottobre (FT-2412)', owner: 'cn-ragioneria', kind: 'ricorrente', due: '2026-12-04', every: 'entro 30 giorni dalla fattura', quote: 'entro 30 giorni dal ricevimento della fattura elettronica' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-en-4', clause: 'art-7', version: 2, what: 'Interruzione oltre 6 ore da maggio a settembre: euro 400 al giorno per punto', owner: 'cn-irrigazione', kind: 'penale', quote: 'si applica una penale di euro 400 per ogni punto e per ogni giorno intero' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-en-5', clause: 'art-8', version: 2, what: "Comunicazione al Fornitore dell'entrata in esercizio di un impianto fotovoltaico", owner: 'cn-irrigazione', kind: 'scadenza', quote: 'dal mese successivo alla comunicazione del Consorzio' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-en-1', clause: 'art-2', version: 2, what: 'Rinnovo di 12 mesi, da comunicare via PEC o lasciare scadere', owner: 'cp-ragioneria', kind: 'rinnovo', due: '2026-12-31', quote: 'almeno 90 giorni prima della scadenza' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-en-2', clause: 'art-5', version: 2, what: 'Letture dei contatori dei pozzi di novembre', owner: 'cp-irrigazione', kind: 'ricorrente', due: '2026-12-05', every: 'entro il 5 di ogni mese', quote: 'entro il giorno 5 di ogni mese' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-en-3', clause: 'art-6', version: 2, what: 'Pagamento della fattura di ottobre (FT-2412)', owner: 'cp-ragioneria', kind: 'ricorrente', due: '2026-12-04', every: 'entro 30 giorni dalla fattura', quote: 'entro 30 giorni dal ricevimento della fattura elettronica' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-en-4', clause: 'art-7', version: 2, what: 'Interruzione oltre 6 ore da maggio a settembre: euro 400 al giorno per punto', owner: 'cp-irrigazione', kind: 'penale', quote: 'si applica una penale di euro 400 per ogni punto e per ogni giorno intero' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-en-5', clause: 'art-8', version: 2, what: "Comunicazione al Fornitore dell'entrata in esercizio di un impianto fotovoltaico", owner: 'cp-irrigazione', kind: 'scadenza', quote: 'dal mese successivo alla comunicazione del Consorzio' }, // allow-italian: fixture data, shown as written
     ],
     comments: [
-      { id: 'cm-en-1', clause: 'art-8', version: 2, author: 'cn-irrigazione', at: '2026-02-03T10:20:00+01:00', text: 'Gli impianti fotovoltaici sono in progettazione o in installazione: la riduzione senza penale ci serve scritta prima che partano.', resolved: true, replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-ragioneria', at: '2026-02-03T12:00:00+01:00', text: 'Scritta nella versione 2, articolo 8.' }, // allow-italian: fixture data, shown as written
+      { id: 'cm-en-1', clause: 'art-8', version: 2, author: 'cp-irrigazione', at: '2026-02-03T10:20:00+01:00', text: 'Gli impianti fotovoltaici sono in progettazione o in installazione: la riduzione senza penale ci serve scritta prima che partano.', resolved: true, replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-ragioneria', at: '2026-02-03T12:00:00+01:00', text: 'Scritta nella versione 2, articolo 8.' }, // allow-italian: fixture data, shown as written
       ] },
-      { id: 'cm-en-2', clause: 'art-2', version: 2, author: 'cn-dg', at: '2026-10-30T09:30:00+01:00', text: 'Prima di rinnovare voglio due offerte di confronto sullo spread.', replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-ragioneria', at: '2026-11-03T10:40:00+01:00', text: 'Chieste a due fornitori, risposte entro il 20/11.' }, // allow-italian: fixture data, shown as written
+      { id: 'cm-en-2', clause: 'art-2', version: 2, author: 'cp-dg', at: '2026-10-30T09:30:00+01:00', text: 'Prima di rinnovare voglio due offerte di confronto sullo spread.', replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-ragioneria', at: '2026-11-03T10:40:00+01:00', text: 'Chieste a due fornitori, risposte entro il 20/11.' }, // allow-italian: fixture data, shown as written
       ] },
     ],
     attachments: [
@@ -328,10 +328,10 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
       { id: 'var-energia-2', title: 'Impianti fotovoltaici: riduzione senza penale', reason: 'Il Consorzio sta progettando o installando impianti fotovoltaici sugli impianti di sollevamento (L.R. 1/2020, art. 10, comma 1)', version: 2, status: 'firmata', at: '2026-01-27T10:00:00+01:00' }, // allow-italian: fixture data, shown as written
     ],
     approvals: [
-      step('ap-1', 'cn-ragioneria', 'redige', 'fatto', '2026-01-28T10:00:00+01:00'), // allow-italian: fixture data, shown as written
-      step('ap-2', 'cn-irrigazione', 'rivede', 'fatto', '2026-02-03T12:30:00+01:00', 'Punti di prelievo e impianti previsti'), // allow-italian: fixture data, shown as written
-      step('ap-3', 'cn-dg', 'approva', 'fatto', '2026-02-06T09:30:00+01:00'), // allow-italian: fixture data, shown as written
-      step('ap-4', 'cn-dg', 'firma', 'fatto', '2026-02-10T12:00:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
+      step('ap-1', 'cp-ragioneria', 'redige', 'fatto', '2026-01-28T10:00:00+01:00'), // allow-italian: fixture data, shown as written
+      step('ap-2', 'cp-irrigazione', 'rivede', 'fatto', '2026-02-03T12:30:00+01:00', 'Punti di prelievo e impianti previsti'), // allow-italian: fixture data, shown as written
+      step('ap-3', 'cp-dg', 'approva', 'fatto', '2026-02-06T09:30:00+01:00'), // allow-italian: fixture data, shown as written
+      step('ap-4', 'cp-dg', 'firma', 'fatto', '2026-02-10T12:00:00+01:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
     links: { flows: ['pontesempio-contratti', 'pontesempio-fatture'], cards: ['FT-2412'] },
     tags: ['32 pozzi', 'L.R. 1/2020, art. 10 comma 1'], // allow-italian: fixture data, shown as written
@@ -341,20 +341,20 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     counterparty: 'Noleggi Esempio S.r.l. (esempio)', counterpartyKind: 'Fornitore', // allow-italian: fixture data, shown as written
     object: 'Noleggio a caldo di escavatori e autocarri per gli espurghi e i tagli di vegetazione dei canali di bonifica, in aggiunta ai mezzi del Consorzio', // allow-italian: fixture data, shown as written
     value: 186000, valuePeriod: 'totale', start: '2025-10-01', end: '2026-09-30', renewal: { kind: 'nessuno', months: 0, noticeDays: 0 }, // allow-italian: fixture data, shown as written
-    status: 'scaduto', owner: 'cn-ragioneria', area: 'ragioneria', // allow-italian: fixture data, shown as written
+    status: 'scaduto', owner: 'cp-ragioneria', area: 'ragioneria', // allow-italian: fixture data, shown as written
     versions: [
-      { n: 1, author: 'cn-ragioneria', at: '2025-09-24T11:00:00+02:00', reason: 'Contratto firmato', clauses: BASE['ct-noleggio-escavatori'], signed: true }, // allow-italian: fixture data, shown as written
+      { n: 1, author: 'cp-ragioneria', at: '2025-09-24T11:00:00+02:00', reason: 'Contratto firmato', clauses: BASE['ct-noleggio-escavatori'], signed: true }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
-      { id: 'ob-nol-1', clause: 'art-8', version: 1, what: 'Verbale di chiusura e fattura finale del Fornitore', owner: 'cn-tecnico', kind: 'scadenza', due: '2026-10-30', quote: 'entro 30 giorni dalla scadenza' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-nol-2', clause: 'art-5', version: 1, what: 'Foglio di lavoro firmato dal capo squadra per ogni giornata', owner: 'cn-tecnico', kind: 'ricorrente', every: 'ogni giorno di noleggio', quote: 'firma ogni giorno il foglio di lavoro del mezzo' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-nol-3', clause: 'art-5', version: 1, what: 'Ore fatturate uguali alle ore dei fogli di lavoro firmati', owner: 'cn-ragioneria', kind: 'ricorrente', every: 'a ogni fattura', quote: 'fattura ogni mese solo le ore dei fogli firmati' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-nol-4', clause: 'art-7', version: 1, what: 'Mezzo fermo oltre 24 ore senza sostituto: euro 250 al giorno', owner: 'cn-tecnico', kind: 'penale', quote: 'si applica una penale di euro 250 per ogni giorno di fermo' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-nol-5', clause: 'art-4', version: 1, what: "Mezzo sul canale entro 48 ore dall'ordine", owner: 'cn-tecnico', kind: 'ricorrente', every: 'per ogni ordine di intervento', quote: "entro 48 ore dall'ordine" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-nol-1', clause: 'art-8', version: 1, what: 'Verbale di chiusura e fattura finale del Fornitore', owner: 'cp-tecnico', kind: 'scadenza', due: '2026-10-30', quote: 'entro 30 giorni dalla scadenza' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-nol-2', clause: 'art-5', version: 1, what: 'Foglio di lavoro firmato dal capo squadra per ogni giornata', owner: 'cp-tecnico', kind: 'ricorrente', every: 'ogni giorno di noleggio', quote: 'firma ogni giorno il foglio di lavoro del mezzo' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-nol-3', clause: 'art-5', version: 1, what: 'Ore fatturate uguali alle ore dei fogli di lavoro firmati', owner: 'cp-ragioneria', kind: 'ricorrente', every: 'a ogni fattura', quote: 'fattura ogni mese solo le ore dei fogli firmati' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-nol-4', clause: 'art-7', version: 1, what: 'Mezzo fermo oltre 24 ore senza sostituto: euro 250 al giorno', owner: 'cp-tecnico', kind: 'penale', quote: 'si applica una penale di euro 250 per ogni giorno di fermo' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-nol-5', clause: 'art-4', version: 1, what: "Mezzo sul canale entro 48 ore dall'ordine", owner: 'cp-tecnico', kind: 'ricorrente', every: 'per ogni ordine di intervento', quote: "entro 48 ore dall'ordine" }, // allow-italian: fixture data, shown as written
     ],
     comments: [
-      { id: 'cm-nol-1', clause: 'art-2', version: 1, author: 'cn-tecnico', at: '2026-11-02T09:40:00+01:00', text: 'Il contratto è finito il 30/09 ma la squadra lavora con il noleggio anche a novembre: frana del Canale Tiglio (SG-2419).', replies: [ // allow-italian: fixture data, shown as written
-        { author: 'cn-legale', at: '2026-11-02T12:10:00+01:00', text: "Novembre e dicembre li copre la determina CT-2390: 240 ore a 80 euro. Per ottobre non c'è un atto che copra il periodo dopo la scadenza: lo segnalo alla Ragioneria insieme alla fattura FT-2413." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-nol-1', clause: 'art-2', version: 1, author: 'cp-tecnico', at: '2026-11-02T09:40:00+01:00', text: 'Il contratto è finito il 30/09 ma la squadra lavora con il noleggio anche a novembre: frana del Canale Tiglio (SG-2419).', replies: [ // allow-italian: fixture data, shown as written
+        { author: 'cp-legale', at: '2026-11-02T12:10:00+01:00', text: "Novembre e dicembre li copre la determina CT-2390: 240 ore a 80 euro. Per ottobre non c'è un atto che copra il periodo dopo la scadenza: lo segnalo alla Ragioneria insieme alla fattura FT-2413." }, // allow-italian: fixture data, shown as written
       ] },
     ],
     attachments: [
@@ -371,10 +371,10 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     ],
     variants: [],
     approvals: [
-      step('ap-1', 'cn-ragioneria', 'redige', 'fatto', '2025-09-12T10:00:00+02:00'), // allow-italian: fixture data, shown as written
-      step('ap-2', 'cn-tecnico', 'rivede', 'fatto', '2025-09-15T14:00:00+02:00', 'Mezzi, ore e tempi di intervento'), // allow-italian: fixture data, shown as written
-      step('ap-3', 'cn-dg', 'approva', 'fatto', '2025-09-19T09:00:00+02:00'), // allow-italian: fixture data, shown as written
-      step('ap-4', 'cn-dg', 'firma', 'fatto', '2025-09-24T11:00:00+02:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
+      step('ap-1', 'cp-ragioneria', 'redige', 'fatto', '2025-09-12T10:00:00+02:00'), // allow-italian: fixture data, shown as written
+      step('ap-2', 'cp-tecnico', 'rivede', 'fatto', '2025-09-15T14:00:00+02:00', 'Mezzi, ore e tempi di intervento'), // allow-italian: fixture data, shown as written
+      step('ap-3', 'cp-dg', 'approva', 'fatto', '2025-09-19T09:00:00+02:00'), // allow-italian: fixture data, shown as written
+      step('ap-4', 'cp-dg', 'firma', 'fatto', '2025-09-24T11:00:00+02:00', 'Firma digitale'), // allow-italian: fixture data, shown as written
     ],
     links: { flows: ['pontesempio-contratti', 'pontesempio-fatture', 'pontesempio-segnalazioni'], cards: ['FT-2413', 'SG-2419', 'CT-2390'] },
     tags: ['manutenzione ordinaria', 'L.R. 1/2020, art. 21'], // allow-italian: fixture data, shown as written
@@ -384,20 +384,20 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     counterparty: 'Comune di Solata (esempio)', counterpartyKind: 'Comune', // allow-italian: fixture data, shown as written
     object: 'Sistemazione idrogeologica del Vallone Tufo e del Vallone Castagno per 3 anni, difesa del suolo delegabile (L.R. 1/2020, art. 4)', // allow-italian: fixture data, shown as written
     value: 120000, valuePeriod: 'totale', start: '2026-11-30', end: '2029-11-29', renewal: { kind: 'nessuno', months: 0, noticeDays: 0 }, // allow-italian: fixture data, shown as written
-    status: 'revisione', owner: 'cn-legale', area: 'legale', // allow-italian: fixture data, shown as written
+    status: 'revisione', owner: 'cp-legale', area: 'legale', // allow-italian: fixture data, shown as written
     versions: [
       { n: 1, author: 'agent:ag-contratti', at: '2026-11-06T09:50:00+01:00', reason: 'Schema di convenzione ricevuto dal Comune di Solata', clauses: BASE['ct-convenzione-difesa-suolo'] }, // allow-italian: fixture data, shown as written
     ],
     obligations: [
-      { id: 'ob-conv-1', clause: 'art-2', version: 1, what: 'Firma della convenzione', owner: 'cn-legale', kind: 'scadenza', due: '2026-11-30', quote: 'prevista il 30 novembre 2026' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-conv-2', clause: 'art-3', version: 1, what: 'Programma degli interventi e cronoprogramma al Comune', owner: 'cn-tecnico', kind: 'scadenza', quote: 'entro 60 giorni dalla firma' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-conv-3', clause: 'art-4', version: 1, what: 'Incasso del 30% alla firma', owner: 'cn-ragioneria', kind: 'scadenza', quote: 'trasferiti per il 30% alla firma' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-conv-4', clause: 'art-5', version: 1, what: 'Rendiconto semestrale degli interventi e delle spese', owner: 'cn-tecnico', kind: 'rendiconto', due: '2027-05-31', every: 'entro il 31 maggio e il 30 novembre', quote: 'entro il 31 maggio e il 30 novembre' }, // allow-italian: fixture data, shown as written
-      { id: 'ob-conv-5', clause: 'art-7', version: 1, what: "Ritardo sul cronoprogramma: 1 per mille dell'importo dell'intervento al giorno", owner: 'cn-tecnico', kind: 'penale', quote: "si applica una penale pari all'1 per mille dell'importo dell'intervento" }, // allow-italian: fixture data, shown as written
-      { id: 'ob-conv-6', clause: 'art-8', version: 1, what: "Polizza di responsabilità civile verso terzi prima dell'avvio", owner: 'cn-legale', kind: 'garanzia', due: '2026-12-15', quote: "Prima dell'avvio degli interventi il Consorzio consegna al Comune la polizza" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-conv-1', clause: 'art-2', version: 1, what: 'Firma della convenzione', owner: 'cp-legale', kind: 'scadenza', due: '2026-11-30', quote: 'prevista il 30 novembre 2026' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-conv-2', clause: 'art-3', version: 1, what: 'Programma degli interventi e cronoprogramma al Comune', owner: 'cp-tecnico', kind: 'scadenza', quote: 'entro 60 giorni dalla firma' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-conv-3', clause: 'art-4', version: 1, what: 'Incasso del 30% alla firma', owner: 'cp-ragioneria', kind: 'scadenza', quote: 'trasferiti per il 30% alla firma' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-conv-4', clause: 'art-5', version: 1, what: 'Rendiconto semestrale degli interventi e delle spese', owner: 'cp-tecnico', kind: 'rendiconto', due: '2027-05-31', every: 'entro il 31 maggio e il 30 novembre', quote: 'entro il 31 maggio e il 30 novembre' }, // allow-italian: fixture data, shown as written
+      { id: 'ob-conv-5', clause: 'art-7', version: 1, what: "Ritardo sul cronoprogramma: 1 per mille dell'importo dell'intervento al giorno", owner: 'cp-tecnico', kind: 'penale', quote: "si applica una penale pari all'1 per mille dell'importo dell'intervento" }, // allow-italian: fixture data, shown as written
+      { id: 'ob-conv-6', clause: 'art-8', version: 1, what: "Polizza di responsabilità civile verso terzi prima dell'avvio", owner: 'cp-legale', kind: 'garanzia', due: '2026-12-15', quote: "Prima dell'avvio degli interventi il Consorzio consegna al Comune la polizza" }, // allow-italian: fixture data, shown as written
     ],
     comments: [
-      { id: 'cm-conv-1', clause: 'art-4', version: 1, author: 'cn-ragioneria', at: '2026-11-06T10:05:00+01:00', text: "Il 30% alla firma sono 36.000 euro: prima della firma va registrato l'accertamento in entrata." }, // allow-italian: fixture data, shown as written
+      { id: 'cm-conv-1', clause: 'art-4', version: 1, author: 'cp-ragioneria', at: '2026-11-06T10:05:00+01:00', text: "Il 30% alla firma sono 36.000 euro: prima della firma va registrato l'accertamento in entrata." }, // allow-italian: fixture data, shown as written
     ],
     attachments: [
       { id: 'at-conv-schema', name: 'Schema di convenzione del Comune', kind: 'allegato', version: 1, at: '2026-11-06T09:50:00+01:00', lines: [ // allow-italian: fixture data, shown as written
@@ -413,10 +413,10 @@ export const PONTESEMPIO_CONTRACTS: Contract[] = [
     ],
     variants: [],
     approvals: [
-      step('ap-1', 'cn-legale', 'rivede', 'in-attesa', undefined, 'Confronto con le convenzioni già in vigore'), // allow-italian: fixture data, shown as written
-      step('ap-2', 'cn-tecnico', 'rivede', 'da-fare', undefined, 'Interventi e cronoprogramma'), // allow-italian: fixture data, shown as written
-      step('ap-3', 'cn-dg', 'approva', 'da-fare'), // allow-italian: fixture data, shown as written
-      step('ap-4', 'cn-dg', 'firma', 'da-fare', undefined, 'Firma digitale entro il 30/11'), // allow-italian: fixture data, shown as written
+      step('ap-1', 'cp-legale', 'rivede', 'in-attesa', undefined, 'Confronto con le convenzioni già in vigore'), // allow-italian: fixture data, shown as written
+      step('ap-2', 'cp-tecnico', 'rivede', 'da-fare', undefined, 'Interventi e cronoprogramma'), // allow-italian: fixture data, shown as written
+      step('ap-3', 'cp-dg', 'approva', 'da-fare'), // allow-italian: fixture data, shown as written
+      step('ap-4', 'cp-dg', 'firma', 'da-fare', undefined, 'Firma digitale entro il 30/11'), // allow-italian: fixture data, shown as written
     ],
     links: { flows: ['pontesempio-contratti'], cards: ['CT-2398'] },
     tags: ['difesa del suolo', 'L.R. 1/2020, art. 4', 'L.R. 1/2020, art. 21'], // allow-italian: fixture data, shown as written

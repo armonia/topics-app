@@ -285,6 +285,12 @@ impl AskUserBridge {
         }
     }
 
+    /// An answer still waits here for the next leg of this session.
+    pub fn holds_answer(&self, session_key: &str) -> bool {
+        let now = self.clock.now_ms();
+        self.state().buffered.iter().any(|(k, b)| k == session_key && b.due > now)
+    }
+
     pub fn has_pending_ask(&self, session_key: &str) -> bool {
         self.state().active.iter().any(|(k, _)| k == session_key)
     }

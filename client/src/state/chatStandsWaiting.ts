@@ -9,14 +9,14 @@ import type { CloseState } from '../../../shared/close-state';
 import { useOwnerName } from '../hooks/useOwnerName';
 import { useLocale, useT } from '../hooks/useT';
 import type { BoardTask } from '../lib/board';
-import { useBoardTasks } from '../lib/boardTasksStore';
+import { useBoardTasksSelect } from '../lib/boardTasksStore';
 import { isAwaitedCard } from '../lib/taskCardState';
 import { runsCommand } from './backgroundWork';
 import { saidOf, saidWords, type Said } from './chatSaid';
 import { TOPIC_SUBJECT_PREFIX } from '../../../shared/attention';
 import { useAgentActionStore } from './agentActions';
 import { useAttentionStore } from './attention';
-import { askOfOwner } from './asksByName';
+import { askOfOwner } from '../../../shared/ask-of-owner';
 import { standingOf } from './chatStanding';
 import { useChatWaits, useWorkPulse } from './chatWaits';
 import { useAgentsAtWork, useChildrenOf } from './childWork';
@@ -70,7 +70,7 @@ export function useStandsWaiting(topicId: string | undefined): boolean {
   const tasks = useTopicBackgroundTasks(topicId);
   const agents = useAgentsAtWork(topicId);
   const state = useCloseState(id);
-  const sent = waitsForCard(useBoardTasks(), id, state);
+  const sent = useBoardTasksSelect((board) => waitsForCard(board, id, state));
   const asksOwner = askOfOwner(state, useOwnerName()) !== null;
   return !!topicId && standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent, asksOwner });
 }

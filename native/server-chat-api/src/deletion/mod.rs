@@ -5,8 +5,8 @@
 //! only when every piece of it is gone: a failure leaves a chat that is still
 //! listed, says which piece would not go, and can be deleted again.
 //!
-//! IN DOUBT THE FILE STAYS. What leaves the disk goes to the system's Trash where
-//! there is one, and each file is checked again against what was written since the
+//! IN DOUBT THE FILE STAYS. What leaves the disk goes to the system's Trash, or to
+//! Topics' own where there is none, and each file is checked again against what was written since the
 //! scan began, right before it goes.
 //!
 //! A person's gesture only: no agent tool, no sweep and no scheduled job calls this.
@@ -57,14 +57,16 @@ pub struct Chat<'a> {
     pub browser_context: Option<&'a str>,
 }
 
-/// Moves a path to the system's Trash.
+/// Moves a path to the Trash, whose ever it is.
 pub type TrashDoor = Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>;
 
 /// What a deletion needs from the rest of the server.
 pub trait DeletionHost {
     fn decode(&self) -> Decode;
-    /// `None` where this machine has no Trash: then a removal is for good.
-    fn trash(&self) -> Option<TrashDoor>;
+    /// Never a deletion for good: where this machine has no Trash, the door of Topics' own.
+    fn trash(&self) -> TrashDoor;
+    /// That door is the one of Topics' own Trash, which only a person empties.
+    fn own_trash(&self) -> bool;
     /// From here to `end_watch`, triggers record every row written where a file
     /// can be named. A watch left by a server that died is dropped by the next one.
     fn begin_watch(&self) -> Result<i64, String>;
@@ -101,7 +103,9 @@ pub fn survey(host: &dyn DeletionHost, db: &Connection, chat: &Chat<'_>) -> Resu
         "turnRunning": host.turn_running(),
         "subagents": rows::subagents(db, chat.session_key).map_err(told)?.0,
         "runningSubagents": rows::subagents(db, chat.session_key).map_err(told)?.1,
-        "trash": host.trash().is_some(),
+        // Still the system's: a page that does not know the other one says nothing false.
+        "trash": !host.own_trash(),
+        "ownTrash": host.own_trash(),
         "memoryCards": cards,
         "cardsWithoutOrigin": without_origin,
         "unreachableEngines": transcripts::unreachable_engines(&sessions),
@@ -204,7 +208,7 @@ fn remove_cards(host: &dyn DeletionHost, sessions: &HashSet<&str>, wanted: &[(St
         }
         any = true;
         if let Some(store) = stores.iter().find(|s| s.id == id) {
-            cards::remove_card(store, file, host.trash().as_ref())?;
+            cards::remove_card(store, file, Some(&host.trash()))?;
         }
     }
     Ok(any)
@@ -257,7 +261,7 @@ pub fn delete_forever(
 
     let mut going: Vec<PathBuf> = scan.files.own.iter().filter(|p| confirmed.contains(*p)).cloned().collect();
     // Asked right before each file: what was written meanwhile may name it.
-    let gone = disk::remove_files(trash.as_ref(), &going, |path| Ok(scan.recheck(db, host.decode(), &seen)?.contains(path)));
+    let gone = disk::remove_files(Some(&trash), &going, |path| Ok(scan.recheck(db, host.decode(), &seen)?.contains(path)));
     let gone = gone.and_then(|kept| {
         going.retain(|p| !kept.contains(p));
         folders.files.of_chat(chat.id).iter().try_for_each(|dir| disk::remove_empty_folders(dir))?;
@@ -273,15 +277,15 @@ pub fn delete_forever(
         failure["gone"] = going.iter().filter(|p| !disk::exists(p)).count().into();
     }
 
-    progress.step("transcript", transcripts::remove_transcripts(&folders.transcripts, &sessions, trash.as_ref()));
+    progress.step("transcript", transcripts::remove_transcripts(&folders.transcripts, &sessions, Some(&trash)));
 
     let remove_all = |door: Option<&TrashDoor>, paths: &[PathBuf]| {
         let had = paths.iter().any(|p| disk::exists(p));
         disk::remove_files(door, paths, |_| Ok(false)).map(|_| had)
     };
-    progress.step("memory", remove_all(trash.as_ref(), &[folders.topic_memory.join(format!("{}.md", chat.id))]));
-    progress.step("search", remove_legacy_search_entry(trash.as_ref(), &folders.legacy_sessions, chat.session_key).and_then(|entry| {
-        let messages = remove_all(trash.as_ref(), &[legacy_messages_file(folders, chat.session_key)])?;
+    progress.step("memory", remove_all(Some(&trash), &[folders.topic_memory.join(format!("{}.md", chat.id))]));
+    progress.step("search", remove_legacy_search_entry(Some(&trash), &folders.legacy_sessions, chat.session_key).and_then(|entry| {
+        let messages = remove_all(Some(&trash), &[legacy_messages_file(folders, chat.session_key)])?;
         // A secret, not something to restore: never to the Trash.
         let token = remove_all(None, &[host.session_token_file()])?;
         Ok(messages || token || entry)

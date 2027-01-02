@@ -4,9 +4,9 @@
  *
  * WHAT IS MEASURED, and why it is geometry and not a screenshot:
  *
- *  - DROP-01  the gear opens a panel ANCHORED to the gear: right edge on the
- *    gear's right edge, top under the gear's bottom, narrower than half the
- *    board. A band under the toolbar would be as wide as the board and would
+ *  - DROP-01  the gear, in the sheet of the bar, opens a panel ANCHORED to the
+ *    gear: right edge on the gear's right edge, whole in the window, narrower
+ *    than the board. A band under the toolbar would be as wide as the board and would
  *    push the columns down: the column's `y` is read before and after, and it
  *    must not move. The panel is portalled to <body>: none of it lives inside
  *    the board's subtree.
@@ -39,6 +39,9 @@
  * default load threshold and under the memory one, which is exactly the state
  * that tells the verdict line's two axes apart.
  *
+ *  - DROP-12  the memory chart answers after the panel is open: read frame by
+ *    frame from the first one drawn, the panel never leaves the window and
+ *    neither of its edges moves.
  *  - DROP-11  an explanation is not only a tooltip: a tap on the button beside
  *    a field writes it under the row.
  *
@@ -158,7 +161,8 @@ async function openBoard(page: Page) {
   await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
 }
 
-const gear = (page: Page) => page.getByTitle("Impostazioni avvio automatico");
+// By role: the tooltip takes the `title` away while the pointer is on the button.
+const gear = (page: Page) => page.getByRole("button", { name: "Impostazioni avvio automatico" });
 
 /** Writes the checks floor and waits for the PATCH that carries it to answer.
  *  The field commits on blur and does not await the call, so without this a
@@ -219,22 +223,28 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     const columnBefore = (await column.boundingBox())!;
 
     await expect(menu(page)).toHaveCount(0);
-    await gear(page).click();
+    await openBoardSettings(page);
     await expect(menu(page)).toBeVisible();
     await expect(panel(page)).toBeVisible();
 
-    // Anchored: right edge on the gear's right edge (within the clamp margin),
-    // top just under the gear. Narrow: a dropdown, not a band.
-    const g = (await gear(page).boundingBox())!;
-    const m = (await menu(page).boundingBox())!;
-    const b = (await board.boundingBox())!;
-    expect(Math.abs(m.x + m.width - (g.x + g.width)), "il bordo destro del pannello non sta sul ⚙").toBeLessThanOrEqual(12);
-    expect(m.y, "il pannello non sta sotto il ⚙").toBeGreaterThanOrEqual(g.y + g.height - 1);
-    // A band was as wide as the board; a dropdown has a reading width of its
-    // own (the shell caps it at 650px plus the surface's hairline).
-    expect(m.width, "largo come una banda, non come un dropdown").toBeLessThanOrEqual(654);
-    expect(b.width - m.width, "il pannello copre la barra da parte a parte").toBeGreaterThan(100);
-    expect(m.height, "un dropdown senza tetto: piu' alto del viewport").toBeLessThanOrEqual(800 * 0.7 + 16);
+    // Anchored: right edge on the gear's right edge (within the clamp margin).
+    // The gear is a row of the bar's sheet, halfway down the window: the panel
+    // takes the side with more room, so its top is not asked, only that it is
+    // whole in the window. Narrow: a dropdown, not a band.
+    // The panel's body arrives after it opens and it is placed again as it grows: read once it stands.
+    await expect(async () => {
+      const g = (await gear(page).boundingBox())!;
+      const m = (await menu(page).boundingBox())!;
+      const b = (await board.boundingBox())!;
+      expect(Math.abs(m.x + m.width - (g.x + g.width)), "il bordo destro del pannello non sta sul ⚙").toBeLessThanOrEqual(12);
+      expect(m.y, "il pannello esce dall'alto").toBeGreaterThanOrEqual(0);
+      expect(m.y + m.height, "il pannello esce dal fondo della finestra").toBeLessThanOrEqual(800);
+      // A band was as wide as the board; a dropdown has a reading width of its
+      // own (the shell caps it at 650px plus the surface's hairline).
+      expect(m.width, "largo come una banda, non come un dropdown").toBeLessThanOrEqual(654);
+      expect(b.width - m.width, "il pannello copre la barra da parte a parte").toBeGreaterThan(100);
+      expect(m.height, "un dropdown senza tetto: piu' alto del viewport").toBeLessThanOrEqual(800 * 0.7 + 16);
+    }).toPass({ timeout: 5_000 });
 
     // Floating: the columns did not move, and the panel is not in the board's subtree.
     const columnAfter = (await column.boundingBox())!;
@@ -275,7 +285,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
   test("DROP-02: Escape chiude e il fuoco torna al ⚙; un click fuori chiude", async ({ page }) => {
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await expect(menu(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu(page)).toHaveCount(0);
@@ -283,14 +293,63 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
 
     await gear(page).click();
     await expect(menu(page)).toBeVisible();
-    await page.getByTestId("kanban-column-backlog").click({ position: { x: 20, y: 200 } });
+    // A point of the first column the panel leaves free: it hangs from a row of the sheet, so where it covers moves.
+    const free = await page.evaluate(() => {
+      const column = document.querySelector('[data-testid="kanban-column-backlog"]')!;
+      const box = column.getBoundingClientRect();
+      for (let y = box.top + 10; y < box.bottom - 10; y += 20) {
+        for (let x = box.left + 10; x < box.right - 10; x += 20) if (column.contains(document.elementFromPoint(x, y))) return { x, y };
+      }
+      return null;
+    });
+    expect(free, "a point of the first column outside the panel").not.toBeNull();
+    await page.mouse.click(free!.x, free!.y);
     await expect(menu(page)).toHaveCount(0);
+  });
+
+  test("DROP-12: from its first frame the panel is whole in the window and neither edge moves, though the memory chart comes later", async ({ page }) => {
+    // The chart's series is answered only once the panel has been on screen for a while, as on a busy machine.
+    let arrive = () => {};
+    const arrived = new Promise<void>((done) => { arrive = done; });
+    await page.route((url) => url.pathname === "/api/dispatch/memory-queue", async (route) => {
+      await arrived;
+      const history = Array.from({ length: 30 }, (_, i) => ({ at: new Date(Date.now() - (29 - i) * 60_000).toISOString(), freeGB: 9 - i / 20, running: i > 15 ? 1 : 0 }));
+      await route.fulfill({ json: { reading: { freeGB: 9.5, at: null }, threshold: { startGB: 3.5 }, queue: [], running: [], consumers: [], history } });
+    });
+    await page.addInitScript(() => {
+      const frames: { top: number; bottom: number }[] = [];
+      (window as unknown as { panelFrames: typeof frames }).panelFrames = frames;
+      const read = () => {
+        const el = document.querySelector('[data-testid="board-settings-menu"]');
+        if (el?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) { const r = el.getBoundingClientRect(); frames.push({ top: r.top, bottom: r.bottom }); }
+        requestAnimationFrame(read);
+      };
+      requestAnimationFrame(read);
+    });
+    const frames = () => page.evaluate(() => (window as unknown as { panelFrames: { top: number; bottom: number }[] }).panelFrames);
+    const atLeast = async (n: number) => expect.poll(async () => (await frames()).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(n);
+
+    await page.goto("/");
+    await openBoard(page);
+    await openBoardSettings(page);
+    await expect(page.getByTestId("dispatch-chart-empty")).toBeVisible();
+    await atLeast(10);
+    arrive();
+    await expect(page.getByTestId("dispatch-chart")).toBeVisible();
+    await atLeast((await frames()).length + 20);
+
+    const seen = await frames();
+    const spread = (edge: "top" | "bottom") => Math.max(...seen.map((f) => f[edge])) - Math.min(...seen.map((f) => f[edge]));
+    expect(Math.min(...seen.map((f) => f.top)), "out of the top of the window").toBeGreaterThanOrEqual(0);
+    expect(Math.max(...seen.map((f) => f.bottom)), "out of the bottom of the window").toBeLessThanOrEqual(800);
+    expect(spread("top"), "the top edge jumps").toBeLessThanOrEqual(4);
+    expect(spread("bottom"), "the bottom edge jumps").toBeLessThanOrEqual(4);
   });
 
   test("DROP-03: una tendina dentro il dropdown si apre e si chiude senza portarselo via", async ({ page }) => {
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openThisBoard(page);
     const language = page.getByTestId("board-language");
     await expect(language).toBeVisible();
@@ -318,7 +377,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await stubMachine(page);
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
 
     const control = page.getByTestId("global-cap-control");
     await expect(control).toBeVisible();
@@ -389,7 +448,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // the three fields and the reload goes all the way to SQLite and back.
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openAdvanced(page);
     await page.getByTestId("global-cap-brake-resources").click();
     const budget = page.getByTestId("global-cap-budget-slider");
@@ -399,7 +458,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
 
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
-    await gear(page).click();
+    await openBoardSettings(page);
     await openAdvanced(page);
     await expect(page.getByTestId("global-cap-brake-resources")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("global-cap-budget-value")).toHaveText("fino all'85% del Mac libero");
@@ -420,7 +479,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // a field that looked saved and was not would be a wait nobody can explain.
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openFloor(page);
     const floor = page.getByTestId("checks-floor-gb");
     await expect(floor).toBeVisible();
@@ -439,7 +498,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // re-establishes the pane this test is about instead of trusting the restore.
     await page.reload();
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openFloor(page);
     await expect(page.getByTestId("checks-floor-gb")).toHaveValue("5");
 
@@ -450,7 +509,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await expect(page.getByTestId("checks-floor-hint")).toContainText("Freno spento");
     await page.reload();
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openFloor(page);
     await expect(page.getByTestId("checks-floor-gb")).toHaveValue("0");
     await expect(page.getByTestId("checks-floor-hint")).toContainText("Freno spento");
@@ -465,7 +524,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // dead. The reason is written under the worktree switch now.
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await expect(panel(page)).toBeVisible();
     await openThisBoard(page);
     const worktree = panel(page).getByRole("checkbox", { name: /Isola ogni agent in un git worktree/ });
@@ -495,7 +554,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // The generic paths live in the code; the panel holds only THIS board's.
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await expect(panel(page)).toBeVisible();
     await openThisBoard(page);
     const paths = panel(page).getByTestId("board-workflow-paths");
@@ -508,7 +567,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await expect(paths).toHaveValue(/client\/src\/\*\* # interface/, { timeout: 10_000 });
     await page.reload();
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openThisBoard(page);
     const again = panel(page).getByTestId("board-workflow-paths");
     await again.scrollIntoViewIfNeeded();
@@ -525,7 +584,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     // NO STUB: the claim is that the text reaches this board's row and returns.
     await page.goto("/");
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openThisBoard(page);
     const rules = panel(page).getByTestId("board-kickoff-rules");
     await rules.scrollIntoViewIfNeeded();
@@ -539,7 +598,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     await written;
     await page.reload();
     await openBoard(page);
-    await gear(page).click();
+    await openBoardSettings(page);
     await openThisBoard(page);
     const again = panel(page).getByTestId("board-kickoff-rules");
     await again.scrollIntoViewIfNeeded();
@@ -568,7 +627,7 @@ test.describe("Impostazioni della board: un dropdown sul ⚙, due freni dentro",
     test("DROP-11: every explanation opens with a tap, and the tap does not flip the setting", async ({ page }) => {
       await page.goto("/");
       await openBoard(page);
-      await gear(page).click();
+      await openBoardSettings(page);
       await openThisBoard(page);
       const paused = panel(page).getByTestId("board-dispatch-paused");
       const before = await paused.isChecked();

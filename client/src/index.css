@@ -456,6 +456,8 @@
   --container-userbar-curve: 224px;
   /* A bar with room for the names of the board's views beside their icons. */
   --container-wide-bar: 112rem;
+  /* From this width of its pane «For you» gives its list more room. */
+  --container-roomy-for-you: 68.75rem;
 }
 
 /* The motion durations as Tailwind utilities: `duration-instant`, `-fast`,
@@ -639,6 +641,8 @@
    * #f8f9fa dava i suoi 1,20:1, sulla pagina nuova si chiudeva a 1,15:1. Lo
    * stacco che il disegno DICHIARA è il numero, non l'hex. */
   --bg-user-bubble: hsl(220 4.9% 88.5%);
+  /* A link on it: `--primary` is 3.4:1 there on a phone, this one 5.8. */
+  --user-bubble-link: #0047b3;
   --text: hsl(220 3.5% 10.6%);
   --text-secondary: hsl(220 2.8% 36.4%);
   /* 45.3% gave 4.30 on the popover (#f2f2f3): the «tail» that says the
@@ -827,6 +831,7 @@
    * Misurato: 1,57:1 dalla pagina, 1,23:1 da una riga in hover (a 20% erano
    * 1,10:1 — indistinguibile), testo a 9,6:1. */
   --bg-user-bubble: hsl(220 4.2% 23%);
+  --user-bubble-link: #99c2ff;
   --text: #e6e8ec;
   --text-secondary: #aab0ba;
   --text-tertiary: #969ca6;
@@ -1996,8 +2001,21 @@ code {
   color: inherit;
 }
 
+/* The quiet grey is tuned on the page: on the bubble it is 3.7:1, a step up holds. */
+.user-bubble {
+  --text-muted: var(--text-secondary);
+}
+
+.user-bubble blockquote {
+  border-color: var(--text-secondary);
+}
+
+.user-bubble .text-primary {
+  color: var(--user-bubble-link);
+}
+
 .user-bubble a {
-  color: var(--primary);
+  color: var(--user-bubble-link);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 2px;
@@ -2591,12 +2609,6 @@ input[type="range"]::-webkit-slider-thumb {
     opacity: 0;
     pointer-events: none;
   }
-  /* The badge gives way to the closing circle the way a row's quiet signals do. */
-  .row-card:hover:has(> .row-actions) .nav-tile-badge,
-  .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-badge,
-  .row-card:has(> .row-actions[data-pending='true']) .nav-tile-badge {
-    opacity: 0;
-  }
 }
 
 /* On a phone the two doors stand one step under the status bar, as from the sides, and right over the first row: their 44px
@@ -2609,7 +2621,12 @@ input[type="range"]::-webkit-slider-thumb {
 .nav-row:has(> :nth-child(3)) .nav-tile { flex-direction: column; gap: 2px; }
 .nav-row:has(> :nth-child(3)) .nav-tile-glyph { display: flex; }
 .nav-tile:has(.nav-tile-badge):has(.nav-tile-split > *) .nav-tile-side { display: none; }
+/* THE GLYPH NEVER SHRINKS: it was the one thing in a tile that could, so whatever did not fit was taken out of it. What
+ * does not fit gives way whole, the second figure first (a longer one sooner), never the figure that asks for you. */
+.nav-tile-glyph > svg { flex-shrink: 0; }
 @container (width < 230px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side { display: none; } }
+@container (width < 248px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side[data-digits="2"] { display: none; } }
+@container (width < 260px) { .nav-tile:has(.nav-tile-badge) .nav-tile-side[data-digits="3"] { display: none; } }
 /* Its closing circle stands at the tile's end, on its middle line, with the full finger target. */
 .nav-tile > .row-actions { position: absolute; top: 50%; right: 2px; transform: translateY(-50%); }
 /* Under a finger it is not in sight, as on the rows: an empty ring said nothing. It is in the menu of a long press. Only
@@ -2621,8 +2638,25 @@ input[type="range"]::-webkit-slider-thumb {
   .nav-tile:has(> .row-actions[data-pending]) { padding-right: 30px; }
   .nav-tile:has(> .row-actions[data-pending]):has(.nav-tile-badge) .nav-tile-side { display: none; }
 }
-/* With a mouse the circle takes the figures' place. */
+/* With a mouse the circle takes the place of the second figure. A tile with none in sight keeps that place free after the
+ * number that asks for you while its tab is open, so the number is never covered and nothing moves under the pointer. The
+ * group stays in the middle of its tile as long as the circle's place is free on the right of a centred group: two equal
+ * spacers, the right one never narrower than that place, and only a group too wide for it gives way to the left. One
+ * `--close-room` for every tile of one line: the four lines that set it are the four ways the second figure is not there. */
 @media (hover: hover) {
+  .nav-tile > .row-actions { right: 0; }
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-glyph::before,
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { content: ''; flex: 1 1 0; }
+  /* A group wider than what is left of its tile runs over on the free side, never under the circle. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { justify-content: flex-end; }
+  /* Neither spacer takes a gap of its own from the group. The left one is the glyph's: a tile's own `::before` is its lit edge, out of the flow. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) .nav-tile-glyph::before { margin-right: calc(var(--spacing) * -1.5); }
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { order: 2; margin-left: calc(var(--spacing) * -1.5); min-width: var(--close-room, 0px); }
+  /* 17px and the tile's own 4px: the circle starts 20px before the tile's end. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):is(:not(:has(.nav-tile-side)), :has(.nav-tile-split > *)) { --close-room: 17px; }
+  @container (width < 230px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { --close-room: 17px; } }
+  @container (width < 248px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="2"]) { --close-room: 17px; } }
+  @container (width < 260px) { .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge):has(.nav-tile-side[data-digits="3"]) { --close-room: 17px; } }
   .row-card:hover:has(> .row-actions) .nav-tile-side,
   .row-card:is(:focus-visible, :has(:focus-visible)):has(> .row-actions) .nav-tile-side,
   .row-card:has(> .row-actions[data-pending='true']) .nav-tile-side {
@@ -2695,8 +2729,6 @@ details[open] > summary [data-fold-arrow="details"] { rotate: 90deg; }
 /* The line of a row at work (`RowLine`): on the row's own lowest pixels, whatever the box of its words, and as wide as the
  * row's content less the columns before the name. Clear of the pills above it and of the row's edge below. */
 .row-line { position: absolute; left: 0; top: calc(50% + var(--row-one) / 2 - 5px); width: calc(100cqi - var(--leads) * 16px); }
-/* With no estimate: the road alone, on the pixel the line of the others lies on. */
-.row-line-bare { display: block; height: 1px; margin-top: 1.5px; color: var(--text-secondary); opacity: 0.6; background-position-x: -3px; }
 .row-second, .row-second > * { font-size: 11.5px; color: var(--text-secondary); }
 .row-ask-lead { font-weight: 600; color: var(--text); }
 @media (width < 768px) {

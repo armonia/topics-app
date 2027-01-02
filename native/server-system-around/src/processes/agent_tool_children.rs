@@ -86,8 +86,17 @@ pub fn record_claims_process(recorded_at: Option<i64>, lstart: Option<&str>) -> 
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-/// `ps -o lstart=` (local time) to epoch ms.
+/// When a process started, in epoch ms, from any of the ways its start is written: the date of
+/// `ps` (local time), the same in UTC joined by `_`, or the mark of the Linux kernel.
 pub fn parse_lstart(text: &str) -> Option<i64> {
+    if let Some(ticks) = text.split_once('.').and_then(|(_, ticks)| ticks.parse::<i64>().ok()) {
+        // Linux counts a start in hundredths of a second from the boot.
+        return Some(booted_ms()? + ticks * 10);
+    }
+    if text.contains('_') {
+        let at = chrono::NaiveDateTime::parse_from_str(&text.replace('_', " "), "%a %b %d %H:%M:%S %Y").ok()?;
+        return Some(at.and_utc().timestamp_millis());
+    }
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[A-Z][a-z]{2} ([A-Z][a-z]{2}) +([0-9]{1,2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) ([0-9]{4})$").expect("static pattern")
     });
@@ -95,6 +104,11 @@ pub fn parse_lstart(text: &str) -> Option<i64> {
     let month = MONTHS.iter().position(|name| *name == &m[1])?;
     let n = |i: usize| m[i].parse::<i64>().ok();
     jsish::local_time_ms(n(6)? as i32, month as u32, n(2)?, n(3)?, n(4)?, n(5)?)
+}
+
+fn booted_ms() -> Option<i64> {
+    let stat = std::fs::read_to_string("/proc/stat").ok()?;
+    stat.lines().find_map(|line| line.strip_prefix("btime ")?.trim().parse::<i64>().ok()).map(|seconds| seconds * 1000)
 }
 
 pub const AGENT_CLI_NAMES: [&str; 5] = ["claude", "codex", "jcode", "opencode", "kimi"];
@@ -403,4 +417,20 @@ pub fn tool_roots(rows: &[PsRow], sessions: &[AgentSessionRef], natives: &[Nativ
         });
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers PROC-CLOCK-02
+    #[test]
+    fn a_start_is_the_same_instant_however_it_is_written() {
+        assert_eq!(parse_lstart("Fri_Jan_2_10:07:13_2026"), Some(1_767_348_433_000));
+        assert_eq!(parse_lstart("Fri_Jan_2_2026"), None);
+        if cfg!(target_os = "linux") {
+            let second = parse_lstart("cfb9b65c.1000").expect("a mark of the kernel") - parse_lstart("cfb9b65c.900").expect("a mark");
+            assert!((second - 1000).abs() <= 1000, "{second}");
+        }
+    }
 }

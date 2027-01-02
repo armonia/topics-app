@@ -267,7 +267,8 @@ pub fn init(db: &Db) {
       CREATE TABLE IF NOT EXISTS discord_dot_cache (key TEXT PRIMARY KEY, body TEXT NOT NULL, fetched INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS discord_dot_owner (thread TEXT PRIMARY KEY, msg_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS discord_dot_sent (thread TEXT PRIMARY KEY, msg_id TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS discord_dots (id TEXT PRIMARY KEY, parent TEXT, desired TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', retry INTEGER NOT NULL DEFAULT 0, metadata TEXT, fetched INTEGER NOT NULL DEFAULT 0);");
+      CREATE TABLE IF NOT EXISTS discord_dots (id TEXT PRIMARY KEY, parent TEXT, desired TEXT NOT NULL, history TEXT NOT NULL DEFAULT '[]', retry INTEGER NOT NULL DEFAULT 0, metadata TEXT, fetched INTEGER NOT NULL DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS discord_dots_retry ON discord_dots(retry);");
 }
 /// Le etichette «chi deve rispondere» che abbiamo scritto noi nel nome: servono a non scambiarle per il tag di proprietà.
 fn added_labels(db: &Db, id: &str) -> Vec<String> {

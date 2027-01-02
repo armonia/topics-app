@@ -419,6 +419,31 @@ impl JobQuota {
         fs::read(node_join(&[root, OWNER_MARKER])).is_ok_and(|bytes| js_trim(&String::from_utf8_lossy(&bytes)) == db_name(db))
     }
 
+    /// The cargo folder the working copies of a project share, for a session that
+    /// works in one of them, a card's or not. What is already written stays.
+    pub fn share_cargo(&self, db: &Connection, session_key: &str, env: &mut Vec<(String, String)>) {
+        let written = |env: &[(String, String)], key: &str| env.iter().any(|(k, v)| k == key && !v.is_empty());
+        if written(env, "CARGO_TARGET_DIR") {
+            return;
+        }
+        for (key, value) in self.host.worktree_cargo_env(db, session_key) {
+            if !written(env, &key) {
+                env.retain(|(k, _)| *k != key);
+                env.push((key, value));
+            }
+        }
+    }
+
+    /// `apply`, and for a chat of no card the cargo folder alone: its builds are
+    /// as big as a card's. `None`: no quota was given.
+    pub fn launch_env(&self, db: &Connection, session_key: &str, env: &mut Vec<(String, String)>, process_path: &str) -> Option<f64> {
+        let jobs = self.apply(db, session_key, env, process_path);
+        if jobs.is_none() {
+            self.share_cargo(db, session_key, env);
+        }
+        jobs
+    }
+
     /// Fills `env` for a launch. `process_path`: the PATH of the server.
     pub fn apply(&self, db: &Connection, session_key: &str, env: &mut Vec<(String, String)>, process_path: &str) -> Option<f64> {
         let jobs = self.live_quota_of(db, session_key)?;
@@ -435,13 +460,7 @@ impl JobQuota {
         if let Some(configured) = cargo_home_jobs(&cargo_home).filter(|n| *n < jobs) {
             set(env, "CARGO_BUILD_JOBS".into(), topics_server_core::js::number(configured));
         }
-        if get(env, "CARGO_TARGET_DIR").is_none() {
-            for (key, value) in self.host.worktree_cargo_env(db, session_key) {
-                if get(env, &key).is_none() {
-                    set(env, key, value);
-                }
-            }
-        }
+        self.share_cargo(db, session_key, env);
         self.claim_root(db);
         self.write(session_key, jobs);
         let base = get(env, "PATH").unwrap_or_else(|| process_path.to_string());
@@ -525,5 +544,45 @@ impl JobQuota {
             }
         }
         removed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Copies;
+    impl QuotaHost for Copies {
+        fn read_task_weight(&self, _: Option<&str>) -> Option<String> {
+            None
+        }
+        fn concurrency_cap(&self, _: &Connection) -> Option<f64> {
+            None
+        }
+        fn topic_session_key_matches_sql(&self, _: &str, _: &str) -> String {
+            "0".into()
+        }
+        fn topics_home(&self) -> String {
+            String::new()
+        }
+        fn worktree_cargo_env(&self, _: &Connection, _: &str) -> Vec<(String, String)> {
+            vec![("CARGO_TARGET_DIR".into(), "/shared".into()), ("CARGO_INCREMENTAL".into(), "0".into())]
+        }
+    }
+
+    /// @covers WORKTREE-STD-04
+    #[test]
+    fn a_chat_of_no_card_shares_the_cargo_folder_and_gets_no_quota() {
+        let db = Connection::open_in_memory().expect("db");
+        db.execute_batch("CREATE TABLE topics (id TEXT, session_key TEXT); CREATE TABLE tasks (id TEXT, assigned_topic_id TEXT, dispatch_weight TEXT); CREATE TABLE task_attempts (task_id TEXT, topic_id TEXT); INSERT INTO topics VALUES ('t', 'topic:t');").expect("schema");
+        let quota = JobQuota::new(Arc::new(Copies), "/home");
+        let pair = |k: &str, v: &str| (k.to_string(), v.to_string());
+        let mut env = vec![pair("PATH", "/bin")];
+        assert_eq!(quota.launch_env(&db, "topic:t", &mut env, "/bin"), None);
+        assert_eq!(env, [pair("PATH", "/bin"), pair("CARGO_TARGET_DIR", "/shared"), pair("CARGO_INCREMENTAL", "0")]);
+        let own = vec![pair("CARGO_TARGET_DIR", "/mine")];
+        let mut env = own.clone();
+        quota.launch_env(&db, "topic:t", &mut env, "/bin");
+        assert_eq!(env, own, "a folder the person chose stays, whole");
     }
 }
