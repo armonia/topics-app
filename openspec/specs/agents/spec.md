@@ -96,15 +96,26 @@ assistant row.
 The tool description SHALL tell the model not to choose `haiku` on its own
 initiative, only when the human asks for it.
 
+It SHALL also say where a child with no model of its own runs, in the three
+cases apart: no `model` and no profile, plain Sonnet; `inherit` with no
+profile, the same plain Sonnet and not the parent's model; a profile that names
+no model, the parent's model.
+
 Dove cambiarla: scelta 2 del blocco «Da decidere» di `subagent-nativi` (il
 runtime di default); la catena del modello resta la scelta 1 di
 `subagent-tool-standard`.
 
-#### Scenario: a sonnet chat opens a sonnet child on the engine
-- **GIVEN** a topic whose model is `claude-sonnet-5-5[1m]`
-- **WHEN** `spawn_agent` is called without `model`, `agent_type` or `runtime`
-- **THEN** the child chat's model SHALL be `claude-sonnet-5-5[1m]`
-- **AND** the answer SHALL carry `runtime: "topics"` and `modelSource: "parent"`
+#### Scenario: a call with no model and no profile starts on plain sonnet
+- **GIVEN** a topic whose model is `claude-opus-5-5`
+- **WHEN** `spawn_agent` is called without `agent_type`, and without `model` or with `model: "inherit"`
+- **THEN** the child SHALL run the newest Sonnet, without `[1m]`
+- **AND** the answer SHALL carry `modelSource: "plain"`
+
+#### Scenario: a profile with no model of its own follows the chat
+- **GIVEN** the same topic and a profile that names no model
+- **WHEN** `spawn_agent` is called with that `agent_type`
+- **THEN** the child SHALL run `claude-opus-5-5`
+- **AND** the answer SHALL carry `modelSource: "parent"`
 
 #### Scenario: the requested model reaches the CLI
 - **GIVEN** a chat parent and a fake PTY bridge recording create frames
