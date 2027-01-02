@@ -277,7 +277,8 @@ pub fn wakes_in(messages: &Value) -> Vec<Wake> {
     out
 }
 
-/// A round Topics opens by itself when a check at the end of a turn sends the agent back to work (`hook-nudge`, `goal-nudge`).
+/// A round Topics opens by itself: a check at the end of a turn sends the agent back to work (`hook-nudge`, `goal-nudge`), or
+/// something the chat was waiting for is over (a pull request, a file, a mail, a card: a `dispatched-envelope` with `wake`).
 struct Nudge {
     at: i64,
     /// Until when its answer worked, `None` while in flight.
@@ -296,7 +297,8 @@ enum Opened {
 fn nudges_in(messages: &Value) -> Vec<Nudge> {
     let rows = messages["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
     let has = |m: &Value, kinds: &[&str]| m["blocks"].as_array().is_some_and(|bs| bs.iter().any(|b| b["kind"].as_str().is_some_and(|k| kinds.contains(&k))));
-    let nudge = |m: &Value| m["role"] == "user" && has(m, &["hook-nudge", "goal-nudge"]);
+    let wait_over = |m: &Value| m["blocks"].as_array().is_some_and(|bs| bs.iter().any(|b| b["kind"] == "dispatched-envelope" && b["wake"] == true));
+    let nudge = |m: &Value| m["role"] == "user" && (has(m, &["hook-nudge", "goal-nudge"]) || wait_over(m));
     let parent = |m: &Value| m["parentId"].as_str().and_then(|p| rows.iter().find(|r| r["id"] == p));
     let opened = |m: &Value| {
         // each step goes to an older row, so the number of rows is a bound even on a broken chain
@@ -458,13 +460,15 @@ pub(crate) struct Looked {
     not_ours: std::collections::HashSet<String>,
 }
 
-/// The closed agents whose chat is due for a new look (`TurnQueue::later_turns`), with a wake or a time to read on from.
+/// The closed jobs whose chat is due for a new look (`TurnQueue::later_turns`), with a wake or a time to read on from. A
+/// command has one wake only, so it is here just when it was closed before that wake came: on a full machine Topics holds it
+/// for longer than `CAP_MS`, and on 2/1 (jobs 3802 and 3842) the chat got «finished» and never the words that followed.
 /// Those closed as stalled or stopped are not here: `stale_back` puts them back to running.
 fn later_owed(db: &Db, now: i64) -> Vec<Job> {
     crate::tick::jobs_where(
         db,
         &format!(
-            "kind = 'agent' AND state = 'closed' AND (wake_msg IS NOT NULL OR id IN (SELECT job_id FROM bg_notes WHERE mark LIKE '{READ_TO}%')) AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
+            "kind IN ('agent', 'command') AND state = 'closed' AND ((wake_msg IS NOT NULL AND kind = 'agent') OR (wake_msg IS NULL AND id IN (SELECT job_id FROM bg_notes WHERE mark LIKE '{READ_TO}%'))) AND ended > {} AND (step_checked IS NULL OR step_checked <= {})
              AND id NOT IN (SELECT job_id FROM bg_notes WHERE mark IN ('{STALE}', 'fermato'))",
             now - LATER_FOR_MS,
             now - LATER_EVERY_MS
@@ -691,7 +695,8 @@ impl TurnQueue {
     /// The same for the round a check at the end of a turn opens (`Nudge`): the turn has registered its launches by then, so
     /// none of the commands born there was known (9 of 9, 26/12 to 1/1), nor was anything launched while answering them. On
     /// 1/1 that was a whole evening: eight commands, and the last words («it is online») stayed in Topics. That is why the
-    /// chats of the recent turns are looked at too, even when they have no job yet.
+    /// chats of the recent turns are looked at too, even when they have no job yet. The round opened by the end of a wait is
+    /// the same: on 2/1 two commands born there brought «it is online» to nobody.
     /// Messages are heavy: they are read only when Topics lists work of the chat that the registry does not know. Night
     /// included, since only the last messages can be read and in the morning the wake may be out of them.
     async fn wake_launches(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
