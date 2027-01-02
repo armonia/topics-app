@@ -317,23 +317,29 @@ test.describe("newtab-arc", () => {
     utimesSync(`${tmpDir}/GUIDE.md`, later, later);
     const board = projectIdForPath(tmpDir);
     expect((await request.patch("/api/all-boards/settings", { data: { autoDispatch: false } })).ok()).toBe(true);
-    const created = await request.post(`/api/boards/${board}/tasks`, { data: { text: "Pick the colour of the guide", status: "backlog" } });
-    expect(created.ok(), await created.text()).toBe(true);
-    const card = ((await created.json()) as { id: string }).id;
+    const cards: string[] = [];
     try {
-      const parked = await request.post(`/api/test/tasks/${card}/dispatch-state`, { data: { state: "waited_out", error: "No answer in time" } });
-      expect(parked.ok(), await parked.text()).toBe(true);
+      // Both ran out of waits. Only the one that asks is the person's: a note that says why is for who runs the board
+      // (HOLD-31, «a parked card that only says why» in `shared/person-wait.cases.json`).
+      for (const [text, error] of [["Pick the colour of the guide", "Which colour do you want for the guide?"], ["Publish the guide", "No answer in time"]]) {
+        const created = await request.post(`/api/boards/${board}/tasks`, { data: { text, status: "backlog" } });
+        expect(created.ok(), await created.text()).toBe(true);
+        const card = ((await created.json()) as { id: string }).id;
+        cards.push(card);
+        const parked = await request.post(`/api/test/tasks/${card}/dispatch-state`, { data: { state: "waited_out", error } });
+        expect(parked.ok(), await parked.text()).toBe(true);
+      }
       const { scope } = await openNewTab(page, browserProcessPageV2);
       const resume = scope.getByTestId("new-tab-resume");
       await expect(resume.locator('[data-kind="file"]')).toHaveAttribute("data-value", "GUIDE.md");
       const waiting = resume.locator('[data-kind="board"]');
       await expect(waiting, "one row for all of them, with the number").toHaveCount(1);
-      await expect(waiting).toHaveAttribute("data-value", "1");
+      await expect(waiting, "the one that asks, not the one that only says why").toHaveAttribute("data-value", "1");
       const before = await tabsOf(page);
       await waiting.click();
       await expect.poll(async () => (await tabsOf(page))[before.indexOf(EMPTY_INNER_ID)] ?? "").toMatch(/kanban/);
     } finally {
-      await request.delete(`/api/boards/${board}/tasks/${card}`);
+      for (const card of cards) await request.delete(`/api/boards/${board}/tasks/${card}`);
     }
   });
 
