@@ -40,12 +40,28 @@ pub fn prune() {
 pub const MAX_BYTES: usize = 50 << 20;
 
 pub fn save(bytes: &[u8], ext: &str) -> Option<String> {
+    save_as(bytes, "", ext)
+}
+
+/// A file of a forwarded message. Its name says so wherever the path goes: the transcript of somebody else's voice note
+/// must not read as the words of the person who forwarded it.
+pub fn save_forwarded(bytes: &[u8], ext: &str) -> Option<String> {
+    save_as(bytes, FORWARDED, ext)
+}
+
+const FORWARDED: &str = "-inoltrato"; // allow-italian: the agent reads the file name
+
+pub fn is_forwarded(path: &str) -> bool {
+    Path::new(path).file_stem().is_some_and(|s| s.to_string_lossy().ends_with(FORWARDED))
+}
+
+fn save_as(bytes: &[u8], mark: &str, ext: &str) -> Option<String> {
     if bytes.len() > MAX_BYTES {
         return None;
     }
     let dir = DIR.get()?;
     // il pid: due `send` insieme (processi diversi) a pari millisecondo si scrivevano sullo stesso file
-    let name = format!("{}-{}-{}.{}", crate::store::now_ms(), std::process::id(), SEQ.fetch_add(1, Ordering::SeqCst), ext.trim_start_matches('.'));
+    let name = format!("{}-{}-{}{mark}.{}", crate::store::now_ms(), std::process::id(), SEQ.fetch_add(1, Ordering::SeqCst), ext.trim_start_matches('.'));
     let p = dir.join(name);
     std::fs::write(&p, bytes).ok()?;
     Some(p.to_string_lossy().into())
@@ -254,7 +270,7 @@ pub fn voice_replies_on() -> bool {
 }
 
 pub fn wants_voice(media: &[String]) -> bool {
-    media.iter().any(|f| matches!(kind_of(f), Kind::Voice | Kind::Audio))
+    media.iter().any(|f| !is_forwarded(f) && matches!(kind_of(f), Kind::Voice | Kind::Audio))
 }
 
 /// Il testo che si legge ad alta voce: niente indirizzi, codice o segni di formattazione, che a voce sono rumore.

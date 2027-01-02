@@ -237,6 +237,9 @@ impl RunnerPorts for ScriptedHost {
     fn read_open_paths(&self) -> ProcessRead {
         self.read_processes()
     }
+    fn given_back(&self, _: &Path) -> Option<String> {
+        None
+    }
     fn trash(&self) -> Option<TrashDoor> {
         if let Some(why) = self.trash_refuses.clone() {
             return Some(Arc::new(move |_: &Path| Err(why.clone())));

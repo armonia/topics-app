@@ -506,6 +506,40 @@ impl Origin {
             })
             .ok()
     }
+
+    /// The chat of a turn, if what it launches on Topics is followed there.
+    pub fn from_turn(db: &Db, turn: i64) -> Option<Origin> {
+        let o = db
+            .lock()
+            .unwrap()
+            .query_row("SELECT id, key, channel, chat, thread, chat_type, COALESCE(meta, '{}') FROM turns WHERE id = ?1", [turn], |r| {
+                Ok(Origin { turn_id: r.get(0)?, key: r.get(1)?, channel: r.get(2)?, chat: r.get(3)?, thread: r.get(4)?, chat_type: r.get(5)?, meta: r.get(6)? })
+            })
+            .ok()?;
+        let meta: crate::turn::Meta = serde_json::from_str(&o.meta).unwrap_or_default();
+        followed(&o.key, &o.channel, &meta).then_some(o)
+    }
+}
+
+/// The turns whose launches go to the registry: the owner's without walls and the work for a group, where there is a chat.
+pub(crate) fn followed(key: &str, channel: &str, meta: &crate::turn::Meta) -> bool {
+    channel != "-" && ((meta.owner && !meta.walled) || key.starts_with(crate::turn::JARVIS_WORK_PREFIX))
+}
+
+/// The conversations (`engine::conv_key`) of the turns finished since `since`, among those with followed launches.
+pub(crate) fn recent_convs(db: &Db, since: i64) -> std::collections::BTreeSet<String> {
+    let c = db.lock().unwrap();
+    let Ok(mut q) = c.prepare("SELECT key, channel, chat_type, COALESCE(meta, '{}') FROM turns WHERE created > ?1 AND status = 'done'") else { return Default::default() };
+    let rows = q.query_map([since], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)));
+    rows.map(|rows| {
+        rows.flatten()
+            .filter_map(|(key, channel, chat_type, meta)| {
+                let meta: crate::turn::Meta = serde_json::from_str(&meta).unwrap_or_default();
+                followed(&key, &channel, &meta).then(|| crate::engine::conv_key(&key, meta.owner, &chat_type).to_string())
+            })
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Registra i lavori trovati. Torna quanti sono nuovi (un lavoro già registrato resta com'è).

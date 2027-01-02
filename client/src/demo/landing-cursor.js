@@ -38,7 +38,7 @@
   } catch (e) { return; }
 
   var START_AT_MS = 1200;     // start almost immediately once the UI has mounted
-  var LOOP_PAUSE_MS = 25000;  // long pause between rounds
+  var LOOP_PAUSE_MS = 25000;  // long pause between two scenes of the tour
   var GLIDE_EASE = "cubic-bezier(.22,.61,.36,1)";
 
   /* ---- tiny utils -------------------------------------------------------- */
@@ -508,8 +508,9 @@
   }
 
   function tourStep() {
-    if (!autoplay) return;
-    var name = TOUR[tourIndex % TOUR.length];
+    // One round. A page left open would otherwise be driven for nobody, for ever.
+    if (!autoplay || tourIndex >= TOUR.length) return;
+    var name = TOUR[tourIndex];
     tourIndex++;
     playScene(name).then(function () {
       if (!autoplay) return;

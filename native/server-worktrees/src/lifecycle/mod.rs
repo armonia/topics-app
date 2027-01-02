@@ -21,6 +21,7 @@ pub use cap::*;
 pub use error::WorktreeError;
 pub use for_agent::*;
 pub use manager::*;
+pub(crate) use naming::random;
 pub use naming::{generate_worktree_name, is_valid_worktree_name};
 pub use owner::*;
 pub use platform::{removal_means_alive, worktree_git_args};

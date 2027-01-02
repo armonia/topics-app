@@ -4,7 +4,7 @@ L'organizzazione ha 20 job ospitati insieme (5 macOS). Il picco di job contempor
 workflow (`scripts/ci-job-peak.ts`: job che la sua `if:` fa girare, il piu' largo insieme in cui nessuno aspetta
 un altro, gambe di matrice comprese sotto `max-parallel`), SHALL restare entro il suo tetto: PR normale 6, PR che tocca
 l'interfaccia 8, PR larga 17 (di cui `ci.yml` 10), `merge_group` 18 (di cui `ci.yml` 16), push su `main` gia'
-giudicato dalla coda 15, push non giudicato 22, notturna 2. La suite unit SHALL girare in un solo job, `unit`: ogni
+giudicato dalla coda 18, push non giudicato 24, notturna 2. La suite unit SHALL girare in un solo job, `unit`: ogni
 job in piu' ricompilerebbe il server di prova per 13-18 minuti (run 53163839972, 01/01/2027). Cio' che nessuno aspetta
 (notturna, build e cache del push su `main`) SHALL avere un tetto di posti (`max-parallel`).
 

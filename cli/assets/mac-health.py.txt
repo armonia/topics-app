@@ -48,12 +48,19 @@ def _load_helper(rel, fallback):
     return fallback
 
 
+def executable_of(cmd):
+    """`ps` joins path and arguments with spaces, and `Library/Application Support/` has one of its own:
+    the cut is the first space after that folder."""
+    m = re.match(r"\S*/Library/Application Support/\S+", cmd)
+    return m.group(0) if m else (cmd.split() or [cmd])[0]
+
+
 class _PsjStandIn:
     SYSTEM_PREFIXES = ("/System/", "/usr/libexec", "/usr/sbin", "/sbin/", "/Library/Apple/")
 
     @staticmethod
     def name_for(p, cwd=None, label=None):
-        return (label or os.path.basename(str(p.get("cmd", "")).split(" ")[0]) or "?"), ""
+        return (label or os.path.basename(executable_of(str(p.get("cmd", "")))) or "?"), ""
 
     @staticmethod
     def launchd_labels():
@@ -235,7 +242,7 @@ def ps_rows():
         if len(f) == 2 and f[0].isdigit():
             exe[int(f[0])] = f[1]
     for r in rows:
-        r["exe"] = exe.get(r["pid"], r["cmd"].split()[0])
+        r["exe"] = exe.get(r["pid"], executable_of(r["cmd"]))
     return rows
 
 

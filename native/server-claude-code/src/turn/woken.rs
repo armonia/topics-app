@@ -73,9 +73,14 @@ pub fn abandon_held_turn(pp: &mut PersistentProcess) {
 
 /// The `abandon` handed to a wake observer, called later.
 pub fn abandon_wake(pp: &mut PersistentProcess, ticket: WakeTicket) {
-    if pp.woken_buffer.is_some() && pp.woken_generation == ticket.0 {
+    if holds_wake(pp, ticket) {
         abandon_held_turn(pp);
     }
+}
+
+/// Is that buffer still waiting for somebody to take it?
+pub fn holds_wake(pp: &PersistentProcess, ticket: WakeTicket) -> bool {
+    pp.woken_buffer.is_some() && pp.woken_generation == ticket.0
 }
 
 /// What to do with a line outside replay, before the ordinary processing.

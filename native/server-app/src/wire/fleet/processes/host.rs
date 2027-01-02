@@ -329,8 +329,8 @@ impl ShellProbes for Probes {
         block(&self.handle, machine::descendant_pids(pid, fresh)).unwrap_or_default()
     }
 
-    fn start_times(&self, pids: &[u32]) -> HashMap<u32, String> {
-        block(&self.handle, machine::pid_start_times(pids)).unwrap_or_default()
+    fn started_under(&self, roots: &[u32]) -> Option<HashMap<u32, HashMap<u32, String>>> {
+        block(&self.handle, machine::started_under(roots)).flatten()
     }
 
     fn commands_of(&self, pids: &[u32]) -> Vec<(u32, String)> {

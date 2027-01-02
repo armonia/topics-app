@@ -291,7 +291,9 @@ fn a_squash_landed_delivery_reads_as_on_main_unless_the_branch_went_on() {
 }
 
 /// A delivered card waits days in review: its worktree gives back what a build
-/// can make again, and keeps the work.
+/// can make again, and keeps the work and the pictures the review looks at.
+///
+/// @covers WORKTREE-07
 #[test]
 fn a_delivered_worktree_is_slimmed() {
     let folder = folder();
@@ -300,8 +302,10 @@ fn a_delivered_worktree_is_slimmed() {
     let app = app(&folder);
     let tree = folder.0.join("tree");
     std::fs::create_dir_all(tree.join("node_modules/dep")).unwrap();
-    std::fs::write(tree.join(".gitignore"), "node_modules\n").unwrap();
+    std::fs::write(tree.join(".gitignore"), "node_modules\ntest-results\n").unwrap();
     std::fs::write(tree.join("node_modules/dep/index.js"), "x").unwrap();
+    std::fs::create_dir_all(tree.join("test-results/card")).unwrap();
+    std::fs::write(tree.join("test-results/card/proof.png"), "x").unwrap();
     assert!(std::process::Command::new("git").arg("-C").arg(&tree).args(["init", "-q"]).status().unwrap().success());
     sql(
         &app,
@@ -316,7 +320,7 @@ fn a_delivered_worktree_is_slimmed() {
     let host = DispatcherHost { app: app.clone() };
     server.block_on(host.slim_worktree("c1").expect("the collector")).unwrap();
     assert!(!tree.join("node_modules").exists());
-    assert!(tree.join(".gitignore").exists());
+    assert!(tree.join(".gitignore").exists() && tree.join("test-results/card/proof.png").exists());
 }
 
 /// An archived project is not among the candidates, so its folder comes back at every

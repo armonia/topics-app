@@ -954,13 +954,15 @@ async fn without_open_jobs_the_tick_reads_nothing_and_with_jobs_it_makes_one_scr
     h.owner_job("p3", "tre", day());
     h.probe.set_scripts(vec![script("p1", "running", None, false), script("p2", "running", None, false), script("p3", "running", None, false)]);
     h.tick(day() + MIN).await;
-    assert_eq!(h.probe.calls(), ["scripts"], "una GET per tick, e live-work solo se c'è un agente aperto");
+    // the tick's own call, then one look every two minutes for work launched after a turn or a wake (`wake_launches`)
+    assert_eq!(h.probe.calls(), ["scripts", "scripts", "live-work T1"], "una GET per tick, e live-work solo se c'è un agente aperto");
     h.job("1", "dm", &owner_dm(), "agent", "a1", "ricerca", day());
     h.tick(day() + 2 * MIN).await;
-    // with an agent open, one more look every two minutes for what the answers to its wakes launched (`wake_launches`)
-    assert_eq!(h.probe.calls(), ["scripts", "scripts", "live-work T1", "scripts", "live-work T1"]);
-    h.tick(day() + 2 * MIN + 30_000).await;
-    assert_eq!(h.probe.calls()[5..], ["scripts", "live-work T1"]);
+    assert_eq!(h.probe.calls()[3..], ["scripts", "live-work T1"], "the last look is one minute old");
+    h.tick(day() + 3 * MIN).await;
+    assert_eq!(h.probe.calls()[5..], ["scripts", "live-work T1", "scripts", "live-work T1"], "two minutes after the last look");
+    h.tick(day() + 3 * MIN + 30_000).await;
+    assert_eq!(h.probe.calls()[9..], ["scripts", "live-work T1"]);
     h.done();
 }
 
@@ -1411,7 +1413,9 @@ async fn the_recovery_of_old_lost_jobs_gives_up_when_topics_never_answers() {
         h.tick(started + 8 * 3_600_000 + i * MIN / 2).await;
     }
     let reads = h.probe.calls().iter().filter(|c| c.as_str() == "scripts").count();
-    assert!((1..=10).contains(&reads), "letture: {reads}");
+    // one in four ticks also looks for work launched after a turn (`wake_launches`): those five reads are not the recovery's
+    let looks = 20 / 4;
+    assert!((looks + 1..=looks + 10).contains(&reads), "letture: {reads}");
     h.done();
 }
 

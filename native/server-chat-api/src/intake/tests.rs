@@ -58,6 +58,25 @@ fn a_woken_turn_holds_its_chat_until_it_is_there_to_see() {
     assert!(!state.room.is_opening("topic:t1"), "the chat stays taken");
 }
 
+/// The other way round: the wake came in while a restart's pick-up was opening, and went on all
+/// the same.
+/// @covers TIMEDOUT-03
+#[test]
+fn a_wake_does_not_open_a_second_stream_beside_a_pick_up_that_is_opening() {
+    let provider = json!({ "name": "claude-code", "streaming": true, "canReattach": true });
+    let port = FakePort::new(world(json!({ "providers": { "claude-code": provider }, "provider": provider })));
+    let state = IntakeState::default();
+    let of_mode = |mode: &str| request(json!({ "sessionKey": "topic:t1", "messages": [], "mode": mode, "provider": "claude-code" }));
+    let picked_up = intake(&port, &state, of_mode("reattach"));
+    assert!(state.room.is_opening("topic:t1"), "{picked_up:?}");
+    let (status, answer) = answered(intake(&port, &state, of_mode("woken")));
+    assert_eq!((status, answer["code"].as_str()), (409, Some("stream_in_flight")));
+    assert!(state.room.is_opening("topic:t1"), "the refused wake freed a chat it did not hold");
+    drop(picked_up);
+    let woken = intake(&port, &state, of_mode("woken"));
+    assert!(matches!(woken, Outcome::Proceed(_)), "the chat is free again: {woken:?}");
+}
+
 #[test]
 fn holds_leave_no_row() {
     for (extra, code) in [

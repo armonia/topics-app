@@ -216,12 +216,57 @@ async function runOrganizations(engine, browser) {
   await page.close();
 }
 
+/* AT REST THE DEMO DRAWS NOTHING (client/src/demo/runtime/rest.ts). Its sessions are
+ * always at work, so a visitor who started it and went on reading paid for their
+ * loaders as long as the page stayed open. Counted in frames asked for, which does not
+ * depend on the machine at rest (0); in use a loaded one draws 40 of them instead of 160. */
+const REST_WAIT_MS = 14000;
+const REST_SAMPLE_MS = 5000;
+const REST_MAX_FRAMES = 10;
+const LEFT_OPEN_MS = 70000;
+
+async function runRest(engine, browser) {
+  const tag = (m) => `[rest ${engine}] ${m}`;
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  await page.addInitScript(() => {
+    window.__frames = 0;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => { window.__frames++; return raf(cb); };
+  });
+  const frames = async () => {
+    await page.evaluate(() => { window.__frames = 0; });
+    await page.waitForTimeout(REST_SAMPLE_MS);
+    return page.evaluate(() => window.__frames);
+  };
+  const opened = Date.now();
+  if (!(await open(page, target, tag))) return;
+  await page.mouse.move(400, 300);   // a real pointer: the demo is in use
+  await page.mouse.down(); await page.mouse.up();   // and the tour steps aside
+  const used = await frames();
+  await page.waitForTimeout(REST_WAIT_MS);
+  const rest = await frames();
+  // Still is not empty: the picture a visitor is left with has the project's window in it.
+  const shown = await page.locator('[data-testid="project-window"]').first().innerText({ timeout: 5000 }).catch(() => '');
+  if (shown.trim().length < 50) problemi.push(tag(`at rest the project's window is empty (${shown.trim().length} chars)`));
+  await page.mouse.move(420, 320);
+  const again = await frames();
+  console.log(tag(`frames asked for in ${REST_SAMPLE_MS / 1000} s: ${used} in use, ${rest} at rest, ${again} after a pointer`));
+  if (rest > REST_MAX_FRAMES) problemi.push(tag(`nobody uses the demo and it still asks for ${rest} frames in ${REST_SAMPLE_MS / 1000} s (at most ${REST_MAX_FRAMES})`));
+  if (used <= REST_MAX_FRAMES || again <= REST_MAX_FRAMES) problemi.push(tag(`the demo in use does not move (${used} frames, ${again} after a rest)`));
+  // Left open past the minute the client gives a page to load, the preview must not
+  // write an error over the demo.
+  await page.waitForTimeout(Math.max(0, opened + LEFT_OPEN_MS - Date.now()));
+  if (await page.getByText('Navigation timed out').count()) problemi.push(tag('a minute after opening, the preview says «Navigation timed out»'));
+  await page.close();
+}
+
 try {
   for (const [engine, launch] of [['chromium', launchChromium], ['webkit', launchWebkit]]) {
     const browser = await launch();
     try {
       await runEngine(engine, browser);
       if (!MUTANT) await runOrganizations(engine, browser);
+      if (!MUTANT) await runRest(engine, browser);
     } finally {
       await browser.close();
     }

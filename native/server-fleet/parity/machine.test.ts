@@ -398,10 +398,12 @@ describe("the machines table", () => {
       { op: "markStaleOffline", args: [3_600_000] }, { op: "markStaleOffline", args: [-3_600_000] }, { op: "list", args: [] },
       { op: "delete", args: ["#4"] }, { op: "delete", args: ["nope"] },
     ];
-    // The order of a list depends on the clock: its names are compared sorted.
-    const comparable = (op: string, out: any) => (op === "list" || op === "markStaleOffline" ? (Array.isArray(out) ? out.map((m) => m.name).sort() : out) : out);
-    const answers = (list: any[]) => scrub(list.map((out, i) => comparable(ops[i]!.op, out))) as any[];
-    const expected = bunSaid.take<any[]>("the operations on the machines table");
+    // The order of a list depends on the clock: its names are compared sorted, once
+    // the one of this machine is hidden, or its first letter would decide the order.
+    const isList = (i: number, out: any): out is any[] => (ops[i]!.op === "list" || ops[i]!.op === "markStaleOffline") && Array.isArray(out);
+    const inOrder = (list: any[]) => list.map((out, i) => (isList(i, out) ? [...out].sort() : out));
+    const answers = (list: any[]) => inOrder(scrub(list.map((out, i) => (isList(i, out) ? out.map((m) => m.name) : out))) as any[]);
+    const expected = inOrder(bunSaid.take<any[]>("the operations on the machines table"));
     const rust = answers(await driver.ask<any[]>("store", { db: rustPath, baseDir: base, hostname: hostname(), ops }));
     expect(rust.length).toBe(expected.length);
     for (const [i, op] of ops.entries()) expect({ i, op: op.op, out: rust[i] }).toEqual({ i, op: op.op, out: expected[i] });

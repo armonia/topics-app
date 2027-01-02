@@ -2,7 +2,7 @@
  * The task feed store: not-yet-read is not the same as empty, patching one
  * task in place, and the feed having exactly one owner.
  *
- * @covers KANBAN-06, KANBAN-WORK-CLOCK-01, FEEDCOST-07
+ * @covers KANBAN-06, KANBAN-WORK-CLOCK-01, FEEDCOST-07, FEEDCOST-10
  */
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { BoardTask } from './board';
@@ -61,6 +61,16 @@ describe('"read it, there is nothing" is not "I could not read"', () => {
     setBoardTasks([]);
     expect(hasLoadedBoardTasks()).toBe(true);
     expect(getBoardTasksError()).toBeNull();
+  });
+
+  test('a card that arrives on top leaves every other card the same object', () => {
+    setBoardTasks([task('a'), task('b'), task('c')]);
+    const before = getBoardTasks();
+    setBoardTasks([task('new'), task('a'), task('b', { text: 'renamed' }), task('c')]);
+    const after = getBoardTasks();
+    expect(after[1]).toBe(before[0]!);
+    expect(after[2]).not.toBe(before[1]!);
+    expect(after[3]).toBe(before[2]!);
   });
 
   test('a different failure replaces the message, and wakes the readers', () => {
@@ -172,7 +182,7 @@ describe('patchBoardTask', () => {
  *
  * `task:updated` carries the whole card, so it is written into the store
  * instead of reading the feed again (FEEDCOST-07).
- * @covers FEEDCOST-07
+ * @covers FEEDCOST-07, FEEDCOST-10
  */
 describe('writing a task:* frame instead of re-reading the feed', () => {
   test('same column: the row is written in place', () => {

@@ -35,6 +35,35 @@ export function clip(s: string, n = TITLE_MAX): string {
 
 export const capFirst = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 
+/** How many characters of texts one generation of `remembered` holds: more than the whole queue of the hub (3 million on 02/01). */
+const REMEMBERED_CHARS = 4_000_000;
+
+/**
+ * One answer per text, kept: a prompt never changes, and the view that titles
+ * the queue is worked out again at every change of any chat and every ten
+ * seconds. Read each time, 1,377 prompts cost 283 ms of a free page, and the
+ * window stood still for seconds on a loaded Mac (FEEDCOST-12). Two generations,
+ * so what is no longer asked for goes and what is still asked for stays.
+ */
+export function remembered<T>(read: (text: string) => T, maxChars = REMEMBERED_CHARS): (raw: unknown) => T {
+  let recent = new Map<string, T>();
+  let before = new Map<string, T>();
+  let chars = 0;
+  return (raw) => {
+    const text = typeof raw === 'string' ? raw : '';
+    if (recent.has(text)) return recent.get(text)!;
+    const answer = before.has(text) ? before.get(text)! : read(text);
+    if (chars + text.length > maxChars) {
+      before = recent;
+      recent = new Map();
+      chars = 0;
+    }
+    recent.set(text, answer);
+    chars += text.length;
+    return answer;
+  };
+}
+
 /** Where a token that is not prose was taken out: a path, a file, a command, a link. */
 const CUT = '\uE000';
 
@@ -133,8 +162,8 @@ export function repairName(raw: unknown): string | null {
  * a task kept in a file, a prompt in English, a sentence a removed path left
  * broken): the view then names the job by its project instead.
  */
-export function jobTitle(raw: unknown): string {
-  let s = (typeof raw === 'string' ? raw : '').replace(/\s+/g, ' ').trim();
+export const jobTitle = remembered((raw: string): string => {
+  let s = raw.replace(/\s+/g, ' ').trim();
   if (!s || s.startsWith('-')) return '';
   // A card of the board names itself between the quotes.
   const card = /^Card della board[^«]*«(.+?)»(?:\.|\s|$)/i.exec(s);
@@ -164,4 +193,4 @@ export function jobTitle(raw: unknown): string {
     afterPreamble = true;
   }
   return '';
-}
+});

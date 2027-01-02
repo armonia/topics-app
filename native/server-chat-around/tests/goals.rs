@@ -52,6 +52,27 @@ fn a_check_in_of_a_paused_project_is_rearmed_and_spends_nothing() {
     assert_eq!(count(&log, |e| e == "judge"), 1);
 }
 
+/// Live on 2 January: the clock counted from a wait already over, so the check-in
+/// came 30 seconds after the agent had declared a new one.
+#[test]
+fn a_declared_wait_is_not_checked_in_on_until_it_is_over() {
+    let script = json!([
+        { "turn": turn(true) },
+        { "advance": 1_800_000, "set": { "background": true, "declaredWait": true }, "do": "fire" },
+        { "advance": 60_000, "do": "fire" }
+    ]);
+    let log = call("goalLoop", &[json!(database("declared-wait")), script.clone()]);
+    assert_eq!(count(&log, |e| e == "judge" || !e["resend"].is_null()), 0, "{log:?}");
+    let timers: Vec<i64> = log.iter().filter_map(|e| e["timer"].as_i64()).collect();
+    assert_eq!(timers, [1_800_000, 60_000, 60_000]);
+
+    // Cancelled with no wake to come: the goal is looked at again, as before.
+    let mut over = script;
+    over.as_array_mut().unwrap().push(json!({ "set": { "background": false, "declaredWait": false }, "do": "fire" }));
+    let log = call("goalLoop", &[json!(database("declared-wait-over")), over]);
+    assert_eq!(count(&log, |e| e["resend"][1] == "NUDGE false"), 1, "{log:?}");
+}
+
 #[test]
 fn a_stopped_child_is_not_pushed_on() {
     let script = json!([{ "set": { "stoppedChild": true }, "turn": turn(false) }]);
