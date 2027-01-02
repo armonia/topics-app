@@ -83,6 +83,10 @@ for the guard, a shell that outlives them both. Nor SHALL silence leave it stopp
 answer of `ps` SHALL be continued like the others, and a guard that gets no answer, or whose `ps` never
 returns, SHALL continue within half a minute whoever it has written down.
 
+Known limits of the guard, each of which takes two or three rare things at once. Its last resort continues the
+whole record, a pid it had already told to be another's included. And a `ps` that never returns while the owner
+is alive holds the guard there: it sees neither the end of the owner nor its own ten minutes.
+
 #### Scenario: the first start after the update
 - **GIVEN** a command still running whose row holds the date `ps` told an earlier server
 - **WHEN** the server starts

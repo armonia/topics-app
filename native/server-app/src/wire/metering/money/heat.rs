@@ -185,7 +185,7 @@ impl Host {
     }
 
     /// `heat-priority.ts`: written down before the process is slowed, so a restart
-    /// can undo it. Undone only on the same process, and on its whole tree: what it
+    /// can undo it. Undone unless the pid is another's by now, and on its whole tree: what it
     /// started while slowed was born slow and stays so by itself.
     fn move_process(&self, pid: i64, on: bool, starts: &dyn Fn(i64) -> Option<Option<String>>, act: &mut dyn FnMut(i64, bool)) {
         if on {
@@ -200,7 +200,8 @@ impl Host {
         let Some(written) = written else { return };
         // `ps` said nothing: the line stays, for the next boot to try.
         let Some(now) = starts(pid) else { return };
-        if now.as_ref() == Some(&written.lstart) {
+        // Missing from the answer is not another's: `ps` that fails says the same, and the line goes now.
+        if now.is_none_or(|now| now == written.lstart) {
             act(pid, false);
         }
         let _ = self.levers.with_ledger(|ledger| ledger.unslow(pid));
