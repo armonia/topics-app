@@ -397,7 +397,10 @@ runs, the server's environment for the nightly command. The switch-off file
 
 Before a folder goes its path, repository, branch and commit SHALL be on disk
 (`~/.topics/worktree-sweep/removals.jsonl`); when that line cannot be written the folder
-SHALL stay. Every round SHALL leave a report: removed (with the archive refs and the command
+SHALL stay, and a removal refused after it SHALL take its line back, so the register only
+holds what went. A detached HEAD whose commits are on no branch SHALL keep the folder in every
+round, a pull request's head on the remote included, and the reason SHALL be in the log and
+in the report. Every round SHALL leave a report: removed (with the archive refs and the command
 that puts the folder back), kept and why, free disk before and after. Every one of these passes SHALL first put under a ref the commits only the
 folder reaches (reflog, autostash, private refs), and keep the folder when it cannot.
 

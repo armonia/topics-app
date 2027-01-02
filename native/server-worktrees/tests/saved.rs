@@ -175,6 +175,36 @@ fn a_folder_git_cannot_open_keeps_the_checkout_and_is_named() {
     assert!(closed.join("draft.txt").exists() && !b.base.join("trash").exists(), "{report}");
 }
 
+/// Detached commits that are only the head of a pull request: published for the
+/// gate, on no branch for whoever archives them. The folder was cleared, written
+/// down as gone, refused, and tried again every six hours.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_detached_copy_on_no_branch_is_kept_with_its_reason_and_no_line_in_the_register() {
+    let b = Bench::new();
+    sh(&b.wt, &["checkout", "-q", "--detach"]);
+    commit(&b.wt, "local.txt");
+    sh(&b.wt, &["push", "-q", "origin", "HEAD:refs/pull/7/head"]);
+    let (summary, acts) = b.pass(json!({}), json!({}));
+    assert!(b.wt.join("local.txt").exists());
+    assert_eq!(b.read("removals.jsonl"), "");
+    let why = "commit non pubblicati: HEAD staccata, su nessun ramo";
+    assert!(acts.iter().any(|act| act.starts_with("log") && act.contains("worktrees/app/work") && act.contains(why)), "{acts:?}");
+    assert!(b.read("cleanup-last-gc.json").contains(why), "{summary:?} {}", b.read("cleanup-last-gc.json"));
+}
+
+/// @covers WORKTREE-09
+#[test]
+fn a_removal_the_trash_refuses_leaves_no_line_and_the_lines_of_others_stay() {
+    let b = Bench::new();
+    write(b.base.join("reports/removals.jsonl"), "{\"path\":\"/another\"}\n");
+    b.pass(json!({}), json!({ "trashRefuses": "disco pieno" }));
+    assert!(b.wt.join("a.txt").exists());
+    assert_eq!(b.read("removals.jsonl"), "{\"path\":\"/another\"}\n");
+    assert!(b.read("cleanup-last-gc.json").contains("disco pieno"));
+}
+
 /// Where nothing is ever published the local `main` is where work is saved: the
 /// remote is an archive that no longer moves.
 #[test]

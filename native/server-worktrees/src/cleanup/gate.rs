@@ -222,6 +222,32 @@ fn quoted(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// The register of what went. One writer at a time: a line may have to come out again.
+fn registered<T>(dir: &Path, act: impl FnOnce(&Path) -> std::io::Result<T>) -> std::io::Result<T> {
+    static REGISTER: Mutex<()> = Mutex::new(());
+    let _turn = REGISTER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    std::fs::create_dir_all(dir)?;
+    act(&dir.join("removals.jsonl"))
+}
+
+fn append(file: &Path, text: &str) -> std::io::Result<()> {
+    std::fs::OpenOptions::new().create(true).append(true).open(file)?.write_all(text.as_bytes())
+}
+
+/// Takes the last `line` out. The file is replaced whole: a crash leaves one of the
+/// two. With nothing else in it, it goes.
+fn strike(file: &Path, line: &str) -> std::io::Result<()> {
+    let mut text = std::fs::read(file)?;
+    let Some(at) = text.windows(line.len()).rposition(|part| part == line.as_bytes()) else { return Ok(()) };
+    text.drain(at..at + line.len());
+    if text.is_empty() {
+        return std::fs::remove_file(file);
+    }
+    let draft = file.with_extension(format!("jsonl.{}.tmp", std::process::id()));
+    std::fs::write(&draft, text)?;
+    std::fs::rename(&draft, file)
+}
+
 impl CleanupGate {
     pub fn new(o: GateOptions) -> Self {
         CleanupGate { o, memo: SavedMemo::default(), state: Mutex::default() }
@@ -278,17 +304,27 @@ impl CleanupGate {
         not_fully_saved(f, &sources, &|path, repo| self.own_ignored_reason(path, repo))
     }
 
-    /// The line that names the folder is on disk before the folder goes: a crash
-    /// in between must not lose it.
-    fn trace(&self, f: &CleanupFolder) -> Option<String> {
+    /// Why the register would take no line: asked before anything is stopped for a
+    /// folder that could not go.
+    fn register_closed(&self) -> Option<String> {
+        let dir = self.o.report_dir.as_ref()?;
+        let writable = |file: &Path| {
+            let there = file.exists();
+            append(file, "")?;
+            if there { Ok(()) } else { std::fs::remove_file(file) }
+        };
+        registered(dir, writable).err().map(|error| format!("rapporto non scrivibile: {error}"))
+    }
+
+    /// `take` with the line that names the folder already on disk: a crash in
+    /// between must not lose it. A folder that stays takes its line back, so the
+    /// register only holds what went.
+    fn traced(&self, f: &CleanupFolder, take: impl FnOnce() -> Option<String>) -> Option<String> {
         // No repository: a folder that is no checkout has no commit either.
         let out = (!f.repo.is_empty()).then(|| git(Path::new(&f.path), &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]));
         let head = out.filter(|out| out.ok()).map(|out| out.stdout.trim().to_owned());
-        if self.state().cleared.iter().any(|c| c.folder.path == f.path && c.head == head) {
-            return None;
-        }
         let at = (self.o.clock)();
-        if let Some(dir) = &self.o.report_dir {
+        let written = self.o.report_dir.as_ref().map(|dir| {
             let mut line = serde_json::Map::new();
             if let Some(id) = &f.id {
                 line.insert("id".into(), json!(id));
@@ -304,17 +340,30 @@ impl CleanupGate {
             ] {
                 line.insert(key.into(), value);
             }
-            let written = std::fs::create_dir_all(dir)
-                .and_then(|()| std::fs::OpenOptions::new().create(true).append(true).open(dir.join("removals.jsonl")))
-                .and_then(|mut file| file.write_all(format!("{}\n", js::stringify(&line.into())).as_bytes()));
-            if let Err(error) = written {
+            (dir, format!("{}\n", js::stringify(&line.into())))
+        });
+        if let Some((dir, line)) = &written {
+            if let Err(error) = registered(dir, |file| append(file, line)) {
                 return Some(format!("rapporto non scrivibile: {error}"));
             }
+        }
+        if let Some(why) = take() {
+            // Gone all the same, in part or to an unknown place: its line is what is left of it.
+            let stayed = written.filter(|_| exists(&f.path));
+            if let Some(Err(error)) = stayed.map(|(dir, line)| registered(dir, |file| strike(file, &line))) {
+                eprintln!("[cleanup] {}: still there, but its line stays in the register: {error}", f.path);
+            }
+            return Some(why);
         }
         let mut state = self.state();
         state.cleared.retain(|c| c.folder.path != f.path);
         state.cleared.push(Cleared { folder: f.clone(), head, at });
         None
+    }
+
+    /// A folder a road keeps for a reason of its own, for the report.
+    pub(super) fn keep(&self, path: &str, why: &str) {
+        self.state().refuse(path, why);
     }
 
     /// Why this folder stays, or `None` when it may go. `preview` leaves no trace
@@ -334,7 +383,7 @@ impl CleanupGate {
             nested_checkout(f).or_else(|| (mode != GcMode::Remove || preview).then(|| self.not_saved(f, preview)).flatten())
         };
         if why.is_none() && !preview {
-            why = self.trace(f);
+            why = self.register_closed();
         }
         match &why {
             Some(why) => self.state().refuse(&f.path, why),
@@ -389,7 +438,7 @@ impl CleanupGate {
             Ok(ignored) => ignored,
             Err(why) => return refuse(why),
         };
-        if let Some(why) = to_trash(trash, Path::new(&f.repo), &f.path) {
+        if let Some(why) = self.traced(f, || to_trash(trash, Path::new(&f.repo), &f.path)) {
             return refuse(why);
         }
         self.state().taken.insert(f.path.clone(), Taken { bytes, ignored });
@@ -411,7 +460,7 @@ impl CleanupGate {
         } else {
             nested_checkout_under(path).unwrap_or_else(|error| Some(format!("lettura fallita: {error}"))).or_else(|| {
                 bytes = directory_size_bytes(path);
-                self.trace(&CleanupFolder { path: name.clone(), repo: String::new(), branch: None, id: None, closed_card: None }).or_else(take)
+                self.traced(&CleanupFolder { path: name.clone(), repo: String::new(), branch: None, id: None, closed_card: None }, take)
             })
         };
         let mut state = self.state();
