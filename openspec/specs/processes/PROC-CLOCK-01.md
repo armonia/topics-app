@@ -70,10 +70,21 @@ and a correction of the clock. An identity an earlier server wrote as a date SHA
 date, never taken for another process because its words are different; a command that does not match
 by its date SHALL be known by what the registry of the process groups holds of its leader.
 
+Nor SHALL a change of time zone or of season hide it. What is written now SHALL be what the kernel holds,
+which no zone moves. A date of an earlier server says no zone: in another one it SHALL be believed when the
+two dates are apart by what zones are apart (quarters of an hour, from UTC-12 to UTC+14) and the process
+started within a minute of its row, whose time is UTC. Any other difference is another process.
+
 #### Scenario: the first start after the update
 - **GIVEN** a command still running whose row holds the date `ps` told an earlier server
 - **WHEN** the server starts
 - **THEN** it SHALL be adopted, and its row SHALL hold the new identity from then on
+
+#### Scenario: the computer changed time zone, or its season
+- **GIVEN** a command still running, dated in Rome by an earlier server
+- **WHEN** the server starts in New York, or where the clock is an hour ahead
+- **THEN** it SHALL be adopted, and its row SHALL hold the new identity from then on
+- **AND** a process with the same pid that did not start with the row, or not at that second, SHALL NOT be
 
 #### Scenario: a paused command of an earlier server
 - **GIVEN** a paused command on Linux recorded with a date, and a server that reads the kernel's marks
