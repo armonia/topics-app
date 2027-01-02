@@ -1,4 +1,7 @@
 {
+  "client/src/components/Suggest/SuggestEditor.tsx": {
+    "review.pending.note": "kept with the review (lib/suggest/store.ts), on the device and on the server, until the note is added or cancelled"
+  },
   "client/src/components/Shared/TabAddressField.tsx": {
     "value": "the address or path edited on its tab, pre-filled from what the tab shows"
   },

@@ -59,7 +59,7 @@ export const I18N_CATALOGUES = new Set([
   "client/src/lib/i18n-mail-waits-it.ts", "client/src/lib/i18n-mail-rules-it.ts", "client/src/lib/i18n-mail-rules-en.ts", "client/src/lib/i18n-mail-waits-en.ts", "client/src/lib/i18n-local-waits-it.ts", "client/src/lib/i18n-local-waits-en.ts",
   "client/src/lib/i18n-spend-it.ts", "client/src/lib/i18n-spend-en.ts", "client/src/lib/i18n-chat-work-it.ts", "client/src/lib/i18n-chat-work-en.ts", "client/src/lib/i18n-chat-slash-it.ts", "client/src/lib/i18n-chat-slash-en.ts",
   "client/src/lib/i18n-channel-it.ts", "client/src/lib/i18n-channel-en.ts", "client/src/lib/i18n-column-it.ts", "client/src/lib/i18n-column-en.ts", "client/src/lib/i18n-pane-commands.ts", "client/src/lib/i18n-row-state-it.ts", "client/src/lib/i18n-row-state-en.ts",
-  "client/src/lib/i18n-chat-it.ts",
+  "client/src/lib/i18n-chat-it.ts", "client/src/lib/i18n-suggest-it.ts", "client/src/lib/i18n-suggest-en.ts",
   "client/src/lib/i18n-chat-en.ts",
   "client/src/lib/i18n-chat-move-it.ts", "client/src/lib/i18n-chat-move-en.ts", "client/src/lib/i18n-surfaces-it.ts", "client/src/lib/i18n-surfaces-en.ts",
   "client/src/lib/i18n-dialogs-it.ts", "client/src/lib/i18n-dialogs-en.ts", "client/src/lib/i18n-delete-chat-it.ts", "client/src/lib/i18n-delete-chat-en.ts",
