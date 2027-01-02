@@ -49,7 +49,7 @@ const updated = (row: AttentionSnapshot, extra: Record<string, unknown> = {}) =>
 const topic = (id: string, over: Partial<Topic> = {}): Topic =>
   ({ id, name: `chat ${id}`, sessionKey: `topic:${id}`, projectPath: '/p', ...over } as Topic);
 
-const NO_LOADING = { active: new Set<string>(), resting: new Set<string>(), busy: new Set<string>(), liveStream: new Set<string>(), hydratedStream: new Set<string>() };
+const NO_LOADING = { active: new Set<string>(), resting: new Set<string>(), busy: new Set<string>(), turns: new Set<string>() };
 
 /** What each surface shows for chat `id`, read from the store as it is now. */
 function surfaces(topics: Record<string, Topic>, id: string, roster: TerminalSessionInfo[] = []) {

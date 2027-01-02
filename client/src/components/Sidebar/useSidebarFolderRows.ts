@@ -16,9 +16,9 @@ import { topicSubject } from '../../../../shared/attention';
 import type { Topic, TerminalSessionInfo } from '../../types';
 import type { FolderCounts } from './SidebarFolders';
 import { cardsBeyond } from './rowTotals';
-import { useShallow } from 'zustand/react/shallow';
 import { standsWaiting } from '../../state/chatStandsWaiting';
 import { useSignalsStore } from '../../state/signals';
+import { openTurnTopics } from '../../state/openTurns';
 import type { TotalsOf } from './useRowTotals';
 
 export function useSidebarFolderRows(
@@ -37,7 +37,7 @@ export function useSidebarFolderRows(
   }), [items, tree, query, topics]);
 
   const tasks = useBoardTasks();
-  const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
+  const turns = useSignalsStore(openTurnTopics);
   const countsOf = useCallback((inside: SidebarItem[]): FolderCounts => {
     const subjects = new Map<string, string | null>(); // subject, and the chat it is when it is one
     const boards = new Set<string>();
@@ -66,7 +66,7 @@ export function useSidebarFolderRows(
       if (chat) chats.push(chat);
       if (view.tier !== 'working') continue;
       // A closed turn that only waits is not work (LAYOUT-51), drawn or not: the project that holds it says so too.
-      if (chat && standsWaiting({ turnOpen: live.has(chat) || hydrated.has(chat), inProgress: true, tasks: view.background, agents: 0, state: undefined, sent: false })) waits++;
+      if (chat && standsWaiting({ turnOpen: turns.has(chat), inProgress: true, tasks: view.background, agents: 0, state: undefined, sent: false })) waits++;
       else working++;
     }
     const open = tasks.filter((t) => t.status !== 'done' && boards.has(t.projectId));
@@ -75,7 +75,7 @@ export function useSidebarFolderRows(
     const totals = totalsOf(inside);
     const beyond = cardsBeyond(totals.cards, boards);
     return { tier: rollupAttention(views).tier, working, waits, chats, cards: open.length + beyond.open, cardsWaiting: own.waiting + beyond.waiting, cardsWorking: own.working + beyond.working, lastActivity, totals };
-  }, [topics, terminalSessions, attention, tasks, totalsOf, live, hydrated]);
+  }, [topics, terminalSessions, attention, tasks, totalsOf, turns]);
 
   return { ...rows, countsOf };
 }

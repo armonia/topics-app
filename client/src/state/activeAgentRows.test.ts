@@ -19,7 +19,7 @@ import type { Topic } from "../types";
 
 const topic = (id: string, archived = false): Topic => ({ id, name: `chat ${id}`, archived } as Topic);
 const none = new Set<string>();
-const quiet = { active: none, resting: none, busy: none, liveStream: none, hydratedStream: none, attention: new Map<string, AttentionSnapshot>() };
+const quiet = { active: none, resting: none, busy: none, turns: none, attention: new Map<string, AttentionSnapshot>() };
 
 /**
  * Attention rows: `t:<id>` a chat, `s:<id>` a terminal; `finished` is lit (not
@@ -72,8 +72,7 @@ describe("activeAgentRowsFrom", () => {
     const topics = { a: topic("a"), b: topic("b", true) };
     const rows = activeAgentRowsFrom([], topics, {
       ...quiet,
-      liveStream: new Set(["a", "b"]),
-      hydratedStream: new Set(["ghost"]),
+      turns: new Set(["a", "b", "ghost"]),
     });
     expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }]);
   });
@@ -111,7 +110,7 @@ describe("activeAgentRowsFrom", () => {
 
   test("a turn open and parked on a question is ONE row, waiting for you, never also at work", () => {
     const topics = { a: topic("a") };
-    const rows = activeAgentRowsFrom([], topics, { ...quiet, hydratedStream: new Set(["a"]), attention: attention({ "t:a": "needs-you" }) });
+    const rows = activeAgentRowsFrom([], topics, { ...quiet, turns: new Set(["a"]), attention: attention({ "t:a": "needs-you" }) });
     expect(rows.awaitingInput).toEqual([{ id: "a", kind: "topic", label: "chat a" }]);
     expect(rows.working).toEqual([]);
     expect(activeAgentCount(rows)).toBe(0);
@@ -124,7 +123,7 @@ describe("activeAgentRowsFrom", () => {
 
   test("a turn open on a wait tool is drawn pending (`toolWaits`), the others stay at work", () => {
     const topics = { a: topic("a"), b: topic("b") };
-    const rows = activeAgentRowsFrom([], topics, { ...quiet, liveStream: new Set(["a", "b"]), toolWaits: new Set(["b"]) });
+    const rows = activeAgentRowsFrom([], topics, { ...quiet, turns: new Set(["a", "b"]), toolWaits: new Set(["b"]) });
     expect(rows.working).toEqual([{ id: "a", kind: "topic", label: "chat a" }, { id: "b", kind: "topic", label: "chat b", pending: true }]);
     expect(pendingAgentCount(rows)).toBe(1);
   });
@@ -160,7 +159,7 @@ describe("activeAgentRowsFrom", () => {
     const topics = { a: topic("a"), b: topic("b") };
     const rows = activeAgentRowsFrom([], topics, {
       ...quiet,
-      liveStream: new Set(["a"]),
+      turns: new Set(["a"]),
       attention: attention({ "t:a": "job", "t:b": "job" }),
     });
     // The one mid reply produces; the one waiting on its job is drawn as pending.
