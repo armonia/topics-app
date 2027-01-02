@@ -12,8 +12,15 @@
  * silent at `SILENT_MS` one more. Never more than `MAX_RESIZES`. The answer is waited for up to `ANSWER_LIMIT_MS`:
  * the page that wakes slowest is the one the report is about.
  *
- * ONE LINE IN THE SERVER LOG for a return that was slow, or that the person followed with a resize of their own:
- * the next report has numbers to read. No address and no title of any page.
+ * A SLOT THAT MOVES AFTERWARDS needs no resize of ours: `setBounds` has already sent the view its new size. It must
+ * not end the return either: a page still silent then would answer and get nothing.
+ *
+ * A VIEW SHOWN BEFORE IT HAS A PLACE (a remount adopts a live view and shows it before its slot is measured) runs its
+ * return at the first measure.
+ *
+ * ONE LINE IN THE SERVER LOG for a return that was slow, or whose slot changed size after it. `movedPt` says by
+ * how much; `resizedByHand` only when it also came back to where it was, the gesture that cures a black page: a
+ * layout that settles changes and stays. No address and no title of any page.
  */
 
 /** Points taken off the height, and for how long: a fixed element at the bottom moves by these few points. */
@@ -30,9 +37,11 @@ export const ANSWER_LIMIT_MS = 60_000;
 export const GLANCE_MS = 10_000;
 /** An answer slower than this is written down. */
 export const SLOW_ANSWER_MS = 700;
-/** A resize by the person within this of the return is written down. */
-export const WATCH_MS = 10_000;
-/** Changes of the slot this early are the layout settling, not a hand. */
+/** A change of the slot within this of the return is written down: time to see the page black, and for the gesture. */
+export const WATCH_MS = 15_000;
+/** A slot back at a size it left within this was moved by a hand. */
+const BACK_MS = 5_000;
+/** Changes of the slot this early are not written down. A size held for this long is one a hand can go back to. */
 const SETTLE_MS = 700;
 /** A slot that moves less than this has not been resized. */
 const RESIZE_PT = 8;
@@ -70,6 +79,11 @@ interface Episode {
   at: number;
   awayMs: number;
   slot: Size | null;
+  /** When the slot took the size it has. */
+  slotAt: number;
+  /** The sizes the slot held and left, and how far it went from each. */
+  left: (Size & { at: number; far: number })[];
+  movedPt: number;
   answerMs: number | null;
   resizes: number;
   resizedByHand: boolean;
@@ -92,12 +106,13 @@ export function createNativePaneReturn(port: () => NativePaneReturnPort, now: ()
     again = false;
     for (const t of e.timers) clearTimeout(t);
     const waitedMs = e.answerMs ?? now() - e.at;
-    if (waitedMs <= SLOW_ANSWER_MS && !e.resizedByHand) return;
+    if (waitedMs <= SLOW_ANSWER_MS && !e.movedPt) return;
     port().trace({
       answerMs: e.answerMs,
       waitedMs,
       awayMin: Math.round(e.awayMs / 6_000) / 10,
       resizes: e.resizes,
+      movedPt: e.movedPt,
       resizedByHand: e.resizedByHand,
     });
   };
@@ -121,17 +136,18 @@ export function createNativePaneReturn(port: () => NativePaneReturnPort, now: ()
 
   const shown = () => {
     const state = port().state();
-    if (state !== 'yes') {
-      postponed = state === 'covered';
-      return;
-    }
-    postponed = false;
+    postponed = state !== 'yes';
+    if (postponed) return;
     cut = false;
     finish();
+    const at = now();
     const e: Episode = {
-      at: now(),
-      awayMs: awaySince === null ? 0 : now() - awaySince,
+      at,
+      awayMs: awaySince === null ? 0 : at - awaySince,
       slot: port().slot(),
+      slotAt: at,
+      left: [],
+      movedPt: 0,
       answerMs: null,
       resizes: 0,
       resizedByHand: false,
@@ -177,11 +193,24 @@ export function createNativePaneReturn(port: () => NativePaneReturnPort, now: ()
     },
     slotSize(size) {
       const e = episode;
-      if (!e) return;
-      if (!e.slot || now() - e.at <= SETTLE_MS) { e.slot = size; return; }
-      if (Math.abs(size.width - e.slot.width) < RESIZE_PT && Math.abs(size.height - e.slot.height) < RESIZE_PT) return;
-      e.resizedByHand = true;
-      finish();
+      if (!e) {
+        if (postponed) shown();
+        return;
+      }
+      const t = now();
+      if (e.slot && t - e.at > SETTLE_MS) {
+        if (t - e.slotAt >= SETTLE_MS) e.left.push({ ...e.slot, at: t, far: 0 });
+        for (const l of e.left) {
+          const d = Math.round(Math.max(Math.abs(size.width - l.width), Math.abs(size.height - l.height)));
+          l.far = Math.max(l.far, d);
+          if (l.far < RESIZE_PT) continue;
+          e.movedPt = Math.max(e.movedPt, l.far);
+          // A hand does not land on the exact point it left.
+          if (d <= l.far / 4 && t - l.at <= BACK_MS) e.resizedByHand = true;
+        }
+      }
+      e.slot = size;
+      e.slotAt = t;
     },
   };
 }
