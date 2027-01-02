@@ -2,78 +2,6 @@
   "since": "2026-12-19T06:59:47.927Z",
   "flakes": [
     {
-      "file": "board-mobile-phone.spec.ts",
-      "title": "KANBAN-MOBILE-03: la colonna riempie l'altezza con due card, e scorre solo quando le card sforano",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('filter-token-input')\n    - locator resolved to <input value=\"\" role=\"combobox\" aria-expanded=\"false\" aria-autocomplete=\"list\" aria-label=\"Cerca nei task\" data-testid=\"filter-token-input\" aria-controls=\"board-filter-listbox\" placeholder=\"cerca, priorità, @agente, etichetta…\" class=\"h-6 coarse:h-11 min-w-0 flex-1 bg-transparent text-mini leading-none text-app-text outline-none placeholder:text-app-placeholder w-0 min-w-14\"/>\n  - attempting tap action\n    2 × waiting for element to be visible, enabled and …",
-      "sha": "7fa2da7248b437df1e20bad605e8e356b2ce0a4f",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909949446",
-      "shard": "5",
-      "at": "2026-12-26T07:03:54.515Z"
-    },
-    {
-      "file": "project-tabs.spec.ts",
-      "title": "PROJECT-TABS-PIN: il menu di una tab di progetto offre «fissa il progetto» e «fissa questa tab»",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: manca «fissa questa tab»\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByTestId('tab-menu-pin-tab')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - manca «fissa questa tab» with timeout 10000ms\n  - waiting for getByTestId('tab-menu-pin-tab')",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "8",
-      "at": "2026-12-26T07:07:12.148Z"
-    },
-    {
-      "file": "live-terminals.spec.ts",
-      "title": "LIVETERM-04: on the phone the branch is in the Topics menu, one tap away",
-      "project": "webkit",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.tap: Timeout 15000ms exceeded.\nCall log:\n  - waiting for getByTestId('live-terminals')",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "8",
-      "at": "2026-12-26T07:07:12.148Z"
-    },
-    {
-      "file": "sidebar-row-trail.spec.ts",
-      "title": "the arrow of a waiting parent takes the ink of its name, light and dark",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 10000ms\n  - waiting for getByRole('treeitem', { name: 'Viaggio d\\'estate', exact: true }).getByTestId('subagents-accordion')",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "8",
-      "at": "2026-12-26T07:07:12.148Z"
-    },
-    {
-      "file": "project-channel-view.spec.ts",
-      "title": "on a phone the Channel section opens inside the window and shows the messages",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "Error: no + menu with a pane-add-menu-kanban entry found",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "4",
-      "at": "2026-12-26T06:55:46.327Z"
-    },
-    {
-      "file": "sidebar-tab-states.spec.ts",
-      "title": "a closed row shows no command at rest and the archive glyph with Shift",
-      "project": "chromium",
-      "attempts": 2,
-      "failedAttempts": 1,
-      "error": "TimeoutError: locator.click: Timeout 15000ms exceeded.\nCall log:\n  - waiting for locator('[data-order-id=\"3fa9aa2c-623b-4cc1-9d06-407901f414b8\"] [role=\"treeitem\"]').first().getByTestId('topic-row-close')\n    - locator resolved to <button type=\"button\" title=\"Chiudi\" data-testid=\"topic-row-close\" aria-label=\"Chiudi Shift-B-1798267548737\" class=\"tap-expand-y relative inline-flex items-center justify-center flex-shrink-0 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 rounded-full w-9 h-9 md:w-7 md:h-7 coarse:max-md:w-11 coarse:max-md:h-11…",
-      "sha": "76fcaf1266a3e2f6fd5b433c1059cdbd10007cd5",
-      "run": "https://github.com/armonia/topics-app/actions/runs/51909947292",
-      "shard": "4",
-      "at": "2026-12-26T06:55:46.327Z"
-    },
-    {
       "file": "browser-native-host-sync.spec.ts",
       "title": "the device using a hosted page gets it at its own size, 1:1, until the Mac uses it again",
       "project": "chromium",
@@ -24000,6 +23928,78 @@
       "run": "https://github.com/armonia/topics-app/actions/runs/53251135842",
       "shard": "6",
       "at": "2027-01-02T05:40:49.905Z"
+    },
+    {
+      "file": "chat-scroll-steady.spec.ts",
+      "title": "a reader at the bottom who goes up 20 px at a time while commands run is never pulled back",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: STEADY chromium climb 20: 298 frames, up 866 of 800 px, pulled back 1 times (4 px)\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 6\n\n- Array []\n+ Array [\n+   Object {\n+     \"px\": 4,\n+     \"t\": 23,\n+   },\n+ ]",
+      "sha": "89c91c300ead73a67f2880a313d0da28b4f9b9be",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
+      "shard": "2",
+      "at": "2027-01-02T05:40:08.368Z"
+    },
+    {
+      "file": "sidebar-open-files.spec.ts",
+      "title": "opened it has a row, a click goes back to it, the close takes it away, a reload keeps the others",
+      "project": "chromium",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Test timeout of 90000ms exceeded.",
+      "sha": "89c91c300ead73a67f2880a313d0da28b4f9b9be",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
+      "shard": "2",
+      "at": "2027-01-02T05:40:08.368Z"
+    },
+    {
+      "file": "chat-empty-reload.spec.ts",
+      "title": "the end stays in view above it, and the field where it is",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: a new message: the field\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 686\nReceived: 650",
+      "sha": "89c91c300ead73a67f2880a313d0da28b4f9b9be",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
+      "shard": "4",
+      "at": "2027-01-02T05:37:48.141Z"
+    },
+    {
+      "file": "board-ask-while-working.spec.ts",
+      "title": "at 834: asked at work, answered there, received at the next turn",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: what was said is read whole, beside its button\n\nexpect(received).toEqual(expected) // deep equality\n\n- Expected  - 1\n+ Received  + 1\n\n  Object {\n    \"apart\": true,\n-   \"cut\": false,\n+   \"cut\": true,\n  }",
+      "sha": "89c91c300ead73a67f2880a313d0da28b4f9b9be",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
+      "shard": "7",
+      "at": "2027-01-02T05:38:07.191Z"
+    },
+    {
+      "file": "bell-short.spec.ts",
+      "title": "five on top, four groups, one number, at 390 dark",
+      "project": "webkit",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: expect(locator).toBeVisible() failed\n\nLocator: getByTestId('profile-home-tools')\nExpected: visible\nTimeout: 15000ms\nError: element(s) not found\n\nCall log:\n  - Expect \"toBeVisible\" with timeout 15000ms\n  - waiting for getByTestId('profile-home-tools')",
+      "sha": "89c91c300ead73a67f2880a313d0da28b4f9b9be",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
+      "shard": "6",
+      "at": "2027-01-02T05:40:34.822Z"
+    },
+    {
+      "file": "mobile-edge-swipe-no-history.spec.ts",
+      "title": "il cassetto si apre lo stesso: il fix difende il gesto, non lo spegne",
+      "project": "chromium-phone",
+      "attempts": 2,
+      "failedAttempts": 1,
+      "error": "Error: dopo il gesto il cassetto deve essere aperto\n\ndopo il gesto il cassetto deve essere aperto\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: true\nReceived: false\n\nCall Log:\n- Timeout 4000ms exceeded while waiting on the predicate",
+      "sha": "89c91c300ead73a67f2880a313d0da28b4f9b9be",
+      "run": "https://github.com/armonia/topics-app/actions/runs/53248669324",
+      "shard": "6",
+      "at": "2027-01-02T05:40:34.822Z"
     }
   ]
 }
