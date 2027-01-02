@@ -60,3 +60,51 @@ pub fn sessions_writing_into(db: &Connection, topic_id: &str) -> rusqlite::Resul
 pub fn subagent_evidence_line(dir: &Path) -> String {
     format!("EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in {} (create it).", dir.display())
 }
+
+/// A folder lighter than this is said nothing about.
+const HEAVY: u64 = 1_000_000_000;
+
+/// Links are not followed.
+fn size_of(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|e| match e.metadata() {
+            Ok(meta) if meta.is_dir() => size_of(&e.path()),
+            Ok(meta) if meta.is_file() => meta.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// What a chat is told once its evidence folder is heavy: a chat that stays open
+/// for weeks would grow it without limit. In whole gigabytes, so that the text of
+/// the context does not change at every turn; the folder is named just above.
+pub fn weight_line(evidence_dir: &Path) -> Option<String> {
+    let bytes = size_of(evidence_dir);
+    (bytes >= HEAVY).then(|| {
+        format!(
+            "- DISK: this chat's evidence folder already weighs about {} GB. Before writing more, delete from it the intermediates you can regenerate (extracted frames, raw captures, superseded renders); keep sources, finals and what you showed or attached.",
+            (bytes + HEAVY / 2) / HEAVY
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers WORKTREE-23
+    #[test]
+    fn only_a_heavy_evidence_folder_is_told_its_weight() {
+        let at = std::env::temp_dir().join(format!("evidence-weight-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(at.join("frames")).unwrap();
+        assert_eq!(weight_line(&at), None);
+        // Sparse: the length is what counts, no gigabyte is written.
+        std::fs::File::create(at.join("frames/raw.mov")).unwrap().set_len(3 * HEAVY).unwrap();
+        let said = weight_line(&at).unwrap();
+        assert!(said.contains("about 3 GB"), "{said}");
+        let _ = std::fs::remove_dir_all(&at);
+    }
+}

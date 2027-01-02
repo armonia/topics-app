@@ -166,7 +166,10 @@ impl Engine {
             _ => true,
         });
         let clock_line = user_clock_line(self.ports.as_ref(), self.clock());
-        let prompt = resume_prompt(task.id(), message, has_bar, &clock_line);
+        let mut prompt = resume_prompt(task.id(), message, has_bar, &clock_line);
+        // A resumed turn is lean: nothing else says where its files go.
+        prompt.push('\n');
+        prompt.push_str(&crate::kickoff::evidence_folder_line(&self.ports.card_evidence_dir(task.id())));
         let branch = self.ports.work_branch(task.project_id());
         prompt.replace("LOCAL merge onto main", &format!("LOCAL merge onto {branch}"))
     }
