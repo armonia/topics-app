@@ -9,7 +9,7 @@ use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_R
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
-use crate::ports::{PermissionPorts, RequestInfo, Reviewed};
+use crate::ports::{CommandPermit, PermissionPorts, RequestInfo, Reviewed};
 
 /// How long a permission may wait for a row to announce its tool before it is refused.
 pub const UNANNOUNCED_PERMISSION_GRACE_MS: i64 = 15_000;
