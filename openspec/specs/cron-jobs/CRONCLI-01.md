@@ -1,0 +1,12 @@
+### Requirement: CRONCLI-01 — The command line says what a job really is, and ok only for what it did
+
+`cron edit` SHALL write every option it accepts and SHALL refuse the others, with an error that names the option and a non-zero exit, leaving the job as it was. A command given to `edit` SHALL pass the same check as in `cron add`: `--command` is not empty, `--command-argv` is a JSON list of strings with the program first. An option that does not fit the kind of job (a command on an agent's job, a prompt on a command's job) SHALL be refused. For a job whose time is kept by Topics the whole edit SHALL be checked before the first write, so that a refusal changes neither side.
+
+#### Scenario: the command of a job is changed
+- **GIVEN** a command job in `jobs.json`
+- **WHEN** a caller runs `cron edit <id> --command '<new text>'`
+- **THEN** `run.argv` SHALL be the new command, and the exit SHALL be 0
+
+#### Scenario: an option the edit cannot write
+- **WHEN** a caller gives `cron edit` an option it does not know, or one for the other kind of job
+- **THEN** the exit SHALL NOT be 0, the error SHALL name the option, and the job SHALL be unchanged in the file and in Topics

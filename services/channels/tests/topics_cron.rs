@@ -326,3 +326,23 @@ fn disable_stops_a_job_running_here_and_enable_never_starts_its_second_engine() 
         assert_eq!((definition(&h, "job-evening")["paused"].clone(), topics_on("job-evening")), (json!(true), false), "{args:?}");
     }
 }
+
+/// The body lives in the file, the time in Topics: one edit reaches both, a refused one neither.
+/// @covers CRONCLI-01
+#[test]
+fn an_edit_of_a_clocked_job_reaches_both_sides_or_none() {
+    let (url, topics) = fake_topics();
+    let h = home("edit");
+    topics.lock().unwrap().push(topic_job("clock-1", "Con consegna", true));
+    out(&run(&h, &url, &["cron", "edit", "clock-1", "--command", "echo dopo", "--tz", "UTC"]));
+    assert_eq!(definition(&h, "clock-1")["run"]["argv"], json!(["/bin/sh", "-lc", "echo dopo"]));
+    assert_eq!(definition(&h, "clock-1")["schedule"]["tz"], "UTC");
+    assert_eq!(topics.lock().unwrap()[0]["schedule"], json!({"kind": "cron", "expr": "0 8 * * *", "tz": "UTC"}), "the clock moves too");
+
+    let before = (definition(&h, "clock-1"), topics.lock().unwrap()[0].clone());
+    for extra in [["--message", "x"], ["--command", ""], ["--command-env", "non json"]] {
+        let o = run(&h, &url, &[&["cron", "edit", "clock-1", "--cron", "0 7 * * *"], &extra[..]].concat());
+        assert!(!o.status.success(), "{extra:?}");
+        assert_eq!((definition(&h, "clock-1"), topics.lock().unwrap()[0].clone()), before, "{extra:?}: half an edit");
+    }
+}
