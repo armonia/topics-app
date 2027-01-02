@@ -220,8 +220,12 @@ test.describe("Scelte sempre presenti sulla card", () => {
     await page.keyboard.press("Escape");
     await beat(page);
     await choice(taskIds.piano, "accept").click();
-    await expect(page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${taskIds.piano}"]`))
-      .toBeVisible({ timeout: 10000 });
+    // It leaves 8 seconds after the press and frees its place a second and a half later (`HOLD_MS`, `LEFT_MS`):
+    // meanwhile the card counts down and can still be stopped, and it is not in Done.
+    const approved = page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${taskIds.piano}"]`);
+    await expect(piano.getByTestId("review-count")).toBeVisible();
+    await expect(approved).toHaveCount(0);
+    await expect(approved).toBeVisible({ timeout: 20_000 });
     await beat(page);
 
     // ── 3. In corso: fermarsi o farsi consegnare quello che c'è ───────────────
