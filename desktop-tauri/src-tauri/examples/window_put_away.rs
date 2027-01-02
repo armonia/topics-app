@@ -50,9 +50,10 @@ fn main() {
         app.run_on_main_thread(move || { let _ = tx.send(f()); }).unwrap();
         rx.recv_timeout(Duration::from_secs(20)).expect("the main thread answers")
     }
-    fn run(app: &tauri::AppHandle, script: &'static str) -> f64 {
+    fn run(app: &tauri::AppHandle, script: &'static str) -> f64 { run_in(app, "main", script) }
+    fn run_in(app: &tauri::AppHandle, label: &str, script: &'static str) -> f64 {
         let (tx, rx) = std::sync::mpsc::channel::<f64>();
-        let _ = app.get_webview("main").unwrap().with_webview(move |platform| unsafe {
+        let _ = app.get_webview(label).unwrap().with_webview(move |platform| unsafe {
             let script = objc2_foundation::NSString::from_str(script);
             let done = block2::RcBlock::new(move |value: id, _error: id| {
                 let n: f64 = if value.is_null() { -1.0 } else { msg_send![value, doubleValue] };
@@ -134,73 +135,142 @@ fn main() {
             let app = app.handle().clone();
             std::thread::spawn(move || {
                 let mut failed: Vec<String> = Vec::new();
+                let _ = &mut failed;
+                let wait = |s: u64| std::thread::sleep(Duration::from_secs(s));
                 let shots = std::env::var_os("PUT_AWAY_SHOTS").map(std::path::PathBuf::from);
                 let shoot = |name: &str| {
                     if let Some(dir) = &shots {
                         let _ = std::process::Command::new("screencapture").args(["-x", "-R", "0,0,1000,720"]).arg(dir.join(name)).status();
                     }
                 };
-                let mut expect = |step: &str, ok: bool, seen: String| {
-                    println!("{} {step}: {seen}", if ok { "ok  " } else { "FAIL" });
-                    if !ok { failed.push(step.into()); }
+                let see = |step: &str| {
+                    let (shown, active, alert) = {
+                        let window = app.get_window("main").unwrap().ns_window().unwrap() as usize;
+                        on_main(&app, move || unsafe {
+                            let window = window as id;
+                            let state: usize = msg_send![window, occlusionState];
+                            let nsapp: id = msg_send![class!(NSApplication), sharedApplication];
+                            let active: bool = msg_send![nsapp, isActive];
+                            let sheet: id = msg_send![window, attachedSheet];
+                            let alert: (bool, f64, bool) = if sheet.is_null() { (false, -1.0, false) } else { (msg_send![sheet, isVisible], msg_send![sheet, alphaValue], msg_send![sheet, isKeyWindow]) };
+                            (state & 2 != 0, active, alert)
+                        })
+                    };
+                    println!("{step}: (in, alpha, mouse, key, app hidden)={:?} occlusion_visible={shown} app_active={active} sheet(visible, alpha, key)={alert:?}", state(&app));
                 };
-                std::thread::sleep(Duration::from_secs(3));
+                let activate = || on_main(&app, || unsafe {
+                    let nsapp: id = msg_send![class!(NSApplication), sharedApplication];
+                    let _: () = msg_send![nsapp, activateIgnoringOtherApps: true];
+                });
+                let other = || {
+                    let w = tauri::WebviewWindowBuilder::new(&app, "other", tauri::WebviewUrl::External("about:blank".parse().unwrap()))
+                        .title("Other").inner_size(300.0, 200.0).position(500.0, 300.0).build().unwrap();
+                    wait(2);
+                    let _ = w.set_focus();
+                    wait(1);
+                    println!("   other window is key: {:?}", w.is_focused());
+                    w
+                };
+                wait(3);
+                activate();
                 run(&app, PAGE);
-                let shown = rate(&app, 1);
-                expect("the page counts in view", shown > 4.0, format!("{shown:.1} a second"));
-                shoot("1-shown.png");
-                let going = |now: f64| now > shown * 0.7;
-                let unseen = |s: (bool, f64, bool, bool, bool)| s.0 && s.1 == 0.0 && !s.2 && !s.3;
-                let whole = |s: (bool, f64, bool, bool, bool)| s.0 && s.1 == 1.0 && s.2 && !s.4;
+                let child = tauri::webview::WebviewBuilder::new("pane", tauri::WebviewUrl::External("about:blank".parse().unwrap()));
+                let _ = app.get_window("main").unwrap().add_child(child, tauri::LogicalPosition::new(350.0, 40.0), tauri::LogicalSize::new(330.0, 400.0)).unwrap();
+                wait(2);
+                run_in(&app, "pane", "document.body.innerHTML='<div style=\"position:fixed;inset:0;background:#2563eb;color:#fff;font:700 60px -apple-system\" id=n>0</div>';window.ticks=0;window.frames_=0;setInterval(()=>{window.ticks++;document.getElementById('n').textContent=window.ticks},100);(function f(){window.frames_++;requestAnimationFrame(f)})()");
+                let pane = |step: &str| {
+                    wait(12);
+                    let (t, f, at) = (run_in(&app, "pane", "window.ticks"), run_in(&app, "pane", "window.frames_"), Instant::now());
+                    wait(4);
+                    let s = at.elapsed().as_secs_f64();
+                    let (t2, f2, hidden) = (run_in(&app, "pane", "window.ticks"), run_in(&app, "pane", "window.frames_"), run_in(&app, "pane", "document.hidden?1:0"));
+                    println!("{step}: browser page ticks {:.1}/s frames {:.1}/s hidden={hidden}", (t2 - t) / s, (f2 - f) / s);
+                };
+                see("0 shown"); pane("0 shown"); shoot("r0-shown.png");
 
+                // 1. Another window of the app closes while the main one is put away.
+                for held in [false, true] {
+                    hold(&app, held);
+                    wait(1);
+                    let _ = app.get_window("main").unwrap().close();
+                    wait(1);
+                    see(&format!("1 held={held} main closed"));
+                    let w = other();
+                    see(&format!("1 held={held} other window in front"));
+                    let _ = w.destroy();
+                    wait(2);
+                    see(&format!("1 held={held} other window closed: alpha 1 = the main one came back by itself"));
+                    shoot(&format!("r1-held-{held}.png"));
+                    dock_click(&app);
+                    wait(2);
+                }
+                // 2. The app activated by the system, as another app closing does.
                 hold(&app, true);
                 let _ = app.get_window("main").unwrap().close();
-                let now = rate(&app, 15);
-                expect("closed with a chat at work, the page goes on", going(now), format!("{now:.1} a second"));
-                let s = state(&app);
-                expect("closed, nothing of it is seen or takes a click", unseen(s), format!("{s:?}"));
-                shoot("2-closed.png");
-
+                wait(1);
+                pane("2 closed with a hold"); see("2 closed with a hold");
+                let _ = std::process::Command::new("open").args(["-a", "Finder"]).status();
+                wait(2);
+                see("2 finder in front");
+                activate();
+                wait(2);
+                see("2 app activated");
                 dock_click(&app);
-                std::thread::sleep(Duration::from_secs(2));
-                let s = state(&app);
-                expect("the dock brings it back whole", whole(s), format!("{s:?}"));
-                shoot("3-back-from-the-dock.png");
-
-                nsapp(&app, true);
-                let now = rate(&app, 15);
-                expect("hidden with a chat at work, the page goes on", going(now), format!("{now:.1} a second"));
-                let s = state(&app);
-                expect("hidden, nothing of it is seen or takes a click", unseen(s), format!("{s:?}"));
-                shoot("4-hidden.png");
-                nsapp(&app, false);
-                std::thread::sleep(Duration::from_secs(2));
-                let s = state(&app);
-                expect("the app shown again has its window whole", whole(s), format!("{s:?}"));
-                shoot("5-shown-again.png");
-
-                let _ = app.get_window("main").unwrap().close();
-                std::thread::sleep(Duration::from_secs(1));
-                nsapp(&app, true);
-                std::thread::sleep(Duration::from_secs(2));
-                nsapp(&app, false);
-                std::thread::sleep(Duration::from_secs(2));
-                let s = state(&app);
-                expect("closed before the app was hidden, it stays closed", s.1 == 0.0 && !s.2, format!("{s:?}"));
-
+                wait(2);
+                pane("2 back"); shoot("r2-back.png");
+                // 3. Hidden first, the work after; then over, and shown.
                 hold(&app, false);
-                let now = rate(&app, 15);
-                let s = state(&app);
-                expect("the work over, it is off the screen", !s.0, format!("{s:?}"));
-                expect("the work over, the page sleeps", now < shown * 0.5, format!("{now:.1} a second"));
-                shoot("6-asleep.png");
+                nsapp(&app, true);
+                wait(2);
+                see("3 hidden, nothing held");
+                hold(&app, true);
+                wait(2);
+                see("3 the work begins");
+                println!("3 the work begins: main page {:.1}/s", rate(&app, 12));
+                hold(&app, false);
+                wait(2);
+                see("3 the work is over");
+                nsapp(&app, false);
+                wait(2);
+                see("3 shown"); shoot("r3-shown.png");
+                // 4. A page of the closed window opens a dialog, as browser_dialogs.rs does.
+                activate();
+                hold(&app, true);
+                let _ = app.get_window("main").unwrap().close();
+                wait(1);
+                let window = app.get_window("main").unwrap().ns_window().unwrap() as usize;
+                let alert = on_main(&app, move || unsafe {
+                    let alert: id = msg_send![class!(NSAlert), new];
+                    let text = objc2_foundation::NSString::from_str("The page says");
+                    let _: () = msg_send![alert, setMessageText: &*text];
+                    let visible: bool = msg_send![window as id, isVisible];
+                    println!("4 the guard of browser_dialogs calls the window visible: {visible}");
+                    let done = block2::RcBlock::new(|_: isize| {});
+                    let _: () = msg_send![alert, beginSheetModalForWindow: window as id, completionHandler: &*done];
+                    alert as usize
+                });
+                wait(3);
+                see("4 dialog of a page in the closed window"); shoot("r4-dialog.png");
+                on_main(&app, move || unsafe {
+                    let sheet: id = msg_send![alert as id, window];
+                    let _: () = msg_send![window as id, endSheet: sheet];
+                });
+                wait(1);
+                see("4 dialog over");
                 dock_click(&app);
-                let now = rate(&app, 2);
-                let s = state(&app);
-                expect("back from the sleep, whole and counting", whole(s) && going(now), format!("{s:?}, {now:.1} a second"));
-                shoot("7-back-from-the-sleep.png");
-
-                println!("{}", if failed.is_empty() { "all as expected".into() } else { format!("not as expected: {}", failed.join("; ")) });
+                wait(2);
+                // 5. Last, it may end the process: a second launch calls in off the main thread.
+                let _ = app.get_window("main").unwrap().close();
+                wait(1);
+                see("5 closed");
+                let w = app.get_window("main").unwrap();
+                println!("5 bring_back off the main thread");
+                window_put_away::bring_back(&w);
+                let _ = w.show();
+                let _ = w.set_focus();
+                wait(3);
+                see("5 survived");
+                println!("the review is over");
                 std::process::exit(i32::from(!failed.is_empty()));
             });
             Ok(())

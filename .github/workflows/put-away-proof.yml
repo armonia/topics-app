@@ -6,7 +6,7 @@ name: put-away-proof
 # runner, only when the shell (or this file) changed.
 on:
   push:
-    branches: [scratch/put-away-proof]
+    branches: [scratch/put-away-review]
 
 permissions:
   contents: read
@@ -60,7 +60,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/tear-off/put-away"
           cargo build --example window_put_away
-          (screencapture -v -x -V 130 "$RUNNER_TEMP/tear-off/put-away/film.mov" >/dev/null 2>&1 &) ; sleep 2
+          (screencapture -v -x -V 200 "$RUNNER_TEMP/tear-off/put-away/film.mov" >/dev/null 2>&1 &) ; sleep 2
           PUT_AWAY_SHOTS="$RUNNER_TEMP/tear-off/put-away" ./target/debug/examples/window_put_away
         working-directory: desktop-tauri/src-tauri
 
