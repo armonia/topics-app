@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use topics_server_core::rusqlite::{self, params, Connection, OptionalExtension, Row};
-use topics_server_shared::shared::prompt_number::{has_machine_mark, is_agent_block, machine_row_sql, CARD_NOTICE_SQL};
+use topics_server_shared::shared::prompt_number::{has_machine_mark, is_agent_block, machine_row_sql, opens_like_machine, CARD_NOTICE_SQL};
 
 use super::phrase::{read_close_phrase, Reading, Said};
 use crate::external::util::js_trim;
@@ -328,7 +328,8 @@ pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqli
         let theirs = match list.iter().find(|b| b["kind"] == "steered" || b["kind"] == "dispatched-envelope") {
             Some(b) if b["kind"] == "steered" => !list.iter().any(is_agent_block),
             Some(envelope) => envelope["byPerson"] == true,
-            None => opener_of(content.as_deref(), marks.as_deref()) == Opener::Person,
+            // The server's own words reach a chat with no mark on them.
+            None => opener_of(content.as_deref(), marks.as_deref()) == Opener::Person && !content.as_deref().is_some_and(opens_like_machine),
         };
         if theirs {
             return Ok(true);
