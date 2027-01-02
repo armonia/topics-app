@@ -150,10 +150,30 @@ async function waitForPaneLoad(
         : s.marker !== marker && s.ready === 'complete';
       if ((!origin || s.origin === origin) && settled) return { ready: true, href };
     } catch {
-      /* execution context mid-swap — retry */
+      // Execution context mid-swap, or a document that refuses every script
+      // (`content-security-policy: sandbox`, as /api/media serves HTML). Only
+      // the view can tell the two apart: it knows its address and whether it
+      // is still loading without asking the page.
+      const view = await readViewState(id, invoke);
+      if (view) {
+        href = view.url;
+        if (!view.loading && (!origin || originOf(view.url) === origin)) return { ready: true, href };
+      }
     }
     if (Date.now() >= deadline) return { ready: false, href };
     await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/** What the webview itself says it is showing, or null where the shell cannot
+ *  answer (an older shell, or an engine without the command). */
+async function readViewState(id: string, invoke: Invoke): Promise<{ url: string; loading: boolean } | null> {
+  try {
+    const s = await invoke<{ url?: unknown; loading?: unknown } | null>('browser_page_state', { id });
+    if (typeof s?.url !== 'string' || !s.url || typeof s.loading !== 'boolean') return null;
+    return { url: s.url, loading: s.loading };
+  } catch {
+    return null;
   }
 }
 
@@ -165,7 +185,7 @@ async function waitForPaneLoad(
  */
 interface PaneLoadOutcome {
   ready: boolean;
-  /** `location.href` at the last successful probe; '' when nothing answered. */
+  /** Address at the last answer, from the page or the view; '' when neither did. */
   href: string;
 }
 
