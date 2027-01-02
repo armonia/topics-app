@@ -6516,7 +6516,9 @@ image. The proof is committed, so it SHALL only ever be captured on the preview
 the system itself started for that card: when the card points at any other
 server, its own worktree included, the system SHALL start its own preview for
 the proof, and that other server SHALL feed at most the private photo on the
-card. A consumer with no `designSystem` configured, or a delivery that touches
+card. Which data that preview shows is up to the start command of the consumer:
+the system SHALL NOT vouch for a project whose own command reads real data. A
+consumer with no `designSystem` configured, or a delivery that touches
 no UI file, SHALL leave no trace.
 
 #### Scenario: a touched `.tsx` gets its proof
