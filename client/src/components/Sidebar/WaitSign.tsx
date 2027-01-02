@@ -35,7 +35,9 @@ function ChatWaitSign({ chat, ...rest }: WaitSignProps & { chat: NonNullable<Wai
 
 function Sign({ name, words, waits, lead, testId }: Omit<WaitSignProps, 'chat'>) {
   const tr = useT();
-  const say = [name, words ?? tr('rowState.waiting')].filter(Boolean).join(' · ');
+  const said = words ?? tr('rowState.waiting');
+  // A chat waiting on a child names it; how many are at work under that child is said too.
+  const say = [name, said, waits?.via !== said ? waits?.via : null].filter(Boolean).join(' · ');
   if (!lead) return <StateSign state="waiting" shape label={say} waits={waits} testId={testId} />;
   return <span role="img" aria-label={say} title={say} data-waiting-on={waits?.on} className={ROW_LEAD_SLOT}><StateGlyph state="waiting" /></span>;
 }

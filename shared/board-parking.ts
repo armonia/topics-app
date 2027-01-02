@@ -230,6 +230,15 @@ export function isBoardActionLabel(text: string | undefined | null): boolean {
 }
 
 /**
+ * Is one of these answers an order the server carries out itself: the approval of a plan, or an action of the board?
+ * What offers one is a plan or a delivery, not a question to read in a list. The same comparison that runs the order
+ * tells it, so words that only resemble one order nothing. `offers_server_order` in Rust.
+ */
+export function offersServerOrder(options: readonly string[]): boolean {
+  return hasPlanApproveOption(options) || options.some(isBoardActionLabel);
+}
+
+/**
  * L'antenato al lavoro che spiega un sottotask senza agente proprio: chi lo sta
  * lavorando, e con che titolo dirlo. Risolto dal server come `BlockerRef` e per
  * lo stesso motivo — la lista della board è un progetto solo, `rootsOnly`, non

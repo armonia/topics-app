@@ -252,3 +252,26 @@ async fn a_delivery_that_says_look_at_the_photos_goes_the_second_time() {
     assert_eq!((&read["task"]["status"], &read["task"]["humanAsk"]), (&json!("review"), &json!(asked)));
     assert_eq!(aside(&app).await, Some("unclear"), "among those to be rewritten");
 }
+
+/// A plan is approved or sent back, never rewritten: it goes the first time, and its card is among the person's. So is a
+/// merge beside another answer. An answer that only resembles an order is a question like any other.
+///
+/// @covers KANBAN-REVIEW-OPTIONS-01, HOLD-31
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_plan_or_an_order_of_the_server_goes_at_once_and_is_never_to_be_rewritten() {
+    let plan = "I read the code: here is the plan, before I touch a file.\n\nOne page, then its proofs.";
+    for (at, uri) in ["/api/sessions/topic%3Aof-card/tasks/busy/comments", "/api/boards/p/tasks/busy/comments"].into_iter().enumerate() {
+        let door = Door { method: "POST", uri, body: comment, aside: None };
+        // allow-italian: the labels the server compares by value
+        for (of, options) in [["Approva il piano", "Da rivedere"], ["Landa su main", "Wait for Ada"], ["Landa e pubblica", "Wait for Ada"]].into_iter().enumerate() {
+            let app = server(&dir(&format!("order-{at}-{of}"))).await;
+            assert_eq!(why_refused(&app, &door, json!({ "content": plan, "options": options })).await, None, "{uri} {options:?}");
+            assert_eq!(aside(&app).await, None, "{uri} {options:?}");
+        }
+        let app = server(&dir(&format!("like-order-{at}"))).await;
+        let like = json!({ "content": plan, "options": ["Landa su main after the proof", "Wait for Ada"] }); // allow-italian: one of those labels and more
+        assert!(why_refused(&app, &door, like.clone()).await.is_some(), "{uri}");
+        assert_eq!(why_refused(&app, &door, like).await, None, "{uri}: once");
+        assert_eq!(aside(&app).await, Some("unclear"), "{uri}");
+    }
+}

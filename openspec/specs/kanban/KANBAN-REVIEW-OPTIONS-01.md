@@ -12,6 +12,8 @@ A question asked in a chat (`ask_open_question`, `ask_user_question`) SHALL NOT 
 
 A question SHALL be refused ONCE in all, whatever is wrong with it and whichever rule says so, at every door: `ask_user_question`, `ask_open_question`, a comment, a delivery, a write of `human_ask`. Asked again within the hour by the same agent on the same card, or in the same chat when it works on none, in the same words or others, and after a restart too, it SHALL be taken as it is, `money` and `irreversible` included: on a card it waits to be rewritten when its row would not say what is asked (HOLD-31), in a chat it is shown. The fields a person could not be shown SHALL be left out of it, and one that comes without answers SHALL be kept in the thread of its card as a question, so that the card waits for the person, and answered in free words. On a card no question is refused every time: a delivery that only says «look at the photos» is a request, and an agent with an older tool has to be able to deliver it. Only in a chat, where it goes in the reply, a text that asks nothing SHALL be refused every time: no sentence of it ends with «?» and no answer comes with it. A text with its answers ready (two or more) SHALL NOT be refused for having no «?»: the answers say what is asked. One that says there is nothing to decide SHALL be refused once like any other when it asks or comes with answers. The refusal SHALL NOT say that the next one passes; when it cannot be remembered the question SHALL pass. The missing or technical class of a question asked in a chat is another rule, and refuses every time.
 
+A comment whose answers hold an order the server carries out itself (the approval of a plan, «Landa su main», «Landa e pubblica», the four answers about the steps nobody works on) is a plan or a delivery, not a question to read in a list: it SHALL NOT be refused by any of these rules, whether the agent or the board writes it. The order SHALL be told by the same comparison that runs it: an answer that only resembles one leaves the question filtered.
+
 A filled answer is the asker's own pick and nothing else: it SHALL be read from the answers it sent (the one marked), never from the wording of its question. A question without its own answers SHALL offer «Approve» and «Reply» with neither filled.
 
 #### Scenario: a choice on the card
@@ -28,6 +30,11 @@ A filled answer is the asker's own pick and nothing else: it SHALL be read from 
 - **GIVEN** a delivery that asks two things at once, already refused for it a moment ago
 - **WHEN** the agent delivers the same question again, even after a restart
 - **THEN** it SHALL be taken, and the card SHALL stand among those to be rewritten
+
+#### Scenario: a plan to approve
+- **GIVEN** a card that plans first, whose agent comments its plan with «Approva il piano» and «Da rivedere»
+- **WHEN** the comment arrives
+- **THEN** it SHALL be taken at once, and the card SHALL stand among the person's, never among those to be rewritten
 
 #### Scenario: a choice asked without answers
 - **GIVEN** a card asking «which address do I close?» with no options

@@ -10,6 +10,7 @@ use topics_server_shared::shared::ask_shape::{last_paragraph_asks, nothing_to_de
 use topics_server_shared::shared::workflow::{ask_needs_person, is_approval_only};
 
 use crate::pure::ask_alone::asks_alone;
+use crate::pure::board_parking::offers_server_order;
 use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, question_block, ThreadRow};
 use crate::pure::js_text;
 use crate::pure::person_wait::{is_unreadable, unsaid_ask, WaitingCard};
@@ -300,7 +301,8 @@ fn comment_asks_person(content: &Value, for_person: &Value, sent: &Sent) -> bool
 fn weigh_comment(body: &Value) -> Option<(Option<String>, Fault)> {
     let sent = sent_from_body(body);
     let get = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
-    if !comment_asks_person(&get("content"), &get("forPerson"), &sent) {
+    let ordered: Vec<&str> = listed(&sent.options).into_iter().flatten().filter_map(Value::as_str).collect();
+    if offers_server_order(&ordered) || !comment_asks_person(&get("content"), &get("forPerson"), &sent) {
         return None;
     }
     let content = get("content");
@@ -563,6 +565,22 @@ mod tests {
         assert_eq!(refusal(json!({ "content": "Do I send it?" })), None, "a note between agents");
         assert_eq!(refusal(json!({ "content": "I asked «ready?» and it was.", "forPerson": true })), None, "an answer");
         assert_eq!(refusal(json!({ "content": "Do I send it?", "options": ["Yes (recommended)", "No"], "human_ask_short": "Mando la mail?", "human_ask_yes": "La mail parte adesso." })), None);
+    }
+
+    /// What the server carries out itself is asked with its very words, whatever decorates them, and with no others.
+    ///
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn a_comment_that_offers_an_order_of_the_server_is_no_question_to_read() {
+        use crate::pure::board_parking::{BOARD_ACTION_LABELS, PLAN_APPROVE_LABEL, PLAN_REVISE_LABEL};
+        let refusal = |options: &[&str]| comment_ask_refusal(&json!({ "content": "I read the code. Here is the plan.", "options": options }));
+        for order in BOARD_ACTION_LABELS.into_iter().chain([PLAN_APPROVE_LABEL]) {
+            assert_eq!(refusal(&[order, "Wait for Ada"]), None, "{order}");
+            assert_eq!(refusal(&["Wait for Ada", &format!("\u{2705} {order}")]), None, "{order}, decorated");
+            assert!(refusal(&[&format!("{order} after the proof"), "Wait for Ada"]).is_some(), "{order}, and more");
+        }
+        assert!(refusal(&[PLAN_REVISE_LABEL, "Wait for Ada"]).is_some(), "a plan is told by its approval");
+        assert!(refusal(&["Approve", "Wait for Ada"]).is_some());
     }
 
     /// A delivery a hurried agent sends: `short` from its title or first words, a choice with two stock answers.

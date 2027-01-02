@@ -98,7 +98,7 @@ const REPORTS: OrbitCard[] = [
     worker: agentWorker('ag-segnalazioni', 'consulta il calendario di raccolta della zona', at('11-06', '10:22')), // allow-italian: fixture data, shown as written
     reviewer: 'orbit-callcenter', priority: 'normale',
     originals: [
-      paper('enviro', 'Segnalazione AmbientePro 3308', 'form', 'AmbientePro, segnalazioni dei cittadini', at('11-06', '10:20'), [ // allow-italian: fixture data, shown as written
+      paper('ambientepro', 'Segnalazione AmbientePro 3308', 'form', 'AmbientePro, segnalazioni dei cittadini', at('11-06', '10:20'), [ // allow-italian: fixture data, shown as written
         'AmbientePro, segnalazione n. 3308, Comune di Albereto', // allow-italian: fixture data, shown as written
         'Tipo: mancato ritiro', // allow-italian: fixture data, shown as written
         'Indirizzo: località Pianella, Via dei Pini 4', // allow-italian: fixture data, shown as written
@@ -108,9 +108,9 @@ const REPORTS: OrbitCard[] = [
       ]),
     ],
     values: [
-      read('Indirizzo', 'Via dei Pini 4, Pianella', 'enviro', 'località Pianella, Via dei Pini 4', 92), // allow-italian: fixture data, shown as written
-      read('Frazione', 'multimateriale', 'enviro', 'multimateriale (plastica e metalli)', 96), // allow-italian: fixture data, shown as written
-      read('Fuori da', 'mercoledì sera', 'enviro', 'fuori da mercoledì sera', 78), // allow-italian: fixture data, shown as written
+      read('Indirizzo', 'Via dei Pini 4, Pianella', 'ambientepro', 'località Pianella, Via dei Pini 4', 92), // allow-italian: fixture data, shown as written
+      read('Frazione', 'multimateriale', 'ambientepro', 'multimateriale (plastica e metalli)', 96), // allow-italian: fixture data, shown as written
+      read('Fuori da', 'mercoledì sera', 'ambientepro', 'fuori da mercoledì sera', 78), // allow-italian: fixture data, shown as written
     ],
     proposal: 'Recupero sabato 07/11 mattina con il giro del multimateriale di Albereto, risposta al cittadino su AmbientePro.', // allow-italian: fixture data, shown as written
   },

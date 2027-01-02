@@ -11,7 +11,7 @@ use topics_server_shared::shared::ask_class::{parse_ask_class, PERSON_ASK_CLASSE
 
 use super::ask_alone::asks_alone;
 use super::board_parking::{is_land_action_label, is_machine_note, is_publish_action_label, HUMAN_AUTHOR, LAND_ACTION_LABEL, PUBLISH_ACTION_LABEL};
-use super::board_questions::{is_thread_speech, parse_question_block, parse_question_blocks, pending_question_comment, Question, ThreadRow, CARRIED_QUESTION_OPENINGS};
+use super::board_questions::{carries_server_order, is_thread_speech, parse_question_block, parse_question_blocks, pending_question_comment, Question, ThreadRow, CARRIED_QUESTION_OPENINGS};
 use super::board_text::REVIEW_CARD_FIELDS;
 use super::comment_author::comment_author_label;
 use super::js_text::{date_parse, pattern, trim};
@@ -215,9 +215,22 @@ pub fn unsaid_ask(card: &WaitingCard) -> Option<String> {
     Some(asked.unwrap_or_default())
 }
 
+/// Is the card's row a comment that offers an order of the server, and not a question of its own (`waitsOnOrder`)?
+fn waits_on_order(card: &WaitingCard) -> bool {
+    let words = match (card.status.as_str(), on_screen(card, &words_of(card))) {
+        (_, OnScreen::Open(_)) => return false,
+        (_, OnScreen::Declared) if filled(&card.human_ask) => return false,
+        (Some("in_progress" | "review"), _) => words_of(card),
+        // A card in another column draws no thread, and waits on its question all the same.
+        _ => card.recent_comments.as_array().into_iter().flatten().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect(),
+    };
+    pending_question_comment(&words).is_some_and(|i| carries_server_order(&words[i].content))
+}
+
 /// Does the card's row say what is asked (`asksReadably`)? With its asker's sentence, or a question that stands by itself.
+/// A plan and a merge order are not read as questions: they say what they are by their answers.
 fn asks_readably(card: &WaitingCard) -> bool {
-    let Some(ask) = unsaid_ask(card) else { return true };
+    let Some(ask) = unsaid_ask(card).filter(|_| !waits_on_order(card)) else { return true };
     let wait = &card.wait_on_person;
     let note = wait["detail"].as_str().filter(|_| wait["reason"] == "waits" && !filled(&card.human_ask)).map(trim);
     asks_alone(&ask) && !(note == Some(ask.as_str()) && is_cut(&ask))
