@@ -1,5 +1,7 @@
 //! `shared/waits-on-person.ts`: the one definition of «waits for the person».
 
+use std::sync::{Mutex, PoisonError};
+
 use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
@@ -45,7 +47,20 @@ pub fn parse_owner_names(raw: &Value) -> Vec<String> {
     out
 }
 
+/// The pattern of the last names asked: they are a setting, and a list of cards asks for every card.
 fn waits_line_regex(owner_names: &[String]) -> Option<Regex> {
+    type Last = Option<(Vec<String>, Option<Regex>)>;
+    static LAST: Mutex<Last> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, compiled)) = last.as_ref().filter(|(names, _)| names == owner_names) {
+        return compiled.clone();
+    }
+    let compiled = compile_waits_line(owner_names);
+    *last = Some((owner_names.to_vec(), compiled.clone()));
+    compiled
+}
+
+fn compile_waits_line(owner_names: &[String]) -> Option<Regex> {
     let names: Vec<String> = owner_names.iter().map(|n| js_trim(n)).filter(|n| !n.is_empty()).map(regex::escape).collect();
     if names.is_empty() {
         return None;
@@ -121,4 +136,29 @@ pub fn wait_on_person(t: &Value, comments: &[Value], owner_names: &[String], now
         return answer("parked", why.map(str::to_string));
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn a_list_of_cards_compiles_the_waits_line_once() {
+        let names = vec!["Ada".to_owned(), "Grace".to_owned()];
+        let card = Some("Aspetta: Grace: which colour?"); // allow-italian: data written by users into task text
+        assert_eq!(waits_line(card, &names).as_deref(), Some("which colour?"));
+        // Other names, another pattern, and back.
+        assert_eq!(waits_line(card, &["Ada".to_owned()]), None);
+        assert_eq!(waits_line(card, &names).as_deref(), Some("which colour?"));
+        let started = Instant::now();
+        (0..200).for_each(|_| drop(compile_waits_line(&names)));
+        let compiling = started.elapsed();
+        let started = Instant::now();
+        (0..200).for_each(|_| drop(waits_line(card, &names)));
+        let asking = started.elapsed();
+        assert!(asking * 3 < compiling, "{asking:?} for 200 cards, {compiling:?} to compile 200 times");
+    }
 }

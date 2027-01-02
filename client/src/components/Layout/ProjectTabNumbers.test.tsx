@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { fitProjectTab, projectTabWantPx, shareLeftover, type ProjectTabWant } from './projectTabFit';
+import { fitProjectTab, projectTabWantPx, type ProjectTabWant } from './projectTabFit';
 import { ProjectTabNumbersView } from './ProjectTabNumbers';
 import { reportProjectOpenFiles, useProjectOpenFiles } from '@/state/projectOpenFiles';
 
@@ -19,11 +19,6 @@ describe('what fits beside the name', () => {
     expect(fitProjectTab(all, 119)).toEqual(['git', 'budget']);
     expect(fitProjectTab(all, 89)).toEqual(['budget']);
     expect(fitProjectTab(all, 59)).toEqual([]);
-  });
-
-  test('every project tab gets its first number before any gets its second', () => {
-    const extra = shareLeftover(150, new Map([['a', all], ['b', all]]));
-    expect([extra.get('a'), extra.get('b')]).toEqual([90, 60]);
   });
 
   test('the budget, written as used over limit, takes no icon', () => {

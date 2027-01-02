@@ -48,10 +48,10 @@ const SPEC = join(ROOT, "performance/spec.md");
  */
 const ABSTAINING_GATES = ["check:route-latency", "check:ink", "check:growth"] as const;
 
-/** The step of the `gates` job (or `growth` for the growth budget) that runs this script, body included. */
+/** The step of the `gates` job (or `gates-2` for the growth budget) that runs this script, body included. */
 function stepRunning(script: string): string {
   const lines = readFileSync(CI, "utf8").split("\n");
-  const job = script === "check:growth" ? "  growth:" : "  gates:";
+  const job = script === "check:growth" ? "  gates-2:" : "  gates:";
   const start = lines.findIndex((l) => l === job);
   if (start < 0) throw new Error(`job ${job.trim()} not found in ci.yml`);
   let end = lines.length;
@@ -192,10 +192,10 @@ describe("performance/spec.md dice quali budget bloccano", () => {
   });
 });
 
-describe("the growth job builds the client before its bench", () => {
+describe("the growth budget builds the client before its bench", () => {
   it("a build:client step precedes check:growth", () => {
     const ci = readFileSync(CI, "utf8");
-    const job = ci.slice(ci.indexOf("\n  growth:"));
+    const job = ci.slice(ci.indexOf("\n  gates-2:"));
     const build = job.indexOf("run: bun run build:client");
     const bench = job.indexOf("bun run check:growth");
     expect(build).toBeGreaterThan(0);

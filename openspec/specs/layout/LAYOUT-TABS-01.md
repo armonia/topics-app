@@ -1,7 +1,12 @@
 ### Requirement: LAYOUT-TABS-01: Ogni tab è larga quanto il suo nome
 
 Su desktop una tab SHALL essere larga quanto serve al suo nome intero, fra 96 e
-320 px (una tab browser almeno 200, una board 190). Quando le tab non ci stanno
+320 px (una tab browser almeno 200, una board 190). Un nome più lungo SHALL
+crescere oltre i 320, fino a 480 px, con lo spazio che nella fila avanza: se non
+basta per tutti i nomi lunghi, crescono insieme fino a una larghezza comune. Una
+tab aperta accanto SHALL riprendersi per prima quello spazio; finché ne avanza, le
+altre NON SHALL muoversi, né all'apertura né alla chiusura, e quando finisce
+SHALL cedere solo i nomi oltre i 320. Quando le tab non ci stanno nemmeno a 320
 SHALL stringersi insieme togliendo spazio prima ai nomi più lunghi: un nome corto
 NON SHALL essere tagliato finché uno più lungo può ancora cedere. Fra quelle che
 cedono, SHALL perderne di più quella usata meno di recente.
@@ -22,6 +27,12 @@ una tab che sta ancora caricando il suo nome non conta come titolo.
 #### Scenario: tre nomi di lunghezza diversa
 - **GIVEN** tre chat con nomi di lunghezza diversa in una barra larga
 - **THEN** le tre tab hanno larghezze diverse e nessun nome che ci starebbe è tagliato
+
+#### Scenario: un nome lungo con mezza fila vuota
+- **GIVEN** due tab a 1440 px, una col nome di 110 caratteri
+- **THEN** il nome si legge intero
+- **WHEN** si aprono altre tab finché lo spazio finisce
+- **THEN** si accorcia solo quel nome, senza scatti, e gli altri restano fermi
 
 #### Scenario: la barra si riempie
 - **GIVEN** più tab di quante ne stiano al loro nome intero

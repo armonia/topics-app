@@ -1,5 +1,53 @@
 [
   {
+    "version": "3.0.1",
+    "date": "2027-01-02",
+    "sections": {
+      "new": [
+        {
+          "text": "The sidebar has a card for every folder and project, grey until you pick a colour, and the names of the tabs on top stay whole while there is room",
+          "scope": null
+        }
+      ],
+      "fixes": [
+        {
+          "text": "on Mac and Linux, with many answers at work, the server no longer runs out of files it may open",
+          "scope": null
+        },
+        {
+          "text": "after a restart or a wake the answer stays whole and is shown once, and an open question is not shown twice",
+          "scope": null
+        },
+        {
+          "text": "with your own Claude or OpenAI key agents open and read web pages again",
+          "scope": null
+        },
+        {
+          "text": "stopping an agent stops the ones it had started in a terminal too, and the commands of a card end when it is merged",
+          "scope": null
+        },
+        {
+          "text": "an agent that waits for an event is woken, and one cut by a restart goes on instead of handing back half its work",
+          "scope": null
+        },
+        {
+          "text": "on the phone a card opens on its question, and an answer you press always reaches the agent",
+          "scope": null
+        },
+        {
+          "text": "⌘K pressed as the window opens is no longer lost",
+          "scope": null
+        }
+      ],
+      "perf": [
+        {
+          "text": "the server works less, since it does not read again what has not changed, and the window opens lighter",
+          "scope": null
+        }
+      ]
+    }
+  },
+  {
     "version": "3.0.0",
     "date": "2027-01-01",
     "sections": {

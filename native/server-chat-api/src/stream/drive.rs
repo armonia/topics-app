@@ -194,6 +194,39 @@ pub async fn drive_turn(
         }
     }
     end_request(port, &scope);
+    late_tools(&mut stream, &mut inbox).await;
+}
+
+/// The longest a closed turn waits for the browser.
+const LATE_TOOL_WAIT: Duration = Duration::from_secs(120);
+
+/// A provider on a key of its own ends its turn right after asking for a tool
+/// (BROWSER-CHAT-04): the browser is still at work, and its answer goes on the row of
+/// the turn that asked, closed as it is.
+async fn late_tools(stream: &mut ChatStream, inbox: &mut mpsc::UnboundedReceiver<TurnMessage>) {
+    if stream.route_tools.is_empty() {
+        return;
+    }
+    let mut over = std::pin::pin!(nap(LATE_TOOL_WAIT));
+    while !stream.route_tools.is_empty() {
+        let message = tokio::select! {
+            biased;
+            message = inbox.recv() => message,
+            _ = &mut over => return,
+        };
+        match message {
+            Some(message @ TurnMessage::BrowserToolDone { .. }) => stream.apply(message),
+            Some(TurnMessage::Barrier(done)) => {
+                let _ = done.send(());
+            }
+            Some(TurnMessage::Shutdown(done)) => {
+                let _ = done.send(());
+                return;
+            }
+            Some(_) => {}
+            None => return,
+        }
+    }
 }
 
 /// The bytes of a turn's SSE answer as they are queued. Dropping the body only

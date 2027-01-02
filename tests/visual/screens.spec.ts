@@ -139,10 +139,11 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // The live memory reading of the machine is the one number no fixture fixes.
   // What no fixture fixes: the machine's live memory, CPU and load figures of the user bar (and
   // the frame rate the browser draws at, with its curve), the connection dot that follows the
-  // socket, this install's random id.
+  // socket, this install's random id, the machine's own line (the container's name, its free GB,
+  // or that it has not reported yet: whichever came first).
   await expect(page).toHaveScreenshot(`${view}.png`, {
     maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
-    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("figure-memory"), page.getByTestId("figure-cpu"), page.getByTestId("figure-fps"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/)],
+    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("figure-memory"), page.getByTestId("figure-cpu"), page.getByTestId("figure-fps"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/), page.getByTestId("worktrees-machine-line")],
   });
   await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
 }
