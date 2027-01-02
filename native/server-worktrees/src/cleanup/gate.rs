@@ -19,7 +19,7 @@ use topics_server_core::{js, Db};
 
 use super::disk::exists;
 use super::gc_mode::GcMode;
-use super::process_cwds::ProcessRead;
+use super::process_cwds::{refuses_to_move, ProcessRead};
 use super::salvage::{hidden_file_reason, ARCHIVE_REF_PREFIX};
 use super::saved::{file_only_in_folder, nested_checkout, nested_checkout_under, not_fully_saved, CleanupFolder, SavedMemo, SavedSources};
 use super::slim::directory_size_bytes;
@@ -334,7 +334,7 @@ impl CleanupGate {
             nested_checkout(f).or_else(|| (mode != GcMode::Remove || preview).then(|| self.not_saved(f, preview)).flatten())
         };
         if why.is_none() && !preview {
-            why = self.trace(f);
+            why = refuses_to_move(Path::new(&f.path)).or_else(|| self.trace(f));
         }
         match &why {
             Some(why) => self.state().refuse(&f.path, why),

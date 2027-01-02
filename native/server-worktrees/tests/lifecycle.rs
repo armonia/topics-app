@@ -170,13 +170,13 @@ fn a_finished_folder_goes_to_the_trash_whole_or_stays() {
     fs::create_dir(path.join("out")).expect("mkdir");
     fs::write(path.join("out/final.mp4"), "only here").expect("write");
     let full: TrashDoor = Arc::new(|_| Err("full".into()));
-    let refused = bench.manager.delete_to_trash(&row.id, Some(full)).expect_err("refused").to_string();
+    let refused = bench.manager.delete_to_trash(&row.id, full).expect_err("refused").to_string();
     assert_eq!((refused.as_str(), path.join("out/final.mp4").exists()), ("Cestino: full", true));
     assert!(bench.manager.store.get(&row.id).expect("db").is_some());
     let bin = bench.base.join("bin");
     let into = bin.clone();
     let door: TrashDoor = Arc::new(move |path| fs::rename(path, &into).map_err(|error| error.to_string()));
-    assert!(bench.manager.delete_to_trash(&row.id, Some(door)).expect("moved"));
+    assert!(bench.manager.delete_to_trash(&row.id, door).expect("moved"));
     assert!(bin.join("out/final.mp4").exists());
     assert!(!path.exists() && bench.manager.store.get(&row.id).expect("db").is_none());
     assert_eq!(sh(&bench.repo, &["branch", "--list", "topics/*"]), "");

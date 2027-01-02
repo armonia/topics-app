@@ -1,0 +1,196 @@
+//! Topics' own Trash (WORKTREE-09), for the systems that have none (Windows, a
+//! headless Linux): without it a finished folder would stay there for ever.
+//!
+//!   removed-folders/{ms}-{rand}/entry.json   where it came from, repository, branch, commit, card, when
+//!   removed-folders/{ms}-{rand}/folder       the folder, minus what can be rebuilt (`slim.rs`)
+//!
+//! In by rename only, never a copy: a folder on another disk stays where it is.
+//! Out by `bun run scripts/topics-trash.ts restore <id>`, or for good after 7
+//! days; sooner, the oldest first and never before 24 hours, while free disk is
+//! under the floor.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use topics_server_core::js;
+
+use super::disk::{names_in, parse_date, topics_home, Env, DAY_MS};
+use super::process_cwds::refuses_to_move;
+use super::salvage::ARCHIVE_REF_PREFIX;
+use super::slim::{directory_size_bytes, slim_by_name};
+use crate::api::git;
+use crate::lifecycle::random;
+
+const KEEP_MS: i64 = 7 * DAY_MS;
+const SHORT_DISK_KEEP_MS: i64 = DAY_MS;
+const CARD_VERSION: u8 = 1;
+
+/// What is written beside a folder, and what the command that puts it back reads.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnTrashEntry {
+    version: u8,
+    pub id: String,
+    pub from: String,
+    pub name: String,
+    pub repo: Option<String>,
+    pub branch: Option<String>,
+    pub head: Option<String>,
+    pub task: Option<String>,
+    pub at: String,
+    pub bytes: u64,
+}
+
+pub fn own_trash_dir(env: Env) -> PathBuf {
+    topics_home(env).join("removed-folders")
+}
+
+/// The commit of an entry is held while the entry lives: its branch may be deleted right after.
+fn trash_ref(id: &str) -> String {
+    format!("{ARCHIVE_REF_PREFIX}trash/{id}")
+}
+
+/// Never a link, which would lead out of here.
+fn real_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_dir())
+}
+
+fn is_entry_name(name: &str) -> bool {
+    name.split_once('-').is_some_and(|(at, tail)| {
+        (at.len(), tail.len()) == (13, 6)
+            && at.bytes().all(|b| b.is_ascii_digit())
+            && tail.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+fn read_entry(dir: &Path, id: &str) -> Option<(i64, OwnTrashEntry)> {
+    let (at, card) = (dir.join(id), dir.join(id).join("entry.json"));
+    if !real_directory(&at) || !real_directory(&at.join("folder")) || !fs::symlink_metadata(&card).ok()?.is_file() {
+        return None;
+    }
+    let entry: OwnTrashEntry = serde_json::from_slice(&fs::read(card).ok()?).ok()?;
+    let since = parse_date(&entry.at)?;
+    (entry.version == CARD_VERSION && entry.id == id).then_some((since, entry))
+}
+
+/// The entries Topics wrote and when, the oldest first. Anything else in there is
+/// not listed: a link, a card that names another entry, somebody's folder.
+pub fn own_trash_entries(dir: &Path) -> Vec<(i64, OwnTrashEntry)> {
+    let names = real_directory(dir).then(|| names_in(dir)).flatten().unwrap_or_default();
+    let mut found: Vec<_> = names.iter().filter(|name| is_entry_name(name)).filter_map(|id| read_entry(dir, id)).collect();
+    found.sort_by_key(|(since, _)| *since);
+    found
+}
+
+/// A rename goes no further than its disk. Asked first: by then the folder would
+/// have lost what can be rebuilt.
+fn same_disk(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    let disk = |path: &Path| fs::metadata(path).map(|found| std::os::unix::fs::MetadataExt::dev(&found)).ok();
+    #[cfg(not(unix))]
+    let disk = |path: &Path| fs::canonicalize(path).ok()?.components().next().map(|disk| disk.as_os_str().to_owned());
+    disk(a).is_some_and(|known| disk(b) == Some(known))
+}
+
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut builder = fs::DirBuilder::new();
+    // A folder in here may hold the only copy of somebody's keys.
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(dir)
+}
+
+/// Repository, branch and commit of a linked worktree. A clone of its own carries
+/// them with it, and any other folder has none.
+fn checkout_facts(path: &Path) -> [Option<String>; 3] {
+    if !path.join(".git").is_file() {
+        return Default::default();
+    }
+    let ask = |args: &[&str]| Some(git(path, args)).filter(|out| out.ok()).map(|out| out.stdout.trim().to_owned());
+    let common = ask(&["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    [
+        common.map(|dir| dir.strip_suffix("/.git").unwrap_or(&dir).to_owned()),
+        ask(&["symbolic-ref", "--short", "-q", "HEAD"]),
+        ask(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]),
+    ]
+}
+
+/// The folder goes in there, or stays whole where it is with the reason. `task`
+/// is a label for whoever looks for it, not a condition.
+pub fn move_to_own_trash(path: &Path, dir: &Path, task: Option<String>, now_ms: i64) -> Result<(), String> {
+    let id = format!("{now_ms:013}-{:06x}", random() & 0xff_ffff);
+    let at = dir.join(&id);
+    let [repo, branch, head] = checkout_facts(path);
+    let held = || repo.as_deref().zip(head.as_deref());
+    let moved = (|| {
+        private_dir(dir).map_err(|error| error.to_string())?;
+        if !real_directory(dir) {
+            return Err(format!("{} non è una cartella vera", dir.display()));
+        }
+        if !same_disk(path, dir) {
+            return Err("il cestino di Topics è su un altro disco".into());
+        }
+        if let Some(why) = refuses_to_move(path) {
+            return Err(why);
+        }
+        if let Some((repo, head)) = held() {
+            if !git(Path::new(repo), &["update-ref", &trash_ref(&id), head]).ok() {
+                return Err("il commit della cartella non è stato fissato".into());
+            }
+            // Asked to git while the folder is still a checkout: afterwards nobody could say what is ignored.
+            slim_by_name(path);
+        }
+        let card = OwnTrashEntry {
+            version: CARD_VERSION,
+            id: id.clone(),
+            from: path.to_string_lossy().into_owned(),
+            name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            repo: repo.clone(),
+            branch: branch.clone(),
+            head: head.clone(),
+            task,
+            at: js::iso_time(now_ms),
+            bytes: directory_size_bytes(path),
+        };
+        let text = serde_json::to_string_pretty(&card).map_err(|error| error.to_string())?;
+        // The card first: a folder in there that nobody can place would be worse than one that stays.
+        let put = fs::create_dir(&at).and_then(|()| fs::write(at.join("entry.json"), text + "\n")).and_then(|()| fs::rename(path, at.join("folder")));
+        put.map_err(|error| error.to_string())
+    })();
+    moved.map_err(|why| {
+        let _ = fs::remove_file(at.join("entry.json"));
+        // Not empty: left for a person.
+        let _ = fs::remove_dir(&at);
+        if let Some((repo, _)) = held() {
+            git(Path::new(repo), &["update-ref", "-d", &trash_ref(&id)]);
+        }
+        format!("non spostata nel cestino di Topics: {why}")
+    })
+}
+
+/// Deletes for good the entries whose time is over and says how many went. A time
+/// in the future (a clock set back) waits; a disk nobody can measure is not short.
+pub fn expire_own_trash(dir: &Path, now_ms: i64, floor_gb: f64, free_gb: &dyn Fn() -> Option<f64>) -> usize {
+    let short_disk = || free_gb().is_some_and(|free| free < floor_gb);
+    let mut gone = 0;
+    for (since, entry) in own_trash_entries(dir) {
+        let age = now_ms - since;
+        if age < SHORT_DISK_KEEP_MS || (age < KEEP_MS && !short_disk()) {
+            continue;
+        }
+        let at = dir.join(&entry.id);
+        // The folder before its card: a deletion cut short is still an entry, and the next
+        // round ends it. A link inside is unlinked, never followed.
+        if let Err(error) = fs::remove_dir_all(at.join("folder")).and_then(|()| fs::remove_dir_all(&at)) {
+            eprintln!("[topics-trash] {} could not be deleted: {error}", entry.id);
+            continue;
+        }
+        if let (Some(repo), Some(_)) = (&entry.repo, &entry.head) {
+            git(Path::new(repo), &["update-ref", "-d", &trash_ref(&entry.id)]);
+        }
+        println!("[topics-trash] deleted {} ({}), there since {}", entry.from, entry.id, entry.at);
+        gone += 1;
+    }
+    gone
+}

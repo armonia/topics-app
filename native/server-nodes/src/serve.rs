@@ -309,6 +309,9 @@ impl Nodes {
         if method == "POST" && path == "/api/nodes/runs" {
             return self.start_run(call);
         }
+        if method == "GET" && path == "/api/nodes/runs" {
+            return Ok(json_answer(200, json!({ "runs": self.read(runs::open_mirrors)? })));
+        }
         self.existing_run(call)
     }
 

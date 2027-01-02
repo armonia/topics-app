@@ -118,7 +118,7 @@ pub const NOUNS: &[&str] = &[
 ];
 
 /// A fresh random number: every `RandomState` has its own keys.
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     RandomState::new().build_hasher().finish()
 }
 

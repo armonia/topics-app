@@ -13,8 +13,12 @@ fn lsof(args: &[&str]) -> Option<String> {
     matches!(out.code, Some(0 | 1)).then_some(out.stdout)
 }
 
-/// Every open path on the machine.
+/// Every open path on the machine. Windows lists none: the gate asks each folder
+/// whether it can be moved, right before it goes.
 pub fn open_paths_probe() -> Option<Vec<String>> {
+    if cfg!(windows) {
+        return Some(Vec::new());
+    }
     let out = lsof(&["-Fn"]).filter(|out| !out.is_empty())?;
     Some(out.lines().filter_map(|l| l.strip_prefix('n')).filter(|p| p.starts_with('/')).map(str::to_owned).collect())
 }
