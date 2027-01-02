@@ -206,6 +206,8 @@ describe('the person signature on writes (Tauri)', () => {
   /** @covers AGENT-PERMIT-01 */
   test('the desktop app can sign only with the key the server trusts, and finding out makes none', async () => {
     const { deviceCanSign } = await import('./passkey');
+    // The server answers in time.
+    key.__setEnrollPauseForTests(() => new Promise(() => {}));
     const fingerprint = await key.keyFingerprint(publicKey);
     const server = (state: unknown) => async () => new Response(JSON.stringify(state));
     // The protection switched off takes the write, and signs nothing.
