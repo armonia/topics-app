@@ -423,6 +423,8 @@ const SETTINGS_IT: Dict = {
   'worktrees.count': '{n} worktree',
   'worktrees.preview.open': 'Anteprima pulizia',
   'worktrees.preview.loading': 'Misuro le cartelle…',
+  'worktrees.preview.checking': 'sto controllando…',
+  'worktrees.preview.pending': 'Sto ancora controllando {n} cartelle…',
   'worktrees.preview.failed': 'L’anteprima non è disponibile.',
   'worktrees.preview.summary': '{n} cartelle · fuori radice: {foreign}',
   'worktrees.preview.summaryOne': '1 cartella · fuori radice: {foreign}',

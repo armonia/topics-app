@@ -181,11 +181,14 @@ impl CleanupPorts for DryRun<'_> {
     fn log(&self, _: &str) {}
 }
 
+pub fn plan_one(real: &dyn CleanupPorts, wt: &GcWorktree, now_ms: i64) -> (String, PlannedOutcome) {
+    let dry = DryRun(real);
+    (wt.id.clone(), describe_sweep_outcome(&sweep_worktrees(&dry, std::slice::from_ref(wt), now_ms)))
+}
+
 /// Each worktree on its own, in order.
 pub fn plan_sweep(real: &dyn CleanupPorts, population: &[GcWorktree], now_ms: i64) -> Vec<(String, PlannedOutcome)> {
-    let dry = DryRun(real);
-    let plan = |wt: &GcWorktree| (wt.id.clone(), describe_sweep_outcome(&sweep_worktrees(&dry, std::slice::from_ref(wt), now_ms)));
-    population.iter().map(plan).collect()
+    population.iter().map(|wt| plan_one(real, wt, now_ms)).collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -207,6 +210,9 @@ pub struct OverCap {
 #[serde(rename_all = "camelCase")]
 pub struct GcPlan {
     pub entries: Vec<GcPlanEntry>,
+    /// Paths of the entries not judged yet; empty in a finished plan.
+    #[serde(skip)]
+    pub unjudged: std::collections::HashSet<String>,
     pub scan_ms: f64,
     pub over_cap: Vec<OverCap>,
     pub settings: GcSettings,

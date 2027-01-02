@@ -162,7 +162,7 @@ impl GcRunner {
     /// What the sweep answers about this folder, without touching it.
     fn would_go(&self, row: &StoredRow, settings: &GcSettings) -> bool {
         let population = [row.as_gc()];
-        let host = PassHost { runner: self, population: &population, settings, preview: true };
+        let host = PassHost { runner: self, population: &population, settings, preview: true, asked: None };
         let planned = plan_sweep(&host, &population, js::now_ms());
         planned.iter().any(|(_, outcome)| !matches!(outcome.action, PlannedAction::Keep | PlannedAction::Error))
     }

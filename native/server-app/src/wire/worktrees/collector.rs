@@ -105,6 +105,9 @@ impl MergedPullPorts for Collector {
     fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<wt::MergedPull>, String> {
         self.landing()?.host.merged_pulls_of(repo, branch)
     }
+    fn merged_pulls_of_each(&self, repo: &Path, branches: &[String]) -> topics_server_worktrees::ports::MergedPullsOfEach {
+        self.landing().map(|landing| landing.host.merged_pulls_of_each(repo, branches)).unwrap_or_default()
+    }
     fn merged_pulls(&self, repo: &Path) -> Result<wt::MergedPullsByBranch, String> {
         self.landing()?.host.merged_pulls(repo)
     }

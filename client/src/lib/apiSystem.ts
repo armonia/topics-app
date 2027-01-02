@@ -754,8 +754,9 @@ export const worktreesApi = {
     return request<{ ok: boolean }>(`/worktrees/${id}`, { method: 'DELETE' });
   },
   /** What the next cleanup would do to every worktree folder and row. Writes nothing; `weigh` adds disk sizes (slow). */
-  async cleanupPreview(weigh = false): Promise<WorktreePlanPayload> {
-    const r = await request<{ plan: WorktreePlanPayload }>(`/worktrees/gc/plan${weigh ? '?weigh=1' : ''}`);
+  async cleanupPreview(weigh = false, run?: number): Promise<WorktreePlanPayload> {
+    const query = [weigh ? 'weigh=1' : '', run === undefined ? '' : `run=${run}`].filter(Boolean).join('&');
+    const r = await request<{ plan: WorktreePlanPayload }>(`/worktrees/gc/plan${query ? `?${query}` : ''}`);
     return r.plan;
   },
   /** What adopting, moving or removing a worktree made elsewhere would do, and whether it may. Writes nothing. */
