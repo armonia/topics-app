@@ -15,7 +15,9 @@ dir=$(cd "$(dirname "$0")" && pwd)
 root=$TOPICS_SIGNAL_GUARD_ROOT
 ws=$TOPICS_SIGNAL_GUARD_WS
 max=20
-clean_path=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$dir" | paste -sd: -)
+# EVERY guard folder leaves the PATH, not only this one: with two versions of the
+# scripts in it, 'real kill' found the other guard, which found this one, forever.
+clean_path=$(printf '%s' "$PATH" | tr ':' '\n' | awk -v d="$dir" '$0 != d && !index($0, "/topics-signal-guard")' | paste -sd: -)
 real() { PATH=$clean_path type -P "$1"; }
 
 table=$(ps -axo pid=,ppid=,pgid=,uid= 2>/dev/null)
