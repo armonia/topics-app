@@ -155,6 +155,13 @@ pub fn handed_cards<'a>(cards: &'a OpenCards, declarations: &HashMap<String, Dec
     out
 }
 
+/// The first names of whoever this install belongs to, lower case: how a declared wait calls them.
+pub fn read_owner_names(db: &Connection) -> rusqlite::Result<HashSet<String>> {
+    let mut query = db.prepare_cached("SELECT p.display_name FROM installation_owners o JOIN people p ON p.id = o.person_id")?;
+    let names = query.query_map([], |r| r.get::<_, Option<String>>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(names.into_iter().flatten().filter_map(|name| name.split_whitespace().next().map(str::to_lowercase)).collect())
+}
+
 /// The chat that runs a sub-agent.
 pub struct ParentChat {
     pub id: String,

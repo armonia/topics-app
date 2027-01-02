@@ -14,7 +14,8 @@ pub enum WaitKind {
     Pr,
     /// Settles when it is done.
     Card,
-    /// Declared by the agent: never settles by itself.
+    /// Declared by the agent: never settles by itself. One on an owner of the install ends when they
+    /// write in the chat (`service`).
     Person,
     /// Settles when it passes.
     Time,
