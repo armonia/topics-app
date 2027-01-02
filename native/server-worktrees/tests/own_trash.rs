@@ -128,6 +128,26 @@ fn a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from() {
     assert_eq!(entry.only_here.as_deref(), Some("file ignorato suo: build/"));
 }
 
+/// The pictures and the videos of a run of tests are on no branch, and a card points at them:
+/// they go in with the folder, which then waits for a person.
+///
+/// @covers WORKTREE-09
+#[test]
+fn what_a_run_of_tests_showed_goes_in_with_the_folder() {
+    for name in ["test-results", "playwright-report"] {
+        let b = Bench::new();
+        fs::remove_dir_all(b.wt.join("build")).expect("rm");
+        write(b.repo.join(".git/info/exclude"), &format!("{name}\n"));
+        write(b.wt.join(name).join("card/proof.webm"), "seen that day");
+        b.put(&b.wt, now_ms()).expect("in the Trash");
+        let entry = own_trash_entries(&b.trash).remove(0).1;
+        let folder = b.trash.join(&entry.id).join("folder");
+        assert_eq!(fs::read_to_string(folder.join(name).join("card/proof.webm")).expect("whole"), "seen that day");
+        assert!(!folder.join("node_modules").exists(), "it can be rebuilt");
+        assert_eq!(entry.only_here, Some(format!("file ignorato suo: {name}/")));
+    }
+}
+
 /// The slimming takes `node_modules` without looking inside, and no question about ignored
 /// files enters it: a repository in there is found before either.
 #[test]

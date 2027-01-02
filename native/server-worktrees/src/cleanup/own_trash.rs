@@ -10,12 +10,13 @@
 //! days; sooner, the oldest first and never before Topics was on for 24 hours, while
 //! free disk is under the floor. Never for good while `why_entry_stays` has a reason,
 //! nor while the clock holds (`own_trash_clock.rs`). What only the folder holds is
-//! looked for as it goes in, whatever road brings it: that entry waits for a person.
+//! looked for as it goes in, whatever road brings it, and what came after that as it is
+//! about to be deleted: that entry waits for a person.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use topics_server_core::rusqlite::OptionalExtension;
@@ -27,7 +28,7 @@ use super::own_trash_restore::given_back;
 use super::process_cwds::refuses_to_move;
 use super::salvage::ARCHIVE_REF_PREFIX;
 use super::saved::{file_only_in_folder, nested_repository_inside, unpublished_commit, SavedMemo};
-use super::slim::{directory_size_bytes, slim_by_name};
+use super::slim::{directory_size_bytes, goes_by_name, slim_by_name};
 use crate::api::git;
 use crate::lifecycle::random;
 
@@ -35,7 +36,7 @@ pub(super) const KEEP_MS: i64 = 7 * DAY_MS;
 const SHORT_DISK_KEEP_MS: i64 = DAY_MS;
 const CARD_VERSION: u8 = 1;
 const LEAVING: &str = ".deleting";
-/// How long a folder is searched for repositories.
+/// How long a folder is searched: for repositories as it goes in, for later files afterwards.
 const SEARCH_TIME: Duration = Duration::from_secs(60);
 
 /// What is written beside a folder, and what the command that puts it back reads.
@@ -58,6 +59,12 @@ pub struct OwnTrashEntry {
     /// A card that is silent about it was written by somebody who did not look.
     #[serde(default = "nobody_looked")]
     pub only_here: Option<String>,
+    /// When its files were looked at, by the clock of this computer, and how many there were:
+    /// a newer one, or one more, came later.
+    #[serde(default)]
+    looked_ms: Option<i64>,
+    #[serde(default)]
+    held_files: Option<u64>,
     pub at: String,
     pub bytes: u64,
 }
@@ -186,6 +193,8 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
             return Err(why);
         }
         // Before the slimming, which looks for none and would take the one under `node_modules`.
+        let look = || (js::now_ms(), files_in(path, i64::MAX).ok().map(|(held, _)| held));
+        let mut looked = look();
         let mut only_here = repository_inside(path);
         if let Some((repo, head)) = held() {
             if !git(Path::new(repo), &["update-ref", &trash_ref(&id), head]).ok() {
@@ -195,6 +204,7 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
             // is ignored. What can be rebuilt goes first, or a `target` would keep every folder.
             if only_here.is_none() {
                 slim_by_name(path);
+                looked = look();
                 only_here = file_only_in_folder(path, Path::new(repo));
             }
         }
@@ -210,6 +220,8 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
             title: label.title.filter(|title| !title.trim().is_empty()),
             files: label.files,
             only_here,
+            looked_ms: Some(looked.0),
+            held_files: looked.1,
             at: js::iso_time(now_ms),
             bytes: directory_size_bytes(path),
         };
@@ -227,6 +239,36 @@ pub fn move_to_own_trash(path: &Path, dir: &Path, label: OwnTrashLabel, now_ms: 
         }
         format!("non spostata nel cestino di Topics: {why}")
     })
+}
+
+/// How many files a folder holds, and the first one written after `looked_ms`. What can be
+/// rebuilt does not count. The date the system keeps (`ctime`) is not asked: it moves when
+/// another link to the same file is made or removed, wherever that is.
+fn files_in(folder: &Path, looked_ms: i64) -> std::io::Result<(u64, Option<String>)> {
+    let (until, mut held) = (Instant::now() + SEARCH_TIME, 0);
+    let mut left = vec![folder.to_path_buf()];
+    while let Some(at) = left.pop() {
+        for found in fs::read_dir(&at)? {
+            if Instant::now() >= until {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "la cartella non si è letta in tempo"));
+            }
+            let found = found?;
+            let (path, meta) = (found.path(), found.metadata()?);
+            if meta.is_dir() {
+                if !goes_by_name(&path) {
+                    left.push(path);
+                }
+                continue;
+            }
+            held += 1;
+            let written = meta.modified().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok());
+            if written.is_some_and(|since| since.as_millis() as i64 > looked_ms) {
+                let name = path.strip_prefix(folder).unwrap_or(&path);
+                return Ok((held, Some(name.to_string_lossy().into_owned())));
+            }
+        }
+    }
+    Ok((held, None))
 }
 
 /// What keeps an entry, as a code: whoever shows it says it in the person's language.
@@ -268,7 +310,15 @@ pub fn why_entry_stays(db: &Db, dir: &Path, entry: &OwnTrashEntry, now_ms: i64, 
     if let Some(why) = entry.task.as_deref().and_then(|task| card_open(db, task)) {
         return Some(OwnTrashHold { by: OwnTrashKeptBy::Card, why });
     }
-    if let Some(why) = entry.only_here.clone() {
+    let looked_ms = entry.looked_ms.or_else(|| parse_date(&entry.at)).unwrap_or(0);
+    // On Linux a folder is moved with whoever works in it, and they go on writing there.
+    let later = || match files_in(&dir.join(&entry.id).join("folder"), looked_ms) {
+        Ok((_, Some(name))) => Some(format!("un file arrivato dopo la cartella: {name}")),
+        // One moved in, or copied with its date, is older than the folder.
+        Ok((held, None)) => entry.held_files.filter(|then| held > *then).map(|then| format!("{} file in più di quando è entrata", held - then)),
+        Err(error) => Some(format!("lettura fallita: {error}")),
+    };
+    if let Some(why) = entry.only_here.clone().or_else(later) {
         return Some(OwnTrashHold { by: OwnTrashKeptBy::Files, why });
     }
     let work = match (&entry.repo, &entry.head) {

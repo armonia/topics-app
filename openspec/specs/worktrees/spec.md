@@ -399,12 +399,19 @@ the ends of a card can put a folder with an unpublished commit in there: a timed
 card leave it where it is. So a repository with no remote, not marked as never publishing, keeps them all.
 Nor SHALL any round delete for good what only the folder holds. Whatever road brings it, a folder SHALL be
 looked at as it goes in, while git still knows it: first for a repository inside (its own `.git` apart),
-`node_modules` included, before anything is slimmed; then, once what can be rebuilt is out, with the question
+`node_modules` included, before anything is slimmed; then, once what can be rebuilt is out (not `test-results` and
+`playwright-report`: what a run of tests showed is on no branch, and a card points at it), with the question
 of the timed rounds (`file_only_in_folder`: the ignored files by presence, never by name). What is found
 SHALL be written on its card (`only_here`), and so SHALL a question git does not answer and a search that
 does not end within a minute. That entry SHALL stay whatever its age, on a full disk too, until a person
 takes it back; a card that does not say whether anybody looked SHALL count as one that found something. A
 folder that was never a checkout (evidence, an expired quarantine) SHALL be searched for repositories only.
+On Linux a folder goes in with whoever works in it, and they go on writing there. So its card SHALL say when
+the files were looked at and how many there were (`looked_ms`, `held_files`), and before a deletion, and in the
+list, a file written there after that, or more files than there were (one moved in keeps an older date), SHALL
+keep the entry as what only it holds does. What the slimming takes by name SHALL NOT count; a folder that cannot
+be read through in a minute SHALL. The date the system keeps (`ctime`) SHALL NOT be asked: it moves when another
+link to the same file is made or removed, which is how a guard of the disk joins equal files.
 Nor SHALL it delete for good a folder whose card is open today (not `done` and not archived), or whose card
 cannot be read; a card that no longer exists holds nothing. The card of an entry is the one the folder
 served, that of a discarded attempt and of an evidence folder included, an open one first; when the cards
@@ -591,9 +598,18 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **WHEN** the card ends, and the rounds of eight days pass, with room on the disk and on a full one
 - **THEN** the folder SHALL have gone in, and SHALL still be there, whole, with the reason on its card
 - **AND** a repository under `node_modules` SHALL be found before the slimming, and kept with the folder
+- **AND** a `test-results` or a `playwright-report` git ignores SHALL go in with the folder, whole, and keep it
 - **AND** a folder left with only what can be rebuilt SHALL go in time, with no reason on its card
 
-> Tests: `native/server-worktrees/tests/lifecycle.rs`, `work_only_in_an_ignored_folder_is_never_deleted_for_good`; `native/server-worktrees/tests/own_trash.rs`, `a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from`, `a_repository_inside_is_found_before_anything_is_taken_out`, `a_folder_with_only_what_can_be_rebuilt_waits_for_nobody`, `a_doubt_about_what_is_only_there_counts_as_something_found`.
+> Tests: `native/server-worktrees/tests/lifecycle.rs`, `work_only_in_an_ignored_folder_is_never_deleted_for_good`; `native/server-worktrees/tests/own_trash.rs`, `a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from`, `a_repository_inside_is_found_before_anything_is_taken_out`, `what_a_run_of_tests_showed_goes_in_with_the_folder`, `a_folder_with_only_what_can_be_rebuilt_waits_for_nobody`, `a_doubt_about_what_is_only_there_counts_as_something_found`.
+
+#### Scenario: a process that goes on working in a folder after it went in
+- **GIVEN** a headless Linux, and a folder in Topics' own Trash with a process still at work in it
+- **WHEN** the process writes a file there, or copies one in with its old date, and eight days of rounds pass, on a full disk too
+- **THEN** the folder SHALL still be there, whole, and the reason SHALL name the file
+- **AND** a `node_modules` it filled again SHALL hold nothing, nor a link made or removed elsewhere; once the file is gone the folder SHALL go in time
+
+> Tests: `native/server-worktrees/tests/own_trash_late.rs`, `work_that_arrives_after_the_folder_went_in_keeps_it`.
 
 #### Scenario: a full disk and a clock put ahead by less than a day
 - **GIVEN** an entry an hour old on a full disk, and the clock put 23 hours ahead
