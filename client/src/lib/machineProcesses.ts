@@ -3,10 +3,11 @@
  * (hub-smistamento, HUBBR-08 and HUBBR-09).
  *
  *   /api/hub/mac/procs  the census: one unit per app, service, session, job,
- *                       with memory, GPU and network per unit ("now": the hub
- *                       recomputes it at most every 30 s, when somebody reads)
+ *                       with memory, CPU, GPU and network per unit ("now": the
+ *                       hub recomputes it at most every 30 s, when somebody reads)
  *   /api/hub/mac        the machine: memory in GB, swap, and the CPU of the
- *                       heaviest processes and of the agents' trees
+ *                       heaviest processes and of the agents' trees (the CPU of
+ *                       a row only under a hub whose census has none)
  *   /api/hub/machines   this Mac and the PC in one list: state, 24 h measures
  *   hub:live services   the hub's services, with state, memory and port
  *   switchboard logs    the Claude proxy's log, one JSON line per SSE event
@@ -153,7 +154,8 @@ export function processRows(census: unknown, mac: unknown, scripts: readonly Scr
   return units.map((u, i) => {
     const kind = (KINDS as readonly string[]).includes(String(u.type)) ? (u.type as UnitKind) : 'altro'; // allow-italian: the census's fallback kind
     const pids = Array.isArray(u.pids) ? u.pids.filter((p): p is number => typeof p === 'number') : [];
-    const cpu = unitCpu(pids, trees, single);
+    // A census that carries the unit's CPU knows it better, null included; an older hub sends no field.
+    const cpu = 'cpuPct' in u ? { pct: num(u.cpuPct), measured: pids.length } : unitCpu(pids, trees, single);
     const memMB = num(u.memMB) ?? 0;
     const script = scriptForUnit(u, scripts);
     const use = isRecord(u.use) ? str(u.use.text) : null;
