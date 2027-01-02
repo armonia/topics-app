@@ -1,13 +1,15 @@
 //! The machine area: the fleet measure, the budget governor, the job quota, the
 //! quota pause sweep and the resume of sessions stopped on the plan limit.
 
-use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use topics_server_agents_around::ports::SessionProject;
 use topics_server_agents_around::terminals::fleet_summary as summary;
+use topics_server_agents_around::terminals::terminal_queries::with_projects;
+use topics_server_chat::checks::session_project_map::resolve_session_projects;
 use topics_server_core::rusqlite::Connection;
 use topics_server_fleet::api::commands::Commands;
 use topics_server_native_agent::host::NativeAgent;
@@ -305,20 +307,23 @@ fn review_system(app: &Arc<App>) -> HostSystem {
     HostSystem { scratch: root.join("_scratch"), claude: (!claude.is_empty()).then_some(claude) }
 }
 
+/// The terminals and the chats that hold processes (`getFleetSessionRefs`), each
+/// with its name, its topic and its project: a terminal outside any topic has the
+/// folder it runs in.
 fn agent_sessions(app: &App) -> Vec<Value> {
-    let panes = app.services.find::<Terminals>().map_or_else(Vec::new, |t| t.agent_cli_pids());
-    let mut seen = HashSet::new();
-    let mut sessions: Vec<Value> = panes
-        .into_iter()
-        .filter_map(|p| {
-            let id = p["sessionId"].as_str()?.to_string();
-            seen.insert(id.clone());
-            Some(json!({ "sessionId": id, "name": id, "pid": p["pid"], "topicId": p["topicId"] }))
+    let Some(terminals) = app.services.find::<Terminals>() else { return Vec::new() };
+    let chats = topics_server_providers::core::procs::list_session_cli_pids().into_iter().map(|(key, pid)| (key, i64::from(pid))).collect();
+    let projects = |keys: &[String]| {
+        let found = app.ctx.db.read_blocking(|db| Ok(resolve_session_projects(db, keys))).map_err(|e| e.to_string())?;
+        Ok(found.into_iter().map(|(key, p)| (key, SessionProject { topic_id: p.topic_id, project_path: p.project_path })).collect())
+    };
+    let row = |s: summary::FleetSessionRef| {
+        json!({
+            "sessionId": s.session_id, "name": s.name, "pid": s.pid, "topicId": s.topic_id,
+            "cwd": s.cwd, "projectPath": s.project_path, "projectSource": s.project_source,
         })
-        .collect();
-    let chats = topics_server_providers::core::procs::list_session_cli_pids();
-    sessions.extend(chats.into_iter().filter(|(key, pid)| !key.is_empty() && *pid > 0 && !seen.contains(key)).map(|(key, pid)| json!({ "sessionId": key, "name": key, "pid": pid })));
-    sessions
+    };
+    with_projects(terminals.running_sessions(chats), projects).into_iter().map(row).collect()
 }
 
 /// What the agents launched, the third axis (`routes/processes-state.ts`): the
@@ -344,7 +349,7 @@ pub fn install(app: &Arc<App>) {
         })
         .unwrap_or_default()
     });
-    // The agents' trees: panes first, then the chats. No project is named here.
+    // The trees of the terminals and of the chats.
     let weak = Arc::downgrade(app);
     fleet.register_session_source(move || weak.upgrade().map_or_else(Vec::new, |app| agent_sessions(&app)));
     let weak = Arc::downgrade(app);
@@ -436,3 +441,7 @@ mod tests;
 #[cfg(all(test, unix))]
 #[path = "scripts_axis_tests.rs"]
 mod scripts_axis_tests;
+
+#[cfg(test)]
+#[path = "session_names_tests.rs"]
+mod session_names_tests;
