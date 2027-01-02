@@ -87,7 +87,7 @@ async function apiCreatePlanTask(request: APIRequestContext, text: string): Prom
 async function seedPlanComment(request: APIRequestContext, taskId: string, content: string): Promise<string> {
   const key = `topic:${projectTopicId!.slice(0, 8)}`;
   const res = await request.post(`${BASE}/api/sessions/${encodeURIComponent(key)}/tasks/${taskId}/comments`, {
-    data: { content, options: PLAN_OPTIONS, humanAskShort: "Approvi il piano?", humanAskYes: "Il lavoro parte seguendo il piano." },
+    data: { content, options: PLAN_OPTIONS },
   });
   expect(res.status(), await res.text()).toBe(201);
   const comment = (await res.json()) as { id: string; content: string };
