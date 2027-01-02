@@ -419,10 +419,20 @@ A machine that takes the load (the PC) SHALL be able to show, full screen on its
 - **WHEN** the page reads again
 - **THEN** it SHALL show the Topics logo and name, list the SESSIONS (title, project, model, tokens, tokens per second, a live clock, CPU and memory with the shared share named), and the job as «lavoro dal Mac»; the processes SHALL appear only inside a session or as the machine's weight, and no account quota pace SHALL be shown (USAGE-26)
 
+#### Scenario: A listing that did not come
+- **GIVEN** a loaded Windows machine whose PowerShell takes more than ten seconds to start
+- **WHEN** the page reads the programs for the first time
+- **THEN** the reading SHALL be waited for, up to thirty seconds, and one that still does not come SHALL leave the last list with the time it was read at, never an empty list
+
 #### Scenario: The sleep keeper's own file, on the PC's ultrawide monitor
 - **GIVEN** the screen file exactly as the keeper writes it (`sospendeAlle` in epoch milliseconds) and a 3440x1440 screen
 - **WHEN** `/schermo/<PC id>` opens
 - **THEN** it SHALL show the countdown, every process row SHALL end inside its list, and Windows' own programs (dwm, System, MsMpEng) SHALL be labelled as the system's
+
+#### Scenario: Two readings of a Windows machine
+- **GIVEN** a Windows machine whose load screen reads every 20 seconds
+- **WHEN** it reads twice in a row
+- **THEN** the same PowerShell SHALL answer both, and it SHALL stop two minutes after the last reading
 
 ### Requirement: HUBBR-22 — Processes: the sessions at the centre, the backup in one line
 

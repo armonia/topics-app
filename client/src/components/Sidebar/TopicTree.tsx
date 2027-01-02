@@ -55,7 +55,7 @@ import { TopicCardRows } from './TopicCardsNest';
 import { TopicPageRows } from './TopicPagesNest';
 import { useTopicPages } from '../../state/topicBrowserPages';
 import { DisclosureBody } from '../Chat/DisclosureBody';
-import { TintedProjectShell } from './TintedProjectShell';
+import { ProjectShell } from './ProjectShell';
 import { ProjectFileRow } from './ProjectFileRow';
 import { ScrollThumb } from './ScrollThumb';
 import { openCardsByTopic } from './topicCards';
@@ -1643,13 +1643,11 @@ export function TopicTree({
     // the header alone (`ProjectShell`). The header is flush with it, no margin
     // (card 76c69af7: same left, padding and height, pinned by the island e2e).
     // The rows inside take their inset and their one gap from index.css
-    // (`.project-rows`). Inside a folder the row lives on the folder's card: no
-    // card of its own.
+    // (`.project-rows`). Inside a folder it is a card on the folder's.
     const rowsOpen = isExpanded && children.length > 0;
-    const islandOpen = !item.inFolder && rowsOpen;
 
     return (
-      <TintedProjectShell key={item.id} open={islandOpen} projectPath={pp}
+      <ProjectShell key={item.id} open={rowsOpen}
         member={item.inFolder}
         {...{ [ROW_EXIT_ATTR]: projectPaneId }}
         data-project-folder={boardIdForPath(pp)}
@@ -1879,12 +1877,12 @@ export function TopicTree({
         {/* The rows unroll under the header and roll back into it. A flex column:
             in a block the margins of two siblings collapse. Their own changes
             are animated by the column (`useSidebarRowFlip`), hence `followContent`. */}
-        <DisclosureBody open={rowsOpen} className={item.inFolder ? 'flex flex-col' : 'project-rows flex flex-col'} followContent={false}>
+        <DisclosureBody open={rowsOpen} className="project-rows flex flex-col" followContent={false}>
           {/* The card says these rows belong to the project: the first level starts on the project name's
               column (`rowIndent`, index.css), and only deeper levels step in. */}
-          {() => renderProjectChildren(children, pp, item.inFolder ? 2 : 1)}
+          {() => renderProjectChildren(children, pp, 1)}
         </DisclosureBody>
-      </TintedProjectShell>
+      </ProjectShell>
     );
   };
 

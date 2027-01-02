@@ -203,6 +203,31 @@ mod read_tests {
         assert_eq!(open().await, (0, "closed-outside".to_string()));
     }
 
+    /// Read halfway through an answer, the history has the same words in the text and in the blocks the bubble draws: 70
+    /// pieces in one and 63 in the other left a hole in every window that took it.
+    /// @covers CCLI-04
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_history_of_an_open_turn_says_the_same_in_its_text_and_in_its_blocks() {
+        let app = app_with_a_chat("history-in-step").await;
+        let prompt = app.services.get::<topics_server_prompt::service::PromptService>();
+        let path = app.ctx.db.read_blocking(|db| Ok(db.path().unwrap_or_default().to_string())).expect("path");
+        let id = {
+            let db = topics_server_core::rusqlite::Connection::open(path).expect("open");
+            let thread = prompt.thread(&db);
+            let row = thread.create_partial_message("s", "assistant").expect("row");
+            let id = row["id"].as_str().expect("id").to_string();
+            prompt.streams().start_stream(&thread, "s", &id, None, false, false);
+            db.execute("UPDATE messages SET content = '1 ', blocks = '[{\"kind\":\"text\",\"text\":\"1 2 \"}]' WHERE id = ?", [&id]).expect("write");
+            id
+        };
+        prompt.streams().update_stream_content(0, "s", "1 2 3 ", "");
+        for path in ["/api/history/s", "/api/history/s?limit=40"] {
+            let body = get(&app, path).await;
+            let row = body["messages"].as_array().and_then(|m| m.last()).cloned().unwrap_or_default();
+            assert_eq!((row["id"].as_str(), row["content"].as_str(), row["blocks"][0]["text"].as_str()), (Some(id.as_str()), Some("1 2 3 "), Some("1 2 3 ")), "{path}: {row}");
+        }
+    }
+
     /// The share of the week on the messages of a chat and on its history, and no
     /// field where the share cannot be told.
     #[tokio::test(flavor = "multi_thread")]

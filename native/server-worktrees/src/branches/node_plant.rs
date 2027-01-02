@@ -54,12 +54,18 @@ fn origin_default_branch_ref(repo: &Path) -> String {
     ["origin/main", "origin/master"].into_iter().find(known).unwrap_or("origin/main").to_owned()
 }
 
-/// A merge the board made to take main in, or a commit main already has.
+/// Nothing of the card's own: a merge the board made to take main in, the empty commit it
+/// declares a requirement with (KANBAN-WORK-REF-01), or a commit main already has.
 fn is_board_realign_only(repo: &Path, sha: &str, main_ref: &str) -> bool {
     let on_main = |commit: &str| git(repo, &["merge-base", "--is-ancestor", commit, main_ref]).ok();
     let listed = git(repo, &["rev-list", "--parents", "-n", "1", sha]);
-    let merged: Vec<&str> = listed.stdout.split_whitespace().skip(2).collect();
-    (!merged.is_empty() && merged.iter().all(|parent| on_main(parent))) || on_main(sha)
+    let parents: Vec<&str> = listed.stdout.split_whitespace().skip(1).collect();
+    let nothing_own = match parents.as_slice() {
+        [parent] => git(repo, &["diff", "--quiet", parent, sha]).ok(),
+        [_, merged @ ..] => merged.iter().all(|parent| on_main(parent)),
+        [] => false,
+    };
+    nothing_own || on_main(sha)
 }
 
 fn worktree_checking_out(repo: &Path, branch: &str) -> Option<PathBuf> {

@@ -17,6 +17,7 @@ pub mod gate;
 pub mod listen;
 pub mod log_relay;
 pub mod memory;
+pub mod open_files;
 #[path = "../../native/turn-host/src/outbound_client.rs"]
 mod outbound_client;
 pub mod program;

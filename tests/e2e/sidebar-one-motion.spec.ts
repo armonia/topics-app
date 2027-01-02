@@ -134,11 +134,10 @@ test.describe("sidebar: one shape, one motion", () => {
     expect([...new Set(past)], "every row ends 4px inside the card").toEqual([4]);
   });
 
-  test("closing and opening is one motion: box, rows, arrow, ground and everything below", async ({ page }) => {
+  test("closing and opening is one motion: box, rows, arrow and everything below", async ({ page }) => {
     await openColumn(page);
     const follow = {
       box: { target: shell(page, TOP), read: "height" },
-      ground: { target: shell(page, TOP), read: "groundOpacity" },
       arrow: { target: arrow(page, TOP).locator("[data-fold-arrow]"), read: "turn" },
       lowerIsland: { target: shell(page, LOWER), read: "top" },
       last: { target: chat(page, LAST), read: "top" },

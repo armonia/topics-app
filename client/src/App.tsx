@@ -58,7 +58,7 @@ import { SplitPositionProvider } from './contexts/SplitPositionContext';
 import { ToastProvider } from './components/Shared/Toast';
 import { ConfirmProvider } from './hooks/useConfirm';
 import { CompletionNotifierBridge } from './hooks/useCompletionNotifier';
-import { useVoiceLoop } from './hooks/useVoiceLoop';
+import type { VoiceLoopMode } from './hooks/useVoiceLoop';
 import { startInlineRename } from './state/inlineRename';
 import { rememberTerminals } from './state/pane/adapters/terminalMemory';
 import { PendingActionProvider } from './contexts/PendingActionContext';
@@ -110,7 +110,7 @@ const PanelGrid = lazyWarm(loadPanelGrid, (m) => m.PanelGrid);
 
 /** The voice loop board has no control and stays off (USERMENU-06: a
  *  preference with no door left `AppSettings`). */
-const VOICE_LOOP_MODE = 'off' as const;
+const VOICE_LOOP_MODE: VoiceLoopMode = 'off';
 
 // BrowserSidebarControl replaced by useBrowserContexts hook + unified TopicTree
 
@@ -362,13 +362,7 @@ function App() {
   useTaskBrowserTabsSync(onWSMessage);
   // The native pages agents use while no window shows them (main window only).
   useBackgroundBrowserHosts(onWSMessage);
-
-  // Voice loop board: announces a task reaching review out loud and, outside
-  // `'off'` (what App passes, see VOICE_LOOP_MODE), listens for a spoken reply. No toast
-  // context needed (unlike CompletionNotifierBridge below), so it's called
-  // directly here instead of through a renderless bridge component. See
-  // useVoiceLoop.ts.
-  useVoiceLoop({ onWSMessage, mode: VOICE_LOOP_MODE });
+  const voice = useMemo(() => ({ mode: VOICE_LOOP_MODE, onWSMessage }), [onWSMessage]);
 
   // Wire up chat stream handler to WebSocket (enables cross-window streaming)
   useEffect(() => {
@@ -1242,6 +1236,7 @@ function App() {
 
       <FirstRunAndUpdates
         DevOverlay={DevOverlay}
+        voice={voice}
         showChangelogFromMenu={showChangelogFromMenu}
         setShowChangelogFromMenu={setShowChangelogFromMenu}
       />

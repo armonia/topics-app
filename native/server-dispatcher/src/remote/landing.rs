@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
 use super::*;
+use crate::ports::WorkRefAnswer;
 use crate::remote_node_empty::return_empty_node_run_to_todo;
 use crate::support::utf16_prefix;
 
@@ -356,19 +357,34 @@ impl RemoteNodeLane {
         }
     }
 
+    /// The commit the board added is empty: the delivery is that one, with the numbers it had.
+    fn record_declared_tip(&self, task_id: &str, branch: &str, tip: &str) {
+        let card = self.card(task_id).unwrap_or(Value::Null);
+        let stat = json!({ "filesChanged": card["deliveryFilesChanged"], "insertions": card["deliveryInsertions"], "deletions": card["deliveryDeletions"] });
+        if let Err(err) = self.host.record_delivery(&json!({ "taskId": task_id, "branch": branch, "commit": tip, "stat": node_stat(Some(&stat)) })) {
+            self.log_error(&format!("nodo: consegna non registrata su {task_id}"), &err); // allow-italian: dispatcher log
+        }
+    }
+
     /// The checks before review and the move to it: the end of every landing.
-    pub(super) async fn finish_landing(self: &Rc<Self>, l: Landing) {
+    pub(super) async fn finish_landing(self: &Rc<Self>, mut l: Landing) {
         let task_id = l.task_id.clone();
         let checked = l.fresh && l.planted.planted && l.dispatch_error.as_deref().is_none_or(str::is_empty);
-        // A planted branch with no `Req:`/`Change:` goes back to the agent. A check that cannot run lets it through.
+        // A planted branch with no `Req:`/`Change:` gets the one it speaks for, or goes back to the agent
+        // (KANBAN-WORK-REF-01). A check that cannot run lets it through.
         let branch = l.branch.clone().filter(|b| !b.is_empty());
         if let Some(branch) = branch.filter(|_| checked && self.host.has_work_ref_check()) {
-            let missing = self.host.work_ref_before_review(&task_id, &branch).await.unwrap_or_else(|err| {
+            let answer = self.host.work_ref_before_review(&task_id, &branch).await.unwrap_or_else(|err| {
                 self.log_error(&format!("nodo: controllo work-ref di {task_id} fallito"), &err); // allow-italian: dispatcher log
                 None
             });
-            if let Some(missing) = missing.filter(|m| !m.is_empty()) {
-                return self.conclude(&l, Some(missing), true).await;
+            match answer {
+                Some(WorkRefAnswer::Refused(missing)) if !missing.is_empty() => return self.conclude(&l, Some(missing), true).await,
+                Some(WorkRefAnswer::Declared { tip }) => {
+                    self.record_declared_tip(&task_id, &branch, &tip);
+                    l.planted.commit = Some(tip);
+                }
+                _ => {}
             }
         }
         if !(checked && self.host.has_measure_red()) {

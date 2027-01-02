@@ -696,6 +696,8 @@ test.describe("newtab-arc", () => {
     const input = over(page).getByTestId("browser-new-tab-input");
     await page.keyboard.press("Meta+p");
     await input.fill("guide");
+    // The key closes a field that was drawn (CMD-01): a hand is never faster than two frames, this test was.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     await page.keyboard.press("Meta+p");
     await expect(over(page)).toHaveCount(0);
     await page.keyboard.press("Meta+k");

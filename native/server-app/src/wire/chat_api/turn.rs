@@ -13,6 +13,8 @@ mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod line;
+#[cfg(test)]
+mod own_key_tests;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
@@ -584,7 +586,7 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
         internal_request: ports.internal,
         idempotency_key: scope.idempotency_key.clone().map_or(Value::Null, Value::String),
         sent_epoch: None,
-        has_browser_service: false,
+        has_browser_service: topics_server_chat_api::ports::IntakePort::has_browser_service(ports),
         has_hooks: ports.app.services.find::<topics_server_shared::services::lifecycle_hooks::LifecycleHooks>().is_some(),
         native_child_chat: scope.native_child_chat,
         checkpoint_mark: scope.turn_checkpoint_mark.as_ref().map(|(project, label)| json!({ "projectPath": project, "label": label })),

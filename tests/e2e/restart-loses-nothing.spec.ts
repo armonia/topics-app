@@ -43,7 +43,9 @@ test.use({ video: VIDEO_ON });
 test.describe.configure({ timeout: 240_000 });
 
 const CHAT_PIECES = 30;
-const CARD_PIECES = 100;
+/** A minute of answer: the card is delivered by this test after the chat and the question, and on a slow machine a turn of
+ *  30 s had already ended undelivered, so the dispatcher rightly asked the card to go on: an attempt spent, and a false red. */
+const CARD_PIECES = 200;
 const PIECE_MS = 300;
 const NATIVE_MODEL = "claude-sonnet-5-5";
 
@@ -291,7 +293,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     });
     expect(delivered.ok(), await delivered.text()).toBeTruthy();
     await expect.poll(async () => (await cardPieces()).length, {
-      timeout: 60_000, intervals: [500], message: "the card's turn writes its whole answer",
+      timeout: 120_000, intervals: [500], message: "the card's turn writes its whole answer",
     }).toBeGreaterThanOrEqual(CARD_PIECES);
     expect(await cardPieces(), "the card's answer is whole, nothing written twice").toEqual(oneToN(CARD_PIECES));
     await expect.poll(async () => (await readTask(request, taskId!)).task.status, {

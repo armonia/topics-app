@@ -178,10 +178,14 @@ export function withAnnouncedToolCall(
   sessionKey: string,
 ): ChatMessage {
   const existingIdx = (msg.toolCalls ?? []).findIndex((t) => t.id === announced.id);
-  if (existingIdx >= 0) {
-    const nextToolCalls = msg.toolCalls!.slice();
-    const merged = withToolAnnouncement(msg.toolCalls![existingIdx]!, announced);
-    nextToolCalls[existingIdx] = merged;
+  // The history of a turn just taken up again has its calls in `blocks` and an empty `toolCalls`: looked for only in
+  // the second, a question open across a restart was announced again and drawn twice.
+  const drawn = msg.blocks?.find((b) => b.kind === 'tool' && b.toolCall.id === announced.id);
+  const known = existingIdx >= 0 ? msg.toolCalls![existingIdx]! : drawn?.kind === 'tool' ? drawn.toolCall : undefined;
+  if (known) {
+    const nextToolCalls = (msg.toolCalls ?? []).slice();
+    const merged = withToolAnnouncement(known, announced);
+    nextToolCalls[existingIdx >= 0 ? existingIdx : nextToolCalls.length] = merged;
     const nextBlocks = msg.blocks?.map((b) =>
       b.kind === 'tool' && b.toolCall.id === announced.id ? { kind: 'tool' as const, toolCall: merged } : b,
     );
