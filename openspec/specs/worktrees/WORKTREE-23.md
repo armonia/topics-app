@@ -6,7 +6,8 @@ SHALL sit under the app data root, so that a file in it can be attached to a car
 under the database folder SHALL leave on archive like any other. When a chat is archived the
 system SHALL remove its evidence folder, within a minute and without any timed job of its own, through the Trash.
 Files the chat showed or attached (in the text of a message, in the media of a message, in what a pane opened, in the
-pictures of a question, on a card) and prompt or text files SHALL be copied to the chat's attachments before the folder
+pictures of a question, on a card), files that something still to run or to be sent names (a scheduled job, a wait on a
+file, the bar of a card, a message in the queue) and prompt or text files SHALL be copied to the chat's attachments before the folder
 leaves, and the stored references rewritten. A file that a kept page, stylesheet or text names (`src`, `href`, `srcset`,
 `url()`, `@import`, a Markdown link) SHALL be copied with it, keeping its place beside it. The search of the stored
 messages SHALL NOT stop the server: it SHALL read them in steps, holding no write lock, and of the other chats only what
@@ -29,6 +30,10 @@ that already exist elsewhere under the media folder SHALL NOT be touched.
 #### Scenario: A shown page keeps its pictures
 - **WHEN** a chat shows a page that names pictures of its folder and is archived
 - **THEN** the moved page SHALL still show them
+
+#### Scenario: What is still to run keeps its files
+- **WHEN** a scheduled job, a wait on a file, the bar of a card or a message in the queue names a file of the folder and the chat is archived
+- **THEN** the file SHALL still be on disk, and each of them SHALL name it where it is
 
 #### Scenario: Reopening is quiet
 - **WHEN** the archived chat is reopened
