@@ -57,7 +57,7 @@ pub(crate) fn new_row_id() -> String {
 }
 
 #[cfg(test)]
-mod test_provider;
+pub(in crate::wire) mod test_provider;
 
 #[cfg(test)]
 mod read_tests {

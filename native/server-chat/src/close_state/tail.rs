@@ -314,14 +314,14 @@ pub fn person_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusql
     Ok(false)
 }
 
-/// Did an owner of the install write after this moment? Their words count also when they joined a
+/// Where in the chat an owner of the install last wrote after this moment. Their words count also when they joined a
 /// turn already open; a channel row counts only when its envelope says it is theirs, and one with no
 /// mark only with the key every send of the app carries (`client_message_id`): another session that
 /// posts here leaves the same bare row.
-pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<bool> {
+pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqlite::Result<Option<f64>> {
     let mut query = db.prepare_cached(
-        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END, client_message_id IS NOT NULL FROM messages
-    WHERE session_key = ? AND role = 'user' AND timestamp > ?",
+        "SELECT content, CASE WHEN typeof(blocks) = 'text' THEN blocks END, client_message_id IS NOT NULL, COALESCE(sort_order, 0) FROM messages
+    WHERE session_key = ? AND role = 'user' AND timestamp > ? ORDER BY sort_order DESC",
     )?;
     let mut rows = query.query([session_key, at])?;
     while let Some(row) = rows.next()? {
@@ -336,10 +336,10 @@ pub fn owner_wrote_after(db: &Connection, session_key: &str, at: &str) -> rusqli
             None => (typed || !list.is_empty()) && opener_of(content.as_deref(), marks.as_deref()) == Opener::Person && !content.as_deref().is_some_and(opens_like_machine),
         };
         if theirs {
-            return Ok(true);
+            return Ok(Some(row.get(3)?));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 #[cfg(test)]
