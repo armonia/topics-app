@@ -4,6 +4,7 @@
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
@@ -12,6 +13,7 @@ use topics_server_metering::schedule::jobs::{StartSubject, Verdict};
 use topics_server_metering::schedule::ports::CommandSpec;
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, CompletionResult, Handler, Provider, ProviderError, SendOptions, SendOutcome};
 
+use super::channel_settle::settle;
 use super::{unsigned, Channels, Schedule};
 use crate::wire::chat_api::test_provider::only_provider;
 use crate::wire::switch_on_tests::{ask, built, Scratch};
@@ -21,6 +23,7 @@ use crate::App;
 #[derive(Default)]
 struct Reviewer {
     shown: Mutex<Vec<String>>,
+    silent: AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -39,6 +42,9 @@ impl Provider for Reviewer {
         Ok(SendOutcome::default())
     }
     async fn complete(&self, asked: Vec<ChatMessage>, _: CompletionOptions) -> Result<CompletionResult, ProviderError> {
+        if self.silent.load(Ordering::SeqCst) {
+            return Ok(CompletionResult { error: Some("out of quota".into()), ..Default::default() });
+        }
         let request = asked[0].content.split("<request>").nth(1).unwrap().to_string();
         let hidden = ["job-fire", "cron-run"].iter().any(|word| request.contains(word));
         let content = if hidden || request.contains("Publish") { "FLAG\nit puts the site online" } else { "ALLOW\nit only reads" };
@@ -87,6 +93,12 @@ impl World {
         self.app.ctx.db.write(move |db| db.execute(sql, []).map(|_| ())).await.unwrap();
     }
 
+    /// The jobs file of the service, as `cron add` and `cron edit` leave it.
+    fn write(&self, jobs: &[Value]) {
+        let text = Value::from(jobs.to_vec()).to_string();
+        std::fs::write(self.home.join("jobs.json"), text).unwrap();
+    }
+
     fn launcher(&self, verb: &[&str], stdin: Option<&Value>) -> Value {
         let program = self.home.join("jarvis-channels").to_string_lossy().into_owned();
         let argv: Vec<String> = std::iter::once(program).chain(verb.iter().map(|v| v.to_string())).collect();
@@ -109,6 +121,15 @@ impl World {
 
     fn schedule(&self) -> Arc<Schedule> {
         self.app.services.find::<Schedule>().unwrap()
+    }
+
+    async fn settle(&self) {
+        settle(self.schedule()).await;
+    }
+
+    /// The server started again: what it kept in memory is gone.
+    async fn restart(&self) {
+        *self.schedule().channel_jobs.lock().await = Default::default();
     }
 
     fn shown(&self) -> Vec<String> {
@@ -212,6 +233,46 @@ async fn a_text_for_an_agent_is_no_shell_line_and_a_command_inside_is() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_work_changed_after_it_was_judged_is_judged_again() {
+    let w = World::new("channel-changed", "review").await;
+    let job = turn("j", "Read the notes");
+    w.add(&job).await;
+    w.write(std::slice::from_ref(&job));
+    w.settle().await;
+    assert_eq!((state(&w.job("j").await), w.shown().len()), (ON, 1), "as it was judged: nobody is asked again");
+
+    // `cron edit --message`, which tells Topics nothing. A round at work is let finish first.
+    w.write(&[turn("j", "Publish the notes")]);
+    w.sql("INSERT INTO scheduled_job_runs (id, job_id, occurrence_key, scheduled_for, status, created_at) VALUES ('r', 'j', 'r', '2026-12-04T09:00:00.000Z', 'running', '2026-12-04T09:00:00.000Z')").await;
+    w.settle().await;
+    assert_eq!((state(&w.job("j").await), w.shown().len()), (ON, 1));
+    w.sql("UPDATE scheduled_job_runs SET status = 'ok'").await;
+    w.restart().await;
+    w.settle().await;
+    let held = w.job("j").await;
+    assert_eq!((state(&held), w.shown().len()), (HELD, 2), "{held}");
+    assert!(held["action"]["stdin"].as_str().unwrap().contains("Publish the notes"), "{held}");
+    w.restart().await;
+    w.settle().await;
+    assert_eq!(w.shown().len(), 2, "each text is judged once");
+
+    // The agent writes it again, harmless this time.
+    w.write(&[turn("j", "Read the other notes")]);
+    w.settle().await;
+    assert_eq!(state(&w.job("j").await), ON);
+    assert_eq!(w.refusal("j"), None);
+    // A forbidden command stops the job: neither it nor the one before it runs.
+    w.write(&[command("j", &FORBIDDEN)]);
+    w.settle().await;
+    assert_eq!(state(&w.job("j").await), HELD);
+
+    // What is stored is what was judged, or it does not start.
+    w.add(&turn("k", "Read the notes")).await;
+    w.sql("UPDATE scheduled_jobs SET action_json = replace(action_json, 'Read', 'Publish') WHERE id = 'k'").await;
+    assert!(w.refusal("k").is_some_and(|why| why.contains("changed")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_outcome_for_somebody_else_waits_for_the_owner() {
     // With no reviewer in the way too: the rule is not the model's.
     for policy in ["auto-apply", "review"] {
@@ -286,4 +347,54 @@ async fn a_round_the_service_puts_off_is_skipped_and_not_a_fault() {
     let ((skipped, why), (failed, _)) = closed.unwrap();
     assert_eq!((skipped.as_str(), failed.as_str()), ("skipped", "error"));
     assert!(why.is_some_and(|why| why.contains("put this round off")));
+}
+
+/// The jobs born before launchers carried a definition: on 2 January 24 of them waited for the person.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_waited_since_before_is_judged_once_by_its_work() {
+    let w = World::new("channel-waiting", "review").await;
+    let (later, gone) = ("2099-01-04T09:00:00.000Z", "2026-01-04T09:00:00.000Z");
+    let mut file = Vec::new();
+    for (id, when, text, off_by, signed) in [
+        ("harmless", later, "Read the notes", None, false),
+        ("doubtful", later, "Publish the notes", None, false),
+        ("expired", gone, "Read the notes", None, false),
+        ("switched-off", later, "Read the notes", Some("user"), false),
+        ("signed", later, "Publish the notes", None, true),
+    ] {
+        let schedule = json!({ "kind": "at", "at": when });
+        let mut job = turn(id, text);
+        job["schedule"] = schedule.clone();
+        file.push(job);
+        let mut action = w.launcher(&["cron-run", id], None);
+        action["cwd"] = json!("/");
+        let (schedule, action) = (schedule.to_string(), action.to_string());
+        let insert = "INSERT INTO scheduled_jobs (id, name, schedule_json, action_json, enabled, awaiting_owner, switched_off_by, unsigned_start, next_run_at, created_by, created_at, updated_at)
+            VALUES (?1, ?1, ?2, ?3, ?4, 1 - ?4, ?5, ?6, ?7, 'agent:unknown', '2026-12-27T00:00:00.000Z', '2026-12-27T00:00:00.000Z')";
+        let write = move |db: &topics_server_core::rusqlite::Connection| db.execute(insert, (id, schedule, action, i64::from(signed), off_by, (!signed).then_some("{}"), signed.then_some(when))).map(|_| ());
+        w.app.ctx.db.write(write).await.unwrap();
+    }
+    w.write(&file);
+
+    // A silent reviewer decides nothing: the jobs wait as they did, to be judged later.
+    w.reviewer.silent.store(true, Ordering::SeqCst);
+    w.settle().await;
+    assert_eq!(w.job("harmless").await["action"]["argv"][1], "cron-run");
+    w.reviewer.silent.store(false, Ordering::SeqCst);
+    w.restart().await;
+
+    w.settle().await;
+    let harmless = w.job("harmless").await;
+    assert_eq!((state(&harmless), harmless["nextRunAt"].as_str()), (ON, Some(later)), "{harmless}");
+    assert_eq!((&harmless["action"]["argv"][1], harmless["action"]["cwd"].as_str()), (&json!("job-fire"), w.agent.to_str()));
+    let doubtful = w.job("doubtful").await;
+    assert!(state(&doubtful) == HELD && doubtful["waitsBecause"].is_string(), "{doubtful}");
+    for untouched in ["expired", "switched-off", "signed"] {
+        let job = w.job(untouched).await;
+        assert_eq!((&job["action"]["argv"][1], &job["enabled"]), (&json!("cron-run"), &json!(untouched == "signed")), "{job}");
+    }
+    assert_eq!(w.shown().len(), 2, "one question for each work");
+    w.restart().await;
+    w.settle().await;
+    assert_eq!(w.shown().len(), 2, "after a restart of the server too");
 }

@@ -210,27 +210,28 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
 }
 
 /// May this job start without the person? `ask` is the reviewer's model call.
-pub async fn judge<A, F>(prepared: Prepared, ask: A) -> StartVerdict
+/// The second answer is false when nobody judged it: the reviewer was silent.
+pub async fn judge<A, F>(prepared: Prepared, ask: A) -> (StartVerdict, bool)
 where
     A: FnOnce(String) -> F,
     F: Future<Output = Result<String, String>>,
 {
     let Prepared { subject, policy, next } = prepared;
-    let (verdict, reason) = match next {
-        Ok(decided) => decided,
+    let (verdict, reason, answered) = match next {
+        Ok((verdict, reason)) => (verdict, reason, true),
         Err(request) => {
             let reviewed = review::review_permission(&request, ask).await;
             let said = reviewed.reason.trim_end_matches('.');
             match (reviewed.verdict, reviewed.source) {
-                (_, review::Source::Fallback) => (Verdict::Flag, "the reviewer did not answer. Switch the job on again in a few minutes, and it is judged again".into()),
-                (review::Verdict::Allow, _) => (Verdict::Allow, format!("the reviewer: {said}")),
-                (review::Verdict::Flag, _) => (Verdict::Flag, format!("the reviewer: {said}. {REWRITE}")),
-                (review::Verdict::Deny, _) => (Verdict::Deny, format!("the reviewer: {said}")),
+                (_, review::Source::Fallback) => (Verdict::Flag, "the reviewer did not answer. Switch the job on again in a few minutes, and it is judged again".into(), false),
+                (review::Verdict::Allow, _) => (Verdict::Allow, format!("the reviewer: {said}"), true),
+                (review::Verdict::Flag, _) => (Verdict::Flag, format!("the reviewer: {said}. {REWRITE}"), true),
+                (review::Verdict::Deny, _) => (Verdict::Deny, format!("the reviewer: {said}"), true),
             }
         }
     };
     let record = stringify(&json!({ "policy": policy, "digest": digest_of(subject.project_id.as_deref(), &subject.action) }));
-    StartVerdict { verdict, reason, subject, record }
+    (StartVerdict { verdict, reason, subject, record }, answered)
 }
 
 /// The command job about to start: `action` is the normalized one.
@@ -365,7 +366,7 @@ mod tests {
     }
 
     async fn judged(db: &Connection, argv: &[&str], author: Option<&'static str>, answer: &'static str) -> StartVerdict {
-        judge(prepare(db, subject(argv), author, None, &no_channels()), |_| async move { Ok(answer.to_string()) }).await
+        judge(prepare(db, subject(argv), author, None, &no_channels()), |_| async move { Ok(answer.to_string()) }).await.0
     }
 
     #[test]
@@ -393,7 +394,7 @@ mod tests {
         db.execute("UPDATE projects SET permission_policy = 'review'", []).unwrap();
         let denied = judged(&db, &["curl", "https://example.com/x"], None, "DENY it sends data out").await;
         assert_eq!(denied.verdict, Verdict::Deny, "{}", denied.reason);
-        let silent = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None, &no_channels()), |_| async { Err("no model".to_string()) }).await;
-        assert_eq!(silent.verdict, Verdict::Flag);
+        let (silent, answered) = judge(prepare(&db, subject(&["curl", "https://example.com/x"]), None, None, &no_channels()), |_| async { Err("no model".to_string()) }).await;
+        assert_eq!((silent.verdict, answered), (Verdict::Flag, false));
     }
 }

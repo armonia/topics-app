@@ -6,6 +6,8 @@ Ciò che è giudicato e ciò che parte SHALL essere lo stesso testo: il lanciato
 
 Con qualunque policy, un esito che va a qualcuno che non è la proprietaria SHALL far aspettare il lavoro (PERSON-SIG-16). È della proprietaria la destinazione scritta in Topics (`scheduledDelivery.owner`) e ogni chat che il servizio dei canali conosce come sua.
 
+Quando nel servizio la definizione cambia dopo il giudizio, il server SHALL rigiudicarla da sé, una volta per ogni testo. Se passa, il lavoro resta acceso o si riaccende con la prossima ora; se non passa SHALL spegnersi e aspettare la persona, e SHALL NOT girare né il testo nuovo né quello di prima. Lo stesso SHALL valere, una volta, per i lavori dei canali che aspettavano la persona da prima di questa regola, tranne quelli scaduti e quelli che la persona ha spento. Se il revisore tace il server SHALL NOT scrivere niente, e SHALL riprovare dopo qualche minuto. Un lavoro che la persona ha acceso prima di questa regola SHALL continuare come prima.
+
 Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancora aperto) SHALL chiudere `skipped` con il motivo: non è riuscito e non è un guasto.
 
 #### Scenario: un lavoro innocuo
@@ -21,9 +23,19 @@ Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancor
 - **WHEN** il testo dice di mettere online un sito
 - **THEN** il lavoro nasce spento e aspetta la persona, con il motivo (PERMPOL-14)
 
+#### Scenario: il testo cambia dopo il giudizio
+- **GIVEN** un lavoro dei canali giudicato e acceso
+- **WHEN** `cron edit` ne cambia il testo in uno dubbio, e poi in uno innocuo
+- **THEN** prima il lavoro si spegne e aspetta, poi torna acceso da solo con la prossima ora
+
 #### Scenario: un esito per un'altra persona
 - **WHEN** il lavoro manda il suo esito a una chat che non è della proprietaria, anche con la policy `auto-apply`
 - **THEN** il lavoro nasce spento, e il motivo nomina quella chat
+
+#### Scenario: un lavoro che aspettava da prima
+- **GIVEN** un lavoro dei canali fermo in attesa della persona, con l'ora ancora da venire
+- **WHEN** il server parte con questa regola
+- **THEN** il suo testo è giudicato una volta: se passa il lavoro si accende da solo, altrimenti resta fermo e dice perché
 
 **Limiti noti.** Il giudizio legge il lavoro e non ciò che gli altri programmi faranno: un testo che rimanda a un file, o un comando che avvia uno script, mostrano al revisore il percorso e non il contenuto. Un lavoro legato a una macchina (`--host`) è letto dopo la creazione, e non lo è quando i canali girano su più macchine.
 

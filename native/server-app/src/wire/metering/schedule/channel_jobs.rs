@@ -3,6 +3,7 @@
 //! gets on stdin. That definition is what is judged, in the folder it happens
 //! in, and only when nothing else could change what the launcher does.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -162,7 +163,7 @@ impl Channels {
     }
 
     /// The folder of this agent, or of the one that answers for an unknown name.
-    fn workspace(&self, agent: &str) -> Option<String> {
+    pub fn workspace(&self, agent: &str) -> Option<String> {
         let engine = read(&self.home.join("engine.json"))?;
         let fallback = engine["default_agent"].as_str().unwrap_or(MAIN_AGENT);
         let of = |agent: &str| engine["agents"][agent]["workspace"].as_str().map(|w| match w.strip_prefix("~/") {
@@ -208,5 +209,19 @@ impl Channels {
             out.push_str(after);
         }
         out
+    }
+
+    /// The definitions the service has now, by id.
+    pub fn definitions(&self) -> HashMap<String, Value> {
+        let Some(Value::Array(jobs)) = read(&self.home.join("jobs.json")) else { return HashMap::new() };
+        jobs.into_iter().filter_map(|job| Some((job["id"].as_str()?.to_string(), job))).collect()
+    }
+
+    /// `action`, made to carry out this definition; `None` when its agent has no folder.
+    pub fn carrying(&self, action: &Value, definition: &Value) -> Option<Value> {
+        let run = &definition["run"];
+        let named = run["cwd"].as_str().map(|c| self.written_out(c)).filter(|c| Path::new(c).is_absolute());
+        let folder = named.or_else(|| self.workspace(run["agent"].as_str().unwrap_or(MAIN_AGENT)))?;
+        Some(channel_job::fire(action, definition, &folder))
     }
 }

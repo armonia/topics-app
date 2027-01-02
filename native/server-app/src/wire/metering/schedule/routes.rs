@@ -4,17 +4,20 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use axum::extract::Request;
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, MethodRouter};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_core::{Ctx, Reply};
 use topics_server_metering::schedule::cron_cli::{sync_cron_runs, SpawnCronCli};
+use topics_server_metering::schedule::jobs::Verdict;
 use topics_server_metering::schedule::ports::{CronCli, CronCliError, ScheduleRouteHost};
 use topics_server_metering::schedule::routes::{CronRouter, RouteRequest, ScheduledJobsRouter};
+use topics_server_metering::schedule::store::job_row;
 
 use super::channel_jobs::Channels;
+use super::channel_settle::Change;
 use super::ports::{connected_models, RouteHost};
 use super::{lock, process_env, unsigned, Schedule};
 
@@ -151,8 +154,9 @@ fn revalidated(body: &Value, if_none_match: Option<&str>) -> Response {
 }
 
 /// Where the person let agents start jobs (`agentJobs: auto`), what this
-/// request would start without their signature is judged here.
-async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[(String, String)]) -> RouteHost {
+/// request would start without their signature is judged here. The second answer
+/// is false when the reviewer was silent.
+async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[(String, String)]) -> (RouteHost, bool) {
     let (me, path, query) = (schedule.clone(), path.to_owned(), query.to_vec());
     let prepared = tokio::task::spawn_blocking(move || {
         if me.jobs.hooks.agent_job_mode() != "auto" || host.verified_person() {
@@ -181,10 +185,47 @@ async fn judged(schedule: &Arc<Schedule>, host: RouteHost, path: &str, query: &[
         Ok(done) => done,
         Err(error) => std::panic::resume_unwind(error.into_panic()),
     };
+    let mut answered = true;
     if let (Some(prepared), Some(app)) = (prepared, schedule.app.upgrade()) {
-        host.start = Some(unsigned::judge(prepared, |prompt| async move { crate::wire::chat_api::approvals::ask_reviewer(&app, prompt).await }).await);
+        let (verdict, said) = unsigned::judge(prepared, |prompt| async move { crate::wire::chat_api::approvals::ask_reviewer(&app, prompt).await }).await;
+        (host.start, answered) = (Some(verdict), said);
     }
-    host
+    (host, answered)
+}
+
+/// A change nobody signed, made by this server as an agent would ask for it: judged,
+/// then served. False when it was left for later and nothing was written.
+pub(super) async fn change_unsigned(schedule: &Arc<Schedule>, change: &Change) -> bool {
+    let path = format!("/api/scheduled-jobs/{}", change.job_id);
+    let body = change.body.to_string().into_bytes();
+    let host = RouteHost { app: schedule.app.clone(), method: "PATCH".into(), target: path.clone(), headers: HeaderMap::new(), body: body.clone(), verdict: OnceLock::new(), models: Vec::new(), start: None };
+    let (mut host, answered) = judged(schedule, host, &path, &[]).await;
+    if !answered {
+        return false;
+    }
+    // A refused text stops the job as a doubtful one does: neither it nor the one before it runs.
+    if let Some(start) = host.start.as_mut().filter(|start| start.verdict == Verdict::Deny) {
+        start.verdict = Verdict::Flag;
+    }
+    let (me, job_id, updated_at) = (schedule.clone(), change.job_id.clone(), change.updated_at.clone());
+    let served = tokio::task::spawn_blocking(move || {
+        let request = RouteRequest { method: "PATCH", path: &path, query: &[], body: &body };
+        let router = ScheduledJobsRouter { jobs: &me.jobs, starts: &me.engine, host: &host };
+        me.db.run(|db| match job_row(db, &job_id)? {
+            Some(row) if row.updated_at == updated_at => router.handle(db, &request).map(|_| true),
+            _ => Ok(false),
+        })
+    })
+    .await;
+    schedule.after_tick();
+    match served {
+        Ok(Ok(done)) => done,
+        Ok(Err(error)) => {
+            eprintln!("[schedule] the job {} of the channels keeps what it had: {error}", change.job_id);
+            false
+        }
+        Err(error) => std::panic::resume_unwind(error.into_panic()),
+    }
 }
 
 async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
@@ -204,7 +245,7 @@ async fn answer(schedule: Arc<Schedule>, req: Request) -> Response {
     let mut host = RouteHost { app: me.app.clone(), method: method.clone(), target, headers, body: body.to_vec(), verdict: OnceLock::new(), models: Vec::new(), start: None };
     // The judgement of an unsigned start asks a model: before the database is taken.
     if jobs && method != "GET" {
-        host = judged(&me, host, &path, &query).await;
+        host = judged(&me, host, &path, &query).await.0;
     }
     let done = tokio::task::spawn_blocking(move || {
         let request = RouteRequest { method: &method, path: &path, query: &query, body: &body };

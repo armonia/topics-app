@@ -5,6 +5,7 @@
 //! offers nothing usable, the call answers `not wired: <crate>::<function>`.
 
 mod channel_jobs;
+mod channel_settle;
 #[cfg(all(test, unix))]
 mod channel_tests;
 mod chat;
@@ -63,6 +64,8 @@ struct Schedule {
     tick_queued: AtomicBool,
     /// How many syncs of the run history ended, and what the last one answered.
     cron_sync: Mutex<(u64, Option<routes::SyncAnswer>)>,
+    /// The definitions of the channels' jobs already judged as they are now.
+    channel_jobs: tokio::sync::Mutex<channel_settle::Settled>,
     /// `currentWakeStatus()`, published after each wake tick so a read never
     /// waits for `pmset`.
     wake_status: Mutex<serde_json::Value>,
@@ -329,6 +332,7 @@ fn build(app: &Arc<App>) -> Arc<Schedule> {
         delivery,
         tick_queued: AtomicBool::new(false),
         cron_sync: Mutex::new((0, None)),
+        channel_jobs: tokio::sync::Mutex::default(),
         wake_status: Mutex::new(serde_json::json!({ "enabled": false, "scheduledFor": null, "blockedReason": null })),
     })
 }

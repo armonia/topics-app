@@ -13,7 +13,7 @@ use topics_server_metering::schedule::power::{next_due_instant, normalize_pre_jo
 use topics_server_metering::schedule::store::Fail;
 
 use super::ports::{quiet, setting};
-use super::{lock, routes, Schedule};
+use super::{channel_settle, lock, routes, Schedule};
 
 const WAKE_EVERY: Duration = Duration::from_secs(30);
 const CRON_FIRST: Duration = Duration::from_secs(30);
@@ -73,6 +73,8 @@ async fn run(schedule: Arc<Schedule>) {
         if quiet("scheduled jobs") {
             continue;
         }
+        // Beside the beat: the reviewer can take longer than the time between two.
+        tokio::spawn(channel_settle::settle(schedule.clone()));
         let me = schedule.clone();
         let _ = tokio::task::spawn_blocking(move || {
             let _ = me.tick();
