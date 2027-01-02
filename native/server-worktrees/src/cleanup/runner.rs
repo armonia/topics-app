@@ -168,7 +168,7 @@ impl GcRunner {
             db,
             gate,
             clock,
-            slim_skip: parse_slim_skip(process_env("TOPICS_WORKTREE_SLIM_SKIP").as_deref()),
+            slim_skip: slim_skip(&process_env),
             locked_by_others: Mutex::default(),
             holders: Mutex::default(),
             failed: Mutex::default(),

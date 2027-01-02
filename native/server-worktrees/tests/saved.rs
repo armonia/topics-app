@@ -124,6 +124,24 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
     assert!(b.read("cleanup-last-gc.json").contains("\"to\": \"trash\""));
 }
 
+/// The pictures of a card stay in its folder while it is open, and the folder is not kept
+/// for them once it is closed: they go to the Trash with it.
+///
+/// @covers WORKTREE-07
+#[test]
+fn a_finished_folder_goes_to_the_trash_with_what_its_tests_showed() {
+    let b = Bench::new();
+    write(b.repo.join(".git/info/exclude"), "test-results\nplaywright-report\n");
+    write(b.wt.join("test-results/card/proof.png"), "seen that day");
+    write(b.wt.join("client/playwright-report/index.html"), "the report");
+    assert!(file_only_in_folder(&b.wt, &b.repo).is_some(), "on no branch");
+    b.pass(json!({}), json!({}));
+    let trash = b.base.join("trash/work");
+    assert!(!b.wt.exists(), "{}", b.read("cleanup-last-gc.json"));
+    assert_eq!(fs::read_to_string(trash.join("test-results/card/proof.png")).expect("whole"), "seen that day");
+    assert!(trash.join("client/playwright-report/index.html").exists());
+}
+
 /// The round of Topics' own Trash `days` after `now`, with the rule that keeps an entry.
 /// Topics has been on for the day before it, so the clock holds nothing.
 fn trash_round(db: &Db, dir: &Path, now: i64, days: i64, free_gb: f64) -> usize {
