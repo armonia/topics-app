@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * A part of the app that is being asked for again (`retryingChunk`) shows the
+ * A part of the app that is being asked for again (`throughDoor`) shows the
  * loading state it had, for up to ~16 s. Past this long, that state says why.
  */
 export const SLOW_LOAD_MS = 4_000;

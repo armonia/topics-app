@@ -1,5 +1,5 @@
 /**
- * @covers BUNDLE-TOAST-02
+ * @covers BUNDLE-TOAST-03
  */
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { expect, test, type Page } from "@playwright/test";
@@ -45,10 +45,10 @@ test.afterEach(async () => { await door.stop(); });
 
 const sidebar = (page: Page) => page.locator('[aria-label="Topics sidebar"]');
 
-test("a panel first opened with the server down opens with one Reload once it is back", async ({ page }) => {
-  test.info().annotations.push({ type: "spec", description: "BUNDLE-TOAST-02" });
-  // The worker retries a chunk for ~7 s before it gives up, twice over here.
-  test.setTimeout(90_000);
+test("a panel first opened with the server down says so, and opens with no press once it is back", async ({ page }) => {
+  test.info().annotations.push({ type: "spec", description: "BUNDLE-TOAST-03" });
+  // The worker holds each request for ~7 s before it gives up, and the panel is asked for several times.
+  test.setTimeout(120_000);
 
   await page.goto(door.origin);
   await expect(sidebar(page)).toBeVisible({ timeout: 20_000 });
@@ -61,13 +61,11 @@ test("a panel first opened with the server down opens with one Reload once it is
   await page.evaluate(() => {
     window.dispatchEvent(new CustomEvent("topics:open-home", { detail: { home: "connections" } }));
   });
-  // The crash screen's button, not the one of the floating prompt.
-  const reload = page.locator('button:not([data-testid="bundle-stale-reload"])').filter({ hasText: /^(Ricarica|Reload)$/ });
-  await expect(reload).toBeVisible({ timeout: 45_000 });
-  await expect.soft(sidebar(page), "only the panel breaks: the sidebar stays").toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Connessione assente|No connection)$/ })).toBeVisible({ timeout: 60_000 });
+  await expect.soft(sidebar(page), "only the panel is missing: the sidebar stays").toBeVisible();
+  await expect.soft(page.getByText(/^(Nuova versione disponibile|New version available)$/), "nothing about an old build").toHaveCount(0);
 
   door.up();
-  await reload.click();
-  await expect(page.getByTestId("home-panel-connections").getByTestId(/^connections-(list|empty)$/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("home-panel-connections").getByTestId(/^connections-(list|empty)$/)).toBeVisible({ timeout: 45_000 });
   await expect(sidebar(page)).toBeVisible();
 });

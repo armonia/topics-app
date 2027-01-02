@@ -28,15 +28,11 @@ import type { ModelList as Body } from './ModelList';
 // Destructured on purpose, not `() => import('./ModelList')`:
 // knip reads a bare `import()` as opaque and every export of the module counts
 // as used, so a dead export there would go blind (`check:deadcode-blindspots`).
-// `retryingChunk` is what makes "the next click tries again" true on WebKit,
-// which otherwise keeps answering a failed chunk from memory (`reimportChunk`).
-// The name is the chunk file's, i.e. this module's file name.
-//
-// Once the plain import has failed, every later call goes straight to the fresh
-// URL. The plain one would only reject again from WebKit's memory, and Vite's
-// preload helper announces that rejection (`vite:preloadError`) as a missing
-// chunk: the reload prompt came back on the very click that then opened the
-// menu, even after it had been dismissed.
+// "The next click tries again" holds on WebKit too, which keeps answering a
+// failed chunk from memory: `throughDoor` runs the import again with the file
+// under a URL that works. Vite still announces the first rejection
+// (`vite:preloadError`), and while a part is on its way nobody listens: the
+// reload prompt used to come back on the very click that then opened the menu.
 const importModelList = retryingChunk('ModelList', async () => {
   const { ModelList: Component } = await import('./ModelList');
   return { ModelList: Component };

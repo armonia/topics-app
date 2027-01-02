@@ -7,12 +7,13 @@
  *
  * @covers BUNDLE-TOAST-02, BUNDLE-TOAST-03
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import { expect, test, type Page, type Route, type WebSocketRoute } from "@playwright/test";
-import { exportsOf } from "../../client/src/lib/freshModule";
+import { expect, test, type APIRequestContext, type Page, type Route, type WebSocketRoute } from "@playwright/test";
+import ts from "typescript";
+import { relinked } from "../../client/src/lib/freshModule";
 import { hermetic } from "./fixtures/hermetic";
 import { createTopic, deleteTopic } from "./helpers/api-fixtures";
+import { dialog, row } from "./helpers/chat-delete";
+import { E2E_BASE } from "./helpers/test-server";
 
 hermetic(test);
 test.describe.configure({ timeout: 90_000 });
@@ -44,39 +45,131 @@ async function watch(page: Page): Promise<void> {
 }
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
 
-/**
- * Every part that is retried is imported by hand here, as a retry does, and has
- * to hand back what its file exports: a chunk another one starts sharing gets
- * short names, and the part would come back from a network drop as `undefined`.
- */
-test("BUNDLE-TOAST-03: each part that is retried comes back whole", async ({ page, request }) => {
-  const src = join(__dirname, "../../client/src");
-  const names = new Set<string>();
-  for (const file of readdirSync(src, { recursive: true, encoding: "utf8" })) {
-    if (!/\.tsx?$/.test(file) || file.includes(".test.")) continue;
-    for (const m of readFileSync(join(src, file), "utf8").matchAll(/retrying(?:Chunk|Named)\('(\w+)'/g)) names.add(m[1]!);
+/** Every script of the built app, from the page's own down to what the last part loads. */
+async function bundle(request: APIRequestContext): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  const named = (text: string) => [...text.matchAll(/["'`/]([\w.-]+-[\w-]{8}\.js)\b/g)].map((m) => m[1]!).filter((file) => !files.has(file));
+  let next = named(await (await request.get("/")).text());
+  while (next.length) {
+    for (const file of next) files.set(file, "");
+    const texts = await Promise.all(next.map(async (file) => {
+      const res = await request.get(`/assets/${file}`);
+      const text = res.ok() && !res.headers()["content-type"]?.includes("text/html") ? await res.text() : "";
+      files.set(file, text);
+      return text;
+    }));
+    next = [...new Set(texts.flatMap(named))];
   }
-  expect(names.size).toBeGreaterThan(40);
-  const entry = /src="(\/assets\/index-[^"]+\.js)"/.exec(await (await request.get("/")).text())![1]!;
-  const bundle = await (await request.get(entry)).text();
-  const files = [...names].flatMap((name) => {
-    const file = new RegExp(`\\./(${name}-[\\w-]{8}\\.js)`).exec(bundle)?.[1] ?? new RegExp(`assets/(${name}-[\\w-]{8}\\.js)`).exec(bundle)?.[1];
-    return file ? [[name, file] as const] : [];
-  });
-  expect(files.length, `${entry}: ${bundle.length} characters, ${bundle.slice(0, 60)}`).toBeGreaterThan(40);
+  return files;
+}
+
+/** Every `import("./X.js")` in a script: the function it is written in, and whether that function is handed to the door. */
+function importsIn(code: string): { words: string; handed: boolean }[] {
+  const found: { words: string; handed: boolean }[] = [];
+  const look = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && ts.isStringLiteralLike(node.arguments[0]!)) {
+      let fn: ts.Node = node;
+      while (fn.parent && !ts.isArrowFunction(fn)) fn = fn.parent;
+      const call = fn.parent as ts.Node | undefined;
+      found.push({ words: fn.getText(), handed: !!call && ts.isCallExpression(call) && call.arguments[0] === fn && call.arguments.length > 1 });
+    }
+    node.forEachChild(look);
+  };
+  if (/\bimport\(/.test(code)) look(ts.createSourceFile("part.js", code, ts.ScriptTarget.Latest, true));
+  return found;
+}
+
+/**
+ * A retry runs the words of an import again, away from the script they were
+ * written in. All of them are run that way here: words that leaned on a name
+ * around them would throw, and a part would come back from a network drop empty.
+ */
+test("BUNDLE-TOAST-03: every import of the app can be run again, and comes back whole", async ({ page, request }) => {
+  const all = [...(await bundle(request)).values()].flatMap(importsIn);
+  expect(all.length, "imports in the bundle").toBeGreaterThan(150);
+  expect(all.filter((i) => !i.handed).map((i) => i.words.slice(0, 120)), "imports outside the one function the door hangs on").toEqual([]);
   await page.goto(`/topic/${topicId}`);
   await expect(input(page)).toBeVisible({ timeout: 30_000 });
-  const missing = await page.evaluate(async ([list, unwrap, named]) => {
-    const exportsOf = new Function(`return ${unwrap}`)() as (m: object, name: string) => object;
+  const broken = await page.evaluate(async (words) => {
     const out: string[] = [];
-    for (const [name, file] of list) {
-      const got = exportsOf(await import(`/assets/${file}`) as object, name);
-      const wanted = named[name] ?? name;
-      if (!(wanted in got) && !("default" in got)) out.push(name);
+    for (const said of words) {
+      try {
+        const copy = URL.createObjectURL(new Blob([`export default ${said}`], { type: "text/javascript" }));
+        let part = await ((await import(copy)) as { default: () => Promise<unknown> }).default();
+        // Vite keeps what a `.then` of the source does to the part as a function to call after.
+        if (typeof part === "function") part = (part as () => unknown)();
+        const names = part === null || typeof part !== "object" ? [] : Object.values(part);
+        if (names.length === 0 || names.includes(undefined)) out.push(`${said.slice(0, 120)}: a name is missing`);
+      } catch (error) {
+        out.push(`${said.slice(0, 120)}: ${String(error).slice(0, 120)}`);
+      }
     }
     return out;
-  }, [files, exportsOf.toString(), { toolWordsChunk: "toolPhrase", topicBrowserWindow: "ensureTopicWindowLoaded", personWait: "whyNotPerson" } as Record<string, string>] as const);
-  expect(missing).toEqual([]);
+  }, [...new Set(all.map((i) => relinked(i.words, (file) => `${E2E_BASE}/assets/${file}`)))]);
+  expect(broken).toEqual([]);
+});
+
+test.describe("what a press opens", () => {
+  test.use({ viewport: { width: 1440, height: 900 }, locale: "it-IT" });
+  const askToDelete = async (page: Page) => {
+    await row(page, "Ricette d'inverno").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Elimina per sempre" }).click();
+  };
+
+  // Neither was ever asked for again: with the first one cut, its window never opened.
+  test("BUNDLE-TOAST-03h: every file is cut once, and each window opens with no error page", async ({ page, request }) => {
+    const own = await (await request.get("/")).text();
+    const cut = new Set<string>();
+    await watch(page);
+    await page.route(ANY_CHUNK, (route) => {
+      const file = new URL(route.request().url()).pathname;
+      if (own.includes(file) || cut.has(file) || route.request().method() === "HEAD") return route.continue();
+      cut.add(file);
+      return route.abort("connectionreset");
+    });
+    await page.goto(`/topic/${topicId}`);
+    await expect(input(page)).toBeVisible({ timeout: 45_000 });
+    const opened = [
+      { file: "DeleteChatHost", press: () => askToDelete(page), window: dialog(page) },
+      { file: "KeyboardShortcuts", press: () => page.keyboard.press("ControlOrMeta+/"), window: page.getByRole("dialog", { name: "Scorciatoie" }) },
+    ];
+    for (const { file, press, window } of opened) {
+      await press();
+      await expect(window, file).toBeVisible({ timeout: 20_000 });
+      expect([...cut].filter((name) => name.includes(`/${file}-`)), `${file} was cut once`).toHaveLength(1);
+      await page.keyboard.press("Escape");
+      await expect(window).toHaveCount(0);
+    }
+    expect(await seen(page), "error pages or prompts drawn on the way").toEqual([]);
+  });
+
+  // React keeps the first failure of a lazy part: nothing but a reload brought it back.
+  test("BUNDLE-TOAST-03j: the network is away past the last try: once it is back the window opens with no press", async ({ page }) => {
+    const away = (route: Route) => route.abort("internetdisconnected");
+    const part = /\/assets\/DeleteChatHost-[^/?]*\.js(\?.*)?$/;
+    await watch(page);
+    await page.route(part, away);
+    await page.goto(`/topic/${topicId}`);
+    await expect(input(page)).toBeVisible({ timeout: 30_000 });
+    await askToDelete(page);
+    await expect(page.getByRole("heading", { name: OFFLINE })).toBeVisible({ timeout: 45_000 });
+    await page.unroute(part, away);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(dialog(page)).toBeVisible({ timeout: 20_000 });
+    await expect(input(page)).toBeVisible();
+    expect(await seen(page), "nothing about an old build").toEqual([OFFLINE]);
+  });
+
+  test("BUNDLE-TOAST-03i: a window the server no longer has is an old build, and the notice says so", async ({ page }) => {
+    await watch(page);
+    await page.route(/\/assets\/DeleteChatHost-[^/?]*\.js(\?.*)?$/, (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "Not found" }));
+    await page.goto(`/topic/${topicId}`);
+    await expect(input(page)).toBeVisible({ timeout: 30_000 });
+    await askToDelete(page);
+    await expect(page.getByText(STALE).first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByRole("button", { name: "Ricarica", exact: true }).first()).toBeVisible();
+    expect(await seen(page), "the network is not blamed").not.toContain(OFFLINE);
+  });
 });
 
 for (const view of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import fs from 'fs';
+import { partDoor } from './partDoor';
 
 /**
  * Landing-demo build: the REAL Topics client, bundled to run with NO backend.
@@ -87,7 +88,7 @@ export default defineConfig({
     // Date(__BUILD_TIME__)) and a non-date ('landing-demo') yields "NaNd".
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
-  plugins: [inlineBootShim(), react(), tailwindcss()],
+  plugins: [inlineBootShim(), react(), tailwindcss(), partDoor()],
   base: './',
   resolve: {
     alias: {

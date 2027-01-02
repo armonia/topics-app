@@ -35,7 +35,7 @@ test.use({ serviceWorkers: "block" });
  * asset swept after a rebuild.
  */
 // Any query string too: the retry after a failure asks for the same file under
-// a fresh URL (`reimportChunk`), and a swept file is gone for that one as well.
+// a fresh URL (`askAgain`), and a swept file is gone for that one as well.
 const MENU_CHUNK = /\/assets\/ModelList-[^/]+\.js(\?.*)?$/;
 
 async function failMenuChunk(page: Page): Promise<() => number> {

@@ -23,7 +23,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement, type ReactElement } from 'react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { BUNDLE_STALE_EVENT } from '../../lib/devBundleReload';
-import { CHUNK_FAILURE_REASON, retryingChunk } from '../../lib/chunkReloadGuard';
+import { CHUNK_FAILURE_REASON, throughDoor } from '../../lib/chunkReloadGuard';
 import IT from '../../lib/i18n-it';
 import EN from '../../lib/i18n-en';
 
@@ -132,7 +132,8 @@ describe('ErrorBoundary: a chunk the network did not bring', () => {
     try {
       const missing = new TypeError('Importing a module script failed.');
       // Given up on with nobody answering: the way every pane's chunk fails when the network is away.
-      const error = await retryingChunk('Chat', () => Promise.reject(missing), [], () => Promise.reject(new TypeError(missing.message)), async () => 'away')()
+      const cut = () => Promise.reject(missing);
+      const error = await throughDoor(cut, cut, 'https://h/assets/index-abc.js', [], () => Promise.reject(new TypeError(missing.message)), async () => 'away')
         .catch((e: unknown) => e as Error);
       const html = crashScreen('crash.pane', error as Error);
       expect(html).toContain(IT['crash.offline.title']);

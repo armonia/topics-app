@@ -45,8 +45,9 @@ type Loader = () => Promise<unknown>;
  * THE loaders, one object each, shared with the `lazyWarm` wrappers in the
  * layout components: `warm` remembers a module by the identity of the function
  * that loaded it, so the wrapper and the preload have to hold the same one.
- * Each is `retryingChunk`, named after its chunk file: a refresh that lands
- * while the server restarts retries the chunk instead of leaving a blank pane.
+ * Each is `retryingChunk`: one load for everyone who asks, forgotten if it
+ * fails. A chunk lost to a restarting server is asked for again by the door
+ * every `import()` goes through (`throughDoor`), not here.
  */
 export const loadBoard = retryingChunk('KanbanBoardPane', () => import('../../components/Board/KanbanBoardPane'));
 export const loadTerminal = retryingChunk('SingleTerminalPane', () => import('../../components/Terminal/SingleTerminalPane'));

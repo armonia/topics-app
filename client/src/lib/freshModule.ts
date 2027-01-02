@@ -33,27 +33,22 @@ export function relinked(source: string, to: (file: string) => string): string {
   return source.replace(SIBLING, (_, quote: string, file: string) => `${quote}${to(file)}${quote}`);
 }
 
-/**
- * The module as its source file wrote it, out of a chunk imported by hand.
- *
- * A chunk other chunks also import has short export names (`t`, `n`), and the
- * bundler rewrites `import('./X')` into `import('./X-hash.js').then((m) => m.t)`,
- * where `t` holds the module with its real names. An import of the file itself
- * skips that step: the browser pane came back from a retry as `undefined`, and
- * the pane fell. The chunk is named after its file, and the file after what it
- * exports; one that is not (a store) is the only whole module in its chunk.
- */
-export function exportsOf(module: Record<string, unknown>, chunkName: string): Record<string, unknown> {
-  if (chunkName in module || 'default' in module) return module;
-  const whole = Object.values(module).filter((v): v is Record<string, unknown> =>
-    typeof v === 'object' && v !== null && (v as { [Symbol.toStringTag]?: string })[Symbol.toStringTag] === 'Module');
-  return whole.find((m) => chunkName in m) ?? (whole.length === 1 ? whole[0]! : module);
+/** The bundle files an `import()` names, read in its own words. */
+export function filesAsked(ask: () => unknown): string[] {
+  return [...new Set([...String(ask).matchAll(SIBLING)].map((m) => m[2]!))];
 }
 
 /** File URL to the URL that works in this document, for each one asked for again. */
 const usable = new Map<string, Promise<string>>();
 
 const load = (url: string): Promise<Record<string, unknown>> => import(/* @vite-ignore */ url);
+
+/** `source`, written in the file at `from`, as a module of its own: the files it cannot run without under URLs that work, the others under their full address. */
+async function copyOf(source: string, from: string, needed: string[], isMissing: (error: unknown) => boolean): Promise<string> {
+  const at = (file: string) => new URL(file, from).href;
+  const links = new Map(await Promise.all(needed.map(async (file) => [file, await usableUrl(at(file), isMissing)] as const)));
+  return URL.createObjectURL(new Blob([relinked(source, (file) => links.get(file) ?? at(file))], { type: 'text/javascript' }));
+}
 
 async function findUsable(url: string, isMissing: (error: unknown) => boolean): Promise<string> {
   const loads = async (candidate: string): Promise<boolean> => {
@@ -72,9 +67,7 @@ async function findUsable(url: string, isMissing: (error: unknown) => boolean): 
   if (await loads(renamed)) return renamed;
   const missing = () => new TypeError(`Failed to fetch dynamically imported module: ${url}`);
   const source = await fetch(url).then((r) => (r.ok ? r.text() : Promise.reject(missing())), () => { throw missing(); });
-  const at = (file: string) => new URL(file, url).href;
-  const links = new Map(await Promise.all(staticImports(source).map(async (file) => [file, await usableUrl(at(file), isMissing)] as const)));
-  const copy = URL.createObjectURL(new Blob([relinked(source, (file) => links.get(file) ?? at(file)), `\n//# sourceURL=${url}`], { type: 'text/javascript' }));
+  const copy = await copyOf(`${source}\n//# sourceURL=${url}`, url, staticImports(source), isMissing);
   await load(copy);
   return copy;
 }
@@ -90,7 +83,23 @@ function usableUrl(url: string, isMissing: (error: unknown) => boolean): Promise
   return found;
 }
 
-/** Import `url` again after it, or a file it imports, failed. `isMissing` tells a file that did not arrive from one that threw. */
-export async function importFresh(url: string, isMissing: (error: unknown) => boolean): Promise<Record<string, unknown>> {
-  return load(await usableUrl(url, isMissing));
+/**
+ * Run an `import()` again after its file, or a file that one imports, failed.
+ * `from` is any file of the bundle: they all live in one folder. `isMissing`
+ * tells a file that did not arrive from one that threw.
+ *
+ * ITS OWN WORDS, with the file under a URL that works, and not the file alone:
+ * what the bundler adds to an import is in there (`.then((e) => e.t)`, the
+ * names it takes out), and a file imported by hand hands back short names that
+ * mean nothing outside. The words run anywhere because Vite wraps each import
+ * in a function that uses nothing from around it
+ * (`chunk-network-drop.spec.ts` runs them all away from their chunk).
+ */
+export async function askAgain<M>(ask: () => Promise<M>, from: string, isMissing: (error: unknown) => boolean): Promise<M> {
+  const copy = await copyOf(`export default ${ask}`, from, filesAsked(ask), isMissing);
+  try {
+    return await ((await load(copy)) as { default: () => Promise<M> }).default();
+  } finally {
+    URL.revokeObjectURL(copy);
+  }
 }

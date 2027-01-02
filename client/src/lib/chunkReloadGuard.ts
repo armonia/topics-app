@@ -1,5 +1,5 @@
 import { BUNDLE_STALE_EVENT, holdBundleReload } from './devBundleReload';
-import { exportsOf, importFresh } from './freshModule';
+import { askAgain, filesAsked } from './freshModule';
 import { trackRetry } from './slowLoad';
 import { subscribeLifecycle } from './wsFrameBus';
 
@@ -63,7 +63,7 @@ export function signalChunkFailure(): void {
 }
 
 /**
- * A chunk that had failed loaded under its fresh URL (`reimportChunk`): the
+ * A chunk that had failed loaded after all (`throughDoor`): the
  * part of the app it carries is back, so a prompt raised for a failed chunk no
  * longer says anything true. Another chunk still missing raises it again on
  * its own next use.
@@ -90,66 +90,6 @@ export function reportLoadFailure(error: unknown): boolean {
   }
   console.error('[lazy] a chunk loaded but failed to evaluate', error);
   return false;
-}
-
-/**
- * The URL of a lazy chunk, read from the `<link rel="modulepreload">` Vite's
- * preload helper puts in the document before it imports the chunk (the chunk is
- * in its own dependency list). `null` when there is none: the dev server, or a
- * chunk never asked for.
- */
-export function findChunkHref(root: ParentNode, chunkName: string): string | null {
-  for (const link of root.querySelectorAll<HTMLLinkElement>('link[rel="modulepreload"]')) {
-    if (isFileOf(chunkName, link.href)) return link.href;
-  }
-  return null;
-}
-
-function isFileOf(chunkName: string, url: string): boolean {
-  const file = new URL(url, 'http://x').pathname.split('/').pop() ?? '';
-  return file.startsWith(`${chunkName}-`) && file.endsWith('.js');
-}
-
-/** `findChunkHref`, or the address the browser itself asked for: Vite puts no link for a chunk that imports nothing. */
-function askedHref(chunkName: string): string | null {
-  return findChunkHref(document, chunkName) ?? performance.getEntriesByType('resource').find((e) => isFileOf(chunkName, e.name))?.name ?? null;
-}
-
-/**
- * The stylesheet of a chunk, asked for again when it is what failed: the retry
- * imports the script alone, and the terminal came back with no styles.
- */
-function reloadStyles(cause: unknown): Promise<void> {
-  const href = /Unable to preload CSS for (\S+)/.exec((cause as Error).message)?.[1];
-  if (!href) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = `${href}?retry=${Date.now()}`;
-    link.onload = () => resolve();
-    link.onerror = () => { link.remove(); reject(new Error(`Unable to preload CSS for ${href}`)); };
-    document.head.appendChild(link);
-  });
-}
-
-/**
- * Import a chunk again after `cause` made the first import fail.
- *
- * UNDER A URL THAT WORKS: a browser remembers a failed module for the life of
- * the document, and answers a second `import()` of the same URL with the same
- * failure and no request on the wire. A chunk that failed once, during a server
- * restart or a network blip, stayed dead until a reload; so did one whose
- * SHARED file had failed. `importFresh` finds the files that still load and
- * brings back the others. A failure that is not a chunk-load failure, or a
- * chunk with no known URL, rethrows `cause` untouched.
- */
-export async function reimportChunk<M>(chunkName: string, cause: unknown): Promise<M> {
-  const href = isChunkLoadError(cause) ? askedHref(chunkName) : null;
-  if (!href) throw cause;
-  await reloadStyles(cause);
-  const module = exportsOf(await importFresh(new URL(href, window.location.href).href, isChunkLoadError), chunkName) as M;
-  window.dispatchEvent(new CustomEvent(CHUNK_RECOVERED_EVENT));
-  return module;
 }
 
 /**
@@ -182,11 +122,11 @@ const PROBE_TIMEOUT_MS = 3_000;
  * GET under `/assets/` for ~7 s, lets it through. A page in place of a script
  * is a host that answers its shell for a file it does not have.
  */
-export async function probeChunk(chunkName: string): Promise<ChunkFate> {
-  const href = askedHref(chunkName);
-  if (!href) return 'here';
+export async function probePart(ask: () => unknown, from: string): Promise<ChunkFate> {
+  const [file] = filesAsked(ask);
+  if (!file) return 'here';
   try {
-    const res = await fetch(href, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const res = await fetch(new URL(file, from).href, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     if (res.status === 404 || res.status === 410 || res.headers.get('content-type')?.includes('text/html')) return 'gone';
     // A tunnel or a proxy with nobody behind it.
     return res.status >= 502 && res.status <= 504 ? 'away' : 'here';
@@ -243,66 +183,36 @@ export function isChunkUnreachable(error: unknown): boolean {
   return typeof error === 'object' && error !== null && unreachable.has(error);
 }
 
-/** Loads whose failure is being handled right now (`retryingChunk`). */
-let retrying = 0;
+/** Loads on their way right now, first try included: a failure of theirs is being handled. */
+let onTheWay = 0;
 
 /**
- * `load`, plus the cure for a network that drops, changes or restarts under it.
- *
- * Measured 13/10 (`tests/e2e/terminal-refresh-survives.spec.ts`): the page came
- * back with its Claude Code tabs, but the terminal chunk had failed on the
- * dead port, and the pane stayed blank under "a part of the app did not load"
- * until a second manual refresh. The import is now retried under a fresh URL
- * (`reimportChunk`, because WebKit remembers the failure) with growing waits,
- * INSIDE the promise `React.lazy` holds: the pane shows its fallback and then
- * its body, with no refresh. Once the plain import failed, every later call
- * goes straight to the fresh URL (see `modelListLazy.ts` for why).
- *
- * A chunk the server says it does not have (a rebuild under an open window)
- * goes to the pane's boundary at once: no wait brings it back.
- *
- * One load at a time, and one module once it is in: each fresh URL is a module
- * of its own, so two callers retrying apart would hold two copies of its state.
+ * One more try: the import as Vite runs it, which asks again for a stylesheet
+ * that failed, then the file itself under a URL that works. The browser answers
+ * the first from memory, with no request, when it is the file that failed.
  */
-export function retryingChunk<M>(
-  chunkName: string,
-  load: () => Promise<M>,
-  delays: readonly number[] = CHUNK_RETRY_DELAYS_MS,
-  /** Test seam: Bun cannot produce WebKit's chunk-load failure on demand. */
-  reimport: (chunkName: string, cause: unknown) => Promise<M> = reimportChunk,
-  probe: (chunkName: string) => Promise<ChunkFate> = probeChunk,
-): () => Promise<M> {
-  let firstFailure: unknown = null;
-  let current: Promise<M> | null = null;
-  const run = async (): Promise<M> => {
-    if (firstFailure === null) {
-      try {
-        return await load();
-      } catch (error) {
-        if (!isChunkLoadError(error)) throw error;
-        firstFailure = error;
-      }
-    }
-    const network = watchNetwork();
-    const ended = trackRetry();
-    try {
-      return await retry(firstFailure, network);
-    } finally {
-      ended();
-      network.stop();
-    }
-  };
-  const retry = async (cause: unknown, network: ReturnType<typeof watchNetwork>): Promise<M> => {
+async function loadAgain<M>(load: () => Promise<M>, ask: () => Promise<M>, from: string): Promise<M> {
+  try {
+    return await load();
+  } catch (error) {
+    if (!isChunkLoadError(error) || /preload CSS/.test((error as Error).message)) throw error;
+    return askAgain(ask, from, isChunkLoadError);
+  }
+}
+
+/** `again` until it loads, or until the waits run out or the server says the part does not exist. */
+async function retry<M>(again: () => Promise<M>, probe: () => Promise<ChunkFate>, delays: readonly number[]): Promise<M> {
+  const network = watchNetwork();
+  const ended = trackRetry();
+  try {
     let started = Date.now();
     for (let attempt = 0; ; attempt++) {
       network.cameBack();
       try {
-        return await reimport(chunkName, cause);
+        return await again();
       } catch (error) {
-        // `reimportChunk` rethrows the cause itself when there is no URL to
-        // retry (dev server): waiting would not change that.
-        if (error === cause || !isChunkLoadError(error)) throw error;
-        const fate = await probe(chunkName);
+        if (!isChunkLoadError(error)) throw error;
+        const fate = await probe();
         if (fate === 'gone') throw error;
         if (network.cameBack()) {
           attempt = -1;
@@ -316,33 +226,73 @@ export function retryingChunk<M>(
         await network.wait(delays[attempt]!);
       }
     }
-  };
+  } finally {
+    ended();
+    network.stop();
+  }
+}
+
+/**
+ * THE ONE DOOR OF EVERY PART LOADED ON DEMAND, with the cure for a network that
+ * drops, changes or restarts under it. The build (`client/partDoor.ts`) hangs it
+ * behind each `import()` of the built app, so a part written tomorrow goes
+ * through it with nothing to remember. The dev server has no door: there is no
+ * bundle there, and its own reload brings a module back.
+ *
+ * `load` is the import as Vite runs it, the stylesheets of the part and then
+ * its file; `ask` is the import alone; `from` is where the bundle is, which the
+ * demo on the site has in another folder. A failure is retried with growing waits
+ * INSIDE the promise the caller holds: the pane keeps the loading state it had
+ * and then shows its body, with no refresh. Measured 13/10
+ * (`tests/e2e/terminal-refresh-survives.spec.ts`): the terminal chunk had
+ * failed on the dead port of a restarting server, and the pane stayed blank
+ * under "a part of the app did not load" until a second manual refresh.
+ *
+ * A part the server says it does not have (a rebuild under an open window) goes
+ * to whoever asked for it at once: no wait brings it back.
+ * @knipignore the build itself imports it, in the helper `partDoor` writes, where knip cannot look
+ */
+export async function throughDoor<M>(
+  load: () => Promise<M>,
+  ask: () => Promise<M>,
+  from: string,
+  delays: readonly number[] = CHUNK_RETRY_DELAYS_MS,
+  /** Test seams: Bun cannot produce a browser's chunk-load failure on demand. */
+  again: () => Promise<M> = () => loadAgain(load, ask, from),
+  probe: () => Promise<ChunkFate> = () => probePart(ask, from),
+): Promise<M> {
+  onTheWay += 1;
+  try {
+    return await load();
+  } catch (error) {
+    if (!isChunkLoadError(error)) throw error;
+    const part = await retry(again, probe, delays);
+    window.dispatchEvent(new CustomEvent(CHUNK_RECOVERED_EVENT));
+    return part;
+  } finally {
+    onTheWay -= 1;
+  }
+}
+
+/**
+ * One load for everyone who asks for the part, forgotten if it fails, so the
+ * next press asks again. The retries are not here: every `import()` has them
+ * (`throughDoor`). `_name` is what the callers say the part is; nothing reads it.
+ */
+export function retryingChunk<M>(_name: string, load: () => Promise<M>): () => Promise<M> {
+  let current: Promise<M> | null = null;
   return () => {
     if (!current) {
-      retrying += 1;
-      current = run().finally(() => { retrying -= 1; });
-      // A failure is forgotten: the next call tries again.
+      current = load();
       current.catch(() => { current = null; });
     }
     return current;
   };
 }
 
-/**
- * `retryingChunk` for a `React.lazy` of a NAMED export. The retry imports the
- * chunk file itself, past whatever `load` does to the module, so the export is
- * picked here: picked inside `load`, the retried path handed `lazy` a module
- * with no `default` and the whole page fell with React error #306.
- */
-export function retryingNamed<M, K extends keyof M>(
-  chunkName: string,
-  load: () => Promise<M>,
-  name: K,
-  delays?: readonly number[],
-  reimport?: (chunkName: string, cause: unknown) => Promise<M>,
-  probe?: (chunkName: string) => Promise<ChunkFate>,
-): () => Promise<{ default: M[K] }> {
-  const module = retryingChunk(chunkName, load, delays, reimport, probe);
+/** `retryingChunk` for a `React.lazy` of a NAMED export. */
+export function retryingNamed<M, K extends keyof M>(chunkName: string, load: () => Promise<M>, name: K): () => Promise<{ default: M[K] }> {
+  const module = retryingChunk(chunkName, load);
   return async () => ({ default: (await module())[name] });
 }
 
@@ -360,11 +310,11 @@ export function initChunkReloadGuard(): () => void {
   // (measured 2026-09-29 in Playwright WebKit: a 200 chunk whose body throws
   // raised "this window is on an old build", 4 runs out of 4).
   //
-  // AND SILENT WHILE A LOAD IS BEING RETRIED: Vite announces the first failure,
+  // AND SILENT WHILE A LOAD IS ON ITS WAY: Vite announces the first failure,
   // and a reload prompt that comes and goes with a wifi change tells the person
   // something false. If the retries fail, whoever asked for the chunk reports it.
   const onPreloadError = (event: Event) => {
-    if (retrying === 0 && isChunkLoadError((event as Event & { payload?: unknown }).payload)) signalStale();
+    if (onTheWay === 0 && isChunkLoadError((event as Event & { payload?: unknown }).payload)) signalStale();
   };
 
   // Belt: uncaught errors and unhandled rejections whose message matches a

@@ -1,18 +1,14 @@
 /**
  * A lazy chunk that fails to load is reported, never swallowed; a chunk that
- * loaded and threw is a bug, not a stale bundle; and a failed chunk can be
- * asked for again under a fresh URL.
+ * loaded and threw is a bug, not a stale bundle; and a part the network dropped
+ * is asked for again inside the promise its caller holds.
  *
  * @covers BUNDLE-TOAST-02, BUNDLE-TOAST-03
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { BUNDLE_STALE_EVENT } from './devBundleReload';
-import { CHUNK_FAILURE_REASON, CHUNK_RECOVERED_EVENT, findChunkHref, initChunkReloadGuard, isChunkUnreachable, onNetworkBack, probeChunk, refetchChunks, reimportChunk, reportLoadFailure, retryingChunk, retryingNamed, type ChunkFate } from './chunkReloadGuard';
-import { exportsOf, relinked, staticImports } from './freshModule';
+import { CHUNK_FAILURE_REASON, CHUNK_RECOVERED_EVENT, initChunkReloadGuard, isChunkUnreachable, onNetworkBack, probePart, refetchChunks, reportLoadFailure, retryingChunk, retryingNamed, throughDoor, type ChunkFate } from './chunkReloadGuard';
+import { filesAsked, relinked, staticImports } from './freshModule';
 import { warm } from './lazyWarm';
 import { dispatchLifecycle } from './wsFrameBus';
 
@@ -20,6 +16,9 @@ import { dispatchLifecycle } from './wsFrameBus';
 // WebKit, 2026-09-29), and the one Chromium gives.
 const WEBKIT_404 = new TypeError('Importing a module script failed.');
 const CHROMIUM_404 = new TypeError('Failed to fetch dynamically imported module: https://h/assets/X-abc.js');
+
+/** A file of the bundle: the others are next to it. */
+const FROM = 'https://h/assets/index-abc.js';
 
 type Globals = Record<string, unknown>;
 const g = globalThis as unknown as Globals;
@@ -110,130 +109,91 @@ describe('warm', () => {
   });
 });
 
-describe('findChunkHref', () => {
-  test('finds the chunk by its file name, not by a longer name that shares the prefix', () => {
-    const doc = docWith([
-      'https://h/assets/AiExecutionMenuOptionsExtra-aaa.js',
-      'https://h/assets/AiExecutionMenuOptions-Bind-FmI.js',
-      'https://h/assets/index-Cy.css',
-    ]);
-    expect(findChunkHref(doc, 'AiExecutionMenuOptions')).toBe('https://h/assets/AiExecutionMenuOptions-Bind-FmI.js');
-    expect(findChunkHref(doc, 'NewTabPage')).toBeNull();
-  });
-});
-
-describe('reimportChunk', () => {
-  test('a failure that is not a chunk-load failure is rethrown as it is', async () => {
-    const bug = new Error('boom');
-    g.document = docWith(['https://h/assets/Menu-abc.js']);
-    await expect(reimportChunk('Menu', bug)).rejects.toBe(bug);
-  });
-
-  test('a chunk with no known URL rethrows the original failure', async () => {
-    let recovered = 0;
-    (g.window as EventTarget).addEventListener(CHUNK_RECOVERED_EVENT, () => { recovered += 1; });
-    await expect(reimportChunk('Menu', WEBKIT_404)).rejects.toBe(WEBKIT_404);
-    expect(recovered).toBe(0);
-  });
-
-  test('a failed chunk is imported again under a fresh URL', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'reimport-'));
-    const file = join(dir, 'Menu-abc.js');
-    writeFileSync(file, 'export const value = 42;\n');
-    const href = pathToFileURL(file).href;
-    g.document = docWith([href]);
-    let recovered = 0;
-    (g.window as EventTarget).addEventListener(CHUNK_RECOVERED_EVENT, () => { recovered += 1; });
-    const module = await reimportChunk<{ value: number }>('Menu', WEBKIT_404);
-    expect(module.value).toBe(42);
-    // The prompt raised for the failure can go: that part of the app is back.
-    expect(recovered).toBe(1);
-  });
-});
-
-describe('retryingChunk', () => {
+describe('throughDoor', () => {
   const NO_WAIT = [0, 0, 0, 0];
   const serverDown = async (): Promise<ChunkFate> => 'away';
+  const notArrived = () => Promise.reject(new TypeError(WEBKIT_404.message));
+  let recovered: number;
+  beforeEach(() => {
+    recovered = 0;
+    (g.window as EventTarget).addEventListener(CHUNK_RECOVERED_EVENT, () => { recovered += 1; });
+  });
 
-  test('a chunk that failed while the server restarted loads once it is back, inside the same promise', async () => {
+  test('a part that arrives is handed over as it is, and nothing is asked again', async () => {
+    const part = { value: 1 };
     let tries = 0;
-    const reimport = async () => {
+    await expect(throughDoor(async () => part, notArrived, FROM, NO_WAIT, async () => { tries += 1; return part; })).resolves.toBe(part);
+    expect([tries, recovered]).toEqual([0, 0]);
+  });
+
+  test('a part that failed while the server restarted loads once it is back, inside the same promise', async () => {
+    let tries = 0;
+    const again = async () => {
       tries += 1;
       // The server is still down: each failed import is a NEW error object.
       if (tries < 3) throw new TypeError(WEBKIT_404.message);
       return { value: 7 };
     };
-    const load = retryingChunk('Menu', () => Promise.reject(WEBKIT_404), NO_WAIT, reimport, serverDown);
-    await expect(load()).resolves.toEqual({ value: 7 });
+    await expect(throughDoor(notArrived, notArrived, FROM, NO_WAIT, again, serverDown)).resolves.toEqual({ value: 7 });
     expect(tries).toBe(3);
+    // The prompt raised for another part can go: this one is back.
+    expect(recovered).toBe(1);
   });
 
-  test('after one failure every later call goes straight to the fresh URL', async () => {
-    let plain = 0;
-    const load = retryingChunk('Menu', () => { plain += 1; return Promise.reject(WEBKIT_404); }, NO_WAIT, async () => ({ value: 1 }));
-    await load();
-    await load();
-    expect(plain).toBe(1);
+  // A stylesheet that failed is asked for again by Vite, at its next run of the whole import.
+  test('each try runs the import as Vite does, and only then the file under another URL', async () => {
+    let runs = 0;
+    const load = async () => { runs += 1; if (runs < 3) throw new Error('Unable to preload CSS for https://h/assets/Menu-abc.css'); return { value: 2 }; };
+    await expect(throughDoor(load, notArrived, FROM, NO_WAIT, undefined, serverDown)).resolves.toEqual({ value: 2 });
+    expect(runs).toBe(3);
   });
 
-  test('a chunk that loaded and threw is not retried', async () => {
-    const bug = new Error('boom inside the chunk');
+  test('a part that loaded and threw is not asked for again', async () => {
+    const bug = new Error('boom inside the part');
     let tries = 0;
-    const load = retryingChunk('Menu', () => Promise.reject(bug), NO_WAIT, async () => { tries += 1; return {}; });
-    await expect(load()).rejects.toBe(bug);
+    await expect(throughDoor(() => Promise.reject(bug), notArrived, FROM, NO_WAIT, async () => { tries += 1; return {}; })).rejects.toBe(bug);
     expect(tries).toBe(0);
   });
 
-  test('a chunk that never comes back reaches its error boundary when the waits run out', async () => {
+  test('a part that never comes back reaches its error boundary when the waits run out', async () => {
     let tries = 0;
-    const load = retryingChunk('Menu', () => Promise.reject(WEBKIT_404), [0, 0], async () => { tries += 1; throw CHROMIUM_404; }, serverDown);
-    await expect(load()).rejects.toBe(CHROMIUM_404);
-    expect(tries).toBe(3);
+    await expect(throughDoor(notArrived, notArrived, FROM, [0, 0], async () => { tries += 1; throw CHROMIUM_404; }, serverDown)).rejects.toBe(CHROMIUM_404);
+    expect([tries, recovered]).toEqual([3, 0]);
   });
 
-  test('no URL to retry (dev server): the original failure comes back at once', async () => {
+  test('the server says the part does not exist: no waiting, and it is an old build', async () => {
     let tries = 0;
-    const load = retryingChunk('Menu', () => Promise.reject(WEBKIT_404), [60_000], async (_name, cause) => { tries += 1; throw cause; });
-    await expect(load()).rejects.toBe(WEBKIT_404);
-    expect(tries).toBe(1);
-  });
-
-  test('the server says the chunk does not exist: no waiting, and it is an old build', async () => {
-    let tries = 0;
-    const load = retryingChunk('Menu', () => Promise.reject(WEBKIT_404), [60_000], async () => { tries += 1; throw new TypeError(WEBKIT_404.message); }, async () => 'gone');
-    await expect(load()).rejects.toThrow(WEBKIT_404.message);
+    const gone = throughDoor(notArrived, notArrived, FROM, [60_000], async () => { tries += 1; throw new TypeError(WEBKIT_404.message); }, async () => 'gone');
+    await expect(gone).rejects.toThrow(WEBKIT_404.message);
     expect(tries).toBe(1);
   });
 });
 
-describe('retryingChunk: the network', () => {
+describe('throughDoor: the network', () => {
+  const cutOff = () => Promise.reject(CHROMIUM_404);
   const failing = (n: number) => {
     let tries = 0;
-    return { tries: () => tries, reimport: async () => { tries += 1; if (tries <= n) throw new TypeError(CHROMIUM_404.message); return { value: tries }; } };
+    return { tries: () => tries, again: async () => { tries += 1; if (tries <= n) throw new TypeError(CHROMIUM_404.message); return { value: tries }; } };
   };
 
   // `net::ERR_NETWORK_CHANGED`: the server answers at once, and the chunk is there.
-  test('the server has the chunk and the import failed: it is asked for again', async () => {
-    const cut = failing(3);
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [0, 0, 0, 0], cut.reimport, async () => 'here');
-    await expect(load()).resolves.toEqual({ value: 4 });
+  test('the server has the part and the import failed: it is asked for again', async () => {
+    await expect(throughDoor(cutOff, cutOff, FROM, [0, 0, 0, 0], failing(3).again, async () => 'here')).resolves.toEqual({ value: 4 });
     expect(reasons).toEqual([]);
   });
 
   test('when the waits run out with nobody answering, the failure is the network, and no old build is announced', async () => {
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [0], failing(9).reimport, async () => 'away');
-    const error = await load().catch((e: unknown) => e);
+    const error = await throughDoor(cutOff, cutOff, FROM, [0], failing(9).again, async () => 'away').catch((e: unknown) => e);
     expect(isChunkUnreachable(error)).toBe(true);
     expect(reportLoadFailure(error)).toBe(true);
     expect(reasons).toEqual([]);
-    const gone = await retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [0], failing(9).reimport, async () => 'gone')().catch((e: unknown) => e);
+    const gone = await throughDoor(cutOff, cutOff, FROM, [0], failing(9).again, async () => 'gone').catch((e: unknown) => e);
     expect(isChunkUnreachable(gone)).toBe(false);
   });
 
   test('the network coming back cuts the wait short', async () => {
     const cut = failing(1);
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [60_000], cut.reimport, async () => 'away');
-    const loading = load();
+    const loading = throughDoor(cutOff, cutOff, FROM, [60_000], cut.again, async () => 'away');
     while (cut.tries() < 1) await Promise.resolve();
     for (let i = 0; i < 10; i++) await Promise.resolve();
     (g.window as EventTarget).dispatchEvent(new Event('online'));
@@ -243,8 +203,7 @@ describe('retryingChunk: the network', () => {
   // A server or a modem down with the wifi on: the browser never says `online`.
   test('the link with the server opening again cuts the wait short, and says nothing after the stop', async () => {
     const cut = failing(1);
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [60_000], cut.reimport, async () => 'away');
-    const loading = load();
+    const loading = throughDoor(cutOff, cutOff, FROM, [60_000], cut.again, async () => 'away');
     while (cut.tries() < 1) await Promise.resolve();
     for (let i = 0; i < 10; i++) await Promise.resolve();
     dispatchLifecycle('close');
@@ -263,30 +222,19 @@ describe('retryingChunk: the network', () => {
   // The signal used to be heard only between two tries.
   test('the network coming back during the last try starts the tries again', async () => {
     let tries = 0;
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [], async () => {
+    await expect(throughDoor(cutOff, cutOff, FROM, [], async () => {
       tries += 1;
       if (tries > 1) return { value: tries };
       (g.window as EventTarget).dispatchEvent(new Event('online'));
       throw new TypeError(CHROMIUM_404.message);
-    }, async () => 'away');
-    await expect(load()).resolves.toEqual({ value: 2 });
+    }, async () => 'away')).resolves.toEqual({ value: 2 });
   });
 
-  test('two callers share one load, and later ones the module it brought', async () => {
-    const cut = failing(1);
-    const load = retryingChunk('Chat', () => Promise.reject(CHROMIUM_404), [0], cut.reimport, async () => 'here');
-    const [a, b] = await Promise.all([load(), load()]);
-    expect(a).toBe(b);
-    expect(await load()).toBe(a);
-    expect(cut.tries()).toBe(2);
-  });
-
-  test('Vite announcing the failure raises no prompt while the load is being retried', async () => {
+  test('Vite announcing the failure raises no prompt while the part is on its way', async () => {
     const stop = initChunkReloadGuard();
     try {
       const w = g.window as EventTarget;
-      const load = retryingChunk('Chat', () => { w.dispatchEvent(preloadError(CHROMIUM_404)); return Promise.reject(CHROMIUM_404); }, [0], failing(1).reimport, async () => 'here');
-      await load();
+      await throughDoor(() => { w.dispatchEvent(preloadError(CHROMIUM_404)); return cutOff(); }, cutOff, FROM, [0], failing(1).again, async () => 'here');
       expect(reasons).toEqual([]);
       w.dispatchEvent(preloadError(CHROMIUM_404));
       expect(reasons).toEqual([CHUNK_FAILURE_REASON]);
@@ -296,14 +244,31 @@ describe('retryingChunk: the network', () => {
   });
 });
 
-describe('probeChunk', () => {
+describe('retryingChunk', () => {
+  test('two callers share one load, and later ones the module it brought', async () => {
+    let loads = 0;
+    const load = retryingChunk('Chat', async () => { loads += 1; return { value: loads }; });
+    const [a, b] = await Promise.all([load(), load()]);
+    expect(a).toBe(b);
+    expect(await load()).toBe(a);
+    expect(loads).toBe(1);
+  });
+
+  test('a load that failed is forgotten, and the next press asks again', async () => {
+    let loads = 0;
+    const load = retryingChunk('Chat', async () => { loads += 1; if (loads === 1) throw CHROMIUM_404; return { value: loads }; });
+    await expect(load()).rejects.toBe(CHROMIUM_404);
+    await expect(load()).resolves.toEqual({ value: 2 });
+  });
+});
+
+describe('probePart', () => {
   const answers = async (reply: () => Response | Promise<Response>) => {
     const real = globalThis.fetch;
     const asked: [string, string | undefined][] = [];
-    g.document = docWith(['https://h/assets/Chat-abc.js']);
     globalThis.fetch = (async (url: string, init?: RequestInit) => { asked.push([url, init?.method]); return reply(); }) as typeof fetch;
     try {
-      return { fate: await probeChunk('Chat'), asked };
+      return { fate: await probePart(() => import(`./Chat-abc.js` as string), FROM), asked };
     } finally {
       globalThis.fetch = real;
     }
@@ -333,15 +298,9 @@ describe('freshModule: a copy of a chunk linked to the files that work', () => {
     expect(staticImports(SOURCE)).toEqual(['react-vendor-x1.js', 'side-x2.js', 'deep-x3.js']);
   });
 
-  test('a chunk with short names hands back the module as its file wrote it', () => {
-    const whole = (names: object) => Object.defineProperty(names, Symbol.toStringTag, { value: 'Module' });
-    const Pane = () => null;
-    const pane = whole({ Pane });
-    expect(exportsOf({ a: 1, n: pane, t: whole({ other: 2 }) }, 'Pane')).toBe(pane as Record<string, unknown>);
-    const store = whole({ read: 1 });
-    expect(exportsOf({ a: 1, o: store }, 'paneStore')).toBe(store as Record<string, unknown>);
-    const plain = { Pane, t: whole({ x: 1 }) };
-    expect(exportsOf(plain, 'Pane')).toBe(plain);
+  test('the files an import asks for are read in its own words', () => {
+    const words = 'async()=>{let{Row:e}=await import(`./Row-aaa.js`).then(e=>e.t);return{Row:e}}';
+    expect(filesAsked({ toString: () => words } as never)).toEqual(['Row-aaa.js']);
   });
 
   test('every sibling is named by its new address, and nothing else changes', () => {
@@ -352,17 +311,9 @@ describe('freshModule: a copy of a chunk linked to the files that work', () => {
 });
 
 describe('retryingNamed', () => {
-  test('the retried chunk hands React.lazy the named export, not the bare module', async () => {
+  test('hands React.lazy the named export, not the bare module', async () => {
     const Banner = () => null;
-    const load = retryingNamed(
-      'Banner',
-      () => Promise.reject(WEBKIT_404),
-      'Banner',
-      [],
-      async () => ({ Banner }),
-      async () => 'gone',
-    );
-    expect((await load()).default).toBe(Banner);
+    expect((await retryingNamed('Banner', async () => ({ Banner }), 'Banner')()).default).toBe(Banner);
   });
 });
 

@@ -388,6 +388,8 @@
         // Il boot della demo della landing: lo compila vite.landing.config.ts
         // da un percorso scritto come stringa, che knip non segue.
         "src/demo/boot.ts!",
+        // Put by the build in place of React's `lazy` (client/partDoor.ts), where knip cannot look.
+        "src/lib/lazyPart.ts!",
         // La galleria dello strato UI e l'anteprima collegata: le aprono
         // client/ui.html e client/app.html, che knip non legge.
         // Neither the gallery nor the development scripts carry `!`: nothing ships
