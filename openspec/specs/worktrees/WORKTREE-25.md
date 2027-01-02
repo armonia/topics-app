@@ -7,8 +7,8 @@ written there since the owner first wrote, and the whole folder when nothing of 
 no path rewritten: what a writer showed or attached, text and prompt files, what another chat or card cites, what those
 link, what was there before the first owner wrote, a folder that another open chat or card also writes or uses in a command, and one that a
 project, a running process, a launch agent or a scheduled command uses. A file named by a scheduled job, a local
-wait, the bar of a card or a waiting message SHALL stay. "Delete forever" SHALL count among the files of a chat what it wrote
-in a folder it alone owns. A chat whose folders weigh a gigabyte or more SHALL be told their weight with its evidence
+wait, the bar of a card or a waiting message SHALL stay. "Delete forever" SHALL NOT count these files among those of the
+chat. A chat whose folders weigh a gigabyte or more SHALL be told their weight with its evidence
 folder.
 
 #### Scenario: Archiving takes the loose folder

@@ -2,7 +2,7 @@
 //! somebody else also names.
 //!
 //! NAMING A FILE DOES NOT MAKE IT THE CHAT'S. Its own are only: what was attached
-//! to its messages, its context and evidence folders, what it wrote in a loose folder it owns, its screenshots, and what a write call of
+//! to its messages, its context and evidence folders, its screenshots, and what a write call of
 //! its own CREATED, as the call's result proves: rewriting a file that was there
 //! makes nothing its own. Any of its own that somebody else names, itself or its
 //! folder (`mentions.rs`), stays. So does one under a project's or another
@@ -20,7 +20,6 @@ use regex::Regex;
 use rusqlite::types::ValueRef;
 use rusqlite::{params, Connection, OptionalExtension, Row, Statement};
 use serde_json::Value;
-use topics_server_core::media_owner;
 
 use super::mentions::Claims;
 use super::startup::{channel_job_texts, startup_texts};
@@ -394,19 +393,6 @@ pub fn collect(db: &Connection, decode: Decode, roots: &FileRoots, chat: &ChatRe
     for dir in roots.of_chat(chat.topic_id).into_iter().filter(|dir| !dir.is_symlink()) {
         for file in files_under(&dir)? {
             found.add(file);
-        }
-    }
-    // What it wrote in loose folders of `media/` that nobody else writes into.
-    let key = format!("chat-evidence/{}", chat.topic_id);
-    for dir in &roots.media {
-        // A repository is not taken apart file by file.
-        for folder in media_owner::folders_of(dir, &key).into_iter().filter(|folder| !folder.join(".git").exists()) {
-            let [(_, since)] = media_owner::owners(&folder)[..] else { continue };
-            for file in files_under(&lexical(&folder))? {
-                if !file.ends_with(media_owner::MARKER) && media_owner::written_ms(&file) >= since {
-                    found.add(file);
-                }
-            }
         }
     }
     // `topic-preview.ts`: the last thumbnail of the chat.
