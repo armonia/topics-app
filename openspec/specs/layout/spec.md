@@ -4560,6 +4560,7 @@ web, file) SHALL lasciarne la riga nella colonna senza sfondo, con UN gesto solo
 Una pagina dell'app di cui ce n'è una sola (Account e quote, Impostazioni, Processi) e una
 nuova tab in cui non si è aperto niente SHALL chiudersi senza lasciare la riga: non hanno
 niente da tenere, e la riga rimasta si legge come una tab che non si chiude.
+Una nuova tab con una bozza scritta, un'immagine incollata o un nome dato a mano SHALL tenere la riga.
 Un clic sulla riga chiusa SHALL riaprire la tab al suo posto. La riga chiusa
 NON SHALL mostrare il cerchio (il cerchio dice «chiudi», e lei è chiusa): SHALL
 archiviarsi dal suo menu col tasto destro, o dal glifo d'archivio che compare

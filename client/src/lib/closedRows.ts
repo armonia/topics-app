@@ -25,6 +25,7 @@
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import { isUtilityPanelId, utilityPanelSubject } from '../state/pane/adapters/utilityPanelId';
 import type { Topic } from '../types';
+import { isUnusedNewTab } from './newTabDraft';
 
 /** A card's preview browser: its context id is `task-<cardId>-…`. It belongs to
  *  the card (TaskDetail lists it, closing the card parks it), never to the column. */
@@ -33,11 +34,13 @@ const CARD_BROWSER_PREFIX = 'browser:task-';
 /**
  * A tab that closes without leaving a row: a page of the app there is only one
  * of (Accounts, Settings, Processes…), always one click away in its menu, and a
- * new tab nothing was opened in. Their closed row kept no work and read as a tab
- * that does not close (reported 02/01). ⇧⌘T still brings them back.
+ * new tab nobody used. Their closed row kept no work and read as a tab that does
+ * not close (reported 02/01). ⇧⌘T still brings them back. A new tab with words
+ * in it, or a name given by hand, keeps its row: closing must not lose them.
  */
-function keepsNothing({ id, type, url }: ClosedTabRecord['pane']): boolean {
-  if (type === 'browser') return id.startsWith('browser:new') && (!url || url === 'about:blank');
+function keepsNothing(pane: ClosedTabRecord['pane']): boolean {
+  const { id, type } = pane;
+  if (type === 'browser') return id.startsWith('browser:new') && isUnusedNewTab(pane);
   // A file opened as a page has a subject: it is that file's tab, one per file.
   return isUtilityPanelId(id) && utilityPanelSubject(id) === null;
 }
