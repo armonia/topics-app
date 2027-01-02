@@ -10,6 +10,7 @@
  * «the rows stand still» is red.
  *
  * @covers USAGE-38
+ * @covers USAGE-43
  */
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
@@ -73,7 +74,13 @@ async function nextReading(feed: Feed, root: ConsumptionNode): Promise<void> {
   await expect.poll(() => feed.reads, { timeout: 15_000 }).toBeGreaterThan(from);
 }
 
-test.beforeEach(async ({ request }) => { await resetPaneStore(request, []); });
+/** The weight report: `acme-web` in its norm unless a case says otherwise, so the other cases see no flag. */
+async function weigh(page: Page, status: "normal" | "learning" | "over"): Promise<void> {
+  const over = status === "over" ? [{ cause: "mem", value: 1638, basis: "usual", reference: 410 }] : [];
+  await page.route("**/api/usage/project-weight", (route) => route.fulfill({ json: { projects: [{ project: "acme-web", status, over }] } }));
+}
+
+test.beforeEach(async ({ page, request }) => { await resetPaneStore(request, []); await weigh(page, "normal"); });
 
 test("the rows stand still under the pointer while their figures move, then the heaviest goes up", async ({ page }) => {
   const feed: Feed = { root: machine(12, 6, 3), reads: 0 };
@@ -277,4 +284,25 @@ for (const width of [375, 768, 1440, 3440]) {
     await page.mouse.move(2, 2);
     await page.screenshot({ path: testInfo.outputPath(`tree-${width}.png`) });
   });
+}
+
+const FLAGS = [["over", "1,6 GB, di solito 0,4"], ["learning", "Sto imparando"], ["normal", ""]] as const;
+
+for (const [status, words] of FLAGS) {
+  for (const width of [1440, 375]) {
+    test(`${width}: a project ${status} says «${words}» on its row`, async ({ page }, testInfo) => {
+      await weigh(page, status);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await open(page, { root: machine(12, 6, 3), reads: 0 });
+      await page.setViewportSize({ width, height: width < 700 ? 812 : 900 });
+      const project = row(page, "project:web");
+      await expect(project.getByTestId("consumption-title")).toHaveText("acme-web");
+      if (words) await expect(project.getByText(words).filter({ visible: true })).toHaveCount(1);
+      else await expect(project).not.toContainText(/di solito|Sto imparando/);
+      // Read whole, never cut.
+      const cut = await project.locator("[data-cut-hint]").evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth + 1).length);
+      expect(cut).toBe(0);
+      await page.screenshot({ path: testInfo.outputPath(`weight-${status}-${width}.png`) });
+    });
+  }
 }

@@ -14,7 +14,7 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import {
   AppWindow, ArrowUpRight, Bot, Box, CalendarClock, ChevronsDown, ChevronsUp, CircleHelp, Clock, Cloud, CloudOff, Copy, Folder, Hash, MessageSquare, Monitor, Pause, Server, Square, SquareKanban,
-  SquareTerminal, Unlink, Zap, type LucideIcon,
+  SquareTerminal, Sprout, TriangleAlert, Unlink, Zap, type LucideIcon,
 } from 'lucide-react';
 import { useConsumptionTree } from '../../hooks/useConsumptionTree';
 import { useDrawn } from '../../hooks/useOnScreen';
@@ -61,6 +61,8 @@ const LOOKS: Record<TreeStatus['look'], { icon: LucideIcon | null; ink: string }
   queue: { icon: STATUS_ICON.pending, ink: QUIET },
   far: { icon: Cloud, ink: QUIET },
   quiet: { icon: null, ink: QUIET },
+  over: { icon: TriangleAlert, ink: `${WARNING_TEXT} font-medium` },
+  learning: { icon: Sprout, ink: QUIET },
 };
 
 /** Who opens a row, resolved: a sub-agent is known to the server by its session key, to the app by its chat or terminal. */
@@ -137,6 +139,8 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
   const stop = gone ? null : stopTarget(n);
   const strong = level <= (branch ? 0 : 1) && !gone;
   const unknown = n.kind === 'unattributed';
+  // A project has no «how long»: its weight sentence takes that column too, so it is read whole.
+  const wide = status?.look === 'over';
   const copy = useCopyWithToast();
   // The row's own verbs, and its name: Stop asks first here too.
   const menu = useObjectMenu({
@@ -168,11 +172,11 @@ function Row({ row, active, subject, branch, onToggle, onFocus, onAsk }: {
           {status && <span className={`hidden truncate text-mini @max-md/consumption:block ${look!.ink}`}>{word}</span>}
         </span>
       </span>
-      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${look?.ink ?? ''} ${show || stop ? 'group-hover/row:opacity-0 group-focus-visible/row:opacity-0 group-has-[:focus-visible]/row:opacity-0 pointer-coarse:group-focus-within/row:opacity-0' : ''}`}>
+      <span role="gridcell" data-testid="consumption-state" className={`flex min-w-0 items-center gap-1.25 @max-md/consumption:hidden ${wide ? 'col-span-2 @max-xl/consumption:col-span-1' : ''} ${look?.ink ?? ''} ${show || stop ? 'group-hover/row:opacity-0 group-focus-visible/row:opacity-0 group-has-[:focus-visible]/row:opacity-0 pointer-coarse:group-focus-within/row:opacity-0' : ''}`}>
         {look?.icon && <look.icon size={13} aria-hidden="true" className="flex-none @max-xl/consumption:hidden" />}
         {status && <span className="truncate" data-cut-hint>{word}</span>}
       </span>
-      <span role="gridcell" data-testid="consumption-time" className="min-w-0 @max-xl/consumption:hidden">{!gone && <TimeCell node={n} subject={subject} />}</span>
+      {!wide && <span role="gridcell" data-testid="consumption-time" className="min-w-0 @max-xl/consumption:hidden">{!gone && <TimeCell node={n} subject={subject} />}</span>}
       <span role="gridcell" className="flex items-center justify-end gap-1.75">
         {n.cpuPct !== null && <Bar row={row} />}
         <span data-testid="consumption-cpu" className={`min-w-10.5 text-right ${strong || (n.cpuPct ?? 0) >= HEAVY_POINTS ? 'font-semibold' : ''}`}>{treePct(n.cpuPct)}</span>

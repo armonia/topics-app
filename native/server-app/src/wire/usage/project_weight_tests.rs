@@ -151,6 +151,22 @@ fn age(board: &Board, days: i64) {
         .unwrap();
 }
 
+/// What the Processes view says beside a project's name. @covers USAGE-43
+#[tokio::test]
+async fn the_report_says_which_weight_is_over_and_against_what() {
+    blocking("against", |board| {
+        let row = |at: i64| board.app.ctx.db.read_blocking(|c| Ok(report(c, at).unwrap())).unwrap()["projects"][0].clone();
+        learned(&board, 5, 1, 400.0);
+        run(&board, 0, &[420.0]);
+        assert_eq!((row(NOW)["status"].as_str(), row(NOW)["over"].clone()), (Some("normal"), serde_json::json!([])));
+        run(&board, 1, &[1600.0]);
+        assert_eq!(row(NOW + DAY_MS)["over"], serde_json::json!([{ "cause": "mem", "value": 1600.0, "basis": "usual", "reference": 400.0 }]));
+        board.app.ctx.db.write_blocking(|c| set_cap(c, "Demo", None, Some(1000.0))).unwrap();
+        assert_eq!(row(NOW + DAY_MS)["over"][0]["basis"].as_str(), Some("cap"));
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_excess_that_lasts_for_weeks_keeps_its_card_open() {
     for (name, days) in [("weeks", 20), ("months", 70)] {

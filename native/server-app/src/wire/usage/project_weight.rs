@@ -212,6 +212,17 @@ fn over(value: f64, cause: Cause, normal: Option<Normal>, cap: Option<f64>) -> O
     })
 }
 
+/// What an excess is read against, for whoever shows it: the hand-set ceiling, the
+/// median («usually»), or the best week when a slow growth has moved the median.
+fn against(value: f64, cause: Cause, normal: Option<Normal>, cap: Option<f64>) -> Value {
+    let (basis, usual) = match (cap.filter(|cap| value > *cap), normal) {
+        (Some(cap), _) => ("cap", cap),
+        (None, Some(n)) if n.best_week < n.p95 && value <= n.p50 * rules::FACTOR => ("bestWeek", n.best_week),
+        (None, n) => ("usual", n.map_or(value, |n| n.p50)),
+    };
+    json!({ "cause": cause.key(), "value": value, "basis": basis, "reference": usual })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Action {
     Open { project: String, cause: Cause, value: f64, why: String, culprit: Option<(String, f64)>, since: i64 },
@@ -384,7 +395,7 @@ pub(crate) fn report(db: &Connection, now: i64) -> Sql<Value> {
         .collect::<Sql<Vec<_>>>()?;
     let mut rows = Vec::new();
     for (project, working, cpu, mem, at) in last {
-        let (mut usual, mut status) = (Vec::new(), "learning");
+        let (mut usual, mut status, mut excess) = (Vec::new(), "learning", Vec::new());
         let caps = Cause::ALL.map(|c| cap(db, &project, c));
         for (cause, value, cap) in [(Cause::Cpu, cpu, caps[0]), (Cause::Mem, mem, caps[1])] {
             let since: Option<i64> = db
@@ -393,6 +404,7 @@ pub(crate) fn report(db: &Connection, now: i64) -> Sql<Value> {
             let found = normal(&history(db, &project, working, cause, since.unwrap_or(at))?, since.unwrap_or(now));
             if over(value, cause, found, cap).is_some() {
                 status = "over";
+                excess.push(against(value, cause, found, cap));
             } else if found.is_some() && status == "learning" {
                 status = "normal";
             }
@@ -403,6 +415,7 @@ pub(crate) fn report(db: &Connection, now: i64) -> Sql<Value> {
             "current": { "cpuPct": cpu, "memMB": mem },
             "normal": { "cpuPct": usual[0], "memMB": usual[1] },
             "cap": { "cpuPct": caps[0], "memMB": caps[1] },
+            "over": excess,
         }));
     }
     Ok(json!({ "projects": rows }))
