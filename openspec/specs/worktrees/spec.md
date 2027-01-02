@@ -1221,7 +1221,7 @@ Il GC SHALL unire la lettura della radice (`{radice}/*/*`, esclusa `_scratch`), 
 
 ### Requirement: WORKTREE-STD-04 — I tetti per progetto e il target di Rust condiviso
 
-Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le worktree in review o backlog non vive, poi rimuovere la più vecchia tra quelle ammesse. Con `cargo_target_mode = shared` l'ambiente dell'agente SHALL ricevere `CARGO_TARGET_DIR={radice}/_cache/cargo/{slug}`, uno per progetto, e insieme `RUSTC_WORKSPACE_WRAPPER` con un percorso proprio della copia di lavoro: cargo lo mette nell'impronta dei soli pezzi del progetto, così una prova SHALL girare sul codice della propria copia anche quando un'altra ha appena compilato nella stessa cartella, e le librerie esterne restano in comune. Se quel segno non si può scrivere, o su Windows dove serve un eseguibile vero, la copia SHALL compilare in una cartella sua: mai la cartella comune senza il segno. Con `per-worktree` NON SHALL ricevere nulla.
+Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le worktree in review o backlog non vive, poi rimuovere la più vecchia tra quelle ammesse. Con `cargo_target_mode = shared` l'ambiente dell'agente SHALL ricevere `CARGO_TARGET_DIR={radice}/_cache/cargo/{slug}`, uno per progetto, e insieme `RUSTC_WORKSPACE_WRAPPER` con un percorso proprio della copia di lavoro: cargo lo mette nell'impronta dei soli pezzi del progetto, così una prova SHALL girare sul codice della propria copia anche quando un'altra ha appena compilato nella stessa cartella, e le librerie esterne restano in comune. Con loro SHALL arrivare `CARGO_INCREMENTAL=0`: lo stato incrementale di ogni copia occupava più di metà della cartella. Se quel segno non si può scrivere, o su Windows dove serve un eseguibile vero, la copia SHALL compilare in una cartella sua: mai la cartella comune senza il segno. Con `per-worktree` NON SHALL ricevere nulla.
 
 #### Scenario: oltre il tetto
 - **GIVEN** un progetto con tetto 2 e tre worktree ammesse alla rimozione di età diverse
@@ -1236,7 +1236,7 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 #### Scenario: worktree fuori tabella
 - **GIVEN** `cargo_target_mode = shared` e una worktree sotto la radice creata con `git worktree add`, senza riga in `worktrees`
 - **WHEN** parte un agente con quella cartella come cwd
-- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR` o un `RUSTC_WORKSPACE_WRAPPER` già impostato dall'utente SHALL restare intatto
+- **THEN** il suo ambiente SHALL avere lo stesso `CARGO_TARGET_DIR` del progetto, riconosciuto dalla git common dir; un `CARGO_TARGET_DIR`, un `RUSTC_WORKSPACE_WRAPPER` o un `CARGO_INCREMENTAL` già impostato dall'utente SHALL restare intatto
 
 #### Scenario: due copie, una cartella di compilazione
 - **GIVEN** due copie dello stesso crate con codice diverso, i file della seconda più vecchi della compilazione della prima

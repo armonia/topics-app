@@ -16,7 +16,7 @@ fn the_shared_cargo_folder_is_only_for_worktrees_of_the_root() {
     let roots = CargoRoots { shared: true, root: root.clone(), default_root: root.clone() };
     // On Windows a copy cannot mark its code apart, so nothing is shared.
     let wanted = cfg!(unix).then(|| root.join("_cache").join("cargo").join("proj"));
-    let target = |key: &str, roots: &CargoRoots| worktree_cargo_env(&db, key, roots).map(|[(name, dir), _]| (name, dir));
+    let target = |key: &str, roots: &CargoRoots| worktree_cargo_env(&db, key, roots).map(|[(name, dir), ..]| (name, PathBuf::from(dir)));
     let wanted = wanted.map(|dir| ("CARGO_TARGET_DIR", dir));
     assert_eq!(target("row", &roots), wanted);
     assert_eq!(target("loose", &roots), wanted);
@@ -57,4 +57,7 @@ fn a_rust_test_runs_the_code_of_its_own_copy() {
         assert!(said.contains(&format!("code of {name}")), "{name}: {said}{}", String::from_utf8_lossy(&out.stderr));
         assert!(!sh(path, &["status", "--porcelain"]).contains("cargo"), "the mark is not in the files of the copy");
     }
+    // The incremental state of every copy was more than half of the folder.
+    let kept = fs::read_dir(bench.base.join("worktrees/_cache/cargo/proj/debug/incremental")).map_or(0, |entries| entries.count());
+    assert_eq!(kept, 0, "no incremental state is kept");
 }
