@@ -79,6 +79,10 @@ mod mac {
         rusage(pid).map(|i| i.ri_resident_size).filter(|b| *b > 0).map(|b| (b / 1024) as f64)
     }
 
+    pub fn disk_bytes(pid: i64) -> Option<f64> {
+        rusage(pid).map(|i| i.ri_diskio_bytesread.saturating_add(i.ri_diskio_byteswritten) as f64)
+    }
+
     pub fn started_at(pid: i64) -> Option<i64> {
         // The start time is in mach units since boot.
         let start = rusage(pid)?.ri_proc_start_abstime;
@@ -131,6 +135,24 @@ pub fn proc_resident_kb(pid: i64) -> Option<f64> {
     #[cfg(target_os = "macos")]
     return mac::resident(pid);
     #[cfg(not(target_os = "macos"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Bytes a process has read from and written to the disk since it started;
+/// `None` where the kernel does not say.
+pub fn proc_disk_bytes(pid: i64) -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    return mac::disk_bytes(pid);
+    #[cfg(target_os = "linux")]
+    {
+        let text = std::fs::read_to_string(format!("/proc/{pid}/io")).ok()?;
+        let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.trim().parse::<f64>().ok());
+        Some(field("read_bytes:")? + field("write_bytes:")?)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = pid;
         None
