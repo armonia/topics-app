@@ -661,6 +661,10 @@ impl TaskStore for Fake {
 }
 
 impl HostPorts for Fake {
+    /// A topic named `gone-*` no longer exists.
+    fn topic_exists(&self, topic_id: &str) -> Option<bool> {
+        topic_id.starts_with("gone-").then_some(false)
+    }
     fn has_open_question(&self, session_key: &str) -> bool {
         self.other::<crate::ports_resume::FakeResume>().open_questions.lock().unwrap_or_else(PoisonError::into_inner).contains(session_key)
     }

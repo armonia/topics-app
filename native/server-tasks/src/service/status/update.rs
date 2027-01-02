@@ -635,10 +635,12 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
                 sets.text("dispatch_state", "needs_input");
             }
         }
-        // A person dragging a card into todo is a fresh mandate.
-        if to == "todo" && fresh_mandate {
+        // A fresh mandate, or a card back from done: the fault returned, whoever reopened it.
+        if to == "todo" && (fresh_mandate || current == "done") {
             sets.int("dispatch_attempts", 0);
             sets.null("dispatch_deferred_until");
+        }
+        if to == "todo" && fresh_mandate {
             sets.null("dispatch_error");
             if current != "todo" || chip != Some("queued") {
                 sets.null("dispatch_state");
