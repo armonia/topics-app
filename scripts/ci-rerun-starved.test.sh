@@ -84,6 +84,9 @@ case_ starved-and-verdict   rerun failure 1 100 "[$starved_changes,$verdict_red]
 case_ starved-all-summaries rerun failure 1 100 "[$starved_changes,$unit_red,$check_red,$verdict_red]"
 case_ starved-verdict-red   none  failure 1 100 "[$starved_changes,$verdict_red,$broken]"
 case_ summaries-alone       none  failure 1 100 "[$green,$check_red,$verdict_red]"
+# A `unit` with its own preparation ran the unit suite: its red is a red of its own.
+unit_suite='{"id":19,"name":"unit","conclusion":"failure","runner_name":"r1","steps":[{"name":"Preparation done"},{"name":"Unit + integration tests"}]}'
+case_ starved-suite-ran-it  none  failure 1 100 "[$starved_changes,$unit_suite,$check_red,$verdict_red]"
 case_ starved-verdict-human none  cancelled 1 100 "[$starved_changes,$verdict_human]"
 
 # A checkout that ran out the job's time limit judged nothing either.

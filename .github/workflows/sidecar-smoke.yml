@@ -34,16 +34,18 @@ on:
 
 concurrency:
   group: sidecar-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  # Never a run of main: its legs take turns (max-parallel), and a push every few minutes would
+  # cancel the run before the last one (Windows) had started. The newest push waits, once.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   smoke:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only after the merge: the free plan runs five macOS jobs at a
-        # time, and pull requests waiting here kept the merge queue without one.
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
+        # Windows only: every step below is Windows's. The Linux and macOS legs took a
+        # machine (five of the macOS ones in all) to check the tree out and end.
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -66,7 +68,12 @@ jobs:
   smoke-rust:
     strategy:
       fail-fast: false
+      # Nobody waits for the push: two at a time. The Mac is the longest leg, so the wall
+      # stays about the same.
+      max-parallel: ${{ github.event_name == 'push' && 2 || 3 }}
       matrix:
+        # macOS only after the merge: the free plan runs five macOS jobs at a
+        # time, and pull requests waiting here kept the merge queue without one.
         os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26-intel' || matrix.os }}
     # A cold release build of the server takes most of an hour on the Intel Mac.
