@@ -45,4 +45,4 @@ Every count of cards in review that wait for a person SHALL read that field and 
 - **WHEN** the server restarts and the sweep runs more than three times
 - **THEN** none of them SHALL move and none SHALL get a note about a missing outcome
 
-> Tests: `server/routes/tasks.review-no-verdict-sweep.test.ts`, `server/routes/tasks-review-sweep.test.ts`, `shared/review-place.test.ts`, `server/services/tasks/review-place.test.ts`, `server/services/tasks/review-counts.test.ts`.
+> Tests: `server/routes/tasks.review-no-verdict-sweep.test.ts`, `server/routes/tasks-review-sweep.test.ts`, `shared/review-place.test.ts`, `server/services/tasks/review-place.test.ts`, `server/services/tasks/review-counts.test.ts`, `native/server-review/src/checks/sweep.rs`.
