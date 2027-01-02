@@ -90,17 +90,23 @@ pub fn near_the_root(path: &str) -> bool {
     }
 }
 
-/// A target over there, for a person who approved it: a whole path, and nothing moved first.
+/// A target over there, for a person who approved it: a whole path, and nothing moved
+/// first. Any host may be this one by another name, so the checkout counts there too.
 fn remote_allowed(path: &str, scope: Option<&Scope>, moves: &[Move]) -> Option<bool> {
-    scope.filter(|s| s.approved == Approved::Remote).map(|_| moves.is_empty() && path.starts_with('/') && !path.split('/').any(|s| s == "..") && !near_the_root(path))
+    scope.filter(|s| s.approved == Approved::Remote).map(|s| moves.is_empty() && path.starts_with('/') && !path.split('/').any(|s| s == "..") && !near_the_root(path) && !reaches_checkout(path, s.production_root))
 }
 
 /// What no click reaches, by whatever name or link: what is [`near_the_root`], the home and the folders above it,
 /// and the checkout the server runs from with what is above and inside it.
 pub fn beyond_permission(path: &str, production: Option<&str>) -> bool {
-    let above = |of: &str| lineage(of).any(|folder| same_place(path, &folder));
-    let production = production.filter(|root| !root.is_empty()).map(resolve_abs);
-    near_the_root(path) || above(&resolve_abs(&home())) || production.is_some_and(|root| above(&root) || lineage(path).any(|folder| same_place(&folder, &root)))
+    near_the_root(path) || lineage(&resolve_abs(&home())).any(|folder| same_place(path, &folder)) || reaches_checkout(path, production)
+}
+
+/// The checkout the server runs from, what is inside it and the folders above it.
+pub fn reaches_checkout(path: &str, production: Option<&str>) -> bool {
+    let Some(root) = production.filter(|root| !root.is_empty()).map(resolve_abs) else { return false };
+    let path = resolve_abs(path);
+    lineage(&root).any(|folder| same_place(&path, &folder)) || lineage(&path).any(|folder| same_place(&folder, &root))
 }
 
 /// A path and the folders above it.
@@ -111,7 +117,7 @@ fn lineage(path: &str) -> impl Iterator<Item = String> {
 /// The names first, as a disk that ignores case reads them, then the folder itself:
 /// macOS reaches the same one through `/System/Volumes/Data` too.
 fn same_place(a: &str, b: &str) -> bool {
-    a.eq_ignore_ascii_case(b) || same_file(a, b)
+    without_system_prefix(a).to_lowercase() == without_system_prefix(b).to_lowercase() || same_file(a, b)
 }
 
 #[cfg(unix)]
@@ -263,4 +269,40 @@ pub fn is_root_or_home(t: &str, cwd: Option<&str>) -> bool {
     let home = resolve_abs(&home());
     let real = real_target(&abs, follows_last(t));
     [Some(abs), real].into_iter().flatten().any(|p| p == "/" || p == home)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// `ssh localhost` is another machine only by name.
+    ///
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn a_yes_over_ssh_does_not_reach_the_checkout_of_the_server() {
+        let created = std::collections::HashSet::new();
+        let scope = Scope {
+            cwd: None,
+            created: &created,
+            temp_dir: Path::new(""),
+            production_root: Some("/srv/Apps/topics"),
+            worktree_root: None,
+            deletable: &[],
+            leased_push_is_reviewed: false,
+            approved: Approved::Remote,
+        };
+        let allowed = |path: &str| target_allowed(path, None, Some(&scope), &[]);
+        let inside = |dir: &str| glob_allowed(&Glob { dir: dir.into(), prefix: "x".into() }, None, Some(&scope), &[]);
+        for path in [
+            "/srv/Apps/topics", "/srv/Apps/topics/", "/srv/Apps/topics/data/x", "/srv/Apps", "/SRV/apps/TOPICS/data", "//srv/./Apps//topics", "/private/srv/Apps/topics", "/System/Volumes/Data/srv/Apps/topics/data",
+        ] {
+            assert!(!allowed(path), "{path}");
+            assert!(!inside(path), "{path}/x*");
+        }
+        for path in ["/srv/Apps/topics-old", "/srv/Apps/other/topics", "/srv/a/one"] {
+            assert!(allowed(path), "{path}");
+        }
+        assert!(target_allowed("/srv/Apps/topics", None, Some(&Scope { production_root: None, ..scope }), &[]));
+    }
 }

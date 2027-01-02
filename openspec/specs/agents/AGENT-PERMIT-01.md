@@ -12,7 +12,7 @@ The permission SHALL lift the refusal for what cannot be undone, and only when t
 
 What is read SHALL be what runs. Every folder of a path SHALL be where it is written: a link among them, also one made after the click, is a refusal, with `/private` and `/System/Volumes/Data` in front of a path the only exceptions. A `git` SHALL say its folder, with `git -C /path` or with the declared `cwd`, which the panel shows and the run repeats. A command that changes folder on the way SHALL NOT be lifted: a `cd` can fail, and what follows runs elsewhere.
 
-A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands is written in the person's configuration, not on the panel.
+A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands is written in the person's configuration, not on the panel. Read as approved, whatever the host is called, its paths SHALL NOT reach the production checkout, what is inside it or the folders above it, in any case of its letters: the other machine may be this one.
 
 #### Scenario: The person picks the option
 - **GIVEN** a deletion that was refused, shown word for word on an option
@@ -46,4 +46,4 @@ A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands
 
 **Known limits.** The links are looked at right before the run, not during it: a folder swapped for a link in the instant between the two is followed, and what is inside a folder is whatever is there then. A turn that outlives a restart of the server cannot spend a permission until it ends. With no key and no passkey registered no command can be approved: the passkey of the phone is enough, and registering it does not switch the protection back on. Off macOS passkeys are not kept, so there only a key installed by an administrator approves.
 
-> Tests: `native/server-shared/src/server/command_permit.rs`, `native/turn-host/src/guards.rs`, `native/turn-host/src/permit.rs`, `native/server-native-agent/tests/command_permit.rs`, `native/server-chat-api/src/approvals/tests.rs`, `native/server-app/src/wire/command_permit_tests.rs`, `native/server-providers/src/openai/ask_user.rs`, `client/src/components/Chat/ToolInputForm.actions.test.tsx`, `client/src/lib/shell/passkey.test.ts`, `client/src/lib/shell/net.person-signature.test.ts`
+> Tests: `native/server-shared/src/server/command_permit.rs`, `native/turn-host/src/guards.rs`, `native/turn-host/src/rm_targets.rs`, `native/server-native-agent/src/guard/rm_targets.rs`, `native/turn-host/src/permit.rs`, `native/server-native-agent/tests/command_permit.rs`, `native/server-chat-api/src/approvals/tests.rs`, `native/server-app/src/wire/command_permit_tests.rs`, `native/server-providers/src/openai/ask_user.rs`, `client/src/components/Chat/ToolInputForm.actions.test.tsx`, `client/src/lib/shell/passkey.test.ts`, `client/src/lib/shell/net.person-signature.test.ts`

@@ -5,7 +5,7 @@
 use super::js::{self, re};
 use super::rm_allow;
 use super::{Approved, TurnScope};
-use crate::rm_targets::{beyond_permission, is_where_written, near_the_root};
+use crate::rm_targets::{beyond_permission, is_where_written, near_the_root, reaches_checkout};
 use crate::shell::{s, Part, Word, U};
 
 /// The real path `rm` acts on: links in the parents followed, and the last
@@ -54,7 +54,8 @@ fn approved(scope: Option<&TurnScope>) -> Option<&TurnScope> {
 
 /// A target on another machine, for a person who approved it: its whole path is all there is to read.
 fn remote_allowed(path: &str, scope: Option<&TurnScope>) -> Option<bool> {
-    scope.filter(|s| s.approved == Approved::Remote).map(|_| path.starts_with('/') && !path.split('/').any(|p| p == "..") && !near_the_root(path))
+    let there = scope.filter(|s| s.approved == Approved::Remote)?;
+    Some(path.starts_with('/') && !path.split('/').any(|p| p == "..") && !near_the_root(path) && !reaches_checkout(path, there.live_checkout.as_deref()))
 }
 
 fn owned(path: &str, scope: Option<&TurnScope>, include_created: bool) -> bool {
@@ -148,4 +149,22 @@ pub fn is_root_or_home(target: &str, cwd: Option<&str>) -> bool {
     let home = js::resolve(&[&js::home()]);
     let real = real_target(&abs, follows_last(target));
     [Some(abs), real].iter().flatten().any(|p| p == "/" || *p == home)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn a_yes_over_ssh_does_not_reach_the_checkout_of_the_server() {
+        let scope = TurnScope { live_checkout: Some("/srv/Apps/topics".into()), approved: Approved::Remote, ..TurnScope::default() };
+        for path in ["/srv/Apps/topics", "/srv/Apps/topics/data/x", "/srv/Apps", "/SRV/apps/TOPICS/data", "/private/srv/Apps/topics"] {
+            assert!(!target_allowed(path, None, Some(&scope)), "{path}");
+            assert!(!glob_allowed(&Glob { dir: path.into(), prefix: "x".into() }, None, Some(&scope)), "{path}/x*");
+        }
+        for path in ["/srv/Apps/topics-old", "/srv/a/one"] {
+            assert!(target_allowed(path, None, Some(&scope)), "{path}");
+        }
+    }
 }
