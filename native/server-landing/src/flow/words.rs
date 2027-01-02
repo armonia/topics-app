@@ -22,6 +22,8 @@ pub const REALIGNED_MEASURED_NOTE: &str = "I check (comandi locali e righe CI) h
 pub const FRESH_SESSION_NOTE: &str = "Task in coda per una nuova sessione. Conversazione e feedback sono conservati."; // allow-italian: server-written service event
 /// `red-bounce.ts`.
 pub const REVIEWER_ANSWER_NOTE: &str = "Risposta del revisore alla tua domanda"; // allow-italian: wording the agent reads
+/// `red-bounce.ts`.
+pub const REVIEW_CAPPED_NOTE: &str = "Ripasso a orario fermo sul commit"; // allow-italian: note on the card
 /// `rework-notes.ts`.
 pub const REALIGN_FAILED_NOTE: &str = "**Riallineamento su main fallito"; // allow-italian: wording the agent reads
 pub const MERGED_GATE_RED_NOTE: &str = "**Main fuso nel ramo"; // allow-italian: wording the agent reads

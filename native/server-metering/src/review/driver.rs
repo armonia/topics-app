@@ -12,6 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::api::*;
+use super::sense::{earlier_send_back, pr_mark, read_card_verdict};
 use super::ports::*;
 
 fn read<T: DeserializeOwned + Default>(value: &Value) -> T {
@@ -184,6 +185,15 @@ impl ReviewDoors for Script {
     fn answer(&mut self, _: &ScheduledReviewCard, answer: &str) -> bool {
         self.write("answer", answer)
     }
+    fn rounds_spent(&mut self, _: &ScheduledReviewCard) -> bool {
+        self.script["roundsSpent"].as_bool().unwrap_or(false)
+    }
+    fn left_at_cap(&mut self, _: &ScheduledReviewCard) -> bool {
+        self.script["leftAtCap"].as_bool().unwrap_or(false)
+    }
+    fn say_capped(&mut self, _: &ScheduledReviewCard, why: &str) {
+        self.trace.push(json!(["sayCapped", why]));
+    }
     fn clear(&mut self, _: &ScheduledReviewCard, note: &str) {
         self.write("clear", note);
     }
@@ -307,6 +317,10 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
             let outcome = review_scheduled(&read(&args["card"]), &mut script, &table(), args["now"].as_i64().unwrap_or(0));
             json!({ "outcome": outcome, "trace": script.trace })
         }
+        "cardVerdict" => {
+            let verdict: SenseVerdict = serde_json::from_value(args["verdict"].clone()).ok()?;
+            json!(read_card_verdict(verdict, args["origin"].as_bool().unwrap_or(false), args["originLost"].as_bool().unwrap_or(false)))
+        }
         "messages" => {
             let report: Option<InspectionReport> = serde_json::from_value(args["report"].clone()).ok();
             let chunks = args["chunks"].as_u64().unwrap_or(0) as u32;
@@ -326,6 +340,11 @@ pub fn call(op: &str, args: &Value) -> Option<Value> {
                 "spoke": person_spoke_after_delivery(&input.thread, input.review_at.as_deref()),
                 "proof": proof_line(content),
             })
+        }
+        "earlierSendBack" => {
+            let comments: Vec<ReplayComment> = read(&args["comments"]);
+            let body = args["body"].as_str().map(String::from);
+            json!({ "standing": earlier_send_back(&comments, text(&args["marker"]), || body.clone(), &table()), "mark": pr_mark(body.as_deref()) })
         }
         "parseSense" => json!(parse_sense(text(&args["raw"]), text(&args["nonce"]))),
         "prompt" => json!(build_sense_prompt(&read(&args["input"]), &table())),

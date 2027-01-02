@@ -12,7 +12,7 @@ import type { ContentBlock } from "./types";
 
 /** The block kinds that mark a row as written by the machine, not a person or
  *  the model. Twin of `isMachineRow` on the client. */
-export const MACHINE_ROW_KINDS = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born"] as const;
+export const MACHINE_ROW_KINDS = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born", "request-audit"] as const;
 
 /** The gateway's context envelope: a user-role row that is not a prompt (exported for the SQL twin of this test). */
 export const CONTEXT_PREFIX = "[Chat messages since your last reply";
@@ -36,7 +36,7 @@ export const MACHINE_TEXT_PREFIXES: readonly string[] = [
 export const opensLikeMachine = (content: string): boolean => MACHINE_TEXT_PREFIXES.some((p) => content.startsWith(p));
 
 /** A row another session wrote (an agent, a channel): shown as a message, but not the person's. */
-const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>
+export const isAgentBlock = (b: { kind?: unknown; byAgent?: unknown; route?: unknown }): boolean =>
   b.kind === "agent-message" || (b.kind === "steered" && (b.byAgent === true || !!b.route));
 
 export interface NumberableMessage {

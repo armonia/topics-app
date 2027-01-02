@@ -401,7 +401,7 @@ fn judged(word: &str, field: &str, text: &str) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_scheduled_pass_clears_a_green_card_and_lands_it() {
-    let rig = Rig::new("scheduled-clear", &[judged("ok", "note", "does what the card asks")]).scheduled();
+    let rig = Rig::new("scheduled-clear", &[judged("ok", "note", "fatta: the card (prova: card.txt)")]).scheduled(); // allow-italian: the reviewer's vocabulary
 
     rig.swept_until(|rig| status_of_card(&rig.app) == "done").await;
 
@@ -412,6 +412,38 @@ async fn a_scheduled_pass_clears_a_green_card_and_lands_it() {
     assert_eq!(rig.one("SELECT CAST(COUNT(*) AS TEXT) FROM scheduled_review_judgments").as_deref(), Some("1"));
     // `gh` said nothing of a pull request: the card says the review went without its CI.
     assert!(rig.thread().contains("CI della PR: non letta"), "{}", rig.thread());
+}
+
+/// @covers KANBAN-REVIEW-REQUESTS-02
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scheduled_ok_with_no_list_of_the_requests_clears_nothing() {
+    let rig = Rig::new("scheduled-unlisted", &[judged("ok", "note", "does what the card asks")]).scheduled();
+
+    rig.swept_until(|rig| rig.one("SELECT (SELECT outcome FROM scheduled_review_outcomes LIMIT 1)").is_some()).await;
+
+    assert_eq!(rig.one("SELECT outcome FROM scheduled_review_outcomes ORDER BY id LIMIT 1").as_deref(), Some("unmeasured"));
+    assert_eq!((status_of_card(&rig.app).as_str(), rig.row()), ("review", None));
+    rig.not_merged();
+}
+
+/// @covers KANBAN-REVIEW-REQUESTS-02
+#[tokio::test(flavor = "multi_thread")]
+async fn three_reads_with_no_verdict_leave_the_card_to_a_person() {
+    let answer = judged("ok", "note", "does what the card asks");
+    let rig = Rig::new("scheduled-unread-thrice", &[answer.clone(), answer.clone(), answer]).scheduled();
+
+    rig.swept_until(|rig| {
+        // Each pass is due again at once: the interval is not what is measured here.
+        sql(&rig.app, "UPDATE tasks SET ai_review_reminded_at = NULL WHERE id = 't1';".into());
+        rig.one("SELECT ai_review_person_commit FROM tasks WHERE id = 't1'").is_some()
+    })
+    .await;
+
+    assert!(rig.thread().contains("3 tentativi") && rig.thread().contains("no outcome line"), "{}", rig.thread());
+    assert_eq!(rig.one("SELECT quote FROM card_step_log WHERE card_id = 't1' AND step = 'person_look'"), Some(rig.head.clone()));
+    assert_eq!(rig.one("SELECT CAST(COUNT(*) AS TEXT) FROM scheduled_review_outcomes").as_deref(), Some("3"));
+    assert_eq!((status_of_card(&rig.app).as_str(), rig.row()), ("review", None));
+    rig.not_merged();
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 use topics_server_chat::checks::global_orchestrator_session::is_global_orchestrator_session;
 use topics_server_chat::checks::topics_agent_prompt::{resolve_claude_effort, topic_effort_for};
 use topics_server_chat::external::chat_tools::read_chat_tools;
+use topics_server_chat::external::verbatim_asks::with_person_asks;
 use topics_server_chat::ports::PromptHost;
 use topics_server_core::rusqlite::OptionalExtension;
 use topics_server_core::{chat_evidence, dirs, js, paths, Db};
@@ -433,7 +434,19 @@ impl Subagents {
             return Err(Answer::error(429, PROJECT_PAUSED_SPAWN_REFUSAL));
         }
         let launch = inner.launch_of(body, prompt, &cwd, topic.as_ref(), parent, &who)?;
-        let prompt = with_direct_work_preamble(prompt, launch.agent.as_deref());
+        let mandate = with_direct_work_preamble(prompt, launch.agent.as_deref());
+        // The paraphrased mandate travels with the person's own words (SUBAGENT-PERSON-WORDS-01).
+        // Fail-open: an unreadable row never blocks a spawn.
+        let prompt = inner
+            .db
+            .read_blocking(|c| {
+                let task = board_task_for_session(c, key)?.map(|t| t.task_id);
+                with_person_asks(c, key, &mandate, js::now_ms(), task.as_deref())
+            })
+            .unwrap_or_else(|error| {
+                eprintln!("[spawn] the person's words were not read: {error}");
+                mandate.clone()
+            });
         if let Some(refusal) = inner.limit_refusal(&sessions, key, true) {
             return Err(refusal);
         }

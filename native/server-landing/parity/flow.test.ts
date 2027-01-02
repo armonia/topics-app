@@ -258,7 +258,7 @@ describe("the sweep", () => {
     for (let i = 0; i < 60; i++) {
       const script = base({
         due: [true], rules: { scheduledReviewMinutes: 10, reviewerCovers: [], reviewerModels: ["m"], personPaths: [] }, integrationRepo: ["/repo"], doors: [["sense"]],
-        diff: [d.one(["diff text", null])], clipped: [d.chance(0.5)], sense: [d.one([{ kind: "ok" }, { kind: "person", why: "x" }, { throw: "no model" }])],
+        diff: [d.one(["diff text", null])], clipped: [d.chance(0.5)], sense: [d.one([{ kind: "ok", note: "done: x" }, { kind: "person", why: "x" }, { throw: "no model" }])],
       });
       await same("sweep", script, i);
     }

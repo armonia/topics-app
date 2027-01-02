@@ -1212,6 +1212,8 @@ export type ContentBlock =
    */
   | { kind: 'background-notice'; event: 'deferred'; change: 'autonomy' | 'model' | 'effort'; text: string }
   | { kind: 'background-notice'; event: 'closed'; tasks: string[]; why?: 'silent' | 'stuck-turn' | 'deadline' | 'superseded'; cron?: true; text: string }
+  /** One line of the request check, in a chat it leaves open (`native/server-chat/src/external/request_audit.rs`). */
+  | { kind: 'request-audit'; text: string }
   /**
    * THIS ROW IS AN ENVELOPE THE DISPATCHER WROTE, not something a person typed.
    *

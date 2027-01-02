@@ -1,0 +1,5 @@
+- [x] prompt rules and PR body (`native/server-metering/src/review/sense.rs`)
+- [x] list kept whole (`native/server-metering/src/review/pass.rs`)
+- [x] the original message of a card in the review prompt (`native/server-chat/src/external/request_audit.rs`)
+- [x] the gate of the automatic archive, where the automatic review is on (`native/server-app/src/wire/chat/sweeps.rs`)
+- [x] the person's own words in the mandate of a sub-agent (`native/server-chat/src/external/verbatim_asks.rs`)

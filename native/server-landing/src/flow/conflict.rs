@@ -90,7 +90,7 @@ impl Flow {
 
     /// The send-back just refused met one of the caps: the red rounds, or the
     /// review to work bounces.
-    fn capped_out(&self, project_id: &str, task_id: &str) -> bool {
+    pub(super) fn capped_out(&self, project_id: &str, task_id: &str) -> bool {
         let Some(got) = self.bundle(task_id, None).filter(|b| text(&b.task, "status") == Some("review")) else { return false };
         // With the reconciler "on" the red rounds cap nothing: its single count writes the question.
         self.ports.thread_rules.held_by_bounce_cap(text(&got.task, "description")) || (!self.reconciler_on(project_id) && self.ports.conflicts.red_rounds_spent(&got.comments))

@@ -1,7 +1,7 @@
 //! Parity operations of the `external` modules. The ports are faked from the
 //! arguments of each call.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::Connection;
 
 use crate::close_state::phrase;
+use crate::external::request_audit::{card_request_sources, ChatRequestAudit, Judged};
+use crate::external::verbatim_asks::with_person_asks;
 use crate::external::{
     archive_topic, client_chat, bridge_topic_map, chat_fork, chat_fork_store, chat_move, chat_tools, chat_turn_origin, claude_transcript_path as tpath,
     claude_transcript_title::TitleScanner, external_jcode_sessions as jcode, external_sessions, external_sessions_registry as registry,
@@ -53,7 +55,7 @@ struct Fake<'a>(&'a Value);
 
 impl MachineMarks for Fake<'_> {
     fn has_machine_mark(&self, blocks: Option<&Value>) -> bool {
-        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born"];
+        let kinds = ["goal-nudge", "hook-nudge", "goal-stop", "dispatched-envelope", "machine-stop", "background-notice", "process-exit", "subagent-result", "scheduled-job", "card-born", "request-audit"];
         blocks.is_some_and(|b| list(b).iter().any(|b| kinds.contains(&s(b, "kind"))))
     }
 }
@@ -569,6 +571,41 @@ fn run(op: &str, a: &Value) -> Option<Result<Value, String>> {
             .map_err(say)?;
             let todos = finished::has_open_todos(&db, s(a, "todoKey"), &GitFake).map_err(say)?;
             Ok(json!({ "done": done, "todos": todos }))
+        })(),
+        "requestAudit" => (|| {
+            let db = open(a)?;
+            let card = card_request_sources(&db, s(a, "taskId")).map_err(say)?;
+            let mut audit = ChatRequestAudit::default();
+            let (prompts, said) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+            let answers = strings(&a["answers"]);
+            let turn = Cell::new(0);
+            let judge = |prompt: &str, _: &str| {
+                prompts.borrow_mut().push(prompt.to_string());
+                let answer = answers[turn.replace(turn.get() + 1) % answers.len()].as_str();
+                // `missing:<quote>|<quote>:<line>` or `ok:<line>|<line>`
+                match answer.strip_prefix("missing:").and_then(|rest| rest.split_once(':')) {
+                    Some((quotes, why)) => Judged::Missing {
+                        why: why.to_string(),
+                        missing: quotes.split('|').filter(|q| !q.is_empty()).map(str::to_string).collect(),
+                        // A list with a line for every message of the case.
+                        requests: (1..=40).map(|n| format!("#{n} all: missing")).collect(),
+                    },
+                    None => match answer.strip_prefix("ok:") {
+                        Some(lines) => Judged::Ok(lines.split('|').map(str::to_string).collect()),
+                        None => Judged::Unmeasured(answer.to_string()),
+                    },
+                }
+            };
+            let key = s(a, "sessionKey").to_string();
+            let held: Vec<bool> = (0..a["passes"].as_u64().unwrap_or(0))
+                .map(|_| audit.held(&db, std::slice::from_ref(&key), &|| Some("n1".into()), &judge, &|_, line| said.borrow_mut().push(line.to_string()), &|_| {}).contains(&key))
+                .collect();
+            let asks: Vec<(String, Option<String>)> = serde_json::from_value(a["asks"].clone()).map_err(|e| e.to_string())?;
+            let quoted: Vec<String> = asks
+                .iter()
+                .map(|(key, task)| with_person_asks(&db, key, s(a, "mandate"), a["now"].as_i64().unwrap_or(0), task.as_deref()).map_err(say))
+                .collect::<Result<_, _>>()?;
+            Ok(json!({ "card": card, "held": held, "prompts": prompts.into_inner(), "said": said.into_inner(), "quoted": quoted }))
         })(),
         "archive" => (|| {
             let world = ArchiveWorld { args: a, log: RefCell::default() };
