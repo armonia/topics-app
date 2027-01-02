@@ -212,7 +212,10 @@ impl Bridge {
         if js::truthy(js::field(&res, "deduped")) {
             return Ok(format!("deduplicated into existing task {id} [{status}]{nested}: {text}{}", self.idle_parent(&res, false).await));
         }
-        Ok(format!("created task {id} [{status}]{nested}: {text}{}", self.idle_parent(&res, false).await))
+        let born = js::filled(&res, "otherProject").map_or_else(String::new, |project| {
+            format!("\nBORN ON ANOTHER BOARD: it is on «{project}», the project this card belongs to, not on this chat's. From here you can comment on it and move it from backlog to todo, nothing else.")
+        });
+        Ok(format!("created task {id} [{status}]{nested}: {text}{born}{}", self.idle_parent(&res, false).await))
     }
 
     /// The card, its bar, the answers given to its questions, its steps and its thread.
@@ -222,7 +225,11 @@ impl Bridge {
         let who = who.map_or_else(String::new, |w| format!(" @{}", js::text(Some(w))));
         let mut lines = vec![format!("[{}] {} (id={}{who})", t(task, "status"), t(task, "text"), t(task, "id"))];
         if let Some(project) = js::string(res, "otherProject") {
-            lines.push(format!("On the board of «{project}», another project: from here you can read this card, not change it or comment on it."));
+            lines.push(if js::truthy(js::field(res, "createdHere")) {
+                format!("On the board of «{project}», another project. You created it: from here you can comment on it and move it from backlog to todo, nothing else.")
+            } else {
+                format!("On the board of «{project}», another project: from here you can read this card, not change it or comment on it.")
+            });
         }
         let comments = js::array(res, "comments");
         if js::truthy(js::field(task, "archived")) {

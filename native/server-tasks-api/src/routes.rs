@@ -887,15 +887,20 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             confirm_origin(call, &task, &born, "agent:session", session_key, topic)?;
         }
         crate::intake::title_in_background(call, &task, &born);
-        status(201, task)
+        status(201, crate::other_board::say_where_it_was_born(call, task, project_id)?)
     })
 }
 
 fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &str) -> Routed {
-    let session = match proven_session(call, session_key)? {
+    let mut session = match proven_session(call, session_key)? {
         Ok(session) => session,
         Err(refusal) => return Ok(Some(refusal)),
     };
+    let far = match crate::other_board::open_to_its_creator(call, &mut session, task_id)? {
+        Ok(far) => far,
+        Err(refusal) => return Ok(Some(refusal)),
+    };
+    let task_id = far.as_deref().unwrap_or(task_id);
     if let Some(gated) = fan_out_gate(call, task_id, "do NOT write in the shared thread")? {
         return Ok(Some(gated));
     }
@@ -1176,10 +1181,15 @@ fn defer(call: &mut Call, session_key: &str, task_id: &str) -> Routed {
 
 /// The agent's `PATCH` on a card of its board.
 fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, origin: &str) -> Routed {
-    let session = match proven_session(call, session_key)? {
+    let mut session = match proven_session(call, session_key)? {
         Ok(session) => session,
         Err(refusal) => return Ok(Some(refusal)),
     };
+    let far = match crate::other_board::open_to_its_creator(call, &mut session, task_id)? {
+        Ok(far) => far,
+        Err(refusal) => return Ok(Some(refusal)),
+    };
+    let task_id = far.as_deref().unwrap_or(task_id);
     let project = session.project_id.as_str();
     let got = call.get(task_id, Some(project))?;
     if let Some(archived) = refuse_archived(call, got.as_ref())? {
@@ -1189,6 +1199,11 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
         return Ok(Some(gated));
     }
     let mut body = call.body();
+    if far.is_some() {
+        if let Some(refused) = crate::other_board::only_the_start(call, got.as_ref().map_or(&Value::Null, |g| &g["task"]), &body)? {
+            return Ok(Some(refused));
+        }
+    }
     if let Some(refusal) = reject_delivery_patch(&body) {
         return Ok(Some(refusal));
     }
@@ -1216,6 +1231,9 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
         }
         let timeout = json!(step_timeout(call)?);
         let task = crate::shared::capture_within_and_announce(call, project, prev_status.clone(), task, timeout)?;
+        if far.is_some() {
+            follow_status(call, project, task_id, prev_status.as_deref(), str_of(&task, "status"))?;
+        }
         // After the capture: settling may slim the worktree it reads.
         crate::guards::entered_review(call, task_id, prev_status.as_deref(), str_of(&task, "status"))?;
         after_agent_update(call, project, task_id, &task, prev_status.as_deref())?;
@@ -1515,7 +1533,7 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             "GET" => match proven_session(call, &key)? {
                 Ok(session) => match call.get(task_id, Some(&session.project_id))? {
                     Some(got) => ok(got),
-                    None => crate::other_board::read_from_another_board(call, task_id),
+                    None => crate::other_board::read_from_another_board(call, &session, task_id),
                 },
                 Err(refusal) => Ok(Some(refusal)),
             },

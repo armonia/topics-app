@@ -5,13 +5,13 @@
 use axum::body::Body;
 use axum::handler::Handler as _;
 use axum::routing::any_service;
-use topics_server_metering::machine::session_token::{mint_session_token, session_headers};
 use topics_server_prompt::Thread;
 use topics_server_providers::registry::config::ProviderConfig;
 use topics_server_providers::registry::Registry;
 
 use super::*;
 use crate::wire::chat::route;
+use crate::wire::nodes::session_token_headers as token_of;
 
 const HERE: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
@@ -19,10 +19,6 @@ const HERE: std::net::IpAddr = std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOS
 /// writes the row, the turn then fails on its own.
 async fn server(name: &str) -> Arc<App> {
     let app = crate::wire::nodes::test_app(name);
-    // The signing key of the sessions is made here, never in the home of who runs this.
-    // Once: the tests of this file run together, and a key that moved proves nobody.
-    static KEY: std::sync::Once = std::sync::Once::new();
-    KEY.call_once(|| std::env::set_var("TOPICS_HOME", std::env::temp_dir().join(format!("sender-key-{}", std::process::id()))));
     let mut config = ProviderConfig::new("openai-compatible");
     config.0.insert("endpoint".into(), json!({ "id": "none", "label": "none", "baseUrl": "http://127.0.0.1:9/v1", "kind": "openai-compatible" }));
     let registry = app.services.get::<Registry>();
@@ -36,12 +32,6 @@ async fn server(name: &str) -> Arc<App> {
 
 async fn sql(app: &App, sql: String) {
     app.ctx.db.write(move |db| db.execute_batch(&sql)).await.expect("sql");
-}
-
-/// The headers the MCP bridge of `session` sends.
-fn token_of(session: &str) -> Vec<(&'static str, String)> {
-    let token = mint_session_token(&topics_server_core::dirs::topics_home(), session).expect("token");
-    session_headers(&token, session).to_vec()
 }
 
 async fn ask(app: &Arc<App>, method: &str, path: &str, headers: &[(&'static str, String)], body: Value) -> (u16, Value) {

@@ -249,6 +249,22 @@ async fn a_card_of_another_project_says_it_is_only_read() {
     assert!(!failed && text.contains("Header") && text.contains("«Alpha»") && text.contains("not change it or comment on it"), "{text}");
 }
 
+/// @covers KANBAN-OTHER-BOARD-CARD-02
+#[tokio::test]
+async fn who_created_a_card_of_another_project_is_told_what_it_can_do_with_it() {
+    let card = r#"{"task":{"id":"t","text":"Header","status":"backlog"},"comments":[],"otherProject":"Alpha","createdHere":true}"#;
+    let (url, ..) = serve(vec![Reply::Json(200, card)]).await;
+    let (_, text) = text_of(&bridge(url), "get_task", json!({ "task_id": "t" })).await;
+    assert!(text.contains("«Alpha»") && text.contains("move it from backlog to todo"), "{text}");
+
+    for (answer, told) in [(r#"{"id":"t","status":"backlog","otherProject":"Alpha"}"#, true), (r#"{"id":"t","status":"backlog"}"#, false)] {
+        let (url, ..) = serve(vec![Reply::Json(201, answer)]).await;
+        let (failed, text) = text_of(&bridge(url), "create_task", json!({ "text": "Header" })).await;
+        assert!(!failed && text.starts_with("created task t [backlog]: Header"), "{text}");
+        assert_eq!(text.contains("BORN ON ANOTHER BOARD") && text.contains("«Alpha»"), told, "{text}");
+    }
+}
+
 /// The card was moved, or taken by a person, while its wait was being written.
 #[tokio::test]
 async fn an_agent_is_not_told_that_a_moved_card_waits() {

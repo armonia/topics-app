@@ -202,6 +202,18 @@ pub(crate) fn test_app(name: &str) -> Arc<App> {
     test_app_in(dir)
 }
 
+/// The headers the MCP bridge of `session` sends. The signing key is made in a
+/// folder of this process, never in the home of who runs the tests, and once: a
+/// key that moved proves nobody.
+#[cfg(test)]
+pub(crate) fn session_token_headers(session: &str) -> Vec<(&'static str, String)> {
+    use topics_server_metering::machine::session_token::{mint_session_token, session_headers};
+    static KEY: std::sync::Once = std::sync::Once::new();
+    KEY.call_once(|| std::env::set_var("TOPICS_HOME", std::env::temp_dir().join(format!("sender-key-{}", std::process::id()))));
+    let token = mint_session_token(&topics_server_core::dirs::topics_home(), session).expect("token");
+    session_headers(&token, session).to_vec()
+}
+
 /// A server on the database `dir` holds: over the one of another server, its restart.
 #[cfg(test)]
 pub(crate) fn test_app_in(dir: std::path::PathBuf) -> Arc<App> {

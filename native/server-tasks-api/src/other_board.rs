@@ -1,21 +1,101 @@
-//! The answer for a card this session's board does not hold
-//! (KANBAN-OTHER-BOARD-CARD-01): it is read whole, with the project it belongs
-//! to. Only the read comes here, every write keeps the session's own board.
+//! A card this session's board does not hold (KANBAN-OTHER-BOARD-CARD-01): it is
+//! read whole, with the project it belongs to. Writing on it is refused, except
+//! for the chat that created it: that one comments on it and starts it.
 
-use serde_json::json;
+use serde_json::{json, Value};
 
-use crate::call::{field, ok, reply, task_not_found, Call, Routed};
+use crate::api::Reply;
+use crate::call::{field, not_found, ok, reply, str_of, task_not_found, Call, Routed};
+use crate::guards::Session;
+use crate::ports::PortError;
+
+/// A card on a board that is not the session's.
+struct Far {
+    id: String,
+    board: String,
+    /// The chat that speaks, proven by its token, is the one that created it.
+    mine: bool,
+}
+
+fn far(call: &Call, session: &Session, reference: &str) -> Option<Far> {
+    let asked = reference.to_string();
+    let (id, board, creator) = call
+        .ports
+        .db()
+        .read_blocking(move |db| {
+            let rows = |filter: &str| -> topics_server_core::rusqlite::Result<Vec<(String, String, Option<String>)>> {
+                let mut read = db.prepare(&format!("SELECT id, project_id, created_by_topic_id FROM tasks WHERE {filter} LIMIT 2"))?;
+                let found = read.query_map([&asked], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                found.collect()
+            };
+            let mut found = rows("id = ?1")?;
+            if found.is_empty() && asked.len() >= 8 {
+                found = rows("substr(id, 1, length(?1)) = ?1")?;
+            }
+            Ok((found.len() == 1).then(|| found.remove(0)))
+        })
+        .ok()
+        .flatten()?;
+    let mine = session.topic_id.as_ref().is_some_and(|topic| !topic.is_empty() && creator.as_ref() == Some(topic));
+    (board != session.project_id).then_some(Far { id, board, mine })
+}
+
+fn project_name(call: &Call, board: &str) -> Result<String, PortError> {
+    let named = call.ports.project_name_of_board(json!(board))?;
+    Ok(named.as_str().filter(|n| !n.is_empty()).unwrap_or_else(|| without_hash(board)).to_string())
+}
+
+/// Before a write on `reference`: the session is put on the board of a card it
+/// created, and the full id is answered; anybody else's card is refused with the
+/// project it is on. `None`: the card is on the session's board, or nowhere.
+pub(crate) fn open_to_its_creator(call: &Call, session: &mut Session, reference: &str) -> Result<Result<Option<String>, Reply>, PortError> {
+    let Some(card) = far(call, session, reference) else { return Ok(Ok(None)) };
+    if !card.mine {
+        let name = project_name(call, &card.board)?;
+        let refusal = not_found(&format!("this card is on the board of «{name}», another project, and this chat did not create it: from here you can read it, not change it or comment on it"))?;
+        return Ok(refusal.map_or(Ok(None), Err));
+    }
+    session.project_id = card.board;
+    Ok(Ok(Some(card.id)))
+}
+
+/// The one change a creator makes from another board: backlog to todo.
+pub(crate) fn only_the_start(call: &Call, card: &Value, patch: &Value) -> Result<Option<Reply>, PortError> {
+    let status = str_of(card, "status").unwrap_or("");
+    if status == "backlog" && *patch == json!({ "status": "todo" }) {
+        return Ok(None);
+    }
+    let name = project_name(call, &field(card, "projectId"))?;
+    Ok(Some(reply(
+        &json!({
+            "error": format!("this card is on the board of «{name}», another project. You created it: from here you can comment on it and move it from backlog to todo, nothing else. It is in {status} and nothing was changed."),
+            "code": "other_board",
+        }),
+        403,
+    )))
+}
+
+/// The new card, with the project it was born on when it is not the chat's.
+pub(crate) fn say_where_it_was_born(call: &Call, mut task: Value, session_board: &str) -> Result<Value, PortError> {
+    let board = field(&task, "projectId");
+    if !board.is_empty() && board != session_board {
+        task["otherProject"] = json!(project_name(call, &board)?);
+    }
+    Ok(task)
+}
 
 /// `reference` is a full or short id the session's own board did not match.
-pub(crate) fn read_from_another_board(call: &mut Call, reference: &str) -> Routed {
+pub(crate) fn read_from_another_board(call: &mut Call, session: &Session, reference: &str) -> Routed {
     let found = call.ports.resolve_task_id_ref(json!(reference), json!(null))?;
     if let Some(conflict) = found.get("conflict") {
         return Ok(Some(reply(conflict, 409)));
     }
     let Some(mut got) = call.get(&field(&found, "id"), None)?.filter(|got| !got["task"].is_null()) else { return task_not_found() };
     let board = field(&got["task"], "projectId");
-    let named = call.ports.project_name_of_board(json!(board))?;
-    got["otherProject"] = json!(named.as_str().filter(|n| !n.is_empty()).unwrap_or_else(|| without_hash(&board)));
+    got["otherProject"] = json!(project_name(call, &board)?);
+    if far(call, session, &field(&got["task"], "id")).is_some_and(|card| card.mine) {
+        got["createdHere"] = json!(true);
+    }
     ok(got)
 }
 
@@ -31,7 +111,6 @@ fn without_hash(board: &str) -> &str {
 mod tests {
     use std::sync::Arc;
 
-    use serde_json::{json, Value};
     use topics_server_core::Db;
 
     use super::*;
@@ -49,7 +128,8 @@ mod tests {
         };
         let api = TasksApi::new(Arc::new(Forward { call, db: Db::new(None, []) }));
         let request = Request::default();
-        let reply = read_from_another_board(&mut Call::new(&api, &request), "abc").unwrap().unwrap();
+        let session = Session { project_id: "beta-1a2b3c".into(), actor: "agent".into(), topic_id: None };
+        let reply = read_from_another_board(&mut Call::new(&api, &request), &session, "abc").unwrap().unwrap();
         (reply.status, String::from_utf8(reply.body).unwrap())
     }
 
