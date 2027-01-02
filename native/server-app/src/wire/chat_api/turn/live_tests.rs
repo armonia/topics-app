@@ -150,6 +150,29 @@ async fn an_answer_that_comes_after_the_close_stays_on_the_row_under_the_cut() {
     assert!(blocks.contains("Response timed out") && blocks.contains("The words that came late."), "{blocks}");
 }
 
+/// A refusal went down as an empty answer: the chat did not say why, and the card sent the same
+/// words again, five times over. What the reader has of a cut answer names the cut too.
+/// @covers CHAT-INT-01
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_refused_or_cut_turn_says_so_and_keeps_its_own_end() {
+    for (name, said, end, words) in [
+        ("live-refusal", "", json!({ "end": "refusal", "cause": "refusal", "detail": "flagged" }), "Richiesta rifiutata dal modello: flagged"),
+        ("live-too-long", "Half an ans", json!({ "end": "max_tokens" }), "Risposta tagliata"),
+    ] {
+        let (app, _fake) = with_fake(name).await;
+        let mut turn = silent_turn(&app, 600_000, 600_000);
+        if !said.is_empty() {
+            turn.on_event(ProviderEvent::TextDelta(said.into()));
+        }
+        turn.on_event(ProviderEvent::Done(json!({ "result": said, "turnEnd": end })));
+        let recorded = app.services.get::<crate::wire::chat::TurnEnds>().read("topic:b").expect("an end").0;
+        assert_eq!(recorded["end"], end["end"], "{name}: {recorded}");
+        let blocks = app.ctx.db.read_blocking(|db| db.query_row("SELECT blocks FROM messages WHERE session_key = 'topic:b' AND role = 'assistant'", [], |r| r.get(0))).expect("blocks");
+        let blocks = topics_server_db::decode_col(&blocks).expect("readable").unwrap_or_default();
+        assert!(blocks.contains(words), "{name}: {blocks}");
+    }
+}
+
 /// After a restart a message sent again was picked up a second time: two streams on one row.
 /// The provider spoke to the second; the first heard nothing, and when the process went idle
 /// it wrote its timeout over the answer.

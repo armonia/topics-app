@@ -71,7 +71,7 @@ pub fn resume_prompt(task_id: &str, human_message: &str, has_bar: bool, clock_li
         if message.is_empty() { "(no text, carry on with your own judgement)".to_string() } else { message.to_string() },
         String::new(),
         format!("Before you resume, run get_task(task_id=\"{task_id}\"): the human may have added steps, or comments on steps, while you were stopped. Open steps = your work (close them with status=\"done\")."),
-        format!("Carry on with the work. On delivery, BEFORE moving to review, ALWAYS write a summary comment for THIS turn with comment_task (1-2 sentences: what you did now, where to look \u{2014} or \"nothing new\" with the reason). THEN update_task(task_id=\"{task_id}\", status=\"review\"). Without a comment from this turn the server refuses the review."),
+        format!("Carry on with the work. On delivery call update_task(task_id=\"{task_id}\", status=\"review\", summary=<what you did now and where to look \u{2014} or \"nothing new\" with the reason>): the summary enters the thread by itself, write no comment that repeats it. Without it the server refuses the review."),
         REVIEW_CARD_RULE.to_string(),
     ];
     if has_bar {
@@ -90,7 +90,7 @@ pub fn continue_nudge(task_id: &str, last_chance: bool) -> String {
     if last_chance {
         return [
             format!("LAST TURN on `{task_id}`: do not start new work and do not keep investigating."),
-            format!("Deliver NOW what you have \u{2014} get_task(task_id=\"{task_id}\"), then ONE summary comment with comment_task (the plan if this is plan-first, or the partial state/result: what you did, what is missing), then update_task(task_id=\"{task_id}\", status=\"review\")."),
+            format!("Deliver NOW what you have \u{2014} get_task(task_id=\"{task_id}\"), then update_task(task_id=\"{task_id}\", status=\"review\", summary=<the partial state/result: what you did, what is missing>). If this is plan-first, put the plan in a comment_task before it."),
             "If you do not deliver, the task is handed to the human as it is anyway: better that you deliver it with a clear summary.".to_string(),
         ]
         .join("\n");
@@ -98,7 +98,7 @@ pub fn continue_nudge(task_id: &str, last_chance: bool) -> String {
     [
         "Your previous turn on this task was interrupted \u{2014} no fault of yours, the work done so far is valid.".to_string(),
         format!("Resume where you were: get_task(task_id=\"{task_id}\") to review your steps and the comments, mark done the steps you already completed, then continue ONLY the remaining work (do not start over)."),
-        format!("As soon as you have a plan or a valid partial result, deliver it IMMEDIATELY (do not wait to finish everything): ONE summary comment with comment_task, then update_task(task_id=\"{task_id}\", status=\"review\")."),
+        format!("As soon as you have a plan or a valid partial result, deliver it IMMEDIATELY (do not wait to finish everything): update_task(task_id=\"{task_id}\", status=\"review\", summary=<what is done, what is missing>)."),
     ]
     .join("\n")
 }

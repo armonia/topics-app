@@ -379,6 +379,15 @@ anteprima e la stessa pulizia della cartella di lavoro di una consegnata a turno
 - **THEN** its kickoff explicitly requires `get_task` and reading the full discussion before planning or modifying files
 - **AND** the saved human feedback remains available through that tool without duplicating the entire thread in the kickoff.
 
+#### Scenario: a card nobody has written on starts without reading its thread
+- **GIVEN** a task whose thread holds only the board's own rows (status moves, service notes)
+- **WHEN** it is dispatched
+- **THEN** its kickoff says there is nothing else to read, and does not ask for `get_task`
+
+#### Scenario: the delivery summary is the only closing comment
+- **WHEN** an agent is told how to deliver, at the kickoff, at a resume or after an interruption
+- **THEN** it is told that `summary` enters the thread by itself, and is not asked for a comment that repeats it
+
 ### Requirement: KANBAN-06 — Feed globale multiprogetto via MCP
 
 > Promoted verbatim from `openspec/changes/kanban-agent-authoring/`. It ships: `scope: 'project' | 'all'` is an argument of the MCP `list_tasks` tool (`server/mcp/topics-mcp-server.ts:261`), covered by BOARD-07 and BOARD-19.

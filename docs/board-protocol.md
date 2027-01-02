@@ -206,9 +206,10 @@ queste regole.
 
 1. **Consegna = lavoro COMMITTATO sul branch.** Non "implementato": committato. Il
    server rifiuta il passaggio in `review` con worktree sporco (`review_needs_commit`,
-   409 in `server/routes/tasks.ts`). Una consegna è: commit sul branch del task + UN
-   commento di sintesi nel thread + spostamento in `review` fatto DALL'AGENTE
-   (`update_task(status="review")`). L'umano approva; l'agente non porta mai a `done`.
+   409 in `server/routes/tasks.ts`). Una consegna è: commit sul branch del task +
+   spostamento in `review` fatto DALL'AGENTE (`update_task(status="review", summary=…)`).
+   Il `summary` entra da solo nel thread: un commento che lo ripete è un giro di
+   modello in più. L'umano approva; l'agente non porta mai a `done`.
 
    La consegna può portare una domanda per la persona: `human_ask` = cosa deve
    guardare o decidere, insieme alla consegna. **Una domanda per una

@@ -69,6 +69,11 @@ pub(crate) fn evidence_folder_line(dir: &str) -> String {
     format!("- EVIDENCE FOLDER: screenshots, comparisons, frames and temporary files go in {dir} (create it). Closing the card removes it; attached files are kept.")
 }
 
+/// Only the board's own rows (status moves, service notes): reading them costs a model round and says nothing.
+fn thread_is_silent(comments: &[Value]) -> bool {
+    comments.iter().all(|c| matches!(c.get("kind").and_then(Value::as_str), Some("status" | "service")) && c.get("media").and_then(Value::as_array).is_none_or(Vec::is_empty))
+}
+
 /// The task's text framed as DATA, shared by both kickoffs: the guard against
 /// an instruction hidden in a title or a description.
 fn framing(task: &Task, facts: &KickoffFacts, opening: String) -> Vec<String> {
@@ -88,7 +93,11 @@ fn framing(task: &Task, facts: &KickoffFacts, opening: String) -> Vec<String> {
         parts.push(facts.bar_line.clone().unwrap_or_default());
     }
     parts.push("------------".into());
-    parts.push(format!("Before planning or modifying files, call get_task(task_id=\"{id}\") and read its full discussion, including the latest human feedback and prior delivery. A new session does not imply a new brief."));
+    parts.push(if thread_is_silent(&facts.comments) {
+        "Nobody has written on this card yet: all there is to read is above, so start without calling get_task.".into()
+    } else {
+        format!("Before planning or modifying files, call get_task(task_id=\"{id}\") and read its full discussion, including the latest human feedback and prior delivery. A new session does not imply a new brief.")
+    });
     // The open subtasks are this task's checklist: without this block the agent does not see them.
     let open: Vec<&Value> = facts.children.iter().filter(|c| c.get("status").and_then(Value::as_str) != Some("done")).collect();
     if !open.is_empty() {
@@ -176,7 +185,7 @@ pub fn render_kickoff(task: &Task, facts: &KickoffFacts) -> String {
     say("- SELF-CONTAINED DELIVERY: the reviewer decides from the task alone: full texts PASTED in the comment (a draft email is not described), artefacts as files, pages as tabs; if you ask 'do you confirm X?' they must see X. The summary follows the five review-card fields below.");
     say(PREVIEW_KICKOFF_LINE);
     say(&format!("- {}", board(facts, "commentAudienceRule")));
-    say("- On delivery, BEFORE moving to review: ONE summary comment with comment_task for THIS turn. The server refuses the review if you have not commented in this turn.");
+    say("- On delivery the `summary` of update_task enters the thread by itself: write NO summary comment of your own. comment_task is only for what a summary does not carry: files, the land option below, a full text to approve.");
     if text(task, "bar").is_some() {
         say(&format!("- {}", board(facts, "acceptanceBarRule")));
     }
@@ -389,5 +398,21 @@ mod tests {
         let attempt = super::render_fanout_kickoff(&task, &facts, 1, 2);
         assert!(attempt.contains("DO NOT TOUCH topics/trial:") && attempt.contains("`git rebase topics/trial`"), "{attempt}");
         assert!(!attempt.contains("origin/main"), "{attempt}");
+    }
+
+    /// A round spent on an empty thread, and a comment that repeats the summary, are paid by every card.
+    /// @covers KANBAN-05
+    #[test]
+    fn a_silent_thread_is_not_read_and_the_summary_is_the_only_closing_comment() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("c1", "p", json!({}));
+            let rows = |kind: &str, media: serde_json::Value| vec![json!({ "id": "r", "author": "x", "kind": kind, "content": "todo", "media": media })];
+            for (kind, media, read) in [("status", json!(null), false), ("service", json!([]), false), ("comment", json!(null), true), ("service", json!(["/a.png"]), true)] {
+                fake.state().comments.insert("c1".into(), rows(kind, media));
+                let text = engine.build_kickoff(&fake.card("c1"));
+                assert_eq!(text.contains("call get_task(task_id="), read, "{kind}");
+                assert!(!text.contains("ONE summary comment"), "{kind}");
+            }
+        });
     }
 }
