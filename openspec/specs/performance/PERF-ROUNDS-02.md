@@ -11,6 +11,8 @@ ask again a question whose every input is the one of the round before.
   day at most. A card with no commit is always asked again: there the audit withdraws
   an accusation. What is skipped only stays accused: it is never told as landed.
 - The status of a repository that no window shows is computed once a minute at most.
+- The health list, twice a minute, reads only the memory cards whose file changed its date
+  or its size. A card written in the last two seconds is always read again.
 
 On 1/1/2027, with the server at a third of a core, the beat of the dispatcher took 3.7
 points of it, and the audit was at work for 12 minutes out of 31 to judge the same 109
@@ -34,3 +36,8 @@ deliveries against the same main.
 #### Scenario: a project no window shows
 - **GIVEN** a repository whose files keep changing, shown by no window
 - **THEN** its status is computed once a minute at most, and at once when a window asks for it
+
+#### Scenario: memory cards nobody wrote
+- **GIVEN** the cards of every project, read once
+- **WHEN** the health list asks for them again
+- **THEN** only the files written since are read, and a card whose file is gone is not shown
