@@ -76,3 +76,28 @@ async fn a_shell_that_opened_a_port_is_not_work_of_its_chat() {
     super::host::guard(&fleet.host.listen).insert(id, vec![port]);
     assert_eq!(tokio::task::block_in_place(held), 0, "a server is not");
 }
+
+/// The panel asks for ports every 15 seconds: opening it wakes the detector, staying open does not.
+///
+/// @covers PROC-PANEL-01
+#[tokio::test(flavor = "multi_thread")]
+async fn the_panel_wakes_the_detector_when_it_opens_not_at_every_request() {
+    let (_at, app) = built("panel-opens").await;
+    let fleet = app.services.get::<Installed>().0.clone();
+    let woken = || async { tokio::time::timeout(Duration::from_millis(50), fleet.detect_now.notified()).await.is_ok() };
+    ask(&app, "GET", "/api/scripts", json!({}), false).await;
+    assert!(!woken().await, "a list without ports is not the panel");
+    let (status, _) = ask(&app, "GET", "/api/scripts?ports=1", json!({}), false).await;
+    assert_eq!(status, 200);
+    assert!(woken().await, "the panel opens");
+    ask(&app, "GET", "/api/scripts?ports=1", json!({}), false).await;
+    assert!(!woken().await, "the same panel asks again");
+
+    let opened = topics_server_core::js::now_ms();
+    for round in 1..=8 {
+        fleet.panel_asked(opened + round * 15_000);
+        assert!(!woken().await, "still open at its round {round}");
+    }
+    fleet.panel_asked(opened + 8 * 15_000 + 60_000);
+    assert!(woken().await, "closed for a minute, then opened again");
+}

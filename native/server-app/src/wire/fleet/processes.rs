@@ -16,7 +16,7 @@ mod wake;
 mod terminals;
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicI64;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use axum::Router;
@@ -40,6 +40,20 @@ struct Fleet {
     /// Somebody looks at the panel until this instant: the detector runs fast.
     interested_until: AtomicI64,
     detect_now: tokio::sync::Notify,
+}
+
+/// How long after its last request the panel still counts as open. It asks every 15 seconds:
+/// with a window of as much, every request looked like the panel opening.
+const VIEW_OPEN_MS: i64 = 40_000;
+
+impl Fleet {
+    /// The panel asked for ports at `now`. Opening it wakes the detector; while it stays open
+    /// the detector keeps its own pace, which slows down as long as nothing changes.
+    fn panel_asked(&self, now: i64) {
+        if self.interested_until.swap(now + VIEW_OPEN_MS, Ordering::Relaxed) <= now {
+            self.detect_now.notify_one();
+        }
+    }
 }
 
 /// The registry's own handle, for the routes this wiring builds.

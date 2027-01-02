@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -29,7 +28,6 @@ use crate::wire::chat_around::person::headers_of;
 use crate::App;
 
 const SCRIPTS_CACHE_MS: i64 = SCRIPTS_CACHE_TTL as i64;
-const VIEW_OPEN_MS: i64 = 15_000;
 
 #[derive(Clone)]
 struct State {
@@ -690,9 +688,7 @@ async fn command_run(ctx: Ctx, state: State, session: String, headers: HeaderMap
 async fn list_scripts(state: State, query: Option<String>) -> Response {
     let with_ports = query_of(query).get("ports").is_some_and(|p| p == "1");
     if with_ports {
-        // Somebody looks at the panel: the detection goes back to full cadence.
-        state.fleet.interested_until.store(js::now_ms() + VIEW_OPEN_MS, Ordering::Relaxed);
-        state.fleet.detect_now.notify_one();
+        state.fleet.panel_asked(js::now_ms());
     }
     blocking(move || {
         if let Some((data, at, ports)) = state.commands().cached_response() {
