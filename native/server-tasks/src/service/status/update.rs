@@ -6,7 +6,7 @@ use topics_server_core::js;
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::rusqlite::{params_from_iter, ToSql};
 
-use super::{reread, sql_number, sql_text};
+use super::{parked_wait::Parking, reread, sql_number, sql_text};
 use crate::api::*;
 use crate::pure::board_base::missing_review_card_fields;
 use crate::pure::board_base::{FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
@@ -283,6 +283,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     let dispatch_state = text(&row, "dispatch_state");
     let chip = dispatch_state.as_deref();
 
+    let parking = Parking::read(args, &row, to)?;
     if let Some(to) = to {
         if !STATUSES.contains(&to) {
             return Err(invalid(format!("invalid status \"{to}\"")));
@@ -735,6 +736,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     }
     if let Some(to) = to.filter(|t| *t != current) {
         log_status(svc, task_id, &current, to, by, args.status_reason.as_deref(), origin);
+        parking.note(svc, &row);
     }
     if to == Some("review") {
         svc.ports.promote_review_preview(svc.db, task_id);

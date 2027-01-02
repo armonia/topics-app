@@ -56,7 +56,9 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
  */
 const asBun = (text: string) => {
   const added = / If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told\./g;
-  return text.replace(added, "");
+  // Rust only as well: why a card changes column (`parked_wait_needs_reason`).
+  const reason = /,"reason":\{"type":"string","description":"Why the card changes column[^"]*"\}/g;
+  return text.replace(added, "").replace(reason, "");
 };
 
 /** What the server answered to each question of a port, by its arguments. */
