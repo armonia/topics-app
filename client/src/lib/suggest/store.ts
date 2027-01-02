@@ -34,7 +34,12 @@ export const reviewKeyOfBlock = (sessionKey: string, text: string) => `suggest-c
 
 const plain = (s: string) => s.replace(/\r\n?/g, '\n');
 export const freshReview = (text: string): Review => ({ original: plain(text), text: plain(text), notes: [], updatedAt: 0 });
-export const hasSuggestions = (r: Review) => r.text !== r.original || r.notes.length > 0;
+/** The notes, the one still being written among them: words typed are never left behind. */
+export function allNotes({ notes, pending }: Pick<Review, 'notes' | 'pending'>): Note[] {
+  const note = pending?.note.trim();
+  return note ? [...notes, { ...pending!, note }] : notes;
+}
+export const hasSuggestions = (r: Review) => r.text !== r.original || allNotes(r).length > 0;
 
 function readLocal(key: string): Review | null {
   try {
@@ -76,6 +81,8 @@ export function saverFor(key: string): Saver {
 
 function newSaver(key: string) {
   let value: Review | null = null;
+  /** The last one written, sent or not. */
+  let latest: Review | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let onDevice = true;
   let state: SaveState = 'saved';
@@ -98,6 +105,20 @@ function newSaver(key: string) {
   };
   onDraftFlush((leaving) => { if (value) void send(leaving); });
 
+  const save = (review: Review) => {
+    value = latest = review;
+    const raw = JSON.stringify(review);
+    try {
+      writeTypedText(raw.length, () => localStorage.setItem(key, raw));
+      onDevice = true;
+    } catch {
+      onDevice = false;
+    }
+    report('saving');
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => { void send(); }, SAVE_AFTER_MS);
+  };
+
   return {
     /** `hear` gets how far the last change got, starting from now. */
     listen(hear: (state: SaveState) => void) {
@@ -105,18 +126,13 @@ function newSaver(key: string) {
       hear(state);
       return () => { listeners.delete(hear); };
     },
-    save(review: Review) {
-      value = review;
-      const raw = JSON.stringify(review);
-      try {
-        writeTypedText(raw.length, () => localStorage.setItem(key, raw));
-        onDevice = true;
-      } catch {
-        onDevice = false;
-      }
-      report('saving');
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => { void send(); }, SAVE_AFTER_MS);
+    save,
+    /**
+     * The chat did not take the delivery of `sentAt`: its mark goes. The answer
+     * can come after the text was opened again and written in: that one stays.
+     */
+    unsend(sentAt: number) {
+      if (latest?.sentAt === sentAt) save({ ...latest, sentAt: null, updatedAt: Date.now() });
     },
     flush: () => send(),
   };

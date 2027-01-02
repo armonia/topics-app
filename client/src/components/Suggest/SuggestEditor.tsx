@@ -15,7 +15,7 @@ import { useRefMirror } from '../../hooks/useRefMirror';
 import { useTopics } from '../../contexts/TopicsContext';
 import { Menu } from '../Shared/Menu';
 import { appToast } from '../../state/appToast';
-import { hasSuggestions, loadReview, saverFor, type Review, type SaveState } from '../../lib/suggest/store';
+import { allNotes, hasSuggestions, loadReview, saverFor, type Review, type SaveState } from '../../lib/suggest/store';
 import { deliveryText } from '../../lib/suggest/delivery';
 import { deliver, type DeliveryTarget } from '../../lib/suggest/deliver';
 import type { Note } from '../../lib/suggest/corrections';
@@ -167,37 +167,39 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
     setFloat(null);
   };
 
-  const putNotes = (notes: Note[]) => {
+  const putNotes = (notes: Note[], pending: Note | null) => {
     viewRef.current?.dispatch({ effects: setNotes.of(notes) });
-    commit({ notes, pending: null, sentAt: null });
+    commit({ notes, pending, sentAt: null });
     setFloat(null);
   };
 
   const startNote = (f: Extract<Float, { kind: 'offer' }>) => {
     const view = viewRef.current;
-    if (!view) return;
-    commit({ pending: { from: f.from, to: f.to, quote: view.state.sliceDoc(f.from, f.to), note: '' } });
+    const current = reviewRef.current;
+    if (!view || !current) return;
+    // A note still half written is filed, not replaced.
+    putNotes(allNotes(current), { from: f.from, to: f.to, quote: view.state.sliceDoc(f.from, f.to), note: '' });
     // The words are held in `pending`: the field opens under the text.
     view.dispatch({ selection: { anchor: f.to } });
-    setFloat(null);
   };
 
   const addNote = () => {
-    const pending = reviewRef.current?.pending;
-    if (!pending?.note.trim()) return;
-    putNotes([...reviewRef.current!.notes, { ...pending, note: pending.note.trim() }]);
+    const current = reviewRef.current;
+    if (current?.pending?.note.trim()) putNotes(allNotes(current), null);
   };
 
   const send = () => {
     const current = reviewRef.current;
     if (!current) return;
-    const message = deliveryText(current.original, current.text, current.notes, tr, file);
+    const notes = allNotes(current);
+    const message = deliveryText(current.original, current.text, notes, tr, file);
     const went = deliver(target, message, topics);
     if (!went) { appToast.error(tr('suggest.noChat')); return; }
-    commit({ sentAt: Date.now(), pending: null });
+    const sentAt = Date.now();
+    commit({ notes, sentAt, pending: null });
     void saver.flush();
     const back = () => {
-      commit({ sentAt: null });
+      saver.unsend(sentAt);
       appToast.error(tr('suggest.notSent'));
     };
     void went.sent.then((ok) => { if (!ok) back(); }, back);
@@ -259,7 +261,7 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
           {float.kind === 'read' && review.notes[float.index] && (
             <div className="px-3 py-1 text-prose">
               <p className="whitespace-pre-wrap break-words">{review.notes[float.index]!.note}</p>
-              <button type="button" className={QUIET} onClick={() => putNotes(review.notes.filter((_, i) => i !== float.index))}>{tr('suggest.removeNote')}</button>
+              <button type="button" className={QUIET} onClick={() => putNotes(review.notes.filter((_, i) => i !== float.index), review.pending ?? null)}>{tr('suggest.removeNote')}</button>
             </div>
           )}
         </Menu>
@@ -276,7 +278,7 @@ export function SuggestEditor({ reviewKey, text, target, file, onClose }: Props)
             value={review.pending.note}
             rows={2}
             className="w-full rounded-md border border-app-border bg-transparent p-2 text-prose"
-            onChange={(e) => commit({ pending: { ...review.pending!, note: e.target.value } })}
+            onChange={(e) => commit({ pending: { ...review.pending!, note: e.target.value }, sentAt: null })}
           />
           <div className="flex justify-end gap-1">
             <button type="button" className={QUIET} onClick={() => commit({ pending: null })}>{tr('suggest.cancel')}</button>
