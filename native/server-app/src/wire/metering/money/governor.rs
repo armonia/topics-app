@@ -11,6 +11,7 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_core::{dirs, js};
 use topics_server_fleet::machine::{cpu, host};
 use topics_server_fleet::nodes::mem_signal::MemSignal;
+use topics_server_native_agent::chat_procs::started_of;
 use topics_server_metering::api::{signal_process_tree, Fleet, Signal};
 use topics_server_metering::machine::governor::FreezableRun;
 use topics_server_metering::machine::heat::HeatRow;
@@ -217,8 +218,13 @@ fn continue_pid(pid: i64) -> Result<(), String> {
     Err("gone".into())
 }
 
-/// `readStartTimes`: `ps -o lstart=` of each pid.
-pub(super) fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
+/// Which process each pid is, as the freezer's ledger writes it and a boot compares it.
+/// On Linux the mark of the kernel: with the time `ps` tells, a correction of the clock
+/// made a stopped command another process, and nobody continued it.
+pub(in crate::wire) fn start_times(pids: &[i64]) -> Option<HashMap<i64, String>> {
+    if cfg!(target_os = "linux") {
+        return Some(pids.iter().filter_map(|pid| Some((*pid, started_of(u32::try_from(*pid).ok()?)?))).collect());
+    }
     let list = pids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
     let answer = capture_with_deadline(&["/bin/ps", "-o", "pid=,lstart=", "-p", &list], 4_000, &[("LC_ALL", "C")])?;
     Some(parse_start_times(&answer.text))
@@ -339,5 +345,38 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[&12], "Mon Jan  5 10:00:00 2026");
         assert!(cargo_is_shared(None) && cargo_is_shared(Some("odd")) && !cargo_is_shared(Some(" Per-Worktree ")));
+    }
+
+    /// What the governor writes of a command it stops is what the guard of that command reads:
+    /// in other words, a command whose server died would stay stopped.
+    ///
+    /// @covers PROC-CLOCK-02
+    #[cfg(unix)]
+    #[test]
+    fn the_guard_of_a_paused_command_knows_what_the_governor_wrote() {
+        use std::os::unix::process::CommandExt;
+        use std::process::Command;
+        use std::time::Duration;
+        use topics_server_agents_around::terminals::swap_freeze_ledger::start_thaw_guard;
+
+        let state = |pid: u32| String::from_utf8_lossy(&Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap().stdout).trim().to_string();
+        let dir = std::env::temp_dir().join(format!("governor-guard-{}", std::process::id()));
+        let mut child = Command::new("sleep").arg("60").process_group(0).spawn().unwrap();
+        let pid = i64::from(child.id());
+        let mark = start_times(&[pid]).unwrap().remove(&pid).expect("a live process has a mark");
+        assert_eq!(start_times(&[pid]).unwrap().get(&pid), Some(&mark), "the same at every look");
+        assert!(Command::new("kill").args(["-STOP", &pid.to_string()]).status().unwrap().success());
+        let runs_within = |tries: usize| (0..tries).any(|_| !state(child.id()).starts_with('T') || { std::thread::sleep(Duration::from_millis(50)); false });
+        std::thread::sleep(Duration::from_millis(200));
+
+        start_thaw_guard(&dir, "other", &[LedgerPidRef { pid, lstart: format!("{mark}0") }], std::process::id(), 0).unwrap();
+        let taken_for_ours = runs_within(40);
+        start_thaw_guard(&dir, "ours", &[LedgerPidRef { pid, lstart: mark }], std::process::id(), 0).unwrap();
+        let continued = runs_within(200);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!taken_for_ours, "a process that is not the recorded one was continued");
+        assert!(continued, "still stopped: the guard did not know it");
     }
 }

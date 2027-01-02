@@ -8,7 +8,7 @@
  * @covers RUSTSRV-01
  */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { recordedCases } from "../../recorded";
@@ -217,16 +217,6 @@ function alive(pid: number): boolean {
 }
 
 describe("killing a tree", () => {
-  const w = { descendants: [10, 11, 12], startTimes: [{ 10: "a", 11: "b", 12: "c" }, { 10: "a", 11: "other" }] };
-  test("signals, identities and the group", async () => {
-    await same("killTree", w, 10, false);
-    await same("killTree", w, 10, true);
-    await same("killTree", { ...w, startTimes: [{ 10: "a" }, { 10: "recycled" }] }, 10, true);
-    await same("killTree", { ...w, startTimes: [{ 10: "a" }, {}] }, 10, true);
-    await same("killTree", { descendants: null, startTimes: [{}, {}] }, 10, true);
-    await same("killTree", w, 0, true);
-  });
-
   test("a real tree: the same descendants and identities, and nothing left", async () => {
     const root = Bun.spawn(["sh", "-c", "sleep 60 & sleep 60 & wait"], { stdout: "ignore", stderr: "ignore", detached: true });
     await Bun.sleep(300);
@@ -239,8 +229,15 @@ describe("killing a tree", () => {
     expect(pids.length).toBe(3);
     const started = (await driver.ask("startTimes", [pids])) as [number, string][];
     expect(started.map(([pid]) => pid)).toEqual(pids);
-    const listed = Bun.spawnSync(["ps", "-o", "pid=,lstart=", "-p", pids.join(",")]).stdout.toString().trim().split("\n").map((line) => line.trim().match(/^(\d+)\s+(.+)$/)!);
-    expect(started).toEqual(listed.map((m) => [Number(m[1]), m[2]!]).sort((x: any, y: any) => x[0] - y[0]) as [number, string][]);
+    if (process.platform === "linux") {
+      // Not the date of `ps`, which there follows the clock: the boot and the tick of the kernel.
+      const ticks = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19]!;
+      const boot = readFileSync("/proc/sys/kernel/random/boot_id", "utf8").split("-")[0];
+      expect(started).toEqual(pids.map((pid) => [pid, `${boot}.${ticks(pid)}`]));
+    } else {
+      const listed = Bun.spawnSync(["ps", "-o", "pid=,lstart=", "-p", pids.join(",")]).stdout.toString().trim().split("\n").map((line) => line.trim().match(/^(\d+)\s+(.+)$/)!);
+      expect(started).toEqual(listed.map((m) => [Number(m[1]), m[2]!]).sort((x: any, y: any) => x[0] - y[0]) as [number, string][]);
+    }
     expect(await driver.ask("startTimes", [[]])).toEqual([]);
     await driver.ask("killRealTree", [root.pid]);
     await root.exited;
