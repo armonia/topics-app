@@ -3,15 +3,30 @@
  * small detached shell (`thaw-guard.sh`) that continues it when the owner dies,
  * or after the ten minute cap when the owner is too stuck to do it itself.
  */
-import { appendFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import GUARD_SCRIPT from "./thaw-guard.sh" with { type: "text" };
 import { FREEZE_MAX_MS } from "../../shared/swap-freeze";
 
 export interface GuardRef {
   pid: number;
-  /** `ps -o lstart=` in the C locale. */
+  /** Its start (`startOf`). Empty when nobody could say it: the guard continues the pid all the same. */
   lstart: string;
+}
+
+/**
+ * Which process a pid is, as `started_of` of `turn-host/src/chat_procs.rs` and the guard write
+ * it: neither the clock nor a time zone moves it. Empty when nobody can say.
+ */
+export function startOf(pid: number): string {
+  if (process.platform === "linux") {
+    try {
+      const ticks = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").at(-1)!.split(" ")[19];
+      return ticks ? `${readFileSync("/proc/sys/kernel/random/boot_id", "utf8").split("-")[0]}.${ticks}` : "";
+    } catch { return ""; /* gone */ }
+  }
+  const ps = Bun.spawnSync(["/bin/ps", "-o", "lstart=", "-p", String(pid)], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
+  return ps.stdout.toString().trim().split(/\s+/).join("_");
 }
 
 export interface ThawGuard {
