@@ -115,7 +115,7 @@ export function WorktreesPreview() {
         <button
           type="button"
           data-testid="worktrees-preview-open"
-          disabled={busy}
+          disabled={busy && shown}
           onClick={() => { setShown(true); void load(true); }}
           className="inline-flex items-center gap-1.5 rounded-sm border border-app-border px-2.5 py-1.5 text-compact text-app-text hover:bg-app-hover disabled:opacity-40 coarse:min-h-11"
         >
