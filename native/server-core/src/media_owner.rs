@@ -1,15 +1,25 @@
 //! Who wrote a folder an agent made for itself right under `media/`, outside the
 //! evidence folders. The owner is the chat or card whose evidence folder the
 //! writer has, and its files leave when that one does. The record is a file
-//! inside the folder, so it goes wherever the folder goes.
+//! inside the folder, so it goes wherever the folder goes. It has a line for each
+//! turn that wrote there, `<owner>\t<from>\t<to>` in milliseconds, and one for
+//! whoever only used the folder, `<owner>\tuses`.
 
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MARKER: &str = ".topics-owners";
-/// The `since` of a chat or card that only uses the folder: it keeps the folder
-/// while it is open and has nothing of its own in it.
-pub const READ_ONLY: i64 = i64::MAX;
+const USES: &str = "uses";
+
+/// A chat or card. Without `turns` it only uses the folder: it keeps it while it is
+/// open and has nothing of its own in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Owner {
+    pub key: String,
+    /// When each turn that wrote there began and ended.
+    pub turns: Vec<(i64, i64)>,
+}
 
 /// The folders of `media/` that Topics fills itself: they never get an owner.
 const SYSTEM: [&str; 11] = [
@@ -38,41 +48,70 @@ pub fn loose_folders(media: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Each owner of `folder` once, and since when it writes there (ms).
-pub fn owners(folder: &Path) -> Vec<(String, i64)> {
-    let record = std::fs::read_to_string(folder.join(MARKER)).unwrap_or_default();
-    let mut out: Vec<(String, i64)> = Vec::new();
-    for (key, since) in record.lines().filter_map(|line| line.split_once('\t')).filter_map(|(key, since)| Some((key, since.parse().ok()?))) {
-        match out.iter_mut().find(|(owner, _)| owner == key) {
-            Some(found) => found.1 = found.1.min(since),
-            None => out.push((key.to_string(), since)),
-        }
+fn line_of(line: &str) -> Option<(&str, Option<(i64, i64)>)> {
+    let (key, what) = line.split_once('\t')?;
+    let id = key.strip_prefix("chat-evidence/").or_else(|| key.strip_prefix("card-evidence/"))?;
+    // Two lines run into one have a second `/`.
+    if id.is_empty() || id.contains('/') {
+        return None;
     }
-    out
+    if what == USES {
+        return Some((key, None));
+    }
+    let (from, to) = what.split_once('\t')?;
+    Some((key, Some((from.parse().ok()?, to.parse().ok()?))))
 }
 
-/// The first time an owner wrote stays: what it wrote since then is its own.
-pub fn register(folder: &Path, key: &str, since_ms: i64) -> std::io::Result<()> {
-    use std::io::Write;
-    if owners(folder).iter().any(|(owner, since)| owner == key && *since <= since_ms) {
+/// Each owner of `folder` once. `None` when a line cannot be read: whose it was
+/// nobody knows, so nothing of the folder may go.
+pub fn owners(folder: &Path) -> Option<Vec<Owner>> {
+    let record = match std::fs::read_to_string(folder.join(MARKER)) {
+        Ok(record) => record,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Some(Vec::new()),
+        Err(_) => return None,
+    };
+    // A last line without its end was cut short.
+    if !record.is_empty() && !record.ends_with('\n') {
+        return None;
+    }
+    let mut out: Vec<Owner> = Vec::new();
+    for line in record.lines() {
+        let (key, turn) = line_of(line)?;
+        match out.iter_mut().find(|owner| owner.key == key) {
+            Some(found) => found.turns.extend(turn),
+            None => out.push(Owner { key: key.to_string(), turns: turn.into_iter().collect() }),
+        }
+    }
+    Some(out)
+}
+
+/// One line more, in a single write: turns end together, and half a line hides its
+/// owner. `turn` is `None` for whoever only used the folder.
+pub fn register(folder: &Path, key: &str, turn: Option<(i64, i64)>) -> std::io::Result<()> {
+    if turn.is_none() && owners(folder).is_some_and(|all| all.iter().any(|owner| owner.key == key)) {
         return Ok(());
     }
+    let what = turn.map_or(USES.to_string(), |(from, to)| format!("{from}\t{to}"));
     let mut record = std::fs::OpenOptions::new().create(true).append(true).open(folder.join(MARKER))?;
-    writeln!(record, "{key}\t{since_ms}")
+    record.write_all(format!("{key}\t{what}\n").as_bytes())
 }
 
 pub fn folders_of(media: &Path, key: &str) -> Vec<PathBuf> {
-    loose_folders(media).into_iter().filter(|folder| owners(folder).iter().any(|(owner, _)| owner == key)).collect()
+    let its_own = |folder: &PathBuf| owners(folder).is_some_and(|all| all.iter().any(|owner| owner.key == key));
+    loose_folders(media).into_iter().filter(its_own).collect()
 }
 
-/// When this file got here, by its content or by its birth: a copy that keeps
-/// the original date is still new. A link is asked about itself.
-pub fn written_ms(path: &Path) -> i64 {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
-    let ms = |t: std::io::Result<std::time::SystemTime>| {
-        t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+/// The file was born, and last changed, while one of `owners` was writing there. What a
+/// person put in or touched since is not theirs, and what was there before is not either.
+/// A disk that cannot say when a file was born answers no.
+pub fn wrote(owners: &[Owner], path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    let during = |at: SystemTime| {
+        let Some(ms) = at.duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_millis()).ok()) else { return false };
+        owners.iter().flat_map(|owner| &owner.turns).any(|(from, to)| (*from..=*to).contains(&ms))
     };
-    ms(meta.modified()).max(ms(meta.created()))
+    // A copy that keeps the original date changed last when it was born here.
+    meta.created().is_ok_and(|born| during(born) && meta.modified().is_ok_and(|changed| during(changed.max(born))))
 }
 
 /// Links are not followed.
@@ -93,8 +132,8 @@ fn size_of(dir: &Path) -> u64 {
 pub fn weight_line(evidence_dir: &Path) -> Option<String> {
     let key = owner_key(evidence_dir)?;
     let media = evidence_dir.parent()?.parent()?;
-    let wrote = |folder: &PathBuf| owners(folder).iter().any(|(owner, since)| *owner == key && *since != READ_ONLY);
-    let folders = std::iter::once(evidence_dir.to_path_buf()).chain(folders_of(media, &key).into_iter().filter(wrote));
+    let wrote = |folder: &PathBuf| owners(folder).is_some_and(|all| all.iter().any(|owner| owner.key == key && !owner.turns.is_empty()));
+    let folders = std::iter::once(evidence_dir.to_path_buf()).chain(loose_folders(media).into_iter().filter(wrote));
     let mut weighed: Vec<(u64, PathBuf)> = folders.map(|dir| (size_of(&dir), dir)).collect();
     let total: u64 = weighed.iter().map(|(bytes, _)| bytes).sum();
     if total < HEAVY {
@@ -124,15 +163,33 @@ mod tests {
         std::fs::create_dir_all(&evidence).unwrap();
         std::fs::create_dir_all(&loose).unwrap();
         std::fs::create_dir_all(at.join("media/browser")).unwrap();
-        register(&loose, "chat-evidence/t", 5).unwrap();
-        register(&loose, "chat-evidence/t", 9).unwrap();
-        assert_eq!(owners(&loose), [("chat-evidence/t".to_string(), 5)]);
+        register(&loose, "chat-evidence/t", None).unwrap();
+        register(&loose, "chat-evidence/t", Some((5, 7))).unwrap();
+        register(&loose, "chat-evidence/t", None).unwrap();
+        register(&loose, "chat-evidence/t", Some((9, 9))).unwrap();
+        assert_eq!(owners(&loose), Some(vec![Owner { key: "chat-evidence/t".into(), turns: vec![(5, 7), (9, 9)] }]));
         assert_eq!(loose_folders(&at.join("media")), std::slice::from_ref(&loose));
         assert_eq!(weight_line(&evidence), None);
         // Sparse: the length is what counts, no gigabyte is written.
         std::fs::File::create(loose.join("raw.mov")).unwrap().set_len(3 * HEAVY).unwrap();
         let said = weight_line(&evidence).unwrap();
         assert!(said.contains("about 3 GB") && said.contains("renders (3 GB)"), "{said}");
+        let _ = std::fs::remove_dir_all(&at);
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_read_hides_an_owner_and_the_record_says_nothing() {
+        let at = std::env::temp_dir().join(format!("media-owner-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        assert_eq!(owners(&at), Some(Vec::new()), "no record, no owner");
+        let good = "chat-evidence/a\t1\t2\n";
+        for broken in ["chat-evidence/b", "chat-evidence/b\n", "chat-evidence/b\tus\n", "chat-evidence/b\t1\n", "chat-evidence/b\t1\t2", "chat-evidence/bchat-evidence/c\t1\t2\n", "\0\0\0\n", "\n"] {
+            std::fs::write(at.join(MARKER), format!("{good}{broken}")).unwrap();
+            assert_eq!(owners(&at), None, "{broken:?}");
+        }
+        std::fs::write(at.join(MARKER), format!("{good}chat-evidence/b\tuses\n")).unwrap();
+        assert_eq!(owners(&at).unwrap().len(), 2);
         let _ = std::fs::remove_dir_all(&at);
     }
 }

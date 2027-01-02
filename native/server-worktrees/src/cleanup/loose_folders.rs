@@ -1,20 +1,26 @@
 //! The folders an agent makes right under `media/`: at the end of a turn the ones
 //! it wrote get an owner (`topics_server_core::media_owner`), and when that chat
-//! or card is over, what it wrote there goes to the Trash. What it showed, what
-//! anybody else cites and what the machine starts on its own stays in place.
+//! or card is over, what it wrote there goes to the Trash. In doubt a file stays:
+//! only a write the command itself shows makes an owner (`shell_writes.rs`), and
+//! what it showed or spoke of, what anybody else cites, what a person put there and
+//! what the machine starts on its own are left in place.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
 use topics_server_core::chat_evidence::{evidence_folder_of_chat, sessions_writing_into};
+use topics_server_core::media_owner::{self, Owner};
 use topics_server_core::rusqlite::{self, params, types::Value as SqlValue, OptionalExtension};
-use topics_server_core::{dirs, js, media_owner};
+use topics_server_core::{dirs, js};
+use topics_server_files::paths;
 
 use super::card_close::CardCloser;
 use super::chat_evidence::{files_under, kept_of_loose, unpacked};
 use super::disk::inside;
 use super::process_cwds::refuses_to_move;
+use super::shell_writes::{at_home, written_by};
 
 /// An owner that was already over when its turn ended: the host closes it again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,12 +29,43 @@ pub enum ClosedOwner {
     Chat(String),
 }
 
-/// What the tool calls of one turn were asked and what they answered.
+/// The tools that write the file they name; whatever has a `command` is a shell.
+const FILE_TOOLS: [&str; 6] = ["write_file", "edit_file", "Write", "Edit", "MultiEdit", "NotebookEdit"];
+
+/// What one turn did, as its stored rows say.
 #[derive(Default)]
 struct Turn {
-    since_ms: i64,
+    /// From its first call to the end of its last one, in ms.
+    span: Option<(i64, i64)>,
+    /// What its calls wrote, as far as their own words say.
+    wrote: Vec<PathBuf>,
+    /// What its calls were asked.
     asked: String,
-    answered: String,
+}
+
+impl Turn {
+    fn add(&mut self, call: &Value, home: &str) {
+        let Some(name) = call["name"].as_str() else { return };
+        let args = &call["args"];
+        strings(args, &mut self.asked);
+        let one_of = |keys: &[&str]| keys.iter().find_map(|key| args[*key].as_str());
+        let wrote = match one_of(&["command", "cmd"]) {
+            Some(command) => written_by(command, one_of(&["cwd", "workdir"]), home),
+            None if FILE_TOOLS.contains(&name) && call["status"] != "error" => one_of(&["path", "file_path", "notebook_path"]).map(|path| at_home(path, home)).into_iter().collect(),
+            None => Vec::new(),
+        };
+        // The file may be gone again: the folders above it still say where it was.
+        self.wrote.extend(wrote.into_iter().map(PathBuf::from).map(|path| paths::real_for_new_entry(&path).unwrap_or(path)));
+        if let (Some(from), Some(to)) = (call["startedAt"].as_i64(), call["endedAt"].as_i64()) {
+            let (first, last) = self.span.unwrap_or((from, to));
+            self.span = Some((first.min(from), last.max(to)));
+        }
+    }
+
+    fn wrote_in(&self, folder: &Path) -> bool {
+        let real = paths::real_or_same(folder);
+        self.wrote.iter().any(|path| paths::is_inside(path, &real))
+    }
 }
 
 fn strings(value: &Value, into: &mut String) {
@@ -43,6 +80,10 @@ fn strings(value: &Value, into: &mut String) {
     }
 }
 
+fn name_of(folder: &Path) -> String {
+    folder.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 /// `media/<name>` as a whole name: `media/shots2` is another folder.
 fn mentions(text: &str, name: &str) -> bool {
     let needle = format!("media/{name}");
@@ -54,51 +95,25 @@ fn mentions(text: &str, name: &str) -> bool {
     })
 }
 
-/// A file in it arrived since then. The folder's own date says nothing: the
-/// record of another owner changes it.
-fn changed_since(dir: &Path, since_ms: i64) -> bool {
-    let Ok(entries) = std::fs::read_dir(dir) else { return false };
-    entries.flatten().any(|e| {
-        let path = e.path();
-        match e.file_type() {
-            Ok(kind) if kind.is_dir() => changed_since(&path, since_ms),
-            _ => e.file_name() != media_owner::MARKER && media_owner::written_ms(&path) >= since_ms,
-        }
-    })
-}
-
 impl CardCloser {
-    /// The turn that started with the last message sent to this session.
+    /// The turn that started with the last message sent to this session, over or not.
     fn last_turn(&self, session_key: &str) -> Result<Option<Turn>, String> {
-        let rows = self.db.read_blocking(|c| {
-            let start: Option<(i64, Option<i64>)> = c
-                .query_row(
-                    "SELECT rowid, CAST((julianday(timestamp) - 2440587.5) * 86400000 AS INTEGER) FROM messages
-                     WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1",
-                    [session_key],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .optional()?;
-            let Some((from, Some(since_ms))) = start else { return Ok(None) };
-            let stored = c
+        let stored = self.db.read_blocking(|c| {
+            let start = "SELECT rowid FROM messages WHERE session_key = ? AND role = 'user' ORDER BY rowid DESC LIMIT 1";
+            let Some(from) = c.query_row(start, [session_key], |r| r.get::<_, i64>(0)).optional()? else { return Ok(None) };
+            let rows = c
                 .prepare("SELECT blocks, tool_calls FROM messages WHERE session_key = ? AND rowid >= ?")?
-                .query_map(params![session_key, from], |r| Ok((r.get::<_, SqlValue>(0)?, r.get::<_, SqlValue>(1)?)))?
+                .query_map(params![session_key, from], |r| Ok([r.get::<_, SqlValue>(0)?, r.get(1)?]))?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
-            Ok(Some((since_ms, stored)))
-        })
-        .map_err(|e| e.to_string())?;
-        let Some((since_ms, stored)) = rows else { return Ok(None) };
-        let mut turn = Turn { since_ms, ..Turn::default() };
-        for value in stored.iter().flat_map(|(blocks, calls)| [blocks, calls]) {
+            Ok(Some(rows))
+        });
+        let Some(rows) = stored.map_err(|e| e.to_string())? else { return Ok(None) };
+        let home = dirs::home().to_string_lossy().into_owned();
+        let mut turn = Turn::default();
+        for value in rows.iter().flatten() {
             let Some(text) = unpacked(value).map_err(|e| e.to_string())? else { continue };
             let Ok(Value::Array(items)) = serde_json::from_str::<Value>(&text) else { continue };
-            for item in items {
-                let call = item.get("toolCall").unwrap_or(&item);
-                if call["name"].is_string() {
-                    strings(&call["args"], &mut turn.asked);
-                    strings(&call["result"], &mut turn.answered);
-                }
-            }
+            items.iter().for_each(|item| turn.add(item.get("toolCall").unwrap_or(item), &home));
         }
         Ok(Some(turn))
     }
@@ -124,18 +139,13 @@ impl CardCloser {
         let mut claimed = false;
         for root in self.roots() {
             for folder in media_owner::loose_folders(&root.join("media")) {
-                let name = folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                // Naming is not writing: something in it must be newer than the turn, or the
-                // turn made the folder. Only then does an answer that names it count.
-                let born = std::fs::metadata(&folder).and_then(|m| m.created()).ok().is_some_and(|at| {
-                    at.duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.as_millis() >= u128::try_from(turn.since_ms).unwrap_or(0))
-                });
-                let asked = mentions(&turn.asked, &name);
-                let wrote = (asked || (born && mentions(&turn.answered, &name))) && (born || changed_since(&folder, turn.since_ms));
-                if !wrote && !asked {
+                // Who reads, and who runs something nobody here can read, only uses it: it
+                // holds the folder while it is open, and nothing in there is its own.
+                let wrote = turn.wrote_in(&folder);
+                if !wrote && !mentions(&turn.asked, &name_of(&folder)) {
                     continue;
                 }
-                match media_owner::register(&folder, &key, if wrote { turn.since_ms } else { media_owner::READ_ONLY }) {
+                match media_owner::register(&folder, &key, turn.span.filter(|_| wrote)) {
                     Ok(()) => claimed = true,
                     Err(error) => eprintln!("[loose-folders] {} has no owner: {error}", folder.display()),
                 }
@@ -227,8 +237,8 @@ impl CardCloser {
     pub(super) fn clean_loose(&self, root: &Path, owner: &str, taken_back: &dyn Fn() -> Option<String>) -> Vec<(PathBuf, String)> {
         let mut kept = Vec::new();
         for folder in media_owner::folders_of(&root.join("media"), owner) {
-            let owners = media_owner::owners(&folder);
-            if owners.iter().any(|(other, _)| other != owner && self.still_open(other)) || self.in_use_elsewhere(&folder) {
+            let Some(owners) = media_owner::owners(&folder) else { continue };
+            if owners.iter().any(|other| other.key != owner && self.still_open(&other.key)) || self.in_use_elsewhere(&folder) {
                 continue;
             }
             if let Some(why) = self.empty_loose(&folder, &owners, taken_back) {
@@ -241,13 +251,15 @@ impl CardCloser {
         kept
     }
 
-    fn empty_loose(&self, folder: &Path, owners: &[(String, i64)], taken_back: &dyn Fn() -> Option<String>) -> Option<String> {
+    fn empty_loose(&self, folder: &Path, owners: &[Owner], taken_back: &dyn Fn() -> Option<String>) -> Option<String> {
         let path = folder.to_string_lossy();
         let in_use = || taken_back().or_else(|| self.held(&path)).or_else(|| self.process_inside(&path));
         if let Some(why) = in_use().or_else(|| refuses_to_move(folder)) {
             return Some(why);
         }
-        let since = owners.iter().map(|(_, since)| *since).min()?;
+        if owners.iter().all(|owner| owner.turns.is_empty()) {
+            return forget(folder, owners);
+        }
         self.gate.remove_plain(folder, &|| {
             let trash = self.trash.as_ref()?;
             let mut files = Vec::new();
@@ -256,8 +268,8 @@ impl CardCloser {
             }
             files.retain(|f| f.file_name().is_none_or(|n| n != media_owner::MARKER));
             let mut writers = Vec::new();
-            for (owner, _) in owners {
-                match self.writers_of(owner) {
+            for owner in owners {
+                match self.writers_of(&owner.key) {
                     Ok(keys) => writers.extend(keys),
                     Err(error) => return Some(format!("lettura fallita: {error}")),
                 }
@@ -266,17 +278,21 @@ impl CardCloser {
                 Ok(shown) => shown,
                 Err(error) => return Some(format!("lettura fallita: {error}")),
             };
-            // What was there before its first owner wrote stays.
-            let doomed: Vec<&PathBuf> = files.iter().filter(|f| !shown.contains(*f) && media_owner::written_ms(f) >= since).collect();
+            let doomed: Vec<&PathBuf> = files.iter().filter(|f| !shown.contains(*f) && media_owner::wrote(owners, f)).collect();
             // Asked again: the search took its time.
             if let Some(why) = in_use() {
                 return Some(why);
             }
-            if doomed.len() == files.len() && since != media_owner::READ_ONLY {
-                return match trash(folder) {
-                    Err(error) => Some(format!("Cestino: {error}")),
-                    Ok(()) => None,
-                };
+            if media_owner::owners(folder).as_deref() != Some(owners) {
+                return Some("un altro turno ci ha scritto nel frattempo".into());
+            }
+            if doomed.len() == files.len() {
+                // It leaves without its record: whoever takes it out of the Trash again keeps it.
+                let record = folder.join(media_owner::MARKER);
+                let signed = std::fs::read(&record).unwrap_or_default();
+                let error = std::fs::remove_file(&record).map_err(|e| e.to_string()).and_then(|()| trash(folder)).err()?;
+                let _ = std::fs::OpenOptions::new().create(true).append(true).open(&record).and_then(|mut file| file.write_all(&signed));
+                return Some(format!("Cestino: {error}"));
             }
             if !doomed.is_empty() {
                 // Gathered aside, so the Trash gets one folder that says where they were.
@@ -293,8 +309,15 @@ impl CardCloser {
                     return Some(format!("Cestino: {error}, i file sono in {}", aside.display()));
                 }
             }
-            // What is left is nobody's to remove.
-            std::fs::remove_file(folder.join(media_owner::MARKER)).err().map(|error| format!("registro del proprietario: {error}"))
+            forget(folder, owners)
         })
     }
+}
+
+/// What is left is nobody's to remove, unless somebody else signed in meanwhile.
+fn forget(folder: &Path, owners: &[Owner]) -> Option<String> {
+    if media_owner::owners(folder).as_deref() != Some(owners) {
+        return None;
+    }
+    std::fs::remove_file(folder.join(media_owner::MARKER)).err().map(|error| format!("registro del proprietario: {error}"))
 }

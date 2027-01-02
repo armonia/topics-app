@@ -172,7 +172,10 @@ async fn the_end_of_a_turn_gives_the_folder_it_wrote_to_the_chat() {
     // Unique: the app data folder of the tests may be shared.
     let folder = media.join(format!("loose-takes-{}", std::process::id()));
     super::worktrees::loose_folders::claim(&app);
-    let call = json!([{ "name": "Bash", "args": { "command": format!("render {}/1.png", folder.display()) }, "status": "success" }]).to_string();
+    let started = topics_server_core::js::now_ms();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    write(&folder, "1.png");
+    let call = json!([{ "name": "bash", "args": { "command": format!("cp /tmp/1.png {}/1.png", folder.display()) }, "status": "success", "startedAt": started, "endedAt": topics_server_core::js::now_ms() }]).to_string();
     app.ctx
         .db
         .write(move |db| {
@@ -182,8 +185,6 @@ async fn the_end_of_a_turn_gives_the_folder_it_wrote_to_the_chat() {
         })
         .await
         .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    write(&folder, "1.png");
     app.services.get::<topics_server_chat::api::TurnEnded>().announce("topic:t");
     let record = folder.join(".topics-owners");
     for _ in 0..500 {
@@ -193,6 +194,6 @@ async fn the_end_of_a_turn_gives_the_folder_it_wrote_to_the_chat() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let said = std::fs::read_to_string(&record).expect("an owner");
-    assert!(said.starts_with("chat-evidence/t\t"), "{said}");
+    assert!(said.starts_with(&format!("chat-evidence/t\t{started}\t")), "{said}");
     let _ = std::fs::remove_dir_all(&folder);
 }

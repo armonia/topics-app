@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use topics_server_core::js::now_ms;
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Db, SOLE_WRITER};
 use topics_server_worktrees::api::*;
@@ -539,15 +540,24 @@ fn a_checkout_given_back_is_left_alone_before_anything_is_tried() {
     assert!(!reports.join("removals.jsonl").exists() && b.wt.exists());
 }
 
-/// A turn of `session` that has just started, with one shell call and an answer.
-fn turn(b: &Bench, session: &str, command: &str, said: &str) {
-    let call = json!([{ "name": "Bash", "args": { "command": command }, "result": "ok", "status": "success" }]);
+/// A turn of `session` that is over: one shell call, what happened while it ran, and the
+/// answer. Its rows are the ones the engine stores: the call says when it ran, not what it gave.
+fn turn(b: &Bench, session: &str, command: &str, said: &str, meanwhile: impl FnOnce()) {
+    let from = now_ms();
+    // The file system stamps with a coarser clock than this one.
+    let pause = || std::thread::sleep(Duration::from_millis(50));
+    pause();
+    meanwhile();
+    let call = json!({ "name": "bash", "args": { "command": command }, "status": "success", "startedAt": from, "endedAt": now_ms() });
+    rows(b, session, "go", said, &json!([{ "kind": "tool", "toolCall": call }]));
+    pause();
+}
+
+fn rows(b: &Bench, session: &str, asked: &str, said: &str, blocks: &Value) {
     let db = Connection::open(b.base.join("topics.db")).expect("db");
-    let sql = "INSERT INTO messages (session_key, role, content, tool_calls, timestamp) VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
-    db.execute(sql, [session, "user", "go", "[]"]).expect("asked");
-    db.execute(sql, [session, "assistant", said, &call.to_string()]).expect("answered");
-    // The file system stamps with a coarser clock than the database.
-    std::thread::sleep(Duration::from_millis(50));
+    let sql = "INSERT INTO messages (session_key, role, content, blocks, timestamp) VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
+    db.execute(sql, [session, "user", asked, "[]"]).expect("asked");
+    db.execute(sql, [session, "assistant", said, &blocks.to_string()]).expect("answered");
 }
 
 fn until(done: impl Fn() -> bool) {
@@ -560,7 +570,7 @@ fn until(done: impl Fn() -> bool) {
 const CHATS: &str = "ALTER TABLE subagents ADD COLUMN parent_session_key TEXT;
      ALTER TABLE subagents ADD COLUMN adopted_at TEXT;
      CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, media TEXT, blocks TEXT, tool_calls TEXT, timestamp TEXT);
-     INSERT INTO topics VALUES ('gone', NULL, NULL, 0, 'kg'), ('other', NULL, NULL, 0, 'ko');";
+     INSERT INTO topics VALUES ('gone', NULL, NULL, 0, 'kg'), ('other', NULL, NULL, 0, 'ko'), ('last', NULL, NULL, 0, 'kl');";
 
 /// @covers WORKTREE-25
 ///
@@ -578,18 +588,21 @@ fn an_archived_chat_loses_the_loose_folders_it_wrote_and_nothing_it_showed() {
     std::thread::sleep(Duration::from_millis(1100));
 
     let m = text(&media);
-    turn(&b, "kg", &format!("render {m}/renders {m}/scratch {m}/shared {m}/cited {m}/older {m}/input {m}/browser; ls {m}/only-read"), &format!("Here: ![cut]({m}/renders/shown.png)"));
-    for path in ["renders/frame.png", "renders/shown.png", "renders/attached.mp4", "renders/notes.md", "scratch/frames/1.png", "shared/a.png", "cited/a.png", "older/new.png", "input/score.wav", "browser/page.png"] {
-        write(&file(path), "x");
-    }
+    let command = format!("mkdir -p {m}/renders {m}/scratch {m}/shared {m}/cited {m}/older {m}/input {m}/browser; ls {m}/only-read");
+    turn(&b, "kg", &command, &format!("Here: ![cut]({m}/renders/shown.png)"), || {
+        for path in ["renders/frame.png", "renders/shown.png", "renders/attached.mp4", "renders/notes.md", "scratch/frames/1.png", "shared/a.png", "cited/a.png", "older/new.png", "input/score.wav", "browser/page.png"] {
+            write(&file(path), "x");
+        }
+    });
     b.sql(&format!("INSERT INTO task_comments VALUES ('n', 'other-card', 'clip', '{}')", json!([text(&file("renders/attached.mp4"))])));
     let host = Arc::new(b.host(json!({})));
     let closer = b.closer(&host);
     assert_eq!(closer.claim_written("kg"), None);
 
-    turn(&b, "ko", &format!("cp x {m}/theirs/a.png; cp x {m}/shared/b.png; ffmpeg -i {m}/input/score.wav"), &format!("The takes are in {m}/cited/"));
-    write(&file("theirs/a.png"), "x");
-    write(&file("shared/b.png"), "x");
+    turn(&b, "ko", &format!("cp x {m}/theirs/a.png; cp x {m}/shared/b.png; ffmpeg -i {m}/input/score.wav"), &format!("The takes are in {m}/cited/"), || {
+        write(&file("theirs/a.png"), "x");
+        write(&file("shared/b.png"), "x");
+    });
     assert_eq!(closer.claim_written("ko"), None);
 
     b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
@@ -614,8 +627,7 @@ fn a_closed_card_loses_the_loose_folder_its_chat_wrote() {
     b.sql(CHATS);
     b.sql("UPDATE tasks SET status = 'doing'");
     let folder = b.base.join("data/media/takes");
-    turn(&b, "k", &format!("render {}/1.png", text(&folder)), "done");
-    write(&folder.join("1.png"), "x");
+    turn(&b, "k", &format!("cp /tmp/1.png {}/1.png", text(&folder)), "done", || write(&folder.join("1.png"), "x"));
     let host = Arc::new(b.host(json!({})));
     let closer = b.closer(&host);
     assert_eq!(closer.claim_written("k"), None);
@@ -643,11 +655,12 @@ fn an_archived_chat_keeps_what_scheduled_work_and_waiting_messages_name() {
     let media = b.base.join("data/media");
     let file = |path: &str| media.join(path);
     let m = text(&media);
-    turn(&b, "kg", &format!("render {m}/takes {m}/nightly"), "done");
     let named = ["takes/prompted.png", "takes/watched.log.bin", "takes/bar.png", "takes/queued.png", "takes/queued.mp4"];
-    for path in named.iter().chain(&["takes/frame.png", "nightly/run.sh", "nightly/input.png"]) {
-        write(&file(path), "x");
-    }
+    turn(&b, "kg", &format!("mkdir -p {m}/takes {m}/nightly"), "done", || {
+        for path in named.iter().chain(&["takes/frame.png", "nightly/run.sh", "nightly/input.png"]) {
+            write(&file(path), "x");
+        }
+    });
     let db = Connection::open(b.base.join("topics.db")).expect("db");
     let job = |action: Value| db.execute("INSERT INTO scheduled_jobs (action_json) VALUES (?1)", [action.to_string()]).expect("job");
     job(json!({ "kind": "agent", "prompt": format!("Compare with {}", text(&file(named[0]))) }));
@@ -668,3 +681,6 @@ fn an_archived_chat_keeps_what_scheduled_work_and_waiting_messages_name() {
         assert!(file(kept).exists(), "{kept}");
     }
 }
+
+#[path = "card_close/loose_folders.rs"]
+mod loose_folders;
