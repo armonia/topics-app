@@ -112,7 +112,7 @@ function context(s: Scenario, needs: Record<string, unknown>): Ctx {
   } as unknown as Ctx;
 }
 
-const expr = (text: unknown, ctx: Ctx): Value => {
+const expression = (text: unknown, ctx: Ctx): Value => {
   const t = String(text);
   return evaluate(t.includes("${{") ? t : `\${{ ${t} }}`, ctx);
 };
@@ -122,20 +122,20 @@ export function width(job: Job, ctx: Ctx): number {
   const matrix = job.strategy?.matrix;
   let legs = 1;
   if (matrix) {
-    const value = (v: unknown) => (typeof v === "string" && v.includes("${{") ? expr(v, ctx) : v);
-    let combos: Record<string, unknown>[] = [{}];
+    const value = (v: unknown) => (typeof v === "string" && v.includes("${{") ? expression(v, ctx) : v);
+    let combinations: Record<string, unknown>[] = [{}];
     for (const [key, spec] of Object.entries(matrix)) {
       if (key === "include" || key === "exclude") continue;
       const values = value(spec) as unknown[];
-      combos = combos.flatMap((c) => values.map((v) => ({ ...c, [key]: v })));
+      combinations = combinations.flatMap((c) => values.map((v) => ({ ...c, [key]: v })));
     }
     const excluded = (value(matrix.exclude ?? []) ?? []) as Record<string, unknown>[];
-    combos = combos.filter((c) => !excluded.some((e) => Object.entries(e).every(([k, v]) => c[k] === v)));
+    combinations = combinations.filter((c) => !excluded.some((e) => Object.entries(e).every(([k, v]) => c[k] === v)));
     const include = (value(matrix.include ?? []) ?? []) as unknown[];
-    legs = (Object.keys(matrix).some((k) => k !== "include" && k !== "exclude") ? combos.length : 0) + include.length;
+    legs = (Object.keys(matrix).some((k) => k !== "include" && k !== "exclude") ? combinations.length : 0) + include.length;
   }
   const cap = job.strategy?.["max-parallel"];
-  const max = typeof cap === "string" ? Number(expr(cap, ctx)) : cap;
+  const max = typeof cap === "string" ? Number(expression(cap, ctx)) : cap;
   return max ? Math.min(legs, max) : legs;
 }
 
@@ -155,7 +155,7 @@ export function running(wf: Workflow, s: Scenario): Map<string, { width: number;
     after.set(name, new Set(needs.flatMap((n) => [n, ...after.get(n)!])));
     const ctx = context(s, Object.fromEntries(needs.map((n) => [n, { result: ran.get(n) ? "success" : "skipped", outputs: ran.get(n) ? (answers[n] ?? {}) : {} }])));
     const text = job.if === undefined ? "" : String(job.if);
-    const own = text === "" || truthy(expr(text, ctx));
+    const own = text === "" || truthy(expression(text, ctx));
     // Without a status function GitHub adds `success()`: a skipped need skips the job.
     const runs = own && (STATUS_FUNCTION.test(text) || needs.every((n) => ran.get(n)));
     ran.set(name, runs);

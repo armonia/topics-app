@@ -19,7 +19,7 @@ const TEXT = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url
 const parse = (t: string) => (Bun as unknown as { YAML: { parse(t: string): Doc } }).YAML.parse(t);
 
 import { evaluate, truthy, type Ctx, type Value } from "./workflow-expression.ts";
-import { ctx, ok, runs, runShell, skipped, walkSteps, type Doc, type Event, type Step } from "./lib/ci/workflow-scenarios.ts";
+import { ctx, ok, runs, runShell, skipped, walkSteps, type Doc, type Event, type Step, type WorkflowJob } from "./lib/ci/workflow-scenarios.ts";
 
 export { evaluate };
 
@@ -120,8 +120,8 @@ export function queueDrift(baseText: string, mineText: string): string[] {
       if (runs(base, job, c) !== runs(mine, job, c)) drift.push(`${event}: ${job} runs differently`);
       const needs = (d: Doc) => [...needsClosure(d, job)].filter((n) => !NEW_JOBS.has(n)).sort().join(",");
       if (needs(base) !== needs(mine)) drift.push(`${event}: ${job} waits for other jobs`);
-      const keys = (j: Job) => Object.keys(j.strategy?.matrix ?? {});
-      const evaluated = (d: Doc, j: Job) => JSON.stringify(keys(j).map((k) => matrix(d, job, c, k)));
+      const keys = (j: WorkflowJob) => Object.keys(j.strategy?.matrix ?? {});
+      const evaluated = (d: Doc, j: WorkflowJob) => JSON.stringify(keys(j).map((k) => matrix(d, job, c, k)));
       if (evaluated(base, b) !== evaluated(mine, m)) drift.push(`${event}: ${job} matrix differs`);
       const wb = walkSteps(base, job, c);
       const wm = walkSteps(mine, job, c);
@@ -131,7 +131,7 @@ export function queueDrift(baseText: string, mineText: string): string[] {
           continue;
         }
         if (!wb.get(key)) continue;
-        const strip = (j: Job) => JSON.stringify({ ...(j.steps ?? []).find((st) => keyOf(st) === key), if: undefined });
+        const strip = (j: WorkflowJob) => JSON.stringify({ ...(j.steps ?? []).find((st) => keyOf(st) === key), if: undefined });
         if (strip(b) !== strip(m)) drift.push(`${event}: ${job} step ${key} changed`);
       }
     }
@@ -292,12 +292,12 @@ export const PR_SCREENS_JOB = "pr-screens";
 export function prScreensGaps(text: string): string[] {
   const doc = parse(text);
   const gaps: string[] = [];
-  const job = doc.jobs[PR_SCREENS_JOB] as (Job & { name?: string; "continue-on-error"?: unknown; steps?: (Step & { with?: Record<string, unknown> })[] }) | undefined;
+  const job = doc.jobs[PR_SCREENS_JOB] as (WorkflowJob & { name?: string; "continue-on-error"?: unknown; steps?: (Step & { with?: Record<string, unknown> })[] }) | undefined;
   if (!job) return [`no ${PR_SCREENS_JOB} job`];
   // The answer of `changes` as ci.yml computes it from the scope step, then the job's own `if:`.
   const handedOn = (files: string[]) => {
     const scope = String(classify(files).screens);
-    const out = (doc.jobs.changes as Job & { outputs?: Record<string, string> }).outputs?.screens;
+    const out = (doc.jobs.changes as WorkflowJob & { outputs?: Record<string, string> }).outputs?.screens;
     return out ? String(evaluate(out, { steps: { scope: { outputs: { screens: scope } }, queue: { outputs: {} }, proof: { outputs: {} }, supersede: { outputs: {} } } }) ?? "") : "";
   };
   const runsFor = (event: Event, files: string[]) => runs(doc, PR_SCREENS_JOB, ctx(event, { screens: handedOn(files) }));

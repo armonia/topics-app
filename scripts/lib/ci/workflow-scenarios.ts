@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { evaluate, truthy, type Ctx } from "../../workflow-expression.ts";
 
 export type Step = { name?: string; id?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown> };
-export type Job = { name?: string; if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
-export type Doc = { jobs: Record<string, Job> };
+export type WorkflowJob = { name?: string; if?: string; needs?: string | string[]; strategy?: { matrix?: Record<string, unknown> }; steps?: Step[] };
+export type Doc = { jobs: Record<string, WorkflowJob> };
 
 export type Event = "pull_request" | "merge_group" | "push";
 export const ok = { result: "success" };

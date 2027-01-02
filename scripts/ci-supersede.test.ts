@@ -208,13 +208,13 @@ describe("the verdict covers every blocking job of ci.yml", () => {
                 for (const [permanentNode, pc] of [[true, false], [false, false], [false, true]] as const) {
                   const outputs = { proven, e2e, process_groups: groups, tauri, e2e_full: e2eFull };
                   const needs = Object.fromEntries(BLOCKING.map((j) => [j, { result: "success", outputs: j === "changes" ? outputs : {} }]));
-                  const vars = { PERMANENT_NODE_CI: permanentNode ? "1" : "0", PC_CI: pc ? "1" : "0" };
-                  const c = { github: { event_name: event }, vars, needs } as unknown as Ctx;
+                  const variables = { PERMANENT_NODE_CI: permanentNode ? "1" : "0", PC_CI: pc ? "1" : "0" };
+                  const c = { github: { event_name: event }, vars: variables, needs } as unknown as Ctx;
                   const expected = mustRun(needs, event);
                   for (const job of BLOCKING.filter((j) => j !== "hcloud")) {
                     const text = full.jobs[job]!.if;
                     const runs = text === undefined || truthy(evaluate(String(text), c));
-                    if (runs !== expected.includes(job)) wrong.push(`${job} on ${event} ${JSON.stringify({ ...outputs, ...vars })}: if says ${runs}`);
+                    if (runs !== expected.includes(job)) wrong.push(`${job} on ${event} ${JSON.stringify({ ...outputs, ...variables })}: if says ${runs}`);
                   }
                 }
     }
