@@ -28,21 +28,6 @@ pub trait Capture: Send + Sync {
     fn capture<'a>(&'a self, argv: &'a [&'a str], timeout: Duration, env: &'a [(&'a str, &'a str)]) -> BoxFuture<'a, Option<String>>;
 }
 
-/// One row of `parseProcessTable` (`lib/agent-tool-children.ts`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct PsRow {
-    pub pid: u32,
-    pub ppid: u32,
-    pub pgid: u32,
-    pub cpu_seconds: f64,
-    pub command: String,
-}
-
-/// `lib/agent-tool-children.ts`.
-pub trait ProcessTableParser: Send + Sync {
-    fn parse_process_table(&self, text: &str) -> Vec<PsRow>;
-}
-
 /// `lib/low-priority.ts`.
 pub trait Priority: Send + Sync {
     /// `AGENT_NICE`.

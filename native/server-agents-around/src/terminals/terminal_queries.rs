@@ -1,6 +1,8 @@
 //! `server/routes/terminal-queries.ts`: the read side of the roster, and the
 //! text written into a PTY from outside its pane.
 
+use std::collections::HashMap;
+
 use indexmap::IndexSet;
 use serde_json::{json, Value};
 
@@ -9,7 +11,7 @@ use crate::agents::subagent_seed::prompt_as_paste;
 use super::terminal_bridge_send::{is_paste_tui, is_plain_text, normalize_line_breaks, send_to_bridge, BridgeWriter, PASTE_MIN_BYTES};
 use super::terminal_screen::{render_screen, screen_to_text};
 use super::terminal_state::TerminalState;
-use crate::ports::SessionProjects;
+use crate::ports::{SessionProject, SessionProjects};
 
 /// Pause between a pasted text and its Enter.
 pub const PASTE_ENTER_DELAY_MS: u64 = 150;
@@ -43,9 +45,13 @@ pub fn terminal_owners<R>(state: &TerminalState<R>) -> Vec<Value> {
         .collect()
 }
 
-/// Terminals AND chats with a CLI pid, each with its project. PTYs win over
-/// duplicates.
+/// Terminals AND chats with a CLI pid, each with its project.
 pub fn fleet_session_refs<R>(state: &TerminalState<R>, ports: &dyn SessionProjects) -> Vec<FleetSessionRef> {
+    with_projects(running_sessions(state, ports.session_cli_pids()), |keys| ports.resolve_session_projects(keys))
+}
+
+/// Terminals and the `chats` with a CLI pid, by name. PTYs win over duplicates.
+pub fn running_sessions<R>(state: &TerminalState<R>, chats: Vec<(String, i64)>) -> Vec<FleetSessionRef> {
     let mut out = Vec::new();
     let mut seen = IndexSet::new();
     for s in state.sessions.values() {
@@ -60,17 +66,22 @@ pub fn fleet_session_refs<R>(state: &TerminalState<R>, ports: &dyn SessionProjec
             ..Default::default()
         });
     }
-    for (session_key, pid) in ports.session_cli_pids() {
+    for (session_key, pid) in chats {
         if session_key.is_empty() || pid <= 0 || !seen.insert(session_key.clone()) {
             continue;
         }
         let name = state.sessions.get(&session_key).map_or_else(|| session_key.clone(), |s| s.name.clone());
         out.push(FleetSessionRef { session_id: session_key, name, pid, ..Default::default() });
     }
-    // One lookup for the whole batch; attribution is a decoration, so a failure
-    // leaves every row without a project.
+    out
+}
+
+/// One lookup for the whole batch; attribution is a decoration, so a failure
+/// leaves every row without a project. Apart from the roster: the lookup reads
+/// the database, and nobody holds the terminals meanwhile.
+pub fn with_projects(mut out: Vec<FleetSessionRef>, resolve: impl FnOnce(&[String]) -> Result<HashMap<String, SessionProject>, String>) -> Vec<FleetSessionRef> {
     let keys: Vec<String> = out.iter().map(|r| r.topic_id.clone().unwrap_or_else(|| r.session_id.clone())).collect();
-    let Ok(projects) = ports.resolve_session_projects(&keys) else { return out };
+    let Ok(projects) = resolve(&keys) else { return out };
     for r in &mut out {
         if let Some(hit) = projects.get(r.topic_id.as_ref().unwrap_or(&r.session_id)) {
             if r.topic_id.is_none() {

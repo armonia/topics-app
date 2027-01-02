@@ -376,12 +376,6 @@ impl ClaudeApiProvider {
         options.model.clone().unwrap_or_else(|| self.default_model())
     }
 
-    pub fn update_config(&self, config: ApiConfig) {
-        let mut state = lock(&self.state);
-        state.config = config;
-        state.started = true;
-    }
-
     /// Started and with a key: a keyless provider must not look ready.
     pub fn connected(&self) -> bool {
         let state = lock(&self.state);

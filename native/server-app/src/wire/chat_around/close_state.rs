@@ -24,7 +24,7 @@ use topics_server_chat::checks::global_orchestrator_session::is_global_orchestra
 use topics_server_chat::close_state::declaration::{parse_declaration, store_declaration, CloseRefused};
 use topics_server_chat::close_state::phrase::{parse_phrases, DEFAULT_CLOSE_PHRASES};
 use topics_server_chat::close_state::reader::{ExternalWait, OpenTopic};
-use topics_server_chat::close_state::ruling::{parse_ruling, Unruled, PURPOSE};
+use topics_server_chat::close_state::ruling::{parse_ruling, Ruling, Unruled, MODEL, PURPOSE};
 use topics_server_chat::close_state::service::{CloseStates, ClosingHook, FrameWatch, Pass, COALESCE_MS};
 use topics_server_chat::close_state::verdict::{pr_wait_key, CloseState, CloseWait, WaitKind};
 use topics_server_core::js::now_ms;
@@ -37,6 +37,7 @@ use topics_server_review::api::ci::{NamedPulls, PrWaits};
 use topics_server_shared::server::turn_ceiling_door::TurnDoor;
 use topics_server_shared::services::app_settings::get_app_settings;
 use topics_server_shared::services::lifecycle_hooks::LifecycleHooks;
+use topics_server_system_around::integrations::goal_loop::goal_judge_model;
 use topics_server_tasks::side::cards::close_handoff::{record_handoff, undo_handoff, HandedWait, HandoffEnd, HandoffError};
 
 use super::goals::twice;
@@ -77,9 +78,8 @@ pub(crate) struct Closing {
     bell: Mutex<Option<Sender<Ring>>>,
     /// Where the judge is called from: a pass runs on a thread of its own.
     runtime: OnceLock<tokio::runtime::Handle>,
-    /// What the judge was asked since the start: the chat and the place of the owner's message. One with no
-    /// answer is asked again after [`JUDGE_AGAIN`] or by the next server, not by the next pass.
-    judged: Mutex<HashSet<(String, String, u64)>>,
+    /// The last question of each chat to the judge since the start, and whether it is still out: one at a time.
+    judged: Mutex<HashMap<String, (Unruled, bool)>>,
 }
 
 /// What the server holds in memory about every chat, read once per pass.
@@ -233,11 +233,13 @@ impl Closing {
         Ok(states)
     }
 
-    /// The judge, once for each message an owner wrote past a wait on them (CHAT-CLOSE-02).
+    /// The judge, at each end of turn until it says yes or no of the owner's last message (CHAT-CLOSE-02).
     fn ask_about(&self, unruled: &[Unruled]) {
         let Some(runtime) = self.runtime.get() else { return };
+        let mut judged = lock(&self.judged);
         for ask in unruled {
-            if lock(&self.judged).insert(key_of(ask)) {
+            if judged.get(&ask.topic_id).is_none_or(|(last, out)| !out && last != ask) {
+                judged.insert(ask.topic_id.clone(), (ask.clone(), true));
                 runtime.spawn(rule(self.app.clone(), ask.clone()));
             }
         }
@@ -253,6 +255,11 @@ impl Closing {
     /// The chats the automatic archive may take, as they are now.
     pub(crate) fn archivable(&self) -> Result<HashSet<String>, String> {
         self.current(None).map(|states| states.archivable()).map_err(|e| format!("{e:?}"))
+    }
+
+    /// The verdicts as `GET /api/close-states` says them (topic id to verdict), for a count made inside the server.
+    pub(crate) fn verdicts(&self) -> Result<Value, String> {
+        self.current(None).map(|states| states.all()).map_err(|e| format!("{e:?}"))
     }
 
     fn all(&self) -> Result<Response, CloseRefused> {
@@ -355,40 +362,58 @@ impl Closing {
     }
 }
 
-fn key_of(ask: &Unruled) -> (String, String, u64) {
-    (ask.topic_id.clone(), ask.declared_at.clone(), ask.wrote_at.to_bits())
-}
-
 fn uuid() -> String {
     topics_server_metering::schedule::time::uuid()
 }
 
-/// How long after a call that failed the judge is asked again. Left for the next server, a chat
-/// that really waits for its owner stayed dark for as long as the provider was out of quota.
-const JUDGE_AGAIN: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 2 } else { 600 });
+/// How long after a call that failed the judge is asked again. Left for the next turn, a chat that really
+/// waits for its owner stayed dark for as long as the provider was out of quota.
+const JUDGE_AGAIN: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 10 } else { 600 });
+/// A judge that never answers would hold its chat until the next start: nobody asks twice while a call is out.
+const JUDGE_LIMIT: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 1 } else { 120 });
 
-/// What the judge says is kept and moves the verdict. With no answer the wait stays as it is: in the list, asking nobody.
+/// What the judge says is kept and moves the verdict. With no answer the wait stays as it is: in the list, asking
+/// nobody. A call that failed, or an answer that could not be kept, takes none of the times a message may be asked about.
 async fn rule(weak: Weak<App>, ask: Unruled) {
     let Some(app) = weak.upgrade() else { return };
-    let ruled = async {
-        let words = last_assistant_words(&app, &ask.session_key)?.unwrap_or_default();
-        let answer = ask_judge(&app, &ask.topic_id, PURPOSE, &ask.prompt(&words)).await?;
-        let Some(ruling) = parse_ruling(&answer) else { return Ok(0) };
-        let kept = ask.clone();
-        app.ctx.db.write(move |db| kept.store(db, ruling)).await.map_err(|e| e.to_string())
-    };
-    match ruled.await {
-        Ok(0) => {}
-        Ok(_) => app.services.get::<Closing>().ring(Ring::Pass),
-        Err::<usize, String>(error) => {
-            eprintln!("[close-state] what {} still asks: {error}", ask.topic_id);
-            drop(app);
-            tokio::time::sleep(JUDGE_AGAIN).await;
-            let Some(closing) = weak.upgrade().and_then(|app| app.services.find::<Closing>()) else { return };
-            lock(&closing.judged).remove(&key_of(&ask));
-            closing.ring(Ring::Pass);
+    let id = ask.topic_id.clone();
+    let said = tokio::time::timeout(JUDGE_LIMIT, still_asked(&app, &ask)).await;
+    let kept = match said.unwrap_or_else(|_| Err("the judge did not answer in time".into())) {
+        Ok(ruling) => {
+            let kept = ask.clone();
+            app.ctx.db.write(move |db| kept.store(db, ruling)).await.map(drop).map_err(|e| e.to_string())
         }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = &kept {
+        eprintln!("[close-state] what {id} still asks: {error}");
     }
+    let closing = app.services.get::<Closing>();
+    if let Some((_, out)) = lock(&closing.judged).get_mut(&id) {
+        *out = false;
+    }
+    // Also for the turn that ended meanwhile.
+    closing.ring(Ring::Pass);
+    if kept.is_ok() {
+        return;
+    }
+    drop((closing, app));
+    tokio::time::sleep(JUDGE_AGAIN).await;
+    let Some(closing) = weak.upgrade().and_then(|app| app.services.find::<Closing>()) else { return };
+    let mut judged = lock(&closing.judged);
+    if judged.get(&id).is_some_and(|(last, out)| !out && *last == ask) {
+        judged.remove(&id);
+    }
+    drop(judged);
+    closing.ring(Ring::Pass);
+}
+
+async fn still_asked(app: &App, ask: &Unruled) -> Result<Option<Ruling>, String> {
+    let id = ask.message.clone();
+    let wrote = app.ctx.db.read(move |db| db.query_row("SELECT COALESCE(content, '') FROM messages WHERE id = ?", [id], |r| r.get::<_, String>(0))).await.map_err(|e| e.to_string())?;
+    let words = last_assistant_words(app, &ask.session_key)?.unwrap_or_default();
+    let model = |provider: &str| goal_judge_model(provider).map(|_| MODEL);
+    Ok(parse_ruling(&ask_judge(app, &ask.topic_id, PURPOSE, model, &ask.prompt(&wrote, &words)).await?))
 }
 
 /// The pull requests the chats name, for the round that looks at GitHub.

@@ -28,6 +28,7 @@ use topics_server_chat_around::saving_hold::{Intercept, SavingHold};
 use topics_server_shared::server::turn_ceiling_door::{HeldTurn, PAUSED};
 
 use super::ports::{lock, skipped, Ports};
+use crate::wire::chat_api::sessions::register_chat_project;
 use crate::App;
 
 /// A port method may call a neighbour that blocks on the runtime (the one
@@ -347,8 +348,11 @@ impl ControlHost for Control<'_> {
         scaffold(self.0, name, Some(known)).map_err(failed)
     }
 
-    fn project_created(&self, _topic: &Value, _dir: &str) -> Result<(), ControlToolError> {
-        skipped("server-tasks::seed_chat_project");
+    fn project_created(&self, topic: &Value, dir: &str) -> Result<(), ControlToolError> {
+        let name = std::path::Path::new(dir).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if !register_chat_project(&self.0.app, topic["sessionKey"].as_str().unwrap_or_default(), &name) {
+            skipped("server-metering::HubBudget");
+        }
         Ok(())
     }
 
@@ -513,5 +517,54 @@ mod tests {
         }
         assert_eq!(held.held_count("still"), 1);
         assert_eq!(held.held_count("gone-on"), 0);
+    }
+
+    /// The share of a new project is asked of a hub that only writes down what it hears.
+    #[derive(Default)]
+    struct Hub(std::sync::Mutex<Vec<String>>);
+
+    impl topics_server_metering::money::ports::HubSource for Hub {
+        fn base(&self) -> Option<String> {
+            Some("http://hub".into())
+        }
+        fn get_json(&self, _: &str) -> Result<Value, String> {
+            Ok(json!({ "projects": {} }))
+        }
+        fn post_json(&self, _: &str, body: &str) -> Result<bool, String> {
+            self.0.lock().unwrap().push(serde_json::from_str::<Value>(body).unwrap()["name"].as_str().unwrap_or_default().to_string());
+            Ok(true)
+        }
+    }
+
+    /// A turn with a key of its own makes its projects here and not through the route: the hub never heard of them.
+    /// A card's project stays out, as it does there.
+    ///
+    /// @covers USAGE-33
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_project_made_by_a_turn_with_its_own_key_gets_its_share_on_the_hub() {
+        let app = crate::wire::nodes::test_app("own-key-project");
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute_batch(
+                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('workcard', 'n', 'n', 'topic:workcard', 'x', 'x');
+                     INSERT INTO tasks (id, project_id, text, status, assigned_topic_id, created_at, updated_at) VALUES ('1', 'p', 'x', 'in_progress', 'workcard', 'x', 'x');",
+                )
+            })
+            .await
+            .expect("card");
+        let hub = Arc::new(Hub::default());
+        app.services.get::<topics_server_metering::money::api::HubBudget>().configure(Some(hub.clone()));
+        let ports = Ports::new(app.clone(), axum::http::HeaderMap::new(), None, false, false).expect("ports");
+        for (key, dir) in [("topic:workcard", "/work/of-a-card"), ("topic:a", "/work/new-thing")] {
+            Control(&ports).project_created(&json!({ "sessionKey": key }), dir).map_err(|e| e.message).expect("told");
+        }
+        for _ in 0..200 {
+            if !hub.0.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(*hub.0.lock().unwrap(), ["new-thing"]);
     }
 }

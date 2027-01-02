@@ -46,10 +46,22 @@ pub(crate) fn read_json(path: &Path) -> Result<Option<Value>, ()> {
     }
 }
 
-/// `path.join` of an absolute base, on a system with one separator.
+/// `path.join` of an absolute base, as this system writes paths.
 pub(crate) fn join(base: &str, parts: &[&str]) -> String {
+    join_on(cfg!(windows), base, parts)
+}
+
+fn join_on(windows: bool, base: &str, parts: &[&str]) -> String {
+    let separators: &[char] = if windows { &['/', '\\'] } else { &['/'] };
+    // What `..` cannot climb over: the disk, or the two bars of a shared folder.
+    let (root, base) = match base.get(..2) {
+        Some(drive) if windows && drive.ends_with(':') => (format!("{drive}\\"), &base[2..]),
+        Some("\\\\" | "//") if windows => ("\\\\".to_string(), &base[2..]),
+        _ if windows => ("\\".to_string(), base),
+        _ => ("/".to_string(), base),
+    };
     let mut out: Vec<&str> = Vec::new();
-    for segment in base.split('/').chain(parts.iter().flat_map(|p| p.split('/'))) {
+    for segment in base.split(separators).chain(parts.iter().flat_map(|p| p.split(separators))) {
         match segment {
             "" | "." => {}
             ".." => {
@@ -58,7 +70,13 @@ pub(crate) fn join(base: &str, parts: &[&str]) -> String {
             other => out.push(other),
         }
     }
-    format!("/{}", out.join("/"))
+    format!("{root}{}", out.join(if windows { "\\" } else { "/" }))
+}
+
+/// The person's folder: `HOME`, or on Windows the profile when `HOME` is not
+/// there or is written the way of a Unix shell.
+pub(crate) fn home(host: &Host) -> Option<String> {
+    ["HOME", "USERPROFILE"].iter().filter_map(|name| host.var(name)).find(|dir| Path::new(dir).is_absolute())
 }
 
 fn hook(event: &str, matcher: Option<&str>, command: &str, source: &str, file: &str) -> Value {
@@ -181,12 +199,8 @@ fn is_orchestrator(db: &Connection, topic_id: &str) -> Option<bool> {
     }
 }
 
-/// A topic without a folder of its own runs in the server's. On Windows the
-/// paths are Bun's to join.
+/// A topic without a folder of its own runs in the server's.
 pub fn of_topic(db: &Connection, host: &Host, topic_id: &str) -> Option<Reply> {
-    if cfg!(windows) {
-        return None;
-    }
     let topic = db
         .query_row("SELECT * FROM topics WHERE id = ?", [topic_id], |row| {
             Ok(Topic { project_path: text(row, "project_path")?, provider: text(row, "provider")?, mcp_policy: text(row, "mcp_policy")? })
@@ -202,14 +216,14 @@ pub fn of_topic(db: &Connection, host: &Host, topic_id: &str) -> Option<Reply> {
         .query_row("SELECT 1 FROM tasks WHERE assigned_topic_id = ? LIMIT 1", [topic_id], |_| Ok(()))
         .optional()
         .is_ok_and(|row| row.is_some());
-    let home = host.var("HOME").filter(|h| h.starts_with('/'))?;
+    let home = home(host)?;
     let cwd: PathBuf = topic.project_path.as_ref().map(PathBuf::from).unwrap_or_else(|| host.cwd.clone());
-    let cwd = cwd.to_str().filter(|c| c.starts_with('/'))?;
+    let cwd = cwd.to_str().filter(|c| Path::new(c).is_absolute())?;
     let session = Session { cwd, mcp_policy: topic.mcp_policy.as_deref(), provider: topic.provider.as_deref(), dispatched };
     Some(Reply::json(200, &resolve(host, &home, &session)?))
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -247,6 +261,7 @@ mod tests {
         db
     }
 
+    /// @covers SESSENV-01
     #[test]
     fn what_a_chat_inherits_in_bun_key_order() {
         let scratch = Scratch::new("inherit");
@@ -254,7 +269,8 @@ mod tests {
         scratch.write(".claude/settings.json", r#"{"hooks":{"Stop":[{"matcher":"","hooks":[{"command":"say done"}]}]},"permissions":{"allow":["Read",""],"defaultMode":"plan"}}"#);
         scratch.write(".claude/commands/recap.md", "---\ndescription:  \"Sum up\"  \n---\n");
         scratch.write(".claude.json", r#"{"mcpServers":{"b":{"command":"node","args":["x.js","--api-key=abc"]},"a":{"url":"https://h/p?token=1"},"cold":{"command":"npx","args":["-y","pkg"]},"topics":{}}}"#);
-        let var = |name: &str| (name == "HOME").then(|| home.clone());
+        // Windows has no `HOME` of its own.
+        let var = |name: &str| (name == if cfg!(windows) { "USERPROFILE" } else { "HOME" }).then(|| home.clone());
         let host = Host { cwd: "/nowhere".into(), var: &var };
         let db = database(&format!("{home}/project"));
         let reply = of_topic(&db, &host, "t").unwrap();
@@ -281,6 +297,14 @@ mod tests {
         assert_eq!(truncate(&"a".repeat(200)).unwrap().len(), 200);
         assert_eq!(truncate(&"a".repeat(201)).unwrap(), format!("{}\u{2026}", "a".repeat(199)));
         assert_eq!(truncate(&format!("{}😀tail", "a".repeat(198))), None);
-        assert_eq!(join("/a/b", &["..", ".claude", "x"]), "/a/.claude/x");
+    }
+
+    /// @covers SESSENV-01
+    #[test]
+    fn a_path_is_joined_as_the_system_writes_it() {
+        assert_eq!(join_on(false, "/a/b", &["..", ".claude", "x"]), "/a/.claude/x");
+        assert_eq!(join_on(true, r"C:\Users\ada", &[".claude", "settings.json"]), r"C:\Users\ada\.claude\settings.json");
+        assert_eq!(join_on(true, "C:/work", &["..", "..", "x/y"]), r"C:\x\y");
+        assert_eq!(join_on(true, r"\\nas\share", &[".claude"]), r"\\nas\share\.claude");
     }
 }

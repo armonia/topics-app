@@ -13,6 +13,7 @@ use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::off_loop::off_the_loop_of;
+use crate::slow_sql;
 use crate::writer_watch::{held_here, inside_a_write, AskedWrite, WriterHold};
 
 /// `PRAGMA busy_timeout` of `scripts/lib/db/db.ts`.
@@ -222,10 +223,11 @@ impl Db {
         HELD.set(HELD.get() + 1);
         let mut borrowed = Borrowed { inner, db: idle };
         if borrowed.db.is_none() {
-            let db = topics_gate::open_read_only(path)?;
+            let mut db = topics_gate::open_read_only(path)?;
             db.pragma_update(None, "cache_size", -inner.reader_cache_kib)?;
             db.pragma_update(None, "mmap_size", MAPPED_BYTES)?;
             db.set_prepared_statement_cache_capacity(KEPT_STATEMENTS);
+            slow_sql::watch(&mut db, "read")?;
             borrowed.db = Some(db);
         }
         let Some(connection) = &borrowed.db else { return Err(DbError::Unavailable) };
@@ -336,6 +338,7 @@ fn open_writer(path: &PathBuf, owned: Arc<HashSet<String>>, refused: Arc<Mutex<O
     // The lock is taken when a transaction begins. Deferred, one that reads first and writes
     // after another connection committed is refused at once, whatever the busy timeout says.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
+    slow_sql::watch(&mut db, "write")?;
     db.update_hook(Some(move |_, _: &str, table: &str, row| watch.note(table, row)))?;
     db.authorizer(Some(move |context: AuthContext<'_>| {
         // What a trigger or a view of the schema does is the schema's, not the slice's.

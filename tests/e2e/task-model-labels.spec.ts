@@ -11,7 +11,7 @@ import { hermetic } from './fixtures/hermetic';
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectInnerPanes, seedProjectPane } from './helpers/api-fixtures';
 import { canonicalTmpDir, removeTmpDir } from './helpers/file-project';
 import { openThisBoard } from './helpers/open-this-board';
-import { openBoardSettings } from './helpers/board-sheet';
+import { closeBoardSettings, openBoardSettings } from './helpers/board-sheet';
 import { clickModel, modelDoor } from './helpers/chat-work';
 
 hermetic(test);
@@ -190,9 +190,8 @@ for (const device of [
           // Outside both: the sheet the settings were opened from closes with them.
           await expect(page.getByTestId('board-filters-sheet')).toHaveCount(0);
         } else {
-          await settingsButton.scrollIntoViewIfNeeded();
-          await settingsButton.click();
-          await expect(settingsButton).toHaveAttribute('aria-expanded', 'false');
+          // The settings open over the sheet and the button they come from: Escape puts both away.
+          await closeBoardSettings(page);
         }
         await expect(page.getByTestId('board-settings-panel')).toBeHidden();
 

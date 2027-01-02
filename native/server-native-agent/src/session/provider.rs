@@ -1034,7 +1034,11 @@ impl NativeProvider {
                 server: ServerRef { base_url: server.base_url(), topics_home: server.topics_home() },
                 hold: host.provider_hold(),
                 guards: host.host_guards(),
-                processes: ChatProcesses { server_pid: std::process::id(), owned: deps.tools.commands.owned_processes(session_key) },
+                processes: ChatProcesses {
+                    server_pid: std::process::id(),
+                    owned: deps.tools.commands.owned_processes(session_key),
+                    env: deps.tools.commands.build_env(session_key),
+                },
             }
         };
         let requested_at = js::now_ms();

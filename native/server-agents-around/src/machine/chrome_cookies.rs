@@ -330,10 +330,6 @@ pub fn scan_browsers_for_domains(domains: &[String], profile: Option<&str>, home
     found.into_iter().map(|(_, _, v)| v).collect()
 }
 
-pub fn pick_best_browser(domains: &[String], profile: Option<&str>, home: &str) -> Option<Value> {
-    scan_browsers_for_domains(domains, profile, home).into_iter().next()
-}
-
 pub fn scan_all_browsers_dry_run(domains: &[String], profile: Option<&str>, home: &str) -> Value {
     let scan = scan_browsers_for_domains(domains, profile, home);
     let best = scan.first().cloned().unwrap_or(Value::Null);

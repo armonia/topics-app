@@ -78,9 +78,9 @@ test.describe("the page", () => {
         "rustBuild", "deletableFolders", "finishedPhrases", "plan", "agentTools", "system", "diskSpace",
       ],
     };
-    // Drawn only where they mean something: the desktop app, or an installation with a usage hub.
+    // Drawn only where they mean something: the desktop app, an installation with a usage hub, a system whose folders go to Topics' own Trash.
     // They sit on the same pages, so the two presses hold for them too.
-    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts"];
+    const CONDITIONAL = ["openAtLogin", "floatingSplits", "relaunch", "background", "reserveKeys", "brake", "archivedAccounts", "removedFolders"];
     expect([...Object.values(PAGES).flat(), ...CONDITIONAL].sort()).toEqual(SETTINGS.map((s) => s.id).sort());
     await goToApp(page);
     for (const [section, ids] of Object.entries(PAGES)) {

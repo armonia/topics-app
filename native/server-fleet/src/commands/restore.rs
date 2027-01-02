@@ -8,7 +8,7 @@ use topics_server_core::js;
 
 use super::output::remember_end;
 use super::groups::identity_matches;
-use super::persist::{is_lstart, pid_start_like, pid_start_time, readopt_verdict};
+use super::persist::{dated_as, is_lstart, pid_start_time, readopt_verdict};
 use super::process::parse_iso_ms;
 use super::state::{CommandMeta, Commands, Effect, Effects, Follow, ForgottenEnd, ScriptProcess, State, Status, MAX_OUTPUT_BYTES};
 
@@ -88,11 +88,14 @@ impl Commands {
             return !self.host.job_group_is_dead(self.groups.get(&row.process_id).as_ref());
         }
         let Some(stored) = row.pid_lstart.as_deref() else { return false };
-        readopt_verdict(row.pid, Some(stored), |pid| pid_start_like(pid, stored)) || (is_lstart(stored) && self.leads_its_group(row))
+        if !is_lstart(stored) {
+            return readopt_verdict(row.pid, Some(stored), pid_start_time);
+        }
+        row.pid.filter(|pid| *pid > 0).is_some_and(|pid| dated_as(pid, stored, &row.started_at)) || self.leads_its_group(row)
     }
 
     /// The registry of the groups already held what the kernel says of the leader: with the
-    /// clock corrected meanwhile, a row of an earlier server is known by that.
+    /// clock corrected meanwhile, or the zone changed, a row of an earlier server is known by that.
     fn leads_its_group(&self, row: &ScriptProcess) -> bool {
         self.groups.get(&row.process_id).is_some_and(|group| Some(group.leader_pid) == row.pid && identity_matches(&group))
     }

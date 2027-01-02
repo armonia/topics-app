@@ -48,6 +48,19 @@ pub(crate) struct DispatcherHost {
 #[cfg(test)]
 pub(crate) struct FakeNode(pub topics_server_dispatcher::ports_remote::Bridge);
 
+/// What `start` does, without its beat: a test drives the rounds.
+#[cfg(test)]
+pub(crate) fn boot_without_beat(app: &Arc<App>) -> Arc<Handle> {
+    let _ = app.services.get::<engine_ports::EngineState>().runtime.set(tokio::runtime::Handle::current());
+    // The process keeps the first main runtime it is given: one that ends with a test would leave the next ones without.
+    static MAIN: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    let main = MAIN.get_or_init(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap());
+    host_ports::set_main_runtime(main.handle().clone());
+    let handle = Arc::new(Handle::spawn(Arc::new(DispatcherHost { app: app.clone() })).unwrap());
+    app.services.put(handle.clone());
+    handle
+}
+
 pub fn install(app: &Arc<App>) {
     engine_ports::install(app);
 }

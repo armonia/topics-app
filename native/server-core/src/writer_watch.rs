@@ -178,7 +178,7 @@ mod tests {
         assert!(crate::open_paths().iter().any(|(at, _)| at.file() == file!() && at.line() == line));
         go_on.send(()).unwrap();
         assert!(runtime.block_on(slow).unwrap().unwrap());
-        assert!(!holds().1.values().any(|hold| hold.at.file() == file!()), "let go");
+        assert!(!holds().1.values().any(|hold| hold.at.file() == file!() && hold.at.line() == line), "let go");
     }
 
     fn one_table(name: &str) -> Db {

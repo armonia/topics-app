@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio::io::AsyncReadExt;
-use topics_server_attention::api::{AttentionStore, TurnEnd};
+use topics_server_attention::api::{badge_count, collect_needs_you, AttentionStore, TurnEnd};
 use topics_server_attention::notices::preferences::notice_person_of;
 use topics_server_hub::local::{Admission, LocalHub};
 use topics_server_hub::wire::{Decoder, Message};
@@ -11,7 +11,7 @@ use topics_server_core::rusqlite::Connection;
 use topics_server_core::{Bun, Caller, Ctx, Db, Events, SOLE_WRITER};
 use topics_server_db::{Database, MigrationSource, OpenOptions, SystemEnv};
 
-use super::notices::{locked, owner_alert};
+use super::notices::{locked, owner_alert, waiting_cards};
 use crate::App;
 
 /// The app on a freshly migrated database in a folder of its own.
@@ -33,6 +33,28 @@ fn app(name: &str) -> Arc<App> {
         events: Events::new(bun),
     };
     App::build(ctx, dir, 0)
+}
+
+/// On the same examples the phone says the number the Board says (`client/src/lib/personWait.test.ts`).
+/// @covers HOLD-31, HUBBR-06
+#[test]
+fn the_badge_counts_the_cards_the_board_counts() {
+    let table: Value = serde_json::from_str(include_str!("../../../../../shared/person-wait.cases.json")).unwrap();
+    let now = topics_server_tasks::pure::js_text::date_parse(table["now"].as_str().unwrap()).unwrap();
+    let badge = |more: &[Value]| {
+        let cards = table["cases"].as_array().unwrap().iter().map(|case| &case["card"]).chain(more);
+        let cards: Vec<_> = cards.map(|card| serde_json::from_value(card.clone()).unwrap()).collect();
+        badge_count("lit", &collect_needs_you(&waiting_cards(&cards, now), &[], &[], &[], &|_| None), now)
+    };
+    let again = |name: &str| {
+        let mut card = table["cases"].as_array().unwrap().iter().find(|case| case["name"] == name).unwrap()["card"].clone();
+        card["id"] = json!(format!("more {name}"));
+        card
+    };
+    let count = table["count"].as_i64().unwrap();
+    assert_eq!(badge(&[]), count);
+    assert_eq!(badge(&[again("a question with no class")]), count + 1);
+    assert_eq!(badge(&[again("a wait for somebody, with no question in its note"), again("a bare merge order")]), count);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -153,4 +175,47 @@ async fn a_frame_about_a_wait_asks_for_a_reading_at_once() {
     assert!(asked(50).await.is_err(), "a frame that moves no wait");
     app.services.get::<LocalHub>().broadcast_to_all(json!({ "type": "local-wait:changed", "waitId": "w" }));
     assert!(asked(500).await.is_ok(), "nobody asked for a reading");
+}
+
+/// The chats that name the person are in the number: once each, never beside their own question or card, and only
+/// those that name THIS person in a chat still here.
+/// @covers HOLD-31, HUBBR-06
+#[tokio::test(flavor = "multi_thread")]
+async fn the_badge_counts_the_chats_that_wait_for_the_person_by_name() {
+    let app = app("named");
+    let db = Connection::open(app.ctx.data_dir.join("topics.db")).unwrap();
+    db.execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         DELETE FROM installation_owners;
+         INSERT INTO people (id, display_name, created_at, origin, rev, updated_at) VALUES ('me', 'Sam Rossi', 1, 'local', 1, 1);
+         INSERT INTO installation_owners (person_id, added_at, is_default) VALUES ('me', 1, 1);
+         INSERT INTO topics (id, name, slug, session_key, created_at, updated_at, archived) VALUES
+           ('named', 'Named', 'named', 'k1', '2026-01-01', '2026-01-01', 0), ('other', 'Other', 'other', 'k2', '2026-01-01', '2026-01-01', 0),
+           ('event', 'Event', 'event', 'k3', '2026-01-01', '2026-01-01', 0), ('gone', 'Gone', 'gone', 'k4', '2026-01-01', '2026-01-01', 1),
+           ('asks', 'Asks', 'asks', 'k5', '2026-01-01', '2026-01-01', 0), ('carded', 'Carded', 'carded', 'k6', '2026-01-01', '2026-01-01', 0),
+           ('stopped', 'Stopped', 'stopped', 'k7', '2026-01-01', '2026-01-01', 0);",
+    )
+    .unwrap();
+    let person = |label: &str| json!({ "phase": "waiting", "waits": [{ "key": "p", "kind": "person", "label": label }] });
+    let states = json!({
+        "named": person("Sam: check"), "other": person("Ada: the prices"), "gone": person("Sam: old"), "asks": person("Sam: and this"),
+        "carded": person("Sam: the card"), "stopped": person("Sam: go on"),
+        "event": { "phase": "waiting", "waits": [{ "key": "pr:a/b#1", "kind": "pr", "label": "" }] },
+    });
+    let tasks: Vec<_> = vec![serde_json::from_value(json!({ "id": "c1", "status": "review", "assignedTopicId": "carded", "waitOnPerson": { "reason": "review" } })).unwrap()];
+    let questions = vec![json!({ "topicId": "asks", "id": "q1" })];
+    // The chat already stopped on a question has its row from the store.
+    let had = vec![json!({ "key": "topic:stopped", "source": "chat", "title": "Stopped", "reason": "chat", "since": 1 })];
+    let keys = |rows: Vec<Value>| {
+        let mut keys: Vec<String> = rows.iter().map(|r| r["key"].as_str().unwrap().to_string()).collect();
+        keys.sort();
+        keys
+    };
+    let rows = super::notices::named_rows(&db, had.clone(), &states, &tasks, &questions);
+    assert_eq!(keys(rows.clone()), ["topic:named", "topic:stopped"]);
+    assert_eq!(badge_count("lit", &rows, 0), 2);
+    assert_eq!(badge_count("needs-you", &rows, 0), 2);
+    // With no name for the owner nobody is named.
+    db.execute_batch("DELETE FROM installation_owners;").unwrap();
+    assert_eq!(keys(super::notices::named_rows(&db, had, &states, &tasks, &questions)), ["topic:stopped"]);
 }

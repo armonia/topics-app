@@ -3,7 +3,7 @@
     "default/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied into your evidence folder under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1020,7 +1020,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -1037,7 +1045,7 @@
             },
             "images": {
               "type": "array",
-              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
               "items": {
                 "type": "string"
               }
@@ -1279,7 +1287,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it in your evidence folder (under ~/.topics/media/), not in a folder of your own, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -1298,6 +1306,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -1787,7 +1826,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -2100,7 +2163,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -2125,7 +2188,7 @@
                   },
                   "images": {
                     "type": "array",
-                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
                     "items": {
                       "type": "string"
                     }
@@ -3093,7 +3156,7 @@
     "default/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied into your evidence folder under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -4072,7 +4135,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -4089,7 +4160,7 @@
             },
             "images": {
               "type": "array",
-              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
               "items": {
                 "type": "string"
               }
@@ -4331,7 +4402,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it in your evidence folder (under ~/.topics/media/), not in a folder of your own, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -4350,6 +4421,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -4839,7 +4941,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -5152,7 +5278,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -5177,7 +5303,7 @@
                   },
                   "images": {
                     "type": "array",
-                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
                     "items": {
                       "type": "string"
                     }
@@ -6145,7 +6271,7 @@
     "dispatch/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied into your evidence folder under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -7048,7 +7174,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -7065,7 +7199,7 @@
             },
             "images": {
               "type": "array",
-              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
               "items": {
                 "type": "string"
               }
@@ -7188,7 +7322,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it in your evidence folder (under ~/.topics/media/), not in a folder of your own, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -7207,6 +7341,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -7696,7 +7861,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -7974,7 +8163,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -7999,7 +8188,7 @@
                   },
                   "images": {
                     "type": "array",
-                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
                     "items": {
                       "type": "string"
                     }
@@ -8782,7 +8971,7 @@
     "dispatch/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied into your evidence folder under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -9647,7 +9836,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -9664,7 +9861,7 @@
             },
             "images": {
               "type": "array",
-              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
               "items": {
                 "type": "string"
               }
@@ -9787,7 +9984,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it in your evidence folder (under ~/.topics/media/), not in a folder of your own, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -9806,6 +10003,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -10295,7 +10523,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -10573,7 +10825,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -10598,7 +10850,7 @@
                   },
                   "images": {
                     "type": "array",
-                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
                     "items": {
                       "type": "string"
                     }
@@ -11381,7 +11633,7 @@
     "codex-dispatch/darwin": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied into your evidence folder under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -12284,7 +12536,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -12301,7 +12561,7 @@
             },
             "images": {
               "type": "array",
-              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
               "items": {
                 "type": "string"
               }
@@ -12424,7 +12684,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it in your evidence folder (under ~/.topics/media/), not in a folder of your own, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -12443,6 +12703,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -12932,7 +13223,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -13210,7 +13525,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -13235,7 +13550,7 @@
                   },
                   "images": {
                     "type": "array",
-                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
                     "items": {
                       "type": "string"
                     }
@@ -13934,7 +14249,7 @@
     "codex-dispatch/win32": [
       {
         "name": "open_browser_pane",
-        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
+        "description": "Open the topics-app browser pane and navigate it to the given URL. Use this whenever you need to show the user something (OAuth flows, dev servers, generated previews, images, documentation). What you open is left in your message as a picture or file, on every device and after a restart; the pane is an extra. For a local file pass its plain path; a file outside the served folders must first be copied into your evidence folder under ~/.topics/media. Do not tell the user to look at the pane: point at the preview in your message. Inside a task, the pane IS a tab of that task and survives your turn: pass `name` to open one tab PER SURFACE you are delivering (e.g. 'App', 'Report') — same name reopened navigates that tab, a new name adds one. The page is muted, and only the person can turn its sound on, from the speaker on its tab: if there is something to hear, tell them. Returns the final URL and page title after navigation.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -14799,7 +15114,15 @@
           "properties": {
             "question": {
               "type": "string",
-              "description": "The question, one or two sentences, self-contained: the person may read it hours later."
+              "description": "The question, self-contained, with its risks and conditions, in the person's language: they may read it hours later. It asks ONE thing, with one «?». No length limit, but no card or PR numbers, ids, paths, code file names or commands."
+            },
+            "short": {
+              "type": "string",
+              "description": "The question in ONE sentence ending with «?», max 90 characters, when `question` is long. Optional; same forms refused."
+            },
+            "yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140. Optional."
             },
             "class": {
               "type": "string",
@@ -14816,7 +15139,7 @@
             },
             "images": {
               "type": "array",
-              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+              "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
               "items": {
                 "type": "string"
               }
@@ -14939,7 +15262,7 @@
             },
             "preview_image": {
               "type": "string",
-              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it under ~/.topics/media/, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
+              "description": "REVIEW EVIDENCE = a DURABLE PREVIEW on the task — update_task(preview_image=<absolute path under ~/.topics/media/ or inside the task workspace; empty string = clear it>), which becomes the image on the board card and in the drawer. Three branches, and what picks one is the criterion, not habit:\n· SCREENSHOT .png — the delivery HAS a rendered surface that fits in one frame. Capture it at viewport ≤1440×900 and with height/width ≤ 0.70 (the card crops the excess off the bottom instead of shrinking it). Never a full-page shot.\n· VIDEO .webm/.mp4/.mov ≤20s — proving the delivery takes TWO OR MORE STATES (appears, stays, disappears; scroll, open/close, streaming, a multi-step flow): a still screenshot cannot prove a behaviour. Do not open a browser by hand to film or shoot: a task tab (open_browser_pane) that no window shows runs in a headless one. Screenshots and clips come from the project's e2e spec instead: `page.screenshot` at several widths, `test.use({ video: 'on' })`, run with the project's e2e command; if a guard on the machine stops it, follow what it prints. A clip of a surface ALREADY ON SCREEN is `screencapture -V <seconds> -R <x,y,w,h> <file>.mov`, for a browser pane only after `browser_focus_tab` brought it forward. When a card asks for several widths or a side-by-side comparison, the proof is the spec's images, attached with comment_task media. Name the spec in the delivery comment; the preview is a SCREENSHOT of one state, the spec's clip, or a DIAGRAM of the flow.\n· DIAGRAM .svg — the delivery has NO rendered surface (a plan, an architecture, a protocol, a migration): you DRAW the structure — boxes, arrows, five words per node — you do not photograph the document.\nA TAB of the task (open_browser_pane) does NOT replace the preview: the live page dies with the server that serves it, the preview stays.\nThe preview is an ATTACHMENT, not source. Never leave it in the repo root: an untracked file there BLOCKS the land (it would be swallowed by the realign merge, and the land refuses rather than swallow it), and a committed one is repo litter. Write it in your evidence folder (under ~/.topics/media/), not in a folder of your own, or if it genuinely documents a decision worth keeping, under docs/archive/ — never the root.\nThe screenshot shows your work, not the app's empty start screen: a gate rejects an empty shell on the auto-captured path. Look at the file before you attach it.\nOne single gate, and it holds for all three: at 268px wide (`sips -Z 268 <file>`) you must still be able to say what it shows."
             },
             "human_ask": {
               "type": "string",
@@ -14958,6 +15281,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "blocked_by_task_id": {
               "type": "string",
@@ -15447,7 +15801,31 @@
             },
             "for_person": {
               "type": "boolean",
-              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details»."
+              "description": "True when the person must read this: an answer to them, a request written in prose, or a review that sends the card back. Without it (and without `options`) the comment is a note between agents (verdict, progress, wait) and the card folds it under «Details». A comment that asks a person (with `options`, or for_person ending in a question) is refused without human_ask_short and, for a choice, `options` and human_ask_yes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
             }
           },
           "required": [
@@ -15725,7 +16103,7 @@
                 "properties": {
                   "question": {
                     "type": "string",
-                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel."
+                    "description": "The question text shown to the human, self-contained: what is being decided, without referring to any text outside the panel. It asks ONE thing, with one «?»; no card or PR numbers, ids, paths, file names or commands."
                   },
                   "class": {
                     "type": "string",
@@ -15750,7 +16128,7 @@
                   },
                   "images": {
                     "type": "array",
-                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them there first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
+                    "description": "Up to 4 pictures the question is about (absolute paths of image files that already exist; anywhere outside ~/.topics/media or the workspace, copy them into your evidence folder first). They are shown with the question and open in the viewer. Use them whenever the choice is about something visual: the person decides by looking.",
                     "items": {
                       "type": "string"
                     }
@@ -16605,6 +16983,37 @@
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
             },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
+            },
             "bar": {
               "type": "string",
               "description": "Executable acceptance bar (a command or a test); add it to a card that was flagged incomplete."
@@ -16818,6 +17227,37 @@
                 "system"
               ],
               "description": "The class the question is asked under: visual, money, public, people, irreversible, decision (only a person answers), or technical (the system settles it). Required with `human_ask` when the install reserves ask classes."
+            },
+            "human_ask_short": {
+              "type": "string",
+              "description": "The question in ONE sentence, max 90 characters, in the person's language, asking ONE thing and ending with «?» (news only tells). No card or PR numbers, ids, paths, file names or commands: they read it alone."
+            },
+            "human_ask_yes": {
+              "type": "string",
+              "description": "What a yes does, one sentence, max 140, same limits. For a choice."
+            },
+            "human_ask_kind": {
+              "type": "string",
+              "enum": [
+                "choice",
+                "open",
+                "password",
+                "phone",
+                "hands",
+                "news"
+              ],
+              "description": "choice (default: needs options and human_ask_yes), open (free words), password, phone, hands (their gesture), news (nothing to decide, one «I read it», no answers)."
+            },
+            "human_ask_topic": {
+              "type": "string",
+              "description": "Questions with the same key are shown together. Optional."
+            },
+            "human_ask_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The answers of a choice, buttons on the card: 2 to 6 short ones, your pick FIRST ending with \" (consigliata)\" (\" (recommended)\" in English). A question for a person is refused without human_ask_short and, for a choice, without these and human_ask_yes. Send everything in the same call as `human_ask`."
             },
             "bar": {
               "type": "string",

@@ -20,7 +20,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { hermetic } from "./fixtures/hermetic";
-import { createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
+import { askPersonOnCard, createTopic, deleteTask, deleteTopic, resetPaneStore } from "./helpers/api-fixtures";
 import { E2E_BASE } from "./helpers/test-server";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
@@ -114,7 +114,10 @@ test("a chat with two cards and a sub-agent is one row, its children counted in 
         data: { text: `${text} ${STAMP}`, status: "review", originTopicId: parent.id },
       });
       expect(res.status(), await res.text()).toBe(201);
-      cardIds.push(((await res.json()) as { id: string }).id);
+      const { id } = (await res.json()) as { id: string };
+      cardIds.push(id);
+      // In review it waits for the person, and colours the count, only with a question that is theirs (`whyNotPerson`).
+      await askPersonOnCard(request, projectId, id, `Va bene il disegno della ${text.slice(4)}?`);
     }
 
     // A column with room for both counts beside a long name: narrow, the second one is in the tooltip of the first.

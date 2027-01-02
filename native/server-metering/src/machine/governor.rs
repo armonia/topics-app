@@ -8,6 +8,7 @@ use topics_server_shared::server::freeze_cause::FreezeCause;
 
 use super::budget::{freeze_plan, FreezeKind, FreezeState, FreezeTarget};
 use super::heat::weighing_commands;
+use super::holds::{held_ms, longest_hold, may_hold, note_held};
 use super::ports::{GovernorHost, ProcessTree};
 use super::util::{js_round, lock};
 
@@ -147,6 +148,8 @@ pub fn signal_process_tree(pid: i32, signal: Signal, tree: &dyn ProcessTree) {
 struct State {
     freeze: FreezeState,
     frozen_since: HashMap<String, f64>,
+    /// When each one goes on whatever the load.
+    until: HashMap<String, f64>,
     immune: HashSet<String>,
     freeze_counts: HashMap<String, u32>,
     noted: HashSet<String>,
@@ -160,11 +163,13 @@ pub struct BudgetGovernor {
     state: Mutex<State>,
     /// Read without waiting for a sample in flight.
     frozen: Mutex<Vec<String>>,
+    /// The first of the `until`, read the same way.
+    next_release: Mutex<Option<f64>>,
 }
 
 impl BudgetGovernor {
     pub fn new(host: Arc<dyn GovernorHost>) -> Self {
-        Self { host, state: Mutex::default(), frozen: Mutex::default() }
+        Self { host, state: Mutex::default(), frozen: Mutex::default(), next_release: Mutex::default() }
     }
 
     pub fn frozen_count(&self) -> usize {
@@ -177,6 +182,7 @@ impl BudgetGovernor {
 
     fn publish(&self, state: &State) {
         *lock(&self.frozen) = state.freeze.frozen.clone();
+        *lock(&self.next_release) = state.freeze.frozen.iter().filter_map(|id| state.until.get(id)).copied().reduce(f64::min);
     }
 
     fn apply(&self, state: &mut State, id: &str, signal: Signal) {
@@ -188,6 +194,7 @@ impl BudgetGovernor {
             // Gone from the registry: its root has exited, its children may still be stopped.
             if signal == Signal::Continue {
                 state.frozen_since.remove(id);
+                state.until.remove(id);
                 self.host.release(id);
             }
             return;
@@ -202,11 +209,17 @@ impl BudgetGovernor {
             return;
         }
         if signal == Signal::Stop {
-            state.frozen_since.insert(id.to_string(), self.host.now_ms());
-            let count = state.freeze_counts.entry(id.to_string()).or_insert(0);
-            *count += 1;
-            if *count >= BUDGET_FREEZES_PER_RUN {
-                state.immune.insert(id.to_string());
+            let now = self.host.now_ms();
+            let hold = longest_hold(&run, now, BUDGET_FREEZE_MAX_MS);
+            state.frozen_since.insert(id.to_string(), now);
+            state.until.insert(id.to_string(), now + hold);
+            // A shorter one is measured on its work already, and does not use up the two.
+            if hold >= BUDGET_FREEZE_MAX_MS {
+                let count = state.freeze_counts.entry(id.to_string()).or_insert(0);
+                *count += 1;
+                if *count >= BUDGET_FREEZES_PER_RUN {
+                    state.immune.insert(id.to_string());
+                }
             }
             if let Some(hook) = &run.on_freeze {
                 hook();
@@ -228,18 +241,30 @@ impl BudgetGovernor {
             if let Some(task) = run.task_id.as_deref().filter(|t| is_command && !t.is_empty()) {
                 self.host.work_thawed(task, run.pid);
             }
-            let seconds = state.frozen_since.remove(id).map_or(0.0, |since| js_round((self.host.now_ms() - since) / 1000.0));
-            self.host.log(&format!("scongelo \"{}\" dopo {} s: Topics e' rientrato nel budget", run.name, topics_server_core::js::number(seconds)));
+            let now = self.host.now_ms();
+            let (since, until) = (state.frozen_since.remove(id), state.until.remove(id));
+            let held = since.map_or(0.0, |since| now - since);
+            note_held(&run, held, now);
+            let waited_enough = until.zip(since).is_some_and(|(until, since)| now >= until && until - since < BUDGET_FREEZE_MAX_MS);
+            // In pieces or at once, nobody waits for more than that.
+            if waited_enough && held_ms(&run) >= BUDGET_FREEZE_MAX_MS {
+                state.immune.insert(id.to_string());
+            }
+            let why = if waited_enough { "ha gia' aspettato quanto ha lavorato" } else { "Topics e' rientrato nel budget" }; // allow-italian: the log of this brake
+            self.host.log(&format!("scongelo \"{}\" dopo {} s: {why}", run.name, topics_server_core::js::number(js_round(held / 1000.0)))); // allow-italian: same log
         }
     }
 
     fn release_expired(&self, state: &mut State) {
         let now = self.host.now_ms();
         for id in state.freeze.frozen.clone() {
-            if state.frozen_since.get(&id).is_none_or(|since| now - since < BUDGET_FREEZE_MAX_MS) {
+            let (Some(since), Some(until)) = (state.frozen_since.get(&id), state.until.get(&id)) else { continue };
+            if now < *until {
                 continue;
             }
-            state.immune.insert(id.clone());
+            if until - since >= BUDGET_FREEZE_MAX_MS {
+                state.immune.insert(id.clone());
+            }
             state.freeze.frozen.retain(|f| *f != id);
             self.apply(state, &id, Signal::Continue);
         }
@@ -272,14 +297,15 @@ impl BudgetGovernor {
         // Weighed only when something may be stopped.
         let seen = if over { self.host.load_table() } else { None };
         let frozen = &state.freeze.frozen;
+        let now = self.host.now_ms();
         let weighed = |list: Vec<FreezableRun>| match &seen {
             Some((rows, launcher)) => weighing_commands(list, rows, launcher, frozen),
             None => list.into_iter().filter(|r| frozen.contains(&r.id)).collect(),
         };
-        let target = |kind| move |r: FreezableRun| FreezeTarget { id: r.id, kind, started_at: r.started_at };
-        let checks = freezable_runs().into_iter().filter(|r| (!r.queued && !state.immune.contains(&r.id)) || frozen.contains(&r.id));
+        let target = |kind| move |r: FreezableRun| FreezeTarget { kind, started_at: r.started_at, hold: longest_hold(&r, now, BUDGET_FREEZE_MAX_MS), id: r.id };
+        let checks = freezable_runs().into_iter().filter(|r| (!r.queued && !state.immune.contains(&r.id) && may_hold(r, now)) || frozen.contains(&r.id));
         // A frozen one stays in even when immune: the plan must still see it alive to thaw it.
-        let commands = state.commands.iter().filter(|r| !state.immune.contains(&r.id) || frozen.contains(&r.id)).cloned();
+        let commands = state.commands.iter().filter(|r| (!state.immune.contains(&r.id) && may_hold(r, now)) || frozen.contains(&r.id)).cloned();
         let mut targets: Vec<FreezeTarget> = weighed(checks.collect()).into_iter().map(target(FreezeKind::Check)).collect();
         targets.extend(weighed(commands.collect()).into_iter().map(target(FreezeKind::AgentCommand)));
         targets
@@ -307,6 +333,20 @@ impl BudgetGovernor {
         if let Some(id) = plan.thaw {
             self.apply(&mut state, &id, Signal::Continue);
         }
+        self.publish(&state);
+    }
+
+    /// In how many ms somebody has waited enough; `None` with nobody held. The beats are ten
+    /// seconds apart, and late when the computer is loaded.
+    pub fn release_in(&self) -> Option<f64> {
+        let next = *lock(&self.next_release);
+        next.map(|at| (at - self.host.now_ms()).max(0.0))
+    }
+
+    /// Lets go who has waited enough, without a new reading.
+    pub fn release_due(&self) {
+        let mut state = lock(&self.state);
+        self.release_expired(&mut state);
         self.publish(&state);
     }
 

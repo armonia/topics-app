@@ -302,6 +302,14 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
     if current == "done" {
         return mapping::row_to_task(svc, &row);
     }
+    // Its delivery was already seen: kept as the current one, a restart right after the next
+    // launch would take it for the new work and send it to review.
+    let leave_review = || -> Result<()> {
+        if current == "review" {
+            run(svc.db, &format!("UPDATE tasks SET {} WHERE id = ?", delivery_to_prior()), &[&task_id])?;
+        }
+        Ok(())
+    };
     let to_todo = |svc: &TaskService| {
         if current != "todo" {
             log_status(svc, task_id, &current, "todo", by, None, None);
@@ -322,6 +330,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
         let head = if detail.is_empty() { "In attesa di una mail" } else { &detail };
         let content = format!("{head}. La card resta ferma fino all'arrivo della mail o alla scadenza ({until}), senza turni a vuoto.");
         note(svc, task_id, by, content.clone(), true);
+        leave_review()?;
         run(
             svc.db,
             "UPDATE tasks SET assigned_topic_id = NULL, assigned_agent_id = NULL, dispatch_attempts = MAX(dispatch_attempts - 1, 0), \
@@ -354,6 +363,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
     };
     let series_ms = ms_of(&since).map_or(0, |s| (now_ms - s).max(0));
     let machine = said(args, "source") == Some("machine");
+    leave_review()?;
     run(svc.db, "UPDATE tasks SET wait_source = ? WHERE id = ?", &[&if machine { "machine" } else { "agent" }, &task_id])?;
     if streak > (if machine { WAIT_STREAK_CAP } else { AGENT_WAIT_STREAK_CAP }) || (machine && series_ms >= WAIT_SERIES_MAX_MS) {
         let park = waits::Park { task_id, status: &current, streak, series_ms, key: &key, since: &since, said: &detail, ts: &ts, refund_attempt: true };
@@ -390,6 +400,7 @@ fn put_to_wait(svc: &TaskService, args: &Value, task_id: &str, branch: Option<&s
     if let Some(card) = &until_card {
         apply_until_card_blocker(svc, task_id, card)?;
     }
+    super::tie_wait_to_pr(svc, task_id)?;
     to_todo(svc);
     reread(svc, task_id)
 }

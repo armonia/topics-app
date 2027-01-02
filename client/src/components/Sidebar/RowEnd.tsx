@@ -6,6 +6,7 @@ import { useT } from '../../hooks/useT';
 import { RelativeTime } from '../Shared/RelativeTime';
 import { StateSign } from '../Shared/StateSign';
 import type { WaitingWords } from '../Shared/useWaitingWords';
+import { WaitSign } from './WaitSign';
 
 /**
  * A NAME AND ITS STATE: the sign of the row's one state stands one step after
@@ -17,7 +18,7 @@ export function RowTitle({ children, className }: { children: ReactNode; classNa
 }
 
 /** The sign itself, alone where the name is a button of its own (a project, a folder). */
-export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside, going, led, standsBy }: {
+export function RowSign({ state, count, label, waits, onPress, testId, fell, atWork = 0, open, inside, going, led, standsBy, name, chat }: {
   state: RowState;
   /** How many rows a folded one speaks for. */
   count?: number;
@@ -40,15 +41,19 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   standsBy?: boolean;
   /** Its sign already stands at the head of the row (`StateGlyph`): the number alone here. */
   led?: boolean;
+  /** Whose row it is, and its chat: what the hourglass says (`WaitSign`). */
+  name?: string;
+  chat?: { id: string; sessionKey?: string };
 }) {
   const tr = useT();
+  const hourglass = (id?: string) => <WaitSign name={name} chat={chat} words={waits?.text} waits={waits} testId={id} />;
   if (fell && state === 'error') return <StateSign state="error" shape label={label} />;
   if (inside && inside.n > 0 && !fillsRow(state)) {
     const busy = state === 'working' ? Math.max(1, atWork) : atWork;
     return (
       <>
         <StateSign state={inside.state} count={inside.n} label={inside.words} going={going} sign onPress={onPress} testId="row-inside" />
-        {state === 'waiting' && !led && <span className="sign-after"><StateSign state="waiting" shape label={waits?.text} waits={waits} testId={testId} /></span>}
+        {state === 'waiting' && !led && <span className="sign-after">{hourglass(testId)}</span>}
         {busy > 0 && <span className="sign-after"><StateSign state="working" count={busy} figure quiet label={label ?? (busy > 1 ? tr('folders.working', { n: busy }) : undefined)} waits={waits} testId={testId} /></span>}
       </>
     );
@@ -57,12 +62,12 @@ export function RowSign({ state, count, label, waits, onPress, testId, fell, atW
   const work = atWork > 0 && <StateSign state="working" count={atWork} figure quiet onFill={fillsRow(state) && !open} label={tr('folders.working', { n: atWork })} testId="row-working" />;
   if (state === 'still') return work && open !== undefined ? work : null;
   // What it waits for is quiet: its shape alone, and who works for it beside.
-  if (state === 'waiting') return <>{!led && <StateSign state={state} shape label={waits?.text ?? label} waits={waits} testId={testId} />}{work && <span className={led ? 'sign-lead' : 'sign-after'}>{work}</span>}</>;
+  if (state === 'waiting') return <>{!led && hourglass(testId)}{work && <span className={led ? 'sign-lead' : 'sign-after'}>{work}</span>}</>;
   return (
     <>
       <StateSign state={state} count={count} label={label} going={going} sign={!led} alone={!!inside && inside.n === 0} onPress={onPress} testId={testId} />
       {/* It never leaves: the pills give way to it, and only then the name. */}
-      {work ? <span className="sign-after">{work}</span> : standsBy && <span className="sign-after"><StateSign state="waiting" shape label={waits?.text} waits={waits} testId="row-stands-by" /></span>}
+      {work ? <span className="sign-after">{work}</span> : standsBy && <span className="sign-after">{hourglass('row-stands-by')}</span>}
     </>
   );
 }
@@ -91,11 +96,14 @@ export function RowEnd({ state, since, last, time, word, plain }: {
   /** The sign speaks for rows drawn below (an open project): it keeps its colour, the row stays plain. */
   plain?: boolean;
 }) {
+  const tr = useT();
+  // «1 d» on a quiet row is a day of silence: the same figure on one that works or waits says it is a duration.
+  const lasts = (state === 'working' || state === 'waiting') && !!since;
   return (
     <div className={`${ROW_TRAIL} row-end tabular-nums`} data-testid="row-end" data-row-state={state} data-fill={!plain && fillsRow(state) ? state : undefined}>
       {state === 'error' && word
         ? <span className="row-end-word">{word}</span>
-        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} />}</span>}
+        : <span className="row-end-time">{time ?? <RelativeTime at={(state !== 'still' && since) || last} suffix={lasts ? tr('rowState.for') : undefined} />}</span>}
     </div>
   );
 }

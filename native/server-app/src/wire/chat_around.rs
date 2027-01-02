@@ -19,6 +19,7 @@ mod goals;
 pub(crate) use goals::{announce_card, Images as AskPictures};
 pub(crate) mod outbound;
 mod person_key;
+pub(crate) mod refused_question;
 mod turn_services;
 pub(crate) mod wakes;
 pub(crate) mod http;

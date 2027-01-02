@@ -56,7 +56,7 @@ pub(super) struct Landing<'a> {
     queue_answer: Option<Stop>,
     pub mixed: Option<Mixed>,
     /// The branch's tip before a realign made here moved it.
-    tip_before_realign: Option<String>,
+    pub(super) tip_before_realign: Option<String>,
     /// Set when the land may only go through the card's pull request: no local merge
     /// in its place.
     pub(super) pr_only: bool,

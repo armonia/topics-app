@@ -161,7 +161,8 @@ fn cached(db: &Connection, now: i64) -> Stats {
     }
 }
 
-fn owner_name(db: &Connection) -> Option<String> {
+/// The name the page calls the person of this install by (`GET /api/profile/owner`).
+pub fn owner_name(db: &Connection) -> Option<String> {
     let row = db::first(
         db,
         "SELECT p.display_name FROM installation_owners io JOIN people p ON p.id = io.person_id ORDER BY io.is_default DESC LIMIT 1",

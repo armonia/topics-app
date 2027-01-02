@@ -256,7 +256,8 @@ describe("daemon: the same frames as Bun's", () => {
   test("the environment of a child", async () => {
     await same([
       [{ type: "spawn", id: "env", cliPath: "sh", args: ["-c", 'echo "$HOME|$A|${B-unset}|$PATH|$LANG"'], cwd: "/tmp", env: { A: 5, B: null, PATH: "/custom", LANG: "it_IT.UTF-8" } }, 600],
-      [{ type: "spawn", id: "env2", cliPath: "sh", args: ["-c", 'echo "$LANG|$LC_CTYPE|$HOME"; pwd'], env: { LANG: "C", LC_ALL: "", LC_CTYPE: "C", HOME: "/sandbox" } }, 600],
+      // One write: two came in two frames on a slow machine, and the path alone is not masked.
+      [{ type: "spawn", id: "env2", cliPath: "sh", args: ["-c", 'printf "%s\\n%s\\n" "$LANG|$LC_CTYPE|$HOME" "$(pwd)"'], env: { LANG: "C", LC_ALL: "", LC_CTYPE: "C", HOME: "/sandbox" } }, 600],
     ]);
   }, 60_000);
 

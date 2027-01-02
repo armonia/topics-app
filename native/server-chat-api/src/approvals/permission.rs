@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
+use topics_server_shared::shared::ask_shape::panel_refusal;
 
 use super::jsval::{self, set, truthy};
 use super::Answer;
@@ -184,8 +184,12 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
         return Answer::error(400, "questions (non-empty array) is required");
     };
     // `cancelled`, not a 4xx: the bridge retries a failed leg as a dropped socket.
-    if !questions.as_array().is_some_and(|all| all.iter().all(|q| parse_person_ask_class(&q["class"]).is_some())) {
-        return cancelled(USER_ASK_REFUSAL);
+    if let Some(refused) = panel_refusal(questions.as_array().map(Vec::as_slice).unwrap_or_default()).filter(|refused| refused.always) {
+        // Told how to ask as well: with its class or its question it is not refused again for that.
+        if refused.of_shape {
+            ports.question_refusal(sk, questions);
+        }
+        return cancelled(refused.why);
     }
     let leg = leg_ms(body);
     let first = questions[0].get("question").and_then(Value::as_str).map(|q| jsval::head(jsval::trim(q), 200));
@@ -205,6 +209,11 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
     // A send confirmation of this session is waiting: this leg touches nothing.
     let mut held = ports.outbound_hold_of_session(sk);
     if !held {
+        // Before the card's thread hears of it: the asker asks again in the same turn, and nobody saw a question go.
+        if let Some(refused) = ports.question_refusal(sk, questions) {
+            ports.end_ask(sk);
+            return cancelled(refused);
+        }
         if let Ok(Some(routed)) = ports.route_ask_to_task_thread(sk, questions, &comment) {
             shown_id = routed.ask_id.clone().filter(|id| !id.is_empty());
             if routed.created {

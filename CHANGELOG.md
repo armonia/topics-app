@@ -2,6 +2,41 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 3.1.0 — 2027-01-02
+
+### Novità
+- La Board si apre su «Per te»: un elenco solo delle card che aspettano te, la più recente in alto. Rispondi e si apre la richiesta dopo, con 8 secondi per annullare. La board completa è a un clic, «Tutte le card»
+- Le domande che non si capiscono da sole stanno a parte, sotto «Da riscrivere», e dopo 24 ore tornano in elenco
+- su Windows, e su Linux senza desktop, le cartelle tolte da Topics si vedono in Impostazioni › «Copie di lavoro», con quando se ne vanno, e puoi riprenderne una
+
+### Correzioni
+- una risposta data su una card poco prima di un riavvio di Topics arriva all'agente, una volta sola; se riguarda soldi o qualcosa che non si annulla, la domanda torna
+- nella colonna chi aspetta altro ha solo la clessidra accanto al nome: cosa aspetta si legge passandoci sopra
+- sul computer, con tante tab in alto i nomi restano leggibili e la fila scorre, e un numero dice quante domande sono fuori vista
+- i comandi al lavoro non si aprono e chiudono più di continuo nella chat
+- i messaggi vocali si leggono anche nel tema chiaro, e i link si leggono dentro i tuoi messaggi
+- con un abbonamento Claude (non con una tua chiave, né con OpenAI), se la connessione cade a metà la risposta riprende da sola dal punto in cui era; lì può ripetere o saltare una parola
+- una risposta lenta a partire non dice più «tempo scaduto», e dopo un riavvio quell'avviso non copre più una risposta finita
+- un riavvio del server non ferma più gli agenti che andavano avanti da soli verso il loro obiettivo
+- il pulsante rimasto su una card dopo che hai risposto in chat non esegue più l'ordine
+- un messaggio trattenuto perché la macchina è piena lo dice, invece di dire che il progetto è in pausa
+- una card in pausa rimessa in fila non finisce più come «fallita»
+- l'elenco dei terminali aperti non si svuota più quando una finestra di Terminale non risponde
+- sulla board un tocco vale per il pulsante che hai toccato, anche se la colonna si sposta in quell'istante
+- Stop ferma la risposta giusta, anche premuto all'ultimo momento
+- un agente che sta ripartendo non resta più muto, e un lavoro ripreso da un comando finito non resta appeso per sempre
+- su Discord un thread non resta più su «sto rispondendo»
+- se un limite o un guasto taglia una risposta che riprende da sola, la chat lo dice e non ti chiede più di riscrivere
+- su Mac e Linux, un comando corto messo in pausa perché il computer è carico di solito aspetta un minuto al massimo, e un cambio di fuso orario non lo lascia più fermo
+- su Windows si apre di nuovo il pannello dell'ambiente della sessione, e si sceglie dove vanno le cartelle degli agenti
+- una card su un modello gratuito non viene più sempre rimandata: chiede a te di guardare il lavoro
+- in «Spazio su disco» torna la voce delle cartelle di build di Rust
+- le immagini fatte da un agente nel cloud tornano sulla card con il lavoro
+- con «Chiudere una tab la archivia» acceso, chiudere una tab da un altro dispositivo archivia subito la sua chat
+
+### Prestazioni
+- il server rilegge molto meno: una consegna si giudica di nuovo solo quando qualcosa si è mosso
+
 ## 3.0.1 — 2027-01-02
 
 ### Novità

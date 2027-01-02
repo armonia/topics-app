@@ -10,10 +10,9 @@
  * This spec measures the four properties that make the bar legible - no
  * tooltip, no eyeballing: geometry from the DOM and visible text.
  *
- *  - TOPBAR-01/02/03  the projects become FILTER CHIPS in the space that is
- *    left over, and when the space runs out they go back into the menu: never
- *    wrapping (it would push the board down), never a chip cut in half. Three
- *    widths: 1440 - 1000 - 390.
+ *  - TOPBAR-01/02/03  on the bar the projects are ONE button, never a row of
+ *    chips, and that button (in the sheet where the bar is narrow) lists them
+ *    all; the bar stays one row. Three widths: 2400 - 1000 - 390.
  *  - TOPBAR-04  the load chip appears ONLY when there is something to do
  *    (agents in flight > recommended) and it states the action, not the
  *    adjective.
@@ -23,8 +22,9 @@
  *    opens the LIST of tasks, not the first one in it.
  *  - TOPBAR-06  the work-folder counter says what it is a count of, and on
  *    click explains what they are and how to free them (the GC lives in there).
- *  - TOPBAR-08  the project filter chips carry the PER-STATUS count, with the
- *    same glyphs as the "Board" row in the sidebar.
+ *  - TOPBAR-08  the project filter chips, in the sheet of a narrow bar, carry
+ *    the PER-STATUS count, with the same glyphs as the "Board" row in the
+ *    sidebar.
  *  - TOPBAR-09  the settings panel has sections with a title instead of ten
  *    identical rows, and the first one says that switch is global.
  *  - TOPBAR-10  THIS board's brake lives in its own settings, not among the
@@ -58,7 +58,7 @@ import { projectIdForPath as boardIdForPath } from "../../shared/board";
 // The world the bar is measured in — four throwaway projects, the stubbed
 // system probes, and the readers that turn the bar into numbers.
 import { removeTmpDir } from "./helpers/file-project";
-import { openBoardSheet } from "./helpers/board-sheet";
+import { closeBoardSheet, openBoardSettings, openBoardSheet } from "./helpers/board-sheet";
 import {
   SHOTS, STAMP, ROOT, PROJECTS, dirOf, unlandedTitles,
   apiCreateTask, stubProbes, openProjectBoard, openGlobalBoard,
@@ -66,6 +66,9 @@ import {
 } from "./helpers/board-topbar";
 
 hermetic(test);
+
+/** Too narrow for the projects' button on the bar, which is then in the sheet, and not yet a phone. */
+const NARROW = { width: 900, height: 900 };
 
 /**
  * The bar has stopped redistributing when the resize cycle for the CURRENT
@@ -167,12 +170,8 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     });
   });
 
-  test("TOPBAR-01/02/03: i progetti sono filtri quando c'è spazio, e tornano nel menu quando manca", async ({ page }) => {
-    // `running: 1` = no load chip, that is the bar in its NORMAL state. With
-    // the chip lit (246px of sentence) plus the work folders, at 1440 the row
-    // is already full and the free space is zero: that is the fallback
-    // working, and it is the case TOPBAR-07 measures - but it is not the width
-    // at which you look at whether the projects know how to become filters.
+  test("TOPBAR-01/02/03: i progetti sono un solo bottone, che li elenca tutti, e la barra resta una riga", async ({ page }) => {
+    // `running: 1` = no load chip, that is the board in its NORMAL state.
     await stubProbes(page, { running: 1 });
     await page.setViewportSize(WIDE);
     await page.goto("/");
@@ -196,43 +195,19 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       expect(g.spill, `${etichetta}: nessun chip deve sporgere dal contenitore (mai tagliato a metà)`).toEqual([]);
       // One row: a chip that wrapped would double it. The title bar gives 46 px.
       expect(g.height, `${etichetta}: la barra resta UNA riga`).toBeLessThanOrEqual(44);
+      expect(g.scrollWidth - g.clientWidth, `${etichetta}: la barra non scorre di lato`).toBeLessThanOrEqual(1);
+      if (etichetta === "larga") await expect(page.getByTestId("board-toolbar").getByTestId("filter-project-chip")).toBeVisible();
 
       await page.getByTestId("board-toolbar").screenshot({ path: join(SHOTS, `topbar-${etichetta}.png`) });
     }
 
-    // The numbers travel with the verdict: without them, "wide >= medium"
-    // would stay true even with 0 chips everywhere, that is, a green that
-    // proves nothing.
     test.info().attach("geometria-e-conteggi", {
       contentType: "application/json",
       body: JSON.stringify({ conteggi, geometrie }, null, 2),
     });
-    // ON A WIDE BAR THE PROJECTS BECOME FILTERS, and the bar is full: one more
-    // would not have fitted.
-    //
-    // This used to read `>= 3`, which is not a property of this code: it is how
-    // many chips fit in 245px with the font on the author's Mac. On the very
-    // same tree the CI runner lays out two, and the red said "the projects do
-    // not know how to become filters" about a bar that was packing them just
-    // fine.
-    //
-    // The real property is that the packing is GREEDY: show everything that
-    // fits, send back to the menu only what does not. And it is measurable
-    // without knowing how many, because the excluded chips stay laid out and
-    // only lose their visibility - so the first of them can be asked how far
-    // it overhung. The gate can still fail, and that is the case that matters:
-    // if the calculation hid a project that had room, that chip would sit
-    // INSIDE the bar and the overhang would be negative.
-    const g = geometrie.larga as { firstHiddenOverhang: number | null };
-    expect(conteggi.larga, `sulla barra larga almeno un progetto e' un filtro — ${JSON.stringify(geometrie)}`).toBeGreaterThanOrEqual(1);
-    if (g.firstHiddenOverhang !== null) {
-      expect(
-        g.firstHiddenOverhang,
-        `sulla barra larga il primo progetto rimasto nel menu doveva sporgere dalla barra, invece ci stava per ${-g.firstHiddenOverhang}px — ${JSON.stringify(geometrie)}`,
-      ).toBeGreaterThan(0);
-    }
-    expect(conteggi.media, "restringendo, i chip che non entrano tornano nel menu").toBeLessThan(conteggi.larga!);
-    expect(conteggi.stretta, `a 390px la barra è già piena: nessun chip fuori dal menu — ${JSON.stringify(geometrie)}`).toBe(0);
+    // BY DESIGN no project is a chip of its own on the bar, however wide it is:
+    // the row of filters it used to grow at 2400 is behind the one button.
+    expect(conteggi, `nessun chip di progetto in fila sulla barra — ${JSON.stringify(geometrie)}`).toEqual({ larga: 0, media: 0, stretta: 0 });
 
     // ...and the menu remains the complete door: at 390px ALL the projects are there, in the sheet of the bar.
     await openBoardSheet(page);
@@ -244,15 +219,15 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-04: il chip del carico dice l'AZIONE, e non c'è quando non c'è niente da fare", async ({ page }) => {
     await stubProbes(page, { running: 4 }); // 4 in flight, 2 recommended
-    // The first project filter comes before the load on the bar of every project: this wide there is room for both.
-    await page.setViewportSize({ ...WIDE, width: 2700 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openBoardSheet(page);
     const chip = page.getByTestId("load-advice-chip");
     await expect(chip).toBeVisible({ timeout: 20000 });
     // The VISIBLE text - not the `title` - has to say what is worth doing, and
-    // say it in two words: the bar is a row of controls, not a place where a
+    // say it in two words: the sheet is a list of controls, not a place where a
     // sentence gets read. The rest lives in the popover, below.
     await expect(chip).toHaveText(/^Fermane 2$/);
     await chip.click();
@@ -270,6 +245,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await stubProbes(page, { running: 1 });
     await page.reload();
     await expect(page.getByTestId("kanban-board")).toBeVisible({ timeout: 15000 });
+    await openBoardSheet(page);
     // DELIBERATE FIXED WAIT: the assertion is that the chip NEVER appears, and
     // `toHaveCount(0)` is true of a board that has not finished loading too.
     // This is the window in which the chip would have had time to light up.
@@ -283,6 +259,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openBoardSheet(page);
     // ONE button only: "N not on main" and "Publish M" were two adjacent badges
     // that read as the same alarm written twice.
     const badge = page.getByTestId("delivery-badge");
@@ -291,7 +268,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await expect(page.getByTestId("delivery-unlanded-count")).toHaveText("2");
     await expect(
       page.locator('[data-testid="delivery-badge"], button:has-text("Pubblica")'),
-      "in barra non resta un secondo bottone di consegna",
+      "non resta un secondo bottone di consegna",
     ).toHaveCount(1);
 
     // The click opens the WHOLE SET, not the first task. And the two steps have
@@ -309,11 +286,11 @@ test.describe("Top bar della kanban — si legge da sola", () => {
 
   test("TOPBAR-06: le cartelle di lavoro dicono di cosa sono, e come si liberano", async ({ page }) => {
     await stubProbes(page);
-    // The first project filter comes before the load on the bar of every project: this wide there is room for both.
-    await page.setViewportSize({ ...WIDE, width: 2700 });
+    await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openBoardSheet(page);
     const badge = page.getByTestId("worktree-count-badge");
     await expect(badge).toBeVisible({ timeout: 20000 });
     await expect(badge, "il numero dice di che cosa è").toHaveText(/7 cartelle di lavoro/);
@@ -334,13 +311,12 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     createdTasks.push(await apiCreateTask(request, alfa, `In corso ${STAMP}`, "in_progress"));
 
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize(WIDE);
+    // A narrow bar: its projects are in the sheet, the one place where their
+    // chips still lean out of the button.
+    await page.setViewportSize(NARROW);
     await page.goto("/");
-    // The GLOBAL BOARD, for the same reason as TOPBAR-01: it is the surface on
-    // which the project chips really sit in the bar. On the PROJECT board in
-    // "all" mode the ~400px of extra controls leave zero free space, and the
-    // chips stay behind the menu (which is the intended fallback, measured there).
     await openGlobalBoard(page);
+    await openBoardSheet(page);
 
     // 1. The count is ON the chip, not only inside the menu: the name alone
     //    does not say whether that project is waiting for somebody.
@@ -366,7 +342,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     const box = await tip.boundingBox();
     expect(box).not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);
-    expect(box!.x + box!.width).toBeLessThanOrEqual(WIDE.width);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(NARROW.width);
     // And it goes away on its own when the mouse leaves: a tooltip that sticks
     // covers the board. The pointer goes to the empty Backlog column: a card under
     // it would open a tooltip of its own.
@@ -378,7 +354,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await expect(page.getByTestId("project-task-counts").first()).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.screenshot({ path: join(SHOTS, "chip-conteggi.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 200 } });
+    await page.screenshot({ path: join(SHOTS, "chip-conteggi.png"), clip: { x: 0, y: 0, width: NARROW.width, height: 400 } });
 
     // 3. And the delivery control: two steps, one panel. From here too - the
     //    global board sees them all together, which is the case in which the
@@ -386,7 +362,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.getByTestId("delivery-badge").click();
     await expect(page.getByTestId("unlanded-item").first()).toBeVisible();
     await expect(page.getByText(/non ancora pubblicato/i)).toBeVisible();
-    await page.screenshot({ path: join(SHOTS, "barra-e-consegna.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 560 } });
+    await page.screenshot({ path: join(SHOTS, "barra-e-consegna.png"), clip: { x: 0, y: 0, width: NARROW.width, height: 800 } });
   });
 
   /**
@@ -413,9 +389,10 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="#4f46e5"/></svg>');
 
     await stubProbes(page, { running: 1 });
-    await page.setViewportSize(WIDE);
+    await page.setViewportSize(NARROW);
     await page.goto("/");
     await openGlobalBoard(page);
+    await openBoardSheet(page);
 
     const firstChip = page.getByTestId(`project-filter-chip-${boardIdForPath(dirOf(PROJECTS[0]))}`);
     await expect(firstChip).toBeVisible({ timeout: 15000 });
@@ -438,7 +415,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       return out;
     });
 
-    expect(indents.length, "servono almeno due chip progetto in barra").toBeGreaterThan(1);
+    expect(indents.length, "servono almeno due chip progetto nel foglio").toBeGreaterThan(1);
     // ONE INDENT ONLY, icon or no icon.
     const soli = [...new Set(indents.map((r) => r.rientro))];
     expect(soli, `rientri diversi: ${JSON.stringify(indents)}`).toHaveLength(1);
@@ -448,7 +425,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     const maxWidths = [...new Set([...indents.map((r) => r.larghezzaMax), openerMaxWidth])];
     expect(maxWidths, `larghezze massime diverse: ${maxWidths.join(" vs ")}`).toHaveLength(1);
 
-    await page.screenshot({ path: join(SHOTS, "chip-fila-allineata.png"), clip: { x: 0, y: 0, width: WIDE.width, height: 120 } });
+    await page.screenshot({ path: join(SHOTS, "chip-fila-allineata.png"), clip: { x: 0, y: 0, width: NARROW.width, height: 400 } });
   });
 
   test("TOPBAR-09: le impostazioni della board sono sezioni con un titolo", async ({ page }) => {
@@ -460,7 +437,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     // Sections with a title, not ten rows in a row. The first one says the
     // switch below it is GLOBAL: at the top of a flat list it read as a setting
     // of this board, which is the opposite of what it does.
-    await page.getByTitle("Impostazioni avvio automatico").click();
+    await openBoardSettings(page);
     const pannello = page.getByTestId("board-settings-panel");
     await expect(pannello).toBeVisible();
     await pannello.getByTestId("settings-this-board").locator("summary").first().click();
@@ -503,6 +480,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.goto("/");
     await openProjectBoard(page);
 
+    await openBoardSheet(page);
     await page.getByTestId("delivery-badge").click();
     const riga = page.getByTestId("publish-consequence");
     await expect(riga).toBeVisible();
@@ -582,7 +560,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     await page.setViewportSize(WIDE);
     await page.goto("/");
     await openProjectBoard(page);
-    await page.getByTitle("Impostazioni avvio automatico").click();
+    await openBoardSettings(page);
 
     const pannello = page.getByTestId("board-settings-panel");
     await expect(pannello).toBeVisible();
@@ -632,6 +610,9 @@ test.describe("Top bar della kanban — si legge da sola", () => {
       // identifies elements by tag+class (`button.flex.items-center`), and a
       // testid filter over those strings would NEVER match - it would be an
       // assertion that cannot fail.
+      // They are in the sheet of the bar, so it is opened to measure them.
+      await openBoardSheet(page);
+      await expect(page.getByTestId("delivery-badge")).toBeVisible();
       const piccoli = await page.evaluate(() => {
         const sel = '[data-testid="load-advice-chip"],[data-testid="delivery-badge"],[data-testid="worktree-count-badge"],[data-testid^="project-filter-chip-"]';
         return Array.from(document.querySelectorAll(sel))
@@ -640,6 +621,7 @@ test.describe("Top bar della kanban — si legge da sola", () => {
           .filter((b) => b.w < 24 || b.h < 24);
       });
       expect(piccoli, `${etichetta}: bersagli nuovi sotto 24px`).toEqual([]);
+      await closeBoardSheet(page);
     }
   });
 
@@ -750,11 +732,13 @@ test.describe("Top bar della kanban — si legge da sola", () => {
     const dispatchState = page.getByTestId("global-cap-control");
     const pannello = page.getByTestId("board-settings-panel");
 
-    // ONE door, not two.
+    // ONE door, not two: a row of the sheet, and none on the bar.
+    await expect(porta, "una porta alle impostazioni fuori dal foglio").toHaveCount(0);
+    await openBoardSheet(page);
     await expect(porta, "le porte alle impostazioni non sono una").toHaveCount(1);
 
     // With the panel closed the auto-dispatch state is nowhere to be seen: it
-    // was precisely the caret's copy that made it visible in the bar.
+    // was precisely the caret's copy that made it visible. The sheet is open here.
     await expect(pannello).toHaveCount(0);
     await expect(dispatchState, "lo stato dell'auto-dispatch e' fuori dal pannello").toHaveCount(0);
 

@@ -331,3 +331,85 @@ async fn the_end_of_a_stream_is_announced_with_the_streams_free() {
     prompt.end_stream(&thread, "child", &Default::default());
     assert_eq!(*heard.lock().expect("heard"), vec![true], "another thread reaches the streams while the end is heard");
 }
+
+/// The preview note lands after the child's last words, before the report is
+/// read: the parent still gets the words, and the child opens no other turn.
+/// @covers SUBAGENT-19
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_preview_note_is_not_the_report_of_a_childs_turn() {
+    use topics_server_review::ports::preview::PreviewHost;
+    let app = crate::wire::nodes::test_app("subagent-preview-note");
+    app.ctx
+        .db
+        .write(|db| {
+            db.execute_batch(
+                "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','topic:parent','x','x'), ('c','c','c','topic:child','x','x');
+                INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','topic:parent','a','/tmp','running','topics','topic:child','2026-01-01T00:00:00.000Z');",
+            )
+        })
+        .await
+        .expect("rows");
+    start(&app);
+    let prompt = app.services.get::<PromptService>();
+    let say = |role: &'static str, words: &'static str| {
+        let prompt = prompt.clone();
+        let db = app.ctx.db.clone();
+        async move {
+            db.write(move |c| Ok(prompt.thread(c).append_local_message("topic:child", role, words, &Default::default(), None, None)))
+                .await
+                .expect("write")
+                .expect("row")
+        }
+    };
+    let turn = say("user", "build the table").await["id"].as_str().expect("id").to_string();
+    let natives = app.services.get::<NativeSubagents>();
+    natives.on_turn_start("topic:child", &turn, false, None).expect("turn");
+    // The session is still held, as while the route writes the last words.
+    let ledger = app.services.get::<std::sync::Mutex<TurnLedger>>();
+    ledger.lock().expect("ledger").set("topic:child", TurnSource::Route, true);
+    say("assistant", "The table is built. Shall I go on?").await;
+    app.services.get::<TurnEnds>().record("topic:child", json!({ "end": "end_turn", "turnId": turn }));
+    app.services.get::<TurnEnded>().announce("topic:child");
+    let host = crate::wire::review::ReviewHost::new(&app);
+    PreviewHost::post_chat_message(&host, "c", "Anteprima: non avviata. Memoria quasi finita.", &[]).await.expect("note"); // allow-italian: the note as the server writes it
+    ledger.lock().expect("ledger").set("topic:child", TurnSource::Route, false);
+
+    // What the parent is told: the result still owed, or the row that woke it.
+    let told = || {
+        app.ctx
+            .db
+            .read_blocking(|c| {
+                let mut statement = c.prepare(
+                    "SELECT pending_results FROM subagents WHERE id = 'a' AND pending_results IS NOT NULL
+                     UNION ALL SELECT content FROM messages WHERE session_key = 'topic:parent' AND role = 'user'",
+                )?;
+                let rows = statement.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+                Ok(rows.join("\n"))
+            })
+            .expect("read")
+    };
+    for _ in 0..400 {
+        if !told().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    let told = told();
+    assert!(told.contains("The table is built"), "{told}");
+    assert!(!told.contains("Anteprima"), "{told}"); // allow-italian: the opening of the note
+    // Long enough for a turn the note would start.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let child: Vec<(String, String)> = app
+        .ctx
+        .db
+        .read(|c| {
+            let mut statement = c.prepare("SELECT role, content FROM messages WHERE session_key = 'topic:child' ORDER BY sort_order")?;
+            let rows = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .await
+        .expect("read");
+    let roles: Vec<&str> = child.iter().map(|(role, _)| role.as_str()).collect();
+    assert_eq!(roles, ["user", "assistant", "assistant"], "{child:?}");
+    assert!(child[2].1.starts_with("Anteprima:"), "the note stays in the child's chat: {child:?}"); // allow-italian: the opening of the note
+}

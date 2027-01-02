@@ -1,3 +1,4 @@
+import { isWindowInView } from '../state/documentVisibility';
 import { subscribeFrames } from './wsFrameBus';
 
 /**
@@ -150,7 +151,15 @@ function ownBundleRev(): string | null {
   return content ? content : null;
 }
 
-export function initDevBundleReload(): () => void {
+/** Something a reload nobody asked for would destroy; told when it may be over. */
+export interface SelfReloadHold {
+  isHeld(): boolean;
+  subscribe(onChange: () => void): () => void;
+}
+
+const NO_HOLD: SelfReloadHold = { isHeld: () => false, subscribe: () => () => {} };
+
+export function initDevBundleReload(hold: SelfReloadHold = NO_HOLD): () => void {
   // Cosmetic: drop a leftover cache-buster from the visible URL after a
   // manual reload landed.
   if (new URL(window.location.href).searchParams.has(BUST_PARAM)) {
@@ -173,6 +182,19 @@ export function initDevBundleReload(): () => void {
   // budget refill on its own. Cheap insurance even now that revs can match.
   const settleTimer = setTimeout(() => sessionStorage.removeItem(ATTEMPTS_KEY), SETTLE_MS);
 
+  // A new version waiting for the hold to end. Out of view only: back in front
+  // of somebody the prompt is on screen, and the reload is theirs to ask for.
+  let stopWaiting: (() => void) | null = null;
+  const forget = (): void => { stopWaiting?.(); stopWaiting = null; };
+  const reloadWhenFree = (): void => {
+    if (stopWaiting) return;
+    stopWaiting = hold.subscribe(() => {
+      if (hold.isHeld()) return;
+      forget();
+      if (!isWindowInView()) reloadForNewBundle();
+    });
+  };
+
   const unsubscribe = subscribeFrames(
     (frame) => {
       const rev = (frame as { rev?: unknown }).rev;
@@ -180,6 +202,7 @@ export function initDevBundleReload(): () => void {
       // forget the attempt count. (No toast — nothing stale.)
       if (typeof rev === 'string' && rev !== '' && rev === own) {
         sessionStorage.removeItem(ATTEMPTS_KEY);
+        forget();
         return;
       }
       // A newer build exists. The settle timer is cancelled first: this window
@@ -201,13 +224,20 @@ export function initDevBundleReload(): () => void {
       // The attempt cap above guards this path too, which matters more here:
       // an automatic reload against an unshakeable cache is the one that could
       // spin unseen.
-      if (document.hidden) { reloadForNewBundle(); return; }
+      // Out of view and not only `document.hidden`: kept awake behind other windows
+      // while a chat works, WebKit calls it visible (IDLE-09). An agent's page would
+      // be closed by the reload: it waits for that to end, and the prompt says so.
+      if (!isWindowInView()) {
+        if (!hold.isHeld()) { forget(); reloadForNewBundle(); return; }
+        reloadWhenFree();
+      }
       window.dispatchEvent(new CustomEvent(BUNDLE_STALE_EVENT));
     },
     { types: ['ui:bundle-updated', 'ui:bundle-rev'] },
   );
   return () => {
     clearTimeout(settleTimer);
+    forget();
     unsubscribe();
   };
 }

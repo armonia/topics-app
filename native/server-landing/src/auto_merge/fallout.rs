@@ -87,6 +87,7 @@ pub fn land_fallout(code: Option<Code>, context: &FalloutContext) -> LandFallout
         Code::MergeGroupRed => told("la merge queue ha scartato la PR per un job rosso della card", MERGE_GROUP_RED_INSTRUCTION), // allow-italian: the card's history
         Code::MergeQueueEjectedRed => agent("GitHub ha tolto la PR dalla merge queue per un job rosso del ramo", &ejected()), // allow-italian: the card's history
         Code::PullRequestWaitingCi => review("la CI della PR è ancora in corso: l'unione automatica resta accesa e il land si riprende al verdetto"), // allow-italian: the card's history
+        Code::ChecksOnNewBase => review("main è cambiato negli stessi file dopo i controlli: girano di nuovo sull'insieme e il land si riprende sul verde"), // allow-italian: the card's history
         Code::AutoLandStopped => review("l'atterraggio automatico si è fermato prima del merge"), // allow-italian: the card's history
         Code::RealignDuplicateIdAmbiguous => told("il riallineamento ha trovato un id di spec duplicato che non sa attribuire al ramo", DUPLICATE_ID_INSTRUCTION), // allow-italian: the card's history
         Code::RealignMigrationCollision => told("il riallineamento ha trovato una migration del ramo con lo stesso numero di una già su main", MIGRATION_COLLISION_INSTRUCTION), // allow-italian: the card's history

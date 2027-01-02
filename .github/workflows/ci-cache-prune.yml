@@ -1,0 +1,54 @@
+name: Prune the Actions caches
+
+# THE ORDER OF VALUE OF THE 10 GB (GATE-45). GitHub evicts the entry read longest ago, whatever it is worth:
+# the compiled crates of the Mac shell on main kept vanishing, and a queue run without them takes 25-29
+# minutes instead of 7-8. scripts/ci-cache-prune.ts deletes what is worth least first; its header holds the
+# order. It runs after the workflows that write the most and once an hour. NOT on a push to main: that event
+# has a ceiling of jobs at once (GATE-49), and "Warm the shared CI caches" runs on every such push anyway.
+#
+# Only code of main runs here (the checkout names the default branch, also after a run of another branch), and
+# the token can do one thing: delete caches. The repository is public, so reading branches and pull requests
+# needs no permission.
+on:
+  workflow_run:
+    workflows: ["Rust server", "Sidecar smoke", "channels", "Release (Tauri)", "Warm the shared CI caches"]
+    types: [completed]
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Print what would be deleted, delete nothing
+        type: boolean
+        default: true
+
+permissions:
+  actions: write
+
+concurrency:
+  group: ci-cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            scripts
+            .bun-version
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Delete by order of value
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: bun scripts/ci-cache-prune.ts $DRY_RUN

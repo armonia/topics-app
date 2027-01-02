@@ -407,7 +407,7 @@ When a turn dies on "usage limit", a 429 "usage window exhausted" or "credit bal
 
 ### Requirement: FREE-01 — Free models for mechanical cards, behind a billed reader
 
-When a board or a card selects `free:auto` or a free model, a mechanical card (translation, sweep, documentation, tests to write, refactor under green tests, read from the title) SHALL run on jcode with a free-router model, which keeps MP-DIRECT-04: the endpoint itself stays chat-only, and jcode is the task runtime. A card on a private board (jarvis, attilio, private, incognito), or one that touches security, merges, data migrations or real people's data, SHALL NOT run on a free model. A delivery from a free model SHALL reach review only with a green bar AND an approving billed verifier on its diff; two rejections SHALL send the card back to a billed model, with the reason in the thread.
+When a board or a card selects `free:auto` or a free model, a mechanical card (translation, sweep, documentation, tests to write, refactor under green tests, read from the title) SHALL run on jcode with a free-router model, which keeps MP-DIRECT-04: the endpoint itself stays chat-only, and jcode is the task runtime. A card on a private board (jarvis, attilio, private, incognito), or one that touches security, merges, data migrations or real people's data, SHALL NOT run on a free model. A delivery from a free model SHALL reach review only with a green bar AND an approving billed verifier on its diff; two rejections SHALL send the card back to a billed model, with the reason in the thread. The verifier SHALL be the model the person chose for the reviews (`reviewerModels`), never one Topics picks. With none chosen, or none that answers, no model SHALL be paid and the delivery SHALL NOT be rejected: it SHALL enter review as a question for the person, with the reason, and SHALL NOT land by itself.
 
 #### Scenario: Mechanical card on an allowed board
 - **WHEN** a translation card is dispatched on a board set to `free:auto`
@@ -420,6 +420,11 @@ When a board or a card selects `free:auto` or a free model, a mechanical card (t
 #### Scenario: Two rejections
 - **WHEN** the billed verifier rejects the free delivery twice
 - **THEN** the card's model goes back to Auto and the next launch is billed.
+
+#### Scenario: Nobody chose a model for the reviews
+- **GIVEN** a board with no `reviewerModels`
+- **WHEN** a card on a free model delivers with a green bar
+- **THEN** no model is asked, and the card enters review with a question that says why it is the person's.
 
 ### Requirement: FREE-02 — The free router runs inside the server
 

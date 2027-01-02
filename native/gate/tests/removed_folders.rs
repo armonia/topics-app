@@ -1,6 +1,6 @@
-//! Topics' own Trash gives back folders that may hold somebody's keys: its two
-//! routes are the owner's alone, no allowlist of a guest, a node or a screen
-//! names them.
+//! Topics' own Trash gives back folders that may hold somebody's keys, names their
+//! files and deletes them: its routes are the owner's alone, no allowlist of a guest,
+//! a node or a screen names them.
 
 mod support;
 
@@ -27,6 +27,8 @@ fn only_the_owner_gets_to_the_removed_folders() {
     for (method, target) in [
         ("GET", "/api/removed-folders"),
         ("POST", "/api/removed-folders/x/restore"),
+        ("GET", "/api/removed-folders/x/inside"),
+        ("POST", "/api/removed-folders/x/delete"),
     ] {
         for caller in ["local", "owner", "daemon", "tunnelOwner"] {
             assert_eq!(ask(caller, method, target), "allow", "{caller} {method}");

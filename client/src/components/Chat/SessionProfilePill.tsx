@@ -160,9 +160,14 @@ export function SessionProfilePill({
     const back = returnFocusRef.current ?? returnFocus?.current;
     returnFocusRef.current = null;
     // After the menu has given the focus back to the pill.
-    // The pill is out of sight for the usual model: the «+» of its card stands for it.
-    const home = back ?? (buttonRef.current?.offsetWidth ? null : buttonRef.current?.closest('form')?.querySelector<HTMLElement>('[data-composer-more]') ?? null);
-    if (home) requestAnimationFrame(() => requestAnimationFrame(() => { if (home.isConnected) home.focus({ preventScroll: true }); }));
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      // The usual model's pill goes out of sight as its panel closes, and the focus with it: the «+» of its card
+      // stands for it. Read now: under the open panel the pill is always in sight. A field pressed to close keeps the focus.
+      const pill = buttonRef.current;
+      const lost = !pill?.offsetWidth && (document.activeElement ?? document.body).contains(pill);
+      const home = back ?? (lost ? pill?.closest('form')?.querySelector<HTMLElement>('[data-composer-more]') : null);
+      if (home?.isConnected) home.focus({ preventScroll: true });
+    }));
   };
   const openNowRef = useRef(open);
   useEffect(() => { openNowRef.current = open; }, [open]);
@@ -238,13 +243,14 @@ export function SessionProfilePill({
     show();
   };
   const showRef = useRef(show);
-  useEffect(() => { showRef.current = show; });
+  const closeRef = useRef(close);
+  useEffect(() => { showRef.current = show; closeRef.current = close; });
   // A typed `/model` or `/effort`, ⌘⇧M (MSEL-08) and the Fast door open the
   // same panel; ⌘⇧M pressed again closes it.
   useEffect(() => {
     if (!openRef) return;
     openRef.current = (mode = 'open', section) => {
-      if (mode === 'toggle' && openNowRef.current) { setOpen(false); return; }
+      if (mode === 'toggle' && openNowRef.current) { closeRef.current(); return; }
       focusSectionRef.current = section && section !== 'model' ? section : null;
       setInitialLevel(null);
       if (openNowRef.current) {

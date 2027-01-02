@@ -63,6 +63,8 @@ pub enum LandSkipCode {
     /// The local merge failed with no conflicting file.
     MergeFailed,
     PullRequestWaitingCi,
+    /// Main changed the card's own files after its checks: they run again on the two together.
+    ChecksOnNewBase,
     MergeGroupRed,
     MergeQueueEjectedRed,
     Attribution,

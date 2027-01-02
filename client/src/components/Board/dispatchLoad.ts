@@ -21,6 +21,7 @@
 import { capMode } from '../../lib/board';
 import type { DispatchAdmission, DispatchCapacity } from '../../lib/board';
 import type { GlobalDispatchCapState } from '../../state/globalDispatchCap';
+import { formatSize } from '../Browser/downloadsModel';
 import { machineBusyPct, pctPlaceholders } from '../../lib/machineBusy';
 import { currentCapLimit } from '../../state/globalDispatchCap';
 import '../../lib/i18n-card-words';
@@ -274,6 +275,16 @@ export function admissionVerdictText(a: DispatchAdmission, cap: DispatchCapacity
   const pct = machineBusyPct(cap);
   if (pct == null) return wait('board.dispatch.verdictWaitBusyUnknown');
   return wait('board.dispatch.verdictWaitBusy', { pct });
+}
+
+/**
+ * What the removed folders take, as the Settings section would write it, when a
+ * short disk is what holds the queue; `null` = no door to offer. The server
+ * sends the number with a disk verdict only, so the floor alone is not enough.
+ */
+export function removedFoldersSize(a: DispatchAdmission | null | undefined): string | null {
+  if (!a || a.admit || a.blockedBy !== 'floor' || a.removedFoldersGB == null) return null;
+  return formatSize(a.removedFoldersGB * 1024 ** 3) ?? null;
 }
 
 /**

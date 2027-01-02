@@ -142,6 +142,8 @@ const SETTINGS_PAGE_IT: Dict = {
   'settingsPage.words.deletableFolders': 'rm eliminare svuotare permessi',
   'settingsPage.item.finishedPhrases': 'Frasi che archiviano una chat finita',
   'settingsPage.words.finishedPhrases': 'archivia chiudere puoi chiuderla',
+  'settingsPage.item.removedFolders': 'Cartelle tolte',
+  'settingsPage.words.removedFolders': 'cestino trash removed folders ripristinare recuperare rimetti worktree',
   'settingsPage.theme.always': 'Sempre',
   'settingsPage.theme.follows': 'Cambia col sistema',
   'settingsPage.reading.title': 'Come leggi',

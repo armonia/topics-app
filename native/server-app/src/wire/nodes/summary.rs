@@ -121,10 +121,11 @@ fn folders(db: &Db, env: &Arc<topics_server_projects::Env>) -> Result<PlanPayloa
             planned_action: None,
             reason: String::new(),
             from: e.from,
+            judging: false,
         })
         .collect();
     let foreign_count = entries.iter().filter(|e| e.cls == "foreign").count();
-    Ok(PlanPayload { entries, foreign_count, scan_ms: scan_ms.round() as i64, over_cap: Vec::new() })
+    Ok(PlanPayload { entries, foreign_count, scan_ms: scan_ms.round() as i64, over_cap: Vec::new(), pending: 0, run: None })
 }
 
 impl SummaryHost for Measure {

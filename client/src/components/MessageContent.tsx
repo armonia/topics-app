@@ -1,4 +1,5 @@
 // VoiceMessagePlayer v2 - custom player for voice messages
+import '../lib/i18n-browser-tab-words';
 import React, { Fragment, lazy, Suspense, useContext, useDeferredValue, useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore, memo } from 'react';
 import { useT } from '../hooks/useT';
 import { copyText } from '../lib/clipboard';
@@ -985,7 +986,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
             // stare su una bolla blu. Su un grigio di sistema quello stesso
             // azzurro diventa una barra colorata a caso — la stessa ragione per
             // cui la selezione in quest'app non si colora.
-            <div key={i} className="border-l-3 border-app-border-light pl-2 mb-1 text-body-lg leading-5 opacity-75 italic">
+            <div key={i} className="border-l-3 border-app-text/70 pl-2 mb-1 text-body-lg leading-5 opacity-75 italic">
               {plainMentions(block.content)}
             </div>
           );
@@ -1064,7 +1065,7 @@ export const MessageContent = memo(function MessageContent({ content, role, thin
                 // il margine del messaggio.
                 className="space-y-px"
               >
-                <GroupedToolRows tools={g.tools} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
+                <GroupedToolRows tools={g.tools} growing={partial && g === blockGroups[blockGroups.length - 1]} turnOpen={partial} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
               </div>
             );
           }

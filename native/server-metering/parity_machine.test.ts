@@ -284,7 +284,8 @@ describe("budget governor", () => {
     return out as { events: unknown[] }[];
   };
 
-  const run = (id: string, pid: number, startedAt: number, more: object = {}) => ({ id, pid, name: id.toUpperCase(), startedAt, ...more });
+  // An hour old: one that has just begun is held for less (PERF-HOLD-01, `src/machine/holds.rs`).
+  const run = (id: string, pid: number, startedAt: number, more: object = {}) => ({ id, pid, name: id.toUpperCase(), startedAt: startedAt - 3_600_000, ...more });
   const over = (now: number) => ({ now, reading: { used: 10, budget: 5, at: now } });
   const under = (now: number) => ({ now, reading: { used: 1, budget: 5, at: now } });
 

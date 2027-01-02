@@ -113,6 +113,9 @@ impl Server for Plain {
     fn task_subagent_model(&self, _: &str, _: &Launcher<'_>) -> Option<String> {
         None
     }
+    fn default_model(&self, _: Option<&str>) -> Option<String> {
+        Some("claude-opus-4-8".into())
+    }
     fn board_refusal(&self, _: &str) -> Result<Option<(u16, String)>, Refusal> {
         Ok(None)
     }
@@ -330,6 +333,27 @@ async fn a_cli_child_is_spawned_listed_driven_and_stopped() {
 }
 
 /// WORKTREE-14: the child gets the folder and the branch of a worktree of its own, or an error, never the parent's.
+/// A profile that names no model follows the mother chat, also when she pins none and runs on the default one: it
+/// fell back to Sonnet. Without a profile «inherit» is no choice, and stays on Sonnet.
+/// @covers SUBAGENT-08
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_without_a_model_follows_a_chat_that_pins_none() {
+    let w = world("subagents-inherit");
+    let topic = "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('mother00', 'm', 'm', 'topic:mother00', 'x', 'x')";
+    w.subagents.inner.db.write(move |db| db.execute(topic, [])).await.expect("mother");
+    let profiles = w.home.0.join(".claude/agents");
+    std::fs::create_dir_all(&profiles).expect("profiles");
+    std::fs::write(profiles.join("weigher.md"), "---\nname: weigher\ndescription: weighs two answers\n---\nWeigh them.\n").expect("profile");
+    for (profile, model, source) in [(Some("weigher"), "claude-opus-4-8", "parent"), (None, "claude-sonnet-5-6", "plain")] {
+        let mut body = json!({ "prompt": "Say nothing.", "name": "child", "cwd": w.home.0.to_string_lossy(), "runtime": "claude-code", "model": "inherit" });
+        if let Some(profile) = profile {
+            body["agent_type"] = profile.into();
+        }
+        let answer = w.ask(Verb::Spawn, "topic:mother00", "", body).await;
+        assert_eq!((answer.status, &answer.body["model"], &answer.body["modelSource"]), (200, &json!(model), &json!(source)), "{}", answer.body);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_isolated_child_works_in_a_worktree_of_its_own() {
     let w = world("subagents-isolated");

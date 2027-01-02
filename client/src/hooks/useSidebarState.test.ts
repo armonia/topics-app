@@ -7,7 +7,7 @@
  * the junk verbatim (the spread over DEFAULT_STATE does NOT drop extra keys
  * at runtime). The web sidebar then read pinnedItems from the wrong nesting
  * level → "Fissati" empty on web while desktop showed its localStorage copy.
-  * @covers LAYOUT-20
+  * @covers LAYOUT-20 @covers SIDEBAR-HYDRATE-01
  */
 
 import { describe, expect, test } from "bun:test";
@@ -15,6 +15,8 @@ import {
   SIDEBAR_VIEW_MODES,
   hydrateSidebarState,
   mergeSidebarStates,
+  replaySidebarEdits,
+  withPin,
   nextSidebarViewMode,
   readServerSeq,
   sanitizeSidebarPayload,
@@ -236,6 +238,25 @@ describe("mergeSidebarStates", () => {
     const m = mergeSidebarStates(remote, local);
     expect(m.viewMode).toBe("state");
     expect(m.showArchived).toBe(false);
+  });
+});
+
+describe("replaySidebarEdits", () => {
+  const base = (pinnedItems: string[]) => hydrateSidebarState({ pinnedItems });
+
+  test("early pin and unpin land on the server's list", () => {
+    const m = replaySidebarEdits(base(["a", "elsewhere"]), [
+      (s) => withPin(s, "a", false),
+      (s) => withPin(s, "b", true),
+    ]);
+    expect(m.pinnedItems).toEqual(["elsewhere", "b"]);
+    expect(m.pinnedLayout.flatMap((r) => r.keys)).toEqual(["elsewhere", "b"]);
+  });
+
+  test("a direction already true on the server is not flipped", () => {
+    const remote = base(["a"]);
+    expect(withPin(remote, "a", true)).toBe(remote);
+    expect(withPin(remote, "b", false)).toBe(remote);
   });
 });
 

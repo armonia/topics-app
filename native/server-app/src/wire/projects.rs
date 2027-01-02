@@ -34,6 +34,8 @@ use topics_server_shared::services::channels_db_path::channels_db_path;
 use crate::wire::chat_around::person::Person;
 use crate::App;
 
+mod family;
+
 /// Bun's own limit on a request body.
 const MAX_BODY: usize = 128 * 1024 * 1024;
 
@@ -142,6 +144,7 @@ fn person_gate<'a>(app: &'a Arc<App>, ctx: &'a Ctx, asked: &'a Asked, headers: &
 }
 
 pub fn start(app: &Arc<App>) {
+    family::adopt_worktree_projects(app);
     let Ok(runtime) = tokio::runtime::Handle::try_current() else {
         eprintln!("[projects] no runtime: the project icons are not watched");
         return;

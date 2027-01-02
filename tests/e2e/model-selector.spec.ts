@@ -173,6 +173,37 @@ test.describe("desktop, 1280 × 900", () => {
 
   // MSEL-02 (amended 2026-10-06): no catch-all; Ollama's llama and qwen are
   // Meta and Qwen, sections of the one vertical list after the three fixed ones.
+  test("with the usual model the pill leaves with its panel, and the focus goes to the «+», not to nobody", async ({ page, request }) => {
+    const picker = await openChat(page, request);
+    // Direct, with no model of its own: nothing departs from the usual, so the pill is drawn only under its open panel.
+    await request.patch(`/api/topics/${topicId}`, { data: { topicsRouting: false } });
+    await expect(picker).toHaveAttribute("data-usual", "true");
+    await expect(picker).toBeHidden();
+    await clickModel(page);
+    await expect(panel(page)).toBeVisible();
+    await expect(picker).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(picker).toBeHidden();
+    await expect(modelDoor(page)).toBeFocused();
+
+    // ⌘⇧M closes what the «+» opened: same answer.
+    await clickModel(page);
+    await expect(panel(page)).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+M");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(modelDoor(page)).toBeFocused();
+
+    // A press in the field closes the panel too, and the field keeps the focus.
+    await clickModel(page);
+    await expect(panel(page)).toBeVisible();
+    const field = page.getByTestId("chat-message-input").filter({ visible: true }).last();
+    await field.click();
+    await expect(panel(page)).toHaveCount(0);
+    await page.evaluate(() => new Promise<void>((done) => { let left = 4; const frame = () => { if (left-- > 0) requestAnimationFrame(frame); else done(); }; frame(); }));
+    await expect(field).toBeFocused();
+  });
+
   test("five companies in a 900px window: inside the viewport, the list scrolls under a fixed band and search", async ({ page, request }) => {
     const picker = await openChat(page, request);
     await clickModel(page);

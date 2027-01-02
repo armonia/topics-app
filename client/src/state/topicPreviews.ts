@@ -282,13 +282,13 @@ export function clearTopicPreview(topicId: string): void {
  *
  * TWO CALLS, NOT ONE, for the same reason the topics list has two: the boot
  * takes the live chats only (1,671 bytes on the machine this was measured on,
- * 2026-09-07, against 300,355 for the whole history) and the archived previews
- * ride with the archived list, from `ensureArchivedTopics` — the one
- * deduplicated point every surface that wants the archive already goes
- * through. The store is the same on both sides: whichever call lands writes
- * into it, and a row drawn for an archived topic finds its subline there.
+ * 2026-09-07, against 300,355 for the whole history) and the archived ones are
+ * asked only for the rows that draw them: the archived section, or a pinned
+ * closed chat (`only`). A search draws none. The store is the same on both
+ * sides: a row drawn for an archived topic finds its subline there, until the
+ * topic leaves the window (`forgetTopicPreviews`).
  */
-export async function hydrateTopicPreviews(opts?: { archived?: boolean }): Promise<void> {
+export async function hydrateTopicPreviews(opts?: { archived?: boolean; only?: ReadonlySet<string> }): Promise<void> {
   try {
     await hydrateOnce(opts);
   } finally {
@@ -297,7 +297,12 @@ export async function hydrateTopicPreviews(opts?: { archived?: boolean }): Promi
   }
 }
 
-async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
+/** The previews of chats this window no longer holds: no row of it can draw them. */
+export function forgetTopicPreviews(ids: readonly string[]): void {
+  for (const id of ids) clearTopicPreview(id);
+}
+
+async function hydrateOnce(opts?: { archived?: boolean; only?: ReadonlySet<string> }): Promise<void> {
   try {
     const res = await apiFetch(`/api/topics/previews${opts?.archived ? '?archived=1' : ''}`);
     if (!res.ok) return;
@@ -305,7 +310,7 @@ async function hydrateOnce(opts?: { archived?: boolean }): Promise<void> {
       previews?: Record<string, { text?: string; role?: string; at?: number; from?: PreviewSender }>;
     };
     for (const [topicId, p] of Object.entries(data.previews ?? {})) {
-      if (!p?.text) continue;
+      if (!p?.text || (opts?.only && !opts.only.has(topicId))) continue;
       applyMessagePreview(
         topicId,
         p.role === 'user' ? 'user' : 'assistant',

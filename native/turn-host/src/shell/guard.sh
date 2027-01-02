@@ -1,5 +1,15 @@
 #!/bin/bash
 # Signal guard for the Topics native engine (see signal-guard.ts).
+# Signal 0 only asks whether a process is there. Scripts ask it in loops, so it is
+# answered before the process table is read. Plain pids only: no second option.
+if [ "${0##*/}" = kill ] && [ "$1" = -0 ] && [[ "${*:2}" =~ ^[0-9]+(\ [0-9]+)*$ ]]; then
+  IFS=:
+  for d in $PATH; do
+    case "$d" in "${0%/*}"|*/topics-signal-guard*) continue ;; esac
+    [ -f "$d/kill" ] && [ -x "$d/kill" ] && exec "$d/kill" "$@"
+  done
+  unset IFS
+fi
 me=$(basename "$0")
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$TOPICS_SIGNAL_GUARD_ROOT

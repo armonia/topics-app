@@ -68,6 +68,12 @@ const fixture = () => {
 };
 
 describe("chromeAttentionSubjects", () => {
+  test("a chat this window does not know is not counted until the server says it is open", () => {
+    const rows = rowsOf(done("topic:a", { unread: 1 }));
+    expect(chromeAttentionSubjects(rows, {}, [])).toEqual([]);
+    expect(chromeAttentionSubjects(rows, { a: topic("a") }, [])).toHaveLength(1);
+  });
+
   test("counts the lit SUBJECTS: chats, terminals and cards, an archived chat never", () => {
     const f = fixture();
     expect(chromeAttentionSubjects(f.rows, f.topics, f.terminals).map((s) => s.key).sort()).toEqual(

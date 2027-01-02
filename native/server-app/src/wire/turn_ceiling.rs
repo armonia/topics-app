@@ -61,6 +61,26 @@ fn awaits_person(app: &App, session_key: &str) -> bool {
     row.ok().flatten().is_some_and(|(calls, blocks)| waiting_ask_started_at(calls.as_deref(), blocks.as_deref(), Some(now_ms() as f64), false).is_some())
 }
 
+/// The route's streams and the turns the CLI opened by itself, boot holds aside.
+fn open_sessions(app: &App) -> HashSet<String> {
+    let mut open: HashSet<String> =
+        app.services.find::<PromptService>().map(|p| p.streams().session_keys().into_iter().collect()).unwrap_or_default();
+    if let Some(ledger) = app.services.find::<Mutex<TurnLedger>>() {
+        let ledger = ledger.lock().unwrap_or_else(PoisonError::into_inner);
+        for turn in ledger.snapshot().open {
+            if ledger.sources_of(&turn.session_key).iter().any(|s| *s != TurnSource::Boot) {
+                open.insert(turn.session_key);
+            }
+        }
+    }
+    open
+}
+
+/// Is a turn at work, not one that waits for a person? Stops at the first.
+pub(crate) fn somebody_works(app: &App) -> bool {
+    open_sessions(app).iter().any(|session| !awaits_person(app, session))
+}
+
 /// Someone who wrote this long ago may still be there for the answer.
 const PERSON_WAITS_MS: i64 = 60 * 60_000;
 
@@ -92,20 +112,9 @@ impl TurnCeilingHost for Host {
         now_ms()
     }
 
-    /// The route's streams and the turns the CLI opened by itself. A boot hold
-    /// is not a turn.
     fn active_sessions(&self) -> Vec<String> {
         let Some(app) = self.app.upgrade() else { return Vec::new() };
-        let mut open: HashSet<String> =
-            app.services.find::<PromptService>().map(|p| p.streams().session_keys().into_iter().collect()).unwrap_or_default();
-        if let Some(ledger) = app.services.find::<Mutex<TurnLedger>>() {
-            let ledger = ledger.lock().unwrap_or_else(PoisonError::into_inner);
-            for turn in ledger.snapshot().open {
-                if ledger.sources_of(&turn.session_key).iter().any(|s| *s != TurnSource::Boot) {
-                    open.insert(turn.session_key);
-                }
-            }
-        }
+        let mut open = open_sessions(&app);
         open.retain(|session| !self.waits.read(session, now_ms(), || awaits_person(&app, session)));
         open.into_iter().collect()
     }

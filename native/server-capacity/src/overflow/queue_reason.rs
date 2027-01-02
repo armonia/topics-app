@@ -197,6 +197,7 @@ pub struct QueueTask {
     /// Who brought the card to review when it was not the agent.
     pub delivered_reason: Option<String>,
     pub blocked_by_task_id: Option<String>,
+    pub blocked_by_pr: Option<i64>,
     pub blocked_by: Option<Blocker>,
     pub assigned_to: Option<String>,
     pub machine_id: Option<String>,
@@ -269,6 +270,11 @@ pub fn derive_queue_reason(task: &QueueTask, ctx: &QueueContext, words: &dyn Car
     // not start again by itself.
     if let Some(machine) = filled(task.machine_id.as_deref()).filter(|_| error == Some(NODE_UNREACHABLE_ERROR)) {
         return said(NodeUnreachable, Stalled, "board.queue.nodeUnreachable", json!({ "node": ctx.node_name.as_deref().unwrap_or(machine) }));
+    }
+    // Before the window: a wait for a pull request ends with the merge, not with the clock.
+    if let Some(pr) = task.blocked_by_pr.filter(|pr| *pr != 0) {
+        let name = format!("PR #{pr}");
+        return said(Blocked, Waiting, "board.queue.blocked.named", json!({ "id": name, "who": name }));
     }
     if let Some(until) = filled(task.dispatch_deferred_until.as_deref()).filter(|until| compare(until, &ctx.now).is_gt()) {
         return deferred(until, &ctx.now, error, &clock);

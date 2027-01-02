@@ -139,6 +139,13 @@ pub fn is_board_action_label(text: Option<&str>) -> bool {
     BOARD_ACTION_LABELS.iter().any(|label| is_label(text, label))
 }
 
+/// Is one of these answers an order the server carries out itself: the approval of a plan, or an action of the board? What
+/// offers one is a plan or a delivery, not a question to read in a list. Told by the very comparison that runs the order:
+/// words that only resemble one («Landa su main dopo la prova») order nothing.
+pub fn offers_server_order<S: AsRef<str>>(options: &[S]) -> bool {
+    has_plan_approve_option(options) || options.iter().any(|o| is_board_action_label(Some(o.as_ref())))
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AncestorAtWork {
     pub id: String,

@@ -241,6 +241,10 @@ pub fn start(app: &Arc<App>) {
 #[cfg(test)]
 mod answer_click_tests;
 #[cfg(test)]
+mod restart_answer_tests;
+#[cfg(test)]
+mod card_pr_wait_tests;
+#[cfg(test)]
 mod guest_level_tests;
 #[cfg(all(test, unix))]
 mod mail_wait_tests;
@@ -254,6 +258,8 @@ pub(crate) mod owners_tests;
 mod second_mail_wait_tests;
 #[cfg(test)]
 mod superseded_question_tests;
+#[cfg(test)]
+mod wired_tests;
 
 #[cfg(test)]
 mod tests {

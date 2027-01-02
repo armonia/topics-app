@@ -1,0 +1,12 @@
+[
+  {
+    "component": "client/src/components/Sidebar/WaitSign.tsx",
+    "widths": {
+      "375": "waits-375.jpg",
+      "768": "waits-768.jpg",
+      "1440": "waits-1440.jpg",
+      "3440": "waits-3440.jpg"
+    },
+    "reference": "waits-before-1440.jpg"
+  }
+]

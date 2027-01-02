@@ -1,3 +1,4 @@
+import '../../lib/i18n-browser-tab-words';
 import { useEffect, useState } from 'react';
 import { useT } from '../../hooks/useT';
 import { Cookie, Database, HardDrive } from 'lucide-react';

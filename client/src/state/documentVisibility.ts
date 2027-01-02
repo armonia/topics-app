@@ -29,6 +29,37 @@ export function subscribeDocumentVisibility(listener: VisibilityListener): () =>
   };
 }
 
+/** Fired by the desktop shell when `__topicsWindowUnseen` changes. */
+const UNSEEN_EVENT = 'topics:window-unseen';
+
+/**
+ * The desktop shell says no pixel of the window can be seen (screen locked,
+ * display off, fully covered). Only it can tell: while an agent's page or a chat
+ * at work keeps the app awake, WebKit is told to count the window as visible, so
+ * `document.hidden` stays false and the whole app would keep painting (IDLE-08).
+ */
+export function isWindowUnseen(): boolean {
+  return (globalThis as { __topicsWindowUnseen?: boolean }).__topicsWindowUnseen === true;
+}
+
+/**
+ * Can any of the window be seen? For periodic reads, which catch up on return.
+ * NOT for what follows the live channel: the window is kept awake for that.
+ */
+export function isWindowInView(): boolean {
+  return isDocumentVisible() && !isWindowUnseen();
+}
+
+export function subscribeWindowInView(listener: VisibilityListener): () => void {
+  const stop = subscribeDocumentVisibility(listener);
+  const target = typeof window === 'undefined' ? undefined : window;
+  target?.addEventListener?.(UNSEEN_EVENT, listener);
+  return () => {
+    stop();
+    target?.removeEventListener?.(UNSEEN_EVENT, listener);
+  };
+}
+
 export interface VisibleIntervalEnv {
   isVisible(): boolean;
   subscribe(listener: VisibilityListener): () => void;
@@ -37,13 +68,13 @@ export interface VisibleIntervalEnv {
 }
 
 export const DEFAULT_VISIBLE_INTERVAL_ENV: VisibleIntervalEnv = {
-  isVisible: isDocumentVisible,
-  subscribe: subscribeDocumentVisibility,
+  isVisible: isWindowInView,
+  subscribe: subscribeWindowInView,
   setInterval: (callback, intervalMs) => setInterval(callback, intervalMs),
   clearInterval: (timer) => clearInterval(timer as ReturnType<typeof setInterval>),
 };
 
-/** Keep a periodic callback asleep while hidden and refresh as soon as it returns. */
+/** Keep a periodic callback asleep while the window is out of view and refresh as soon as it returns. */
 export function startVisibleInterval(
   callback: () => void,
   intervalMs: number,

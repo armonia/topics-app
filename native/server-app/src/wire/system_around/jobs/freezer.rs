@@ -132,6 +132,19 @@ fn freezable_run(root: &ToolRoot, started_at: i64, native: Option<NativeCommandE
                 Some(Arc::new(move |cause| thaw(lock(&frozen_at).take().map_or(0.0, |at| (now_ms() - at) as f64), cause)) as Arc<dyn Fn(FreezeCause) + Send + Sync>),
             )
         }
+        // The agent is told through the file its own `BashOutput` reads, resolved while the shell is there to be asked.
+        None if root.kind == ToolRootKind::ClaudeBackground => {
+            let held = Arc::new(Mutex::new(None::<(String, i64)>));
+            let (file, pid) = (held.clone(), root.pid);
+            (
+                Some(Arc::new(move || *lock(&file) = probes::stdout_file_of(pid, LSOF_DEADLINE_MS).map(|path| (path, now_ms()))) as Arc<dyn Fn() + Send + Sync>),
+                Some(Arc::new(move |cause: FreezeCause| {
+                    if let Some((path, at)) = lock(&held).take() {
+                        probes::append_held_note(std::path::Path::new(&path), now_ms() - at, cause.why());
+                    }
+                }) as Arc<dyn Fn(FreezeCause) + Send + Sync>),
+            )
+        }
         None => (None, None),
     };
     FreezableRun {
@@ -342,7 +355,8 @@ impl FreezerProcesses for World<'_> {
         proc_resident_kb(pid)
     }
     fn lstart_of(&mut self, pids: &[i64]) -> Option<HashMap<i64, String>> {
-        Some(ps_column("lstart", pids)?.into_iter().collect())
+        // In the words the boot compares with: a date with no zone changes with a flight.
+        crate::wire::metering::money::start_times(pids)
     }
     fn stat_of(&mut self, pids: &[i64]) -> Option<BTreeMap<i64, String>> {
         Some(ps_column("stat", pids)?.into_iter().collect())
@@ -523,6 +537,11 @@ impl FreezerWorld for World<'_> {
                 js::now_ms(),
             ),
         }
+    }
+
+    fn wait_a_moment(&mut self) -> bool {
+        std::thread::sleep(Duration::from_millis(50));
+        true
     }
 
     fn on_freeze_tree(&mut self, root: &ToolRoot) {

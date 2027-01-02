@@ -11,9 +11,10 @@ import { useCallback, useMemo } from 'react';
 import { useReplyDraft } from '../../hooks/useReplyDraft';
 import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
-import { boardApi, type BoardTask, type CardComment, type LandingTicket } from '../../lib/board';
+import { boardApi, type BoardTask, type CardComment, type LandingTicket, isUnfinishedReview } from '../../lib/board';
 import { peekReplyDraft, setReplyDraft } from '../../lib/replyDrafts';
-import { reviewPlaceOf } from '../../lib/reviewPlace';
+import { isOutOfLaunches, reviewPlaceOf } from '../../lib/reviewPlace';
+import { approvalOnFace } from '../../lib/asksYesNo';
 import { stripMarkdown } from '../../lib/stripMarkdown';
 import { decide, dropDecision, type CardDecision } from '../../state/cardDecisions';
 import { answersNoResume, answersText } from '../../../../shared/board';
@@ -21,8 +22,8 @@ import { isDeliverySheetPath, isPreviewablePath } from '../../../../shared/media
 import { isAgentWorking } from '../../../../shared/board-base';
 import type { OpenQuestion } from '../../../../shared/open-questions';
 import type { CardAnswer } from './AnswerButtons';
-import { readAsk, readOpenQuestions, readRoutedQuestion, type AskOption } from './cardAsk';
-import { choiceOfOption, reviewDecisions, type TaskChoice } from './taskChoices';
+import { readAsk, readHumanAsk, readOpenQuestions, readRoutedQuestion, threadSpeaks, type AskOption, sendBackWhy } from './cardAsk';
+import { choiceOfOption, reviewDecisions, usableQuestionOptions, type TaskChoice } from './taskChoices';
 import { taskActionErrorMessage } from './taskActionError';
 import { taskActionWord } from './taskActionWords';
 import { useTaskChoiceRunner } from './useTaskChoiceRunner';
@@ -42,6 +43,10 @@ interface Around {
   decision: CardDecision | undefined;
   /** The card's height now: the receipt keeps it. */
   height: () => number | undefined;
+  /** Every choice waits its pause, with «Undo»: where an answer moves on to the next card, that pause is the way back. */
+  holdAll?: boolean;
+  /** Which question is on screen, where the caller already chose it: the answers are that one's (`forYouSource`). */
+  source?: 'ask' | 'thread' | 'open';
 }
 
 const NOTHING_ASKED: readonly OpenQuestion[] = [];
@@ -58,16 +63,26 @@ function readGiven(raw: string, first: string): string[] {
 }
 
 export function useCardDecision(task: BoardTask, around: Around) {
-  const { asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision, height } = around;
+  const { asked, change, comment, usable, buttons, replying, onReplying, onDone, onError, onLanding, decision, height, holdAll = false, source } = around;
   const tr = useT();
   const place = reviewPlaceOf(task);
   const reason = place?.section === 'you' ? place.reason : null;
-  const spent = reason?.key === 'board.review.ask.spent';
+  const spent = isOutOfLaunches(place);
   // Who is stopped goes first: a question in the thread holds its agent, the ones of the card do not.
-  const fromThread = !!comment && usable.length > 0 && !spent;
-  const open = fromThread || spent ? NOTHING_ASKED : task.openQuestions ?? NOTHING_ASKED;
-  const openQuestion = !!reason?.vars.question || open.length > 0;
-  const steps = useMemo(() => (fromThread ? readAsk(comment!, task.humanAskClass) : readOpenQuestions(open)), [fromThread, comment, open, task.humanAskClass]);
+  // The answers sent with the delivery, only under the very question they were sent with.
+  const declaredHere = source ? source === 'ask' : task.status === 'review' && reason?.vars.question?.trim() === task.humanAsk?.trim();
+  const offered = !spent && declaredHere && task.humanAsk && task.humanAskOptions?.length ? task.humanAskOptions : undefined;
+  const offeredUsable = useMemo(() => (offered ? usableQuestionOptions(task, offered, { t: tr }) : []), [offered, task, tr]);
+  // On the card, where nobody chose: a report of the thread never answers for the question that waits.
+  const covered = !source && !!(task.humanAsk?.trim() || task.openQuestions?.length) && !threadSpeaks(task, comment);
+  const fromThread = !offered && !!comment && usable.length > 0 && !spent && !covered && (!source || source === 'thread');
+  const open = offered || fromThread || spent || (source && source !== 'open') ? NOTHING_ASKED : task.openQuestions ?? NOTHING_ASKED;
+  // A card drawn this way outside Review is there because it asks.
+  const openQuestion = !!reason?.vars.question || open.length > 0 || task.status !== 'review';
+  const steps = useMemo(
+    () => (offered ? readHumanAsk(stripMarkdown(task.humanAsk!), offered, task.humanAskClass) : fromThread ? readAsk(comment!, task.humanAskClass) : readOpenQuestions(open)),
+    [offered, fromThread, comment, open, task.humanAsk, task.humanAskClass],
+  );
 
   // ── The step on screen ──
   const first = steps[0]?.question ?? '';
@@ -75,6 +90,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const given = useMemo(() => (steps.length > 1 ? readGiven(raw, first).slice(0, steps.length - 1) : []), [raw, first, steps.length]);
   const step = given.length;
   const now = steps[step];
+  // Only what the question declares: nothing is guessed from its words.
+  const cannotUndo = (now?.askClass ?? task.humanAskClass) === 'irreversible';
   // The answers leave together with the last one: it commits the person if any of them does.
   const commits = !!now && (now.consent || (step === steps.length - 1 && steps.some((s) => s.consent)));
   const keepGiven = (next: string[]) => setRaw(next.length ? JSON.stringify({ first, given: next }) : '');
@@ -87,7 +104,8 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const { run } = useTaskChoiceRunner(task, { onDone, onError: (m) => onError(taskActionErrorMessage(m, tr)), onLanding });
 
   const changing = decision?.phase === 'changing';
-  const question = step > 0 || open.length > 0 ? now!.question
+  // Options read off the thread under a place that quotes nobody («do you approve?») go with their own question.
+  const question = step > 0 || open.length > 0 || (fromThread && !reason?.vars.question) ? now!.question
     : steps.length > 0 || openQuestion || !change || !reason || !PLAIN_APPROVAL.has(reason.key) ? readRoutedQuestion(asked).question
     : stripMarkdown(change);
 
@@ -117,7 +135,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     // The correction to an answer already given leaves at once: that one could be changed, so this one can too.
     if (changing) dropDecision(task.id);
     decide({
-      task, question, hold: consent, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
+      task, question, hold: holdAll || consent, commits: consent || cannotUndo, changeable: !consent, height: height(), words: whole, next: tr(fromThread && answersNoResume(comment!.content, whole) ? 'board.review.answerRecorded' : open.length > 0 && isAgentWorking(task.dispatchState) ? 'board.review.agentReads' : 'board.review.agentResumes'),
       said: steps.length > 1 ? tr('board.review.allAnswered', { n: steps.length }) : said,
       send: async () => {
         const ok = await send(whole, each);
@@ -131,7 +149,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const act = (choice: TaskChoice, said: string, next: string, hold: boolean, option?: string) => {
     onReplying(false);
     onError(null);
-    decide({ task, question, said, next, hold, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
+    decide({ task, question, said, next, hold: holdAll || hold, commits: hold || cannotUndo, changeable: false, height: height(), send: () => run(choice, option && answerTo ? { answerTo, said: option } : undefined) });
   };
 
   const decisions = reviewDecisions(task, tr);
@@ -139,13 +157,16 @@ export function useCardDecision(task: BoardTask, around: Around) {
   const free = (label: string, id = 'other'): CardAnswer => ({
     id, label, testId: id === 'other' ? 'review-answer-other' : 'review-correct', quiet: id === 'other', open: replying, onPick: () => onReplying(!replying),
   });
+  // Options written as words (in the thread or with the delivery), and the ones of them that leave as words.
+  const written = fromThread || !!offered;
+  const passes = offered ? offeredUsable : usable;
   const answers = ((): CardAnswer[] => {
     if (buttons === 'none' || (buttons === 'asked' && !now)) return [];
     if (now) {
       const option = (o: AskOption, i: number): CardAnswer | null => {
         // Another name of one of the card's own actions does what that action does; as words it would do the opposite.
-        const own = usable.includes(o.words) || step > 0 || !fromThread ? null : choiceOfOption(task, o.words, tr);
-        if (!own && fromThread && step === 0 && !usable.includes(o.words)) return null;
+        const own = passes.includes(o.words) || step > 0 || !written ? null : choiceOfOption(task, o.words, tr);
+        if (!own && written && step === 0 && !passes.includes(o.words)) return null;
         return {
           id: String(i), label: o.label, why: o.why, picture: o.picture, recommended: o.recommended,
           onPick: () => (own ? act(own, o.label, goesIn, true, o.words) : answer(o.words, o.label, commits)),
@@ -155,35 +176,44 @@ export function useCardDecision(task: BoardTask, around: Around) {
     }
     if (spent) {
       return [
-        { id: 'retry', label: tr('board.review.retry'), recommended: true, onPick: () => act({ id: 'requeue', tone: 'primary', ...taskActionWord('requeue', tr) }, tr('board.review.retry'), tr('board.review.retryNext'), false) },
+        { id: 'retry', label: tr('board.review.retry'), onPick: () => act({ id: 'requeue', tone: 'primary', ...taskActionWord('requeue', tr) }, tr('board.review.retry'), tr('board.review.retryNext'), false) },
         { id: 'close', label: tr('board.review.close'), onPick: () => act({ id: 'drop', tone: 'danger', ...taskActionWord('drop', tr) }, tr('board.review.close'), tr('board.review.closeNext'), true) },
         free(tr('board.review.other')),
       ];
     }
-    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), recommended: decisions.correctFirst };
-    if (!decisions.approve) return [back];
+    // GREEN IS THE ASKER'S OWN PICK: a question that came without answers has none, so neither button of it is filled.
+    // And «Approve» is not there at all when asked what, which or «this or that»: a yes would say nothing.
+    const approves = !!decisions.approve && approvalOnFace(openQuestion, question);
+    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), main: !openQuestion && decisions.correctFirst };
+    if (!approves || !decisions.approve || task.status !== 'review') return [back];
     const approve: CardAnswer = {
-      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', recommended: !decisions.correctFirst,
+      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', main: !openQuestion && !decisions.correctFirst,
       onPick: () => act(decisions.approve!, tr('board.review.approved'), goesIn, true),
     };
     return decisions.correctFirst ? [back, approve] : [approve, back];
   })();
 
+  const sentBack = now ? null : sendBackWhy({ asked: openQuestion, spent, correctFirst: decisions.correctFirst, unfinished: isUnfinishedReview(task) });
   /** Is there a yes here that a plain Enter must not give? Words being written are an answer or a send-back, never a yes. */
   const consent = now ? commits : !spent && !replying;
   const evidence = useMemo(() => {
     if (now?.pictures.length) return now.pictures;
     // A question with its own answers is about something else, unless it asks to look.
-    if (steps.length > 0 && task.humanAskClass !== 'visual') return [];
+    if (steps.length > 0 && !offered && task.humanAskClass !== 'visual') return [];
     const own = [task.previewImage, ...(task.previewImages ?? [])].filter((p): p is string => !!p && isPreviewablePath(p) && !isDeliverySheetPath(p));
     return [...new Set(own)];
-  }, [now, steps.length, task.humanAskClass, task.previewImage, task.previewImages]);
+  }, [now, steps.length, offered, task.humanAskClass, task.previewImage, task.previewImages]);
 
   const answering = steps.length > 0 || openQuestion || spent;
   // The send button names the whole gesture its words go with, as the menu calls it.
   const replyName = answering ? tr('board.review.reply') : decisions.others.find((c) => c.id === 'send-back')?.label ?? tr('board.review.sendBack');
   return {
-    question, step, steps: steps.length, consent, evidence,
+    question, step, steps: steps.length, consent, cannotUndo, evidence,
+    askClass: now?.askClass ?? task.humanAskClass ?? null,
+    /** Words given as the answer, from a button the caller draws itself. */
+    say: (words: string, said: string) => answer(words, said, commits),
+    /** Why sending back comes before approving: said on the card, or «Approve anyway» is a riddle. */
+    why: sentBack ? tr(sentBack === 'unfinished' ? 'board.review.why.unfinished' : 'board.review.why.checksRed') : null,
     // What has been sent as a send-back can only be said again in other words.
     answers: changing && !now ? [] : answers,
     busy: decision?.phase === 'sending',

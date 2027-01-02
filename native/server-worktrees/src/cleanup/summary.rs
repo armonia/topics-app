@@ -27,6 +27,9 @@ pub struct PlanEntryPayload {
     pub bytes: Option<u64>,
     /// Where a folder in quarantine came from.
     pub from: Option<String>,
+    /// The preview has not said yet what would happen to it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub judging: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +48,16 @@ pub struct PlanPayload {
     pub foreign_count: usize,
     pub scan_ms: i64,
     pub over_cap: Vec<OverCapPayload>,
+    /// Entries still to judge.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pending: usize,
+    /// Set while the preview is still working: ask again with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<u64>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// The JSON name of an enum without data.
@@ -69,6 +82,7 @@ pub fn to_plan_payload(plan: &GcPlan, project_name: impl Fn(&str) -> Option<Stri
                 reason: kept_for.map_or(&e.entry.verdict.reason, |p| &p.reason).clone(),
                 bytes: e.entry.bytes,
                 from: e.entry.from.clone(),
+                judging: plan.unjudged.contains(&e.entry.abs_path),
             }
         })
         .collect();
@@ -83,6 +97,7 @@ pub fn to_plan_payload(plan: &GcPlan, project_name: impl Fn(&str) -> Option<Stri
         reason: format!("pull request #{} merged", b.pr),
         bytes: None,
         from: None,
+        judging: false,
     }));
     let over = |o: &super::passes::OverCap| OverCapPayload { project_id: o.project_id.clone(), project_name: project_name(&o.project_id), count: o.count, max: o.max };
     PlanPayload {
@@ -90,6 +105,8 @@ pub fn to_plan_payload(plan: &GcPlan, project_name: impl Fn(&str) -> Option<Stri
         entries,
         scan_ms: plan.scan_ms.round() as i64,
         over_cap: plan.over_cap.iter().map(over).collect(),
+        pending: plan.unjudged.len(),
+        run: None,
     }
 }
 

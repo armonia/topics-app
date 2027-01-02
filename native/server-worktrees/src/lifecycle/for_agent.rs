@@ -1,5 +1,6 @@
 //! `server/services/worktree-for-agent.ts`: a checkout of its own for an agent.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -207,12 +208,15 @@ fn rustc_of_this_copy(_: &Path) -> Option<PathBuf> {
 
 /// What the agent behind a session builds with, when it works in a worktree
 /// under one of the roots: the folder its project shares, never without the mark
-/// that keeps its own code apart. `None` on any failure: a slower first build,
-/// never a lost session.
-pub fn worktree_cargo_env(db: &Connection, session_key: &str, roots: &CargoRoots) -> Option<[(&'static str, PathBuf); 2]> {
+/// that keeps its own code apart. No incremental builds there: their state is
+/// another copy of the project's crates for each working copy, more than half of
+/// the folder when it was measured, and it only helps who builds the same copy
+/// over and over. `None` on any failure: a slower first build, never a lost session.
+pub fn worktree_cargo_env(db: &Connection, session_key: &str, roots: &CargoRoots) -> Option<[(&'static str, OsString); 3]> {
     let env = |dir: &str, slug: &str| {
         let target = cargo_target_dir(roots, slug)?;
-        Some([("CARGO_TARGET_DIR", target), ("RUSTC_WORKSPACE_WRAPPER", rustc_of_this_copy(Path::new(dir))?)])
+        let mark = rustc_of_this_copy(Path::new(dir))?;
+        Some([("CARGO_TARGET_DIR", target.into()), ("RUSTC_WORKSPACE_WRAPPER", mark.into()), ("CARGO_INCREMENTAL", "0".into())])
     };
     let ours = |dir: &str| paths::is_inside(Path::new(dir), &roots.root) || paths::is_inside(Path::new(dir), &roots.default_root);
     let row = db

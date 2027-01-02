@@ -7,13 +7,13 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::board_parking::is_board_action_label;
+use super::board_parking::{is_board_action_label, offers_server_order, PUBLISH_ACTION_LABEL};
 use super::comment_author::comment_author_label;
 use super::js_text::{collapse_spaces, pattern, trim};
 
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
 /// The button of a send confirmation, lowercased.
-const CONFIRM_OPTION: &str = "conferma";
+pub(crate) const CONFIRM_OPTION: &str = "conferma";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
@@ -64,6 +64,18 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
     })
 }
 
+/// `parseQuestionBlocks`: every question block of a text, in order.
+pub fn parse_question_blocks(text: &str) -> Vec<Question> {
+    static BLOCKS: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[{S}]+(?s:.)*?```"));
+    BLOCKS.find_iter(text).filter_map(|block| parse_question_block(block.as_str())).collect()
+}
+
+/// `offers_server_order` of a comment as the thread keeps it. The reader drops «publish» from the options, so that one is
+/// read in the text.
+pub(crate) fn carries_server_order(content: &str) -> bool {
+    parse_question_block(content).is_some_and(|q| offers_server_order(&q.options) || content.contains(&format!("- {PUBLISH_ACTION_LABEL}")))
+}
+
 /// Whether writing `content` on the thread must leave the card's agent where it
 /// is: it asks a `no-resume` question (a script's own, read on its next round),
 /// or it is one of the buttons of the one the thread waits on.
@@ -87,7 +99,14 @@ pub fn resumes_nobody(comments: &[ThreadRow], content: &str) -> bool {
 /// `questionBlock`: the one layout [`parse_question_block`] reads.
 pub fn question_block<S: AsRef<str>>(question: &str, options: &[S]) -> String {
     let flat = question.replace("\r\n", " ").replace('\n', " ");
-    let mut lines = vec!["```question".to_string(), trim(&flat).to_string()];
+    let mut said = trim(&flat).to_string();
+    // A block on one line is read as «question - answer - answer»: with no answers, a question that holds a dash goes on
+    // two, broken where the next line does not begin as an answer does.
+    if options.is_empty() && said.contains(" - ") {
+        let at = said.match_indices(' ').map(|(at, _)| at).find(|at| !said[at + 1..].starts_with(['-', '*', ' ']));
+        at.into_iter().for_each(|at| said.replace_range(at..at + 1, "\n"));
+    }
+    let mut lines = vec!["```question".to_string(), said];
     lines.extend(options.iter().map(|o| format!("- {}", o.as_ref())));
     lines.push("```".into());
     lines.join("\n")
@@ -130,22 +149,39 @@ pub fn is_person_speech(kind: Option<&str>, author: Option<&str>, quiet: Option<
     is_thread_speech(kind) && quiet != Some(true) && matches!(comment_author_label(author).kind, "user" | "guest")
 }
 
-/// The index of the comment whose question the thread still waits on.
+/// `CARRIED_QUESTION_OPENINGS`: a question a turn is blocked on, answered by the time that turn delivers.
+pub(crate) const CARRIED_QUESTION_OPENINGS: [&str; 2] = ["Domanda a meta' turno:", "Una sessione di lavoro di questo task chiede:"]; // allow-italian: matched against server text
+
+/// The question at the end of the thread, also when its own delivery follows: by a shared message anchor, or standing
+/// right above it with no person in between (a CLI agent's comments carry no anchor).
 pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
+    let blank = |v: &Option<String>| trim(v.as_deref().unwrap_or("")).is_empty();
     let mut delivery: Option<&ThreadRow> = None;
+    let mut person_between = false;
     for (i, comment) in comments.iter().enumerate().rev() {
-        if !is_thread_speech(comment.kind.as_deref()) || comment.quiet == Some(true) {
+        if !is_thread_speech(comment.kind.as_deref()) {
             continue;
         }
-        if delivery.is_some_and(|d| comment.author != d.author || comment.message_id != d.message_id) {
-            return None;
+        if comment.quiet == Some(true) {
+            person_between |= delivery.is_some() && matches!(comment_author_label(comment.author.as_deref()).kind, "user" | "guest");
+            continue;
         }
-        if parse_question_block(&comment.content).is_some() {
+        let block = parse_question_block(&comment.content);
+        if let Some(d) = delivery {
+            if comment.author != d.author {
+                return None;
+            }
+            if blank(&d.message_id) || comment.message_id != d.message_id {
+                // Two different anchors prove two different turns; only a missing one proves nothing.
+                let anchorless = blank(&d.message_id) || blank(&comment.message_id);
+                let waited = anchorless && block.is_some_and(|q| !CARRIED_QUESTION_OPENINGS.iter().any(|o| q.question.starts_with(o)));
+                return (waited && !person_between).then_some(i);
+            }
+        }
+        if block.is_some() {
             return Some(i);
         }
-        let blank = |v: &Option<String>| trim(v.as_deref().unwrap_or("")).is_empty();
         if comment.kind.as_deref() != Some("delivery")
-            || blank(&comment.message_id)
             || blank(&comment.author)
             || comment_author_label(comment.author.as_deref()).kind != "agent"
             || comment.content.contains("```question")

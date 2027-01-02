@@ -3,8 +3,7 @@
  * sheet, context menu, navigation errors), Italian, the mirror of
  * `i18n-browser-tab-en.ts`.
  *
- * A fragment spread into `i18n-it.ts`, so the catalogue stays under its size
- * ceiling and `t()` sees the same keys as before.
+ * Loaded with the modules that say it (`i18n-browser-tab-words.ts`), not with the entry.
  */
 import type { Dict } from './i18n-types';
 
@@ -59,8 +58,6 @@ const BROWSER_TAB_IT: Dict = {
   'browser.tab.hostStop': 'Smetti di condividere',
   'browser.tab.hostResume': 'Condividi di nuovo',
   'browser.tab.hostLastFrame': 'ultimo frame {age} fa',
-  'cobrowse.frameUnavailable': 'Contenuto di {host}',
-  'cobrowse.frameUseMac': 'Usa sul Mac',
   'browser.tab.sheet.address': 'Indirizzo',
   'browser.tab.engine.playwright': 'Motore: Playwright',
   'browser.tab.engine.chromium': 'Chromium · {n} estensioni',
@@ -116,16 +113,12 @@ const BROWSER_TAB_IT: Dict = {
   'browser.navError.timedOut': '{where} non ha risposto in tempo.',
   'browser.navError.loopbackStuck': '{where} accetta la connessione ma non risponde.',
   'browser.navError.loopbackStuck.hint': 'Il server su quella porta è acceso ma bloccato: riavvialo, poi premi Riprova.',
-  'browser.load.opening': 'Apro {target}…',
-  'browser.load.silent': 'Nessuna risposta da {seconds} s',
   'browser.navError.offline': 'Nessuna connessione a internet.',
   'browser.navError.tls': 'Connessione non sicura verso {where}: certificato non valido.',
   'browser.navError.ats': '{where} è in http e il sistema blocca il traffico non cifrato.',
   'browser.navError.ats.hint': 'Prova la stessa pagina in https.',
   'browser.navError.fileNotFound': 'File non trovato: {what}',
   'browser.navError.checkedAt': 'Controllato alle {clock}.',
-  'browser.parked.checking': 'Controllo…',
-  'browser.parked.retry': 'Riprova',
 };
 
 export default BROWSER_TAB_IT;

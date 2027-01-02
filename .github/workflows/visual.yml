@@ -75,6 +75,7 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.60.0-noble
     permissions:
       contents: read
+      actions: read # the compiled test server of another run
     outputs:
       changed: ${{ steps.pictures.outputs.changed }}
     steps:

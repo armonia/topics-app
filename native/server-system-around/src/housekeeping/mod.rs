@@ -19,6 +19,7 @@ pub mod publish;
 pub mod replica;
 pub mod retention;
 pub mod saving;
+pub mod self_memory;
 pub mod state;
 pub mod temp_hygiene;
 pub mod trash;

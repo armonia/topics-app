@@ -3,6 +3,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { agedOutChats, closedProjectChatIds, closedRowRecords, rowCommand } from './closedRows';
+import { closeDraft, keepText } from './newTabDraft';
 import type { ClosedTabRecord } from '../state/pane/adapters/closedTabRecord';
 import type { Topic } from '../types';
 
@@ -21,15 +22,15 @@ function record(id: string, type: string, closedAt: number, extra: Partial<Close
 const live = (id: string, extra: Partial<Topic> = {}) => ({ id, name: id, archived: false, ...extra }) as Topic;
 
 describe('closedRowRecords: one closed row per closed top-level tab', () => {
-  test('every kind of tab gets its closed row, newest first', () => {
+  test('every kind of tab that holds something gets its closed row, newest first', () => {
     const out = closedRowRecords([
       record('t1', 'chat', 1),
       record('project:%2Fa', 'project', 5),
       record('terminal:s1', 'terminal', 3),
       record('browser:b1', 'browser', 4),
-      record('__dashboard__', 'dashboard', 2),
+      record('__home-file:%2Fa%2Fnotes.md__', 'home-file', 2),
     ], { openIds: new Set(), topics: { t1: live('t1') } });
-    expect(out.map((r) => r.id)).toEqual(['project:%2Fa', 'browser:b1', 'terminal:s1', '__dashboard__', 't1']);
+    expect(out.map((r) => r.id)).toEqual(['project:%2Fa', 'browser:b1', 'terminal:s1', '__home-file:%2Fa%2Fnotes.md__', 't1']);
   });
 
   test('a closed card preview browser leaves no ghost row (it belongs to the card)', () => {
@@ -61,6 +62,30 @@ describe('closedRowRecords: one closed row per closed top-level tab', () => {
       topics: { arch: live('arch', { archived: true }), coord: live('coord', { isGlobalOrchestrator: true } as Partial<Topic>), ok: live('ok') },
     });
     expect(out.map((r) => r.id)).toEqual(['ok']);
+  });
+
+  test('a page of the app and an empty new tab close and leave nothing behind', () => {
+    const page = (id: string, url?: string) => record(id, 'browser', 1, { pane: { id, type: 'browser', title: '', url } as ClosedTabRecord['pane'] });
+    const out = closedRowRecords([
+      ...['accounts', 'settings', 'processes', 'dashboard', 'profile', 'home-files'].map((t) => record(`__${t}__`, t, 2)),
+      page('browser:new-1'),
+      page('browser:new-2', 'about:blank'),
+      page('browser:new-3', 'https://example.com/'),
+    ], { openIds: new Set(), topics: {} });
+    expect(out.map((r) => r.id)).toEqual(['browser:new-3']);
+  });
+
+  test('a new tab with words in it, or with a name given by hand, keeps its closed row', () => {
+    const tab = (id: string, title: string) => record(id, 'browser', 1, { pane: { id, type: 'browser', title } as ClosedTabRecord['pane'] });
+    const kept = new Map<string, string>();
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) } });
+    // Closed as the tab bar closes it: the draft moves to the closed ones, and the row is what brings it back.
+    keepText('browser:new-words', 'Three menus for the spring');
+    closeDraft('browser:new-words');
+    const out = closedRowRecords([tab('browser:new-empty', 'New tab'), tab('browser:new-words', 'New tab'), tab('browser:new-named', 'Suppliers')], { openIds: new Set(), topics: {} });
+    if (before) Object.defineProperty(globalThis, 'localStorage', before); else Reflect.deleteProperty(globalThis, 'localStorage');
+    expect(out.map((r) => r.id)).toEqual(['browser:new-words', 'browser:new-named']);
   });
 
   test('tabs inside a project window and utilities without a row stay out', () => {

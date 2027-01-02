@@ -46,11 +46,6 @@ pub(crate) struct CatalogCache {
 }
 
 impl CatalogCache {
-    pub fn clear(&mut self) {
-        self.cached = None;
-        self.pending = None;
-    }
-
     pub fn last(&self) -> Option<&Catalog> {
         self.cached.as_ref().map(|(_, c)| c)
     }
@@ -152,15 +147,6 @@ impl OpenAiProvider {
     pub fn with_base_url(mut self, base_url: &str) -> Self {
         self.base_url = base_url.to_string();
         self
-    }
-
-    /// New requests adopt the new key; requests already sent keep running.
-    pub fn update_config(&self, config: OpenAiConfig) {
-        let mut current = lock(&self.config);
-        if config.api_key != current.api_key {
-            lock(&self.catalog).clear();
-        }
-        *current = config;
     }
 
     fn api_key(&self) -> String {

@@ -224,7 +224,9 @@ impl HostPorts for DispatcherHost {
         agents.into_iter().find(|a| a.id == agent_id).map(|a| a.workspace)
     }
 
-    // Worktrees.
+    fn read_card_pr(&self, project_path: &str, pr: i64) -> Option<PortFuture<PortResult<Option<Value>>>> {
+        Some(crate::wire::tasks_api::host::read_card_pr(self.app.clone(), project_path.to_string(), pr))
+    }
 
     fn create_worktree(&self, project_store_id: &str, opts: Value) -> Option<PortFuture<PortResult<String>>> {
         let Some(manager) = self.worktree_manager() else { return Some(Box::pin(async { Err(no_worktrees()) })) };
@@ -237,8 +239,7 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
-    /// Always: without the manager the creation refuses, naming it, instead of
-    /// the park note that would blame the project.
+    /// Always: without the manager the creation refuses and names it, not the project.
     fn has_worktrees(&self) -> bool {
         true
     }
@@ -416,6 +417,10 @@ impl HostPorts for DispatcherHost {
         }))
     }
 
+    fn has_delivery_landed(&self) -> bool {
+        true
+    }
+
     /// `deliveryIsOnMain`, squash lands included, and with a branch every tip of it
     /// too. Anything git cannot tell is unknown, which closes no card.
     fn delivery_landed(&self, repo_path: &str, commit: &str, branch: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
@@ -560,6 +565,10 @@ impl HostPorts for DispatcherHost {
         Some(self.auto_model(task, selection, options))
     }
 
+    fn classify_local_files(&self, text: &str, description: Option<&str>) -> Option<PortFuture<PortResult<Option<bool>>>> {
+        self.local_files(text, description)
+    }
+
     fn automatic_model_available(&self) -> Option<bool> {
         self.auto_model_available()
     }
@@ -572,6 +581,10 @@ impl HostPorts for DispatcherHost {
         self.pinned_missing(provider, model)
     }
 
+    fn engine_model_is_free(&self, _engine: &str) -> Option<bool> {
+        crate::wire::providers::free_models_are_configured(&self.app)
+    }
+
     fn topic_model_selection(&self, topic_id: &str) -> Option<Value> {
         self.topic_binding(topic_id)
     }
@@ -581,16 +594,11 @@ impl HostPorts for DispatcherHost {
     }
 
     fn is_client_card(&self, task: &Value) -> Option<bool> {
-        let project = task["projectId"].as_str()?.to_string();
-        let settings = self.read_card(|svc| svc.get_board_settings(&project)).ok()?;
-        settings["dispatchClientBoard"].as_bool()
+        self.settings_of(task)?["dispatchClientBoard"].as_bool()
     }
 
     fn fallback_order(&self, task: &Value) -> Option<Vec<String>> {
-        let project = task["projectId"].as_str()?.to_string();
-        let settings = self.read_card(|svc| svc.get_board_settings(&project)).ok()?;
-        let order = settings["dispatchFallbackOrder"].as_array()?;
-        Some(order.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        self.reserve_engines(task)
     }
 
     // Sessions and turns.
@@ -777,13 +785,7 @@ impl HostPorts for DispatcherHost {
     }
 
     fn reopened_by_main_red(&self, comments: &[Value]) -> bool {
-        use topics_server_shared::services::red_bounce::{reopened_by_main_red, RedBounceComment};
-        let Some(board) = self.app.services.find::<super::super::shared::SharedPorts>() else {
-            not_wired("server-app::wire::shared::SharedPorts");
-            return false;
-        };
-        let rows: Vec<RedBounceComment> = comments.iter().filter_map(|c| serde_json::from_value(c.clone()).ok()).collect();
-        reopened_by_main_red(&*board, &rows)
+        chats::reopened_by_main_red(&self.app, comments)
     }
 
     fn names_mac_only_paths(&self, text: Option<&str>, description: Option<&str>) -> bool {

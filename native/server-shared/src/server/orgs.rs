@@ -8,11 +8,6 @@ pub const ORG_ROLES: [&str; 3] = ["owner", "admin", "member"];
 /// `OrgRole` is one of [`ORG_ROLES`].
 pub type OrgRole = &'static str;
 
-/// `isOrgRole`.
-pub fn is_org_role(value: &str) -> bool {
-    ORG_ROLES.contains(&value)
-}
-
 fn text(db: &Connection, sql: &str, params: impl Params) -> Result<Option<String>> {
     Ok(db.query_row(sql, params, |r| r.get::<_, Option<String>>(0)).optional()?.flatten())
 }

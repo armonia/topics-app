@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
 use super::{ChatStream, ProviderEvent, State, ToolDone};
-use crate::intake::{drive_outcome, end_request, DriveEnd, SendMode, SendPlan, TurnScope};
+use crate::intake::{carried_heard, drive_outcome, end_request, DriveEnd, SendMode, SendPlan, TurnScope};
 use crate::ports::{IntakePort, StreamSeam};
 
 /// Everything that can happen to a running turn besides the send settling.
@@ -116,9 +116,7 @@ fn model_spoke(port: &impl IntakePort, scope: &TurnScope, heard: &mut bool, mess
     if let Some(batch) = &scope.batch {
         batch.confirm();
     }
-    if let Some(carry) = &scope.carry {
-        port.relay_heard(carry);
-    }
+    carried_heard(port, scope);
 }
 
 /// A sleep the runtime's workers own. Polling a timer directly from a thread
@@ -192,6 +190,10 @@ pub async fn drive_turn(
                 stream.advance(now);
             }
         }
+    }
+    // The turn failed before its model read a word: what it took along is owed again.
+    if let (Some(results), false) = (&scope.held_results, heard) {
+        port.held_results_lost(results);
     }
     end_request(port, &scope);
     late_tools(&mut stream, &mut inbox).await;

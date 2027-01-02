@@ -85,7 +85,9 @@ impl Commands {
             index -= 1;
             let row = &state.recent[index];
             let owes_wake = row.cmd.as_ref().is_some_and(|c| c.wake);
-            if !owes_wake && !(row.is_person_run() && !attached) && !(row.is_job_run() && !row.job_settled) {
+            // Whoever waits on it still has to read how it ended.
+            let awaited = row.cmd.as_ref().is_some_and(|c| self.host.is_watched_by_session(&row.process_id, &c.session_key));
+            if !owes_wake && !awaited && !(row.is_person_run() && !attached) && !(row.is_job_run() && !row.job_settled) {
                 let row = state.recent.remove(index);
                 remember_end(state, ForgottenEnd { owner: Some(owner_of(&row)), ..end_of_row(&row) });
                 self.host.forgot_end(&end_of_row(&row));

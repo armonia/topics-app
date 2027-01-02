@@ -9,8 +9,8 @@
 import { afterAll, describe, expect, jest, test } from 'bun:test';
 import * as React from 'react';
 import { mount } from '../test/reactHarness';
-import { getSessionMessagesFromStore, subscribeSession } from '../state/messageStore';
-import type { WSMessage } from '../types';
+import { getSessionMessagesFromStore, subscribeSession, updateMessages } from '../state/messageStore';
+import type { ToolCall, WSMessage } from '../types';
 import { PARTIAL_INPUT_MS } from './partialToolInput';
 import { useChat } from './useChat';
 
@@ -43,10 +43,19 @@ function open(sessionKey: string) {
   return {
     ws,
     call: (toolCall: Record<string, unknown>) => ws({ type: 'stream:tool_call', messageId: 'm1', toolCall: { id: 't1', name: 'Edit', ...toolCall } }),
+    end: () => ws({ type: 'stream:end', messageId: 'm1' }),
     calls: () => getSessionMessagesFromStore(sessionKey).at(-1)?.toolCalls ?? [],
     redraws: () => redraws,
     close: () => { off(); harness.unmount(); },
   };
+}
+
+/** The bubble as a history read brings it, with these calls. */
+function replaceCalls(sessionKey: string, toolCalls: ToolCall[]): void {
+  updateMessages((prev) => ({
+    ...prev,
+    [sessionKey]: (prev[sessionKey] ?? []).map((m) => ({ ...m, toolCalls, blocks: toolCalls.map((toolCall) => ({ kind: 'tool' as const, toolCall })) })),
+  }));
 }
 
 describe('partial tool arguments', () => {
@@ -95,5 +104,36 @@ describe('partial tool arguments', () => {
       jest.advanceTimersByTime(PARTIAL_INPUT_MS);
       expect(chat.calls().map((c) => c.args)).toEqual([{ n: 'a2' }, { n: 'b2' }]);
     } finally { chat.close(); jest.useRealTimers(); }
+  });
+
+  // A history read in flight replaces the bubble with what the server held a moment before.
+  for (const [what, rows] of [['without the row', []], ['with its first empty form', [{ id: 't1', name: 'Edit', status: 'pending', args: {} }]]] as const) {
+    test(`a bubble replaced ${what} shows the arguments at the next draw`, () => {
+      jest.useFakeTimers();
+      const key = `topic:partial-history-${rows.length}`;
+      const chat = open(key);
+      try {
+        chat.call({ status: 'pending', inputStreaming: true, args: { n: 1 } });
+        replaceCalls(key, rows as unknown as ToolCall[]);
+        for (const n of [2, 3]) chat.call({ status: 'pending', inputStreaming: true, args: { n } });
+        jest.advanceTimersByTime(PARTIAL_INPUT_MS);
+        expect(chat.calls().map((c) => c.args)).toEqual([{ n: 3 }]);
+      } finally { chat.close(); jest.useRealTimers(); }
+    });
+  }
+
+  test('held arguments never bring back a row in a turn that is over, nor undo a call that ran', () => {
+    jest.useFakeTimers();
+    const over = open('topic:partial-over');
+    const ran = open('topic:partial-ran');
+    try {
+      for (const chat of [over, ran]) for (const n of [1, 2]) chat.call({ status: 'pending', inputStreaming: true, args: { n } });
+      over.end();
+      replaceCalls('topic:partial-over', []);
+      replaceCalls('topic:partial-ran', [{ id: 't1', name: 'Edit', status: 'success', args: { n: 'whole' } } as unknown as ToolCall]);
+      jest.advanceTimersByTime(PARTIAL_INPUT_MS * 2);
+      expect(over.calls()).toEqual([]);
+      expect(ran.calls()[0]?.args).toEqual({ n: 'whole' });
+    } finally { over.close(); ran.close(); jest.useRealTimers(); }
   });
 });

@@ -33,7 +33,8 @@ const HERE = import.meta.dir;
  */
 const ROWS_WITH_A_PANE: Record<string, string[]> = {
   'TopicItem.tsx': ['chat row'],
-  'TopicTree.tsx': ['utility row', 'project row', 'board row', 'terminal row', 'browser row'],
+  'ProjectRowHead.tsx': ['project row'],
+  'TopicTree.tsx': ['utility row', 'board row', 'terminal row', 'browser row'],
   // The tile only carries it in ROW form: in grid form it shows identity and
   // nothing else, on 40 to 100px of width (see `splitMap` in PINNED_ALIGN).
   'PinnedTile.tsx': ['pinned row'],

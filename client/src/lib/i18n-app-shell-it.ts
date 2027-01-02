@@ -196,6 +196,7 @@ const APP_SHELL_IT = {
   // top-left one (design D6).
   'sidebar.expand': 'Riapri la colonna',
   'sidebar.tree': 'Barra laterale',
+  'sidebar.archiveWait': 'Carico le chat chiuse…',
   'sidebar.archivedMore.one': "Mostra l'ultima archiviata",
   'sidebar.archivedMore.many': 'Mostra altre {count} archiviate, ne restano {remaining}',
   'sidebar.pinned': 'Fissato',

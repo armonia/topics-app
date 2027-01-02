@@ -57,7 +57,9 @@ test.describe("Dopo /compact la coda riparte", () => {
 
   test.beforeAll(async ({ request }) => {
     topicName = `compact-drain-${Date.now()}`;
-    const topic = await createTopic(request, topicName);
+    // The CLI engine, by name: Topics' own engine compacts through its own route and
+    // sends no message, and which one is the default is up to the computer.
+    const topic = await createTopic(request, topicName, { provider: "claude-code" });
     topicId = topic.id;
     const res = await request.get(`${BASE}/api/topics`, { ignoreHTTPSErrors: true });
     const { topics } = (await res.json()) as { topics: Record<string, { id: string; sessionKey: string }> };

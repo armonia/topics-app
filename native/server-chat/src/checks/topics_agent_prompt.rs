@@ -130,6 +130,10 @@ fn process_prompt(cmd: bool, who: &PromptFor, host: &dyn PromptHost) -> String {
         ]
         .map(String::from),
     );
+    // A terminal has no evidence folder: it is told where not to leave things.
+    if !who.headless {
+        lines.push("Screenshots, frames, renders and temporary files go in the system's temporary folder, never in a folder under ~/.topics/media: nobody takes them away from there. Copy there only the file you show or attach.".into());
+    }
     if who.board_agent {
         lines.extend(board_waits(cmd));
     } else {

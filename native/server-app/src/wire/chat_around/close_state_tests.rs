@@ -4,7 +4,7 @@
 use axum::body::Body;
 use axum::http::{Method, Request};
 use tower::ServiceExt;
-use topics_server_chat::close_state::ruling::Ruling;
+use topics_server_chat::close_state::ruling::{Ruling, MAX_ASKS};
 use topics_server_chat::close_state::verdict::Phase;
 use topics_server_chat::external::finished_session_archive::{sweep_finished_sessions, FINISHED_IDLE_MS};
 use topics_server_core::js::iso_time;
@@ -97,7 +97,8 @@ impl World {
             .unwrap()
     }
 
-    fn rule(&self, ask: &Unruled, ruling: Ruling) {
+    fn rule(&self, ask: &Unruled, ruling: impl Into<Option<Ruling>>) {
+        let ruling = ruling.into();
         self.app.ctx.db.write_blocking(|db| ask.store(db, ruling)).unwrap();
     }
 
@@ -156,6 +157,10 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
     // The people it waits for: a row nobody answered yet adds a wait of its own.
     let labels = |state: Value| state["waits"].as_array().into_iter().flatten().filter(|w| w["kind"] == "person").map(|w| w["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     let both = ["Sam: look at the page", "Samuel: sends the logo"];
+    let wake = |w: &mut World, id: &str| {
+        w.say(id, "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
+        w.say(id, "assistant", "Green.", None, Some("done"));
+    };
     for (id, marks) in [("new-turn", None), ("open-turn", Some(r#"[{"kind":"steered","into":"m"}]"#)), ("channel", Some(r#"[{"kind":"dispatched-envelope","byPerson":true}]"#))] {
         w.chat(id, &[("user", "Build the page"), ("assistant", "It is online.")]);
         w.declare(id, waits.clone()).unwrap();
@@ -185,31 +190,63 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
         w.rule(&asks[0], Ruling::Asked);
         assert_eq!(labels(w.of(id)), both, "{id}: the judge says it still asks");
         assert!(w.states.unruled().is_empty(), "{id}: and is not asked twice");
+        wake(&mut w, id);
+        assert_eq!(labels(w.of(id)), both, "{id}: a yes stays");
+        assert!(w.states.unruled().is_empty(), "{id}: and no later turn is read");
         w.typed(id, "Later", marks);
         w.say(id, "assistant", "As you like.", None, Some("done"));
         assert_eq!(labels(w.of(id)), both[1..], "{id}: they wrote again");
-        let asks = w.states.unruled().to_vec();
-        w.rule(&asks[0], Ruling::Answered);
+        let later = w.states.unruled()[0].clone();
+        w.rule(&later, Ruling::Answered);
+        assert_eq!(kinds(&w.of(id)), ["person"], "{id}: answered, it is gone");
+        assert!(w.states.unruled().is_empty(), "{id}: those words were read");
+        // «I send it when the check ends», and a wake ends with «the check is red, it waits for your yes».
+        for (ruling, want) in [(None, vec!["person"]), (Some(Ruling::Asked), vec!["person", "person"])] {
+            wake(&mut w, id);
+            assert_eq!(kinds(&w.of(id)), ["person"], "{id}: out of sight while the judge reads the next turn");
+            let again = w.states.unruled().to_vec();
+            assert_eq!(again.len(), 1, "{id}: a no is read again at the next turn");
+            w.rule(&again[0], ruling);
+            assert_eq!(kinds(&w.of(id)), want, "{id}");
+        }
+        // A «no» is about one message of theirs: they ask for a change, and the agent needs their word again.
         w.typed(id, "And the margin?", marks);
-        w.say(id, "assistant", "Wider.", None, Some("done"));
-        assert_eq!(kinds(&w.of(id)), ["person"], "{id}: answered, it is gone for good");
-        assert!(w.states.unruled().is_empty(), "{id}");
+        w.say(id, "assistant", "Wider. The page waits for your look again.", None, Some("done"));
+        assert_eq!(kinds(&w.of(id)), ["other", "person"], "{id}: another message, another question");
+        let margin = w.states.unruled()[0].clone();
+        w.rule(&margin, Ruling::Asked);
+        assert_eq!(labels(w.of(id)), both, "{id}: asked again, never declared again");
+        // The answer about the message before comes late.
+        w.rule(&later, Ruling::Answered);
+        assert_eq!(labels(w.of(id)), both, "{id}: a late no does not undo the yes");
+        // The judge cannot tell: it reads the next turns too, a wake's included. At the last it lights: nobody reads on.
+        w.typed(id, "Fine", marks);
+        for turn in 1..=MAX_ASKS + 1 {
+            wake(&mut w, id);
+            assert_eq!(labels(w.of(id)), both[usize::from(turn <= MAX_ASKS)..], "{id}: turn {turn}");
+            let asks = w.states.unruled().to_vec();
+            assert_eq!(asks.len(), usize::from(turn <= MAX_ASKS), "{id}: turn {turn}");
+            for ask in asks {
+                w.rule(&ask, None);
+                assert!(w.of(id).is_object());
+            }
+        }
         w.now += 1_000;
         w.declare(id, waits.clone()).unwrap();
         assert_eq!(labels(w.of(id)), both, "{id}: declared again, what was said of the one before does not count");
         // What was asked about the declaration before says nothing of this one.
-        w.rule(&asks[0], Ruling::Answered);
+        w.rule(&margin, Ruling::Answered);
         assert_eq!(labels(w.of(id)), both, "{id}");
     }
 }
 
 /// Says of an answer what it still asks: nothing when it waits for Dino, the same when it says so in its own words.
-struct Judge(std::sync::atomic::AtomicUsize, AtomicBool);
+struct Judge(std::sync::atomic::AtomicUsize, AtomicBool, Mutex<Vec<(Option<String>, bool, bool)>>);
 
 #[async_trait::async_trait]
 impl Provider for Judge {
     fn name(&self) -> &str {
-        "fake"
+        "claude-code"
     }
     fn capabilities(&self) -> &[Capability] {
         &[]
@@ -221,14 +258,18 @@ impl Provider for Judge {
     async fn send_chat(&self, _: &str, _: &str, _: Handler, _: SendOptions) -> Result<SendOutcome, ProviderError> {
         Ok(SendOutcome::default())
     }
-    async fn complete(&self, asked: Vec<ChatMessage>, _: CompletionOptions) -> Result<CompletionResult, ProviderError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+    async fn complete(&self, asked: Vec<ChatMessage>, options: CompletionOptions) -> Result<CompletionResult, ProviderError> {
+        let before = self.0.fetch_add(1, Ordering::SeqCst);
         let said = &asked[0].content;
         assert!(said.contains("Sam: says to send the mail"), "{said}");
-        let content = match (said.contains("answer of Dino"), said.contains("waits for your go")) {
-            (true, _) => "no",
-            (_, true) => "Yes.",
-            _ if self.1.load(Ordering::SeqCst) => "yes",
+        // It knows what they wrote, 500 characters of it, and it is one model on every provider of Claude.
+        self.2.lock().unwrap().push((options.model, said.contains("Send it") || said.contains("How come?"), said.contains(&"x".repeat(501))));
+        let content = match (said.contains("answer of Dino"), said.contains("waits for your yes")) {
+            (true, _) => "Sent.\nno",
+            (_, true) => "no hurry, the mail still waits for your yes\nYes.",
+            _ if self.1.load(Ordering::SeqCst) => "none of them\nyes",
+            // Its first call never comes back: the turn that ends next is asked about all the same.
+            _ if before < 3 => std::future::pending().await,
             _ => return Ok(CompletionResult { error: Some("out of quota".into()), ..Default::default() }),
         };
         Ok(CompletionResult { content: content.into(), ..Default::default() })
@@ -237,18 +278,19 @@ impl Provider for Judge {
 
 /// @covers CHAT-CLOSE-02
 /// 02/01: «send it» answered with «do not close it: I wait for Dino» lit the row again, and «the mail still
-/// waits for your go» did not: a phrase tells neither. With no judge the request is neither lost nor lit.
+/// waits for your yes» did not: a phrase tells neither. With no judge the request is neither lost nor lit.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_still_asked_of_the_owner_is_for_the_judge_to_say() {
     let mut w = World::new("judge");
-    let judge = Arc::new(Judge(Default::default(), AtomicBool::new(false)));
+    let judge = Arc::new(Judge(Default::default(), AtomicBool::new(false), Mutex::default()));
     only_provider(&w.app, judge.clone());
     w.run("INSERT INTO people (id, display_name, created_at, updated_at) VALUES ('me', 'Sam Rossi', 1, 1)", []);
     w.run("INSERT OR REPLACE INTO installation_owners (person_id, is_default, added_at) VALUES ('me', 1, 1)", []);
+    let long = format!("How come? {} the end of a long one", "x".repeat(600));
     for (id, typed, answer) in [
         ("sent", "Send it", "Sent. Do not close it: I wait for the answer of Dino."),
-        ("else", "How come?", "Because of the margin. The mail still waits for your go."),
-        ("unheard", "How come?", "Because of the margin."),
+        ("else", "How come?", "Because of the margin. The mail still waits for your yes."),
+        ("unheard", long.as_str(), "Because of the margin."),
     ] {
         w.chat(id, &[("user", "Write the mail"), ("assistant", "It is ready.")]);
         w.declare(id, json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "person", "who": "Sam", "note": "says to send the mail" }] })).unwrap();
@@ -256,16 +298,17 @@ async fn what_is_still_asked_of_the_owner_is_for_the_judge_to_say() {
         w.say(id, "assistant", answer, None, Some("done"));
     }
     // What the windows are told, once the judge was asked `asked` times and its answers are kept.
-    let settled = |asked: usize, want: [&'static str; 3]| {
-        let (app, judge) = (w.app.clone(), judge.clone());
+    let (app, asked_of) = (w.app.clone(), judge.clone());
+    let settled = move |asked: usize, want: [&'static str; 3]| {
+        let (app, judge) = (app.clone(), asked_of.clone());
         async move {
             let read = || {
                 let closing = app.services.get::<Closing>();
                 let states = closing.current(None).unwrap();
                 ["sent", "else", "unheard"].map(|id| json!(states.published(id))["waits"].as_array().into_iter().flatten().filter(|w| w["label"] == "Sam: says to send the mail").map(|w| w["kind"].as_str().unwrap().to_string()).collect::<String>())
             };
-            for _ in 0..400 {
-                // Read first: it is the reading that has the judge asked.
+            for _ in 0..3000 {
+                // The reading is what makes the first pass.
                 if tokio::task::block_in_place(read) == want && judge.0.load(Ordering::SeqCst) >= asked {
                     break;
                 }
@@ -276,13 +319,19 @@ async fn what_is_still_asked_of_the_owner_is_for_the_judge_to_say() {
     };
     start(&w.app);
     settled(3, ["", "person", "other"]).await;
-    // The provider answers again: a chat that really waits says so with no restart.
+    // The call failed at the end of that turn: the next one that ends is read too, here the one a wake opened.
+    for (role, content, marks, ended) in [("user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None), ("assistant", "Green.", None, Some("done"))] {
+        w.say("unheard", role, content, marks, ended);
+    }
+    settled(4, ["", "person", "other"]).await;
+    // The provider answers again: a chat that really waits says so, with no turn and no restart.
     judge.1.store(true, Ordering::SeqCst);
-    settled(4, ["", "person", "person"]).await;
+    settled(5, ["", "person", "person"]).await;
     // The server starts again: what was ruled stands, and nobody is asked twice.
     w.app.services.swap(closing(&w.app));
     start(&w.app);
-    settled(4, ["", "person", "person"]).await;
+    settled(5, ["", "person", "person"]).await;
+    assert!(judge.2.lock().unwrap().iter().all(|seen| *seen == (Some("claude-haiku-5-5".into()), true, false)), "{:?}", judge.2.lock().unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -22,6 +22,7 @@ use topics_server_worktrees::ports::*;
 mod slimming;
 
 const DAY: i64 = 86_400_000;
+#[path = "cleanup/preview.rs"] mod preview;
 
 fn sh(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -1154,7 +1155,7 @@ impl SummaryHost for Measures {
     fn plan(&self) -> Result<Option<PlanPayload>, String> {
         let mut n = self.0.lock().expect("lock");
         *n += 1;
-        if *n > 1 { Err("no plan".into()) } else { Ok(Some(PlanPayload { entries: vec![], foreign_count: 2, scan_ms: 1, over_cap: vec![] })) }
+        if *n > 1 { Err("no plan".into()) } else { Ok(Some(PlanPayload { entries: vec![], foreign_count: 2, scan_ms: 1, over_cap: vec![], pending: 0, run: None })) }
     }
     fn root(&self) -> String {
         "/r".into()

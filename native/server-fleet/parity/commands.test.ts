@@ -344,10 +344,11 @@ describe("the registry of the previous life", () => {
 
   test("a live pid with its start time is adopted and watched until it goes", async () => {
     const { rust: driver } = scenario("live pid");
+    const startedAt = new Date().toISOString();
     const leader = sleeper();
     await Bun.sleep(100);
     const lstart = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(leader.pid)]).stdout.toString().trim();
-    writeFileSync(join(driver.dataDir, ".state/scripts.json"), JSON.stringify({ running: [{ ...base, processId: "live", status: "running", pid: leader.pid, pidLstart: lstart }] }));
+    writeFileSync(join(driver.dataDir, ".state/scripts.json"), JSON.stringify({ running: [{ ...base, processId: "live", status: "running", startedAt, pid: leader.pid, pidLstart: lstart }] }));
     const before = await driver.ask("load");
     expect(before.running.map((r: any) => [r.processId, r.status, r.output])).toEqual([["live", "running", ["[server restarted: previous output lost]"]]]);
     process.kill(-leader.pid, "SIGKILL");

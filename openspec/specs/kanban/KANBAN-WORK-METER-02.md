@@ -1,6 +1,6 @@
-### Requirement: KANBAN-WORK-METER-02 — In the column every row at work carries its line and its time
+### Requirement: KANBAN-WORK-METER-02 — In the column a row at work carries its time, and its line where it has an estimate
 
-Every row that works (a chat, a sub-agent, a terminal, a channel, a card under the chat that opened it) SHALL have a line on its lowest pixels, from the first letter of its name to the vertical where pills and times end, 1 px thick. With an estimate it SHALL be the line of KANBAN-WORK-METER-01, on time or late. Without one it SHALL be the bare road, dotted from end to end, with no dot and no mark. The time worked SHALL stand at the end of the row where it has no pills.
+A row that works and has an estimate (a chat, a sub-agent, a terminal, a card under the chat that opened it) SHALL have a line on its lowest pixels, from the first letter of its name to the vertical where pills and times end, 1 px thick: the line of KANBAN-WORK-METER-01, on time or late. Without an estimate there SHALL be no line: dotted from end to end, with no dot and no mark, it measured nothing and read as a stray underline of the tab. The time worked SHALL stand at the end of the row where it has no pills.
 
 Work that waits (a question, a permission, the machine's load, work of its own) SHALL have no line; a card says what for in words, so the reason is read without a pointer. A quiet row, a folder and a project SHALL have no line, and neither SHALL a coloured row (needs you, to read, failed): there it would read as a second border. The line is not a second line of words (LAYOUT-47): no row SHALL change height, and no name, sign, pill or time SHALL move or be cut, when the line comes, advances or goes.
 
@@ -9,7 +9,7 @@ With twenty works at once the column SHALL stay light: a stopped line SHALL ask 
 #### Scenario: twenty works
 - **GIVEN** twenty chats of cards at work, one without an estimate, two waiting and one failed, opened by one chat
 - **WHEN** the column is open at 375, 768, 1440 or 3440 pixels, light or dark, with the cards of that chat unfolded
-- **THEN** sixteen cards SHALL have the line of their estimate, one the dotted road and two what they wait for
+- **THEN** sixteen cards SHALL have the line of their estimate, one no line and two what they wait for
 - **AND** their chats SHALL have the same lines, on one line of words, all of one height
 
 #### Scenario: a late one among the others
