@@ -1187,7 +1187,7 @@ pausa/ripresa in 24 h, 240 nell'ora peggiore). Provato da `python3 deploy/perman
 workflow, solo dalla coda. Il check richiesto da main SHALL essere uno solo, `verdict`: gira su
 `pull_request` e `merge_group` anche quando un job e' fallito, ha in `needs` ogni job bloccante di `ci.yml`
 ed esce 1 se uno di loro e' fallito, annullato o mancante. Sul `merge_group` `scripts/ci-changes.ts` SHALL
-rispondere «tutto» qualunque sia il diff: `prepare-e2e`, la matrice e2e intera, `tauri`, `unit-shard` e la
+rispondere «tutto» qualunque sia il diff: `prepare-e2e`, la matrice e2e intera, `tauri`, `unit` e la
 gamba macOS girano, e nessun passo di riduzione guidato dal diff e' raggiungibile.
 
 #### Scenario: un gruppo della coda senza file elencati
@@ -1507,7 +1507,7 @@ scartato NON SHALL essere rilanciati.
 #### Scenario: un rosso vero accanto all'affamato
 - **THEN** nessun rilancio
 
-I job che riassumono i loro `needs` (`verdict`, `check`, `unit`) e finiscono in `failure` NON SHALL contare
+I job che riassumono i loro `needs` (`verdict`, `check` e l'`unit` che sommava soltanto gli shard) e finiscono in `failure` NON SHALL contare
 come rosso vero quando almeno un altro job rosso non ha mai avuto un runner.
 
 #### Scenario: `changes` mai preso e `verdict` rosso di conseguenza
@@ -1620,9 +1620,8 @@ shard sull'albero esatto che main ricevera' (18/12/2026: con 20 job insieme sul 
 fermavano la coda per ore). Su `merge_group` il job `e2e (0)` SHALL far girare, accanto alle otto shard, le spec e2e
 legate ai file che il diff del gruppo tocca, anche fuori dal tier PR (`check:e2e-touched --base` = `merge_group.base_sha`),
 che fino al 18/12/2026 giravano sulla PR: senza, un cambio a una superficie solo-nightly arriverebbe su main non misurato.
-`unit-scope` NON SHALL dipendere da `changes`: parte con la run, accanto a `changes`, cosi' le shard unit di un diff largo
-aspettano il piu' lento dei due e non la loro somma. I test unit dei file toccati dalla PR SHALL girare in un solo job: `gates` per un diff stretto
-(`--no-full`), i quattro `unit-shard` per un diff largo. Su `merge_group` e `push` ogni job e ogni passo che gira
+I test unit dei file toccati dalla PR SHALL girare in un solo job, `unit` (`pr-unit` sulla PR), anche quando il diff e' largo e la selezione
+e' la suite intera. Su `merge_group` e `push` ogni job e ogni passo che gira
 SHALL essere uguale al punto in cui la modifica e' partita da `origin/main` (`git merge-base HEAD origin/main`; senza
 storia, come nei checkout a profondita' 1 della coda e del push, `origin/main` stesso) (confronto semantico: stesso `if`,
 stesse dipendenze, stesso testo, stessa matrice), salvo le differenze che la PR dichiara riga per riga in un file `.txt` suo sotto
@@ -1633,10 +1632,10 @@ Contano solo le righe che la PR aggiunge rispetto a quella base: una riga lascia
 Un ramo rimasto indietro che non tocca la coda SHALL restare verde: la differenza e' di main, non sua.
 
 #### Scenario: PR stretta
-- **THEN** nessun job e2e parte, e i test toccati girano solo in `gates`
+- **THEN** nessun job e2e parte, e i test toccati girano solo in `pr-unit`
 
 #### Scenario: PR larga
-- **THEN** i test toccati girano solo negli `unit-shard`
+- **THEN** la suite intera gira solo in `pr-unit`
 
 #### Scenario: gruppo di merge
 - **THEN** girano le otto shard e `e2e (0)` con le spec toccate dal diff del gruppo; il push su main non ha `e2e (0)`
