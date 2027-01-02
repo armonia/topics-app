@@ -12,6 +12,8 @@ After an answer the card SHALL say what was chosen and SHALL keep its place and 
 
 The keys SHALL be the ones of the shared rule (`client/src/lib/answerKeys.ts`), over the card that has the focus: arrows, 1 to 9, Enter for the recommended one, Cmd+Enter for what cannot be undone. Their signs SHALL show on that card alone and SHALL not move anything.
 
+A press SHALL act on the command it came down on, or on nothing: when a card moves under the pointer before it lifts, the card's page SHALL NOT open and no other answer SHALL be given.
+
 When cards at work ask too, the foot of the first part SHALL say how many and lead there.
 
 #### Scenario: an answer
@@ -30,6 +32,11 @@ When cards at work ask too, the foot of the first part SHALL say how many and le
 - **GIVEN** a finished card
 - **WHEN** the person approves it and presses «Undo» within 5 seconds, or reloads the page
 - **THEN** nothing SHALL have been sent and the card SHALL ask again
+
+#### Scenario: the column moves under a press
+- **GIVEN** a card with its answers
+- **WHEN** the person presses an answer, the column moves, and the pointer lifts on the card or on another command
+- **THEN** nothing SHALL be answered and the card's page SHALL stay closed
 
 #### Scenario: sent back with words
 - **GIVEN** a finished card

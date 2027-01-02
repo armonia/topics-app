@@ -93,6 +93,17 @@ fn router_state(app: &App) -> Arc<RouterState> {
     app.services.get::<RouterState>()
 }
 
+/// The chat is taken by a turn nobody else can see yet: neither its stream nor the ledger has it.
+pub(crate) fn is_opening(app: &App, session_key: &str) -> bool {
+    router_state(app).intake.room.is_opening(session_key)
+}
+
+/// Holds a chat as an opening turn does, until the answer is dropped.
+#[cfg(test)]
+pub(crate) fn hold_opening(app: &App, session_key: &str) -> impl Drop {
+    router_state(app).intake.room.open(session_key).expect("nobody else is opening a turn")
+}
+
 /// The chat's pane went somewhere: a localhost address in the answer moves it no more.
 pub(crate) fn mark_navigated(app: &App, topic_id: &str) {
     lock(&router_state(app).navigated).insert(topic_id.to_string());

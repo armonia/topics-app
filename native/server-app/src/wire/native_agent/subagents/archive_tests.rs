@@ -249,6 +249,28 @@ async fn a_child_with_an_open_wait_is_still_at_work() {
     assert_eq!(read(), (("running".into(), 0, 1), ("retired".into(), 1, 1)));
 }
 
+/// A wake writes its message and then opens its turn. A look at the child between the two
+/// saw nothing owed and nothing at work: its chat was archived while it was coming back,
+/// and the waits of that turn were cancelled without a word.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_child_whose_wake_is_opening_its_turn_is_still_at_work() {
+    let app = crate::wire::nodes::test_app("subagent-wake-opening");
+    let woken = "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('c','c','c','child','x','x');
+        INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','parent','a','/tmp','running','topics','child','2026-01-01T00:00:00.000Z');
+        INSERT INTO subagent_reported_turns (subagent_id, turn_id, status, reported_at) VALUES ('a','t1','completed','2026-01-01T00:00:00.000Z');";
+    rows(&app, woken.into()).await;
+    start(&app);
+    let natives = app.services.get::<NativeSubagents>();
+    let child = || one(&app, "SELECT s.state || ' ' || t.archived FROM subagents s JOIN topics t ON t.session_key = s.session_key WHERE s.id = 'a'");
+    let opening = crate::wire::chat_api::turn::hold_opening(&app, "child");
+    natives.adopt_native_children_at_boot(Some(0), Some(10)).await;
+    assert_eq!(child(), "running 0");
+    // The turn never came, and nothing else is owed: now it is over.
+    drop(opening);
+    natives.adopt_native_children_at_boot(Some(0), Some(10)).await;
+    assert_eq!(child(), "retired 1");
+}
+
 /// The end of a child's turn is recorded before the next one can open:
 /// heard later it was taken for another turn's, and its result was lost.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

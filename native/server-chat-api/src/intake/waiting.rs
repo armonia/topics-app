@@ -164,6 +164,11 @@ impl WaitingRoom {
         self.lock().opening.insert(session_key.to_string()).then(|| Arc::new(Opening { room: self.clone(), session_key: session_key.to_string() }))
     }
 
+    /// A turn of this chat is opening: its message may be written, its stream is not registered yet.
+    pub fn is_opening(&self, session_key: &str) -> bool {
+        self.lock().opening.contains(session_key)
+    }
+
     /// The same message already in line: the same key, or the same sender and
     /// text. One a turn already took is not in line: the same words again are
     /// a new message. One the CLI holds is still found by its key.
