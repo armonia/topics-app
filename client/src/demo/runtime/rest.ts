@@ -44,7 +44,7 @@ export function installRest(restAfterMs = REST_AFTER_MS): void {
     resting = true;
     window.dispatchEvent(new Event(AWAKE_EVENT));
   };
-  const use = (): void => {
+  const markUse = (): void => {
     lastUse = Date.now();
     if (timer === undefined) timer = setTimeout(check, drawn ? restAfterMs : 500);
     if (!resting) return;
@@ -54,11 +54,11 @@ export function installRest(restAfterMs = REST_AFTER_MS): void {
   };
 
   for (const type of USED) {
-    window.addEventListener(type, (e) => { if (e.isTrusted) use(); }, { passive: true, capture: true });
+    window.addEventListener(type, (e) => { if (e.isTrusted) markUse(); }, { passive: true, capture: true });
   }
   window.addEventListener('message', (e) => {
     const d = e.data as { source?: string; type?: string } | null;
-    if (d?.source === 'topics-landing' && d.type === 'play') use();
+    if (d?.source === 'topics-landing' && d.type === 'play') markUse();
   });
-  use();
+  markUse();
 }
