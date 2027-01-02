@@ -51,6 +51,12 @@ impl World {
         );
     }
 
+    /// Written in the app: every send of it carries its key.
+    fn typed(&mut self, id: &str, content: &str, blocks: Option<&str>) {
+        self.say(id, "user", content, blocks, None);
+        self.run("UPDATE messages SET client_message_id = 'key-' || id WHERE session_key = 'sk-' || ?1 AND role = 'user' AND content = ?2", [id, content]);
+    }
+
     fn card(&self, id: &str, opener: Option<&str>, status: &str) {
         let at = iso_time(self.now);
         self.run(
@@ -151,11 +157,13 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
         w.say(id, "user", "<messaggio da=\"Ann\">Any news?</messaggio>", Some(r#"[{"kind":"dispatched-envelope"}]"#), None); // allow-italian: the tag the channels write
         w.say(id, "user", "The build is green.", Some(r#"[{"kind":"steered","byAgent":true}]"#), None);
         w.say(id, "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
+        // Another session that posts to the chat leaves no mark, and no key of the app.
+        w.say(id, "user", "From the chat of the site: the page is online.", None, None);
         // The server's own words carry no mark.
         w.say(id, "user", "[Topics] The server restarted in the middle of your previous turn. Go on.", None, None);
         assert_eq!(labels(w.of(id)), both, "{id}");
 
-        w.say(id, "user", "The clouds are too small", marks, None);
+        w.typed(id, "The clouds are too small", marks);
         w.working.insert(id.into());
         assert_eq!(labels(w.of(id)), both[1..], "{id}: while the agent works on the answer");
         w.working.clear();
