@@ -178,6 +178,13 @@ impl Resume {
         sweep.cut_turn_resumable(session_key, now_ms() as f64).map_err(|e| e.to_string())
     }
 
+    /// Will the cut an outage left on this row be picked up without the person? Read when its notice is
+    /// written, on the turn's own connection: it asks nothing of the runtime.
+    pub(crate) fn outage_cut_picked_up(self: &Arc<Self>, db: &Connection, session_key: &str, row_id: &str, topic_id: Option<&str>) -> rusqlite::Result<bool> {
+        let sweep = Sweep { db, host: &Host(self.clone()), blobs: &MessageColumns, notices: &CutNotices };
+        sweep.outage_cut_picked_up(session_key, row_id, topic_id)
+    }
+
     fn release_boot_hold(&self, session_key: &str) {
         if lock(&self.boot_holds).remove(session_key) {
             set_turn(&self.app, session_key, TurnSource::Boot, false);
@@ -398,7 +405,7 @@ impl ResumeHost for Host {
     }
 
     fn rate_limit_free(&self) -> Option<bool> {
-        None
+        self.0.handle.block_on(crate::wire::providers::engine_has_room(self.app()))
     }
 
     fn may_resume(&self) -> Option<ResumeRefusal> {

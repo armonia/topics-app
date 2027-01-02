@@ -93,6 +93,28 @@ mod read_tests {
         app
     }
 
+    /// A message that lands on an archived chat raises no count: nobody opens it again to clear it.
+    /// @covers TOPIC-ARCHIVE-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_message_on_an_archived_chat_leaves_no_unread() {
+        let app = app_with_a_chat("archived-unread").await;
+        for (archived, unread) in [(0, 1), (1, 1)] {
+            app.ctx.db.write(move |db| db.execute("UPDATE topics SET archived = ? WHERE id = 't'", [archived])).await.expect("archive");
+            let router = app.router().with_state(app.ctx.clone());
+            let mut request = Request::builder()
+                .method("POST")
+                .uri("/api/topics/t/system-message")
+                .header("content-type", "application/json")
+                .body(Body::from(json!({ "content": "a word" }).to_string()))
+                .expect("request");
+            request.extensions_mut().insert(Caller::new(None, std::net::IpAddr::from([127, 0, 0, 1]), false));
+            let response = Handler::call(any_service(router), request, ()).await;
+            assert!(response.status().is_success(), "{}", response.status());
+            let count: i64 = app.ctx.db.read_blocking(|db| db.query_row("SELECT unread_count FROM unread WHERE topic_id = 't'", [], |r| r.get(0))).expect("count");
+            assert_eq!(count, unread, "archived: {archived}");
+        }
+    }
+
     /// A tool's long output lives in `message_tool_outputs`: the messages of a
     /// chat give it back, as Bun's `hydrateMessageBodies` does by default.
     #[tokio::test(flavor = "multi_thread")]

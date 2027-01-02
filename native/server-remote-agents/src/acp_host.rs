@@ -5,6 +5,7 @@
 use tokio::runtime::Handle;
 use topics_server_core::rusqlite::{params, OptionalExtension};
 use topics_server_core::{js, Db};
+use topics_server_shared::server::slash_command_source;
 
 use crate::acp::session_store::{ProviderSession, FORGET_SQL, READ_SQL, WRITE_SQL};
 use crate::acp::translate::EngineCommand;
@@ -69,8 +70,12 @@ impl AcpHost for DbHost {
     }
 
     fn engine_commands(&self, session_key: &str, commands: &[EngineCommand], provider: &str, project_path: &str) {
-        let list = commands.iter().filter_map(|c| serde_json::to_value(c).ok()).collect();
-        self.deps.commands.record(session_key, list, provider, Some(project_path));
+        // The one list the «/» menu reads, whatever engine announced it.
+        let list: Vec<_> = commands
+            .iter()
+            .map(|c| slash_command_source::EngineCommand { name: c.name.clone(), description: c.description.clone(), argument_hint: c.argument_hint.clone(), ..Default::default() })
+            .collect();
+        slash_command_source::record_engine_commands(session_key, &list, provider, Some(project_path));
     }
 
     fn warn(&self, message: &str) {

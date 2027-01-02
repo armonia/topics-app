@@ -14,6 +14,7 @@
 //! hook for it.
 
 mod holds;
+pub(crate) use holds::engine_has_room;
 mod payment;
 pub(crate) mod plan_limits;
 pub(crate) use payment::machine_payment;

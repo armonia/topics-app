@@ -17,6 +17,7 @@ topics-server-agents-around = { path = "../server-agents-around" }
 topics-server-core = { path = "../server-core" }
 topics-server-providers = { path = "../server-providers" }
 topics-server-tasks = { path = "../server-tasks" }
+topics-server-shared = { path = "../server-shared" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "io-std", "process", "time", "sync", "fs"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }

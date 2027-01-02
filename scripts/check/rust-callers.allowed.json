@@ -573,22 +573,6 @@
     ]
   },
   {
-    "reason": "Missing (01/01), rare: a sub-agent in a terminal whose chat was archived or whose card lost its agent is not closed by a round. None was open when it was read.",
-    "functions": [
-      "topics_server_shared::orphan_board_child_sessions native/server-shared/src/services/agent_census.rs",
-      "topics_server_shared::orphan_chat_child_sessions native/server-shared/src/services/agent_census.rs",
-      "topics_server_shared::orphan_child_sessions native/server-shared/src/services/agent_census.rs"
-    ]
-  },
-  {
-    "reason": "Missing (01/01), rare: a card opened from a channel chat does not follow the start and the failed end of that chat's turns. No such card since 15/12.",
-    "functions": [
-      "topics_server_providers::TurnEnds::on_end native/server-providers/src/core/turn_end.rs",
-      "topics_server_providers::TurnEnds::on_start native/server-providers/src/core/turn_end.rs",
-      "topics_server_providers::TurnEnds::record_start native/server-providers/src/core/turn_end.rs"
-    ]
-  },
-  {
     "reason": "Missing (01/01), rare: the log line on memory each minute, the age of the terminal bridge, the parents healed and the root files moved at boot.",
     "functions": [
       "topics_server_agents_around::FseventsdSeatBrake::apply native/server-agents-around/src/terminals/fseventsd_alarm.rs",
@@ -654,7 +638,6 @@
       "topics_server_chat_around::decide_grant_for_tool native/server-chat-around/src/tool_grants.rs",
       "topics_server_chat_around::describe_topic native/server-chat-around/src/utils/store.rs",
       "topics_server_chat_around::device_sockets native/server-chat-around/src/utils/fanout.rs",
-      "topics_server_chat_around::gate_unattended native/server-chat-around/src/outbound.rs",
       "topics_server_chat_around::log_request native/server-chat-around/src/utils.rs",
       "topics_server_chat_around::reset_unread native/server-chat-around/src/utils/store.rs",
       "topics_server_chat_around::restore_blocks_json native/server-chat-around/src/tool_output_store.rs",
@@ -753,7 +736,6 @@
       "topics_server_shared::org_role native/server-shared/src/server/orgs.rs",
       "topics_server_shared::pause_until_tomorrow native/server-shared/src/services/project_pause.rs",
       "topics_server_shared::put_agent_start_capability native/server-shared/src/server/delegated_agent_start.rs",
-      "topics_server_shared::rate_limit_notice native/server-shared/src/server/cancelled_notice.rs",
       "topics_server_shared::resolve_state_dir native/server-shared/src/server/data_dir.rs",
       "topics_server_shared::resume_refusal native/server-shared/src/server/quiet_mode.rs",
       "topics_server_shared::revoke_agent_start_capability native/server-shared/src/server/delegated_agent_start.rs",
@@ -786,7 +768,6 @@
       "topics_server_voice_call::LiveSession::socket_error native/server-voice-call/src/session.rs",
       "topics_server_worktrees::ensure_scratch_dir native/server-worktrees/src/cleanup/scratch.rs",
       "topics_server_worktrees::stray_branches_reason native/server-worktrees/src/branches/stray.rs",
-      "topics_turn_host::orphans_of native/turn-host/src/chat_procs.rs",
       "topics_turn_host::orphans_of native/turn-host/src/chat_procs.rs"
     ]
   },
@@ -957,18 +938,6 @@
     "reason": "Missing (02/01): a session in the usage pages has neither its name nor its project.",
     "functions": [
       "topics_server_agents_around::SessionProjects::resolve_session_projects native/server-agents-around/src/ports.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): an answer cut for its length, refused or stopped for too many requests does not say why, nor what the person can do.",
-    "functions": [
-      "topics_server_shared::avviso_per_turno native/server-shared/src/server/cancelled_notice.rs"
-    ]
-  },
-  {
-    "reason": "Missing (02/01): in the Gemini and jcode chats the `/` menu does not offer the commands of the agent.",
-    "functions": [
-      "topics_server_remote_agents::EngineCommands::commands_for native/server-remote-agents/src/commands.rs"
     ]
   },
   {
@@ -1805,8 +1774,7 @@
   {
     "reason": "The same effect is produced by `native/server-terminals/src/live/routes.rs` (read 02/01).",
     "functions": [
-      "topics_server_agents_around::pty_bridge_unavailable native/server-agents-around/src/terminals/terminal_bridge_socket.rs",
-      "topics_server_terminals::TerminalPort::roster_reconciled native/server-terminals/src/api.rs"
+      "topics_server_agents_around::pty_bridge_unavailable native/server-agents-around/src/terminals/terminal_bridge_socket.rs"
     ]
   },
   {
