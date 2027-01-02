@@ -14,7 +14,7 @@ use super::js::{self, re};
 use super::rm;
 use super::{ToolDecision, TurnScope};
 use crate::api::AutonomyLevel;
-use crate::guards::{writes_a_disk, Approved, Scope, GATE_STACK};
+use crate::guards::{writes_a_disk, Scope, GATE_STACK};
 use crate::shell;
 
 /// The level of whoever never chose: not `yolo`.

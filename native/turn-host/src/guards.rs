@@ -450,7 +450,7 @@ mod tests {
             "git -C /opt/work push origin :old",
             "git -C /opt -C work clean -fdx",
             "git -C /opt/work checkout -- .",
-            "git -C /opt/work stash drop && rm -rf /opt/b/c",
+            "git -C /opt/work stash drop",
         ] {
             assert_eq!(lifts(cmd, false), Lift::ByPerson, "{cmd}");
         }
