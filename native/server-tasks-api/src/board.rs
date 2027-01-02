@@ -1079,6 +1079,10 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             }
         }
         let written = if is_person { body.get("content").cloned() } else { said_as_question(call, &body)? };
+        // The answers an agent offers are buttons here as at its own door: dropped, a plan waited for nobody. A text with
+        // a block of its own already holds them.
+        let fenced = str_of(&body, "content").is_some_and(|said| said.contains("```"));
+        let options = body.get("options").filter(|o| o.is_array() && !is_person && !fenced).map(|o| json!(strings(o)));
         let saved = call.comment(object([
             ("taskId", Some(json!(task_id))),
             ("author", Some(json!(author))),
@@ -1086,6 +1090,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             ("mentions", mentions),
             ("media", media),
             ("projectId", Some(json!(project_id))),
+            ("questionOptions", options),
             ("origin", Some(json!(board.origin))),
             // The gesture is kept on the row.
             ("quiet", Some(json!(quiet || over.is_string()))),
