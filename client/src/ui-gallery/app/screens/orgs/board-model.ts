@@ -52,7 +52,7 @@ const CHIP_ICON: Record<NonNullable<BoardTaskSeed['chips']>[number]['icon'] & st
   alert: CircleAlert,
 };
 
-export const ORG_TONE: Record<OrgKey, Tone> = { pontesempio: 'green', orbit: 'amber', armonia: 'neutral', euro: 'blue' };
+export const ORG_TONE: Record<OrgKey, Tone> = { pontesempio: 'green', orbit: 'amber', armonia: 'neutral', modello: 'blue' };
 
 export interface BoardItem {
   id: string;

@@ -24,7 +24,7 @@ const COLUMN_TONE: Record<BoardColumnId, Tone> = { backlog: 'neutral', todo: 'ne
 
 export const orgName = (org: OrgKey) => ORGS.find((o) => o.id === org)?.name ?? org;
 
-export function renderOrgPage(org: 'armonia' | 'euro', ctx: ScreenCtx) {
+export function renderOrgPage(org: 'armonia' | 'modello', ctx: ScreenCtx) {
   const p = ctx.copy.orgs.page;
   const def = ORGS.find((o) => o.id === org)!;
   const [slice] = ctx.slice<BoardSlice>('board', BOARD_INITIAL);
@@ -47,7 +47,7 @@ export function renderOrgPage(org: 'armonia' | 'euro', ctx: ScreenCtx) {
   const summary = ORG_SUMMARY[org] ?? p.startingSummary;
 
   let extra;
-  if (org === 'euro') {
+  if (org === 'modello') {
     extra = (
       <Card icon={Workflow} title={p.flowsTitle}>
         <EmptyState className="!min-h-0 py-6" title={p.startingTitle} action={<Button variant="primary" onClick={ctx.allow('edit:structure', () => ctx.go(P.flowNew()))} title={ctx.deniedTitle('edit:structure')}>{p.startFromTemplate}</Button>}>
