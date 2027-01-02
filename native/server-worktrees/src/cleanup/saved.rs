@@ -287,7 +287,7 @@ pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
 
 /// The same for a folder about to go to a Trash, which takes it whole: what a run of tests
 /// showed can be looked at there, and does not keep the folder where it is.
-fn file_that_keeps(path: &Path, repo: &Path) -> Option<String> {
+pub(super) fn file_that_keeps(path: &Path, repo: &Path) -> Option<String> {
     file_git_does_not_hold(path, repo, &shown_by_tests)
 }
 
