@@ -13,19 +13,24 @@ question nobody waits for any more SHALL be killed, not only left alone: it woul
 
 Stopping a command SHALL send SIGTERM to its group and to everything it started outside it and, after
 five seconds (or the time the server gives), SIGKILL to what is still the same process and to what those
-started meanwhile. The group SHALL be forced only while one of those processes is in it. In doubt a
-process SHALL be left alive, with a line in the log.
+started meanwhile. The group SHALL be forced only while one of those processes is in it, or while its
+number was never free since the stop was asked: the system gives no process a number that a process or a
+group still has, so whoever is in such a group is the command's, a child started on the way out included.
+That SHALL be looked at without a break, by signal 0 and not by a reading; after two seconds without a
+look nobody can say it any more. The same SHALL hold for the pid of a process that leads no group. In doubt
+a process SHALL be left alive, with a line in the log.
 
 A good reading may never come: on a loaded Mac `ps` may stop answering, or answer every time later
 than a second. After five seconds of tries the stop SHALL leave all the same: SIGTERM SHALL go to the
 command and to its group, and the log SHALL say that what it started elsewhere was not asked to stop.
-It SHALL be asked again until the forced half is due, and whoever is found then in the group, with what
-they started, SHALL get SIGTERM; a pid that was only named SHALL NOT count any more, it may be another's. If
-no good reading comes for the forced half either, nothing SHALL be forced and the log SHALL name what
-was left: a command that ignores SIGTERM then stays alive, and stopping it again starts all over.
+The reading SHALL be asked again at growing distances, from two seconds to thirty, for four minutes, before
+either half, while something of the command is still there: nobody else asks again for a command of an
+agent. Whoever is found late SHALL get SIGTERM and a grace of its own. If no good reading ever comes, nothing
+SHALL be forced, and the log SHALL name what was left, each with its pid and its command.
 
 What this cannot know: a child that leaves the group and loses its parent in the instant between a
-reading and the first signal. Nothing then ties it to the command any more.
+reading and the first signal. Nothing then ties it to the command any more. And a turn host that ends
+meanwhile takes the tries with it: one told to close, or one that serves a single turn.
 
 #### Scenario: the clock is corrected while a command is being stopped
 - **GIVEN** a command on Linux that ignores SIGTERM
@@ -44,6 +49,14 @@ reading and the first signal. Nothing then ties it to the command any more.
 #### Scenario: a child born while the system answers
 - **GIVEN** a command that starts a child in a group of its own while the list is being answered
 - **THEN** the child SHALL be stopped with the command
+
+#### Scenario: the answer comes at the fourth time
+- **GIVEN** a command that ignores SIGTERM, and a `ps` that fails three times
+- **THEN** the command SHALL be forced when the fourth answers, with what it started in a group of its own
+
+#### Scenario: a child started on the way out
+- **GIVEN** a command that starts a child in its own group at SIGTERM, and ends
+- **THEN** the child SHALL be forced, though no earlier reading knew anybody who is left
 
 #### Scenario: nobody answers
 - **GIVEN** a `ps` that never ends

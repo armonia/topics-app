@@ -17,6 +17,15 @@ use crate::chat_procs::{seen_row, Seen, SEEN_COLUMNS};
 const READING_DEADLINE: Duration = Duration::from_secs(5);
 /// An answer older than this says who the processes were, not who they are.
 const FRESH: Duration = Duration::from_secs(1);
+/// For how long a reading is asked again when none comes: a loaded Mac answers late for minutes.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 8 } else { 240 });
+/// The wait before the second try. It doubles at each one, up to the longest.
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 2_000 });
+const LONGEST_PAUSE: Duration = Duration::from_secs(30);
+/// How often the number of a stop is looked at, and after how long without a look nobody can
+/// say any more that it was never free: far less than the system takes to go round its numbers.
+const LOOK: Duration = Duration::from_millis(250);
+const BLINK: Duration = Duration::from_secs(2);
 
 type Reading = HashMap<u32, Seen>;
 
@@ -68,6 +77,21 @@ impl Source {
             }
         }
     }
+
+    /// The same, asked again at growing distances until `until`, while one of `numbers` is there.
+    async fn patient(&self, until: Instant, numbers: &[i32]) -> Option<Reading> {
+        let mut pause = PAUSE;
+        loop {
+            if let Some(reading) = self.fresh().await {
+                return Some(reading);
+            }
+            if !numbers.iter().any(|number| exists(*number)) || Instant::now() + pause >= until {
+                return None;
+            }
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(LONGEST_PAUSE);
+        }
+    }
 }
 
 fn signal(pid: u32, sig: i32) {
@@ -80,6 +104,36 @@ fn send(target: i32, sig: i32) {
         // SAFETY: a plain signal; a target that is gone is an error nobody needs.
         unsafe { libc::kill(target, sig) };
     }
+}
+
+/// Whether a process, or for a negative `target` a group, is there and ours to signal.
+fn exists(target: i32) -> bool {
+    // SAFETY: signal 0 only asks.
+    target.unsigned_abs() > 1 && unsafe { libc::kill(target, 0) } == 0
+}
+
+/// The name of the program a pid runs, asked without `ps`.
+fn command_of(pid: u32) -> String {
+    #[cfg(target_os = "linux")]
+    let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok();
+    #[cfg(target_os = "macos")]
+    let name = {
+        let mut text = [0u8; 64];
+        // SAFETY: the system writes at most the length it is given.
+        let long = unsafe { libc::proc_name(pid as libc::c_int, text.as_mut_ptr().cast(), text.len() as u32) };
+        usize::try_from(long).ok().filter(|long| *long > 0).map(|long| String::from_utf8_lossy(&text[..long.min(text.len())]).into_owned())
+    };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let name = None::<String>;
+    name.map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).unwrap_or_else(|| "?".to_owned())
+}
+
+/// Those of `of` that are still there, each with its command.
+fn named(of: impl Iterator<Item = u32>) -> String {
+    let mut all: Vec<u32> = of.filter(|pid| i32::try_from(*pid).is_ok_and(exists)).collect();
+    all.sort_unstable();
+    all.dedup();
+    all.iter().map(|pid| format!("{pid} ({})", command_of(*pid))).collect::<Vec<_>>().join(", ")
 }
 
 /// `seeds` and everything they started, wherever it moved.
@@ -126,7 +180,8 @@ async fn under(roots: &[u32], source: &Source) -> Option<HashMap<u32, HashMap<u3
 
 /// Stops what a command that is over left running: those of `known` that are still the same
 /// process, and what they started. SIGTERM, then SIGKILL after the grace. Nothing names them
-/// but their marks, so without a good reading nobody gets a signal, and that is said.
+/// but their marks: a reading is asked again for minutes, and if none comes nobody gets a
+/// signal, and that is said.
 #[allow(dead_code)]
 pub async fn stop_left(known: HashMap<u32, String>, grace: Duration) -> Vec<String> {
     left(known, &Source::of_this_system(), grace).await
@@ -135,8 +190,12 @@ pub async fn stop_left(known: HashMap<u32, String>, grace: Duration) -> Vec<Stri
 async fn left(mut known: HashMap<u32, String>, source: &Source, grace: Duration) -> Vec<String> {
     let mut said = Vec::new();
     for (sig, word) in [(libc::SIGTERM, "asked to stop"), (libc::SIGKILL, "forced")] {
-        let Some(now) = source.fresh().await else {
-            say(&mut said, format!("nobody answers in time what runs here: what a finished command left ({}) was not {word}", pids(known.keys().copied())));
+        let numbers: Vec<i32> = known.keys().filter_map(|pid| i32::try_from(*pid).ok()).collect();
+        let Some(now) = source.patient(Instant::now() + PATIENCE, &numbers).await else {
+            let still = named(known.keys().copied());
+            if !still.is_empty() {
+                say(&mut said, format!("nobody answered what runs here, asked again for {} s: {still}, left by a finished command, was not {word}", PATIENCE.as_secs()));
+            }
             return said;
         };
         let ours = with_descendants(&now, same(&known, &now).into_iter());
@@ -167,10 +226,23 @@ impl Target {
         with_descendants(reading, self.members(reading).chain([self.root]))
     }
 
-    /// The same once the first signal is out: the command may be over, and the pid whoever
-    /// asked had named another's by then. Only the group still says who is the command's.
-    fn group_in(self, reading: &Reading) -> Reading {
-        with_descendants(reading, self.members(reading))
+    /// What the number of the target stands for now: its group, or the one process.
+    fn present(self, reading: &Reading) -> Vec<u32> {
+        if self.group {
+            self.members(reading).collect()
+        } else {
+            reading.contains_key(&self.root).then_some(self.root).into_iter().collect()
+        }
+    }
+
+    /// As a signal takes it.
+    fn number(self) -> i32 {
+        let root = i32::try_from(self.root).unwrap_or(0);
+        if self.group { -root } else { root }
+    }
+
+    fn numbers(self) -> Vec<i32> {
+        vec![self.number(), i32::try_from(self.root).unwrap_or(0)]
     }
 
     fn members(self, reading: &Reading) -> impl Iterator<Item = u32> + '_ {
@@ -218,13 +290,52 @@ pub async fn stop_tree(root: u32) {
     ask(root, true, GRACE).await.force().await;
 }
 
+/// The number a stop was asked for, looked at without a break since then. The system gives no
+/// process a number that a process or a group still has: one that was never free is still of
+/// whoever had it when the stop was asked. It takes no reading, so it holds when `ps` does not answer.
+struct Hold {
+    target: Target,
+    /// The last look that found it in use; `None` once one did not, or came too late to tell.
+    seen: Option<Instant>,
+}
+
+impl Hold {
+    fn of(target: Target) -> Hold {
+        Hold { target, seen: exists(target.number()).then(Instant::now) }
+    }
+
+    fn look(&mut self) {
+        let unbroken = self.seen.is_some_and(|at| at.elapsed() <= BLINK) && exists(self.target.number());
+        self.seen = unbroken.then(Instant::now);
+    }
+
+    /// Waits for `what`, and looks meanwhile.
+    async fn during<T>(&mut self, what: impl std::future::Future<Output = T>) -> T {
+        tokio::pin!(what);
+        loop {
+            self.look();
+            tokio::select! {
+                out = &mut what => {
+                    self.look();
+                    return out;
+                }
+                () = tokio::time::sleep(LOOK) => {}
+            }
+        }
+    }
+}
+
 /// A stop whose first signal is out.
 pub struct Stop {
     target: Target,
     source: Source,
     /// Who was the command's in the reading the first signal went by; `None`: no good one came.
     known: Option<Reading>,
+    hold: Hold,
+    grace: Duration,
     forced_at: Instant,
+    /// What the command was, for the log: later nobody may be able to say.
+    command: String,
     said: Vec<String>,
 }
 
@@ -235,7 +346,8 @@ pub async fn ask(root: u32, group: bool, grace: Duration) -> Stop {
 
 impl Stop {
     async fn ask(target: Target, source: Source, grace: Duration) -> Stop {
-        let known = source.fresh().await.map(|reading| target.tree_in(&reading));
+        let (mut hold, command) = (Hold::of(target), command_of(target.root));
+        let known = hold.during(source.fresh()).await.map(|reading| target.tree_in(&reading));
         let mut said = Vec::new();
         if let Some(tree) = &known {
             target.signal_apart(tree, libc::SIGTERM);
@@ -245,49 +357,62 @@ impl Stop {
             say(&mut said, format!("nobody answers in time what runs here: only {} was asked to stop, what it started elsewhere was not", target.name()));
         }
         target.signal_group(libc::SIGTERM);
-        Stop { target, source, known, forced_at: Instant::now() + grace, said }
+        Stop { target, source, known, hold, grace, forced_at: Instant::now() + grace, command, said }
     }
 
     /// After the grace, SIGKILL to what is still a process of the command, to what those
-    /// started meanwhile, and to the group while one of them is in it: that is the proof the
-    /// group is still the command's. In doubt a process is left alive, and said. What was
-    /// said is also the answer.
+    /// started meanwhile, and to the group while one of them is in it or its number was never
+    /// free. In doubt a process is left alive, and said. What was said is also the answer.
     pub async fn force(mut self) -> Vec<String> {
+        let until = self.forced_at + PATIENCE;
         if self.known.is_none() {
             // Asked again while the command leaves: who is found now is asked now.
-            let again = tokio::time::timeout_at(self.forced_at, self.source.fresh()).await.ok().flatten();
-            self.known = again.filter(|_| self.target.group).map(|reading| self.target.group_in(&reading));
-            if let Some(tree) = &self.known {
-                self.target.signal_apart(tree, libc::SIGTERM);
+            let Some(now) = self.hold.during(self.source.patient(until, &self.target.numbers())).await else { return self.gave_up() };
+            if self.hold.seen.is_none() {
+                force(self.target, &Reading::new(), &now, false, &mut self.said);
+                return self.said;
             }
+            let tree = self.target.tree_in(&now);
+            tree.iter().filter(|(pid, seen)| **pid != self.target.root && !self.target.holds(seen)).for_each(|(pid, _)| signal(*pid, libc::SIGTERM));
+            self.forced_at = self.forced_at.max(Instant::now() + self.grace);
+            self.known = Some(tree);
         }
-        tokio::time::sleep_until(self.forced_at).await;
-        let now = self.source.fresh().await;
-        if self.known.is_none() && !self.target.group && now.as_ref().is_some_and(|now| now.contains_key(&self.target.root)) {
-            say(&mut self.said, format!("{} is left alone: nobody can say it is still the one that was named", self.target.name()));
+        self.hold.during(tokio::time::sleep_until(self.forced_at)).await;
+        let Some(now) = self.hold.during(self.source.patient(until.max(self.forced_at), &self.numbers())).await else { return self.gave_up() };
+        force(self.target, &self.known.unwrap_or_default(), &now, self.hold.seen.is_some(), &mut self.said);
+        self.said
+    }
+
+    fn numbers(&self) -> Vec<i32> {
+        let known = self.known.iter().flat_map(|tree| tree.keys()).filter_map(|pid| i32::try_from(*pid).ok());
+        self.target.numbers().into_iter().chain(known).collect()
+    }
+
+    /// Nobody ever answered, or there is nobody left to ask about.
+    fn gave_up(mut self) -> Vec<String> {
+        let left = named(self.numbers().into_iter().filter_map(|number| u32::try_from(number).ok()));
+        if !left.is_empty() {
+            say(&mut self.said, format!("nobody answered what runs here, asked again for {} s: {left} of {} ({}) was not forced", PATIENCE.as_secs(), self.target.name(), self.command));
         }
-        force(self.target, self.known.unwrap_or_default(), now, &mut self.said);
         self.said
     }
 }
 
-fn force(target: Target, known: Reading, now: Option<Reading>, said: &mut Vec<String>) {
-    let Some(now) = now else {
-        let left = if known.is_empty() { "whatever is left".to_owned() } else { format!("what is left of {}", pids(known.keys().copied())) };
-        return say(said, format!("nobody answers in time what runs here: {left} of {} was not forced", target.name()));
-    };
-    let same = same(&marks(&known), &now);
-    let ours = with_descendants(&now, same.iter().copied());
+/// `held`: the number of the target was never free since the stop was asked.
+fn force(target: Target, known: &Reading, now: &Reading, held: bool, said: &mut Vec<String>) {
+    let same = same(&marks(known), now);
+    let present = target.present(now);
+    let ours = with_descendants(now, same.iter().chain(present.iter().filter(|_| held)).copied());
     target.signal_apart(&ours, libc::SIGKILL);
     if ours.values().any(|seen| target.holds(seen)) {
         target.signal_group(libc::SIGKILL);
-    } else {
-        let group = pids(now.iter().filter(|(_, seen)| target.holds(seen)).map(|(pid, _)| *pid));
-        if !group.is_empty() {
-            say(said, format!("{} is left alone: nobody can say that {group} are still the command's", target.name()));
+    } else if target.group || known.is_empty() {
+        let left = pids(present.into_iter().filter(|pid| !ours.contains_key(pid)));
+        if !left.is_empty() {
+            say(said, format!("{} is left alone: nobody can say that {left} are still the command's", target.name()));
         }
     }
-    let another = pids(known.keys().copied().filter(|pid| now.contains_key(pid) && !same.contains(pid)));
+    let another = pids(known.keys().copied().filter(|pid| now.contains_key(pid) && !ours.contains_key(pid)));
     if !another.is_empty() {
         say(said, format!("{another} of {} are other processes by now: left alone", target.name()));
     }
@@ -508,7 +633,7 @@ mod tests {
         }
         stranger.wait().expect("reaped");
         orphan.wait().expect("reaped");
-        assert!(untouched && said.len() == 1 && said[0].contains("was not asked to stop"), "{said:?}");
+        assert!(untouched && said.len() == 1 && said[0].contains(&format!("{ours} (bash)")) && said[0].contains("was not asked to stop"), "{said:?}");
         assert!(gone, "what the shell left is still there");
         assert!(spared, "a process that was never ours got a signal");
         assert!(quiet.is_empty(), "{quiet:?}");
@@ -530,14 +655,14 @@ mod tests {
         let before: Reading = now.iter().map(|(pid, seen)| (*pid, Seen { started: "an earlier process".into(), ..seen.clone() })).collect();
         for known in [before, Reading::new()] {
             let (mut said, expected) = (Vec::new(), if known.is_empty() { 1 } else { 2 });
-            force(Target { root: pid, group: true }, known, source.fresh().await, &mut said);
+            force(Target { root: pid, group: true }, &known, &source.fresh().await.expect("a reading"), false, &mut said);
             assert_eq!(said.len(), expected, "{said:?}");
         }
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(now.keys().all(|pid| alive(*pid)), "a process that is not ours was killed");
 
         // Control: what is known for what it is does go.
-        force(Target { root: pid, group: true }, now.clone(), source.fresh().await, &mut Vec::new());
+        force(Target { root: pid, group: true }, &now, &source.fresh().await.expect("a reading"), false, &mut Vec::new());
         assert!(until(|| now.keys().all(|pid| !alive(*pid))).await);
         stranger.wait().expect("reaped");
     }
@@ -558,7 +683,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(1_400)).await;
         let left = of(root).tree_in(&source.fresh().await.expect("a reading"));
         assert!(left.len() > 1 && !left.contains_key(&root), "{left:?}");
-        force(of(root), known, source.fresh().await, &mut Vec::new());
+        force(of(root), &known, &source.fresh().await.expect("a reading"), false, &mut Vec::new());
         assert!(until(|| left.keys().all(|pid| !alive(*pid))).await, "{left:?}");
     }
 
@@ -589,21 +714,104 @@ mod tests {
         }
     }
 
-    /// Nobody answered when a process with no group was named. Later its pid may be another's:
-    /// it is not forced, and that is said.
+    /// Nobody answered when a process with no group was named, and it ignores the first signal.
+    /// Its number was never free since: it is still the one that was named, and is forced.
+    /// Once nobody can say so it is left alone, and that is said.
     ///
     /// @covers PROC-CLOCK-01
     #[tokio::test]
-    async fn a_name_alone_is_no_proof_once_the_first_signal_is_out() {
+    async fn a_name_is_proof_only_while_its_number_was_never_free() {
         let bench = Bench::new("name", STUCK_PS, TRUE_PS);
         let (mut shell, leader) = command(&format!("bash -c \"trap : TERM; for i in {{1..300}}; do sleep 0.2; done\" & echo $! > {}; wait", bench.file("named")));
         let named = bench.pid("named").await;
         tokio::time::sleep(Duration::from_millis(300)).await;
-        let said = Stop::ask(Target { root: named, group: false }, bench.source(), Duration::from_millis(500)).await.force().await;
+        let (target, mut doubt) = (Target { root: named, group: false }, Vec::new());
+        force(target, &Reading::new(), &Source::of_this_system().fresh().await.expect("a reading"), false, &mut doubt);
+        tokio::time::sleep(Duration::from_millis(300)).await;
         let left = alive(named);
+        let said = Stop::ask(target, bench.source(), Duration::from_millis(500)).await.force().await;
+        let gone = until(|| !alive(named)).await;
         send(-(leader as i32), libc::SIGKILL);
         shell.wait().expect("reaped");
-        assert!(left, "{said:?}");
-        assert!(said.len() == 2 && said[1].contains("still the one that was named"), "{said:?}");
+        assert!(left && doubt.len() == 1 && doubt[0].contains("nobody can say"), "{doubt:?}");
+        assert!(gone, "{said:?}");
+    }
+
+    const FOURTH_TIME: &str = "[ $(wc -l < \"$(dirname \"$0\")/asked\") -ge 4 ] || exit 1\ntrue_ps";
+
+    /// Three questions with no answer and a fourth with one: a command that ignores the first
+    /// signal is stopped all the same, with what it has in a group of its own.
+    ///
+    /// @covers PROC-CLOCK-01
+    #[tokio::test]
+    async fn a_reading_that_fails_three_times_is_asked_a_fourth() {
+        let bench = Bench::new("fourth", "exit 1", FOURTH_TIME);
+        let (mut child, root) = command(&format!("trap '' TERM; set -m; sleep 60 & echo $! > {}; while :; do sleep 0.2; done", bench.file("apart")));
+        let apart = bench.pid("apart").await;
+        let said = Stop::ask(Target { root, group: true }, bench.source(), Duration::from_millis(200)).await.force().await;
+        let gone = until(|| !alive(root) && !alive(apart)).await;
+        send(-(root as i32), libc::SIGKILL);
+        signal(apart, libc::SIGKILL);
+        child.wait().expect("reaped");
+        assert!(gone, "{said:?}");
+
+        // The same for what a finished shell left.
+        let bench = Bench::new("fourth-left", "exit 1", FOURTH_TIME);
+        let (mut orphan, ours) = command("trap '' TERM; while :; do sleep 0.2; done");
+        let known = HashMap::from([(ours, started_by_ps(ours, &bench).await)]);
+        let said = left(known, &bench.source(), Duration::from_millis(200)).await;
+        let gone = until(|| !alive(ours)).await;
+        send(-(ours as i32), libc::SIGKILL);
+        orphan.wait().expect("reaped");
+        assert!(gone && said.is_empty(), "{said:?}");
+    }
+
+    /// The mark as the `ps` of the bench tells it, without spending one of its answers.
+    async fn started_by_ps(pid: u32, bench: &Bench) -> String {
+        let other = Bench::new("mark", TRUE_PS, TRUE_PS);
+        let mark = other.source().fresh().await.expect("a reading")[&pid].started.clone();
+        assert!(!bench.0.join("asked").exists());
+        mark
+    }
+
+    /// Nobody ever answers: what is left is in the log, with its pid and its command.
+    ///
+    /// @covers PROC-CLOCK-01
+    #[tokio::test]
+    async fn when_nobody_ever_answers_the_log_names_what_is_left() {
+        let bench = Bench::new("never", "exit 1", "exit 1");
+        let (mut child, root) = command("trap '' TERM; while :; do sleep 0.2; done");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let said = Stop::ask(Target { root, group: true }, bench.source(), Duration::from_millis(200)).await.force().await;
+        let left = alive(root);
+        send(-(root as i32), libc::SIGKILL);
+        child.wait().expect("reaped");
+        assert!(left, "forced with no proof");
+        assert!(said.last().is_some_and(|line| line.contains(&format!("{root} (bash)")) && line.contains("was not forced")), "{said:?}");
+        let asked = std::fs::read_to_string(bench.0.join("asked")).expect("asked").lines().count();
+        assert!(asked >= 4, "asked {asked} times");
+    }
+
+    /// A command that leaves at the first signal, and starts a child in its own group as it
+    /// goes: nobody the first reading knew is left, and the number of the group was never free.
+    ///
+    /// @covers PROC-CLOCK-01
+    #[tokio::test]
+    async fn a_child_started_on_the_way_out_goes_with_its_group() {
+        for name in ["own", "ps"] {
+            let bench = Bench::new(&format!("way-out-{name}"), TRUE_PS, TRUE_PS);
+            let source = if name == "own" { Source::of_this_system() } else { bench.source() };
+            let (late, ready) = (bench.file("late"), bench.file("ready"));
+            let (mut child, root) = command(&format!("trap 'sleep 60 & echo $! > {late}; exit' TERM; echo 1 > {ready}; while :; do sleep 0.2; done"));
+            bench.pid("ready").await;
+            let asked = Stop::ask(Target { root, group: true }, source, Duration::from_millis(1_500)).await;
+            child.wait().expect("reaped");
+            let late = bench.pid("late").await;
+            let before = alive(late);
+            let said = asked.force().await;
+            let gone = until(|| !alive(late)).await;
+            signal(late, libc::SIGKILL);
+            assert!(before && gone && said.is_empty(), "{name}: {said:?}");
+        }
     }
 }
