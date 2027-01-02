@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hermetic } from "./fixtures/hermetic";
-import { goToApp, openTopic } from "./helpers";
+import { goToApp } from "./helpers";
 import { createTopic, deleteTask, deleteTopic, resetPaneStore, resetProjectPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { openAddMenuItem } from "./helpers/add-menu";
@@ -17,7 +17,7 @@ import { projectRow } from "./helpers/project-row";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 import { E2E_BASE, E2E_HOME } from "./helpers/test-server";
 import { restartTestServer } from "./helpers/restart-test-server";
-import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic } from "./helpers/fake-anthropic-api";
+import { installFakeAnthropic, startFakeAnthropic, type FakeAnthropic, type FakeRound } from "./helpers/fake-anthropic-api";
 import { VIDEO_ON } from "./video-evidence";
 
 hermetic(test);
@@ -28,7 +28,7 @@ const QUESTION = "Quale colore tengo per la pagina?";
 const ANSWER = "Verde salvia";
 const MODEL = "topics:claude-sonnet-5-5";
 
-type Read = { task: { assignedTopicId: string | null; dispatchState: string | null }; comments: { content: string }[] };
+type Read = { task: { assignedTopicId: string | null; status: string }; comments: { content: string }[] };
 type Message = { role: string; content: unknown };
 
 test("a card's question answered on the card after a restart: asked once, answered once @nightly", async ({ page, context, request }) => {
@@ -48,12 +48,10 @@ test("a card's question answered on the card after a restart: asked once, answer
   const asked = (comments: Read["comments"]) => comments.filter((c) => c.content.includes(QUESTION)).length;
 
   try {
-    fake = await startFakeAnthropic({
-      cardask: [
-        { tools: [{ name: "ask_user_question", input: { questions: [{ class: "decision", question: QUESTION, header: "Colore", options: [{ label: "Blu notte" }, { label: ANSWER }], multiSelect: false }] } }] },
-        { text: "FINE-cardask", holdMs: 2_000 },
-      ],
-    });
+    const script: FakeRound[] = [
+      { tools: [{ name: "ask_user_question", input: { questions: [{ class: "decision", question: QUESTION, header: "Colore", options: [{ label: "Blu notte" }, { label: ANSWER }], multiSelect: false }] } }] },
+    ];
+    fake = await startFakeAnthropic({ cardask: script });
     undoFake = installFakeAnthropic(E2E_HOME, fake.baseUrl);
     expect((await request.post("/api/test/native-runtime", { data: { on: true, workspace } })).ok()).toBe(true);
     mkdirSync(path, { recursive: true });
@@ -64,9 +62,13 @@ test("a card's question answered on the card after a restart: asked once, answer
     const born = await request.post(`/api/boards/${board}/tasks`, { data: { text: `Colori ${stamp} SCEN:cardask`, status: "todo", model: MODEL } });
     expect(born.ok(), await born.text()).toBe(true);
     taskId = ((await born.json()) as { id: string }).id;
+    // Once it has the answer the agent does what an agent does: it delivers the card, and only then its turn ends.
+    script.push(
+      { tools: [{ name: "update_task", input: { task_id: taskId, status: "review", summary: "**Cosa e perché**: la pagina ha il suo colore." } }] },
+      { text: "FINE-cardask", holdMs: 2_000 },
+    );
     await expect.poll(async () => asked((await read(request)).comments), { timeout: 90_000, message: "the question is on the card" }).toBe(1);
     session = (await read(request)).task.assignedTopicId!;
-    const chat = (await (await request.get(`/api/topics/${session}`)).json()).topic as { name: string };
     const toolUseId = fake.requests.find((r) => r.scen === "cardask" && r.round === 0)!.toolUseIds[0]!;
 
     await restartTestServer();
@@ -85,7 +87,8 @@ test("a card's question answered on the card after a restart: asked once, answer
     await drawer.getByTestId("task-question-options").getByRole("button", { name: new RegExp(ANSWER) }).click();
 
     await expect.poll(() => fake!.requests.filter((r) => r.scen === "cardask" && r.round >= 1).length, { timeout: 60_000, message: "the agent went on with the answer" }).toBeGreaterThan(0);
-    await expect.poll(async () => (await read(request)).task.dispatchState, { timeout: 60_000, message: "the turn is over" }).not.toBe("working");
+    // Sooner than the minute the server waits before it takes up a turn that delivered nothing: it is this turn that delivers.
+    await expect.poll(async () => (await read(request)).task.status, { timeout: 45_000, message: "the card is delivered by the turn that had the answer" }).toBe("review");
     // A message queued behind the turn would leave now.
     await new Promise((r) => setTimeout(r, 5_000));
 
@@ -101,8 +104,8 @@ test("a card's question answered on the card after a restart: asked once, answer
     expect(thread.filter((c) => c.content.includes("risposta dalla chat"))).toHaveLength(0);
 
     const chatPage = await context.newPage();
-    await goToApp(chatPage);
-    await openTopic(chatPage, new RegExp(chat.name));
+    // By its own address: where the chat of a card stands in the sidebar is another test's subject.
+    await chatPage.goto(`/topic/${session}`);
     const panel = chatPage.locator(`[data-testid="chat-panel"][data-chat-topic-id="${session}"]`);
     const row = panel.locator(`[data-testid="tool-call-row-${toolUseId}"]`);
     await expect(row, "the question stands once in the chat").toHaveCount(1, { timeout: 30_000 });
