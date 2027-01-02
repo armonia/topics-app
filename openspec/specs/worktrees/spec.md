@@ -377,7 +377,8 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where the system has none (a headless Linux, Windows) the folder SHALL go to Topics' own,
+never as freed. Where nobody sits at a desktop to empty one (Windows, whose Trash Topics cannot fill, and a
+headless Linux, whose XDG Trash folder is there since the first thing moved into it) the folder SHALL go to Topics' own,
 `~/.topics/removed-folders`, an expired quarantine included: one door (`trash_door`) serves the
 timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
@@ -586,6 +587,13 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 #### Scenario: a file git ignores, at the end of a card
 - **GIVEN** a folder with an ignored `out/video.mp4` only it has, and a land or a losing attempt
 - **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
+
+#### Scenario: a headless node whose Trash folder is already there
+- **GIVEN** a Linux server with no desktop session, and a `~/.local/share/Trash` that something was moved into once
+- **WHEN** a finished folder goes, and when a person deletes a chat
+- **THEN** both SHALL go to Topics' own Trash, and what the other one already holds SHALL be left as it is
+
+> Tests: `native/server-files/src/trash.rs`, `a_trash_folder_with_nobody_at_a_desktop_is_no_trash`.
 
 #### Scenario: a node with no Trash of its own
 - **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away

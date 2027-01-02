@@ -29,7 +29,7 @@ pub fn cleanup_mode_now(db: &Db) -> wt::CleanupMode {
     wt::cleanup_mode(&report_dir(), chosen, &process_env, js::now_ms())
 }
 
-/// False where nobody could see and empty one: the folders go to Topics' own then.
+/// False where nobody sits at a desktop to see and empty one: the folders go to Topics' own then.
 pub fn has_system_trash() -> bool {
     topics_server_files::has_trash(&process_env)
 }
