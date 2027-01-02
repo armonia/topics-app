@@ -85,9 +85,11 @@ impl Unruled {
              assistant say of those things? Different words for the same thing count: «the mail waits for your go» speaks of a request to approve the mail.\n\
              Answer with two lines and nothing else. First the words of the message that speak of any of those things, \
              or «none». Then EXACTLY ONE of these words:\n\
-             - yes: the message says that at least one of them is still up to the person, or is up to them again: what they wrote \
-             may have given it, and the assistant still asks.\n\
-             - no: the message asks the person for none of them any more: given, done or dropped. What it now waits for from somebody else does not count.\n\
+             - yes: the message asks the person for at least one of them NOW, or asks again: what they wrote may have \
+             given it, and the assistant still waits for it. With no hurry it is yes too, when only their answer is missing.\n\
+             - no: nothing of them is up to the person now: given, done, dropped, about to be done by the assistant, \
+             or only for later. When the message says that they have nothing to do or to decide for now, it is no, \
+             even if it names an approval that comes later. What it now waits for from somebody else does not count.\n\
              - unsure: it speaks of none of them. Silence is unsure, never no.",
             self.request,
             wrote,

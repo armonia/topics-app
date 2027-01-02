@@ -39,7 +39,7 @@ Un'attesa dichiarata che nomina il proprietario dell'installazione SHALL essere 
 scrive in quella chat, anche a turno aperto: resta nell'elenco come attesa che nessuno può verificare (`other`) e
 NON SHALL più accendere la riga, la tab o la campanella. A turno finito, se l'agente ha dichiarato di nuovo vale la
 dichiarazione nuova. Se non ha dichiarato niente, il server SHALL chiedere allo stesso giudice degli obiettivi, dandogli
-il messaggio del proprietario e l'ultima risposta, se l'agente chiede ancora quella cosa: se sì l'attesa torna sul
+il messaggio del proprietario e l'ultima risposta, se l'agente gli chiede quella cosa adesso: se sì l'attesa torna sul
 proprietario, se no esce dall'elenco. NON SHALL dedurlo da una frase. Il giudizio SHALL appartenere a quel messaggio del
 proprietario: un suo messaggio nuovo lo azzera e rimette l'attesa fra le sospese, e una risposta del giudice su un
 messaggio che non è più l'ultimo SHALL essere scartata. Senza una risposta del giudice, o se la risposta dell'agente non
@@ -131,6 +131,11 @@ finita non ha stato: la chiude la board.
 - **GIVEN** la stessa chat, dove il giudice ha detto «no» a «La mando appena finisce il controllo»
 - **WHEN** un risveglio apre un altro turno, che finisce con «Controllo rosso, non l'ho mandata: aspetta il tuo sì»
 - **THEN** il giudice è interrogato di nuovo, e l'attesa torna sul proprietario
+
+#### Scenario: L'ok servirà più avanti
+- **GIVEN** la stessa chat, e un messaggio del proprietario che chiede a che punto è
+- **WHEN** l'agente finisce con «Ora non devi fare nulla. Restano 2 cose: il montaggio, poi il tuo ok»
+- **THEN** il giudice dice che adesso non gli chiede niente, e la riga non si accende
 
 #### Scenario: Il primo fine turno non ne parla
 - **GIVEN** la stessa chat, dove il giudice ha detto «non so» alla fine del turno del proprietario
