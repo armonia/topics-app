@@ -12,6 +12,9 @@ import type { RelocateAction, RelocateCheckPayload, WorktreePlanPayload, Worktre
 /** How many lines show before «show all»: a root can hold hundreds of folders. */
 const FIRST_LINES = 40;
 
+/** Between one question and the next while the server is still working out the plan. */
+const FOLLOW_MS = 500;
+
 /** The last two segments of a path: enough to tell worktrees apart; the full path is the tooltip. */
 const tail = (p: string): string => p.split('/').filter(Boolean).slice(-2).join('/');
 
@@ -37,17 +40,28 @@ export function WorktreesPreview() {
   /** One message per path: why a click was refused, or what failed. */
   const [notes, setNotes] = useState<Record<string, string>>({});
   const alive = useRef(true);
+  /** Only the newest load writes: a slow one must not overwrite it. */
+  const latest = useRef(0);
 
   const load = useCallback(async (weigh: boolean) => {
+    const mine = ++latest.current;
+    const current = () => alive.current && latest.current === mine;
     setBusy(true);
     setFailed(false);
     try {
-      const next = await worktreesApi.cleanupPreview(weigh);
-      if (alive.current) { setPlan(next); setWeighed(weigh); }
+      // The list comes at once; the reasons fill in while `run` is set.
+      let next = await worktreesApi.cleanupPreview(weigh);
+      while (current()) {
+        setPlan(next);
+        setWeighed(weigh);
+        if (next.run === undefined) break;
+        await new Promise((done) => setTimeout(done, FOLLOW_MS));
+        if (current()) next = await worktreesApi.cleanupPreview(weigh, next.run);
+      }
     } catch {
-      if (alive.current) setFailed(true);
+      if (current()) setFailed(true);
     } finally {
-      if (alive.current) setBusy(false);
+      if (current()) setBusy(false);
     }
   }, []);
 
@@ -101,7 +115,7 @@ export function WorktreesPreview() {
         <button
           type="button"
           data-testid="worktrees-preview-open"
-          disabled={busy}
+          disabled={busy && shown}
           onClick={() => { setShown(true); void load(true); }}
           className="inline-flex items-center gap-1.5 rounded-sm border border-app-border px-2.5 py-1.5 text-compact text-app-text hover:bg-app-hover disabled:opacity-40 coarse:min-h-11"
         >
@@ -110,7 +124,11 @@ export function WorktreesPreview() {
         </button>
       </div>
       {failed && <div className="text-compact text-red-600 dark:text-red-400">{t('worktrees.preview.failed')}</div>}
-      {shown && busy && <div className="text-compact text-app-text-muted">{t('worktrees.preview.loading')}</div>}
+      {shown && busy && (
+        <div className="text-compact text-app-text-muted" data-testid="worktrees-preview-working">
+          {plan?.pending ? t('worktrees.preview.pending', { n: String(plan.pending) }) : t('worktrees.preview.loading')}
+        </div>
+      )}
       {shown && plan && plan.overCap.length > 0 && (
         <div className="text-compact text-app-text-muted">
           {t('worktrees.preview.overCap', { projects: plan.overCap.map((o) => `${o.projectName ?? t('worktrees.preview.noProject')} ${o.count}/${o.max}`).join(', ') })}
@@ -150,7 +168,7 @@ function PreviewLine({ entry, note, onAct }: { entry: WorktreePlanEntryPayload; 
         {[
           entry.projectName ?? t('worktrees.preview.noProject'),
           t(`worktrees.cls.${entry.cls}`),
-          t(`worktrees.act.${action}`),
+          entry.judging ? t('worktrees.preview.checking') : t(`worktrees.act.${action}`),
           size,
           foreign && entry.rowId ? t('worktrees.adopted') : undefined,
           entry.from ? t('worktrees.preview.from', { path: entry.from }) : undefined,

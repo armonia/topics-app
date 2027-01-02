@@ -71,7 +71,7 @@ pub use root::*;
 pub use root_check::*;
 pub use root_gc::*;
 pub use root_pass::*;
-pub use runner::{GcRunSummary, GcRunner, GC_BOOT_DELAY, GC_INTERVAL};
+pub use runner::{GcRunSummary, GcRunner, PreviewAnswer, GC_BOOT_DELAY, GC_INTERVAL};
 pub use salvage::*;
 pub use saved::*;
 pub use scratch::*;

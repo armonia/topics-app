@@ -33,6 +33,9 @@ use crate::ports::*;
 
 mod disk_cap;
 mod giving_way;
+mod preview;
+
+pub use preview::PreviewAnswer;
 
 pub const GC_INTERVAL: Duration = Duration::from_secs(30 * 60);
 /// The dispatch settles before the first pass judges who is alive.
@@ -139,6 +142,7 @@ pub struct GcRunner {
     pass: Flight<Option<GcRunSummary>>,
     cap: Flight<usize>,
     merged_branches: MergedBranchReader,
+    previews: preview::Previews,
     leftover: LeftoverPass,
 }
 
@@ -176,6 +180,7 @@ impl GcRunner {
             pass: Flight::new(),
             cap: Flight::new(),
             merged_branches: MergedBranchReader::default(),
+            previews: preview::Previews::default(),
             leftover: LeftoverPass::default(),
         }
     }
@@ -187,7 +192,7 @@ impl GcRunner {
 
     /// What a pass would do, folder by folder; nothing is written.
     pub fn plan_worktree_gc(&self, weigh: bool) -> Option<GcPlan> {
-        self.preview(weigh).map_err(|error| self.host.warn(&format!("[worktree-gc] preview failed: {error}"))).ok()
+        self.preview(weigh, None).map_err(|error| self.host.warn(&format!("[worktree-gc] preview failed: {error}"))).ok()
     }
 
     /// Is a session, a process or a chat in this folder?
@@ -508,14 +513,14 @@ impl GcRunner {
     }
 
     fn sweep(&self, population: &[GcWorktree], settings: &GcSettings) -> SweepSummary {
-        sweep_worktrees(&PassHost { runner: self, population, settings, preview: false }, population, js::now_ms())
+        sweep_worktrees(&PassHost { runner: self, population, settings, preview: false, asked: None }, population, js::now_ms())
     }
 
     fn sweep_once(&self) -> Result<GcRunSummary, String> {
         let settings = self.host.settings();
         self.gate.begin();
         if settings.list_only {
-            let plan = self.preview(false)?;
+            let plan = self.preview(false, None)?;
             let mut listed = list_only_summary(&plan, &|line| self.host.log(line));
             self.gate.report(&listed.sweep.kept_reasons, &[]);
             if settings.first_round && !plan.entries.is_empty() {
@@ -552,63 +557,6 @@ impl GcRunner {
     /// The pass over the branches with no worktree.
     fn leftover_branches(&self, mode: GcMode) -> Result<Vec<LeftoverBranch>, String> {
         self.leftover.run(&*self.host, &self.db, mode, self.clock)
-    }
-
-    fn preview(&self, weigh: bool) -> Result<GcPlan, String> {
-        let settings = self.host.settings();
-        self.refresh_holders();
-        let scanned = self.root_pass(&settings).preview()?;
-        if let Some(root) = &scanned {
-            *lock(&self.locked_by_others) = root.locked_by_others.clone();
-        }
-        let population = self.population(false)?;
-        let real = PassHost { runner: self, population: &population, settings: &settings, preview: true };
-        let mut outcomes: HashMap<String, PlannedOutcome> = plan_sweep(&real, &population, js::now_ms()).into_iter().collect();
-        let rows = self.rows()?;
-        if settings.gc_foreign == GcForeign::Merged {
-            let mut pass = ForeignPass { runner: self, preview: Some(Vec::new()) };
-            remove_merged_foreign(&rows, &mut pass, js::now_ms());
-            outcomes.extend(pass.preview.unwrap_or_default());
-        }
-        let mut id_by_path: HashMap<String, &str> = HashMap::new();
-        for (id, path) in rows.iter().map(|r| (&r.id, &r.abs_path)).chain(population.iter().map(|w| (&w.id, &w.abs_path))) {
-            id_by_path.insert(canonical_text(path), id);
-        }
-        let (base, scan_ms) = match scanned {
-            Some(root) => (root.plan, root.scan_ms),
-            None => (population.iter().map(tracked_entry).collect(), 0.0),
-        };
-        let with_outcome = |mut entry: RootPlanEntry| {
-            // The root pass leaves these alone in `saved`: a folder without `.git` cannot prove it is saved.
-            if settings.saved_only && matches!(entry.verdict.action, RootAction::Quarantine | RootAction::Purge) {
-                entry.verdict.action = RootAction::Inventory;
-                entry.verdict.reason = format!("saved only: {}", entry.verdict.reason);
-                return GcPlanEntry { entry, planned: None };
-            }
-            let planned = id_by_path.get(&entry.abs_path).and_then(|id| outcomes.get(*id)).cloned();
-            GcPlanEntry { entry, planned }
-        };
-        let mut entries: Vec<GcPlanEntry> = base.into_iter().map(with_outcome).collect();
-        if weigh {
-            let mut there: Vec<&mut GcPlanEntry> = entries.iter_mut().filter(|e| exists(&e.entry.abs_path)).collect();
-            let paths: Vec<String> = there.iter().map(|e| e.entry.abs_path.clone()).collect();
-            let sizes = weigh_folders(&paths, Duration::from_secs(60), 6);
-            for (entry, bytes) in there.iter_mut().zip(sizes) {
-                entry.entry.bytes = bytes;
-            }
-        }
-        let mut over_cap: Vec<OverCap> = Vec::new();
-        for row in rows.iter().filter(|r| r.status.as_deref() != Some("error") && self.is_ours(&r.abs_path)) {
-            match over_cap.iter_mut().find(|o| o.project_id == row.project_id) {
-                Some(over) => over.count += 1,
-                None => over_cap.push(OverCap { project_id: row.project_id.clone(), count: 1, max: settings.max_per_project }),
-            }
-        }
-        over_cap.retain(|o| o.count > o.max);
-        // Asked with the weights, that is by somebody who opened the list: the first read
-        // of the pull requests is slow.
-        let branches = if weigh { Some(self.leftover_branches(GcMode::List)?) } else { None };
-        Ok(GcPlan { entries, scan_ms, over_cap, settings, branches })
     }
 }
 
@@ -684,6 +632,8 @@ struct PassHost<'a> {
     settings: &'a GcSettings,
     /// The plan writes nothing and asks nobody again.
     preview: bool,
+    /// The preview asks GitHub once per repository, not once per branch.
+    asked: Option<&'a preview::AskedOnce<'a>>,
 }
 
 impl CleanupPorts for PassHost<'_> {
@@ -729,7 +679,10 @@ impl CleanupPorts for PassHost<'_> {
         let r = self.runner;
         let Some(repo) = r.repo_of(&wt.project_id) else { return Ok(BranchState::Gone) };
         let Some(branch) = wt.branch_name.as_deref().filter(|b| !b.is_empty()) else { return Ok(BranchState::Gone) };
-        let status = state_of(r.merged_branches.status(&*r.host, &repo, Some(branch)));
+        let status = state_of(match self.asked {
+            Some(asked) => r.merged_branches.status(asked, &repo, Some(branch)),
+            None => r.merged_branches.status(&*r.host, &repo, Some(branch)),
+        });
         let off_branch = status != BranchState::Unmerged && holds_work_off_branch(&*r.ports, wt, &repo);
         Ok(if off_branch { BranchState::Unmerged } else { status })
     }
