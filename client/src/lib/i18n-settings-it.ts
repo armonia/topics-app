@@ -569,7 +569,7 @@ const SETTINGS_IT: Dict = {
   'removedFolders.delete.nothing': 'Dentro non ci sono file che non esistano altrove.',
   'removedFolders.delete.more': 'e altri {n}',
   'removedFolders.delete.moreOne': 'e un altro',
-  'removedFolders.delete.repository': 'repository',
+  'removedFolders.delete.repository': 'repository git',
   'removedFolders.delete.commits': 'I commit restano nel progetto.',
   'removedFolders.delete.commitsInner': 'I commit del progetto restano. Quelli dei repository che ci sono dentro si perdono.',
   'removedFolders.delete.commitsLost': 'I commit dei repository che ci sono dentro si perdono.',
