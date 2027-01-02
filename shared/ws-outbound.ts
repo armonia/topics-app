@@ -447,7 +447,7 @@ const streamContentChunkSchema = z.looseObject({
   type: z.literal('stream:content_chunk'),
   sessionKey: z.string(),
   topicId: z.optional(z.string()),
-  content: z.string(),
+  content: z.string(), messageId: z.optional(z.string()), end: z.optional(z.number()), // its row, and where it ends in that row's text (UTF-16 units)
 });
 
 const streamThinkingStartSchema = z.looseObject({
@@ -465,7 +465,7 @@ const streamThinkingEndSchema = z.looseObject({
 const streamThinkingChunkSchema = z.looseObject({
   type: z.literal('stream:thinking_chunk'),
   sessionKey: z.string(),
-  topicId: z.optional(z.string()),
+  topicId: z.optional(z.string()), messageId: z.optional(z.string()), end: z.optional(z.number()), // the same, in the row's reasoning
 });
 
 /**

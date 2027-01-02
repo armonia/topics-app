@@ -294,6 +294,25 @@ fn a_local_branch_with_work_of_its_own_is_not_overwritten_by_a_node() {
     assert_eq!(sh(&w.work, &["for-each-ref", "refs/topics"]), "");
 }
 
+/// The board declares a requirement with an empty commit: a round that goes back to its
+/// agent comes again without that commit, and is planted all the same.
+///
+/// @covers KANBAN-WORK-REF-01
+#[test]
+fn an_empty_commit_of_the_board_does_not_hold_the_next_delivery_of_a_node() {
+    let w = world();
+    let (base, _, first) = delivery(&w, "topics/card");
+    assert!(plant_branch(&Fake::default(), Some(&w.work), "topics/card", Some(&base), &first).planted);
+    sh(&w.work, &["checkout", "-q", "topics/card"]);
+    sh(&w.work, &["commit", "-q", "--allow-empty", "-m", "chore: declare", "-m", "Req: DEMO-01"]);
+    sh(&w.work, &["checkout", "-q", "main"]);
+    let tip = commit(&w.node, "again.txt");
+    let again = bundle_branch(&Fake::default(), Some(&w.node), "topics/card", BundleReach::Margin(0)).expect("a bundle");
+    let done = plant_branch(&Fake::default(), Some(&w.work), "topics/card", Some(&base), &again);
+    assert!(done.planted, "{done:?}");
+    assert_eq!(sh(&w.work, &["rev-parse", "topics/card"]), tip);
+}
+
 #[test]
 fn a_checkout_with_unsaved_files_keeps_its_branch() {
     let w = world();

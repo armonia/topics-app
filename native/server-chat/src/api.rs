@@ -71,7 +71,7 @@ pub enum ResumeVerdict {
 // A turn: open, pieces arriving, close, interruption, queue.
 pub use crate::turn::headless_turns::{run_headless_reattach, run_headless_turn, run_headless_woken, HeadlessOptions};
 pub use crate::turn::stray_turn_answer::{write_stray_answer, StrayAnswer, StrayAnswers};
-pub use crate::turn::stream_catchup_frame::{build_stream_catchup_frame, CatchupStream};
+pub use crate::turn::stream_catchup_frame::{build_stream_catchup_frame, in_step, CatchupStream};
 pub use crate::turn::turn_body_flush::{is_open_tool, Registration, TurnBodyFlushers, TurnWriter};
 pub use crate::turn::turn_body_persist::{LiveBody, TurnBodyPersist};
 pub use crate::turn::turn_deadline::{Tick, TurnDeadline};

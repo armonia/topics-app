@@ -96,3 +96,23 @@ fn the_last_card_of_a_version_with_no_area_takes_its_conversation_to_nobody_else
     svc.move_to_project("two", "b", None).unwrap();
     assert_eq!(left(), 0);
 }
+
+/// A scheduled job reopens its alarm card: the fault came back, so an agent works it.
+/// @covers KANBAN-SPENT-CARD-01
+#[test]
+fn a_card_reopened_from_done_by_a_job_starts_a_turn() {
+    let db = database();
+    db.execute_batch(&format!(
+        "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('a', 'a', 'a', '/w/a', '{T0}', '{T0}');
+         INSERT INTO tasks (id, project_id, text, status, done_actor, dispatch_attempts, created_at, updated_at) VALUES
+           ('alarm', 'a', 'alarm', 'done', 'system', 2, '{T0}', '{T0}');"
+    ))
+    .unwrap();
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let reopen = serde_json::from_value(serde_json::json!({ "taskId": "alarm", "actor": "agent", "by": "maintainer", "patch": { "status": "todo" } })).unwrap();
+    svc.update(&reopen).unwrap();
+    assert!(svc.claim(&serde_json::json!({ "taskId": "alarm", "maxAttempts": 2 })).unwrap().is_some(), "no turn started");
+    let attempts: i64 = db.query_row("SELECT dispatch_attempts FROM tasks WHERE id = 'alarm'", [], |r| r.get(0)).unwrap();
+    assert_eq!(attempts, 1);
+}

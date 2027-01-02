@@ -424,6 +424,79 @@ async fn a_failure_alert_never_comes_at_night_and_not_twice_in_a_day() {
     assert_eq!(failure_alerts(&s), 2);
 }
 
+/// The calls the stand-in of `board-card` got for this job, one line each.
+#[cfg(unix)]
+async fn card_calls(log: &std::path::Path, job: &str, at_least: usize) -> Vec<String> {
+    let mut calls = Vec::new();
+    for _ in 0..50 {
+        let text = std::fs::read_to_string(log).unwrap_or_default();
+        calls = text.lines().filter(|l| l.starts_with(&format!("--key cron-guasto:{job} "))).map(String::from).collect();
+        if calls.len() >= at_least && at_least > 0 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    calls
+}
+
+/// @covers CHANNELS-CRONCARD-01
+#[cfg(unix)]
+#[tokio::test]
+async fn a_cron_alerting_two_days_in_a_row_gets_one_board_card() {
+    use chrono::TimeZone;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("jc-board-card-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (tool, log) = (dir.join("board-card"), dir.join("calls"));
+    let _ = std::fs::remove_file(&log);
+    // the real tool keys the card: this one only keeps what it was asked, one line per call
+    std::fs::write(&tool, format!("#!/bin/sh\nprintf '%s ' \"$@\" | tr '\\n' ' ' >> '{0}'\necho >> '{0}'\n", log.display())).unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let s = setup();
+    // nothing configured (the default): two days in a row book no card
+    let mut unset = broken_job();
+    unset.id = "nobody-configured-a-board".into();
+    let before = |day| scheduler_at(&s, chrono::Utc.with_ymd_and_hms(2026, 12, day, 14, 0, 0).unwrap());
+    let day_one = before(19);
+    for _ in 0..3 {
+        day_one.fire(&unset).await;
+    }
+    before(20).fire(&unset).await;
+    let booked: i64 = s.db.lock().unwrap().query_row("SELECT count(*) FROM log WHERE what LIKE 'card_guasto%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(booked, 0, "no board, no card");
+    let told = failure_alerts(&s);
+
+    let card = jarvis_channels::cron::FailureCard { board: "board-di-prova".into(), tool: "~/board-card".into() };
+    jarvis_channels::cron::set_failure_card(card, &dir);
+    let mut broken = broken_job();
+    broken.id = "mail-alert".into();
+    let at = |day, hour| scheduler_at(&s, chrono::Utc.with_ymd_and_hms(2026, 12, day, hour, 0, 0).unwrap());
+
+    // day one: the message, no card
+    let first = at(21, 14);
+    for _ in 0..5 {
+        first.fire(&broken).await;
+    }
+    assert_eq!(failure_alerts(&s), told + 1);
+    assert!(card_calls(&log, "mail-alert", 0).await.is_empty(), "no card on the first day");
+
+    // day two, an hour earlier than yesterday: inside the 24 h of the message, still the second day
+    let second = at(22, 13);
+    second.fire(&broken).await;
+    second.fire(&broken).await;
+    let calls = card_calls(&log, "mail-alert", 1).await;
+    assert_eq!(calls.len(), 1, "one card on the second day");
+    for part in ["--board board-di-prova", "--aggiorna", "«prova» continua a fallire", "Ultimo errore: è uscito con errore", "Giri falliti di fila: 6."] {
+        assert!(calls[0].contains(part), "missing {part}: {}", calls[0]);
+    }
+
+    // day three: the same key again, which the tool turns into an update of the open card
+    at(23, 14).fire(&broken).await;
+    let calls = card_calls(&log, "mail-alert", 2).await;
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1].contains("Giri falliti di fila: 8.") && calls[1].contains("--aggiorna"));
+}
+
 #[tokio::test]
 async fn a_file_goes_without_caption_and_a_stopped_caption_does_not_stop_the_file() {
     let s = setup();

@@ -173,6 +173,11 @@ describe('a call that writes to another session', () => {
     expect(out).toMatch(/data-tone="wait"/);
     expect(out).toMatch(/trattenuto, progetto in pausa|held, project paused/);
     expect(out).not.toContain('data-direction="from"');
+    const busy = 'send_chat_message: nothing is paused, the machine is running all the turns it can: the message to topic design waits for a free place, survives a restart, and goes out by itself as soon as there is one. Do not send it again.';
+    const waits = sent([reread(live('send_chat_message', { topic_id: 'design', message: 'Ready' }, busy))]);
+    expect(waits).toMatch(/in attesa di partire|waiting to go out/);
+    expect(waits).not.toMatch(/progetto in pausa|project paused/);
+    expect(waits).not.toContain('data-direction="from"');
     const child = sent([reread(live('mcp__topics__send_to_agent', { agent_id: 'a1', input: 'go on' }, 'held for a1: the project is paused, so the message is held in memory and goes out by itself when it is resumed, as long as the server stays up. If it did not go out after the resume, send it again'))]);
     expect(child).toMatch(/trattenuto, progetto in pausa|held, project paused/);
     const delivered = sent([reread(live('mcp__topics__send_to_agent', { agent_id: 'a1', input: 'go on' }, 'sent to a1 — its reply arrives like its first result'))]); // allow-emdash: the tool's own sentence

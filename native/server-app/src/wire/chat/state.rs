@@ -36,8 +36,14 @@ const MAX_ENDS: usize = 200;
 
 #[derive(Default)]
 struct Ends {
-    by_session: HashMap<String, (Value, i64)>,
+    by_session: HashMap<String, Deposited>,
     order: VecDeque<String>,
+}
+
+struct Deposited {
+    info: Value,
+    at: i64,
+    taken: bool,
 }
 
 /// `providers/turn-end-registry.ts`: the last end of each session's turn, with
@@ -53,7 +59,7 @@ impl TurnEnds {
         let mut ends = lock(&self.0);
         ends.order.retain(|k| k != session_key);
         ends.order.push_back(session_key.to_string());
-        ends.by_session.insert(session_key.to_string(), (info, now_ms()));
+        ends.by_session.insert(session_key.to_string(), Deposited { info, at: now_ms(), taken: false });
         while ends.order.len() > MAX_ENDS {
             if let Some(oldest) = ends.order.pop_front() {
                 ends.by_session.remove(&oldest);
@@ -64,14 +70,19 @@ impl TurnEnds {
     /// Reads and consumes: a headless driver's own end.
     pub fn take(&self, session_key: &str) -> Option<Value> {
         let mut ends = lock(&self.0);
-        let taken = ends.by_session.remove(session_key)?;
-        ends.order.retain(|k| k != session_key);
-        Some(taken.0)
+        let end = ends.by_session.get_mut(session_key).filter(|end| !end.taken)?;
+        end.taken = true;
+        Some(end.info.clone())
     }
 
     /// The end and when, left where it is.
     pub fn read(&self, session_key: &str) -> Option<(Value, i64)> {
-        lock(&self.0).by_session.get(session_key).cloned()
+        lock(&self.0).by_session.get(session_key).filter(|end| !end.taken).map(|end| (end.info.clone(), end.at))
+    }
+
+    /// The last end, even one its own driver took already: for who followed that turn too.
+    pub fn last(&self, session_key: &str) -> Option<(Value, i64)> {
+        lock(&self.0).by_session.get(session_key).map(|end| (end.info.clone(), end.at))
     }
 }
 

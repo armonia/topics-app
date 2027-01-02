@@ -129,7 +129,7 @@ impl Ports {
         found
     }
 
-    fn routed_asks(&self) -> Option<Arc<RoutedAsks>> {
+    pub(super) fn routed_asks(&self) -> Option<Arc<RoutedAsks>> {
         let found = self.app.services.find::<RoutedAsks>();
         if found.is_none() {
             self.host.not_wired("server-tasks::RoutedAsks");

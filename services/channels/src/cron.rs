@@ -367,6 +367,9 @@ pub fn alert_failure(db: &Db, outbox: &crate::outbox::Outbox, main: Option<Deliv
         );
         return;
     }
+    // ahead of the message and apart from it: a daily job ending a second earlier than yesterday is not told again
+    // (24 h window), yet it is its second day; and the card does not need a main chat
+    failure_card(db, id, name, why, now);
     let Some(p) = main else { return };
     // controllo e scrittura in un'istruzione sola: il servizio e un `cron-run` insieme non avvisano due volte
     let t = now.timestamp_millis();
@@ -404,8 +407,90 @@ pub fn morning_alerts(db: &Db, outbox: &crate::outbox::Outbox, main: Option<Deli
         if wrote.unwrap_or(0) != 1 {
             continue;
         }
+        failure_card(db, id, name, why, now);
         let text = format!("❌ Il lavoro programmato «{name}» non è andato per tre giri di fila, stanotte l'ultimo: {why}. Te lo dico una volta al giorno al massimo.");
         outbox.enqueue(Message { channel: &p.channel, chat: &p.chat, thread: None, text: &text, origin: &format!("cron-guasto:{id}"), media: None });
+    }
+}
+
+/// `failureCard` in config.json: the board where the card of a job that keeps failing is born, and the tool that opens it
+/// once per key. Nothing set (the default) opens no card: both belong to one install, not to the code.
+#[derive(serde::Deserialize, Default)]
+pub struct FailureCard {
+    #[serde(default)]
+    pub board: String,
+    #[serde(default)]
+    pub tool: String,
+}
+
+static FAILURE_CARD: std::sync::OnceLock<(String, std::path::PathBuf)> = std::sync::OnceLock::new();
+
+/// Set once at start by every process that runs jobs; a half-filled section counts as none.
+pub fn set_failure_card(card: FailureCard, home: &std::path::Path) {
+    if !card.board.is_empty() && !card.tool.is_empty() {
+        let _ = FAILURE_CARD.set((card.board, expand_home_with(&card.tool, &home.to_string_lossy()).into()));
+    }
+}
+
+/// The message alone reaches a person and no agent: from the second day in a row the failure also becomes a board card.
+/// «avviso mail importanti» timed out about 1500 times from 20 to 28/12, told every day, and nobody took it.
+/// One call a day per job (the `card_guasto` row books it); one card per job is the key's business.
+fn failure_card(db: &Db, id: &str, name: &str, why: &str, now: DateTime<Utc>) {
+    let Some((board, tool)) = FAILURE_CARD.get() else { return };
+    let day = |t: DateTime<Utc>| crate::fuso::Zone::Device.wall(t).date();
+    let today = day(now);
+    let booking = format!("{id} {today}");
+    let errors = {
+        let c = db.lock().unwrap();
+        let t = now.timestamp_millis();
+        let told_yesterday = c
+            .prepare("SELECT t FROM log WHERE what = 'avviso_guasto' AND detail = ?1 AND t > ?2 - 172800000 - 3600000")
+            .and_then(|mut q| q.query_map((id, t), |r| r.get::<_, i64>(0))?.collect::<Result<Vec<_>, _>>())
+            .unwrap_or_default()
+            .into_iter()
+            .any(|t| DateTime::from_timestamp_millis(t).is_some_and(|t| Some(day(t)) == today.pred_opt()));
+        // or the card was asked yesterday: on a day whose message the window swallowed, the streak goes on
+        let carded_yesterday = today.pred_opt().is_some_and(|y| {
+            c.query_row("SELECT count(*) FROM log WHERE what = 'card_guasto' AND detail = ?1", [format!("{id} {y}")], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
+        });
+        if !told_yesterday && !carded_yesterday {
+            return;
+        }
+        let booked = c.execute(
+            "INSERT INTO log (t, what, detail) SELECT ?1, 'card_guasto', ?2 WHERE NOT EXISTS (SELECT 1 FROM log WHERE what = 'card_guasto' AND detail = ?2)",
+            (t, &booking),
+        );
+        if booked.unwrap_or(0) != 1 {
+            return;
+        }
+        c.prepare("SELECT status FROM cron_runs WHERE job = ?1 AND end IS NOT NULL AND COALESCE(error, '') <> 'interrotto da un riavvio' ORDER BY id DESC")
+            .and_then(|mut q| Ok(q.query_map([id], |r| r.get::<_, String>(0))?.map_while(Result::ok).take_while(|s| s == "error").count()))
+            .unwrap_or_default()
+    };
+    let desc = format!(
+        "Il lavoro programmato «{name}» (id {id}) è in avviso di guasto da almeno due giorni di fila.\nUltimo errore: {why}.\nGiri falliti di fila: {errors}.\nDa fare: trovare la causa (`jarvis-channels cron-runs {id} 5`), correggerla e vedere un giro riuscito."
+    );
+    let child = std::process::Command::new(tool)
+        .args(["--key", &format!("cron-guasto:{id}"), "--board", board, "--cron", "jarvis-channels", "--aggiorna"])
+        .args(["--title", &format!("Il lavoro programmato «{name}» continua a fallire"), "--desc", &desc])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    // a card that did not open frees the booking: the next failed run tries again
+    let db = db.clone();
+    let failed = move |how: String| {
+        let _ = db.lock().unwrap().execute("DELETE FROM log WHERE what = 'card_guasto' AND detail = ?1", [&booking]);
+        note(&db, "card_guasto_fallita", &format!("{booking}: {how}"));
+    };
+    match child {
+        // the wait is on a thread of its own: the tool talks to Topics, and the scheduler does not stand still for it
+        Ok(mut child) => drop(std::thread::spawn(move || match child.wait() {
+            Ok(s) if s.success() => {}
+            Ok(s) => failed(s.to_string()),
+            Err(e) => failed(e.to_string()),
+        })),
+        Err(e) => failed(e.to_string()),
     }
 }
 

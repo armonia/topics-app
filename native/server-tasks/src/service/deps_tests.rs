@@ -460,3 +460,27 @@ fn a_query_asked_again_is_not_prepared_again_and_sees_a_new_column() {
     sql(&db, "ALTER TABLE tasks ADD COLUMN fresh TEXT DEFAULT 'here'");
     assert_eq!(read().get("fresh"), Some(&json!("here")));
 }
+
+/// @covers PERF-ROUNDS-02
+#[test]
+fn a_card_alone_is_the_one_told_with_its_thread() {
+    let db = board();
+    add(&db, "a", "backlog");
+    add(&db, "step", "todo");
+    add(&db, "b", "backlog");
+    sql(&db, "UPDATE tasks SET parent_task_id = 'a' WHERE id = 'step'; UPDATE tasks SET dispatch_state = 'queued' WHERE id = 'b'");
+    sql(&db, &format!("INSERT INTO task_comments (id, task_id, author, content, created_at) VALUES ('c', 'a', 'system', 'said', '{T0}')"));
+    let ports = FakePorts::at(T0);
+    let svc = TaskService::new(&db, &ports);
+    let asked = |ask: &dyn Fn() -> Value| {
+        let before = crate::service::core::ASKED.get();
+        (ask(), crate::service::core::ASKED.get() - before)
+    };
+    let (whole, for_all) = asked(&|| serde_json::to_value(svc.get("a", None).unwrap().unwrap()).unwrap());
+    let (alone, for_one) = asked(&|| serde_json::to_value(svc.card("a").unwrap().unwrap()).unwrap());
+    assert_eq!((&alone, for_one < for_all), (&whole["task"], true), "{for_one} queries, {for_all} with the thread");
+    assert!(svc.card("none").unwrap().is_none());
+
+    let queued = svc.list(&serde_json::from_value(json!({ "scope": "all", "status": "backlog", "dispatchState": "queued" })).unwrap()).unwrap();
+    assert_eq!(queued.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["b"]);
+}

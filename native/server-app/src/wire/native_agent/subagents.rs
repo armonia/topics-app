@@ -38,10 +38,12 @@ use topics_server_shared::server::subagent_tool_policy::engine_tools_of_profile;
 use topics_server_subagents::Subagents;
 use topics_server_worktrees::api::WorktreeManager;
 
+use crate::wire::chat::resume::Resume;
 use crate::wire::chat::route::{drain, next_chunk};
 use crate::wire::chat::TurnEnds;
 use crate::wire::chat_api::archive_for_system;
-use crate::wire::chat_api::turn::{OwnWords, ServerBuilt};
+use crate::wire::chat_api::turn::{is_opening, OwnWords, ServerBuilt};
+use crate::wire::chat_around::wakes::server_waits;
 use crate::App;
 
 /// `ENDED_CHILD_SWEEP_MS`.
@@ -274,6 +276,36 @@ impl NativeHost for Host {
         })
     }
 
+    /// A child of the tree that runs in a terminal. Asked while the module holds its turn
+    /// lock, which the end of a child takes too: the stop goes on by itself.
+    fn stop_cli_child(&self, id: &str) {
+        let Some(subagents) = self.app().and_then(|app| app.services.find::<Subagents>()) else {
+            return eprintln!("[subagent-native] not wired: server-subagents::Subagents, the terminal child {id} keeps working");
+        };
+        let id = id.to_string();
+        self.handle.spawn(async move { subagents.stop_cli_child(&id).await });
+    }
+
+    /// While the resume can still send the turn a restart cut, the child stays suspended; one
+    /// that it gives up is told by `abandon_cut_turn`.
+    fn cut_turn_resumable(&self, session_key: &str) -> PortFuture<bool> {
+        let (resume, key) = (self.app().and_then(|app| app.services.find::<Resume>()), session_key.to_string());
+        Box::pin(async move {
+            let Some(resume) = resume else {
+                eprintln!("[subagent-native] not wired: wire::chat::Resume, the cut turn of {key} is given up at once");
+                return false;
+            };
+            let asked = tokio::task::spawn_blocking({
+                let key = key.clone();
+                move || resume.cut_turn_resumable(&key)
+            });
+            asked.await.unwrap_or_else(|e| Err(e.to_string())).unwrap_or_else(|error| {
+                eprintln!("[subagent-native] {key}: cannot tell if its cut turn is sent again: {error}");
+                false
+            })
+        })
+    }
+
     /// A turn at work. The boot hold is none: the boot's own pass asks while it
     /// still holds the chat it gives up (Bun asks its open streams).
     fn is_busy(&self, session_key: &str) -> bool {
@@ -361,6 +393,12 @@ impl NativeHost for Host {
     fn background_work(&self, session_key: &str) -> bool {
         let commands = self.app().and_then(|app| app.services.find::<Commands>());
         commands.is_some_and(|c| !matches!(c.command_wake_state(session_key, None), CommandWakeState::None))
+    }
+
+    fn open_waits(&self, session_key: &str) -> bool {
+        // A wake stops being owed when its message is written, a moment before its turn is
+        // there to see. Asked in this order, no look at the child falls between the two.
+        self.app().is_some_and(|app| server_waits(&app, session_key) != "none" || is_opening(&app, session_key))
     }
 
     fn stop_background_work(&self, session_key: &str) {
@@ -500,185 +538,4 @@ pub(super) fn adopt_children(app: &Arc<App>) {
 }
 
 #[cfg(test)]
-mod archive_tests {
-    use super::*;
-
-    /// The ceiling on the real host: no verdict before the first quota
-    /// reading, the verdict in quota points once it is there.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn the_ceiling_waits_for_the_shared_quota_reading() {
-        use topics_server_native_agent::subagent::{CapUnit, SpendCaps};
-        let app = crate::wire::nodes::test_app("subagent-ceiling");
-        let host = Host { app: Arc::downgrade(&app), handle: Handle::current() };
-        let spend = Spend::new(app.ctx.db.clone(), Arc::new(host.clone()), Arc::new(|_| None), Arc::new(TokioClock::default()));
-        app.ctx
-            .db
-            .write(|db| {
-                db.execute_batch(
-                    "INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','mother','a','/tmp','running','topics','s','x');",
-                )
-            })
-            .await
-            .expect("child");
-        assert_eq!((host.quota_reading(), host.points_per_usd()), (None, None));
-        crate::wire::metering::money::quota_fixture::priced_chats(&app).await;
-        assert!(host.points_per_usd().is_some_and(|rate| rate > 0.0));
-        let caps = SpendCaps { unit: Some(CapUnit::Pct), child: 0.001, chain: 0.0, parent: None };
-        let verdict = tokio::task::spawn_blocking(move || spend.verdict("s", Some(caps))).await.expect("thread").expect("verdict");
-        assert!(verdict.over && verdict.detail.contains("% of the week"), "{}", verdict.detail);
-    }
-
-    /// A child chat woken by its own command opens a turn nobody here sent: the
-    /// parent gets its result, once. One turn sent by the parent stays one result.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn a_turn_that_wakes_a_child_is_reported_to_its_parent_once() {
-        use topics_server_providers::registry::config::ProviderConfig;
-        let app = crate::wire::nodes::test_app("subagent-woken");
-        // An endpoint that refuses the connection: the turn opens, writes its row and fails on its own.
-        let mut config = ProviderConfig::new("openai-compatible");
-        config.0.insert("endpoint".into(), json!({ "id": "none", "label": "none", "baseUrl": "http://127.0.0.1:9/v1", "kind": "openai-compatible" }));
-        let registry = app.services.get::<Registry>();
-        let provider = registry.register(&config).expect("provider");
-        registry.set_default(provider.name()).expect("default");
-        app.ctx
-            .db
-            .write(|db| {
-                db.execute_batch(
-                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('c','c','c','child','x','x');
-                    INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','parent','a','/tmp','running','topics','child','2026-01-01T00:00:00.000Z');",
-                )
-            })
-            .await
-            .expect("rows");
-        start(&app);
-        let reported = |turns: i64| {
-            let app = app.clone();
-            async move {
-                let read = || {
-                    app.ctx.db.read_blocking(|c| {
-                        let turns: i64 = c.query_row("SELECT turns_reported FROM subagents WHERE id = 'a'", [], |r| r.get(0))?;
-                        let claimed: i64 = c.query_row("SELECT COUNT(*) FROM subagent_reported_turns WHERE subagent_id = 'a'", [], |r| r.get(0))?;
-                        Ok((turns, claimed))
-                    })
-                };
-                for _ in 0..400 {
-                    if read().expect("read").0 >= turns {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(25)).await;
-                }
-                // Long enough for a second result of the same turn to land.
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                read().expect("read")
-            }
-        };
-
-        let wake = json!({ "sessionKey": "child", "messages": [{ "role": "user", "content": "[woken]" }],
-            "processExit": { "processId": "p1", "exitCode": 0, "label": "build" } });
-        let response = call(app.clone(), Method::POST, "/api/chat", wake.to_string()).await.expect("route");
-        assert_eq!(response.status(), StatusCode::OK);
-        drain(response.into_body()).await.expect("stream");
-        assert_eq!(reported(1).await, (1, 1));
-
-        let row = app.ctx.db.read_blocking(|c| Ok(get_subagent_by_session_key(c, "child"))).expect("read").map(topics_server_subagents::native_row).expect("row");
-        let natives = app.services.get::<NativeSubagents>();
-        natives.send_to_native_child(&row, "more", None).await.expect("sent");
-        assert_eq!(reported(2).await, (2, 2));
-    }
-
-    /// A child that is over leaves through the archive of the system
-    /// (`routers-first.ts`), which does not write a person's `archive`.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_ended_childs_chat_is_archived_as_a_subagents_end() {
-        let app = crate::wire::nodes::test_app("subagent-end");
-        app.ctx
-            .db
-            .write(|db| {
-                db.execute_batch(
-                    r#"INSERT INTO topics (id, name, slug, session_key, created_at, updated_at, archived) VALUES ('p','p','p','parent','x','x',1), ('c','c','c','child','x','x',0);
-                    INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at, ended_at) VALUES ('a','parent','a','/tmp','retired','topics','child','2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z');"#,
-                )
-            })
-            .await
-            .expect("rows");
-        start(&app);
-        adopt_children(&app);
-        // No call of the sweep here: the start itself owes it.
-        for _ in 0..200 {
-            let done = app.ctx.db.read(|c| c.query_row("SELECT archived FROM topics WHERE id = 'c'", [], |r| r.get::<_, i64>(0))).await.expect("read");
-            let written = app.ctx.db.read(|c| c.query_row("SELECT COUNT(*) FROM retirements WHERE ref_id = 'c'", [], |r| r.get::<_, i64>(0))).await.expect("read");
-            if done == 1 && written == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let row: (i64, Option<String>) = app
-            .ctx
-            .db
-            .read(|c| c.query_row("SELECT t.archived, r.reason FROM topics t LEFT JOIN retirements r ON r.ref_id = t.id WHERE t.id = 'c'", [], |r| Ok((r.get(0)?, r.get(1)?))))
-            .await
-            .expect("read");
-        assert_eq!(row, (1, Some("subagent-end".into())));
-    }
-
-    /// The end of a child's turn is recorded before the next one can open:
-    /// heard later it was taken for another turn's, and its result was lost.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn the_end_of_a_childs_turn_is_recorded_before_the_next_one_opens() {
-        let app = crate::wire::nodes::test_app("subagent-turn-end");
-        app.ctx
-            .db
-            .write(|db| {
-                db.execute_batch(
-                    "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('p','p','p','parent','x','x'), ('c','c','c','child','x','x');
-                    INSERT INTO subagents (id, parent_session_key, name, cwd, state, runtime, session_key, created_at) VALUES ('a','parent','a','/tmp','running','topics','child','2026-01-01T00:00:00.000Z');",
-                )
-            })
-            .await
-            .expect("rows");
-        start(&app);
-        let natives = app.services.get::<NativeSubagents>();
-        natives.on_turn_start("child", "u1", false, None).expect("first turn");
-        app.services.get::<TurnEnds>().record("child", json!({ "end": "end_turn", "turnId": "u1" }));
-        app.services.get::<TurnEnded>().announce("child");
-        // Nothing awaited in between: whatever the announce only queued comes too late.
-        natives.on_turn_start("child", "u2", false, None).expect("next turn");
-
-        let claimed = || {
-            app.ctx
-                .db
-                .read_blocking(|c| c.query_row("SELECT COUNT(*) FROM subagent_reported_turns WHERE subagent_id = 'a' AND turn_id = 'u1'", [], |r| r.get::<_, i64>(0)))
-                .expect("read")
-        };
-        for _ in 0..200 {
-            if claimed() == 1 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-        assert_eq!(claimed(), 1, "the result of the first turn reached the parent");
-    }
-
-    /// A listener of the end takes the engine's turn, and whoever drives a child
-    /// holds it while asking for the streams: an end announced with the streams
-    /// held stops both for good.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn the_end_of_a_stream_is_announced_with_the_streams_free() {
-        let app = crate::wire::nodes::test_app("subagent-end-unlocked");
-        let prompt = app.services.get::<PromptService>();
-        let path = app.ctx.db.read_blocking(|c| Ok(c.path().map(str::to_string))).expect("read").expect("file");
-        let db = rusqlite::Connection::open(path).expect("db");
-        let thread = prompt.thread(&db);
-        prompt.streams().start_stream(&thread, "child", "row", None, false, false);
-        let heard = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (seen, asked) = (heard.clone(), prompt.clone());
-        app.services.get::<TurnEnded>().on_turn_ended(move |_| {
-            let (answer, answered) = std::sync::mpsc::channel();
-            let asked = asked.clone();
-            std::thread::spawn(move || answer.send(asked.streams().is_streaming("child").is_some()));
-            seen.lock().expect("heard").push(answered.recv_timeout(Duration::from_secs(5)).is_ok());
-        });
-        prompt.end_stream(&thread, "child", &Default::default());
-        assert_eq!(*heard.lock().expect("heard"), vec![true], "another thread reaches the streams while the end is heard");
-    }
-}
+mod archive_tests;

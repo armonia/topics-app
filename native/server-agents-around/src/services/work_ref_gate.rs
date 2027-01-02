@@ -58,7 +58,7 @@ pub fn spec_flow_cli(server_dir: &Path) -> Option<PathBuf> {
 }
 
 /// origin's main, else the local one.
-fn default_base(runner: &dyn WorkRefRunner, worktree: &Path) -> Option<String> {
+pub(super) fn default_base(runner: &dyn WorkRefRunner, worktree: &Path) -> Option<String> {
     let work = topics_server_core::work_branch::of(worktree);
     [format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}")]
         .into_iter()

@@ -99,6 +99,22 @@ describe('the pane lifecycle, from the frame on the socket to the read', () => {
     expect(pane.reads).toEqual([[TOPIC.sessionKey, { fresh: true }]]);
   });
 
+  test('a hidden window reads it too: nothing waits for it to come back in front', () => {
+    const had = g.document;
+    g.document = { visibilityState: 'hidden', hidden: true, addEventListener: () => {}, removeEventListener: () => {} };
+    try {
+      pane = mountPane();
+      pane.emit({ type: 'topic:updated', topic: TOPIC, threadChanged: true });
+      jest.advanceTimersByTime(400);
+      expect(pane.reads).toEqual([[TOPIC.sessionKey, { fresh: true }]]);
+    } finally {
+      pane?.unmount();
+      pane = null;
+      if (had === undefined) delete g.document;
+      else g.document = had;
+    }
+  });
+
   test('a plain topic:updated still reads it the ordinary way', () => {
     pane = mountPane();
     pane.emit({ type: 'topic:updated', topic: TOPIC });

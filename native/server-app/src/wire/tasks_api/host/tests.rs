@@ -85,6 +85,28 @@ async fn a_pull_request_wait_is_refused_in_the_words_of_bun() {
     assert_eq!((reply.status, body["error"].as_str()), (400, Some("'repo' must be owner/name")));
 }
 
+/// A channel chat lives archived, out of the sidebar, while people write in it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pull_request_wait_outlives_the_archive_of_a_chat_still_written_in() {
+    use topics_server_review::ports::ci::{Chats, Wake};
+    let folder = Folder::new();
+    let app = app(&folder);
+    let rows = "INSERT INTO topics (id, name, slug, session_key, archived, created_at, updated_at)
+            VALUES ('d', 'd', 'd', 'topic:channel', 1, 'x', 'x'), ('o', 'o', 'o', 'topic:over', 1, 'x', 'x');
+        INSERT INTO retirements (kind, ref_id, retired_at, reason)
+            VALUES ('topic', 'd', '2026-11-03T00:00:00.000Z', 'archive'), ('topic', 'o', '2026-11-03T00:00:00.000Z', 'archive');
+        INSERT INTO messages (id, session_key, role, content, timestamp)
+            VALUES ('m', 'topic:channel', 'user', 'x', '2027-01-01T00:00:00.000Z'), ('n', 'topic:over', 'user', 'x', '2026-11-01T00:00:00.000Z');";
+    app.ctx.db.write(move |db| db.execute_batch(rows)).await.expect("rows");
+    let review = app.services.get::<crate::wire::review::ReviewHost>();
+    for (chat, open) in [("topic:channel", true), ("topic:over", false), ("topic:nobody", false)] {
+        assert_eq!(super::pr_waits::open_in(&app.ctx.db, chat), open, "{chat}");
+        assert_eq!(Chats::is_open(&*review, chat).await, open, "{chat}");
+        let woken = Chats::wake(&*review, "w", chat, Some("x")).await;
+        assert_eq!(woken != Ok(Wake::Gone), open, "{chat}: {woken:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_doors_answer_what_their_neighbours_hold() {
     let folder = Folder::new();

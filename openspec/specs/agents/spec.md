@@ -811,6 +811,12 @@ path did (the status written with its name), not the row's `endReason`:
 - **THEN** no result SHALL go out before the boot
 - **AND** after the boot's resume the parent SHALL receive one result, the resumed turn's
 
+#### Scenario: a restart during a turn its goal opened
+- **GIVEN** a child whose turn completed, its chat archived by that end, and a new turn its goal or a wake opened in it
+- **WHEN** the server restarts before that turn ends
+- **THEN** the turn SHALL go on, or be sent again, as in a chat in view, and its parent SHALL NOT hear `lost`
+- **AND** a chat a person archived with its turn in flight SHALL stay closed
+
 #### Scenario: a restart whose resume a provider hold defers
 - **GIVEN** a native child mid-turn when the server shuts down, and a boot under a provider hold longer than the adoption's minute
 - **THEN** no result SHALL go out while the hold lasts
@@ -836,6 +842,8 @@ path did (the status written with its name), not the row's `endReason`:
 - **WHEN** a person presses Stop on the root
 - **THEN** the child SHALL be `stopped` and its chat SHALL run no new turn
 - **AND** the grandchild's result SHALL be written in the child's chat as a row
+
+> Tests on the server itself: `native/server-app/src/wire/native_agent/subagents.rs`, `stopping_a_child_stops_the_terminal_children_it_launched` and `a_child_the_resume_can_still_send_is_not_reported_cut_short`.
 
 ### Requirement: SUBAGENT-20 — Stopping work another session started asks first
 

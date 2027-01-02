@@ -619,6 +619,11 @@ pub trait NativeHost: Send + Sync {
     fn background_work(&self, _session_key: &str) -> bool {
         false
     }
+    /// The chat asked to be woken for an event (a pull request, a file, a
+    /// process) that has not come yet, or whose wake is on its way.
+    fn open_waits(&self, _session_key: &str) -> bool {
+        false
+    }
     fn stop_background_work(&self, _session_key: &str) {}
     fn stop_orphan_servers(&self, _session_key: &str) {}
     fn cut_turn_resumable(&self, _session_key: &str) -> PortFuture<bool> {

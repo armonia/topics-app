@@ -117,6 +117,44 @@ async fn ceilings_and_units() {
     assert!(!verdict("topic:old", caps_of(None, 0.0, 0.0, 50.0)).over);
 }
 
+/// The first look at the spend comes at once: the slowest machine, where every other task waits.
+struct WatchFirst {
+    clock: TokioClock,
+    looked: std::sync::atomic::AtomicBool,
+}
+
+const WATCH_MS: u64 = 4321;
+
+impl Clock for WatchFirst {
+    fn now_ms(&self) -> i64 {
+        self.clock.now_ms()
+    }
+
+    fn sleep(&self, ms: u64) -> Sleep {
+        if ms == WATCH_MS && !self.looked.swap(true, Ordering::SeqCst) {
+            return Box::pin(std::future::ready(()));
+        }
+        self.clock.sleep(ms)
+    }
+}
+
+/// @covers SUBAGENT-39
+#[tokio::test(start_paused = true)]
+async fn a_child_refused_by_the_ceiling_is_not_also_stopped_by_it() {
+    let (_d, path) = database();
+    let clock = WatchFirst { clock: TokioClock::default(), looked: false.into() };
+    let r = rig(&path, Timings { spend_watch_ms: Some(WATCH_MS), ..Timings::default() }, Arc::new(clock));
+    r.fake.store.exec("UPDATE app_settings SET subagent_cap_unit = 'currency', subagent_child_cap = 0, subagent_chain_cap = 0, subagent_parent_cap = 5", &[]);
+    add_child(&r, "spent", "topic:spent", "topic:parent-chat", "retired");
+    add_message(&r, "topic:spent", 900.0, 0);
+    spawn(&r, "refused-1", "/p");
+    settle(200).await;
+    assert_eq!(state_of(&r, "refused-1"), "retired");
+    let told = notices(&r);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0]["outcome"]["reason"]["detail"].as_str().is_some_and(|d| d.contains("per parent chat in 24 hours")), "{told:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_a_node_child_spent_counts_in_the_ceiling_of_its_parent() {
     let (_d, r) = setup(Timings::default());
@@ -353,6 +391,30 @@ async fn a_waiting_child_is_closed_when_its_work_ends_or_at_the_deadline() {
     let n = notices(&r);
     assert_eq!(n[1]["outcome"]["reason"]["detail"], "1 h, waiting for background commands of its own");
     assert_eq!(state_of(&r, "waiting"), "retired");
+}
+
+/// "Wake me when the pull request is done" ends the turn, not the child.
+#[tokio::test(start_paused = true)]
+async fn a_child_that_asked_to_be_woken_keeps_its_chat_until_then() {
+    let (_d, r) = setup(Timings { wait_poll_ms: Some(1_000), wait_deadline_ms: Some(3_600_000), ..Timings::default() });
+    let keys = ["woken", "forgotten"].map(|name| spawn(&r, name, "/w"));
+    lock(&r.fake.world).waits.extend(keys.clone());
+    settle(10).await;
+    for key in &keys {
+        r.fake.finish(key, TurnEnd::EndTurn, None, None);
+    }
+    settle(5_000).await;
+    for name in ["woken", "forgotten"] {
+        assert_eq!((state_of(&r, name).as_str(), r.runtime.child_phase(name)), ("running", Some(Phase::WaitingResults)), "{name}");
+    }
+    assert!(lock(&r.fake.world).archived.is_empty());
+    lock(&r.fake.world).waits.remove(&keys[0]);
+    settle(5_000).await;
+    assert_eq!((state_of(&r, "woken").as_str(), state_of(&r, "forgotten").as_str()), ("retired", "running"));
+    assert_eq!(lock(&r.fake.world).archived, [keys[0].clone()]);
+    settle(3_600_000).await;
+    assert_eq!(notices(&r).last().unwrap()["outcome"]["reason"]["detail"], "1 h, waiting for an event it asked to be woken for");
+    assert_eq!(state_of(&r, "forgotten"), "retired");
 }
 
 /// The case of `native-subagents.busy.test.ts`: a refused close does not stop

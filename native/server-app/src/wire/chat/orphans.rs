@@ -168,6 +168,12 @@ pub(super) fn close_open_tools(db: Connection, live: &HashSet<String>, cut: Hash
     owed
 }
 
+/// What the start of the chats does to the questions of a turn the server died under.
+#[cfg(test)]
+pub(crate) fn start_after_a_crash(app: &crate::App) {
+    close_open_tools(super::resume::open_connection(app).expect("db"), &HashSet::new(), HashSet::new());
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

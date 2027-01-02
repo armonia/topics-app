@@ -2,6 +2,23 @@
 
 _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non modificare a mano._
 
+## 3.0.1 — 2027-01-02
+
+### Novità
+- La colonna ha una scheda per ogni cartella e progetto, grigia finché non scegli un colore, e in alto i nomi delle schede restano interi finché c'è spazio
+
+### Correzioni
+- su Mac e Linux, con tante risposte in corso, il server non finisce più i file che può aprire
+- dopo un riavvio o un risveglio la risposta resta intera e si vede una volta sola, e una domanda aperta non compare due volte
+- con una tua chiave Claude o OpenAI gli agenti aprono e leggono di nuovo le pagine web
+- fermare un agente ferma anche quelli che aveva lanciato nel terminale, e i comandi di una card finiscono quando è unita
+- un agente che aspetta un evento viene svegliato, e uno interrotto da un riavvio riprende invece di consegnare a metà
+- sul telefono una card si apre sulla sua domanda, e una risposta premuta arriva sempre all'agente
+- ⌘K premuto appena si apre la finestra non si perde più
+
+### Prestazioni
+- il server lavora meno, perché non rilegge ciò che non è cambiato, e la finestra si apre più leggera
+
 ## 3.0.0 — 2027-01-01
 
 ### Novità

@@ -113,6 +113,8 @@ const CARD_EN = {
   'board.task.descChars': '{n} characters',
   'board.task.descMore': 'Show all',
   'board.task.descLess': 'Show less',
+  'board.task.readAll': 'Read all',
+  'board.task.answersBelow': 'Answers below: {n}',
   'board.task.barLabel': 'Done when',
   'board.task.barPlaceholder': 'How this card is known to be done: a command or a measure…',
   'board.task.editBarTitle': 'Click to edit',

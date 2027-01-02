@@ -81,7 +81,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
             key={opt.label}
             variant={opt.recommended ? RECOMMENDED_VARIANT : 'secondary'}
             size="lg"
-            className={`min-h-11 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
+            className={`min-h-11 max-md:h-auto max-md:whitespace-normal max-md:py-1.5 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
             title={opt.description}
             testId={optionTestId}
             answerAt={i}
@@ -90,8 +90,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
             onClick={busy || disabled ? false : () => send(opt.label)}
           >
             <OptionNumber at={i} on={at === i} fill={fill} />
-            {opt.label}
-            {opt.recommended ? ` · ${tr('ask.recommended')}` : ''}
+            {opt.recommended ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}
           </Button>
         );
         return pictured && opt.image ? (

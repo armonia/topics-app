@@ -13,6 +13,8 @@ mod context_tests;
 pub(in crate::wire::chat_api) mod gateway;
 mod intake;
 mod line;
+#[cfg(test)]
+mod own_key_tests;
 mod ports;
 #[cfg(test)]
 mod sender_tests;
@@ -89,6 +91,17 @@ struct RouterState {
 
 fn router_state(app: &App) -> Arc<RouterState> {
     app.services.get::<RouterState>()
+}
+
+/// The chat is taken by a turn nobody else can see yet: neither its stream nor the ledger has it.
+pub(crate) fn is_opening(app: &App, session_key: &str) -> bool {
+    router_state(app).intake.room.is_opening(session_key)
+}
+
+/// Holds a chat as an opening turn does, until the answer is dropped.
+#[cfg(test)]
+pub(crate) fn hold_opening(app: &App, session_key: &str) -> impl Drop {
+    router_state(app).intake.room.open(session_key).expect("nobody else is opening a turn")
 }
 
 /// The chat's pane went somewhere: a localhost address in the answer moves it no more.
@@ -584,7 +597,7 @@ fn stream_input(ports: &Ports, scope: &TurnScope) -> api::TurnInput {
         internal_request: ports.internal,
         idempotency_key: scope.idempotency_key.clone().map_or(Value::Null, Value::String),
         sent_epoch: None,
-        has_browser_service: false,
+        has_browser_service: topics_server_chat_api::ports::IntakePort::has_browser_service(ports),
         has_hooks: ports.app.services.find::<topics_server_shared::services::lifecycle_hooks::LifecycleHooks>().is_some(),
         native_child_chat: scope.native_child_chat,
         checkpoint_mark: scope.turn_checkpoint_mark.as_ref().map(|(project, label)| json!({ "projectPath": project, "label": label })),

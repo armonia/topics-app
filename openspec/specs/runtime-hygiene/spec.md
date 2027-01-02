@@ -1172,6 +1172,13 @@ Nel filo della card SHALL comparire una riga con quanti e quali.
 - **WHEN** il tentativo termina
 - **THEN** quel processo SHALL non esistere più, e un processo con cwd fuori dal worktree SHALL restare vivo
 
+#### Scenario: una card arriva su main con un suo comando ancora acceso
+- **GIVEN** un comando registrato a nome della card, lo stesso programma avviato da un'altra card e lo stesso programma che nessuno ha registrato
+- **WHEN** la card viene unita e si chiude
+- **THEN** SHALL fermarsi solo il comando di quella card, trovato dall'identificativo della card e mai dal nome del programma
+
+> Prova: `native/server-app/src/wire/landing/tests.rs`, `a_landed_card_takes_its_own_commands_with_it_and_no_one_elses`.
+
 ### Requirement: RUNTIME-26 — A background command stops at a time cap unless it is a service
 
 A background `run_command` started by an agent SHALL be stopped by its own

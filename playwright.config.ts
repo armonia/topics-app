@@ -13,6 +13,9 @@ capWorkerHeap(process.env);
 // network or flaky-by-design files are nightly-only, and single reload-persistence
 // tests in PR files are tagged `@nightly` and left out by grepInvert below.
 const IS_PR = process.env.E2E_TIER === "pr";
+// Checked before the merge without a browser (unit and Rust tests): nightly only, `webkit` only (WKWebView
+// is the engine that ships). A single test of a file that stays in the gate is tagged `@nightly @webkit-only`.
+const WEBKIT_NIGHTLY_SPECS = ["pane-store-close-survives-crash", "ripresa-capped-live", "ripresa-resend-refused-live", "board-cloud-card-whole-road"].map((name) => `**/${name}.spec.ts`);
 const NIGHTLY_ONLY_SPECS = [
   "performance",
   // Misura click → inchiostro sui tre gesti più frequenti e scrive il JSON che
@@ -93,7 +96,7 @@ const NIGHTLY_ONLY_SPECS = [
   // Seeds 2,000 messages and 1,203 cards one request at a time in its
   // beforeAll: the tag alone would still pay that seeding on the PR gate.
   "dom-node-budget",
-].map((name) => `**/${name}.spec.ts`);
+].map((name) => `**/${name}.spec.ts`).concat(WEBKIT_NIGHTLY_SPECS);
 
 // The specs in the versioned quarantine (scripts/e2e-quarantine.json) leave the tier that blocks the
 // merge queue and run only in the nightly. A PROJECT `testIgnore` replaces the global one, so the
@@ -494,7 +497,9 @@ export default defineConfig({
       // eseguire tutte le NIGHTLY_ONLY_SPECS (file-explorer, cross-feature,
       // cross-window-topic-sync, chat-scroll…) e si riempiva di rossi che il
       // gate esiste apposta per non guardare. La lista va quindi RIPETUTA qui.
+      grepInvert: [...(IS_PR ? [/@nightly/] : []), /@webkit-only/], // replaces the global one
       testIgnore: [
+        ...WEBKIT_NIGHTLY_SPECS,
         "**/sidebar-touch-audit.spec.ts",
         "**/sidebar-finger-follow.spec.ts",
         "**/sheet-finger-follow.spec.ts",
@@ -704,6 +709,7 @@ export default defineConfig({
       // `testIgnore`), because the point is the SAME tree asserted on the two
       // engines.
       testMatch: [
+        ...WEBKIT_NIGHTLY_SPECS,
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
         "**/chat-rewritten-report.spec.ts",
         // The row the arrows land on is lit: WebKit does not call a focus moved by code after a click a keyboard one.
@@ -711,7 +717,7 @@ export default defineConfig({
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
         "**/project-display-name.spec.ts",
         // What is typed under «Altro» stays with its card: the phone and the Mac are Safari.
-        "**/board-answer-draft.spec.ts", "**/board-superseded-question.spec.ts",
+        "**/board-answer-draft.spec.ts", "**/board-superseded-question.spec.ts", "**/board-phone-question.spec.ts",
         // A card answered in place: its keys, its focus and the pictures over the board, on the engine that ships.
         "**/board-decide-on-card.spec.ts",
         // The glass of the board's field and a line that wraps its figures: both are the shell's engine to draw.
@@ -880,7 +886,7 @@ export default defineConfig({
         // The room the keyboard takes, at three widths: iOS is where it hid the field. It runs in `chromium` too.
         "**/on-screen-keyboard.spec.ts",
         // Pane tabs adapt to the width of their split cell, measured on the shipped engine.
-        "**/tab-bar-density.spec.ts",
+        "**/tab-bar-density.spec.ts", "**/adaptive-tab-width.spec.ts", "**/tab-focus-hierarchy.spec.ts",
         "**/sender-sees-question.spec.ts",
         // A question waits for its person across a reload and the death of its
         // asker, and the answer reaches the model: read in the engine that ships.
@@ -1008,12 +1014,6 @@ export default defineConfig({
         // the DOM of the engine that ships.
         "**/project-chat-live-turn.spec.ts",
         "**/chat-join-mid-turn.spec.ts",
-        // The capped resume notice reaches both windows open on the chat,
-        // written by the real sweep, with no reload.
-        "**/ripresa-capped-live.spec.ts",
-        // A resend the chat route refused: its traced row reaches both windows,
-        // one of them hidden at write time, with no reload.
-        "**/ripresa-resend-refused-live.spec.ts",
         // «Fork into a new chat» and `/fork`: the new tab with the copied
         // history and its «Forked from» line, filmed on the engine that ships.
         "**/chat-fork-new-chat.spec.ts",
@@ -1079,8 +1079,6 @@ export default defineConfig({
         "**/board-drawer-opaque-narrow.spec.ts",
         // A module that failed once stays failed in WebKit: a panel opened with the server down.
         "**/home-panel-server-down.spec.ts",
-        // A close the server never received must survive a renderer crash: WKWebView is the engine where that crash happens.
-        "**/pane-store-close-survives-crash.spec.ts",
         // Reads the OS RSS of the real `WebKitWebProcess` this project launches:
         // only exists on this engine, so it can only run here.
         "**/renderer-rss-growth.spec.ts",
