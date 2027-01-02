@@ -16,7 +16,7 @@ describe("projectNameFromId", () => {
   });
 
   test("a board slug loses its hash, a name with dashes keeps them", () => {
-    expect(projectNameFromId("acquapub-oz86j7")).toBe("acquapub");
+    expect(projectNameFromId("bottegablu-oz86j7")).toBe("bottegablu");
     expect(projectNameFromId("armonia-site-rr0tuo")).toBe("armonia-site");
     expect(projectNameFromId("fase2-i18n-unit-pts9bf")).toBe("fase2-i18n-unit");
   });

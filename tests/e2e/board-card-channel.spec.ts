@@ -75,7 +75,7 @@ test.describe("Canale sulla card", () => {
       channelTopicId: discordId, status: "todo",
     })).id;
     whatsappCard = (await createTask(request, {
-      text: "Posta Giuseppe: verifica dei backup di sola posta", description: long, bar: "bun test", source: "jarvis-channels",
+      text: "Posta Studio: verifica dei backup di sola posta", description: long, bar: "bun test", source: "jarvis-channels",
       channelTopicId: whatsappId, status: "todo",
     })).id;
     plainCard = (await createTask(request, { text: "Card senza canale", description: long, bar: "bun test", source: "jarvis-channels", status: "todo" })).id;

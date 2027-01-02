@@ -11,7 +11,7 @@ Successo il 02/09/2026: `~/.openclaw/workspace/neuture-proposal` è un symlink a
 `~/Projects/neuture-proposal`, e neuture compariva contemporaneamente fra i fissati e
 fra le tab. Non è un caso isolato — misurato sul DB di produzione, i percorsi salvati
 che si sdoppiano sono **quattro**: due da symlink (neuture, foto-reference) e due da
-differenza di MAIUSCOLE (`Projects/BottegaBlu` e `Projects/Panea`, che su un filesystem
+differenza di MAIUSCOLE (`Projects/BottegaBlu` e `Projects/Fornace`, che su un filesystem
 case-insensitive sono la stessa cartella con due nomi).
 
 ## What changes
