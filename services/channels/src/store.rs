@@ -170,7 +170,22 @@ pub fn open(path: &str) -> rusqlite::Result<Db> {
     crate::card_reply::init(&c)?;
     crate::quiet::init(&c)?;
     crate::retro::init(&c)?;
+    index_idle_lookups(&c)?;
     Ok(Arc::new(Mutex::new(c)))
+}
+
+/// Indexes for the lookups the idle loops repeat. Status dots ask, for every thread they know and every few seconds,
+/// what is moving in it (`coalesce(thread, chat)`) and which of our messages are service lines (`remote_id`): with no
+/// index each question read whole tables from disk, and the service never rested (card 495b8957).
+fn index_idle_lookups(c: &Connection) -> rusqlite::Result<()> {
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS turns_place ON turns(coalesce(thread,chat), channel);
+         CREATE INDEX IF NOT EXISTS turns_status ON turns(status);
+         CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat, created);
+         CREATE INDEX IF NOT EXISTS bg_jobs_place ON bg_jobs(coalesce(thread,chat), channel);
+         CREATE INDEX IF NOT EXISTS outbox_place ON outbox(coalesce(thread,chat), channel);
+         CREATE INDEX IF NOT EXISTS outbox_remote_id ON outbox(remote_id) WHERE remote_id IS NOT NULL;",
+    )
 }
 
 /// Quanto resta nel registro della chat (`chat_log`): serve al turno dopo, non alla storia.
