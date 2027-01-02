@@ -133,6 +133,8 @@ pub struct GcRunner {
     holders: Mutex<Seen>,
     /// Failed removals in a row and when the last was.
     failed: Mutex<HashMap<String, (u32, i64)>>,
+    /// When the sweep last judged each row (`giving_way.rs`).
+    judged: Mutex<HashMap<String, i64>>,
     pass: Flight<Option<GcRunSummary>>,
     cap: Flight<usize>,
     merged_branches: MergedBranchReader,
@@ -168,6 +170,7 @@ impl GcRunner {
             locked_by_others: Mutex::default(),
             holders: Mutex::default(),
             failed: Mutex::default(),
+            judged: Mutex::default(),
             pass: Flight::new(),
             cap: Flight::new(),
             merged_branches: MergedBranchReader::default(),

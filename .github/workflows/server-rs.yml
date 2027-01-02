@@ -73,6 +73,10 @@ jobs:
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     strategy:
       fail-fast: false
+      # A push of main waits for nobody's merge: two systems at a time, so the organisation's 20
+      # machines stay with the queue. Main only, where no push cancels a run: elsewhere the leg
+      # still waiting for its turn (Windows, last) might never start.
+      max-parallel: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 2 || 3 }}
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         # A pull request is judged on Linux. The whole organization shares five hosted Macs, and on 27/12
@@ -176,6 +180,9 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      # Two of the 20 machines of the organisation at a time; all four by hand, and on the port
+      # branch, where a push cancels the run before it.
+      max-parallel: ${{ (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/topics/rust-port') && 4 || 2 }}
       matrix:
         shard: [1, 2, 3, 4]
     steps:

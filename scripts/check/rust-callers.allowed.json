@@ -66,12 +66,6 @@
     ]
   },
   {
-    "reason": "Missing (31/12): a background command that ended is closed by the periodic round, not at once.",
-    "functions": [
-      "topics_server_fleet::Commands::settle_ended_shells native/server-fleet/src/commands/shells.rs"
-    ]
-  },
-  {
     "reason": "Missing (31/12): a project born inside a worktree is not tied to its parent at boot.",
     "functions": [
       "topics_server_chat_api::boot_sweep native/server-chat-api/src/sessions/fork.rs",
@@ -894,7 +888,6 @@
       "topics_server_shared::thinking_config_for native/server-shared/src/server/native_parity.rs",
       "topics_server_shared::warn_if_busy native/server-shared/src/server/sqlite_busy.rs",
       "topics_server_shared::warn_throttled_size native/server-shared/src/server/warn_throttled.rs",
-      "topics_server_subagents::Subagents::stop_cli_child native/server-subagents/src/routes.rs",
       "topics_server_system_around::AppleTranslator::with_request_timeout native/server-system-around/src/integrations/reasoning_translation.rs",
       "topics_server_system_around::BundleWatch::rev native/server-system-around/src/housekeeping/bundle.rs",
       "topics_server_system_around::FileTreeCache::set_watched native/server-system-around/src/housekeeping/file_tree.rs",

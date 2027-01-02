@@ -3,6 +3,9 @@
  * History. Fake data only: the hub is helpers/fake-hub.ts and nothing real is
  * ever closed. The one number (pill, tab, sections) is asserted in every state,
  * and each state is shot at 1440 and 390.
+ * The silent hub (band, «+» on the number, silent from the start of a window) is
+ * checked without a browser: `InboxPanel.hubSilent.test.tsx` and
+ * `useBellHub.recovery.test.tsx`; its arrival in an open panel in `hub-off.spec.ts`.
  *
  * @covers HUBBR-06
  */
@@ -72,7 +75,8 @@ async function shoot(page: Page, name: string, ready: string, out: (file: string
   await page.emulateMedia({ colorScheme: "dark" });
 }
 
-test("five on top, groups, «Other», still-valid closed by hand, 200 rows, silent hub", async ({ page, request }, testInfo) => {
+for (const whole of [false, true]) {
+test(`five on top, groups, «Other», still-valid closed by hand, 200 rows${whole ? " @nightly @webkit-only" : ""}`, async ({ page, request }, testInfo) => {
   const out = (file: string) => testInfo.outputPath(file);
   const hub = await startFakeHub();
   const boardId = boardIdFor(`${canonicalTmpRoot()}/e2e-bell-panel/acme-web`);
@@ -138,6 +142,7 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     await expect(recent.locator("li")).toHaveCount(Number(await recent.getAttribute("data-count")));
     await page.keyboard.press("Escape");
     await shoot(page, "two-hundred", "bell-group-decisions", out);
+    if (!whole) return;
 
     // The hub goes silent: it says so, and the number is marked as partial.
     await page.goto("/");
@@ -161,6 +166,7 @@ test("five on top, groups, «Other», still-valid closed by hand, 200 rows, sile
     for (const id of cards) await deleteTask(request, boardId, id).catch(() => {});
   }
 });
+}
 
 test("nothing waits: one line, at both widths", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });

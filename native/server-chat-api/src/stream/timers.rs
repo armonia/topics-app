@@ -239,7 +239,7 @@ impl ChatStream {
     }
 
     fn grace_expiry(&mut self) {
-        if self.state != State::SoftTimedOut {
+        if self.state != State::SoftTimedOut || self.stepped_back() {
             return;
         }
         let session_key = self.input.session_key.clone();
@@ -258,7 +258,7 @@ impl ChatStream {
     }
 
     fn hard_timeout(&mut self) {
-        if self.state == State::Finalized {
+        if self.state == State::Finalized || self.stepped_back() {
             return;
         }
         let session_key = self.input.session_key.clone();
@@ -273,6 +273,24 @@ impl ChatStream {
         let message = format!("⚠️ Hard timeout ({minutes} min) reached. The provider stopped responding.");
         let footnote = format!("\n\n---\n*[Hard timeout ({minutes} min) reached]*");
         self.watchdog_close("hard cap reached", "hard-timeout", &message, &footnote);
+    }
+
+    /// After a restart a message sent again can be picked up twice: two streams on one row,
+    /// and the provider speaks to the second. Once that one has closed the row, this one
+    /// leaves: its timeout was written over an answer already given, and its abort reached
+    /// the turn that came next.
+    fn stepped_back(&mut self) -> bool {
+        if !self.ports.row_closed(&self.row_id) {
+            return false;
+        }
+        eprintln!("[StreamWS] {}: the row {} was closed by another stream, leaving it as it is", self.input.session_key, self.row_id);
+        self.state = State::Finalized;
+        self.clear_all_timers();
+        let end = self.ports.read_turn_end(&self.input.session_key).filter(|d| d["atMs"].as_i64().is_some_and(|at| at >= self.request_start_ms));
+        self.write_turn_end(end.as_ref().map(|d| &d["info"]));
+        self.sse("[DONE]".into());
+        self.close_client();
+        true
     }
 
     /// The shared tail of the two watchdog ends; `finalize` never runs for them.

@@ -171,7 +171,8 @@ test.describe("Without the hub, no trace", () => {
     }
   });
 
-  test("desktop, hub up, down and up again in one window: a silent hub is not asked, and its rows come back without a reload", async ({ page, request }, testInfo) => {
+for (const whole of [false, true]) {
+  test(`desktop, hub up then down in one window: its rows go, and a silent hub is not asked, not even on «Retry»${whole ? " @nightly @webkit-only" : ""}`, async ({ page, request }, testInfo) => {
     let hub = await startFakeHub();
     try {
       await expect.poll(async () => (await hubLive(request)).pace?.data !== undefined, { timeout: 20_000 }).toBe(true);
@@ -206,6 +207,8 @@ test.describe("Without the hub, no trace", () => {
       await page.screenshot({ path: testInfo.outputPath("bell-hub-down.png") });
       expect(asked).toEqual([]);
       expect(unanswered).toEqual([]);
+      // Without a browser: `useBellHub.recovery.test.tsx`.
+      if (!whole) return;
 
       hub = await startFakeHub();
       await openOther(page, "look");
@@ -218,6 +221,7 @@ test.describe("Without the hub, no trace", () => {
       await hub.close().catch(() => {});
     }
   });
+}
 
   test("phone, 390 px, hub up: the chats and the bottom row, nothing above it", async ({ browser, request }, testInfo) => {
     const hub = await startFakeHub();

@@ -118,6 +118,11 @@ impl TaskStore for DispatcherHost {
         found.map(|detail| serde_json::to_value(detail).map_err(bad_json)).transpose()
     }
 
+    fn card(&self, task_id: &str) -> PortResult<Option<Value>> {
+        let found = self.read_card(|svc| svc.card(task_id))?;
+        found.map(|card| serde_json::to_value(card).map_err(bad_json)).transpose()
+    }
+
     fn list(&self, input: Value) -> PortResult<Vec<Value>> {
         let input: ListTasksInput = typed!(input)?;
         tasks(self.read_card(|svc| svc.list(&input))?)

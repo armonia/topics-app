@@ -157,6 +157,27 @@ test("the paired phone reads the request and approves that key", async ({ page }
   await expect(page.getByRole("dialog", { name: "Registrare la chiave del Mac?" })).toHaveCount(0);
 });
 
+test("a request that arrives while the notice is still on its way is shown when it lands", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  let ask: (() => void) | null = null;
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    ws.connectToServer();
+    ask = () => ws.send(JSON.stringify({ type: "person-key:enroll-requested", fingerprint: "0123456789abcdef" }));
+  });
+  let land = () => {};
+  const held = new Promise<void>((done) => { land = done; });
+  let asked = false;
+  await page.route(/\/assets\/PersonKeyNotice-[^/]*\.js/, async (route) => { asked = true; await held; await route.continue(); });
+  await page.goto("/");
+  await expect(page.locator('[data-testid="mobile-chrome-bar"]:visible').first()).toBeVisible({ timeout: 15_000 });
+  // The app asks for its code by itself, before anything needs it.
+  await expect.poll(() => asked && ask !== null).toBe(true);
+  ask!();
+  await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveCount(0);
+  land();
+  await expect(page.getByTestId("person-key-approve-fingerprint")).toHaveText("0123 4567 89ab cdef");
+});
+
 test("closed while it prepares the key and opened again: the late answer starts nothing", async ({ page }) => {
   await page.clock.install();
   const posts = await macWithKey(page, { enrolled: false, fingerprint: null });

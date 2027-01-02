@@ -170,9 +170,11 @@ test.describe.serial("Provider/Model picker keyboard navigation", () => {
     // different fact and it did not leave together with the tier badge. The
     // Automatic button names it, «Automatico · Claude Code», and its long
     // sentence is its description (revision 2026-10-04 §3.7).
+    // Which one it is, is the server's word: in the full run an earlier file can leave another engine ready.
+    const byDefault = snapshot.providers.find((entry) => entry.name === snapshot.defaultProvider) ?? claudeCode;
     const automatic = popover.getByTestId("model-row-automatic");
-    await expect(automatic).toContainText(`Automatico · ${claudeCode?.label ?? "claude-code"}`);
-    await expect(automatic).toHaveAccessibleDescription(`Usa il predefinito: ${claudeCode?.label ?? "claude-code"}`);
+    await expect(automatic).toContainText(`Automatico · ${byDefault?.label ?? "claude-code"}`);
+    await expect(automatic).toHaveAccessibleDescription(`Usa il predefinito: ${byDefault?.label ?? "claude-code"}`);
 
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0, { timeout: 5_000 });

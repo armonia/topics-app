@@ -113,6 +113,33 @@ fn only_an_answer_from_the_chat_is_told_in_the_thread() {
     assert!(asks.pending("t").is_none());
 }
 
+/// A restart empties the registry and the asker never comes back: the line comes from the thread.
+#[test]
+fn an_answer_whose_asker_is_gone_closes_the_question_left_last_in_the_thread() {
+    let told = |db: &Connection, question: &Value| {
+        let mut ports = FakePorts::at(T0);
+        ports.answers = json!({ "owners": { "topic:a": { "taskId": "t", "projectId": "p" } }, "commentId": "id-9" });
+        let closed = RoutedAsks::default().answered_without_asker(db, &ports, "topic:a", std::slice::from_ref(question));
+        let calls = ports.calls.lock().unwrap();
+        (closed, calls.iter().filter_map(|c| c["comment"]["content"].as_str()).map(str::to_string).collect::<Vec<_>>())
+    };
+    let line = || (true, vec![ANSWERED_IN_CHAT_LINE.to_string()]);
+    let nothing = || (false, Vec::new());
+    let db = board();
+    ask(&db, &RoutedAsks::default(), 1, 1, &colour());
+    assert_eq!(told(&db, &json!({ "question": "Which size?" })), nothing(), "the card waits on another question");
+    assert_eq!(told(&db, &colour()), line());
+    // Somebody spoke after it: the thread waits on nothing any more.
+    say(&db, 2, 2, "user", "Blue", Vec::new());
+    assert_eq!(told(&db, &colour()), nothing());
+    // Written by the server of before an update, with other words on the buttons.
+    say(&db, 3, 3, "agent", "```question\nDomanda a meta' turno:  Which colour? Pick one.  Classe: decisione\n- Blue\n- Red\n```", Vec::new());
+    assert_eq!(told(&db, &colour()), line());
+    // The same words in an ordinary comment ask nothing.
+    say(&db, 4, 4, "agent", "I asked: Which colour? Pick one.", Vec::new());
+    assert_eq!(told(&db, &colour()), nothing());
+}
+
 #[test]
 fn another_question_is_written() {
     let db = board();

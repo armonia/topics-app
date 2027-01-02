@@ -464,6 +464,12 @@ test.describe("Infinite scroll della chat", () => {
     await expect(list.getByText(seededText(1))).toBeVisible();
     await expect(page.getByTestId("chat-load-older")).toHaveCount(0);
     expect(older, "one fetch for the whole rest").toBe(1);
+    // Old rows are not news: the rest merged above the reader left the arrow without a number and no
+    // "New messages" banner on top.
+    const pill = page.getByTestId("scroll-to-bottom");
+    await expect(pill, "far from the bottom, the arrow is there").toBeVisible();
+    expect((await pill.innerText()).trim(), "no message arrived: the arrow carries no number").not.toMatch(/\d/);
+    await expect(page.getByRole("button", { name: /Nuovi messaggi/ })).toHaveCount(0);
     await didascalia(page, "Scorrendo ancora, il primo messaggio della chat: nessun click");
     await beat(page, 1200);
   });
@@ -564,7 +570,11 @@ test.describe("Infinite scroll della chat", () => {
       for (let i = 0; i < 300 && !(await completeWithin(page, 30)); i++) {
         await page.keyboard.press(key);
         presses++;
-        if ((await stillView(page)) === 0) atTop();
+        if ((await stillView(page)) > 0) continue;
+        atTop();
+        // The late answer is on its way: one more Home landing with it goes to the new top, as Home should,
+        // and the probe read that as the merge moving the rows.
+        if (delay) break;
       }
       await expect(list).toHaveAttribute("data-history", "complete", { timeout: 10000 });
       await afterFrames(page, 30);
@@ -639,7 +649,7 @@ test.describe("Infinite scroll della chat", () => {
 
   // OLD ROWS ARE NOT NEWS. The rest of the history merged above the reader grows the list, and the
   // "↓ N" counted it as messages arrived below, with the "New messages" banner on top.
-  test("dopo una fusione con la rotella il ↓ non conta i messaggi vecchi e non c'e' il banner dei nuovi", async ({ page, request }) => {
+  test("dopo una fusione con la rotella il ↓ non conta i messaggi vecchi e non c'e' il banner dei nuovi @nightly @webkit-only", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CHAT-HIST-01" });
     const { list, older } = await openOnTail(page, request);
     await list.getByText(seededText(SEEDED - 1)).click();

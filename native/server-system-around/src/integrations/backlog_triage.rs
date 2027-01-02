@@ -122,6 +122,17 @@ struct Card {
     parent: Option<String>,
     waits_for_person: bool,
     quiet_since: String,
+    attempts: i64,
+    retry_cap: i64,
+    /// Branch or commit of work the card already holds.
+    work: Option<String>,
+}
+
+impl Card {
+    /// The dispatcher fails a todo card in this state at once, with nobody working it.
+    fn spent(&self) -> bool {
+        self.attempts >= self.retry_cap
+    }
 }
 
 fn italian(language: &str) -> bool {
@@ -162,6 +173,18 @@ impl Phrases {
     }
     fn blocked_by(&self, id: &str) -> String {
         self.pick(format!("bloccata da una card aperta ({id})"), format!("blocked by an open card ({id})")) // allow-italian: card text Bun writes
+    }
+    fn spent_with_work(&self, attempts: i64, cap: i64, work: &str, reason: &str) -> String {
+        self.pick(
+            format!("Tentativi finiti ({attempts} su {cap}) ma c'è già del lavoro in {work}. Manca il controllo: guardalo e decidi se unirlo o rimandarlo. {reason}"), // allow-italian: card text Bun writes
+            format!("Attempts spent ({attempts} of {cap}) but there is already work in {work}. The check is missing: look at it and decide whether to merge it or send it back. {reason}"),
+        )
+    }
+    fn spent_without_work(&self, attempts: i64, cap: i64, reason: &str) -> String {
+        self.pick(
+            format!("tentativi finiti ({attempts} su {cap}) e nessuna consegna: la rimetto in coda solo se la sposti tu in Todo. {reason}"), // allow-italian: card text Bun writes
+            format!("attempts spent ({attempts} of {cap}) and nothing delivered: it goes back in the queue only if you move it to Todo. {reason}"),
+        )
     }
     fn looks_done(&self) -> String {
         self.pick("sembra fatta ma senza prova verificata".into(), "looks done but no verified proof".into()) // allow-italian: card text Bun writes
@@ -270,6 +293,19 @@ fn apply(svc: &dyn Triage, id: &str, action: &str, reason: &str, verdict: &Verdi
     }
 }
 
+/// A workable card with no attempt left never goes to todo: with work on it, it is
+/// reviewed; with none, a person is asked.
+fn hand_over_spent(svc: &dyn Triage, card: &Card, reason: &str, p: &Phrases) -> Result<(), String> {
+    let (attempts, cap) = (card.attempts, card.retry_cap);
+    let Some(work) = card.work.as_deref() else {
+        let content = format!("{}{}", p.needs_person(), p.spent_without_work(attempts, cap, reason));
+        return svc.add_comment(&json!({ "taskId": card.id, "author": BY, "kind": "service", "once": true, "content": content }));
+    };
+    let missing = p.spent_with_work(attempts, cap, work, reason);
+    svc.add_comment(&json!({ "taskId": card.id, "author": BY, "kind": "service", "content": missing }))?;
+    svc.update(&json!({ "taskId": card.id, "actor": "agent", "by": BY, "patch": { "status": "review", "humanAsk": missing }, "statusReason": missing, "systemAction": { "reason": "backlog_triage" } }))
+}
+
 /// What a verdict was given on, as the row reads now.
 fn stamp(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     db.query_row(
@@ -305,7 +341,10 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
             (SELECT b.id FROM task_dependencies d JOIN tasks b ON b.id = d.blocker_id WHERE d.task_id = t.id AND b.status != 'done' AND b.archived = 0 LIMIT 1) AS blockedBy, t.parent_task_id AS parentTaskId,
             EXISTS (SELECT 1 FROM task_comments w WHERE w.task_id = t.id AND w.author = ?1 AND (w.content LIKE ?2 OR w.content LIKE ?3)) AS waitsForPerson,
             MAX(t.created_at, COALESCE((SELECT MAX(c.created_at) FROM task_comments c WHERE c.task_id = t.id AND c.author != ?4), ''),
-                COALESCE((SELECT e.edited_at FROM task_text_edits e WHERE e.task_id = t.id), '')) AS quietSince
+                COALESCE((SELECT e.edited_at FROM task_text_edits e WHERE e.task_id = t.id), '')) AS quietSince,
+            COALESCE(t.dispatch_attempts, 0) AS attempts,
+            COALESCE((SELECT s.dispatch_retry_cap FROM board_settings s WHERE s.project_id = t.project_id), 2) AS retryCap,
+            COALESCE(NULLIF(t.delivery_branch, ''), NULLIF(t.prior_branch, ''), NULLIF(t.delivery_commit, '')) AS work
        FROM tasks t WHERE t.project_id = ?5 AND t.status = 'backlog' AND t.archived = 0
         AND t.wake_at IS NULL AND t.channel_topic_id IS NULL
         AND (?7 IS NULL OR t.id IN (SELECT value FROM json_each(?7)))
@@ -323,6 +362,9 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
                     parent: r.get(5)?,
                     waits_for_person: r.get::<_, i64>(6)? != 0,
                     quiet_since: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                    attempts: r.get(8)?,
+                    retry_cap: r.get(9)?,
+                    work: r.get(10)?,
                 })
             })
             .map_err(err)?;
@@ -369,6 +411,11 @@ pub fn triage_cards(db: &Connection, svc: &dyn Triage, board: &str, only: Option
                     svc.archive(&card.id)?;
                     svc.add_comment(&json!({ "taskId": card.id, "author": BY, "kind": "service", "content": p.archived(PARK_LIMIT_DAYS, &reason) }))?;
                     report.archived += 1;
+                    return Ok(());
+                }
+                if action == "todo" && card.spent() {
+                    hand_over_spent(svc, card, &reason, &p)?;
+                    report.ask += 1;
                     return Ok(());
                 }
                 apply(svc, &card.id, &action, &reason, &v, &p)?;
