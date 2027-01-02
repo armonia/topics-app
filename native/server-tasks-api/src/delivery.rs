@@ -234,6 +234,10 @@ mod tests {
 
     /// A card in progress on a chat, whose checks last `checks_ms` and come back red.
     fn api(checks_ms: u64, calls: Calls) -> TasksApi {
+        api_answering(checks_ms, calls, json!({ "ok": false, "comment": "bun test failed" }))
+    }
+
+    fn api_answering(checks_ms: u64, calls: Calls, outcome: Value) -> TasksApi {
         let call = move |name: &str, args: Vec<Value>| -> Answer {
             lock(&calls).push((name.to_string(), args.clone()));
             Ok(match name {
@@ -242,7 +246,7 @@ mod tests {
                 "svc_get" => json!({ "task": { "id": "t1", "projectId": "p", "status": "in_progress", "assignedTopicId": "chat", "labels": [] }, "comments": [] }),
                 "run_checks_gate" => {
                     std::thread::sleep(Duration::from_millis(checks_ms));
-                    json!({ "ok": false, "comment": "bun test failed" })
+                    outcome.clone()
                 }
                 "delivery_bounces" => json!(0),
                 "agent_barred" => json!(false),
@@ -262,8 +266,12 @@ mod tests {
     }
 
     fn until(calls: &Calls, name: &str) {
+        until_times(calls, name, 1);
+    }
+
+    fn until_times(calls: &Calls, name: &str, times: usize) {
         let from = Instant::now();
-        while !lock(calls).iter().any(|(n, _)| n == name) {
+        while count(calls, name) < times {
             assert!(from.elapsed() < Duration::from_secs(10), "{name} never asked");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -289,6 +297,27 @@ mod tests {
         let seen = lock(&calls);
         let note = seen.iter().find(|(n, _)| n == "svc_add_comment").expect("a note").1[0]["content"].as_str().unwrap_or("").to_string();
         assert!(note.starts_with(DELIVERY_REFUSED_NOTE) && note.contains("(1 di 3)") && note.contains("bun test failed") || note.starts_with(RED_BOUNCE_NOTE), "{note}");
+    }
+
+    /// What the gate answers for a CI with no outcome is a pass: the card goes on, whoever delivered it stays asleep.
+    /// @covers KANBAN-15
+    #[test]
+    fn three_deliveries_let_through_wake_nobody_and_a_red_is_the_first_of_three() {
+        let calls = Calls::default();
+        let passing = api_answering(300, calls.clone(), json!({ "ok": true, "comment": "" }));
+        for delivery in 1..=3 {
+            assert_eq!(deliver(&passing).status, 202);
+            until_times(&calls, "settle_delivery", delivery);
+        }
+        for silent in ["dispatcher_resume", "svc_add_comment", "svc_release"] {
+            assert_eq!(count(&calls, silent), 0, "{silent}");
+        }
+
+        deliver(&api(300, calls.clone()));
+        until(&calls, "dispatcher_resume");
+        let seen = lock(&calls);
+        let note = &seen.iter().find(|(n, _)| n == "svc_add_comment").expect("a note").1[0]["content"];
+        assert!(note.as_str().is_some_and(|n| n.starts_with(RED_BOUNCE_NOTE) && n.contains("(1 di 3)")), "{note}"); // allow-italian: note on the card
     }
 
     #[test]

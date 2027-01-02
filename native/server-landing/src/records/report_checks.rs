@@ -121,6 +121,7 @@ struct Patterns {
     extension_list: Regex,
     symbol: Regex,
     blocked: Regex,
+    branch: Regex,
 }
 
 static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
@@ -147,6 +148,10 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
     symbol: pattern(r"`([A-Za-z_][0-9A-Za-z_]{2,})`"),
     blocked: pattern(
         r"(?i-u:bloccat[ao])[{S}]+(?i-u:su|da)[{S}]+(?i-u:questa|quest')|(?i-u:blocked)[{S}]+(?i-u:on|by)[{S}]+(?i-u:this)",
+    ),
+    // «branch» and its name, a few words later: in backticks, or told by its slash.
+    branch: pattern(
+        r"(?-u:\b)(?i-u:ram[oi]|branch(?:es)?)(?-u:\b)[^\n`/]{0,24}?(?:`([0-9A-Za-z][0-9A-Za-z_./\-]*)`|[{S}*:]([0-9A-Za-z][0-9A-Za-z_.\-]*/[0-9A-Za-z_./\-]*[0-9A-Za-z_]))",
     ),
 });
 
@@ -327,6 +332,19 @@ pub fn git_questions(report: &str, known_ids: Option<&HashSet<String>>) -> GitQu
         cites_files: claims.iter().any(|c| matches!(c, Claim::File { .. })),
         symbols: symbols_of(&claims),
     }
+}
+
+/// The branches a report names. Only a branch that exists somewhere is judged, so a
+/// word read by mistake accuses nobody.
+pub fn cited_branches(report: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for m in PATTERNS.branch.captures_iter(report) {
+        let Some(name) = m.get(1).or_else(|| m.get(2)).map(|name| name.as_str().to_string()) else { continue };
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 /// The card ids of "card X ... blocked on this" sentences the board denies.
@@ -533,8 +551,12 @@ pub fn unpublished_refusal(reports: &[String], probe: &dyn RepoProbe, known_ids:
         return None;
     }
     lines.truncate(3);
-    let found = lines.join("; ");
-    Some(format!("{found}. Then set status='review' again; if you cannot publish it, ask the person with options."))
+    Some(publish_first(&lines.join("; ")))
+}
+
+/// The refusal of a delivery whose work nobody else can read.
+pub(crate) fn publish_first(found: &str) -> String {
+    format!("{found}. Then set status='review' again; if you cannot publish it, ask the person with options.")
 }
 
 #[cfg(test)]
@@ -613,6 +635,14 @@ mod tests {
         assert_eq!(unpublished_refusal(&reports, &off(false), None), None);
         // A silent origin leaves no off-main answer at all.
         assert_eq!(unpublished_refusal(&reports, &Fake::default(), None), None);
+    }
+
+    #[test]
+    fn a_branch_is_read_by_its_name_alone() {
+        let all = |report: &str| cited_branches(report).join(" ");
+        assert_eq!(all("sul ramo locale `topics/lato-destro` di Darkroom"), "topics/lato-destro"); // allow-italian: a delivery
+        assert_eq!(all("**Ramo:** `fix-login`. Un altro ramo topics/a_b.c, e il branch topics/x."), "fix-login topics/a_b.c topics/x"); // allow-italian: a delivery
+        assert_eq!(all("il ramo locale non è unito; vedi `src/a.ts` e topics/x"), ""); // allow-italian: a delivery
     }
 
     #[test]

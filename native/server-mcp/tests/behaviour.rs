@@ -294,6 +294,30 @@ async fn the_poll_loops_have_an_end() {
     assert_eq!(*beats.lock().unwrap(), vec![Some(1), Some(2), Some(3)]);
 }
 
+/// @covers KANBAN-08
+#[tokio::test]
+async fn a_step_put_in_todo_under_an_idle_parent_says_it_will_not_start() {
+    const CHILD: &str = r#"{"id":"c","text":"step","status":"todo","parentTaskId":"p"}"#;
+    let create = json!({ "text": "step", "parent_task_id": "p", "wait_reason": "CI", "wait_minutes": 5 });
+    let update = json!({ "task_id": "c", "status": "todo" });
+    for (tool, args) in [("create_task", &create), ("update_task", &update), ("update_global_task", &update)] {
+        for parent in [r#"{"task":{"id":"p","status":"backlog"}}"#, r#"{"task":{"id":"p","status":"review"}}"#] {
+            let (url, ..) = serve(vec![Reply::Json(200, CHILD), Reply::Json(200, parent)]).await;
+            let (failed, text) = text_of(&bridge(url), tool, args.clone()).await;
+            assert!(!failed && text.contains("will NOT start by itself") && text.contains("blockedByTaskIds"), "{tool}: {text}");
+        }
+        for silent in [Reply::Json(200, r#"{"task":{"id":"p","status":"in_progress"}}"#), Reply::Json(500, "{}")] {
+            let (url, ..) = serve(vec![Reply::Json(200, CHILD), silent]).await;
+            let (failed, text) = text_of(&bridge(url), tool, args.clone()).await;
+            assert!(!failed && !text.contains("WARNING"), "{tool}: {text}");
+        }
+    }
+    // A card of its own asks nothing more.
+    let (url, _, asked) = serve(vec![Reply::Json(200, r#"{"id":"c","text":"step","status":"todo","parentTaskId":null}"#)]).await;
+    assert!(!text_of(&bridge(url), "update_task", update).await.1.contains("WARNING"));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn a_delivery_still_being_gated_does_not_hold_the_agent() {
     let (url, _, _) = serve(vec![Reply::Json(202, r#"{"pending":true,"wakes":true}"#)]).await;

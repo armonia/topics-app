@@ -217,7 +217,7 @@ fn sight_ok_hold(env: &Env, got: &Value, task_id: &str, delegation_project: Opti
     let found: RefCell<Option<sight::DelegatedSightOk>> = RefCell::new(None);
     let delegate = || {
         let given = sight::delegated_sight_of_card(&Authors, &hold);
-        *found.borrow_mut() = given.clone();
+        *found.borrow_mut() = given.clone().ok();
         given
     };
     let brief = format!("{}\n{}", task.text, task.description.as_deref().unwrap_or_default());

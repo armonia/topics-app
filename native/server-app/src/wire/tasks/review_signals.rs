@@ -61,7 +61,7 @@ impl Board {
     pub(super) fn sight_was_given(&self, got: &Value) -> bool {
         let Some(review) = self.find::<ReviewHost>() else { return false };
         match serde_json::from_value::<evidence::HoldCard>(got.clone()) {
-            Ok(card) => evidence::delegated_sight_of_card(&*review, &card).is_some(),
+            Ok(card) => evidence::delegated_sight_of_card(&*review, &card).is_ok(),
             Err(error) => {
                 eprintln!("[review-place] the sight ok could not be read: {error}");
                 false

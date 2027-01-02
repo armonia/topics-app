@@ -589,7 +589,10 @@ nell'albero del dettaglio del padre e nel contatore di card (`↳ fatti/totali`)
 detail SHALL mostrare i sottotask come **albero** (espansione lazy, profondità
 illimitata) con quick-add e navigazione padre↔figlio. Il dispatcher NON SHALL mai
 claimare uno step come task indipendente (un sottotask in `todo` non accoda niente e
-non mostra chip): il lavoro di uno step appartiene all'agent del suo root.
+non mostra chip): il lavoro di uno step appartiene all'agent del suo root. Quando un
+agent mette in `todo` uno step il cui padre non è in lavorazione, la risposta di
+`create_task` e `update_task` SHALL dire che non partirà da solo, perché, e che per
+l'ordine fra card autonome c'è `blockedByTaskIds`.
 
 I sottotask del task assegnato a un agent sono la sua **checklist di step**: l'agent
 dispatched SHALL crearli come piano visibile e SHALL poterli marcare `done` lui stesso
@@ -604,6 +607,11 @@ commentare lo step specifico). Un commento umano su un task il cui root di dispa
 SHALL ri-kickare lo stesso agent con il testo e il riferimento allo step — stessa
 semantica della risposta sul task principale: la risposta specifica non è mai un
 commento passivo mentre il chip dice "serve te".
+
+#### Scenario: uno step in Todo col padre fermo
+- **GIVEN** uno step il cui padre è in backlog, in todo, in review o chiuso
+- **WHEN** un agent lo mette in `todo`
+- **THEN** la risposta dello strumento avvisa che non partirà e nomina `blockedByTaskIds`; col padre in lavorazione non aggiunge niente
 
 #### Scenario: gli step non sono card
 - **GIVEN** un task con sottotask
@@ -1369,7 +1377,14 @@ errore.
 - **THEN** la consegna SHALL entrare in review con lo stato `unknown` e una nota che dice che il verdetto lo dà il gruppo di merge, che rifà la suite su main più la card
 - **AND** il cancello NON SHALL riallineare la consegna su main prima dei check, perché lo fa il gruppo di merge
 - **AND** un rosso misurato, un comando locale scaduto o mai partito, o un elenco di esiti più corto SHALL rimandarla all'agente come oggi
-- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare e rimandare come oggi
+- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare prima dei check
+
+#### Scenario: un giro di GitHub annullato non è un rosso
+- **GIVEN** una consegna coi comandi locali verdi, e una riga `github-ci:*` «non misurata» perché il giro su quel commit è stato annullato o è finito senza verdetto, con la merge queue in qualunque stato
+- **WHEN** il cancello pre-review dà il verdetto, anche tre volte di fila
+- **THEN** la card SHALL entrare in review con lo stato `unknown` e una nota che dice che la CI non ha dato esito, e il test pesante NON SHALL partire
+- **AND** l'agente NON SHALL essere svegliato e NON SHALL contarsi un tentativo; un rosso misurato SHALL tornare all'agente e contare
+- **AND** una riga non misurata senza nessun giro dietro (ramo senza commit propri, pull request in conflitto) SHALL rimandarla all'agente, e KANBAN-SAME-RED-01 SHALL valere come prima
 
 ### Requirement: KANBAN-16 — Un task pesante aspetta il carico NOSTRO, e non aspetta per sempre
 

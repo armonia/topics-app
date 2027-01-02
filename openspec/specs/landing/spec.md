@@ -998,7 +998,7 @@ non è in review o non sta sulla board della chat che ha fatto la domanda.
 
 ### Requirement: LAND-25 — L'ok a vista lo può dare il revisore indipendente, se una persona lo ha permesso
 
-Una board ha l'impostazione `delegateSightOk`, spenta di default, che solo una persona accende. Con l'impostazione accesa una card UI supera il gate dell'ok a vista quando il thread ha insieme: un verdetto «unire» di un revisore con firma d'agente reale e diversa da chi ha consegnato, e prove visive allegate. Resta in review se il brief o il revisore chiedono l'occhio umano. Ogni chiusura delegata lascia una nota sulla card ed è elencata da `GET /api/boards/:projectId/delegated-sight-oks`.
+Una board ha l'impostazione `delegateSightOk`, spenta di default, che solo una persona accende. Con l'impostazione accesa una card UI supera il gate dell'ok a vista quando il thread ha insieme: un verdetto «unire» di un revisore con firma d'agente reale e diversa da chi ha consegnato, e prove visive allegate. Resta in review se il brief o il revisore chiedono l'occhio umano. Il rifiuto SHALL dire quale condizione manca (commit consegnato, controlli verdi, verdetto dopo l'ingresso in review, firma diversa da chi ha consegnato, verdetto «unire», prova riconosciuta con l'elenco di ciò che vale), e SHALL mandare a una persona solo quando è chiesto l'occhio umano; a interruttore spento il testo resta quello che chiede l'ok di una persona. Ogni chiusura delegata lascia una nota sulla card ed è elencata da `GET /api/boards/:projectId/delegated-sight-oks`.
 
 #### Scenario: interruttore spento
 - **GIVEN** una card UI in review e un verdetto «unire» di un agente
@@ -1014,6 +1014,11 @@ Una board ha l'impostazione `delegateSightOk`, spenta di default, che solo una p
 - **GIVEN** l'interruttore acceso e il verdetto scritto dalla firma di chi ha consegnato
 - **WHEN** parte il land
 - **THEN** la richiesta SHALL essere rifiutata con 409
+
+#### Scenario: verdetto con una prova che non vale
+- **GIVEN** l'interruttore acceso e un revisore indipendente con verdetto «unire» e solo un `.svg` allegato
+- **WHEN** parte il land
+- **THEN** il 409 SHALL dire che manca una prova riconosciuta ed elencare quelle che valgono, senza chiedere una persona
 
 #### Scenario: un agente accende l'interruttore
 - **WHEN** una richiesta con credenziale d'agente cambia `delegateSightOk`
