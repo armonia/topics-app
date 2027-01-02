@@ -78,14 +78,14 @@ describe('the leading-glyph column of the sidebar', () => {
     expect(projectGlyphSlotShown('probing')).toBe(false);
 
     // And the project row actually goes through that rule: the slot lives in
-    // its own component, gated on the store's answer, and TopicTree draws
+    // its own component, gated on the store's answer, and the project's header draws
     // that component instead of an unconditional box.
     const slot = source('ProjectGlyphSlot.tsx');
     expect(slot.includes('projectGlyphSlotShown(status)'), 'ProjectGlyphSlot.tsx must gate its box on projectGlyphSlotShown').toBe(true);
-    expect(source('TopicTree.tsx').includes('<ProjectGlyphSlot'), 'TopicTree.tsx must draw the favicon through ProjectGlyphSlot').toBe(true);
+    expect(source('ProjectRowHead.tsx').includes('<ProjectGlyphSlot'), 'ProjectRowHead.tsx must draw the favicon through ProjectGlyphSlot').toBe(true);
     expect(
-      (source('TopicTree.tsx').match(/data-row-glyph-slot="favicon"/g) ?? []).length,
-      'no unconditional favicon box may be left in TopicTree.tsx',
+      (source('ProjectRowHead.tsx').match(/data-row-glyph-slot="favicon"/g) ?? []).length,
+      'no unconditional favicon box may be left in ProjectRowHead.tsx',
     ).toBe(0);
   });
 

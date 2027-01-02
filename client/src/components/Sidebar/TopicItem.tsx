@@ -53,6 +53,7 @@ import { topicColorInk } from '@/lib/topicColor';
 import type { WorktreeLabel } from '@/lib/sidebarWorktrees';
 import { ROW_EXIT_ATTR, topicRowExitKey } from '@/lib/rowExit';
 import { RenameField } from '@/components/Shared/RenameField';
+import { sameJsonValue } from '@/lib/sameJsonValue';
 import { endInlineRename, useInlineRename } from '@/state/inlineRename';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
@@ -708,4 +709,4 @@ export const TopicItem = memo(function TopicItem({
       )}
     </div>
   );
-});
+}, sameJsonValue);

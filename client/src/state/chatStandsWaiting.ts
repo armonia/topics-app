@@ -9,7 +9,7 @@ import type { CloseState } from '../../../shared/close-state';
 import { useOwnerName } from '../hooks/useOwnerName';
 import { useLocale, useT } from '../hooks/useT';
 import type { BoardTask } from '../lib/board';
-import { useBoardTasks } from '../lib/boardTasksStore';
+import { useBoardTasksSelect } from '../lib/boardTasksStore';
 import { isAwaitedCard } from '../lib/taskCardState';
 import { runsCommand } from './backgroundWork';
 import { saidOf, saidWords, type Said } from './chatSaid';
@@ -70,7 +70,7 @@ export function useStandsWaiting(topicId: string | undefined): boolean {
   const tasks = useTopicBackgroundTasks(topicId);
   const agents = useAgentsAtWork(topicId);
   const state = useCloseState(id);
-  const sent = waitsForCard(useBoardTasks(), id, state);
+  const sent = useBoardTasksSelect((board) => waitsForCard(board, id, state));
   const asksOwner = askOfOwner(state, useOwnerName()) !== null;
   return !!topicId && standsWaiting({ turnOpen, inProgress, tasks, agents, state, sent, asksOwner });
 }

@@ -3,13 +3,13 @@ import { openChatWithQuestions } from '../../state/chatQuestions';
 import { RowSign } from './RowEnd';
 import { allGoing, wantingState, wantingWords } from './rowTotals';
 import { useAsked } from './useChatCounts';
-import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
+import type { RowState } from '../../lib/rowState';
+import type { ProjectRowSignals } from './useProjectRowState';
 
 /** How many rows of a project have something for the person, in the most urgent colour, one step after its name, and how many of them work. */
-export function ProjectRowSign({ signals, atWork }: { signals: ProjectRowSignals; atWork: number }) {
+export function ProjectRowSign({ signals, state, atWork }: { signals: ProjectRowSignals; state: RowState; atWork: number }) {
   const tr = useT();
   const { here, wanting, folded } = signals;
-  const state = useProjectRowState(signals);
   const { first } = useAsked(here);
   const most = wantingState(wanting);
   const words = wantingWords(tr, wanting);
