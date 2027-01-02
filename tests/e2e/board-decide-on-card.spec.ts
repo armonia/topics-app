@@ -202,6 +202,34 @@ test("the scene of the study keeps four whole cards on a computer and three on a
   }
 });
 
+test("a press the column moves away from answers nothing and does not open the card", async ({ browser, request }) => {
+  scene = await seedDecideScene(request, browser, ["theme", "export"]);
+  const { context, page } = await open(browser, SIZES[2]);
+  try {
+    const approve = answer(page, "export", "Approva");
+    await approve.scrollIntoViewIfNeeded();
+    const box = (await approve.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    // The card slides down by little more than its button: the pointer is left on the card, above it.
+    const drop = Math.round(box.height / 2) + 6;
+    await card(page, "export").evaluate((el, px) => { (el as HTMLElement).style.translate = `0 ${px}px`; }, drop);
+    const under = () => card(page, "export").evaluate((el, [px, py]) => {
+      const hit = document.elementFromPoint(px, py);
+      return { card: el.contains(hit), command: !!hit?.closest("button") };
+    }, [x, y] as const);
+    await expect.poll(under, { message: "control: on the card, beside the button" }).toEqual({ card: true, command: false });
+    await page.mouse.up();
+    // A whole press after it is heard, so the one before had its time.
+    await approve.click();
+    await expect(said(page, "export")).toContainText("parte tra");
+    await pageNeverOpened(page);
+    await card(page, "export").getByTestId("review-undo").click();
+    expect(await scene.status("export")).toBe("review");
+  } finally { await context.close(); }
+});
+
 test("the keys answer the card that has the focus, and show on it alone", async ({ browser, request }) => {
   scene = await seedDecideScene(request, browser, ["form", "digest", "disk", "export"]);
   const { context, page } = await open(browser, SIZES[2]);
