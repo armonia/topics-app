@@ -43,7 +43,9 @@ test.use({ video: VIDEO_ON });
 test.describe.configure({ timeout: 240_000 });
 
 const CHAT_PIECES = 30;
-const CARD_PIECES = 100;
+/** A minute of answer: the card is delivered by this test after the chat and the question, and on a slow machine a turn of
+ *  30 s had already ended undelivered, so the dispatcher rightly asked the card to go on: an attempt spent, and a false red. */
+const CARD_PIECES = 200;
 const PIECE_MS = 300;
 const NATIVE_MODEL = "claude-sonnet-5-5";
 
@@ -249,7 +251,10 @@ test("three native turns in flight survive a server restart, nothing redone and 
     test.info().annotations.push({ type: "restart-ms", description: String(backAfterMs) });
     expect(health.status, "the new server answers /__daemon/healthz").toBe(200);
     expect(health.body?.pid, "it is a new process").not.toBe(healthBefore.body?.pid);
-    expect(health.body?.losslessRestart, "the new server says a restart loses no turn").toBe(true);
+    // Asked again for a moment: while the dispatcher takes its card's turn up again the server says false, the safe side.
+    await expect.poll(async () => (await daemonHealth()).body?.losslessRestart, {
+      timeout: 3_000, intervals: [100], message: "the new server says a restart loses no turn",
+    }).toBe(true);
     expect(backAfterMs, "the server is back within 5 s of the SIGTERM").toBeLessThanOrEqual(5_000);
 
     // ── The chat: same row, every piece once, in order. ──
@@ -288,7 +293,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     });
     expect(delivered.ok(), await delivered.text()).toBeTruthy();
     await expect.poll(async () => (await cardPieces()).length, {
-      timeout: 60_000, intervals: [500], message: "the card's turn writes its whole answer",
+      timeout: 120_000, intervals: [500], message: "the card's turn writes its whole answer",
     }).toBeGreaterThanOrEqual(CARD_PIECES);
     expect(await cardPieces(), "the card's answer is whole, nothing written twice").toEqual(oneToN(CARD_PIECES));
     await expect.poll(async () => (await readTask(request, taskId!)).task.status, {
@@ -321,7 +326,7 @@ test("three native turns in flight survive a server restart, nothing redone and 
     const bootLines = bootLog.join("").split("\n");
     console.log(`[restart-loses-nothing] new server:\n${bootLines.filter((l) => /partial sweep|chat-reattach|reattach|ripres|native-detached/i.test(l)).map((l) => `  ${l.slice(0, 240)}`).join("\n")}`);
     console.log(`[restart-loses-nothing] rounds served: ${JSON.stringify([...served])}`);
-    expect(bootLog.join(""), "the boot closed no partial row").toContain("partial sweep: reset 0,");
+    expect(bootLog.join(""), "the boot closed no partial row").toContain("[ripresa] boot: 0 half-written row(s) closed, 3 chat(s) kept");
     await didascalia(page, "Nessun turno interrotto, nessun Riprova: il riavvio non si è visto");
     await beat(page, 1200);
   } finally {

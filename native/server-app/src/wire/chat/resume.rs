@@ -95,13 +95,15 @@ pub(crate) struct Resume {
     survivors: Mutex<Vec<Survivor>>,
     /// Their sessions, until each turn is over: no pass decides about them.
     reattaching: Mutex<HashSet<String>>,
+    /// Every session the broker still held at boot, those of the cards included.
+    outlived: Mutex<HashSet<String>>,
     /// Run once, when the first pass has given up what it gives up.
     after_decision: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Resume {
     pub(crate) fn new(app: Arc<App>, handle: Handle) -> Arc<Self> {
-        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default(), survivors: Mutex::default(), reattaching: Mutex::default(), after_decision: Mutex::default() })
+        Arc::new(Self { app, handle, sweeper: ResumeSweeper::default(), booted_at_ms: now_ms() as f64, boot_holds: Mutex::default(), in_line: Mutex::default(), survivors: Mutex::default(), reattaching: Mutex::default(), outlived: Mutex::default(), after_decision: Mutex::default() })
     }
 
     pub(super) fn app(&self) -> &Arc<App> {
@@ -110,6 +112,12 @@ impl Resume {
 
     pub(super) fn handle(&self) -> &Handle {
         &self.handle
+    }
+
+    /// A turn the last restart left in the broker and this server has not taken up yet, or is following.
+    /// Those of the cards are taken up by the dispatcher: until then only the boot hold stands for them.
+    pub(crate) fn is_kept_by_broker(&self, session_key: &str) -> bool {
+        lock(&self.reattaching).contains(session_key) || (lock(&self.boot_holds).contains(session_key) && lock(&self.outlived).contains(session_key))
     }
 
     fn hold_at_boot(&self, session_key: &str) {
@@ -162,6 +170,14 @@ impl Resume {
         resume_interrupted_turns(&self.sweeper, &sweep, Ceilings::default(), only);
     }
 
+    /// The resume's own verdict on a chat a restart cut (SUBAGENT-19): can a pass still send
+    /// its last turn again? Like [`Self::pass`], never on a runtime thread.
+    pub(crate) fn cut_turn_resumable(self: &Arc<Self>, session_key: &str) -> Result<bool, String> {
+        let db = open_connection(&self.app)?;
+        let sweep = Sweep { db: &db, host: &Host(self.clone()), blobs: &MessageColumns, notices: &CutNotices };
+        sweep.cut_turn_resumable(session_key, now_ms() as f64).map_err(|e| e.to_string())
+    }
+
     fn release_boot_hold(&self, session_key: &str) {
         if lock(&self.boot_holds).remove(session_key) {
             set_turn(&self.app, session_key, TurnSource::Boot, false);
@@ -185,6 +201,7 @@ impl Resume {
         // list every half-written row is kept (`boot/boot-sweeps.ts`).
         let half_written: HashSet<String> = sessions.into_iter().map(|(session, _)| session).collect();
         let (confirmed, may_live) = self.broker_sessions(&db, &half_written);
+        lock(&self.outlived).clone_from(&may_live);
         let kept = self.app.services.get::<KeptPartials>();
         let swept = kept.run_boot_partial_sweep(&db, confirmed, &may_live).map_err(|e| e.to_string())?;
         // Not without the list: a tool of a turn still running would read as interrupted.

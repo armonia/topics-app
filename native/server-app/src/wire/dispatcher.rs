@@ -20,6 +20,7 @@ use topics_server_core::{js, Ctx, Reply};
 use topics_server_dispatcher::api::Dispatch;
 use topics_server_dispatcher::engine::Handle;
 use topics_server_dispatcher::ports::HostPorts;
+use topics_server_providers::registry::Registry;
 use topics_server_shared::api::process_env;
 use topics_server_shared::server::human_hold_events::HumanHoldEvents;
 use topics_server_shared::server::quiet_mode::quiet_skip;
@@ -123,8 +124,6 @@ pub fn start(app: &Arc<App>) {
         eprintln!("[dispatcher] no runtime at start: no card will be launched");
         return;
     };
-    // `isActive` of the boot: the same answer the engine asks before a launch.
-    let host = DispatcherHost { app: app.clone() };
     let state = app.services.get::<engine_ports::EngineState>();
     let _ = state.runtime.set(runtime.clone());
     host_ports::set_main_runtime(runtime.clone());
@@ -161,13 +160,24 @@ pub fn start(app: &Arc<App>) {
         Some(held) => follow_resumed_projects(&held, handle.clone()),
         None => eprintln!("[dispatcher] not wired: server-chat::HeldTurns (a resumed project is picked up by the timers only)"),
     }
+}
 
+/// The cards the restart found at work, then the beat. Called once every area has started: a card whose
+/// engine is not registered yet reads as having no live turn, and its turn is asked again beside the one
+/// still running in the broker.
+pub(crate) fn resume_cards(app: &Arc<App>) {
+    let (Ok(runtime), Some(handle)) = (tokio::runtime::Handle::try_current(), app.services.find::<Handle>()) else { return };
     // A quiet copy works no card: not even the beat that would ask to.
     if quiet_skip("task dispatcher", &process_env()) {
         return;
     }
-    let app = app.clone();
+    let (app, host) = (app.clone(), DispatcherHost { app: app.clone() });
     runtime.spawn(async move {
+        let registry = app.services.find::<Registry>();
+        let ready = tokio::task::spawn_blocking(move || registry.is_none_or(|r| r.wait_booted(super::chat::PROVIDERS_BOOT))).await;
+        if !ready.unwrap_or(false) {
+            eprintln!("[dispatcher] the providers are still being registered after {} s: going on without them", super::chat::PROVIDERS_BOOT.as_secs());
+        }
         if host.is_active() {
             handle.reconcile(true).await;
         }

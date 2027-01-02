@@ -465,6 +465,14 @@ the chat, and SHALL close the pane in live clients on a remote close.
 - **AND** the four calls are still shown in the transcript, since only the second execution is removed
 - **AND** on a passthrough provider (`claude`, `openai`), whose tool surface the route itself registered, all four are dispatched
 
+#### Scenario: A provider on a key of its own ends its turn while the browser is still at work
+- **GIVEN** a chat on a passthrough provider, whose turn ends as soon as the model has asked for `browser_open`
+- **WHEN** the page answers after that end
+- **THEN** the answer is on that call, in the message of the turn that asked, and is still there after a reload
+
+> Tests: `native/server-app/src/wire/chat_api/turn/own_key_tests.rs` (the provider against a stand-in of its API),
+> `native/server-chat-api/src/bin/stream_driver/restart.rs` (the answer after the end).
+
 #### Scenario: An agent at the wheel is said by the tab, not by a veil over the page
 - **GIVEN** a mounted browser pane connected to its socket
 - **WHEN** `agent_active: true` is broadcast with an action
@@ -1557,6 +1565,10 @@ SHALL funzionare per uno stato salvato qui.
 Una memoria locale MANCANTE SHALL essere SEGNALATA, non taciuta: uno stato di
 accesso senza di essa somiglia a uno completo e non lo è.
 
+Il ripristino SHALL finire anche quando una pagina del sito tiene aperto il suo
+database, nella pane o in un'altra finestra, e la pane SHALL tornare sul sito già
+autenticata.
+
 Un nome sconosciuto SHALL valere NIENTE.
 
 La memoria locale salvata da una pane nativa SHALL appartenere solo all'origine
@@ -2641,7 +2653,10 @@ topic. La finestra SHALL stare in uno di questi stati:
 
 - **minimizzato**: flottante sopra l'area della topic, con dimensione predefinita,
   trascinabile e ridimensionabile da ogni bordo e angolo; la chat SHALL restare
-  larga e scorrere sotto;
+  larga. Se la persona non l'ha aperta adesso (ricarico, pagina aperta da un agente) NON SHALL
+  coprire il testo: va accanto, si stringe, o dove non c'è posto si riduce alla riga delle sue
+  pagine, che un clic riapre. Aperta o spostata a mano può coprire il testo finché non si chiude.
+  Una domanda che arriva dopo NON SHALL mai starle sotto (CHAT-WORK-01);
 - **espanso**: agganciata al lato destro dell'area della topic; la chat SHALL
   cedere lo spazio che la finestra occupa, e la larghezza SHALL regolarsi
   trascinando il bordo sinistro;

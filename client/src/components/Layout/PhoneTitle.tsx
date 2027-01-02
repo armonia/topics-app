@@ -92,7 +92,7 @@ export function PhoneProjectCrumb({ projectPath }: { projectPath: string }) {
     <span data-testid="cell-title-crumb" className="mr-1 flex flex-shrink-0 items-center">
       <BreadcrumbSegment
         label={getProjectLabel(projectPath)}
-        icon={<ProjectTabLead path={projectPath} onFill={false} titled />}
+        icon={<ProjectTabLead path={projectPath} onFill={false} />}
         menu={(close) => <ProjectChoices projectPath={projectPath} close={close} />}
         className="tap-expand-y flex h-8 w-8 items-center justify-center rounded-md"
       />

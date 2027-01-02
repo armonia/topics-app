@@ -2899,6 +2899,14 @@ principale è la norma.
 
 I plurali SHALL essere corretti: nessuna frase SHALL dire «uno … aperti».
 
+A wait for the machine SHALL keep the words it was first said with for five
+minutes while its motive stands: the figures in the sentence are of the moment,
+and the wait "by resources" moves between its motives seconds apart. The heat is a
+motive of its own and SHALL be said as it starts and dropped as it ends. A gap
+shorter than 90 s SHALL NOT take the reason off the card. Two reads of the board
+page with the same waits SHALL be the same bytes, so the second answers "not
+modified".
+
 #### Scenario: un pesante in volo
 - **GIVEN** un lavoro pesante in corso
 - **THEN** ogni card SHALL dirlo con la frase propria, senza coprire le proprie ragioni
@@ -6855,7 +6863,7 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+> Tests: `native/server-agents-around/src/services/work_ref_gate.rs`, `native/server-agents-around/tests/work_ref_declare.rs`, `native/server-app/src/wire/dispatcher/remote/e2e_tests.rs` (a delivery from a node, up to review).
 
 ### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with available memory short, or the kernel's pressure level
 

@@ -5,6 +5,7 @@
  * `ACP_SCRIPT` maps a method to its calls, and a call to its steps; the last
  * call repeats. `ACP_LOG` receives what the client sent, one line each.
  */
+import { spawnSync } from "node:child_process";
 import { appendFileSync, writeSync } from "node:fs";
 
 export type Step =
@@ -27,6 +28,18 @@ export function onLines(input: NodeJS.ReadableStream, each: (line: string) => vo
     buffer = lines.pop()!;
     lines.forEach(each);
   });
+}
+
+/**
+ * Linux copies the memory of a process killed by SIGSEGV before telling its parent: with a
+ * handler in `core_pattern` (apport, WSL) that took 12 to 86 seconds here, and the case
+ * measures who hears of the death, not the copy. A handler ignores a limit of 0; the kernel
+ * skips the copy only at a limit of exactly one byte (core(5), `RLIMIT_CORE`).
+ */
+function noCoreDump(): void {
+  if (process.platform !== "linux") return;
+  const set = spawnSync("prlimit", ["--pid", String(process.pid), "--core=1:"]);
+  if (set.status !== 0) console.error(`core dump not turned off: ${set.error?.message ?? set.stderr}`);
 }
 
 if (import.meta.main) {
@@ -60,7 +73,7 @@ if (import.meta.main) {
       else if ("stderr" in step) writeSync(2, step.stderr);
       else if ("sleep" in step) await Bun.sleep(step.sleep);
       else if ("exit" in step) process.exit(step.exit);
-      else if ("signal" in step) { process.kill(process.pid, step.signal); await Bun.sleep(5_000); }
+      else if ("signal" in step) { noCoreDump(); process.kill(process.pid, step.signal); await Bun.sleep(5_000); }
       else log({ env: Object.keys(process.env).map((k) => k.toUpperCase()).sort(), cwd: process.cwd() });
     }
   }

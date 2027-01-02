@@ -200,10 +200,13 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
     }
     let comment = |args: &Value| card_comment(ports, args);
     let mut ask_id = None;
+    // The row on screen, whichever leg opened it.
+    let mut shown_id = None;
     // A send confirmation of this session is waiting: this leg touches nothing.
     let mut held = ports.outbound_hold_of_session(sk);
     if !held {
         if let Ok(Some(routed)) = ports.route_ask_to_task_thread(sk, questions, &comment) {
+            shown_id = routed.ask_id.clone().filter(|id| !id.is_empty());
             if routed.created {
                 ask_id = routed.ask_id.filter(|id| !id.is_empty());
             }
@@ -217,7 +220,7 @@ pub async fn ask_user<P: PermissionPorts>(ports: &P, sk: &str, body: &Value) -> 
     }
     match ports.wait_for_answer(sk, leg, ports.question_texts(&call)).await {
         Ok(answers) => {
-            if let Some(id) = &ask_id {
+            if let Some(id) = &shown_id {
                 ports.clear_routed_ask(id);
             }
             ports.end_ask(sk);

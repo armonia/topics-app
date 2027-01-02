@@ -157,6 +157,10 @@ impl FakeNode {
 
     /// Commits on a branch over origin's main and keeps it as the run's delivery.
     fn deliver(&self, folder: &Path) -> (String, String) {
+        self.deliver_of(folder, "done.txt", "done on the node\n", "work of the node\n\nChange: internal")
+    }
+
+    fn deliver_of(&self, folder: &Path, file: &str, text: &str, message: &str) -> (String, String) {
         let clone = folder.join("node-checkout");
         git(folder, &["clone", "-q", "origin.git", "node-checkout"]);
         git(&clone, &["config", "user.name", "Sam Rossi"]);
@@ -164,9 +168,9 @@ impl FakeNode {
         let base = git(&clone, &["rev-parse", "HEAD"]);
         let branch = "topics/from-node".to_string();
         git(&clone, &["checkout", "-qb", &branch]);
-        std::fs::write(clone.join("done.txt"), "done on the node\n").unwrap();
-        git(&clone, &["add", "done.txt"]);
-        git(&clone, &["commit", "-qm", "work of the node\n\nChange: internal"]);
+        std::fs::write(clone.join(file), text).unwrap();
+        git(&clone, &["add", file]);
+        git(&clone, &["commit", "-qm", message]);
         let commit = git(&clone, &["rev-parse", "HEAD"]);
         git(&clone, &["bundle", "create", "-q", "../run.bundle", &format!("{base}..{branch}")]);
         let bundle = std::fs::read(folder.join("run.bundle")).unwrap();
@@ -433,4 +437,58 @@ fn dispatch_capacity_lists_the_nodes() {
     let nodes = world.engine.as_ref().unwrap().node_status();
     let names: Vec<&str> = nodes.iter().filter_map(|n| n["name"].as_str()).filter(|n| n.starts_with("pc-")).collect();
     assert_eq!(names.len(), 3, "{nodes:?}");
+}
+
+/// A project whose CI asks every branch for its requirement, and a stand-in of the
+/// check installed with the server: a trailer on the branch is all it wants.
+fn asks_for_the_requirement(world: &World) {
+    let (root, project) = (&world.folder.0, world.folder.0.join("project"));
+    let cli = root.join("node_modules/@armonia-io/spec-flow");
+    for dir in [&cli, &project.join(".github/workflows"), &project.join("openspec/specs")] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(cli.join("package.json"), r#"{ "bin": "check.js" }"#).unwrap();
+    let check = r#"const base = process.argv[process.argv.indexOf("--base") + 1];
+const said = require("node:child_process").execFileSync("git", ["log", "--format=%B", `${base}..HEAD`]).toString();
+if (!/^(Req|Change): \S+$/m.test(said)) { console.error("no commit says its requirement"); process.exit(1); }
+"#;
+    std::fs::write(cli.join("check.js"), check).unwrap();
+    std::fs::write(project.join(".github/workflows/ci.yml"), "run: spec-flow check-work-ref\n").unwrap();
+    std::fs::write(project.join("openspec/specs/demo.md"), demo_spec("It SHALL be.")).unwrap();
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "the spec"]);
+    git(&project, &["push", "-q", "origin", "HEAD:main"]);
+}
+
+fn demo_spec(one: &str) -> String {
+    format!("### Requirement: DEMO-01 - A thing\n\n{one}\n\n### Requirement: DEMO-02 - Another\n\nIt SHALL be too.\n")
+}
+
+/// The branch changes one requirement and no commit says which: the board says it, and
+/// the agent is not sent back for a line.
+///
+/// @covers KANBAN-WORK-REF-01
+#[test]
+fn a_delivery_that_speaks_for_one_requirement_enters_review_with_the_boards_own_trailer() {
+    if Command::new("bun").arg("--version").output().is_err() {
+        assert_ne!(std::env::var("TOPICS_PARITY_REQUIRED").as_deref(), Ok("1"), "bun is required here");
+        return eprintln!("skipped: no bun");
+    }
+    let node = FakeNode::start(Mode::Works);
+    let world = World::new(&[("pc", &node)]);
+    asks_for_the_requirement(&world);
+    world.until("launch on the node", |w| !node.creates().is_empty() && w.card()["status"] == "in_progress");
+    let (branch, commit) = node.deliver_of(&world.folder.0, "openspec/specs/demo.md", &demo_spec("It SHALL be twice."), "work of the node");
+    world.until("delivery", |w| {
+        assert_eq!(said(w, "Consegna dal nodo non entrata in review"), 0, "sent back to its agent: {:#?}", w.thread());
+        w.card()["status"] == "review"
+    });
+    let project = world.folder.0.join("project");
+    let tip = git(&project, &["rev-parse", &branch]);
+    assert_eq!(git(&project, &["rev-parse", &format!("{branch}~1")]), commit, "one commit more than the node's");
+    assert!(git(&project, &["log", "-1", "--format=%B", &branch]).ends_with("Req: DEMO-01"));
+    assert_eq!(git(&project, &["diff", "--name-only", &commit, &branch]), "", "the board changes no file");
+    assert_eq!(world.card()["deliveryCommit"], tip.as_str(), "{}", world.card());
+    assert_eq!(git(&world.folder.0.join("origin.git"), &["rev-parse", &branch]), tip, "what is reviewed is on origin");
+    assert_eq!(node.creates().len(), 1, "no second run");
 }

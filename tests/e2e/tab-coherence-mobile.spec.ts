@@ -33,7 +33,8 @@ const BASE = E2E_BASE;
 
 interface Profilo {
   paddingLeft: string;
-  paddingRight: string;
+  /** Where the content ends on the right, in the page. */
+  contentEnd: number;
   borderRadius: string;
   fondo: string;
   dipinge: boolean;
@@ -109,7 +110,8 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
         }
         const ns = nome ? getComputedStyle(nome) : cs;
         return {
-          paddingLeft: cs.paddingLeft, paddingRight: cs.paddingRight,
+          paddingLeft: cs.paddingLeft,
+          contentEnd: el.getBoundingClientRect().right - parseFloat(cs.paddingRight),
           borderRadius: cs.borderRadius, fondo: fondo(el),
           dipinge: cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent",
           corpo: ns.fontSize, peso: ns.fontWeight,
@@ -143,7 +145,9 @@ test.describe("Le tre facce di una tab, sullo schermo dove collassano in una", (
     // L'incasso orizzontale: ROW_PX, «l'incasso canonico di una riga di
     // contenuto», su entrambe.
     expect(tessera.paddingLeft).toBe(riga.paddingLeft);
-    expect(tessera.paddingRight).toBe(riga.paddingRight);
+    // On the right the LINE is shared, not the number: a row inside a folder's
+    // shell is narrower, and its padding gives that back (TOPIC-FOLDER-04).
+    expect(Math.abs(tessera.contentEnd - riga.contentEnd), `the content ends on one line: tile ${tessera.contentEnd}, row ${riga.contentEnd}`).toBeLessThanOrEqual(0.5);
     // Il corpo del nome. Il PESO no: sopra un fill di attenzione una riga passa
     // a semibold di proposito (on-fill ink), e legarlo qui renderebbe rosso un
     // comportamento voluto.

@@ -203,6 +203,8 @@ fn card_comments_for(svc: &TaskService, ids: &[String], last_words: &mut HashMap
                 let max = if i == chosen { CARD_COMMENT_CHARS } else { CARD_CONTEXT_CHARS };
                 let mut v = json!({ "author": c.author, "content": card_comment_content(&c.content, max), "kind": c.kind });
                 if !c.media.is_empty() && c.content.contains(QUESTION_FENCE) { v["media"] = json!(c.media) }
+                // A button drawn from this row says which question it answers.
+                if c.content.contains(QUESTION_FENCE) { v["id"] = json!(c.id) }
                 let optional = [
                     ("messageId", &c.message_id),
                     ("origin", &c.origin),

@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 import * as keys from "../../../shared/project-keys";
 import { parseTabRef, buildTabPath } from "../../../shared/tab-link";
 import { taskIdFromSegment } from "../../../shared/task-slug";
-import { cleanUp, driverWith, dump, home, keyOf, noise, pair, places, recorded, root, same, sameRows, stable } from "./g5-kit";
+import { cleanUp, driverWith, dump, home, keyOf, noise, pair, places, recorded, root, same, sameFolders, sameRows, stable } from "./g5-kit";
 import { bunShared } from "../../bun-shared";
 
 const spec = bunShared(import.meta.path, "spec-duplicate-ids");
@@ -723,6 +723,7 @@ describe("project path resolver", () => {
 
   places.cwd = process.cwd();
   places.gitCommon = resolve(execFileSync("git", ["rev-parse", "--git-common-dir"], { encoding: "utf8", env: gitEnv() }).trim());
+  places.checkout = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", env: gitEnv() }).trim();
 
   test("aliases, git facts, canonical project", async () => {
     for (const path of probes) {
@@ -755,7 +756,7 @@ describe("project path resolver", () => {
       await same(driver, "resolver.selectable", [path, "/u/ws", "/u", exists]);
     }
     for (const dir of [workspace, join(base, "nothing"), join(workspace, "marked/package.json")]) {
-      await same(driver, "resolver.scan", [dir]);
+      await sameFolders(driver, "resolver.scan", [dir]);
     }
     const registered = [[repo, "r"], [repo, "dup"], [join(workspace, "marked"), "m"]];
     const extra = [repo, "/a/b/", "/a/b", "rel", "", "/a/c/../d"];

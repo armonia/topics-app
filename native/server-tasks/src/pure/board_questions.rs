@@ -12,6 +12,8 @@ use super::comment_author::comment_author_label;
 use super::js_text::{collapse_spaces, pattern, trim};
 
 pub const DEPLOY_ACTION_LABEL: &str = "Deploya ora";
+/// The button of a send confirmation, lowercased.
+const CONFIRM_OPTION: &str = "conferma";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Question {
@@ -155,17 +157,44 @@ pub fn pending_question_comment(comments: &[ThreadRow]) -> Option<usize> {
     None
 }
 
-/// Whether `content` is a button of the question `answer_to` asked.
-pub fn pressed_a_dead_quick_reply(comments: &[ThreadRow], answer_to: &str, content: &str) -> bool {
-    let said = trim(content).to_lowercase();
-    if said.is_empty() || answer_to.is_empty() {
-        return false;
+/// Why a reply to `answer_to` must run nothing: the thread (`comments`, before
+/// that reply) waits on another question, or on none. `None` while it is the
+/// pending one, or when the reply runs nothing by itself.
+pub fn stale_answer(comments: &[ThreadRow], answer_to: &str, runs: bool) -> Option<&'static str> {
+    let waiting = pending_question_comment(comments).map(|i| comments[i].id.as_deref());
+    if !runs || waiting == Some(Some(answer_to)) {
+        return None;
     }
-    comments
+    Some(if waiting.is_some() { "superseded" } else { "answered" })
+}
+
+/// Whether `content` is a button of the block `id`.
+pub fn button_of(comments: &[ThreadRow], id: &str, content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    !said.is_empty() && comments
         .iter()
-        .find(|c| c.id.as_deref() == Some(answer_to))
+        .find(|c| c.id.as_deref() == Some(id))
         .and_then(|row| parse_question_block(&row.content))
         .is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+}
+
+/// Whether `content` is a button of the question the thread waits on.
+pub fn offers_pending(comments: &[ThreadRow], content: &str) -> bool {
+    let said = trim(content).to_lowercase();
+    pending_question(comments).is_some_and(|q| q.options.iter().any(|o| trim(o).to_lowercase() == said))
+}
+
+/// Whether `content` is a button of the question `answer_to` asked, which
+/// `comments` (the thread before that reply) no longer waits on. A block that
+/// confirms an action, and the board's own labels, are dead even while pending:
+/// the send gate writes that it gave up in a quiet row, which the thread skips.
+pub fn pressed_a_dead_quick_reply(comments: &[ThreadRow], answer_to: &str, content: &str) -> bool {
+    if !button_of(comments, answer_to, content) {
+        return false;
+    }
+    button_of(comments, answer_to, CONFIRM_OPTION)
+        || is_board_action_label(Some(trim(content)))
+        || !pending_question_comment(comments).is_some_and(|i| comments[i].id.as_deref() == Some(answer_to))
 }
 
 #[derive(Debug, Clone, Serialize)]

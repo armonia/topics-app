@@ -136,6 +136,8 @@ const CARD_IT: Dict = {
   'board.task.descChars': '{n} caratteri',
   'board.task.descMore': 'Mostra tutta',
   'board.task.descLess': 'Mostra meno',
+  'board.task.readAll': 'Leggi tutto',
+  'board.task.answersBelow': 'Risposte sotto: {n}',
   'board.task.barLabel': 'Finita quando',
   'board.task.barPlaceholder': 'Come si vede che è finita: un comando o una misura…',
   'board.task.editBarTitle': 'Clicca per modificare',
@@ -216,6 +218,8 @@ const CARD_IT: Dict = {
    * The agent asked and is standing still: that text is not one more direction
    * to read next turn, it is the line the turn restarts from.
    */
+  'board.task.questionSuperseded': 'Non è partito niente: hai risposto a una domanda superata da una più nuova',
+  'board.task.questionAnswered': 'Questa domanda ha già avuto risposta',
   'board.task.answerPlaceholder': "Rispondi alla domanda: l'agent riparte da qui.",
   'board.task.commentPlaceholder': 'Commenta: resta sulla card.',
   'board.task.workspaceLabel': 'Spazio di lavoro',

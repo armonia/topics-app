@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { MODAL_LAYER, MODAL_PANEL, MODAL_VEIL } from '../../lib/modalStyles';
 import { useExitGhost } from '../../lib/exitGhost';
+import { fieldDrawn } from '../../lib/fieldOnScreen';
 import { fieldDoors } from '../../lib/newTabLaunch';
 import { dropDraft, keptText, noteCleared } from '../../lib/newTabDraft';
 import { useMobile } from '../../hooks/useMobile';
@@ -31,6 +32,7 @@ export function FieldOver({ scope, projectPath, roots, onClose }: {
   // The field takes the caret itself, before the first paint.
   useModalDialog({ open: true, onClose, panelRef });
   useExitGhost(rootRef, true, 'modal');
+  useEffect(fieldDrawn, []);
   // It opens empty every time; undo in the field gives back what was in it.
   useEffect(() => () => { noteCleared(keptText(SEAT)); dropDraft(SEAT); }, []);
   const seat = useMemo(() => ({ paneId: SEAT, elsewhere: onClose }), [onClose]);

@@ -6,12 +6,13 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use topics_server_core::rusqlite::Connection;
-use topics_server_core::{js, Db};
+use topics_server_core::{background, js, Db};
 use topics_server_worktrees::cleanup::stand_in::{ScriptedHost, StandIn};
 use topics_server_worktrees::cleanup::*;
 use topics_server_worktrees::lifecycle::{read_lock_off_disk, ListedWorktree};
@@ -782,6 +783,64 @@ fn the_cap_frees_the_oldest_and_never_who_is_at_work() {
     assert_eq!(cap(busy, json!({})), (1, vec!["delete w2 branch=true foreign=false".to_owned()]));
     let working = json!({ "tasks": { "w": { "taskId": "t", "status": "in_progress" }, "w2": { "taskId": "u", "status": "in_progress" } } });
     assert_eq!(cap(host(json!({})), working), (0, vec![]));
+}
+
+/// Worktrees beside `w`, each with its row.
+fn more_rows(b: &Bench, names: &[&str]) -> Vec<Value> {
+    let more = names.iter().map(|name| {
+        let path = text(&b.root.join("app").join(name));
+        sh(&b.repo, &["worktree", "add", "-q", "-b", name, &path]);
+        row(b, json!({ "id": name, "absPath": path, "branchName": name }))
+    });
+    std::iter::once(row(b, json!({}))).chain(more).collect()
+}
+
+/// A lock put while the round let another go: the folder was free when the round began.
+/// @covers PERF-ROUNDS-01
+#[test]
+fn a_folder_is_judged_by_what_is_true_after_the_others_had_their_turn() {
+    let b = Bench::new();
+    let mut host = scripted(&b, json!({ "rows": more_rows(&b, &["next"]) }));
+    let (repo, next) = (b.repo.clone(), text(&b.root.join("app/next")));
+    host.meanwhile.0 = Some(Box::new(move || {
+        let (repo, next) = (repo.clone(), next.clone());
+        std::thread::spawn(move || {
+            let _turn = background::turn();
+            sh(&repo, &["worktree", "lock", "--reason", "mine, hands off", &next]);
+        });
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }));
+    let host = Arc::new(host);
+    let tasks = json!({ "tasks": { "w": { "taskId": "t", "status": "done" }, "next": { "taskId": "u", "status": "done" } } });
+    let runner = GcRunner::new(host.clone(), Arc::new(stand_in(tasks)), b.db());
+    let summary = background::in_turns(|| runner.run_worktree_gc()).expect("a pass");
+    assert_eq!(deletes(&host.taken()), ["delete w branch=true foreign=false"]);
+    assert_eq!(summary.sweep.kept_reasons, [("worktree bloccato da un altro (git worktree lock)".to_owned(), 1)]);
+}
+
+/// Over the cap for good: each folder is tried once, and not again at every birth and round for half an hour.
+/// @covers PERF-ROUNDS-01, PERF-IDLE-READS-01
+#[test]
+fn the_cap_lets_others_go_between_two_folders_and_tries_each_once() {
+    static LATER: AtomicI64 = AtomicI64::new(0);
+    let b = Bench::new();
+    let rows = more_rows(&b, &["two", "three", "four", "five", "six"]);
+    rows.iter().for_each(|r| commit(Path::new(r["absPath"].as_str().expect("path")), "own.txt"));
+    let host = Arc::new(scripted(&b, json!({ "rows": rows, "settings": { "abandonDays": 7, "gcForeign": "off", "maxPerProject": 1, "quarantineDays": 7 } })));
+    let tasks: serde_json::Map<String, Value> = ["w", "two", "three", "four", "five", "six"].map(|id| (id.to_owned(), json!({ "taskId": id, "status": "review" }))).into_iter().collect();
+    let runner = GcRunner::with_clock(host.clone(), Arc::new(stand_in(json!({ "tasks": tasks }))), b.db(), || js::now_ms() + LATER.load(SeqCst));
+    let tried = || host.taken().iter().filter(|a| a.contains("tenuti (di 1)")).count();
+    let mut first = 0;
+    std::thread::scope(|scope| {
+        let round = scope.spawn(|| background::in_turns(|| runner.enforce_cap(Some("p"))));
+        while { first += tried(); first == 0 && !round.is_finished() } {}
+        let _turn = background::turn();
+        first += tried();
+    });
+    assert!(first < 6 && first + tried() == 6, "{first} before the other went; each folder once");
+    assert!(runner.enforce_cap(Some("p")) == 0 && runner.run_worktree_gc().is_some_and(|s| s.sweep.kept == 6));
+    assert_eq!(tried(), 0, "kept a moment ago and asked again");
+    assert_eq!((LATER.store(31 * 60_000, SeqCst), runner.enforce_cap(Some("p")), tried()), ((), 0, 6));
 }
 
 // ---- the idle sweep ----

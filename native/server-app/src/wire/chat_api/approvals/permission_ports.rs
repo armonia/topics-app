@@ -411,8 +411,10 @@ impl PermissionPorts for Ports {
     }
 
     fn clear_routed_ask(&self, ask_id: &str) {
-        if let Some(asks) = self.routed_asks() {
-            asks.clear(ask_id);
+        let Some(asks) = self.routed_asks() else { return };
+        match self.board() {
+            Some(board) => off_runtime(|| asks.answered(&*board, ask_id)),
+            None => asks.clear(ask_id),
         }
     }
 

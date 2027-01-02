@@ -106,7 +106,8 @@ const SCENARIOS: Record<string, Scenario> = {
     [SERVER, [501, 1, 0, 1, "node site/server.js"], [502, 501, 0, 1, "node site/worker.js"], [503, 1, 0, 1, "sleep 30"], [600, 1, 0, 80, "/Applications/Topics.app/Contents/MacOS/Topics"], [700, 100, 0, 20, "vite"]],
     [SERVER, [501, 1, 4, 1, "node site/server.js"], [502, 501, 4, 1, "node site/worker.js"], [503, 1, 4, 1, "sleep 30"], [600, 1, 1, 80, "/Applications/Topics.app/Contents/MacOS/Topics"], [700, 100, 2, 20, "vite"]],
   ), { projectOf: { 501: "Site", 503: "Site" }, supervised: [501], unownedScripts: [700], startedAt: { 501: 900_000 } }),
-  "automations, running and orphaned": two(tables([SERVER, [302, 100, 0, 1, "node send.js"]], [SERVER, [302, 100, 4, 1, "node send.js"]], 20, [[[100, 0]], [[100, 3]]]), {
+  // 302 has counters of its own: a listed process without them is looked up on the real machine, where 302 may be anything.
+  "automations, running and orphaned": two(tables([SERVER, [302, 100, 0, 1, "node send.js"]], [SERVER, [302, 100, 4, 1, "node send.js"]], 20, [[[100, 0], [302, 0]], [[100, 3], [302, 0]]]), {
     jobs: [{ pid: 302, owner: { kind: "automation", name: "scheduled delivery" } }],
     ended: [job(303, { kind: "automation", name: "hook turn-end" }, 1), job(304, { kind: "card", taskId: "gone" }, 2)],
   }),

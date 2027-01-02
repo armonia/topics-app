@@ -37,6 +37,12 @@ Windows (`Ctrl+Shift+C`, perche' `CtrlShiftC` non si legge).
 - **THEN** the command palette opens as a dialog overlay
 - **AND** the search input is focused and ready for typing
 
+#### Scenario: The key pressed again as the palette opens
+- **GIVEN** the user pressed Cmd+K and the palette is not on screen yet
+- **WHEN** the user presses Cmd+K again
+- **THEN** the palette still opens, once
+- **AND** only a Cmd+K pressed with the palette in view closes it
+
 #### Scenario: Command palette has proper dialog semantics
 - **GIVEN** the command palette is open
 - **WHEN** the user inspects the overlay
