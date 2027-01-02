@@ -56,7 +56,7 @@ use topics_server_landing::history::task_landing_content_proof;
 use topics_server_landing::history::delivery_branch_ref::{self as branch_ref, resolve_delivery_branch, DeliveryBranchDeps, DeliveryBranchRef};
 use topics_server_landing::history::land_carry::{advance_live_checkout, photograph_work, precheck_live_checkout, AdvanceResult, RefusalCode};
 use topics_server_landing::history::land_merge_undo::{self, undo_land_merge};
-use topics_server_landing::history::merged_pr_proof::{fetch_merged_pull_requests, merged_pull_request_carries, BranchPullRequest, PullRequestState};
+use topics_server_landing::history::merged_pr_proof::{fetch_merged_pull_requests, fetch_merged_pull_requests_of_branches, merged_pull_request_carries, BranchPullRequest, PullRequestState};
 use topics_server_landing::history::publish_delivery_branch::PublishMemory;
 use topics_server_landing::history::Git;
 use topics_server_landing::ports::*;
@@ -663,17 +663,33 @@ impl BranchPorts for LandingHost {
     }
 }
 
+fn merged_pulls_from(pulls: Vec<BranchPullRequest>) -> Vec<trees::MergedPull> {
+    let merged = |pr: BranchPullRequest| {
+        let number = u64::try_from(pr.number?).ok()?;
+        Some(trees::MergedPull { number, merge_commit: pr.merge_commit, head_ref_oid: pr.head_ref_oid, into_default: pr.into_default == Some(true) })
+    };
+    pulls.into_iter().filter_map(merged).collect()
+}
+
 /// GitHub for the branches a squash merge leaves behind.
 impl MergedPullPorts for LandingHost {
     fn merged_pulls_of(&self, repo: &Path, branch: &str) -> Result<Vec<trees::MergedPull>, String> {
         let cwd = repo.to_string_lossy();
         let slug = self.repo(&cwd).map_err(|thrown| thrown.0)??;
         let pulls = fetch_merged_pull_requests(self.runner.as_ref(), &cwd, &slug, branch, timeouts::QUERY)?;
-        let merged = |pr: BranchPullRequest| {
-            let number = u64::try_from(pr.number?).ok()?;
-            Some(trees::MergedPull { number, merge_commit: pr.merge_commit, head_ref_oid: pr.head_ref_oid, into_default: pr.into_default == Some(true) })
-        };
-        Ok(pulls.into_iter().filter_map(merged).collect())
+        Ok(merged_pulls_from(pulls))
+    }
+    fn merged_pulls_of_each(&self, repo: &Path, branches: &[String]) -> topics_server_worktrees::ports::MergedPullsOfEach {
+        let cwd = repo.to_string_lossy();
+        let Ok(Ok(slug)) = self.repo(&cwd) else { return Default::default() };
+        match fetch_merged_pull_requests_of_branches(self.runner.as_ref(), &cwd, &slug, branches, timeouts::QUERY) {
+            Ok(each) => each.into_iter().map(|(branch, got)| (branch, got.map(merged_pulls_from))).collect(),
+            // Nothing learnt: every branch is then asked on its own, as before.
+            Err(why) => {
+                eprintln!("[worktree-gc] one lookup for {} branches of {slug} failed: {why}", branches.len());
+                Default::default()
+            }
+        }
     }
     fn merged_pulls(&self, repo: &Path) -> Result<trees::MergedPullsByBranch, String> {
         let cwd = repo.to_string_lossy();

@@ -455,6 +455,8 @@ const SETTINGS_EN = {
   'worktrees.count': '{n} worktrees',
   'worktrees.preview.open': 'Cleanup preview',
   'worktrees.preview.loading': 'Measuring folders…',
+  'worktrees.preview.checking': 'checking…',
+  'worktrees.preview.pending': 'Still checking {n} folders…',
   'worktrees.preview.failed': 'The preview is not available.',
   'worktrees.preview.summary': '{n} folders · outside the root: {foreign}',
   'worktrees.preview.summaryOne': '1 folder · outside the root: {foreign}',
