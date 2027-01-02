@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
 
-use super::outcome_wake::{CardFrame, Outcome};
+use super::outcome_wake::{parked_wait_note, CardFrame, Outcome};
 use super::text;
 use crate::api::{Result, TaskError};
 
@@ -125,6 +125,9 @@ fn hash_comment(content: &str) -> String {
 pub fn facts_of(f: &CardFrame, outcome: Outcome) -> Vec<String> {
     if matches!(outcome, Outcome::Done | Outcome::Failed) {
         return vec![outcome.name().into()];
+    }
+    if outcome == Outcome::Postponed {
+        return parked_wait_note(f).map(|note| format!("postponed:{}", hash_comment(note))).into_iter().collect();
     }
     let problem = land_problem_line(f);
     let land = (!problem.is_empty()).then(|| format!("land:{}", hash_comment(&problem)));

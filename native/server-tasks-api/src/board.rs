@@ -11,7 +11,7 @@ use crate::call::{
     either, field, flag, match_route, not_found, object, ok, param, refuse, reply, reply_text, revalidate, spread, status, str_of, string, strings, task_not_found, truthy,
     utf16_head, Call, Detached, Routed,
 };
-use crate::guards::{asked_on, checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch, said_as_question};
+use crate::guards::{asked_on, checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch, said_as_question, take_status_reason, with_status_reason};
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
@@ -1255,10 +1255,11 @@ fn get_card(call: &mut Call, project_id: &str, task_id: &str) -> Routed {
 }
 
 fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> Routed {
-    let body = call.body();
+    let mut body = call.body();
     if let Some(refusal) = reject_delivery_patch(&body) {
         return Ok(Some(refusal));
     }
+    let reason = take_status_reason(&mut body);
     let mut patch = match parse_patch(call, &body, Scope::Human, &Value::Null)? {
         Parsed::Patch(patch) => patch,
         Parsed::Refused(refusal) => return status(400, refusal),
@@ -1338,7 +1339,8 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
         let task = if patch.is_empty() {
             call.task(task_id, Some(project_id))?.ok_or_else(|| PortError::new("null is not an object"))?
         } else {
-            call.ports.svc_update(json!({ "taskId": task_id, "actor": "human", "by": board.signer, "projectId": project_id, "origin": board.origin, "patch": patch }))?
+            let input = json!({ "taskId": task_id, "actor": "human", "by": board.signer, "projectId": project_id, "origin": board.origin, "patch": patch });
+            call.ports.svc_update(with_status_reason(input, reason))?
         };
         let settled = if described { call.ports.settle_cure_card(json!(task_id))? } else { Value::Null };
         if !settled.is_null() {

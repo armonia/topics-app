@@ -121,6 +121,7 @@ impl Bridge {
         }
         if patch.contains_key("status") {
             copy(&mut patch, args, "summary", "summary", is_text);
+            copy(&mut patch, args, "reason", "reason", has_words);
         }
         copy(&mut patch, args, "human_ask", "humanAsk", is_text);
         copy(&mut patch, args, "human_ask_class", "human_ask_class", is_text);
@@ -497,7 +498,7 @@ impl Bridge {
             copy(&mut allowed, args, key, key, is_text);
         }
         copy_ask_fields(&mut allowed, args);
-        for key in ["bar", "source"] {
+        for key in ["bar", "source", "reason"] {
             copy(&mut allowed, args, key, key, is_text);
         }
         let out = self.update_task(&Value::Object(allowed), Some(self.global_task(id))).await?;

@@ -6,7 +6,7 @@ use topics_server_core::js;
 use topics_server_core::rusqlite::types::Value as Sql;
 use topics_server_core::rusqlite::{params_from_iter, ToSql};
 
-use super::{reread, sql_number, sql_text};
+use super::{parked::parked_child_raised_stall, parked_wait::Parking, reread, sql_number, sql_text};
 use crate::api::*;
 use crate::pure::board_base::{missing_review_card_fields, FORMER_UNRESOLVED_PROJECT_PARK_REASON, LEGACY_UNRESOLVED_PROJECT_PARK_REASON, PARKED_STOPPED, UNRESOLVED_PROJECT_PARK_REASON};
 use crate::pure::comment_author::recorded_actor;
@@ -92,41 +92,6 @@ fn assert_parent_valid(svc: &TaskService, task_id: &str, parent_id: &str) -> Res
         hops += 1;
     }
     Ok(())
-}
-
-/// `parkedChildRaisedStall`: a child stopped and the parent is left with nothing
-/// in flight. A notice never fails the move that raised it.
-fn parked_child_raised_stall(svc: &TaskService, parent_id: &str, child_id: &str, by: &str) {
-    let tell = || -> Result<()> {
-        let Some(parent) = get_task_row(svc, parent_id)? else { return Ok(()) };
-        if int(&parent, "archived") == Some(1) || text(&parent, "status").as_deref() == Some("done") {
-            return Ok(());
-        }
-        if !has_active_children(svc, parent_id)? || has_children_in_flight(svc, parent_id)? {
-            return Ok(());
-        }
-        if !super::has_live_turn(&parent) {
-            super::ask_parked_children(svc, parent_id, Some(by), false)?;
-            return Ok(());
-        }
-        let title = get_task_row(svc, child_id)?
-            .and_then(|r| truthy_text(&r, "text"))
-            .map_or_else(|| "un sottotask".to_string(), |t| format!("«{t}»"));
-        comments::add_comment(
-            svc,
-            &AddCommentArgs {
-                task_id: parent_id.into(),
-                author: "system".into(),
-                content: format!(
-                    "Sottotask fermo: {title}. Da qui in avanti non lo prende nessun dispatcher, \
-                     e questo task non si può chiudere con un sottotask aperto: a fine turno ti chiedo se rimetterlo in coda o archiviarlo."
-                ),
-                ..Default::default()
-            },
-        )?;
-        Ok(())
-    };
-    let _ = tell();
 }
 
 /// The `SET` list, in the order Bun builds it: of a column named twice SQLite
@@ -282,6 +247,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     let dispatch_state = text(&row, "dispatch_state");
     let chip = dispatch_state.as_deref();
 
+    let parking = Parking::read(args, &row, to)?;
     if let Some(to) = to {
         if !STATUSES.contains(&to) {
             return Err(invalid(format!("invalid status \"{to}\"")));
@@ -748,6 +714,7 @@ pub(crate) fn update(svc: &TaskService, args: &UpdateArgs) -> Result<Task> {
     }
     if let Some(to) = to.filter(|t| *t != current) {
         log_status(svc, task_id, &current, to, by, args.status_reason.as_deref(), origin);
+        parking.note(svc, &row);
     }
     if to == Some("review") {
         svc.ports.promote_review_preview(svc.db, task_id);
