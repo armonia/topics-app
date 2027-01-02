@@ -333,17 +333,29 @@ async fn a_cli_child_is_spawned_listed_driven_and_stopped() {
 }
 
 /// WORKTREE-14: the child gets the folder and the branch of a worktree of its own, or an error, never the parent's.
-/// «inherit» is the model the mother chat runs on, also when she runs on the default one.
+/// «inherit» with a profile that names no model is the model the mother chat runs on, also when she runs on the default
+/// one. With no profile it is the plain default, as the requirement says: Opus runs only when it is asked for.
 /// @covers SUBAGENT-08
 #[tokio::test(flavor = "multi_thread")]
 async fn a_child_that_inherits_runs_on_the_model_of_a_chat_that_pins_none() {
     let w = world("subagents-inherit");
+    let profiles = w.home.0.join(".claude").join("agents");
+    std::fs::create_dir_all(&profiles).expect("profiles");
+    std::fs::write(profiles.join("maker.md"), "---\nname: maker\ndescription: Makes what it is told.\n---\nMake it.\n").expect("profile");
     let topic = "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('mother00', 'm', 'm', 'topic:mother00', 'x', 'x')";
     w.subagents.inner.db.write(move |db| db.execute(topic, [])).await.expect("mother");
-    for (asked, model) in [(json!("inherit"), "claude-opus-4-8"), (Value::Null, "claude-sonnet-5-6")] {
+    let asks = [
+        (json!("inherit"), Some("maker"), "claude-opus-4-8"),
+        (json!("inherit"), None, "claude-sonnet-5-6"),
+        (Value::Null, None, "claude-sonnet-5-6"),
+    ];
+    for (asked, profile, model) in asks {
         let mut body = json!({ "prompt": "Say nothing.", "name": "child", "cwd": w.home.0.to_string_lossy(), "runtime": "claude-code" });
         if !asked.is_null() {
             body["model"] = asked;
+        }
+        if let Some(profile) = profile {
+            body["agent_type"] = profile.into();
         }
         let answer = w.ask(Verb::Spawn, "topic:mother00", "", body).await;
         assert_eq!((answer.status, &answer.body["model"]), (200, &json!(model)), "{}", answer.body);
