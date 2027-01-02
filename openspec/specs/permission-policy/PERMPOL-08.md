@@ -8,6 +8,8 @@ A ogni avvio il server SHALL riapplicare i divieti fissi, e SHALL NOT avviare un
 
 Un giro SHALL conservare l'azione con cui è partito, e i suoi nuovi tentativi SHALL mandare quella. Una riscrittura senza firma dell'azione, del progetto o della consegna SHALL chiudere i giri aperti (`cancelled`), con `ask` e con `auto`.
 
+Un lavoro dei canali arriva come lanciatore (`jarvis-channels cron-run <id>`, dalla cartella `/`): SHALL essere giudicato ciò che lancia, cioè `run` e `deliver` della definizione in `jobs.json`, letta dalla cartella dei canali di questo computer. Un comando segue le regole qui sopra; il prompt di un agente va al revisore sotto `review`; un esito diretto a un'altra persona che non sia il proprietario SHALL aspettare la persona, e lo stesso una definizione che non si legge. Il lanciatore di un altro eseguibile o di un'altra cartella SHALL essere giudicato come il comando che è. Se la definizione cambia, il server SHALL rigiudicare il lavoro (acceso o in attesa, mai uno spento dalla persona) e fino al nuovo giudizio SHALL NOT avviarlo. Una risposta che lascia il lavoro in attesa per il giudizio SHALL portare il motivo (`heldReason`), e i canali lo scrivono a chi l'ha creato.
+
 Un lavoro o una card accesi dalla persona, o esistenti prima di questa regola, SHALL continuare a partire senza essere giudicati dalla policy finché nessuno li tocca senza firma. Una modifica senza firma, anche del solo orario, SHALL seguire PERSON-SIG-16: con `ask`, e per una card sempre, li spegne in attesa della persona.
 
 #### Scenario: comando vietato
@@ -44,3 +46,8 @@ Un lavoro o una card accesi dalla persona, o esistenti prima di questa regola, S
 - **GIVEN** un lavoro ad agente che tiene la sua chat, con policy `auto-apply`
 - **WHEN** lo riscrive una chat con policy `ask`
 - **THEN** il giro successivo parte in una chat nuova con policy `ask`
+
+#### Scenario: lavoro dei canali
+- **GIVEN** `agentJobs` su `auto` e un lavoro dei canali
+- **WHEN** la definizione è innocua e l'esito va al proprietario, oppure contiene un comando vietato, oppure l'esito va a un'altra persona, oppure viene riscritta dopo
+- **THEN** rispettivamente nasce acceso con la prossima ora, riceve 403, aspetta la persona con il motivo, viene rigiudicato

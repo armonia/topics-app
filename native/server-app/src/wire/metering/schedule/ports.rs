@@ -237,6 +237,14 @@ impl Executor for CommandExecutor {
     fn stop(&self, db: &Connection, job: &Job, run: &RunRow) -> Result<(), Fail> {
         self.action.stop(db, job, run)
     }
+    /// A launcher whose content changed waits for its new judgement: its run is not a failure.
+    fn held(&self, job: &Job, _now: i64) -> Option<String> {
+        let app = self.app.upgrade()?;
+        let channels = super::channel_job::Channels::of(&app.ctx.home);
+        let (id, project, action) = (job.id.clone(), job.project_id.clone(), job.action.clone());
+        let changed = app.ctx.db.read_blocking(move |db| Ok(super::unsigned::launched_changed(db, &id, project.as_deref(), &action, &channels))).ok()?;
+        changed.then(|| "What it launches changed and is being judged again.".to_string())
+    }
     fn sweep(&self, db: &Connection, now: i64) -> Result<(), Fail> {
         if commands(&self.app).is_none() {
             let sql = "SELECT 1 FROM scheduled_job_runs r JOIN scheduled_jobs j ON j.id = r.job_id WHERE r.status = 'running' AND COALESCE(json_extract(r.action_json, '$.kind'), json_extract(j.action_json, '$.kind')) = 'command' LIMIT 1";

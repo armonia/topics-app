@@ -156,9 +156,20 @@ pub fn matching<'a>(topics: &'a [Value], r: &str) -> Vec<&'a Value> {
     topics.iter().filter(|j| !r.is_empty() && (j["id"].as_str().is_some_and(|i| i == r || i.starts_with(r)) || j["name"] == r)).collect()
 }
 
-pub fn patch(base: &str, id: &str, body: &Value) -> Result<(), String> {
+/// Why Topics left the job waiting for the person, when it says so.
+fn held_reason(v: &Value) -> Option<String> {
+    v["heldReason"].as_str().map(str::to_string)
+}
+
+/// What the agent reads when its job is held: the reason, and what to do about it.
+pub fn held_notice(id: &str, why: &str) -> String {
+    format!("ATTENZIONE: il lavoro {id} è fermo e aspetta la persona. Motivo: {why}. Riscrivilo (cron edit, oppure cron rm e cron add): Topics lo rigiudica da solo e parte se è innocuo.")
+}
+
+/// `Some(why)` when the change is in but the job waits for the person.
+pub fn patch(base: &str, id: &str, body: &Value) -> Result<Option<String>, String> {
     let (code, v) = req("PATCH", &format!("{base}/api/scheduled-jobs/{id}"), Some(body))?;
-    if code == 200 { Ok(()) } else { Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("modifica rifiutata"))) }
+    if code == 200 { Ok(held_reason(&v)) } else { Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("modifica rifiutata"))) }
 }
 
 pub fn delete(base: &str, id: &str) -> Result<(), String> {
@@ -171,15 +182,15 @@ pub fn run_now(base: &str, id: &str) -> Result<(), String> {
     if code == 202 || code == 200 { Ok(()) } else { Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("avvio rifiutato"))) }
 }
 
-pub enum Created {
-    Native,
-    /// The caller must persist a paused definition for the remote clock.
-    Clock,
+/// A silent command with no host runs natively in Topics; anything that delivers, is an agent, or has a host is a
+/// clock, whose paused definition the caller writes BEFORE `create`: Topics reads it to judge what it will run.
+pub fn runs_natively(run: &Value, deliver: &Value, host: bool) -> bool {
+    run["kind"] == "command" && deliver.is_null() && !host
 }
 
-/// A silent command with no host runs natively in Topics; anything that delivers, is an agent, or has a host is a clock.
-pub fn create(base: &str, id: &str, name: &str, schedule: &Value, run: &Value, deliver: &Value, host: bool, enabled: bool, home: &Path, exe: &Path) -> Result<Created, String> {
-    let native = run["kind"] == "command" && deliver.is_null() && !host;
+/// `Some(why)` when the job is created and waits for the person.
+pub fn create(base: &str, id: &str, name: &str, schedule: &Value, run: &Value, deliver: &Value, host: bool, enabled: bool, home: &Path, exe: &Path) -> Result<Option<String>, String> {
+    let native = runs_natively(run, deliver, host);
     // the job's own limit, when it has one: a fixed 3600/7500 cut a 12000 s run short (02/12)
     let limit = run["timeoutSeconds"].as_u64();
     let action = if native {
@@ -193,7 +204,7 @@ pub fn create(base: &str, id: &str, name: &str, schedule: &Value, run: &Value, d
     let body = json!({"id": id, "name": name, "schedule": schedule, "action": action, "enabled": enabled,
         "policy": {"repeatable": false}, "createdBy": "jarvis-channels"});
     match req("POST", &format!("{base}/api/scheduled-jobs"), Some(&body))? {
-        (201 | 200, _) => Ok(if native { Created::Native } else { Created::Clock }),
+        (201 | 200, v) => Ok(held_reason(&v)),
         (code, v) => Err(format!("Topics {code}: {}", v["error"].as_str().unwrap_or("lavoro rifiutato"))),
     }
 }

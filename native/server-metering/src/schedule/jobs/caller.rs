@@ -61,6 +61,12 @@ impl Caller {
     pub(super) fn allows(&self, action: &Value, project_id: Option<&str>) -> Option<&StartVerdict> {
         self.start.as_ref().filter(|v| !self.signed && v.verdict == Verdict::Allow && v.subject.action == *action && v.subject.project_id.as_deref() == project_id)
     }
+
+    /// The record of the judgement of exactly this start, whatever it said: a
+    /// job held by it is not asked about again until it changes.
+    pub(super) fn record_for(&self, action: &Value, project_id: Option<&str>) -> Option<&str> {
+        self.start.as_ref().filter(|v| !self.signed && v.subject.action == *action && v.subject.project_id.as_deref() == project_id).map(|v| v.record.as_str())
+    }
 }
 
 /// True when a run's outcome goes nowhere or to the owner's own destination.

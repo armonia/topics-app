@@ -473,7 +473,12 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
         }
         "enable" | "disable" => {
             let paused = if sub == "disable" { pause_here() } else { Ok(()) };
-            Some(paused.and_then(|()| tc::patch(&base, &id, &json!({"enabled": sub == "enable"}))).map_or_else(|e| fail(e).unwrap(), |_| 0))
+            Some(paused.and_then(|()| tc::patch(&base, &id, &json!({"enabled": sub == "enable"}))).map_or_else(|e| fail(e).unwrap(), |held| {
+                if let Some(why) = held {
+                    eprintln!("{}", tc::held_notice(&id, &why));
+                }
+                0
+            }))
         }
         "rm" | "remove" | "delete" => {
             if let Err(e) = tc::delete(&base, &id) {
@@ -555,8 +560,12 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
                 eprintln!("job {r}: è nativo in Topics, si modifica lì (qui solo enable, disable, rm, run)");
                 return Some(1);
             }
-            if patch.as_object().is_some_and(|p| !p.is_empty()) && let Err(e) = tc::patch(&base, &id, &patch) {
-                return fail(e);
+            if patch.as_object().is_some_and(|p| !p.is_empty()) {
+                match tc::patch(&base, &id, &patch) {
+                    Ok(Some(why)) => eprintln!("{}", tc::held_notice(&id, &why)),
+                    Ok(None) => {}
+                    Err(e) => return fail(e),
+                }
             }
             None
         }
@@ -808,31 +817,53 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
             if let Some(r) = o.get("host-reason") {
                 j["host_reason"] = json!(r);
             }
-            let mut in_file = true;
-            if let Some(base) = crate::topics_cron::base(home) {
+            let base = crate::topics_cron::base(home);
+            // a clock's definition is on disk, paused, before Topics is asked: Topics judges what it reads there
+            let native = base.is_some() && crate::topics_cron::runs_natively(&j["run"], &j["deliver"], j["host"].is_string());
+            if base.is_some() && !native {
+                j["paused"] = json!(true);
+            }
+            let file = home.join("jobs.json");
+            let before = std::fs::read(&file).ok();
+            let written = if native {
+                Ok(())
+            } else {
+                jobs_rw(home, |js| {
+                    js.push(j.clone());
+                    Ok(())
+                })
+            };
+            let after = std::fs::read(&file).ok();
+            let r = written.and_then(|()| {
+                let Some(base) = &base else { return Ok(()) };
                 let enabled = !o.contains_key("disabled");
-                match crate::topics_cron::create(&base, &id, &name, &j["schedule"], &j["run"], &j["deliver"], j["host"].is_string(), enabled, home, &exe()) {
-                    Ok(crate::topics_cron::Created::Native) => in_file = false,
-                    Ok(crate::topics_cron::Created::Clock) => j["paused"] = json!(true),
+                match crate::topics_cron::create(base, &id, &name, &j["schedule"], &j["run"], &j["deliver"], j["host"].is_string(), enabled, home, &exe()) {
+                    Ok(held) => {
+                        if let Some(why) = held {
+                            eprintln!("{}", crate::topics_cron::held_notice(&id, &why));
+                        }
+                        Ok(())
+                    }
                     Err(e) => {
-                        eprintln!("{e}");
-                        return 1;
+                        // refused or unreachable: the definition of a clock nobody keeps goes away
+                        if !native {
+                            // untouched since: back to the very bytes it had; otherwise only this entry goes
+                            match &before {
+                                Some(bytes) if std::fs::read(&file).ok() == after => {
+                                    let _ = std::fs::write(&file, bytes);
+                                }
+                                _ => {
+                                    let _ = jobs_rw(home, |js| {
+                                        js.retain(|x| x["id"] != id.as_str());
+                                        Ok(())
+                                    });
+                                }
+                            }
+                        }
+                        Err(e)
                     }
                 }
-            }
-            let r = if in_file {
-                let r = jobs_rw(home, |js| {
-                    js.push(j);
-                    Ok(())
-                });
-                // a clock without its definition would fire `cron-run` on nothing: take it back
-                if r.is_err() && let Some(base) = crate::topics_cron::base(home) {
-                    let _ = crate::topics_cron::delete(&base, &id);
-                }
-                r
-            } else {
-                Ok(())
-            };
+            });
             if r.is_ok() {
                 println!("{}", serde_json::to_string_pretty(&json!({"id": id, "name": name})).unwrap());
             }

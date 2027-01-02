@@ -102,6 +102,16 @@ fn permission_refused(verdict: &StartVerdict) -> (u16, Value) {
     (403, json!({ "error": verdict.reason, "code": "permission_refused" }))
 }
 
+/// A job left waiting by the judgement says why, so the agent that wrote it can rewrite it.
+fn with_held_reason(mut view: Value, caller: &Caller) -> Value {
+    if let Some(verdict) = caller.start.as_ref().filter(|v| !caller.signed && v.verdict != Verdict::Allow) {
+        if view["waitsForSwitchOn"] == true {
+            view["heldReason"] = json!(verdict.reason);
+        }
+    }
+    view
+}
+
 pub struct ScheduledJobsRouter<'a> {
     pub jobs: &'a JobsService,
     pub starts: &'a Engine,
@@ -201,7 +211,7 @@ impl ScheduledJobsRouter<'_> {
         if let Some(refusal) = started.and(caller.start.as_ref()).filter(|v| v.verdict == Verdict::Deny) {
             return Ok(Some(permission_refused(refusal)));
         }
-        Ok(Some((200, self.jobs.update_as(db, id, input, &caller)?)))
+        Ok(Some((200, with_held_reason(self.jobs.update_as(db, id, input, &caller)?, &caller))))
     }
 
     fn route(&self, db: &Connection, req: &RouteRequest, parts: &[&str]) -> Result<Answer, JobsError> {
@@ -237,7 +247,7 @@ impl ScheduledJobsRouter<'_> {
                             return Ok(Some(permission_refused(refusal)));
                         }
                     }
-                    Ok(Some((201, self.jobs.create_as(db, &input, &caller)?)))
+                    Ok(Some((201, with_held_reason(self.jobs.create_as(db, &input, &caller)?, &caller))))
                 }
                 _ => Ok(None),
             };
