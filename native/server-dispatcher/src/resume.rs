@@ -155,7 +155,6 @@ fn minutes_ms(minutes: f64) -> i64 {
 }
 
 impl Engine {
-    /// The subscription to the project pause is `Handle::project_resumed`: nothing to open here.
     pub fn resume_init(self: &Rc<Self>) {}
 
     pub fn build_resume(self: &Rc<Self>, task: &Task, message: &str) -> String {

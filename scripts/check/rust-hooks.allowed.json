@@ -1,0 +1,168 @@
+[
+  {
+    "reason": "Missing (02/01): a card whose delivery is already in main starts again with an agent instead of closing; the question is written and never asked.",
+    "functions": [
+      "topics_server_dispatcher::HostPorts::has_delivery_landed native/server-dispatcher/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): no model judges whether a card held here for its words needs the files of this machine; the text rule decides alone.",
+    "functions": [
+      "topics_server_dispatcher::HostPorts::classify_local_files native/server-dispatcher/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): a card stopped on an engine with no quota never moves to jcode by itself.",
+    "functions": [
+      "topics_server_dispatcher::HostPorts::engine_model_is_free native/server-dispatcher/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): a turn cut by an outage tells the person to send the message again also where the sweep resends it.",
+    "functions": [
+      "topics_server_chat_api::StreamPorts::outage_cut_picked_up native/server-chat-api/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): a sub-agent asked with the model of its parent starts on Sonnet when the chat has no model of its own.",
+    "functions": [
+      "topics_server_native_agent::RuntimeHost::default_model native/server-native-agent/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01): after a refusal for too many requests the resume sends again without asking whether the limit is still full.",
+    "functions": [
+      "topics_server_chat::ResumeHost::rate_limit_free native/server-chat/src/ports/resume.rs"
+    ]
+  },
+  {
+    "reason": "Missing (02/01), small: the folders removed by the round of the finished sessions are not written in the log.",
+    "functions": [
+      "topics_server_worktrees::SweepHost::log native/server-worktrees/src/cleanup/idle_sweep.rs"
+    ]
+  },
+  {
+    "reason": "Missing (01/01): an attempt left running is never closed, and its card stands still.",
+    "functions": [
+      "topics_server_landing::FlowHost::sees_streams native/server-landing/src/ports/flow.rs"
+    ]
+  },
+  {
+    "reason": "Missing (01/01): in a turn that started by itself a mail or a Google action waits for a confirmation nobody is there to give.",
+    "functions": [
+      "topics_server_shared::OutboundGatePort::unattended native/server-shared/src/ports/g3.rs"
+    ]
+  },
+  {
+    "reason": "Missing (31/12): the checks of a card never run on another computer, there is no adapter for the remote queue.",
+    "functions": [
+      "topics_server_review::RemoteChecks::runs_remotely native/server-review/src/ports/checks.rs"
+    ]
+  },
+  {
+    "reason": "Missing (01/01): while a delivery waits for its checks the chat of the agent shows no progress.",
+    "functions": [
+      "topics_server_landing::FlowHost::running_tool_call native/server-landing/src/ports/flow.rs"
+    ]
+  },
+  {
+    "reason": "Missing (01/01): the weight of the start always asks for a message first, and the conflicts between rules are not shown.",
+    "functions": [
+      "topics_server_context::Host::latest_envelope native/server-context/src/lib.rs",
+      "topics_server_context::Host::rule_conflicts native/server-context/src/lib.rs"
+    ]
+  },
+  {
+    "reason": "Missing (01/01), rare: the age of the terminal bridge.",
+    "functions": [
+      "topics_server_agents_around::BridgeHost::identify_bridge native/server-agents-around/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Bun had nobody behind these either: no engine lists its sessions or keeps a history, and no reaper asked for the merged pull request (read 02/01).",
+    "functions": [
+      "topics_server_chat_api::CommandPorts::list_provider_sessions native/server-chat-api/src/ports.rs",
+      "topics_server_chat_api::CommandPorts::subagent_processes native/server-chat-api/src/ports.rs",
+      "topics_server_chat_api::HistoryPorts::provider_history native/server-chat-api/src/ports.rs",
+      "topics_server_worktrees::SessionPorts::landed_by_pr native/server-worktrees/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Asked only by tests and by the contract drivers, which give their own answer; in the product the standard value holds (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::HostPorts::measure_ceiling_ms native/server-dispatcher/src/ports.rs",
+      "topics_server_dispatcher::HostPorts::retry_backoff_ms native/server-dispatcher/src/ports.rs",
+      "topics_server_fleet::Host::forgot_end native/server-fleet/src/ports/commands.rs"
+    ]
+  },
+  {
+    "reason": "Somebody else does it, and the product says so where it answers nothing (read 02/01): the gate judges the request, the card's own writes announce it, review clears the lights, the name of the database is chosen before it opens.",
+    "functions": [
+      "topics_server_chat_api::IntakePort::request_identity native/server-chat-api/src/ports.rs",
+      "topics_server_fleet::Host::select_retired_database_file native/server-fleet/src/ports/primary.rs",
+      "topics_server_landing::BoardRules::snapshot_columns native/server-landing/src/ports/records.rs",
+      "topics_server_landing::FlowCards::clear_stale_checks_runs native/server-landing/src/ports/flow.rs",
+      "topics_server_system_around::ProcessTreePort::read_proc_table_text native/server-system-around/src/processes/ports.rs",
+      "topics_server_system_around::UsagePort::estimate_basis native/server-system-around/src/processes/ports.rs",
+      "topics_server_worktrees::RunnerPorts::announce_task native/server-worktrees/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The engine is asked directly by `wire/chat_api/turn/background.rs` and `wire/chat_around/wakes.rs` (read 02/01).",
+    "functions": [
+      "topics_server_providers::BackgroundProbe::attention_background native/server-providers/src/openai/ports.rs",
+      "topics_server_providers::BackgroundProbe::background_state native/server-providers/src/openai/ports.rs"
+    ]
+  },
+  {
+    "reason": "The round of the external waits reads the jobs again every two seconds, and the bell follows the tick of the schedule (read 02/01).",
+    "functions": [
+      "topics_server_metering::JobsHooks::changed native/server-metering/src/schedule/jobs.rs"
+    ]
+  },
+  {
+    "reason": "The sockets of the terminals negotiate no compression (read 02/01).",
+    "functions": [
+      "topics_server_chat_api::BridgeMessagePorts::should_compress_frame native/server-chat-api/src/ports.rs",
+      "topics_server_chat_api::BridgeMessagePorts::socket_may_compress native/server-chat-api/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The server has the lane to the other computers, so no card of theirs is taken for an orphan here; only a host without the lane answers (read 02/01).",
+    "functions": [
+      "topics_server_dispatcher::HostPorts::runs_on_another_computer native/server-dispatcher/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "The server opens one database for its whole life (read 02/01).",
+    "functions": [
+      "topics_server_attention::AttentionPorts::db_generation native/server-attention/src/ports.rs"
+    ]
+  },
+  {
+    "reason": "Only the empty page is asked through this door, and it holds no cell, price or word of a view (read 02/01).",
+    "functions": [
+      "topics_server_system_around::ViewsShared::cell_text native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::ViewsShared::format_price native/server-system-around/src/product/ports.rs",
+      "topics_server_system_around::ViewsShared::word native/server-system-around/src/product/ports.rs"
+    ]
+  },
+  {
+    "reason": "A count of the processes started for a measure, kept by the capacity reader where it is shown (read 02/01).",
+    "functions": [
+      "topics_server_metering::FleetHost::record_spawn native/server-metering/src/machine/ports.rs"
+    ]
+  },
+  {
+    "reason": "Where no project is registered there is no second list of folders to look for a commit in (read 02/01).",
+    "functions": [
+      "topics_server_landing::ReportRoots::project_dirs native/server-landing/src/ports/records.rs"
+    ]
+  },
+  {
+    "reason": "The end of the turn itself tells the ledger that a person stopped it (`wire/chat_api/turn/stream/turn_end.rs`, read 02/01).",
+    "functions": [
+      "topics_server_chat_api::AbortPorts::note_ledger_stopped native/server-chat-api/src/ports.rs"
+    ]
+  }
+]

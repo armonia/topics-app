@@ -128,15 +128,6 @@ impl OpenAiCompatibleProvider {
         lock(&self.settings).endpoint.label.clone()
     }
 
-    pub fn update_config(&self, config: DirectEndpointProviderConfig) {
-        let mut current = lock(&self.settings);
-        let changed = config.endpoint.base_url != current.endpoint.base_url || config.token != current.token;
-        *current = Settings { endpoint: config.endpoint, token: config.token };
-        if changed {
-            lock(&self.catalog).clear();
-        }
-    }
-
     /// The window this endpoint declares for a model, config first.
     pub fn context_window_for(&self, model: &str) -> Option<f64> {
         let configured = lock(&self.settings).endpoint.context_windows.as_ref().and_then(|w| w.get(model).copied());

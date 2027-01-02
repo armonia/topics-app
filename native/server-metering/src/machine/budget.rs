@@ -275,7 +275,3 @@ pub fn freeze_plan(used: f64, budget: f64, targets: &[FreezeTarget], at: Option<
     }
 }
 
-/// What the governor compares: our cores against the usable quota.
-pub fn governor_reading(sample: &MachineBudgetSample, share: f64) -> (f64, f64) {
-    (sample.our_core_units, machine_budget(sample, share).usable_core_units)
-}

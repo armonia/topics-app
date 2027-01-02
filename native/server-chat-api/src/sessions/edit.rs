@@ -56,14 +56,6 @@ pub fn stream_done(ports: &dyn EditPorts, session_key: &str, topic_id: Option<&s
     }
 }
 
-/// What the stream consumer calls when the reply was cut short.
-pub fn stream_cut(ports: &dyn EditPorts, topic_id: Option<&str>) {
-    if let Some(topic_id) = topic_id {
-        ports.turn_ended(topic_id, json!({}));
-        ports.update_unread_count(topic_id);
-    }
-}
-
 /// A spawned child's chat, where an edit would rewrite an answer its parent already got.
 fn spawned_child_chat(ports: &dyn EditPorts, key: &str) -> bool {
     ports.subagent_by_session_key(key).is_some_and(|row| row["runtime"] == "topics" && !ports.is_adopted_subagent(text_of(&row, "id")))

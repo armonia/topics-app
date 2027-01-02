@@ -775,11 +775,6 @@ impl Commands {
         lock(&self.state).row(process_id).cloned()
     }
 
-    /// Changes a row in place; the caller saves and broadcasts.
-    pub fn update_row(&self, process_id: &str, change: impl FnOnce(&mut ScriptProcess)) -> bool {
-        self.with(|state, _| state.row_mut(process_id).map(change).is_some())
-    }
-
     /// `appendOutput`.
     pub fn append_output(&self, process_id: &str, text: &str, whole: bool) {
         self.with(|state, _| self.append_to_row(state, process_id, text, whole));
@@ -821,11 +816,5 @@ impl Commands {
 
     pub fn set_cached_response(&self, cache: Option<(Value, i64, bool)>) {
         lock(&self.state).response_cache = cache;
-    }
-
-    /// The registry's part of the fleet: `(pid, lstart)` of the running rows.
-    pub fn fleet_sources(&self) -> Vec<(u32, Option<String>)> {
-        let state = lock(&self.state);
-        state.running.iter().filter(|r| r.status == Status::Running).filter_map(|r| Some((r.pid_u32()?, r.pid_lstart.clone()))).collect()
     }
 }

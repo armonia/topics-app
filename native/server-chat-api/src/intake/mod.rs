@@ -27,7 +27,7 @@ pub use notices::{background_for_attention, bump_topic_activity, end_turn_attent
 pub use prepare::{prepare_turn_messages, take_turn_checkpoint};
 pub use provider::{end_request, finish_scope, resolve_turn_provider};
 pub use rows::mark_held_rows;
-pub use run::{drive_outcome, prepare_send, DriveEnd, SendMode, SendPlan, setup_failed};
+pub use run::{drive_outcome, prepare_send, DriveEnd, SendMode, SendPlan};
 pub use saving::{paint_panel, settle_panel, store_user_row};
 pub use steering::{replay_returned_steer, resend_held_chat, restore_line, steered_taken, chat_lane, HeldSend, ReplayOutcome, Route, SteerItem, SteerMeta, HELD_CHAT_RETRY};
 

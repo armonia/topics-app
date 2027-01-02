@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use serde_json::{Map, Value};
 
 use crate::access::Env;
-use crate::api::{OnOutput, ToolResult, ToolSpec};
+use crate::api::{OnOutput, ToolResult};
 use crate::ports::{McpChildEnv, McpInheritance};
 
 pub use client::{connect_mcp_server, McpConnection, McpError, McpToolDescriptor};
@@ -31,10 +31,6 @@ pub fn install(inheritance: Arc<dyn McpInheritance>, child_env: Arc<dyn McpChild
 
 pub fn installed() -> Option<&'static McpFleet> {
     FLEET.get()
-}
-
-pub fn mcp_tool_specs() -> Vec<ToolSpec> {
-    installed().map(McpFleet::tool_specs).unwrap_or_default()
 }
 
 pub async fn execute_mcp_tool(name: &str, input: &Map<String, Value>, on_output: Option<&OnOutput>) -> ToolResult {

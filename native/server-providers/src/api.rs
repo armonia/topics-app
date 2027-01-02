@@ -365,14 +365,6 @@ pub enum StreamEvent {
 /// exists before choosing what to do.
 pub trait StreamSink: Send + Sync {
     fn event(&self, event: StreamEvent);
-
-    fn wants_command_answer(&self) -> bool {
-        true
-    }
-
-    fn wants_user_input(&self) -> bool {
-        true
-    }
 }
 
 impl<F: Fn(StreamEvent) + Send + Sync> StreamSink for F {
