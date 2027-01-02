@@ -10,6 +10,7 @@ use tokio::runtime::Handle;
 use topics_server_chat::api::{write_stray_answer, StrayAnswers};
 use topics_server_chat::ports::{HeadlessHost, HeadlessReader, HeadlessResponse, RowWriter, StallWatch, StrayRows};
 use topics_server_chat::resume::boot_partial_sweep::thread_changed_frame;
+use topics_server_chat::resume::stale_stream_sweep::activity_ms;
 use topics_server_chat_around::final_text_tail::missing_final_text;
 use topics_server_chat_around::utils::topics::topic_by_session_key;
 use topics_server_core::rusqlite::{Connection, OptionalExtension};
@@ -169,6 +170,26 @@ fn written(app: &App, row: &str) -> Option<(i64, i64)> {
     app.ctx.db.read_blocking(|db| db.query_row(sql, [row], |r| Ok((r.get(0)?, r.get(1)?))).optional()).ok().flatten()
 }
 
+/// The turn another stream of this server follows: the end that is its own, whatever else ends here.
+struct Followed {
+    row: String,
+    /// The message it answers, when its row says so.
+    turn: Option<String>,
+    opened_at: i64,
+}
+
+impl Followed {
+    fn of(app: &App, row: String, started_at: &str) -> Followed {
+        let turn = app.ctx.db.read_blocking(|db| db.query_row("SELECT parent_id FROM messages WHERE id = ?", [&row], |r| r.get(0)).optional()).ok().flatten().flatten();
+        Followed { row, turn, opened_at: activity_ms(started_at) as i64 }
+    }
+
+    fn owns(&self, end: &Value, at: i64) -> bool {
+        let other = self.turn.as_deref().zip(end["turnId"].as_str()).is_some_and(|(mine, its)| mine != its);
+        at >= self.opened_at && !other
+    }
+}
+
 impl HeadlessHost for Headless {
     fn post_chat(&self, body: &str) -> Result<Option<HeadlessResponse>, String> {
         let (app, handle) = self.here()?;
@@ -191,29 +212,31 @@ impl HeadlessHost for Headless {
         let app = self.app.upgrade()?;
         let (streams, ends) = (app.services.find::<PromptService>()?, app.services.find::<TurnEnds>()?);
         let began = std::time::Instant::now();
-        let mut followed: Option<String> = None;
+        let mut followed: Option<Followed> = None;
         let mut gone: Option<std::time::Instant> = None;
         let mut watch: Option<Box<dyn StallWatch>> = None;
         let (mut said, mut on_row, mut read_at) = ((0, 0), None, began);
-        let real_end = |watch: &mut Option<Box<dyn StallWatch>>, end: Value| {
-            let stuck = watch.as_mut().is_some_and(|watch| {
-                watch.clear();
-                watch.stuck()
-            });
+        let real_end = |watch: &Option<Box<dyn StallWatch>>, end: Value| {
+            let stuck = watch.as_ref().is_some_and(|watch| watch.stuck());
             // The stall verdict is ours: it outranks whatever end was deposited.
             if stuck { json!({ "end": "cancelled", "cause": "stall", "detail": "the judge found the turn followed here stuck" }) } else { end }
         };
         loop {
-            let (live, words) = streams.streams().is_streaming(session_key).map(|s| (s.message_id.clone(), (s.content.len(), s.thinking.len()))).unzip();
-            let end = ends.last(session_key).filter(|(_, at)| *at >= since_ms).map(|(end, _)| end);
-            if let Some(row) = &followed {
-                if live.as_ref() != Some(row) {
+            let live = streams.streams().is_streaming(session_key).map(|s| (s.message_id.clone(), s.started_at.clone(), (s.content.len(), s.thinking.len())));
+            let end = ends.last(session_key).filter(|(end, at)| followed.as_ref().map_or(*at >= since_ms, |turn| turn.owns(end, *at))).map(|(end, _)| end);
+            if let Some(Followed { row, .. }) = &followed {
+                let words = live.filter(|live| live.0 == *row).map(|live| live.2);
+                if words.is_none() {
+                    // A judgement still on its way must not stop the turn that comes next.
+                    if let Some(watch) = &mut watch {
+                        watch.clear();
+                    }
                     if let Some(end) = end {
-                        return Some(real_end(&mut watch, end));
+                        return Some(real_end(&watch, end));
                     }
                     // The sweep of the silent streams closes one first and writes how it ended after.
                     if gone.get_or_insert_with(std::time::Instant::now).elapsed() > ENDED_GRACE {
-                        return Some(real_end(&mut watch, end_on_row(&app, row)));
+                        return Some(real_end(&watch, end_on_row(&app, row)));
                     }
                 } else if let Some(watch) = &mut watch {
                     let mut moved = words.is_some_and(|words| std::mem::replace(&mut said, words) != words);
@@ -226,10 +249,10 @@ impl HeadlessHost for Headless {
                         watch.note_activity();
                     }
                 }
-            } else if live.is_some() {
+            } else if let Some((row, started_at, _)) = live {
                 eprintln!("[chat-reattach] {session_key}: this server already follows the turn, waiting for its end");
                 watch = Some(self.arm_stall(session_key, idle_ms));
-                followed = live;
+                followed = Some(Followed::of(&app, row, &started_at));
             } else if end.is_some() || began.elapsed() > OPENING_MAX {
                 return end;
             }

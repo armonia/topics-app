@@ -243,6 +243,34 @@ async fn who_waits_for_a_followed_turn_never_takes_a_cut_for_a_good_end() {
     }
 }
 
+/// The end of the turn before, written late, was read as the one of the turn followed; and an end
+/// written just before the wait began was not read at all, so a row that says `done` hid it.
+/// @covers TIMEDOUT-03
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn who_waits_for_a_followed_turn_reads_the_end_of_that_one() {
+    use topics_server_chat::api::{run_headless_reattach, HeadlessOptions};
+    use topics_server_prompt::service::PromptService;
+    for (name, of_turn, end, on_row, expected) in [("live-other-end", "u-before", "end_turn", "error", "error"), ("live-own-end", "u-mine", "max_tokens", "done", "max_tokens")] {
+        let (app, fake) = with_fake(name).await;
+        crate::wire::chat::start(&app);
+        *lock(&fake.alive) = Some(true);
+        *lock(&fake.reattached) = Some(0);
+        let turn = silent_turn(&app, 600_000, 600_000);
+        let row = turn.row_id().to_string();
+        sql(&app, "INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('u-mine', 'topic:b', 'user', 'go', 0, 'x', 0)".into()).await;
+        let mine = row.clone();
+        app.ctx.db.write(move |db| db.execute("UPDATE messages SET parent_id = 'u-mine' WHERE id = ?", [mine])).await.expect("parent");
+        let headless = app.services.get::<crate::wire::chat::Headless>();
+        let dispatcher = tokio::task::spawn_blocking(move || run_headless_reattach(&*headless, "topic:b", HeadlessOptions::default(), Some("fake"), true));
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        app.services.get::<crate::wire::chat::TurnEnds>().record("topic:b", json!({ "end": end, "turnId": of_turn }));
+        app.ctx.db.write(move |db| db.execute("UPDATE messages SET partial = 0, end_reason = ? WHERE id = ?", [on_row, row.as_str()])).await.expect("row");
+        app.services.get::<PromptService>().streams().forget("topic:b");
+        let found = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
+        assert_eq!(found["end"], expected, "{name}: {found}");
+    }
+}
+
 /// A wake arms no stall watch and the clocks of a stream spare a live process: whoever waits
 /// for that turn is the only one left to notice that it is stuck.
 /// @covers TIMEDOUT-03
@@ -274,6 +302,8 @@ async fn a_followed_turn_that_is_stuck_is_judged_and_a_working_one_is_left_alone
             assert_eq!(*lock(&fake.aborts), [AbortReason::Stall], "{name}");
         } else {
             assert!(!dispatcher.is_finished() && lock(&fake.aborts).is_empty(), "{name}: a working turn was stopped");
+            // A turn that ends with no word at all is an error of its own.
+            turn.on_event(ProviderEvent::TextDelta("Done.".into()));
             turn.on_event(ProviderEvent::Done(Value::Null));
             let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
             assert_eq!(end["end"], "end_turn", "{name}: {end}");
