@@ -4417,6 +4417,12 @@ tetto che si azzera al riavvio non è un tetto.
 - **THEN** il giudice NON viene interrogato e nessun turno nuovo parte, come per il lavoro in background
 - **AND** il turno che risponde all'esito dell'attesa viene giudicato come ogni altro
 
+#### Scenario: Un'attesa dichiarata non riceve check-in
+- **GIVEN** un topic con un obiettivo attivo e un'attesa `wait_for_pr` o `wait_for_local` aperta e non scaduta
+- **WHEN** scade il tempo del check-in, anche contato da un lavoro precedente all'attesa
+- **THEN** il giudice NON viene interrogato, nessun turno nuovo parte e nessun check-in è speso, finché l'attesa non scatta, scade o è annullata
+- **AND** dopo, il ciclo riparte come prima: il risveglio dell'attesa apre il turno che si giudica, e senza risveglio si guarda entro un minuto
+
 Il tetto dei giri di tool per turno è una fine della MACCHINA, non del modello:
 il turno che lo raggiunge SHALL finire con la causa `tool-budget`, e NON SHALL
 essere trattato come un guasto del provider. Con un obiettivo attivo il giudice

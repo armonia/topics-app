@@ -29,6 +29,9 @@ pub struct Inbound {
     pub reply_to: Option<String>,
     // il testo del messaggio citato: senza, una risposta a «questa» non diceva a quale (09/11, mail di Dario letta come Ronnie)
     pub quoted_text: Option<String>,
+    /// Words of others this message carries: a forwarded message, the card of a bot or a webhook. Never part of `text`,
+    /// where a «stop» or a «sì» is an order of the person who writes
+    pub cited_text: Option<String>,
     // un nostro messaggio: arriva solo per essere contato in ombra, i turni lo scartano per primo
     pub own: bool,
     // allegati già salvati in locale (media::save): immagini, vocali, documenti

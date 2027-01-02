@@ -270,6 +270,8 @@ pub struct Raw<'a> {
     pub reply_to: Option<&'a str>,
     // quanti allegati ha: un messaggio di sola immagine non è un messaggio vuoto
     pub attachments: usize,
+    // a forwarded message or a card: with no words of its own it is not an empty message either
+    pub cited: Option<String>,
     pub msg_id: &'a str,
     // come mentionPatterns di OpenClaw: «<@&ruolo>» o «@Jarvis» scritti valgono come menzione (03/11: tre messaggi fermati)
     pub mention_patterns: &'a [regex::Regex],
@@ -283,7 +285,7 @@ pub struct Raw<'a> {
 /// (`report-visite` alle 8:30) portano anche testo e thread: il registro della chat li deve avere, se no il turno dopo
 /// non sa cosa ha detto «Jarvis» (27/11: «quale numero?» su un report appena uscito).
 pub fn to_inbound(r: Raw) -> Option<Inbound> {
-    if r.text.is_empty() && r.attachments == 0 {
+    if r.text.is_empty() && r.attachments == 0 && r.cited.is_none() {
         return None;
     }
     if r.author == r.own_id && r.sent_here {
@@ -311,6 +313,7 @@ pub fn to_inbound(r: Raw) -> Option<Inbound> {
         mention_ids: r.mentions.to_vec(),
         reply_to: r.reply_to.map(Into::into),
         quoted_text: None,
+        cited_text: r.cited,
         own: r.author == r.own_id,
         media: vec![],
         msg_id: Some(r.msg_id.into()),
@@ -402,6 +405,36 @@ mod live {
 
 
 
+    /// The files of a message, its own and those of the messages it forwards (`true`).
+    fn files(m: &Message) -> impl Iterator<Item = (&serenity::all::Attachment, bool)> {
+        m.attachments.iter().map(|a| (a, false)).chain(m.message_snapshots.iter().flat_map(|s| s.attachments.iter().map(|a| (a, true))))
+    }
+
+    /// What others wrote and the message carries: the forwarded messages, and the cards a bot or a webhook puts on it.
+    /// The preview Discord makes of a link is left out: nobody wrote it there.
+    fn words_of_others(m: &Message) -> Option<String> {
+        let mut parts: Vec<String> = vec![];
+        for s in &m.message_snapshots {
+            let words: Vec<String> = Some(s.content.trim().to_string()).into_iter().chain(cards(&s.embeds)).filter(|t| !t.is_empty()).collect();
+            // a forwarded file has no words, and the agent must still know whose it is
+            let words = if words.is_empty() && !s.attachments.is_empty() { "[solo allegati]".to_string() } else { words.join("\n") };
+            if !words.is_empty() {
+                parts.push(format!("Messaggio inoltrato: {words}"));
+            }
+        }
+        parts.extend(cards(&m.embeds).map(|c| format!("Scheda allegata: {c}")));
+        (!parts.is_empty()).then(|| parts.join("\n"))
+    }
+
+    fn cards(embeds: &[serenity::all::Embed]) -> impl Iterator<Item = String> + '_ {
+        embeds.iter().filter(|e| e.kind.as_deref().is_none_or(|k| k == "rich")).filter_map(|e| {
+            let fields = e.fields.iter().map(|f| format!("{}: {}", f.name.trim(), f.value.trim()));
+            let lines = [e.author.as_ref().map(|a| a.name.clone()), e.title.clone(), e.url.clone(), e.description.clone()].into_iter().flatten();
+            let lines: Vec<String> = lines.chain(fields).chain(e.footer.as_ref().map(|f| f.text.clone())).filter(|l| !l.trim().is_empty()).collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        })
+    }
+
     /// Da messaggio e canale letto all'`Inbound`: è la parte di `handle` che decide gruppo o privato, senza rete, così il
     /// test passa dallo stesso codice del servizio. `fetched` = il canale come l'ha dato Discord (`None` = lettura fallita).
     /// `skips`: dove annotare i messaggi lasciati indietro (il recupero li rilegge anche dopo altro traffico).
@@ -445,7 +478,8 @@ mod live {
             text: &m.content,
             mentions: &mentions,
             reply_to: reply_to.as_deref(),
-            attachments: m.attachments.len(),
+            attachments: files(m).count(),
+            cited: words_of_others(m),
             msg_id: &msg_id,
             mention_patterns: patterns,
             sent_here: sent_here(
@@ -459,7 +493,7 @@ mod live {
         };
         let mut i = to_inbound(raw)?;
         i.category = category;
-        i.quoted_text = m.referenced_message.as_ref().map(|r| r.content.trim().to_string()).filter(|t| !t.is_empty());
+        i.quoted_text = m.referenced_message.as_ref().and_then(|r| Some(r.content.trim().to_string()).filter(|t| !t.is_empty()).or_else(|| words_of_others(r)));
         i.chat_title = title;
         i.user_name = m.member.as_ref().and_then(|mb| mb.nick.clone()).or_else(|| m.author.global_name.clone()).or_else(|| Some(m.author.name.clone()));
         Some(i)
@@ -616,7 +650,7 @@ mod live {
             } else if snowflake_ms(m.id.get()) < w.from {
                 // adesivi, messaggi fissati, thread aperti: non diventano un turno nemmeno dal vivo (`to_inbound`)
                 let regular = matches!(m.kind, serenity::all::MessageType::Regular | serenity::all::MessageType::InlineReply);
-                if regular && !(m.content.is_empty() && m.attachments.is_empty()) {
+                if regular && !(m.content.is_empty() && files(&m).next().is_none() && words_of_others(&m).is_none()) {
                     out.old.insert(m.id.get());
                 }
             } else {
@@ -895,7 +929,7 @@ mod live {
             }
             // i nostri allegati si contano e basta; quelli degli altri si scaricano per l'agente
             if !i.own {
-                for a in &m.attachments {
+                for (a, forwarded) in files(&m) {
                     // a GET can be repeated: one fallen connection must not cost the file
                     let got = match a.download().await {
                         Err(_) => a.download().await,
@@ -905,15 +939,16 @@ mod live {
                         Ok(bytes) => {
                             let ext = std::path::Path::new(&a.filename).extension().and_then(|e| e.to_str()).map(str::to_string);
                             let ext = ext.unwrap_or_else(|| crate::media::ext_for(a.content_type.as_deref(), "bin"));
-                            i.media.extend(crate::media::save(&bytes, &ext));
+                            i.media.extend(if forwarded { crate::media::save_forwarded(&bytes, &ext) } else { crate::media::save(&bytes, &ext) });
                         }
                         Err(e) => {
                             eprintln!("{}: allegato {} non scaricato: {e}", self.account, a.filename);
                             // the agent must know there was a file: without the line it answered as if there were none
-                            if !i.text.is_empty() {
-                                i.text.push('\n');
+                            let text = if forwarded { i.cited_text.get_or_insert_default() } else { &mut i.text };
+                            if !text.is_empty() {
+                                text.push('\n');
                             }
-                            i.text.push_str(&missing_attachment_line(&a.filename));
+                            text.push_str(&missing_attachment_line(&a.filename));
                         }
                     }
                 }
@@ -1298,7 +1333,7 @@ mod tests {
     use super::*;
 
     fn raw<'a>(author: &'a str, channel: &'a str, parent: Option<&'a str>, guild: Option<&'a str>, text: &'a str) -> Raw<'a> {
-        Raw { account: "default", own_id: "me", author, bot: false, channel, parent, guild, text, mentions: &[], reply_to: None, attachments: 0, msg_id: "1", mention_patterns: &[], sent_here: true }
+        Raw { account: "default", own_id: "me", author, bot: false, channel, parent, guild, text, mentions: &[], reply_to: None, attachments: 0, cited: None, msg_id: "1", mention_patterns: &[], sent_here: true }
     }
 
     #[test]
@@ -1494,6 +1529,70 @@ mod tests {
         assert!(to_inbound(Raw { mention_patterns: &pats, ..raw("u", "c", None, Some("g"), "ehi <@&42> guarda") }).unwrap().mentioned);
         assert!(to_inbound(Raw { mention_patterns: &pats, ..raw("u", "c", None, Some("g"), "@Jarvis riprendi") }).unwrap().mentioned);
         assert!(!to_inbound(Raw { mention_patterns: &pats, ..raw("u", "c", None, Some("g"), "@Jarvisone") }).unwrap().mentioned);
+    }
+
+    /// Both used to be dropped as empty messages: only text, files and the message replied to were read.
+    #[cfg(feature = "discord")]
+    #[tokio::test]
+    async fn forwarded_messages_and_cards_arrive_as_the_words_of_others() {
+        use super::live::build_inbound;
+        let arrives = |fields: serde_json::Value| {
+            let mut m = history_message(900, "5", "", false);
+            m.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            let channel = serde_json::from_value(server_channel("5", 900)).unwrap();
+            build_inbound("default", "me", &serde_json::from_value(m).unwrap(), Some(channel), Origin::Gateway, &[regex::Regex::new("@Jarvis").unwrap()], None)
+        };
+        let snapshot = |content: &str| serde_json::json!({ "message": { "content": content, "timestamp": "2026-12-31T08:00:00.000000+00:00", "edited_timestamp": null,
+            "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "type": 0, "flags": 0 } });
+        let card = |kind: &str| serde_json::json!([{ "type": kind, "title": "Backup fallito", "description": "disco pieno",
+            "fields": [{ "name": "Host", "value": "nas", "inline": true }], "footer": { "text": "monitor" } }]);
+
+        let i = arrives(serde_json::json!({ "message_snapshots": [snapshot("@Jarvis stop")] })).expect("a forwarded message is not empty");
+        assert_eq!((i.text.as_str(), i.cited_text.as_deref()), ("", Some("Messaggio inoltrato: @Jarvis stop")));
+        assert!(!i.mentioned, "a name inside the words of others calls nobody");
+
+        let i = arrives(serde_json::json!({ "embeds": card("rich") })).expect("a card is not an empty message");
+        assert_eq!((i.text.as_str(), i.cited_text.as_deref()), ("", Some("Scheda allegata: Backup fallito\ndisco pieno\nHost: nas\nmonitor")));
+
+        let i = arrives(serde_json::json!({ "content": "guarda https://x.it", "embeds": card("link") })).unwrap();
+        assert_eq!((i.text.as_str(), i.cited_text), ("guarda https://x.it", None), "the preview of a link is nobody's message");
+        assert!(arrives(serde_json::json!({})).is_none(), "still empty");
+
+        // a reply to an alert says which alert
+        let mut alert = history_message(899, "5", "", true);
+        alert["embeds"] = card("rich");
+        let i = arrives(serde_json::json!({ "content": "sistema", "type": 19, "referenced_message": alert })).unwrap();
+        assert!(i.quoted_text.unwrap().contains("Backup fallito"));
+    }
+
+    /// The file of a forwarded message is saved with its mark; one that does not arrive is named among the words of others.
+    #[cfg(feature = "discord")]
+    #[tokio::test]
+    async fn a_forwarded_file_is_never_taken_for_the_writers_own() {
+        use std::io::{Read, Write};
+        crate::media::set_dir(std::env::temp_dir().join(format!("jc-attachments-{}", std::process::id())).join("in"));
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut s in server.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap_or(0);
+                let status = if String::from_utf8_lossy(&buf[..n]).contains("/gone") { "404 Not Found" } else { "200 OK" };
+                let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+            }
+        });
+        let file = |n: u64, name: &str| serde_json::json!({ "id": n.to_string(), "filename": name, "size": 2, "url": format!("{url}/{name}"), "proxy_url": url });
+        let id = at_ms(crate::store::now_ms());
+        let http = fake_discord(move |_, _| (200, server_channel("5", id).to_string()));
+        let mut m = history_message(id, "5", "", false);
+        m["message_snapshots"] = serde_json::json!([{ "message": { "content": "", "timestamp": "2026-12-31T08:00:00.000000+00:00", "edited_timestamp": null, "mentions": [],
+            "mention_roles": [], "attachments": [file(1, "voice.ogg"), file(2, "gone.pdf")], "embeds": [], "type": 0, "flags": 0 } }]);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Inbound>();
+        super::live::Handler::for_test(tx).handle(&http, serde_json::from_value(m).unwrap(), Origin::RestServer).await;
+        let got = rx.recv().await.unwrap();
+        assert_eq!(got.text, "");
+        assert_eq!(got.cited_text.unwrap(), format!("Messaggio inoltrato: [solo allegati]\n{}", missing_attachment_line("gone.pdf")));
+        assert!(got.media.len() == 1 && crate::media::is_forwarded(&got.media[0]), "{:?}", got.media);
     }
 
     /// ACK che non arrivano più (la latenza resta ferma, o non c'è mai stata): dopo STALE si riconnette.
@@ -1985,7 +2084,11 @@ mod tests {
         pinned["type"] = 6.into();
         let mut renamed = history_message(old + 3, "3", "nome nuovo", false);
         renamed["type"] = 4.into();
-        let history = serde_json::json!([message(bot, true), message(new, false), message(seen, false), renamed, pinned, sticker, message(old, false)]).to_string();
+        // a forwarded message has no text of its own and counts as one of theirs
+        let mut forwarded = history_message(old + 4, "3", "", false);
+        forwarded["message_snapshots"] = serde_json::json!([{ "message": { "content": "letto?", "timestamp": "2026-12-31T08:00:00.000000+00:00", "edited_timestamp": null,
+            "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "type": 0, "flags": 0 } }]);
+        let history = serde_json::json!([message(bot, true), message(new, false), message(seen, false), forwarded, renamed, pinned, sticker, message(old, false)]).to_string();
         let http = fake_discord(move |path, _| match path.split('?').next().unwrap() {
             "/channels/1/messages" => (403, r#"{"code":50001,"message":"Missing Access"}"#.into()),
             "/channels/2/messages" => (500, BOOM.into()),
@@ -1996,7 +2099,7 @@ mod tests {
         let got = reread(&http, &db, "discord", w, 3).await;
         assert_eq!(got.outcome, Outcome::Read);
         assert_eq!(got.fresh.iter().map(|m| m.id.get()).collect::<Vec<_>>(), [new], "si risponde solo entro le 6 ore");
-        assert_eq!(got.old.into_iter().collect::<Vec<_>>(), [old], "più vecchio: contato, senza turno");
+        assert_eq!(got.old.into_iter().collect::<std::collections::BTreeSet<_>>(), [old, old + 4].into(), "più vecchio: contato, senza turno");
         assert_eq!((got.already, got.bots), (1, 1));
         // rete giù: nessuno ascolta
         let dead = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
