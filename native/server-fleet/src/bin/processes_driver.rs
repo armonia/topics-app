@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use topics_server_fleet::api::processes::{self as api, SpawnOptions};
 use topics_server_fleet::ports::processes::{BoxFuture, Capture, OrphanScan, Priority, Runner};
-use topics_server_fleet::processes::{exit_wake, liveness, misc, pty_bridge, reaper, reaper_rules, tree, wait};
+use topics_server_fleet::processes::{exit_wake, liveness, misc, pty_bridge, reaper, reaper_rules, wait};
 
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
@@ -124,27 +124,6 @@ impl reaper::Deps for &FakeReaper {
     }
     fn log(&self, line: &str) {
         lock(&self.events).push(line.to_string());
-    }
-}
-
-struct FakeTree {
-    world: Value,
-    reads: Mutex<usize>,
-    signals: Arc<Mutex<Vec<Value>>>,
-}
-
-impl tree::KillTree for FakeTree {
-    async fn descendants(&self, _pid: u32) -> Option<Vec<u32>> {
-        self.world["descendants"].as_array().map(|a| a.iter().map(pid).collect())
-    }
-    async fn start_times(&self, _pids: &[u32]) -> HashMap<u32, String> {
-        let mut reads = lock(&self.reads);
-        let v = &self.world["startTimes"][*reads];
-        *reads += 1;
-        by_pid(v).map(|(k, v)| (k, text(v))).collect()
-    }
-    fn signal(&self, pid: i64, signal: api::Signal) {
-        lock(&self.signals).push(json!([pid, signal_name(signal)]));
     }
 }
 
@@ -340,15 +319,6 @@ async fn answer(name: &str, a: &Value) -> Value {
             };
             let r = api::run_bounded(&strings(&a[0]), options).await;
             json!({ "stdout": r.stdout, "stderr": r.stderr, "exitCode": r.exit_code, "timedOut": r.timed_out, "spawnFailed": r.spawn_failed, "spawnError": r.spawn_error })
-        }
-        "killTree" => {
-            let signals = Arc::new(Mutex::new(Vec::new()));
-            let fake = FakeTree { world: a[0].clone(), reads: Mutex::new(0), signals: signals.clone() };
-            if let Some(task) = tree::kill_process_tree_with(pid(&a[1]), Duration::ZERO, fake, a[2].as_bool().unwrap_or(false)).await {
-                let _ = task.await;
-            }
-            let signals = lock(&signals).clone();
-            json!(signals)
         }
         "descendants" => json!(sorted(api::descendant_pids(pid(&a[0]), true).await.into_iter().collect())),
         "startTimes" => {

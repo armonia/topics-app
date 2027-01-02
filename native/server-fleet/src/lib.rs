@@ -8,6 +8,11 @@ mod connect_ceiling;
 #[path = "../../turn-host/src/chat_procs.rs"]
 #[allow(dead_code)]
 mod chat_procs;
+/// Who a stop may signal: the one rule of the turn host and of the server.
+#[cfg(unix)]
+#[path = "../../turn-host/src/forced_stop.rs"]
+#[allow(dead_code)]
+mod forced_stop;
 pub mod api;
 pub mod commands;
 pub mod machine;

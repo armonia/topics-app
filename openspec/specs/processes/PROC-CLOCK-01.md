@@ -4,17 +4,25 @@ A process SHALL be known by its pid and by something no correction of the clock 
 boot and the kernel tick it started at, elsewhere the start time the system stored.
 
 One rule commands the stop of a command: a signal, the first one too, SHALL go only to a process
-recognised as the command's in ONE reading, or to the command's group. In one reading the pid, the
+recognised as the command's in ONE reading, to the command's group, or to the very process whoever asks
+has named. The commands of an agent and the processes the server stops SHALL go by this one rule. In one reading the pid, the
 parent, the group and the start of a process come together; asked one after the other, a pid that
 changed hands in between was taken for the command's. A reading that took more than a second to come
 SHALL be asked again: it says who the processes were. The tries SHALL take five seconds at most, and a
 question nobody waits for any more SHALL be killed, not only left alone: it would hold the host open.
 
 Stopping a command SHALL send SIGTERM to its group and to everything it started outside it and, after
-five seconds, SIGKILL to what is still the same process and to what those started meanwhile. The group
-SHALL be forced only while one of those processes is in it. When no reading comes, the group SHALL
-still get SIGTERM, nothing SHALL be forced, and the log SHALL say that what left the group was not
-stopped. In doubt a process SHALL be left alive, with a line in the log.
+five seconds (or the time the server gives), SIGKILL to what is still the same process and to what those
+started meanwhile. The group SHALL be forced only while one of those processes is in it. In doubt a
+process SHALL be left alive, with a line in the log.
+
+A good reading may never come: on a loaded Mac `ps` may stop answering, or answer every time later
+than a second. After five seconds of tries the stop SHALL leave all the same: SIGTERM SHALL go to the
+command and to its group, and the log SHALL say that what it started elsewhere was not asked to stop.
+It SHALL be asked again until the forced half is due, and whoever is found then in the group, with what
+they started, SHALL get SIGTERM; a pid that was only named SHALL NOT count any more, it may be another's. If
+no good reading comes for the forced half either, nothing SHALL be forced and the log SHALL name what
+was left: a command that ignores SIGTERM then stays alive, and stopping it again starts all over.
 
 What this cannot know: a child that leaves the group and loses its parent in the instant between a
 reading and the first signal. Nothing then ties it to the command any more.
