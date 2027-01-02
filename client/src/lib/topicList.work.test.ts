@@ -14,6 +14,7 @@
 import { describe, expect, test } from "bun:test";
 import { projectWorkFrom } from "../state/signals";
 import { groupAgentSessions } from "./agentSessions";
+import { chatSiblings } from "./titleTrail";
 import type { Topic } from "../types";
 
 const N = 2_000;
@@ -34,7 +35,7 @@ function countedMap(): { topics: Record<string, Topic>; listings: () => number }
   return { topics, listings: () => listings };
 }
 
-const signals = () => ({ live: new Set(["t3"]), hydrated: new Set<string>(), term: new Set<string>(), phaseActive: new Set<string>() });
+const signals = () => ({ turns: new Set(["t3"]), term: new Set<string>(), phaseActive: new Set<string>() });
 
 describe("per-frame topic scans", () => {
   test("the project work roll-up lists the map once, not once per frame", () => {
@@ -61,6 +62,12 @@ describe("per-frame topic scans", () => {
     const first = listings();
     for (let i = 1; i < CALLS; i++) groupAgentSessions(topics, new Set(["t3"]), new Set());
     expect(listings()).toBe(first);
+  });
+
+  test("the chats beside a title list the map once, not once per title", () => {
+    const { topics, listings } = countedMap();
+    for (let i = 0; i < CALLS; i++) expect(chatSiblings(topics, "t30").length).toBeGreaterThan(1);
+    expect(listings()).toBe(1);
   });
 
   test("the results are the ones of a fresh map with the same topics", () => {

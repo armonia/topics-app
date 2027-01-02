@@ -80,7 +80,43 @@ fn promised_clock_times(text: &str) -> impl Iterator<Item = (u32, u32)> + '_ {
 /// already past today is tomorrow's only as `delivery_time` says, otherwise it is no time at all.
 pub fn promised_at(text: &str, created: i64) -> Option<i64> {
     let within = |t: i64| (t > created && t - created <= 24 * 3_600_000).then_some(t);
-    delivery_time(text, created).or_else(|| eta_minutes(text).and_then(|min| within(created + min * 60_000)))
+    delivery_time(text, created)
+        .or_else(|| end_of_all(text).and_then(|(h, m)| clock_time(h, m, created)))
+        .or_else(|| eta_minutes(text).and_then(|min| within(created + min * 60_000)))
+}
+
+/// The clock time of the line every report ends with: «Fine di tutto: verso le 20:30, restano 2 cose». A line that names
+/// another day («verso domani alle 16», «verso il 5/1») gives no time of today.
+fn end_of_all(text: &str) -> Option<(u32, u32)> {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    static DAY: OnceLock<Regex> = OnceLock::new();
+    let c = re(&LINE, r"(?im)\bfine di tutto:\s*((?:[^.\n(]{0,40}?)\b(?:verso|entro)\s+(?:le\s+|l['’])(\d{1,2})(?:[:.](\d{2}))?\b[^,;\n(]{0,20})").captures(text)?;
+    if re(&DAY, r"(?i)\b(domani|dopodomani|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b|\d/\d").is_match(&c[1]) {
+        return None;
+    }
+    let (h, m) = (c[2].parse().ok()?, c.get(3).map_or(Some(0), |m| m.as_str().parse().ok())?);
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+/// A report that says the work is not over: «non sono ancora online», «mancano le due prove», «parto: …, 15 minuti», «Fine
+/// di tutto: verso le 19:10». On 01/01 at 18:53 one of these closed the promise it was late on and left nothing open: no
+/// beat would have followed, and at 19:18 the owner asked «??». In three days 11 of 27 promises had been closed this way.
+/// One that waits for the owner himself is not ours to chase, and one that opens with «Fatto» tells a result.
+fn still_at_work(text: &str) -> bool {
+    static OPEN: OnceLock<Regex> = OnceLock::new();
+    static HIS: OnceLock<Regex> = OnceLock::new();
+    static DONE: OnceLock<Regex> = OnceLock::new();
+    const STATE: &str = r"(?:online|pront[oaie]|partit[oaie]|finit[oaie]|unit[oaie]|complet[oaie]|nell['’]|in\s+(?:produzione|servizio))";
+    let open = re(
+        &OPEN,
+        &format!(
+            r"(?i)\b(?:non|né)\s+(?:(?:è|sono)\s+)?ancora\s+{STATE}|\bmanca(?:no)?\s+(?:(?:ancora|solo|soltanto)\s+)*(?:(?:il|lo|la|le|gli|i|un|una|due|tre|\d+)\s+|l['’])(?:\w+\s+)?(?:test|prov[ae]|controll[oi]|revision[ei]|foto|build|pubblicazion[ei])\b|\b(?:è|sono)\s+appena\s+(?:ri)?partit[oaie]\b|\b(?:è|sono)\s+partit[oaie]\s+adesso\b|\baspetto\s+che\b|\bparto(?:\s+(?:ora|adesso|subito|con\b[^.\n]{{0,60}}))?\s*[:,]"
+        ),
+    )
+    .is_match(text)
+        || end_of_all(text).is_some();
+    open && !re(&HIS, r"(?i)\baspetto\s+(?:te\b|(?:il|la|un|una)\s+tu[oa]\b|il\s+sì\b)|\btocca\s+a\s+te\b").is_match(text)
+        && !re(&DONE, r"(?i)^\s*(?:(?:<@[!&]?\d+>|@[\w.]+)[\s,]*)*\W*(?:fatto|ecco)\b").is_match(text)
 }
 
 /// From this hour on a time of the day can mean the next morning's.
@@ -91,23 +127,21 @@ const LONG_GONE_MS: i64 = 8 * 3_600_000;
 /// The clock time of delivery `text` names, said at `created`, in ms: `promised_at` without the durations.
 /// A time of today already long gone, said in the evening, is tomorrow's: «entro le 9:00» at 23:49.
 pub fn delivery_time(text: &str, created: i64) -> Option<i64> {
+    promised_clock_times(text).find_map(|(h, m)| clock_time(h, m, created))
+}
+
+/// `h:m` said at `created`, in ms, if it falls in the next 24 hours.
+fn clock_time(h: u32, m: u32, created: i64) -> Option<i64> {
     use chrono::Timelike;
     let zone = crate::fuso::Zone::Device;
-    let at = chrono::DateTime::from_timestamp_millis(created)?;
-    let now = zone.wall(at);
+    let now = zone.wall(chrono::DateTime::from_timestamp_millis(created)?);
     let day = now.date();
-    let within = |t: i64| (t > created && t - created <= 24 * 3_600_000).then_some(t);
-    for (h, m) in promised_clock_times(text) {
-        let on = |d: chrono::NaiveDate| zone.from_wall(d.and_hms_opt(h, m, 0)?).map(|t| t.timestamp_millis());
-        let due = match on(day) {
-            Some(today) if now.hour() >= EVENING_FROM && created - today >= LONG_GONE_MS => day.succ_opt().and_then(on),
-            today => today,
-        };
-        if let Some(t) = due.and_then(within) {
-            return Some(t);
-        }
-    }
-    None
+    let on = |d: chrono::NaiveDate| zone.from_wall(d.and_hms_opt(h, m, 0)?).map(|t| t.timestamp_millis());
+    let due = match on(day) {
+        Some(today) if now.hour() >= EVENING_FROM && created - today >= LONG_GONE_MS => day.succ_opt().and_then(on),
+        today => today,
+    };
+    due.filter(|t| *t > created && t - created <= 24 * 3_600_000)
 }
 
 /// «Mancano circa 20 minuti», «manca un'ora e mezza», «mancano 3 ore», «manca mezz'ora»: the minutes left.
@@ -193,9 +227,10 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
     // le righe del tick (`bg:`) non promettono: il lavoro ha già il suo registro e i suoi avvisi, e la riga «manca circa
     // 105 min» diventava una promessa che nessun messaggio dopo chiudeva (02/12, Zeno: tre su nove)
     let (promise, said_done) = (is_promise(text) && !origin.starts_with("bg:"), is_closure(text));
-    let due = if promise { promised_at(text, created) } else { None };
+    let unfinished = !promise && !said_done && !origin.starts_with("bg:") && still_at_work(text);
+    let due = if promise || unfinished { promised_at(text, created) } else { None };
     let long = text.chars().count() > RESULT_CHARS && !promise && !origin.starts_with("bg:");
-    if !(promise || said_done || long) {
+    if !(promise || said_done || long || unfinished) {
         return;
     }
     let owner = owner_here(db, channel, chat, thread);
@@ -221,7 +256,10 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
             note(db, "promessa_chiusa", &detail);
         }
     }
-    if promise {
+    // «non è ancora online» takes the place of what it just closed, towards the owner only: without it nothing was left to
+    // beat. One open promise is enough, unless this one names a new time.
+    let unfinished = unfinished && owner && (due.is_some() || !open_here(db, channel, chat, thread));
+    if promise || unfinished {
         // lo stesso testo già aperto nella stessa chat (un invio rimandato dopo un crash) non fa un doppione
         let c = db.lock().unwrap();
         let dup = c.query_row("SELECT 1 FROM promises WHERE channel = ?1 AND chat = ?2 AND thread IS ?3 AND text = ?4 AND closed IS NULL", (channel, chat, thread, text), |_| Ok(())).is_ok();
@@ -243,6 +281,13 @@ pub fn record_sent(db: &Db, channel: &str, chat: &str, thread: Option<&str>, tex
         drop(c);
         note(db, if moved { "promessa_spostata" } else { "promessa" }, &detail);
     }
+}
+
+fn open_here(db: &Db, channel: &str, chat: &str, thread: Option<&str>) -> bool {
+    db.lock()
+        .unwrap()
+        .query_row("SELECT 1 FROM promises WHERE channel = ?1 AND chat = ?2 AND thread IS ?3 AND closed IS NULL LIMIT 1", (channel, chat, thread), |_| Ok(()))
+        .is_ok()
 }
 
 /// Dopo tanti minuti dalla promessa tocca al battito numero `k` (da 0): 30, 90, 180, poi ogni 240.
@@ -452,5 +497,40 @@ mod tests {
             assert_eq!(promised_at(text, t), None, "{text}");
         }
         assert!(!is_promise("alle 15:40 ho visto il log del server"));
+    }
+
+    // shaped on real reports of 30/12-01/01 to the owner
+    #[test]
+    fn a_report_that_says_not_yet_is_still_at_work() {
+        for text in [
+            "<@42> Le correzioni alla pagina non sono ancora online: mancano le due prove sulle schermate.",
+            "<@42> Registrazione dell'account non ancora partita: il Mac è troppo carico.",
+            "Causa trovata e correzione scritta. Mancano i test e le foto prima e dopo: stimo altri 20 minuti circa.",
+            "Il controllo delle altre 20 richieste è appena partito su un nodo.",
+            "Fine di tutto: ferma, aspetto che si liberi una macchina; da lì circa 15 minuti.",
+            "<@42> Parto: nuova UI in produzione adesso, circa 15 minuti.",
+            "Parto con questa direzione. Fine di tutto: verso le 19:10, restano disegno, revisione e tavole.",
+        ] {
+            assert!(still_at_work(text), "{text}");
+        }
+        for text in [
+            "Fine di tutto: ferma, aspetto te sull'intro; da lì circa 6 ore, come prima.",
+            "La risposta è sempre «Non consegniamo ancora in questa zona».",
+            "Il corriere non ha ancora dati e il negozio lo dà per smarrito.",
+            "Fatto: il sito ora è sul nuovo hosting, il video non è ancora online.",
+            "La versione nuova è online, con le tre pagine.",
+        ] {
+            assert!(!still_at_work(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_end_of_all_line_gives_the_time_of_today_only() {
+        let t = three_pm();
+        assert_eq!(promised_at("Parto con questa. Fine di tutto: verso le 19:10, restano le tavole.", t), Some(t + 250 * MIN));
+        assert_eq!(promised_at("Fine di tutto: le due registrazioni verso le 20:05, al più tardi entro le 21:35.", t), Some(t + 305 * MIN));
+        for text in ["Fine di tutto: verso domani 2 gennaio alle 16.", "Fine di tutto: verso le 10:15 del 5 gennaio, resta 1 cosa.", "Fine di tutto: verso l'8/1, restano 36 cose."] {
+            assert_eq!(promised_at(text, t), None, "{text}");
+        }
     }
 }

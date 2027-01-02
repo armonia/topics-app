@@ -20,7 +20,7 @@ use super::card_evidence::{card_attachments_dir, card_evidence_dir, remove_card_
 use super::chat_evidence::keep_shown_evidence;
 use super::disk::{canonical_text, exists, inside};
 use super::gate::{CleanupGate, CleanupRoad, GateOptions, TrashDoor};
-use super::process_cwds::ProcessRead;
+use super::process_cwds::refuses_to_move;
 use super::runner::{mode_of, subagent_cwds};
 use super::saved::CleanupFolder;
 use crate::ports::{NoteKind, RunnerPorts, StoredRow, WorktreePorts};
@@ -81,30 +81,10 @@ pub struct CardCloser {
     more: Condvar,
 }
 
-/// No process list on Windows: each folder is asked whether it can be moved instead.
-fn open_paths(host: &dyn RunnerPorts) -> ProcessRead {
-    if cfg!(windows) { Ok(Vec::new()) } else { host.read_open_paths() }
-}
-
-/// Windows cannot say where a process works, but it refuses to rename a folder
-/// somebody is in: that refusal, asked before anything is touched, is the answer.
-fn refuses_to_move(path: &Path) -> Option<String> {
-    if !cfg!(windows) {
-        return None;
-    }
-    let mut probe = path.as_os_str().to_owned();
-    probe.push(".closing");
-    if std::fs::rename(path, &probe).is_err() {
-        return Some("un processo o un file aperto nella cartella".into());
-    }
-    let back = std::fs::rename(&probe, path);
-    back.err().map(|error| format!("la cartella è rimasta come {}: {error}", probe.to_string_lossy()))
-}
-
 impl CardCloser {
     /// `data_dir`: where the evidence folders are.
     pub fn new(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, data_dir: PathBuf, waits: CloseWaits) -> Arc<Self> {
-        let (mode_host, held_host, read_host) = (host.clone(), host.clone(), host.clone());
+        let (mode_host, held_host, read_host, back_host) = (host.clone(), host.clone(), host.clone(), host.clone());
         let trash = host.trash();
         let gate = CleanupGate::new(GateOptions {
             road: CleanupRoad::CardClose,
@@ -116,7 +96,8 @@ impl CardCloser {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: trash.clone(),
-            read_processes: Box::new(move || open_paths(&*read_host)),
+            given_back: Box::new(move |path| back_host.given_back(path)),
+            read_processes: Box::new(move || read_host.read_open_paths()),
             own_ignored: Box::new(move |path, repo| ports.own_ignored(path, Some(repo))),
             clock: js::now_ms,
             report_dir: host.report_dir(),
@@ -326,7 +307,7 @@ impl CardCloser {
         let Some(repo) = repo else { return Some("progetto sconosciuto".into()) };
         let path = w.abs_path.as_str();
         let folder = CleanupFolder { id: Some(w.id.clone()), path: path.to_owned(), repo, branch: w.branch_name.clone(), closed_card: Some(task_id.to_owned()) };
-        if let Some(why) = self.held(path).or_else(|| self.gate.unsaved(&folder, false)).or_else(|| refuses_to_move(Path::new(path))) {
+        if let Some(why) = self.held(path).or_else(|| self.gate.unsaved(&folder, false)) {
             return Some(why);
         }
         let said: Mutex<Option<String>> = Mutex::default();
@@ -346,7 +327,7 @@ impl CardCloser {
 
     fn process_inside(&self, path: &str) -> Option<String> {
         let canonical = canonical_text(path);
-        match open_paths(&*self.host) {
+        match self.host.read_open_paths() {
             Err(unread) => Some(format!("processi non leggibili: {unread}")),
             Ok(all) => all.iter().find(|p| inside(&p.cwd, path) || inside(&p.cwd, &canonical)).map(|p| {
                 format!("processo nella cartella: {}", if p.command.is_empty() { "senza nome" } else { &p.command })
@@ -359,7 +340,8 @@ impl CardCloser {
     fn remove_evidence(&self, task_id: &str, root: &Path) -> Option<String> {
         let dir = &card_evidence_dir(root, task_id);
         let path = dir.to_string_lossy();
-        let why = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
+        let asked = self.host.given_back(dir).or_else(|| self.taken_back(task_id)).or_else(|| self.held(&path));
+        let why = asked.or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
         if why.is_some() {
             return why;
         }

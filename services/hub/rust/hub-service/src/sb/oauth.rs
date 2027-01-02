@@ -1,7 +1,7 @@
 //! OAuth token refresh (refreshAccountToken of dashboard.mjs). One refresh at a time per account; a caller that
 //! waited behind another refresh of the same token gets that result instead of spending a second refresh, so N
 //! concurrent requests that hit an expired token cost one call to the OAuth endpoint.
-use super::acct::{Headers, fingerprint, now_ms, num};
+use super::acct::{AcctState, fingerprint, now_ms, num};
 use super::{Sb, write_atomic};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -96,8 +96,8 @@ impl Sb {
         if !scope.is_empty() {
             body["scope"] = json!(scope);
         }
-        let req = self.http.post(&self.cfg.oauth_url).header("content-type", "application/json").body(body.to_string()).timeout(std::time::Duration::from_secs(10));
-        match req.send().await {
+        let build = |c: &reqwest::Client| c.post(&self.cfg.oauth_url).header("content-type", "application/json").body(body.to_string()).timeout(std::time::Duration::from_secs(25));
+        match self.route.send(build).await.0 {
             Ok(r) => {
                 let st = r.status().as_u16();
                 match r.text().await {
@@ -205,18 +205,11 @@ impl Sb {
     }
 
     pub(crate) fn migrate_state(&self, old_token: &str, new_token: &str, old_fp: &str, new_fp: &str, name: &str) {
-        let now = now_ms();
         {
             let mut g = self.lock();
-            if let Some(o) = g.sm.get(old_token).cloned() {
-                let mut h = Headers::new();
-                h.insert("anthropic-ratelimit-unified-status".into(), if o.limited { "limited".into() } else { "ok".into() });
-                h.insert("anthropic-ratelimit-unified-5h-utilization".into(), format!("{}", o.utilization5h));
-                h.insert("anthropic-ratelimit-unified-7d-utilization".into(), format!("{}", o.utilization7d));
-                h.insert("anthropic-ratelimit-unified-5h-reset".into(), format!("{}", o.reset_at));
-                h.insert("anthropic-ratelimit-unified-7d-reset".into(), format!("{}", o.reset_at7d));
-                g.sm.update(new_token, name, &h, None, false, Some(o.no_five_hour), now);
-                g.sm.map.remove(old_token);
+            // Moved whole: a new token is not a new measure, and it does not lift a block.
+            if let Some(o) = g.sm.map.remove(old_token) {
+                g.sm.map.insert(new_token.to_string(), AcctState { name: name.to_string(), expired: false, ..o });
             }
             if let Some(v) = g.hist5.map.remove(old_fp) {
                 g.hist5.map.insert(new_fp.to_string(), v);
@@ -224,8 +217,7 @@ impl Sb {
             if let Some(v) = g.hist7.map.remove(old_fp) {
                 g.hist7.map.insert(new_fp.to_string(), v);
             }
-            if let Some(mut ps) = g.persisted.remove(old_fp) {
-                ps["updatedAt"] = num(now);
+            if let Some(ps) = g.persisted.remove(old_fp) {
                 g.persisted.insert(new_fp.to_string(), ps);
             }
             if let Some(rh) = g.rate_headers.remove(old_token) {
@@ -240,6 +232,72 @@ impl Sb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 22/12: the renewal stamped a reading of two days before with the time of the renewal.
+    #[test]
+    fn a_renewed_token_keeps_the_date_of_its_last_reading() {
+        let d = std::env::temp_dir().join(format!("sb-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let sb = Sb::open(super::super::Config::bench(&d));
+        let read_at = now_ms() - 2.0 * 86_400_000.0;
+        {
+            let mut g = sb.lock();
+            let row = json!({"utilization7d": 0.4, "updatedAt": num(read_at)});
+            g.sm.hydrate("old-tok", "auto-1", &row);
+            g.persisted.insert("old-fp".into(), row);
+        }
+        sb.migrate_state("old-tok", "new-tok", "old-fp", "new-fp", "auto-1");
+        let st = sb.lock().sm.get("new-tok").cloned().unwrap();
+        assert_eq!(st.utilization7d, 0.4);
+        assert_eq!(st.updated_at, read_at);
+        let disk: serde_json::Value = serde_json::from_slice(&std::fs::read(d.join("account-state.json")).unwrap()).unwrap();
+        assert_eq!(disk["new-fp"]["updatedAt"].as_f64(), Some(read_at), "{disk}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 25/12: a refusal stamped a reading of five days before with the time of the refusal.
+    #[test]
+    fn a_refusal_keeps_the_date_of_the_last_reading() {
+        let d = std::env::temp_dir().join(format!("sb-refusal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let sb = Sb::open(super::super::Config::bench(&d));
+        let read_at = now_ms() - 5.0 * 86_400_000.0;
+        let fp = super::super::acct::fingerprint("tok");
+        {
+            let mut g = sb.lock();
+            let row = json!({"utilization7d": 0.41, "updatedAt": num(read_at)});
+            g.sm.hydrate("tok", "auto-2", &row);
+            g.persisted.insert(fp.clone(), row);
+        }
+        let on_disk = || -> serde_json::Value { serde_json::from_slice(&std::fs::read(d.join("account-state.json")).unwrap()).unwrap() };
+        sb.mark_limited("tok", "auto-2", 6.0 * 3600.0, "permission");
+        // a refused answer that says the status and no use
+        let h = super::super::acct::Headers::from([("anthropic-ratelimit-unified-status".to_string(), "rejected".to_string())]);
+        sb.update_account_state("tok", "auto-2", &h, None, false);
+        assert_eq!(sb.lock().sm.get("tok").unwrap().updated_at, read_at);
+        assert_eq!(on_disk()[&fp]["updatedAt"].as_f64(), Some(read_at));
+        assert_eq!(sb.rate_limits_for("tok", &fp, "auto-2", false)["fetchedAt"].as_f64(), Some(read_at));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_renewed_token_keeps_its_block() {
+        let d = std::env::temp_dir().join(format!("sb-migrate-block-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let sb = Sb::open(super::super::Config::bench(&d));
+        sb.mark_limited("old-tok", "auto-3", 6.0 * 3600.0, "permission");
+        let before = sb.lock().sm.get("old-tok").cloned().unwrap();
+        let fp = |t: &str| super::super::acct::fingerprint(t);
+        sb.migrate_state("old-tok", "new-tok", &fp("old-tok"), &fp("new-tok"), "auto-3");
+        let st = sb.lock().sm.get("new-tok").cloned().unwrap();
+        assert!(st.limited);
+        assert_eq!(st.retry_after, before.retry_after);
+        assert_eq!(st.block_kind.as_deref(), Some("permission"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn parse_refresh_like_lib() {

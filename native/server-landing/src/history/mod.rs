@@ -25,7 +25,7 @@ pub mod task_landing_content_proof;
 mod text;
 
 #[cfg(test)]
-mod fakes;
+pub(crate) mod fakes;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

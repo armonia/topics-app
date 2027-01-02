@@ -76,10 +76,14 @@ impl Inner {
     /// Remove the executor and fail the ops that were on their way to it.
     fn remove(&mut self, context: &str) {
         self.senders.remove(context);
-        let gone: Vec<String> = self.pending.iter().filter(|(_, p)| p.context == context).map(|(id, _)| id.clone()).collect();
+        self.fail(|p| p.context == context, "native browser pane disconnected");
+    }
+
+    fn fail(&mut self, which: impl Fn(&Pending) -> bool, why: &str) {
+        let gone: Vec<String> = self.pending.iter().filter(|(_, p)| which(p)).map(|(id, _)| id.clone()).collect();
         for id in gone {
             if let Some(p) = self.pending.remove(&id) {
-                let _ = p.resolve.send(json!({ "error": "native browser pane disconnected" }));
+                let _ = p.resolve.send(json!({ "error": why }));
             }
         }
     }
@@ -228,6 +232,12 @@ impl Delegates {
                 json!({ "error": format!("native browser op '{tool}' timed out") })
             }
         }
+    }
+
+    /// The ops one socket was answering end with their own reason, before its
+    /// close ends them with a generic one.
+    pub fn fail_ops(&self, context: &str, owner: u64, why: &str) {
+        lock(&self.inner).fail(|p| p.context == context && p.owner == owner, why);
     }
 
     /// An inbound `browser_op_result`: only the socket the op went to may answer it.

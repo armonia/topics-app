@@ -14,14 +14,59 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-// Total ceiling per forwarded request; a long streamed answer must not be cut at 5 minutes.
+// Total ceiling per forwarded request, body included: a long streamed answer must not be cut at 5 minutes.
 const PROXY_TIMEOUT: Duration = Duration::from_secs(1800);
+
+/// The whole cause chain of an error: reqwest prints only "error sending request for url (...)" and hides whether it
+/// was a reset, a closed pooled connection, TLS or DNS, which is the one fact needed to cure a silence.
+pub(crate) fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    let mut cur = e.source();
+    while let Some(c) = cur {
+        out.push_str(": ");
+        out.push_str(&c.to_string());
+        cur = c.source();
+    }
+    out
+}
+
+/// 503 di rete irraggiungibile con `retry-after` pari all'attesa del freno (almeno 1 s).
+fn unreachable_503(wait_ms: f64) -> Response<Body> {
+    let mut r = err(503, "api_error", "Upstream temporarily unreachable; retry through Switchboard.");
+    let secs = ((wait_ms / 1000.0).ceil() as u64).max(1);
+    if let Ok(v) = HeaderValue::from_str(&secs.to_string()) {
+        r.headers_mut().insert("retry-after", v);
+    }
+    r
+}
 const REQUEST_DEADLINE_MS: f64 = 45_000.0;
 const MAX_BODY_SIZE: usize = 50 * 1024 * 1024;
 const SESSION_BODY_MAX: usize = 2 * 1024 * 1024;
 const INBAND_PEEK_TIMEOUT: Duration = Duration::from_secs(20);
 const BILLING_COOLDOWN_SEC: f64 = 300.0;
 const PERMISSION_BLOCK_SEC: f64 = 6.0 * 3600.0;
+/// Bodies under this size are not worth compressing.
+const GZIP_MIN_BODY: usize = 1024;
+
+/// Whether a request body goes upstream gzipped. Every agent turn re-sends the whole conversation (often 0.5-1 MB),
+/// and with many agents at once the home uplink saturates. api.anthropic.com accepts `Content-Encoding: gzip` on
+/// /v1/messages (only gzip: zstd and br get 400/415). A body the caller already encoded passes as is.
+/// HUB_NO_GZIP=1 turns it off without a rebuild.
+pub fn should_gzip(upstream: &str, url: &str, headers: &[(String, String)], body: &[u8]) -> bool {
+    body.len() >= GZIP_MIN_BODY
+        && upstream.contains("anthropic.com")
+        && url.starts_with("/v1/messages")
+        && !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-encoding"))
+        && std::env::var("HUB_NO_GZIP").map_or(true, |v| v.is_empty() || v == "0")
+}
+
+/// Level 3: the service runs on a single thread, so a fast level keeps a 1 MB body at a few ms.
+pub fn gzip_body(body: &[u8]) -> Option<Bytes> {
+    use std::io::Write;
+    let mut enc = flate2::write::GzEncoder::new(Vec::with_capacity(body.len() / 3), flate2::Compression::new(3));
+    enc.write_all(body).ok()?;
+    enc.finish().ok().map(Bytes::from)
+}
 pub const CLAUDE_CODE_SYSTEM_PROMPT: &str = "You are Claude Code, Anthropic's official CLI for Claude.";
 
 pub type HeaderVec = Vec<(String, String)>;
@@ -563,17 +608,26 @@ impl Sb {
     async fn forward(&self, method: &Method, url: &str, headers: &[(String, String)], body: &Bytes, timeout: Duration) -> reqwest::Result<reqwest::Response> {
         let full = format!("{}{}", self.cfg.upstream.trim_end_matches('/'), url);
         let m = reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::POST);
-        let mut rb = self.http.request(m, full).timeout(timeout);
-        for (k, v) in headers {
-            if k == "content-length" {
-                continue;
+        let gz: Option<Bytes> = should_gzip(&self.cfg.upstream, url, headers, body).then(|| gzip_body(body)).flatten().map(Into::into);
+        let build = |client: &reqwest::Client| {
+            let mut rb = client.request(m.clone(), full.as_str()).timeout(timeout);
+            for (k, v) in headers {
+                if k == "content-length" {
+                    continue;
+                }
+                rb = rb.header(k.as_str(), v.as_str());
             }
-            rb = rb.header(k.as_str(), v.as_str());
+            match &gz {
+                _ if body.is_empty() => rb,
+                Some(gz) => rb.header("content-encoding", "gzip").body(gz.clone()),
+                None => rb.body(body.clone()),
+            }
+        };
+        let (res, switched) = self.route.send(build).await;
+        if switched == super::route::Switched::ToAlt {
+            self.log("network", "Direct way to Anthropic does not open: going through the fallback proxy");
         }
-        if !body.is_empty() {
-            rb = rb.body(body.clone());
-        }
-        rb.send().await
+        res
     }
 
     /// updateAccountState of dashboard.mjs: in-memory reading, persisted reading, history.
@@ -611,10 +665,11 @@ impl Sb {
         g.hist5.record(&fp, u5h, u7d, now);
         g.hist7.record(&fp, u5h, u7d, now);
         let st = g.sm.get(token).cloned().unwrap_or_default();
+        let read_at = if acct::is_reading(h) { now } else { kf("updatedAt") };
         update_persisted(
             &mut g,
             &fp,
-            &json!({"utilization5h": num(u5h), "utilization7d": num(u7d), "resetAt": num(r5), "resetAt7d": num(r7), "noFiveHour": no_five,
+            &json!({"updatedAt": num(read_at), "utilization5h": num(u5h), "utilization7d": num(u7d), "resetAt": num(r5), "resetAt7d": num(r7), "noFiveHour": no_five,
                     "limited": st.limited, "retryAfter": num(st.retry_after), "blockKind": st.block_kind}),
         );
         drop(g);
@@ -622,7 +677,7 @@ impl Sb {
         self.save_history();
     }
 
-    fn mark_limited(&self, token: &str, name: &str, retry_sec: f64, kind: &str) {
+    pub(super) fn mark_limited(&self, token: &str, name: &str, retry_sec: f64, kind: &str) {
         let now = now_ms();
         let mut g = self.lock();
         g.sm.mark_limited(token, name, retry_sec, Some(kind), now);
@@ -674,7 +729,42 @@ impl Sb {
         acct::pick_any_untried(&alive, tried, Some(&g.sm), now)
     }
 
+    /// No subscription is left for this request: API key, then the reserve, then the 429 that carries the reset time.
+    async fn exhausted(self: &Arc<Self>, req: &Req, api_body: &Bytes, compat: bool, total: usize) -> Response<Body> {
+        // Il giro sugli abbonamenti è finito tutto in 429 (succede quando un account sembrava libero, per
+        // esempio subito dopo il rinnovo del token): prima del 429 si provano le chiavi API, come quando
+        // nessun account è selezionabile. Senza questo le chat di Topics morivano in 429 col credito ancora lì (09/12).
+        if !compat {
+            if let Some(r) = self.api_fallback(&req.method, &req.url, &req.headers, api_body).await {
+                return tag(r, "api-fallback-after-429");
+            }
+        }
+        // The accounts tried were the free ones: if one is held back only by our cap, ask for it (reserve.rs).
+        if self.reserve_confirmed_until() == 0.0 {
+            let reserve = self.reserve_accounts(&self.accounts());
+            if !reserve.is_empty() {
+                return self.reserve_stop(&reserve);
+            }
+        }
+        err(429, "rate_limit_error", &format!("All {total} accounts rate limited. Earliest reset: {}", self.earliest_reset_text()))
+    }
+
+    /// Another account is only waiting for its usage window: the request is out of quota, whatever this one answered.
+    fn others_wait_for_quota(&self, token: &str) -> bool {
+        let accounts = self.accounts();
+        let now = now_ms();
+        let g = self.lock();
+        accounts.iter().filter(|a| a.token != token).any(|a| {
+            g.sm.get(&a.token).is_some_and(|s| s.limited && s.retry_after > now && !matches!(s.block_kind.as_deref(), Some("billing" | "permission")))
+        })
+    }
+
+    /// An automatic switch. The request goes out with the chosen account either way; the active login is left alone
+    /// while a failed write is still recent.
     fn switch_to(&self, a: &Account, why: &str) {
+        if self.login.held_off() {
+            return;
+        }
         if let Err(e) = self.write_active(&a.creds) {
             self.log("warn", &format!("Active credentials write failed during {why} switch: {e}"));
         }
@@ -711,7 +801,7 @@ impl Sb {
         let headers = res.headers().clone();
         let buf = drain(res).await;
         if status == 400 && buf.is_empty() {
-            self.lock().active_cache = None;
+            self.login.expire();
             let fresh = self.active_token();
             let current = get(&fwd, "authorization").map(|a| a.trim_start_matches("Bearer ").trim_start_matches("bearer ").to_string());
             if let Some(fresh) = fresh.filter(|f| Some(f) != current.as_ref()) {
@@ -860,6 +950,13 @@ impl Sb {
             return self.passthrough(req, &body, "circuit-breaker", false).await.unwrap_or_else(|| err(502, "proxy_error", "Passthrough error"));
         }
         let api_body = body.clone();
+        // Card di Topics prima sui crediti API (file `topics-api-first` nella cartella di stato, 09/12): gli
+        // abbonamenti restano a chi lavora a mano. Se nessuna chiave serve, si torna al percorso normale.
+        if !compat && super::apikey::is_topics_engine(&req.headers) && self.cfg.state.join("topics-api-first").exists() {
+            if let Some(r) = self.api_fallback(&req.method, &req.url, &req.headers, &api_body).await {
+                return tag(r, "api-first");
+            }
+        }
         let body = ensure_identity(&req.url, body);
         let model_key = super::models::request_model_key(&body, get(&req.headers, "anthropic-beta").unwrap_or(""));
         // A login just made with Claude Code's /login is saved before the accounts are read (not in a 400 spiral).
@@ -984,7 +1081,8 @@ impl Sb {
             };
             if let Some(p) = pick.account {
                 let old = active_acct.as_ref().map(|a| a.display().to_string()).unwrap_or_else(|| "none".into());
-                let same = active_acct.as_ref().is_some_and(|a| a.name == p.name);
+                // With the write held off the active login stays behind: saying "switch" at every request would be noise.
+                let same = active_acct.as_ref().is_some_and(|a| a.name == p.name) || self.login.held_off();
                 let reason = if pick.rotated { self.setting_str("rotationStrategy") } else { "unavailable".into() };
                 if !same {
                     self.log("proactive", &format!("{old} -> switch to {} ({reason})", p.display()));
@@ -1046,22 +1144,35 @@ impl Sb {
             let acct = all.iter().find(|a| a.token == token).cloned();
             let name = acct.as_ref().map(|a| a.display().to_string()).unwrap_or_else(|| "unknown".into());
             let headers = build_forward_headers(&req.headers, &token);
+            // Freno: con la rete giù non si apre nessuna connessione, si risponde 503 con l'attesa vera.
+            if let Some(wait) = self.upstream.admit(now_ms()) {
+                return unreachable_503(wait);
+            }
             let res = match self.forward(&req.method, &req.url, &headers, &body, PROXY_TIMEOUT).await {
                 Ok(r) => Ok(r),
-                Err(e) if e.is_connect() || e.is_timeout() => {
-                    self.log("retry", &format!("Network error on {name}, retrying once..."));
-                    tokio::time::sleep(Duration::from_millis(500)).await;
+                // un solo ritentativo, e solo se la rete andava: dopo il primo errore decide il freno
+                // Any failure before a response gets one retry while the network was fine, not only connect errors:
+                // a pooled connection the far end (or a router) already dropped fails as "error sending request"
+                // without being a connect error, and answering 503 straight away turned those into failed turns.
+                Err(e) if !e.is_timeout() && self.upstream.streak() == 0 => {
+                    self.log("retry", &format!("Network error on {name} ({}), retrying once in 1s...", error_chain(&e)));
+                    tokio::time::sleep(Duration::from_millis(1_000)).await;
                     self.forward(&req.method, &req.url, &headers, &body, PROXY_TIMEOUT).await
                 }
                 Err(e) => Err(e),
             };
             let res = match res {
-                Ok(r) => r,
+                Ok(r) => {
+                    let had = self.upstream.ok();
+                    if had > 0 {
+                        self.log("network", &format!("Upstream reachable again after {had} network errors in a row"));
+                    }
+                    r
+                }
                 Err(e) => {
-                    self.log("error", &format!("Upstream network error on {name}; retaining Switchboard routing ({e})"));
-                    let mut r = err(503, "api_error", "Upstream temporarily unreachable; retry through Switchboard.");
-                    r.headers_mut().insert("retry-after", HeaderValue::from_static("1"));
-                    return r;
+                    let (streak, wait) = if e.is_connect() || e.is_timeout() { self.upstream.failed(now_ms()) } else { (0, 1_000.0) };
+                    self.log("error", &format!("Upstream network error on {name}; retaining Switchboard routing ({}); errors in a row {streak}, next try in {:.1}s", error_chain(&e), wait / 1000.0));
+                    return unreachable_503(wait);
                 }
             };
             let status = res.status().as_u16();
@@ -1131,14 +1242,7 @@ impl Sb {
                 }
                 self.log("switch", "  -> all accounts exhausted, returning 429");
                 self.log_event("all-exhausted", json!({}));
-                // The accounts tried were the free ones: if one is held back only by our cap, ask for it (reserve.rs).
-                if self.reserve_confirmed_until() == 0.0 {
-                    let reserve = self.reserve_accounts(&self.accounts());
-                    if !reserve.is_empty() {
-                        return self.reserve_stop(&reserve);
-                    }
-                }
-                return err(429, "rate_limit_error", &format!("All {} accounts rate limited. Earliest reset: {}", all.len(), self.earliest_reset_text()));
+                return self.exhausted(req, &api_body, compat, all.len()).await;
             }
 
             if status == 401 {
@@ -1191,8 +1295,18 @@ impl Sb {
                     .and_then(|p| p.pointer("/error/details/error_code").or_else(|| p.pointer("/error/message")).and_then(|x| x.as_str()).map(String::from))
                     .unwrap_or_else(|| "permission denied".into());
                 self.log("switch", &format!("{name} -> 403 {reason}"));
-                self.mark_limited(&token, &name, PERMISSION_BLOCK_SEC, "permission");
-                self.log_event("permission-blocked", json!({"account": name, "reason": reason}));
+                if super::api::is_billing_block(&eb) {
+                    // A failed payment, not a permission: rechecked every 30 min, the record says what to pay.
+                    self.mark_limited(&token, &name, super::api::BILLING_RECHECK_SEC, "billing");
+                    if let Some(file) = acct.as_ref().map(|a| a.name.clone()) {
+                        self.note_billing(&file);
+                        tokio::spawn(self.clone().fill_billing(file, token.clone()));
+                    }
+                    self.log_event("billing-blocked", json!({"account": name, "reason": reason}));
+                } else {
+                    self.mark_limited(&token, &name, PERMISSION_BLOCK_SEC, "permission");
+                    self.log_event("permission-blocked", json!({"account": name, "reason": reason}));
+                }
                 if self.setting_bool("autoSwitch") {
                     if let Some(next) = self.pick_next(&tried, true) {
                         self.switch_to(&next, "403");
@@ -1200,6 +1314,13 @@ impl Sb {
                         self.log_event("auto-switch", json!({"from": name, "to": next.display(), "reason": "403"}));
                         continue;
                     }
+                }
+                // 22/12 22:53: five accounts out of quota and the sixth unpaid, tried last. Its 403 reached the clients, which
+                // read a dead login instead of a wait with a time, and none of them resumed by itself.
+                if self.others_wait_for_quota(&token) {
+                    self.log("switch", "  -> the other accounts are out of quota, returning 429");
+                    self.log_event("all-exhausted", json!({}));
+                    return self.exhausted(req, &api_body, compat, all.len()).await;
                 }
                 let mut r = Response::new(Body::from(eb));
                 *r.status_mut() = StatusCode::FORBIDDEN;
@@ -1472,6 +1593,22 @@ mod tests {
 
     fn h(p: &[(&str, &str)]) -> Vec<(String, String)> {
         p.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn message_bodies_to_anthropic_go_gzipped_and_round_trip() {
+        let body = format!("{{\"messages\":[{}]}}", "{\"role\":\"user\",\"content\":\"hello hello hello\"},".repeat(200));
+        let up = "https://api.anthropic.com";
+        assert!(should_gzip(up, "/v1/messages?beta=true", &[], body.as_bytes()));
+        assert!(!should_gzip(up, "/v1/messages", &h(&[("content-encoding", "gzip")]), body.as_bytes()), "already encoded by the caller");
+        assert!(!should_gzip(up, "/v1/messages", &[], b"{}"), "tiny body");
+        assert!(!should_gzip("http://127.0.0.1:9999", "/v1/messages", &[], body.as_bytes()), "only toward Anthropic");
+        assert!(!should_gzip(up, "/api/oauth/usage", &[], body.as_bytes()));
+        let gz = gzip_body(body.as_bytes()).unwrap();
+        assert!(gz.len() * 5 < body.len(), "{} -> {}", body.len(), gz.len());
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&gz[..]), &mut out).unwrap();
+        assert_eq!(out, body);
     }
 
     #[test]

@@ -1,14 +1,21 @@
-### Requirement: KANBAN-OTHER-BOARD-CARD-01 — una card di un altro progetto non risulta «non trovata»
+### Requirement: KANBAN-OTHER-BOARD-CARD-01 — una card di un altro progetto si legge dalla chat, e non si scrive
 
-Quando `get_task` riceve l'id (intero o breve) di una card che sta sulla board di un altro progetto, la risposta SHALL dire che la card esiste, in quale progetto e con che stato (archiviata compresa), e SHALL NOT dire «task not found». Lo status resta 404 con code `other_project`, senza il contenuto della card e senza allargare i permessi di modifica. Un id che non esiste da nessuna parte SHALL restare «task not found».
+Quando `get_task` riceve l'id (intero o breve) di una card che sta sulla board di un altro progetto, la risposta SHALL essere la card intera, archiviata compresa: titolo, stato, descrizione e thread, col nome del progetto in `otherProject`, e lo strumento SHALL dire all'agente che da lì può solo leggerla. Un id che non esiste da nessuna parte SHALL restare «task not found».
+
+La lettura SHALL NOT allargare i permessi: modificare, spostare, commentare, etichettare, rimandare o passare a una persona una card di un altro progetto dalla chat SHALL essere rifiutato, senza cambiare niente.
 
 #### Scenario: card chiusa in un altro progetto
 - **GIVEN** una card `done` sulla board di un altro progetto
 - **WHEN** l'agente chiama `get_task` con il suo id
-- **THEN** la risposta SHALL nominare il progetto e lo stato `done`
+- **THEN** la risposta SHALL dare il contenuto della card, lo stato `done` e il nome del progetto
+
+#### Scenario: scrivere su una card di un altro progetto
+- **GIVEN** una card sulla board di un altro progetto
+- **WHEN** l'agente prova a modificarla, commentarla, etichettarla o rimandarla
+- **THEN** la risposta SHALL essere 404 e la card SHALL restare com'era
 
 #### Scenario: id inesistente
 - **WHEN** l'agente chiama `get_task` con un id che nessuna card ha
 - **THEN** la risposta SHALL essere 404 «task not found»
 
-> Tests: `server/routes/tasks.other-board.test.ts`.
+> Tests: `native/server-tasks-api/src/other_board.rs`, `native/server-app/src/wire/tasks_api/other_board_tests.rs`.

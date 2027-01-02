@@ -16,6 +16,10 @@ nessuno, la consegna SHALL dirlo invece di lasciare il topic di esempio.
 - **WHEN** il diff seleziona uno spec e2e e la CI ha scatti di più superfici
 - **THEN** l'anteprima è lo scatto che quello spec scrive (1440 per primo), non un nome di componente simile
 
+#### Scenario: il nome della cartella scaricata non conta
+- **WHEN** gli scatti si scaricano in una cartella temporanea dal nome casuale, che contiene «1440»
+- **THEN** la scelta guarda solo i nomi sotto quella cartella: a pari titolo vince lo scatto largo 1440, non il primo dell'elenco
+
 #### Scenario: l'anteprima dell'agente resta
 - **WHEN** la card ha già un'anteprima messa da un agente
 - **THEN** gli scatti della CI sono allegati ma non la sostituiscono

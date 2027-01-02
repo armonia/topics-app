@@ -175,12 +175,14 @@ impl<'a> Builder<'a> {
 
     fn command_node(&self, root_pid: i64, rows: &[&AttrRow]) -> ConsumptionNode {
         let id = format!("cmd:{root_pid}");
-        let title: Vec<u16> = redact_command_line(&self.by_pid[&root_pid].command).encode_utf16().take(MAX_TITLE).collect();
+        let line = &self.by_pid[&root_pid].command;
+        let title: Vec<u16> = redact_command_line(line).encode_utf16().take(MAX_TITLE).collect();
         let mut children = fold(&id, rows.iter().map(|r| self.process_node(r)).collect(), MAX_PROCESSES);
         let pids: Vec<i64> = rows.iter().map(|r| r.pid).collect();
         children.extend(self.ended_node(&id, &pids));
         let mut node = group(id, "command", children);
         node.title = Some(String::from_utf16_lossy(&title));
+        node.line = Some(line.clone());
         (node.state, node.reason) = self.state_of(root_pid, sum(rows.iter().map(|r| r.cpu)));
         node
     }

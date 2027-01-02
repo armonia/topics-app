@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use topics_server_core::rusqlite::params;
 
 use super::card_work_dirs::card_work_dirs;
-use super::report_checks::{check_report, git_questions, unpublished_refusal, BoardLinks, RepoProbe};
-use super::report_probe::{probe_for_root, SearchContext};
+use super::report_checks::{check_report, cited_branches, git_questions, publish_first, unpublished_refusal, BoardLinks, RepoProbe};
+use super::report_probe::{probe_for_root, unpublished_branch, SearchContext};
 use super::{full, rows, str_of, RecordError, Records};
 use crate::ports::{BoardWrite, NewComment, ReportRoots, Runner, TaskBoard};
 
@@ -55,11 +55,25 @@ pub struct UnpublishedQuestion {
     root: String,
     context: SearchContext,
     reports: Vec<String>,
+    cites_commits: bool,
+    branches: Vec<String>,
+    /// The folders of the card's `dir:` lines, where those branches are looked for.
+    work_dirs: Vec<String>,
 }
 
 impl UnpublishedQuestion {
     /// Why the delivery goes back to its author; `None` when in doubt.
     pub fn refusal(&self, runner: &dyn Runner) -> Option<String> {
+        self.unpublished_commit(runner).or_else(|| {
+            let (branch, repo) = unpublished_branch(runner, &self.root, &self.work_dirs, &self.branches)?;
+            Some(publish_first(&format!("il ramo {branch} di {repo} non e' su origin e non ha una PR: pubblica il ramo e apri la PR"))) // allow-italian: as the commit's own refusal
+        })
+    }
+
+    fn unpublished_commit(&self, runner: &dyn Runner) -> Option<String> {
+        if !self.cites_commits {
+            return None;
+        }
         let answers = probe_for_root(Path::new(&self.root)).prepare(runner, &self.reports, &self.context);
         unpublished_refusal(&self.reports, &answers, Some(&self.context.known_ids))
     }
@@ -73,11 +87,15 @@ fn searched_roots(description: &str, own_root: Option<String>, roots: &dyn Repor
     if known.is_empty() {
         known = roots.project_dirs();
     }
-    #[allow(deprecated)]
-    let home = std::env::home_dir().unwrap_or_default();
-    known.splice(0..0, card_work_dirs(description, &home));
+    known.splice(0..0, work_dirs(description));
     known.splice(0..0, own_root);
     known
+}
+
+fn work_dirs(description: &str) -> Vec<String> {
+    #[allow(deprecated)]
+    let home = std::env::home_dir().unwrap_or_default();
+    card_work_dirs(description, &home)
 }
 
 fn bare(id: &str) -> String {
@@ -138,16 +156,25 @@ impl Records<'_> {
         self.annotate(task, project.filter(|p| !p.is_empty()), generations, roots).unwrap_or_default()
     }
 
-    /// What to ask git before a card enters review: whether a commit cited by
-    /// `summary` (not in the thread yet) or by this turn sits on a branch never
-    /// published. `None`: nothing cites a commit, or the board did not answer.
+    /// What to ask git before a card enters review: whether a commit or a branch
+    /// cited by `summary` (not in the thread yet) or by this turn was never
+    /// published. `None`: nothing cites one, or the board did not answer.
     pub fn unpublished_question(&self, task: &str, project: Option<&str>, summary: Option<&str>, roots: &dyn ReportRoots) -> Option<UnpublishedQuestion> {
         let project = project.filter(|p| !p.is_empty());
         let mut reports: Vec<String> = summary.filter(|s| !s.is_empty()).map(str::to_string).into_iter().collect();
         reports.extend(self.turn_reports(task).ok()?);
         let (root, context) = self.search_scope(task, project, roots).ok()?;
         let cites_commits = reports.iter().any(|report| !git_questions(report, Some(&context.known_ids)).shas.is_empty());
-        cites_commits.then_some(UnpublishedQuestion { root, context, reports })
+        let mut branches: Vec<String> = Vec::new();
+        for name in reports.iter().flat_map(|report| cited_branches(report)) {
+            if !branches.contains(&name) {
+                branches.push(name);
+            }
+        }
+        let row = self.row(task).ok()?;
+        let work_dirs = work_dirs(row.as_ref().and_then(|r| str_of(r, "description")).unwrap_or(""));
+        let cites_branches = !branches.is_empty() && !work_dirs.is_empty();
+        (cites_commits || cites_branches).then_some(UnpublishedQuestion { root, context, reports, cites_commits, branches, work_dirs })
     }
 
     /// What the agent said in this turn, newest first.
@@ -262,6 +289,7 @@ fn write_claim_note(board: &dyn TaskBoard, note: &LateNote, probe: &dyn RepoProb
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::history::fakes::Repo;
 
     struct Roots;
     impl ReportRoots for Roots {
@@ -277,6 +305,61 @@ mod tests {
         fn server_root(&self) -> String {
             "/server".into()
         }
+    }
+
+    /// Git as it is, and the `gh` of a repository with no pull request.
+    struct NoPullRequest;
+    impl Runner for NoPullRequest {
+        fn run(&self, command: &crate::ports::Command<'_>) -> crate::ports::Output {
+            if command.argv.first() == Some(&"gh") {
+                return crate::ports::Output { stdout: "[]\n".into(), ..Default::default() };
+            }
+            crate::testing::LocalRunner.run(command)
+        }
+    }
+
+    /// The words card c0d06b38 was delivered with on 31/12/2026, no commit cited.
+    const DELIVERY: &str = "Controllo pronto sul ramo locale `topics/lato-destro` di Darkroom, non unito e non pubblicato. Prove sul nodo: cancello 8/8, lab e nuovo test 26 ok e 2 saltati."; // allow-italian: a delivery
+
+    /// @covers KANBAN-PUBLISHED-BRANCH-01
+    #[test]
+    fn a_branch_named_without_its_commit_and_never_published_sends_the_delivery_back() {
+        let (own, work, origin) = (Repo::new("claims-own"), Repo::new("claims-work"), Repo::new("claims-origin"));
+        work.git(&["remote", "add", "origin", origin.path()]);
+        work.git(&["switch", "-qc", "topics/lato-destro"]);
+        work.commit("check", "check\n", "check");
+        let question = || UnpublishedQuestion {
+            root: own.path().into(),
+            context: SearchContext::default(),
+            reports: vec![DELIVERY.into()],
+            cites_commits: false,
+            branches: cited_branches(DELIVERY),
+            work_dirs: vec![work.path().into()],
+        };
+        let refusal = question().refusal(&NoPullRequest).unwrap_or_default();
+        assert!(refusal.contains("il ramo topics/lato-destro di") && refusal.contains("set status='review' again"), "{refusal}"); // allow-italian: shown to the agent
+
+        // A card with work of its own is not judged on another repository.
+        own.git(&["switch", "-qc", "topics/own"]);
+        own.commit("own", "own\n", "own");
+        assert_eq!(question().refusal(&NoPullRequest), None);
+        own.git(&["switch", "-q", "main"]);
+
+        // An origin that does not answer.
+        work.git(&["remote", "set-url", "origin", "/nowhere"]);
+        assert_eq!(question().refusal(&NoPullRequest), None);
+        work.git(&["remote", "set-url", "origin", origin.path()]);
+        assert!(question().refusal(&NoPullRequest).is_some());
+
+        // On origin.
+        work.git(&["push", "-q", "origin", "topics/lato-destro"]);
+        assert_eq!(question().refusal(&NoPullRequest), None);
+        work.git(&["push", "-q", "origin", ":topics/lato-destro"]);
+        assert!(question().refusal(&NoPullRequest).is_some());
+
+        // In the local main.
+        work.git(&["branch", "-f", "main", "topics/lato-destro"]);
+        assert_eq!(question().refusal(&NoPullRequest), None);
     }
 
     #[test]

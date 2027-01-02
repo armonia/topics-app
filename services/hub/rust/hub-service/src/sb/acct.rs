@@ -53,7 +53,15 @@ pub struct AcctState {
     pub utilization5h: f64,
     pub utilization7d: f64,
     pub no_five_hour: bool,
+    /// When the use figures were last read: a refusal does not move it. Shown to the person as `fetchedAt`.
     pub updated_at: f64,
+    /// When the account last said anything, reading or refusal: paces the probes.
+    pub checked_at: f64,
+}
+
+/// A response that carries how much of a window is used: the only kind that counts as a reading.
+pub fn is_reading(h: &Headers) -> bool {
+    ["5h", "7d"].iter().any(|w| h.contains_key(&format!("anthropic-ratelimit-unified-{w}-utilization")))
 }
 
 impl AcctState {
@@ -92,6 +100,18 @@ pub fn five_hour_window_gone(h: &Headers) -> Option<bool> {
     if allowed && h.contains_key("anthropic-ratelimit-unified-7d-utilization") { Some(true) } else { None }
 }
 
+/// The 5h and 7d use a response shows by itself, when it says the account is allowed and leaves no window out:
+/// None on a partial or refused reading, which proves nothing about a block.
+fn allowed_windows(h: &Headers) -> Option<(f64, f64)> {
+    if !matches!(h.get("anthropic-ratelimit-unified-status").map(|s| s.as_str()), Some("allowed") | Some("allowed_warning")) {
+        return None;
+    }
+    let read = |k: &str| h.get(k).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v >= 0.0);
+    let u7 = read("anthropic-ratelimit-unified-7d-utilization")?;
+    let u5 = if five_hour_window_gone(h) == Some(true) { 0.0 } else { read("anthropic-ratelimit-unified-5h-utilization")? };
+    Some((u5, u7))
+}
+
 #[derive(Clone, Default)]
 pub struct StateManager {
     pub map: HashMap<String, AcctState>,
@@ -119,9 +139,16 @@ impl StateManager {
         let r5 = if no_five { 0.0 } else { keep("anthropic-ratelimit-unified-5h-reset", known.as_ref().map(|k| k.reset_at)) };
         let r7 = keep("anthropic-ratelimit-unified-7d-reset", known.as_ref().map(|k| k.reset_at7d));
         let prev = known.unwrap_or_default();
-        let active = if prev.retry_after > 0.0 && prev.retry_after > now { prev.retry_after } else { 0.0 };
+        let read_at = if is_reading(h) { now } else { prev.updated_at };
         let retain_extra = preserve_extra_usage && prev.block_kind.as_deref() == Some("extra-usage");
         let status = h.get("anthropic-ratelimit-unified-status").map(|s| s.as_str());
+        // A long model block that the windows just read contradict (a quota reset, a plan limit filed as a model
+        // one) ends with this reading. `raw` is what the upstream said, `h` may be the probe's digest of it.
+        let lifted = status != Some("limited")
+            && allowed_windows(raw.unwrap_or(h)).is_some_and(|(a, b)| {
+                is_misfiled_model_cooldown(&json!({"blockKind": prev.block_kind, "retryAfter": prev.retry_after, "utilization5h": a, "utilization7d": b}), now)
+            });
+        let active = if !lifted && prev.retry_after > 0.0 && prev.retry_after > now { prev.retry_after } else { 0.0 };
         self.map.insert(
             token.to_string(),
             AcctState {
@@ -141,7 +168,8 @@ impl StateManager {
                 utilization5h: u5h,
                 utilization7d: u7d,
                 no_five_hour: no_five,
-                updated_at: now,
+                updated_at: read_at,
+                checked_at: now,
             },
         );
     }
@@ -162,6 +190,7 @@ impl StateManager {
                 utilization7d: f("utilization7d"),
                 no_five_hour: ps.get("noFiveHour").and_then(|v| v.as_bool()).unwrap_or(false),
                 updated_at: f("updatedAt"),
+                checked_at: f("checkedAt").max(f("updatedAt")),
             },
         );
     }
@@ -176,14 +205,14 @@ impl StateManager {
         if retry_after_sec != 0.0 {
             e.retry_after = now + retry_after_sec * 1000.0;
         }
-        e.updated_at = now;
+        e.checked_at = now;
     }
 
     pub fn mark_expired(&mut self, token: &str, name: &str, now: f64) {
         let e = self.map.entry(token.to_string()).or_default();
         e.name = name.to_string();
         e.expired = true;
-        e.updated_at = now;
+        e.checked_at = now;
     }
 
     pub fn clear_billing_cooldown(&mut self, token: &str, now: f64) {
@@ -191,7 +220,7 @@ impl StateManager {
             if e.retry_after > 0.0 {
                 e.retry_after = 0.0;
                 e.block_kind = None;
-                e.updated_at = now;
+                e.checked_at = now;
             }
         }
     }
@@ -436,7 +465,9 @@ pub fn pick_most_margin(accounts: &[Account], sm: &StateManager, exclude: &HashS
 }
 
 pub fn pick_any_untried(accounts: &[Account], exclude: &HashSet<String>, sm: Option<&StateManager>, now: f64) -> Option<Account> {
-    accounts.iter().find(|a| !exclude.contains(&a.token) && !a.disabled && !sm.is_some_and(|sm| is_over_cap(a, sm, now))).cloned()
+    // An account in a recorded 429 cooldown is skipped: asking it again only burns a request (card 2cee258d).
+    let cooling = |a: &Account| sm.and_then(|sm| sm.get(&a.token)).is_some_and(|st| st.limited && st.retry_after != 0.0 && st.retry_after >= now);
+    accounts.iter().find(|a| !exclude.contains(&a.token) && !a.disabled && !cooling(a) && !sm.is_some_and(|sm| is_over_cap(a, sm, now))).cloned()
 }
 
 pub fn pick_by_priority(accounts: &[Account], sm: &StateManager, exclude: &HashSet<String>, now: f64) -> Option<Account> {
@@ -569,6 +600,71 @@ mod tests {
         sm.update("t", "a", &h, None, false, None, 1.0);
         assert!(sm.get("t").unwrap().no_five_hour);
         assert_eq!(five_hour_window_gone(&hdr(&[("anthropic-ratelimit-unified-5h-reset", "1")])), Some(false));
+    }
+
+    /// 22/12: a week at 100% was held as a model block for five days; a quota reset took it back to 1% and the
+    /// account stayed limited.
+    #[test]
+    fn fresh_reading_under_the_windows_lifts_a_long_model_block() {
+        let now = 1_800_000_000_000.0;
+        let no_five = hdr(&[("anthropic-ratelimit-unified-status", "allowed"), ("anthropic-ratelimit-unified-7d-utilization", "0.01")]);
+        let warned = hdr(&[("anthropic-ratelimit-unified-status", "allowed_warning"), ("anthropic-ratelimit-unified-5h-utilization", "0.1"), ("anthropic-ratelimit-unified-7d-utilization", "0.8")]);
+        for h in [no_five, warned] {
+            let mut sm = StateManager::default();
+            sm.mark_limited("t", "a", 5.0 * 86400.0, Some("model"), now);
+            sm.update("t", "a", &h, None, false, None, now + 1000.0);
+            let st = sm.get("t").unwrap();
+            assert!(!st.limited, "{st:?}");
+            assert_eq!(st.block_kind, None);
+            assert_eq!(st.retry_after, 0.0);
+        }
+    }
+
+    #[test]
+    fn partial_refused_or_full_reading_keeps_the_block() {
+        let now = 1_800_000_000_000.0;
+        const S: &str = "anthropic-ratelimit-unified-status";
+        const U5: &str = "anthropic-ratelimit-unified-5h-utilization";
+        const R5: &str = "anthropic-ratelimit-unified-5h-reset";
+        const U7: &str = "anthropic-ratelimit-unified-7d-utilization";
+        let good = hdr(&[(S, "allowed"), (U5, "0.1"), (U7, "0.01")]);
+        let kept = |kind: &str, retry_sec: f64, h: &Headers, why: &str| {
+            let mut sm = StateManager::default();
+            sm.mark_limited("t", "a", retry_sec, Some(kind), now);
+            sm.update("t", "a", h, None, false, None, now + 1000.0);
+            let st = sm.get("t").unwrap();
+            assert!(st.limited, "{why}: {st:?}");
+            assert_eq!(st.block_kind.as_deref(), Some(kind), "{why}");
+            assert_eq!(st.retry_after, now + retry_sec * 1000.0, "{why}");
+        };
+        for (why, h) in [
+            ("no status", hdr(&[(U5, "0.1"), (U7, "0.01")])),
+            ("no weekly window", hdr(&[(S, "allowed"), (U5, "0.1")])),
+            ("5h window there but not read", hdr(&[(S, "allowed"), (R5, "100"), (U7, "0.01")])),
+            ("unreadable number", hdr(&[(S, "allowed"), (U5, "0.1"), (U7, "")])),
+            ("rejected", hdr(&[(S, "rejected"), (U5, "0.1"), (U7, "0.01")])),
+            ("limited", hdr(&[(S, "limited"), (U5, "0.1"), (U7, "0.01")])),
+            ("5h full", hdr(&[(S, "allowed"), (U5, "0.9"), (U7, "0.01")])),
+            ("week full", hdr(&[(S, "allowed"), (U5, "0.1"), (U7, "1")])),
+        ] {
+            kept("model", 5.0 * 86400.0, &h, why);
+        }
+        for kind in ["billing", "permission", "extra-usage"] {
+            kept(kind, 6.0 * 3600.0, &good, kind);
+        }
+        kept("model", 600.0, &good, "a short cooldown runs its course");
+    }
+
+    #[test]
+    fn last_resort_pick_skips_accounts_in_429_cooldown() {
+        let mut sm = StateManager::default();
+        sm.mark_limited("t1", "a", 3600.0, None, 1000.0);
+        let accounts = vec![acct("a", "t1"), acct("b", "t2")];
+        let none = HashSet::new();
+        assert_eq!(pick_any_untried(&accounts, &none, Some(&sm), 2000.0).unwrap().name, "b");
+        let only_a = vec![acct("a", "t1")];
+        assert!(pick_any_untried(&only_a, &none, Some(&sm), 2000.0).is_none());
+        assert!(pick_any_untried(&only_a, &none, Some(&sm), 1000.0 + 3_600_001.0).is_some());
     }
 
     #[test]

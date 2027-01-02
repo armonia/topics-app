@@ -70,12 +70,20 @@ export const CLOCK = started - 60 * 60_000;
  * Instants of this run's clock cannot be recorded as they are: the ones written
  * during it (database triggers) become `<now>`, the seeded ones their offset.
  */
-export const masked = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null).replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{3}Z)?/g, (t) => {
+export const masked = <T>(value: T): T => JSON.parse(JSON.stringify(value ?? null).replace(/\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{3}Z)?/g, (t) => maskedInstant(t, started, Date.now()))) as T;
+
+/** One instant of `masked`, for a run that began at `started`. */
+export function maskedInstant(t: string, started: number, now: number): string {
   const ms = Date.parse(t.includes("T") ? t : `${t.replace(" ", "T")}Z`);
+  const clock = started - 60 * 60_000;
+  // Ahead of the clock by seconds: the machine set it back since (a virtual one does, every half minute).
+  if (ms > now + 1000) return t.endsWith(":00.000Z") || ms > now + 60_000 ? t : "<now>";
+  if (ms < clock - 1000) return t;
+  // First: a trigger can write on the stroke of a minute, and that is no literal.
+  if (ms >= started - 1000) return "<now>";
   // A literal of a case (whole minute, `:00.000Z`) stays itself, also in the hour it names.
-  if (t.endsWith(":00.000Z") || ms < CLOCK - 1000 || ms > Date.now() + 1000) return t;
-  return ms >= started - 1000 ? "<now>" : `<+${ms - CLOCK}>`;
-})) as T;
+  return t.endsWith(":00.000Z") ? t : `<+${ms - clock}>`;
+}
 
 /** Object keys in one order, for values whose order says nothing. */
 export const sorted = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null, (_k, v) =>

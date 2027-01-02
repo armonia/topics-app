@@ -672,6 +672,12 @@ impl<T: Transport, W: NodeWiring> NodeClient<T, W> {
         Ok(())
     }
 
+    /// `[{ runId, originTaskId }]`: the runs the node still holds open, each with its card here.
+    pub async fn open_runs(&self, base_url: &str, token: &str) -> Result<Vec<Value>, NodeCallError> {
+        let out = self.get_json(format!("{base_url}/api/nodes/runs"), Some(token), "open runs").await?;
+        Ok(out["runs"].as_array().cloned().unwrap_or_default())
+    }
+
     /// The person's answers to what the run's agent asked, without stopping it. `closed`: it withdrew the question.
     /// `no_road`: a node built before this route.
     pub async fn answer_run(&self, run: Run<'_>, answers: &Value) -> Result<&'static str, NodeCallError> {

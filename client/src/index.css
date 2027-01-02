@@ -4287,6 +4287,9 @@ html.native-frost.dark :is(.raised-control-overlay .raised-control:hover, .raise
  * motion, so they join here rather than waiting for their own black rectangle.
  * `motion-entry-animations.test.ts` now fails when a fourth one appears. */
 .anims-paused .reveal-in,
+/* The whole workspace: its first frame is 0.001 and not 0, so the test below did not
+ * see it, and a window opened behind another one was an empty frame. */
+.anims-paused .space-frame,
 .anims-paused .popover-enter,
 .anims-paused .modal-backdrop-enter,
 .anims-paused .drawer-enter,

@@ -224,10 +224,10 @@ async fn the_worktree_of_a_card_goes_to_the_trash_or_stays() {
     let (at, into) = (tree.clone(), moved.clone());
     tokio::task::spawn_blocking(move || {
         let no: topics_server_worktrees::api::TrashDoor = Arc::new(|_| Err("full".into()));
-        let refused = super::card::delete_through(&env, "t1", Some(no)).expect_err("refused");
+        let refused = super::card::delete_through(&env, "t1", no).expect_err("refused");
         assert_eq!((refused.message.as_str(), at.exists()), ("Cestino: full", true));
         let yes: topics_server_worktrees::api::TrashDoor = Arc::new(move |path| std::fs::rename(path, &into).map_err(|e| e.to_string()));
-        assert_eq!(super::card::delete_through(&env, "t1", Some(yes)).expect("moved"), json!(true));
+        assert_eq!(super::card::delete_through(&env, "t1", yes).expect("moved"), json!(true));
         assert!(!at.exists());
     })
     .await

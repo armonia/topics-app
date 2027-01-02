@@ -73,6 +73,10 @@ pub trait ConsumptionTreeDeps {
 struct State {
     previous: Option<TreeTable>,
     last: Option<ConsumptionTreeAnswer>,
+    /// A measured answer of another reader, for a first look that has none.
+    seed: Option<ConsumptionTreeAnswer>,
+    /// `MAX_WINDOW_MS` unless this reader waits longer between its two tables.
+    max_window_ms: Option<i64>,
     reaped_by: ReapedByPid,
 }
 
@@ -83,10 +87,28 @@ pub struct ConsumptionTreeService {
     state: Mutex<State>,
 }
 
+/// A seed older than this says nothing about now.
+const SEED_TTL_MS: i64 = 10 * 60_000;
+
 impl ConsumptionTreeService {
+    /// A reader whose two tables may be further apart than a viewer's.
+    pub fn with_max_window(max_window_ms: i64) -> Self {
+        Self { state: Mutex::new(State { max_window_ms: Some(max_window_ms), ..State::default() }) }
+    }
+
+    /// Hands this reader a measured answer to show until it has its own.
+    pub fn seed(&self, answer: ConsumptionTreeAnswer) {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).seed = Some(answer);
+    }
+
     /// The whole tree, or the branch of one session (a node id or a chat key). Blocking.
     pub fn read(&self, deps: &dyn ConsumptionTreeDeps, session: Option<&str>) -> ConsumptionTreeAnswer {
-        let answer = compute(&mut self.state.lock().unwrap_or_else(PoisonError::into_inner), deps);
+        let answer = {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let answer = compute(&mut state, deps);
+            let measured = state.seed.as_ref().filter(|seed| answer.window_s.is_none() && answer.at - seed.at <= SEED_TTL_MS);
+            measured.cloned().unwrap_or(answer)
+        };
         let Some(session) = session else { return answer };
         let root = answer.root.as_ref().and_then(|root| find_branch(root, session)).cloned();
         ConsumptionTreeAnswer { root, over_pct: None, ..answer }
@@ -103,7 +125,7 @@ fn compute(state: &mut State, deps: &dyn ConsumptionTreeDeps) -> ConsumptionTree
             return last.clone();
         }
     }
-    let base = state.previous.take().filter(|p| t.at - p.at <= MAX_WINDOW_MS);
+    let base = state.previous.take().filter(|p| t.at - p.at <= state.max_window_ms.unwrap_or(MAX_WINDOW_MS));
     let dt = base.as_ref().map(|b| (t.at - b.at) as f64 / 1000.0);
     let before: HashMap<i64, f64> = base.iter().flat_map(|b| &b.rows).map(|r| (r.pid, r.cpu_seconds)).collect();
     let rows: Vec<AttrRow> = t

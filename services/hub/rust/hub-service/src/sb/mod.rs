@@ -2,6 +2,8 @@
 //! The state directory has the same layout as switchboard's (accounts/, config.json, account-state.json,
 //! activity-log.json, utilization-history.json, probe-log.json, token-usage.json): the service is its only writer,
 //! guaranteed by the lock taken in main.rs. Every write goes through `write_atomic`.
+pub mod route;
+pub mod stallwatch;
 pub mod acct;
 pub mod api;
 pub mod apikey;
@@ -148,7 +150,6 @@ pub struct Inner {
     pub last_rotation: f64,
     pub refresh_failures: HashMap<String, Value>,
     pub accounts_cache: Option<(f64, Vec<Account>)>,
-    pub active_cache: Option<(f64, Option<String>)>,
     pub probe_log: Vec<f64>,
     pub inflight: i64,
     pub rate_headers: HashMap<String, (Headers, f64)>,
@@ -168,6 +169,7 @@ pub struct Inner {
 pub struct Sb {
     pub cfg: Config,
     pub inner: Mutex<Inner>,
+    pub login: cred::Login,
     pub http: reqwest::Client,
     /// One refresh at a time per account (createPerAccountLock), held across the OAuth call.
     pub refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -186,6 +188,10 @@ pub struct Sb {
     pub label_tries: Mutex<HashMap<String, label::Try>>,
     /// Woken when a login is saved without an e-mail, so the lookup does not wait for the next 5-minute round.
     pub label_wake: tokio::sync::Notify,
+    /// Freno verso l'upstream quando la rete non arriva (gate::Upstream).
+    pub upstream: gate::Upstream,
+    /// Via diretta verso Anthropic e strada di riserva (route.rs).
+    pub route: route::Route,
 }
 
 const LOG_BUFFER_MAX: usize = 2000;
@@ -219,7 +225,10 @@ pub const CIRCUIT_COOLDOWN_MS: f64 = 2.0 * 60_000.0;
 pub const CIRCUIT_OPEN_THRESHOLD: u32 = 3;
 pub const CIRCUIT_400_THRESHOLD: u32 = 10;
 const ACCOUNTS_CACHE_TTL: f64 = 5000.0;
-const KC_CACHE_TTL: f64 = 2000.0;
+// Ogni lettura è un processo `security` e un giro in securityd: a 2 s l'hub ne lanciava quasi 3 al secondo (20/12,
+// 1660 in 10 minuti). Chi cambia il login passa da write_active o discover, che svuotano la cache; un token vecchio
+// lo ripesca il ramo «400 vuoto» del proxy.
+const KC_CACHE_TTL: f64 = 15_000.0;
 const ACTIVITY_MAX_ENTRIES: usize = 500;
 const ACTIVITY_MAX_AGE: f64 = 7.0 * 86_400_000.0;
 const MAX_EVENT_LOG: usize = 50;
@@ -362,7 +371,6 @@ impl Sb {
             last_rotation: 0.0,
             refresh_failures: HashMap::new(),
             accounts_cache: None,
-            active_cache: None,
             probe_log,
             inflight: 0,
             rate_headers: HashMap::new(),
@@ -376,9 +384,10 @@ impl Sb {
             dedup_fps: HashMap::new(),
         };
         let log_file = std::fs::OpenOptions::new().create(true).append(true).open(cfg.state.join("switchboard.log")).ok().map(Mutex::new);
-        let http = reqwest::Client::builder().pool_idle_timeout(std::time::Duration::from_secs(30)).build().expect("http client");
+        let http = upstream_client();
+        let route = route::Route::new(http.clone(), &cfg.state, &cfg.upstream);
         let (log_tx, _) = tokio::sync::broadcast::channel(256);
-        let sb = Arc::new(Sb { cfg, inner: Mutex::new(inner), http, refresh_locks: Mutex::new(HashMap::new()), log_file, balance: Default::default(), serial: Default::default(), log_tx, api_notice_at: Default::default(), api_notice_busy: Default::default(), api_key_rest: Mutex::new(HashMap::new()), label_tries: Mutex::new(HashMap::new()), label_wake: tokio::sync::Notify::new() });
+        let sb = Arc::new(Sb { cfg, inner: Mutex::new(inner), login: Default::default(), http, refresh_locks: Mutex::new(HashMap::new()), log_file, balance: Default::default(), serial: Default::default(), log_tx, api_notice_at: Default::default(), api_notice_busy: Default::default(), api_key_rest: Mutex::new(HashMap::new()), label_tries: Mutex::new(HashMap::new()), label_wake: tokio::sync::Notify::new(), upstream: Default::default(), route });
         sb.hydrate();
         sb.inherit();
         sb
@@ -530,26 +539,22 @@ impl Sb {
         self.cfg.active.read()
     }
 
-    /// getActiveToken, cached for 2 s.
+    /// The active credentials, cached for KC_CACHE_TTL: the hot paths (every proxied request, every /api/profiles)
+    /// read here, read_active stays for whoever needs the Keychain as it is now.
+    pub fn active_creds(&self) -> Option<Value> {
+        self.login.get(&self.cfg.active, KC_CACHE_TTL)
+    }
+
+    /// getActiveToken, from the cached credentials.
     pub fn active_token(&self) -> Option<String> {
-        let now = now_ms();
-        if let Some((at, t)) = self.lock().active_cache.clone() {
-            if now - at < KC_CACHE_TTL {
-                return t;
-            }
-        }
-        let t = self.read_active().and_then(|c| c.pointer("/claudeAiOauth/accessToken").and_then(|x| x.as_str()).map(String::from));
-        self.lock().active_cache = Some((now, t.clone()));
-        t
+        self.active_creds().and_then(|c| c.pointer("/claudeAiOauth/accessToken").and_then(|x| x.as_str()).map(String::from))
     }
 
     pub fn write_active(&self, creds: &Value) -> Result<(), String> {
         if crate::handover::frozen() {
             return Ok(());
         }
-        let r = self.cfg.active.write(creds);
-        self.lock().active_cache = None;
-        r
+        self.login.put(&self.cfg.active, creds)
     }
 
     pub fn save_settings(&self) {
@@ -746,7 +751,9 @@ pub fn update_persisted(g: &mut Inner, fp: &str, data: &Value) {
         "retryAfter": pick("retryAfter", json!(0)),
         "blockKind": pick("blockKind", Value::Null),
         "noFiveHour": pick("noFiveHour", json!(false)),
-        "updatedAt": acct::num(now_ms()),
+        // only a caller holding a real reading passes updatedAt
+        "updatedAt": pick("updatedAt", json!(0)),
+        "checkedAt": acct::num(now_ms()),
     });
     g.persisted.insert(fp.to_string(), row);
 }
@@ -812,4 +819,24 @@ mod tests {
         assert_eq!(s["usageCap5h"], Value::Null);
         assert_eq!(s["usdEur"], json!(0.92));
     }
+}
+
+
+/// The client toward Anthropic. HTTP/2 multiplexes every agent's request on one connection: over HTTP/1 each concurrent
+/// request opened its own TLS connection, and the bursts of new connections are what the home router's IDS blocked as a
+/// "DoS Attack" (card eb410d92, evening of 09/12). The pings and TCP keepalive notice a connection the network dropped
+/// silently within ~30 s, instead of leaving a request waiting for headers until the client gives up.
+pub fn upstream_client() -> reqwest::Client {
+    upstream_builder().build().expect("http client")
+}
+
+pub(crate) fn upstream_builder() -> reqwest::ClientBuilder {
+    use std::time::Duration;
+    reqwest::Client::builder()
+        .pool_idle_timeout(Duration::from_secs(30))
+        .connect_timeout(Duration::from_secs(10))
+        .tcp_keepalive(Duration::from_secs(30))
+        .http2_keep_alive_interval(Duration::from_secs(20))
+        .http2_keep_alive_timeout(Duration::from_secs(10))
+        .http2_keep_alive_while_idle(true)
 }

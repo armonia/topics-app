@@ -79,63 +79,11 @@ impl Tree {
             return;
         }
         #[cfg(unix)]
-        tokio::spawn(unix::stop_tree(self.pid as i32));
+        tokio::spawn(crate::forced_stop::stop_tree(self.pid));
         #[cfg(windows)]
         match &self.job {
             Some(job) => job.terminate(),
             None => kill_tree(self.pid),
-        }
-    }
-}
-
-#[cfg(unix)]
-mod unix {
-    use std::collections::HashMap;
-    use std::time::Duration;
-
-    /// How long a tree has to leave by itself before it is forced.
-    const GRACE: Duration = Duration::from_secs(5);
-    const TABLE_DEADLINE: Duration = Duration::from_secs(5);
-
-    /// Every process: its parent and when it started, which tells a reused pid from the same process.
-    async fn table() -> HashMap<i32, (i32, String)> {
-        let ps = tokio::process::Command::new("ps").args(["-axo", "pid=,ppid=,lstart="]).kill_on_drop(true).output();
-        let Ok(Ok(out)) = tokio::time::timeout(TABLE_DEADLINE, ps).await else { return HashMap::new() };
-        let text = String::from_utf8_lossy(&out.stdout).into_owned();
-        let row = |line: &str| {
-            let mut fields = line.split_whitespace();
-            let (pid, parent) = (fields.next()?.parse().ok()?, fields.next()?.parse().ok()?);
-            Some((pid, (parent, fields.collect::<Vec<_>>().join(" "))))
-        };
-        text.lines().filter_map(row).collect()
-    }
-
-    fn signal(pid: i32, sig: i32) {
-        // SAFETY: a plain signal; a target that is gone is an error nobody needs.
-        unsafe { libc::kill(pid, sig) };
-    }
-
-    /// `killProcessTree` with its `group`: the descendants, wherever they moved,
-    /// and the group the command leads, which also holds children whose parent is gone.
-    pub async fn stop_tree(root: i32) {
-        let before = table().await;
-        let mut tree = vec![root];
-        let mut next = 0;
-        while let Some(&parent) = tree.get(next) {
-            tree.extend(before.iter().filter(|(pid, (p, _))| *p == parent && **pid != parent).map(|(pid, _)| *pid));
-            next += 1;
-        }
-        tree.iter().for_each(|pid| signal(*pid, libc::SIGTERM));
-        signal(-root, libc::SIGTERM);
-        tokio::time::sleep(GRACE).await;
-        let after = table().await;
-        let started = |at: &HashMap<i32, (i32, String)>, pid: i32| at.get(&pid).map(|(_, s)| s.clone());
-        for pid in tree.iter().filter(|pid| after.contains_key(pid) && started(&before, **pid) == started(&after, **pid)) {
-            signal(*pid, libc::SIGKILL);
-        }
-        // The group's id is the leader's pid: not when that pid is another process by now.
-        if !after.contains_key(&root) || started(&before, root) == started(&after, root) {
-            signal(-root, libc::SIGKILL);
         }
     }
 }

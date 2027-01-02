@@ -12,6 +12,9 @@ use topics_server_worktrees::lifecycle::driver::{open_store, Host};
 use topics_server_worktrees::lifecycle::OWNER_LOCK_PREFIX;
 use topics_server_worktrees::ports::{KnownProject, OwnedScript};
 
+#[path = "lifecycle/cargo_folder.rs"]
+mod cargo_folder;
+
 const WAIT: Duration = Duration::from_secs(60);
 
 fn sh(dir: &Path, args: &[&str]) -> String {
@@ -170,16 +173,55 @@ fn a_finished_folder_goes_to_the_trash_whole_or_stays() {
     fs::create_dir(path.join("out")).expect("mkdir");
     fs::write(path.join("out/final.mp4"), "only here").expect("write");
     let full: TrashDoor = Arc::new(|_| Err("full".into()));
-    let refused = bench.manager.delete_to_trash(&row.id, Some(full)).expect_err("refused").to_string();
+    let refused = bench.manager.delete_to_trash(&row.id, full).expect_err("refused").to_string();
     assert_eq!((refused.as_str(), path.join("out/final.mp4").exists()), ("Cestino: full", true));
     assert!(bench.manager.store.get(&row.id).expect("db").is_some());
     let bin = bench.base.join("bin");
     let into = bin.clone();
     let door: TrashDoor = Arc::new(move |path| fs::rename(path, &into).map_err(|error| error.to_string()));
-    assert!(bench.manager.delete_to_trash(&row.id, Some(door)).expect("moved"));
+    assert!(bench.manager.delete_to_trash(&row.id, door).expect("moved"));
     assert!(bin.join("out/final.mp4").exists());
     assert!(!path.exists() && bench.manager.store.get(&row.id).expect("db").is_none());
     assert_eq!(sh(&bench.repo, &["branch", "--list", "topics/*"]), "");
+}
+
+/// The ends of a card do not stop at what git ignores under a name that is usually rebuilt.
+/// Topics' own Trash looks as the folder goes in, and never deletes by itself a file or a
+/// commit that is only there: not after its time, not on a full disk.
+///
+/// @covers WORKTREE-09
+#[test]
+fn work_only_in_an_ignored_folder_is_never_deleted_for_good() {
+    let bench = bench();
+    let (row, path) = bench.worktree("work");
+    sh(&bench.base, &["init", "-q", "--bare", "origin.git"]);
+    sh(&bench.repo, &["remote", "add", "origin", &bench.base.join("origin.git").to_string_lossy()]);
+    sh(&bench.repo, &["push", "-q", "origin", "--all"]);
+    fs::write(bench.repo.join(".git/info/exclude"), "out\n").expect("write");
+    fs::create_dir_all(path.join("out/tool")).expect("mkdir");
+    fs::write(path.join("out/final.mp4"), "only here").expect("write");
+    sh(&path.join("out/tool"), &["init", "-q"]);
+    commit(&path.join("out/tool"), "never-published.rs");
+
+    let (now, dir) = (topics_server_core::js::now_ms(), bench.base.join("home/removed-folders"));
+    let into = dir.clone();
+    let door: TrashDoor = Arc::new(move |path| move_to_own_trash(path, &into, OwnTrashLabel::default(), now));
+    assert!(bench.manager.delete_to_trash(&row.id, door).expect("it goes in all the same"));
+    let entry = own_trash_entries(&dir).remove(0).1;
+    let out = dir.join(&entry.id).join("folder/out");
+    let db = topics_server_core::Db::new(Some(bench.base.join("topics.db")), []);
+    let why = || why_entry_stays(&db, &dir, &entry, now, &SavedMemo::default()).map(|held| (held.by, held.why));
+    for free_gb in [100.0, 1.0] {
+        let clock = OwnTrashClock::default();
+        for half_hour in 0..=(8 * 48) {
+            let at = now + half_hour * 30 * 60_000;
+            let kept = |entry: &OwnTrashEntry| why_entry_stays(&db, &dir, entry, at, &SavedMemo::default());
+            assert_eq!(expire_own_trash(&dir, &clock, at, 12.0, &|| Some(free_gb), &kept), 0, "half hour {half_hour}, {free_gb} GB free");
+        }
+    }
+    assert!(out.join("final.mp4").exists() && out.join("tool/.git").exists(), "the only copy is whole");
+    let (by, said) = why().expect("kept");
+    assert!(by == OwnTrashKeptBy::Files && said.contains("out"), "{by:?}: {said}");
 }
 
 #[test]
@@ -611,26 +653,6 @@ fn a_branch_git_still_ties_to_a_folder_that_is_gone_is_reopened() {
     let row = bench.manager.store.get(&revived.worktree_id).expect("db").expect("row");
     assert!(Path::new(&row.abs_path).join("work.txt").exists());
     assert!(gone("theirs", "mine").is_err(), "a foreign lock is not ours to lift");
-}
-
-#[test]
-fn the_shared_cargo_folder_is_only_for_worktrees_of_the_root() {
-    let bench = bench();
-    let (row, path) = bench.worktree("work");
-    let (foreign, _) = bench.foreign(&["-b", "theirs"]);
-    let db = rusqlite::Connection::open(bench.base.join("topics.db")).expect("db");
-    let topic = "INSERT INTO topics (session_key, worktree_id, project_path) VALUES (?, ?, ?)";
-    db.execute(topic, rusqlite::params!["row", row.id, None::<String>]).expect("topic");
-    db.execute(topic, rusqlite::params!["loose", None::<String>, path.to_string_lossy()]).expect("topic");
-    db.execute(topic, rusqlite::params!["foreign", None::<String>, foreign]).expect("topic");
-    let root = bench.base.join("worktrees");
-    let roots = CargoRoots { shared: true, root: root.clone(), default_root: root.clone() };
-    let wanted = Some(root.join("_cache").join("cargo").join("proj"));
-    assert_eq!(worktree_cargo_target(&db, "row", &roots), wanted);
-    assert_eq!(worktree_cargo_target(&db, "loose", &roots), wanted);
-    assert_eq!(worktree_cargo_target(&db, "foreign", &roots), None);
-    assert_eq!(worktree_cargo_target(&db, "nobody", &roots), None);
-    assert_eq!(worktree_cargo_target(&db, "row", &CargoRoots { shared: false, ..roots }), None);
 }
 
 #[cfg(unix)]

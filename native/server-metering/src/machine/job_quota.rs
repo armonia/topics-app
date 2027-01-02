@@ -437,7 +437,9 @@ impl JobQuota {
         }
         if get(env, "CARGO_TARGET_DIR").is_none() {
             for (key, value) in self.host.worktree_cargo_env(db, session_key) {
-                set(env, key, value);
+                if get(env, &key).is_none() {
+                    set(env, key, value);
+                }
             }
         }
         self.claim_root(db);

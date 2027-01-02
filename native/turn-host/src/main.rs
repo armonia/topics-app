@@ -9,6 +9,8 @@ mod auth;
 mod bash;
 mod cache;
 mod chat_procs;
+#[cfg(unix)]
+mod forced_stop;
 mod command_text;
 mod find_guard;
 mod git_guard;

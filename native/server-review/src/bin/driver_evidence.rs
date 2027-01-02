@@ -296,7 +296,7 @@ async fn call(kept: &mut Kept, name: &str, args: &Args) -> PortResult<Value> {
         "hasSightOk" => json!(has_sight_ok(&Asked, args.text(0), &args.get::<Vec<VisualOkComment>>(1)?, &args.get::<Vec<String>>(2)?)),
         "approversFrom" => json!(approvers_from(args.text(0))),
         "nonVisualEvidenceOf" => json!(non_visual_evidence_of(args.text(0))),
-        "delegatedSightOfCard" => json!(delegated_sight_of_card(&Asked, &args.get(0)?)),
+        "delegatedSightOfCard" => json!(delegated_sight_of_card(&Asked, &args.get(0)?).ok()),
         "sightOkHoldOf" => {
             let card: Option<HoldCard> = args.get(0)?;
             let trace = |found: &DelegatedSightOk| ask::<()>("trace", json!([found]));

@@ -301,6 +301,33 @@ async fn a_run_brings_the_hubs_work_branch_to_the_nodes_checkout() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_node_names_the_runs_it_still_holds_open() {
+    let (fake, nodes) = setup("open-runs");
+    for card in ["held", "finished", "archived"] {
+        let run = json!({ "originTaskId": card, "text": "Do it", "originUrl": ORIGIN });
+        let (status, born, _) = send(&nodes, "POST", "/api/nodes/runs", run, owner(), &[]).await;
+        assert_eq!(status, 201, "{born}");
+    }
+    let states = "UPDATE tasks SET status = 'review' WHERE claude_task_id = 'node-run:held';
+         UPDATE tasks SET status = 'done' WHERE claude_task_id = 'node-run:finished';
+         UPDATE tasks SET archived = 1 WHERE claude_task_id = 'node-run:archived';
+         INSERT INTO tasks (id, project_id, text, status, claude_task_id) VALUES
+             ('guest-run', 'p', 't', 'todo', 'node-run:delegated:cap:card'), ('own-card', 'p', 't', 'todo', NULL)";
+    fake.db.write(move |db| db.execute_batch(states)).await.unwrap();
+
+    let (status, body, _) = send(&nodes, "GET", "/api/nodes/runs", Value::Null, owner(), &[]).await;
+    let held = body["runs"].as_array().unwrap();
+    assert_eq!((status, held.len(), held[0]["originTaskId"].as_str()), (200, 1, Some("held")), "{body}");
+    // The id is the one the run is closed with.
+    let (status, _, _) = send(&nodes, "GET", &format!("/api/nodes/runs/{}", held[0]["runId"].as_str().unwrap()), Value::Null, owner(), &[]).await;
+    assert_eq!(status, 200);
+
+    let guest = Some(Identity { owner: false, device_id: Some("visitor".into()), ..Default::default() });
+    let (status, _, _) = send(&nodes, "GET", "/api/nodes/runs", Value::Null, guest, &[]).await;
+    assert_eq!(status, 403);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_guest_and_a_foreign_node_start_nothing() {
     let (fake, nodes) = setup("guest");
     let run = json!({ "originTaskId": "card", "text": "Do it", "originUrl": ORIGIN });

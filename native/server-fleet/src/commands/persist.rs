@@ -32,8 +32,27 @@ pub(crate) fn output_within(mut command: Command, limit: Duration) -> Option<Str
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
-/// `pidStartTime`: `ps -o lstart=`, `None` when the pid is gone.
+/// Which process `pid` is, `None` when it is gone: kept with its row and compared after a
+/// restart. On Linux the mark of the kernel, elsewhere the start time `ps` tells.
 pub(crate) fn pid_start_time(pid: i64) -> Option<String> {
+    if cfg!(target_os = "linux") {
+        return crate::chat_procs::started_of(u32::try_from(pid).ok()?);
+    }
+    lstart(pid)
+}
+
+/// Written by a server before the marks of the kernel: a date, with its spaces.
+pub(super) fn is_lstart(stored: &str) -> bool {
+    stored.contains(' ')
+}
+
+/// The same question in the words of `stored`, which an earlier server may have written.
+pub(super) fn pid_start_like(pid: i64, stored: &str) -> Option<String> {
+    if is_lstart(stored) { lstart(pid) } else { pid_start_time(pid) }
+}
+
+/// `ps -o lstart=`.
+fn lstart(pid: i64) -> Option<String> {
     let mut ps = Command::new("ps");
     ps.args(["-o", "lstart=", "-p", &pid.to_string()]);
     let out = output_within(ps, Duration::from_secs(3))?;
@@ -45,6 +64,27 @@ pub fn readopt_verdict(pid: Option<i64>, lstart: Option<&str>, probe: impl Fn(i6
     let Some(pid) = pid.filter(|p| *p > 0) else { return false };
     let Some(live) = probe(pid) else { return false };
     lstart.filter(|s| !s.is_empty()).is_some_and(|stored| live == stored)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers PROC-CLOCK-02
+    #[cfg(unix)]
+    #[test]
+    fn a_row_of_an_earlier_server_is_read_in_its_own_words() {
+        let pid = i64::from(std::process::id());
+        let (date, now) = (lstart(pid).expect("ps"), pid_start_time(pid).expect("a mark"));
+        assert!(is_lstart(&date));
+        assert_eq!(is_lstart(&now), !cfg!(target_os = "linux"), "{now}");
+        for stored in [&date, &now] {
+            assert!(readopt_verdict(Some(pid), Some(stored), |pid| pid_start_like(pid, stored)), "{stored}");
+        }
+        for another in ["Mon Jan  5 10:00:00 2026", "cfb9b65c.1"] {
+            assert!(!readopt_verdict(Some(pid), Some(another), |pid| pid_start_like(pid, another)), "{another}");
+        }
+    }
 }
 
 fn put(map: &mut Map<String, Value>, key: &str, value: Option<impl Into<Value>>) {

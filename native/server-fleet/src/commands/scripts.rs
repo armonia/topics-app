@@ -14,8 +14,6 @@ use super::state::{AgentRun, CardRun, Commands, Effect, Effects, ScriptProcess, 
 use super::{new_id, StartError, Started};
 use crate::api::commands::CommandProcessGroup;
 
-const SIGTERM: i32 = 15;
-
 /// A script detected in a project, ready to start.
 #[derive(Debug, Clone, Default)]
 pub struct StartScript {
@@ -231,19 +229,8 @@ impl Commands {
             });
             return true;
         };
-        if signal_group(i64::from(pid), SIGTERM).is_err() {
-            signal_one(pid, SIGTERM);
-        }
-        let me = self.me.clone();
-        let id = id.to_string();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_secs(5));
-            // Ours exited meanwhile: the pid may belong to somebody else now.
-            let Some(commands) = me.upgrade() else { return };
-            if lock(&commands.state).running(&id).is_some() && commands.host.is_pid_alive(pid) {
-                signal_one(pid, SIGKILL);
-            }
-        });
+        // It leads a group: what it started goes with it, forced after 5 s (PROC-CLOCK-01).
+        self.host.kill_process_tree(pid, 5000, true);
         true
     }
 
@@ -373,17 +360,4 @@ impl Commands {
     pub fn last_line(&self, row: &ScriptProcess) -> String {
         self.line_of(Some(row))
     }
-}
-
-/// A signal to one pid; a process already gone is not an error.
-pub(crate) fn signal_one(pid: u32, signal: i32) {
-    #[cfg(unix)]
-    if let Ok(pid) = libc::pid_t::try_from(pid) {
-        if pid > 1 {
-            // SAFETY: plain kill(2) on a positive pid.
-            unsafe { libc::kill(pid, signal) };
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = (pid, signal);
 }

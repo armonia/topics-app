@@ -25,7 +25,7 @@ interface StubSocketShape {
   onerror: Listener | null;
   addEventListener(type: string, fn: Listener): void;
   removeEventListener(type: string, fn: Listener): void;
-  send(): void;
+  send(data?: unknown): void;
   close(): void;
 }
 
@@ -65,7 +65,14 @@ export function installSocketStub(scenario: LandingScenario): void {
       const i = a.indexOf(fn);
       if (i >= 0) a.splice(i, 1);
     }
-    send(): void {}
+    /** The preview asks for its page again once it is connected. Unanswered, it wrote
+     *  «Navigation timed out» over the demo after a minute. */
+    send(data?: unknown): void {
+      if (typeof data !== "string" || !/\/ws\/browser\//.test(this.url)) return;
+      let msg: { type?: string; phase?: string };
+      try { msg = JSON.parse(data) as typeof msg; } catch (_e) { return; }
+      if (msg.type === "nav" && msg.phase === "request") this.later(80, { type: "nav", url: browser.url, phase: "response" } satisfies BrowserWsMessage);
+    }
     close(): void { this.readyState = 3; this.emit("close", { code: 1000, reason: "", wasClean: true }); }
 
     private emit(type: EventName, ev: StubSocketEvent = {}): void {
