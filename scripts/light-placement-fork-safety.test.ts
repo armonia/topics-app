@@ -41,6 +41,9 @@ function allJobNames(): string[] {
   return [...body.matchAll(/^  ([a-zA-Z0-9_-]+):\s*$/gm)].map((m) => m[1]);
 }
 
+/** Every job of ci.yml placed by light-placement. */
+const LIGHT_JOBS = ["changes", "gates", "gates-2", "living-doc", "process-groups", "tauri", "unit"];
+
 describe("light-placement never reaches a fork PR", () => {
   it("hcloud and light-placement both gate self-hosted on a push or a same-repo pull request", () => {
     for (const job of ["hcloud", "light-placement"]) {
@@ -55,35 +58,34 @@ describe("light-placement never reaches a fork PR", () => {
 
   it("every job whose runs-on reads light-placement's label depends on it", () => {
     const jobs = allJobNames();
-    let checked = 0;
+    const checked: string[] = [];
     for (const job of jobs) {
       if (job === "light-placement") continue;
       const body = jobBody(job);
       if (!body.includes("needs.light-placement.outputs.label")) continue;
-      checked++;
+      checked.push(job);
       const needsLine = body.match(/^\s*needs:\s*(.*)$/m);
       expect(needsLine, `job "${job}" uses light-placement's label with no needs:`).not.toBeNull();
       expect(needsLine![1]).toContain("light-placement");
     }
-    // At least the eight light jobs still on the node (card e2e2c6c9 moved nine; card
-    // 2b82af89 took check and client-bundle to hosted runners): a regression that
-    // strips every reference would pass this test for the wrong reason.
-    expect(checked).toBeGreaterThanOrEqual(8);
+    // The light jobs, by name: a regression that strips a reference would pass
+    // this test for the wrong reason.
+    expect(checked.sort()).toEqual(LIGHT_JOBS);
   });
 
   it("every job that needs light-placement carries a status function in its if:, never a bare success()", () => {
     const jobs = allJobNames();
-    let checked = 0;
+    const checked: string[] = [];
     for (const job of jobs) {
       if (job === "light-placement") continue;
       const body = jobBody(job);
       const needsLine = body.match(/^\s*needs:\s*(.*)$/m);
       if (!needsLine || !needsLine[1].includes("light-placement")) continue;
-      checked++;
+      checked.push(job);
       const ifLine = body.match(/^\s*if:\s*\$\{\{(.*)\}\}\s*$/m);
       expect(ifLine, `job "${job}" needs light-placement but has no if:`).not.toBeNull();
       expect(ifLine![1]).toMatch(/\b(cancelled|success|failure|always)\(\)/);
     }
-    expect(checked).toBeGreaterThanOrEqual(8);
+    expect(checked.sort()).toEqual(LIGHT_JOBS);
   });
 });
