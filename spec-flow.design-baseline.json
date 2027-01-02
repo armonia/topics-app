@@ -976,6 +976,12 @@
     "client/src/components/Sidebar/ProjectQuotaTable.tsx": {
       "raw-control": 1
     },
+    "client/src/components/Sidebar/ProjectRowActions.tsx": {
+      "raw-control": 3
+    },
+    "client/src/components/Sidebar/ProjectRowHead.tsx": {
+      "raw-control": 2
+    },
     "client/src/components/Sidebar/ProjectUsagePanel.tsx": {
       "raw-control": 1
     },
@@ -1007,7 +1013,7 @@
       "raw-control": 2
     },
     "client/src/components/Sidebar/TopicTree.tsx": {
-      "raw-control": 21,
+      "raw-control": 16,
       "raw-size": 16,
       "raw-color": 1
     },

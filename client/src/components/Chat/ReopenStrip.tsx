@@ -8,6 +8,7 @@ import { useT } from '../../hooks/useT';
 import { CHAT_STRIP } from '../../lib/chatStripStyles';
 import { reopenFailure } from '../../lib/reopenFailure';
 import { useReopening } from '../../state/reopenings';
+import { Button } from '../../ui/primitives/Button';
 
 export function ReopenStrip({ topicId }: { topicId: string }) {
   const tr = useT();
@@ -18,9 +19,7 @@ export function ReopenStrip({ topicId }: { topicId: string }) {
     <div data-testid="reopen-strip" role="alert" className={`${CHAT_STRIP} flex flex-shrink-0 items-center gap-2 border border-amber-200 bg-amber-50 px-3 py-1.5 text-mini text-amber-700 dark:border-amber-800/40 dark:bg-amber-900/20 dark:text-amber-400`}>
       <TriangleAlert size={14} aria-hidden="true" className="flex-shrink-0 text-amber-600 dark:text-amber-500" />
       <span className="line-clamp-2 min-w-0 flex-1" title={text}>{text}</span>
-      <button type="button" data-testid="chat-reopen-retry" onClick={retry} className="flex flex-shrink-0 items-center gap-1 rounded-md bg-amber-500 px-3 py-1 text-white transition-colors hover:bg-amber-600 coarse:min-h-11">
-        <RotateCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tr('common.retry')}
-      </button>
+      <Button variant="outline" size="compact" icon={RotateCw} testId="chat-reopen-retry" onClick={retry} className="flex-shrink-0 coarse:min-h-11">{tr('common.retry')}</Button>
     </div>
   );
 }
