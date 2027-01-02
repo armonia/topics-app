@@ -83,14 +83,7 @@
       "topics_server_fleet::BootPorts::previous_start_ms native/server-fleet/src/ports/nodes.rs",
       "topics_server_fleet::BootPorts::set_boot_hold native/server-fleet/src/ports/nodes.rs",
       "topics_server_fleet::BootPorts::turns_detach native/server-fleet/src/ports/nodes.rs",
-      "topics_server_fleet::boot_sweeps native/server-fleet/src/nodes/boot_sweeps.rs",
-      "topics_server_system_around::ProjectFamily::canonical_project_for native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::family_rows native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::projects_inside_worktrees native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::refuses_parent native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::set_parent native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::ProjectFamily::slugs_if_family_columns native/server-system-around/src/product/ports.rs",
-      "topics_server_system_around::backfill_project_parents native/server-system-around/src/product/projects.rs"
+      "topics_server_fleet::boot_sweeps native/server-fleet/src/nodes/boot_sweeps.rs"
     ]
   },
   {
@@ -862,7 +855,6 @@
       "topics_server_shared::listen_with_squatter_fallback native/server-shared/src/services/daemon_state.rs",
       "topics_server_shared::normalize_time_zone native/server-shared/src/server/device_time_zone.rs",
       "topics_server_shared::person_key_status native/server-shared/src/server/person_signature.rs",
-      "topics_server_shared::projects_inside_worktrees native/server-shared/src/services/project_path_resolver.rs",
       "topics_server_shared::reset_cli_slash_commands native/server-shared/src/server/slash_command_source.rs",
       "topics_server_shared::resolve_app_data_dir native/server-shared/src/server/data_dir.rs",
       "topics_server_shared::resolve_data_dir native/server-shared/src/server/data_dir.rs",
@@ -939,7 +931,6 @@
       "topics_server_tasks::wake_beat native/server-tasks/src/side/cards/wake.rs",
       "topics_server_tasks_api::is_server_repo native/server-tasks-api/src/shared.rs",
       "topics_server_terminals::TerminalPort::roster_reconciled native/server-terminals/src/api.rs",
-      "topics_server_worktrees::BranchPorts::projects_inside_worktrees native/server-worktrees/src/ports.rs",
       "topics_server_worktrees::WorktreeManager::known_worktree_port native/server-worktrees/src/lifecycle/manager.rs",
       "topics_server_worktrees::announcement_text native/server-worktrees/src/cleanup/announce.rs",
       "topics_server_worktrees::legacy_node_check_root native/server-worktrees/src/cleanup/scratch.rs",
