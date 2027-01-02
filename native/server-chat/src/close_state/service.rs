@@ -320,7 +320,7 @@ impl CloseStates {
             };
             // What the judge said belongs to one message of theirs: a newer one is another question.
             let ruled = declaration.and_then(|d| d.owner_ruled.as_ref()).filter(|r| Some(&r.message) == owner_wrote.as_ref());
-            let ruling = ruled.and_then(|r| r.ruling);
+            let ruling = ruled.and_then(|r| r.standing());
             let set_aside = declaration.filter(|_| owner_wrote.is_some() && ruling != Some(Ruling::Asked));
             let read = read.or_else(|| set_aside.map(|d| owner_set_aside(d, &owners, ruling == Some(Ruling::Answered))));
             let verdict = close_verdict(CloseFacts {

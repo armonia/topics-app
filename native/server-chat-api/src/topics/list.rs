@@ -78,7 +78,7 @@ pub fn get_topics(ports: &dyn TopicsPorts, req: &Request) -> Answer {
     // `part` says the answer is not a whole list: a server without these two
     // parameters answers one, and its silence about a chat would mean nothing.
     if let Some(names) = req.param("ids") {
-        return Answer::ok(json!({ "topics": list_shape(named(ports, names), |_| false), "part": true }));
+        return Answer::ok(json!({ "topics": list_shape(named(ports, names), side), "part": true }));
     }
     if archived && req.param("sample") == Some("1") {
         return Answer::ok(json!({ "topics": sample(list_shape(ports.load_topics(true), side)), "part": true }));

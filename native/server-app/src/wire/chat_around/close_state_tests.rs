@@ -4,7 +4,7 @@
 use axum::body::Body;
 use axum::http::{Method, Request};
 use tower::ServiceExt;
-use topics_server_chat::close_state::ruling::Ruling;
+use topics_server_chat::close_state::ruling::{Ruling, MAX_ASKS};
 use topics_server_chat::close_state::verdict::Phase;
 use topics_server_chat::external::finished_session_archive::{sweep_finished_sessions, FINISHED_IDLE_MS};
 use topics_server_core::js::iso_time;
@@ -219,13 +219,13 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
         // The answer about the message before comes late.
         w.rule(&later, Ruling::Answered);
         assert_eq!(labels(w.of(id)), both, "{id}: a late no does not undo the yes");
-        // The judge cannot tell: it reads the next turn too, a wake's included, and three in all.
+        // The judge cannot tell: it reads the next turns too, a wake's included. At the last it lights: nobody reads on.
         w.typed(id, "Fine", marks);
-        for turn in 1..=4 {
+        for turn in 1..=MAX_ASKS + 1 {
             wake(&mut w, id);
-            assert_eq!(labels(w.of(id)), both[1..], "{id}");
+            assert_eq!(labels(w.of(id)), both[usize::from(turn <= MAX_ASKS)..], "{id}: turn {turn}");
             let asks = w.states.unruled().to_vec();
-            assert_eq!(asks.len(), usize::from(turn <= 3), "{id}: turn {turn}");
+            assert_eq!(asks.len(), usize::from(turn <= MAX_ASKS), "{id}: turn {turn}");
             for ask in asks {
                 w.rule(&ask, None);
                 assert!(w.of(id).is_object());
@@ -259,7 +259,7 @@ impl Provider for Judge {
         Ok(SendOutcome::default())
     }
     async fn complete(&self, asked: Vec<ChatMessage>, options: CompletionOptions) -> Result<CompletionResult, ProviderError> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        let before = self.0.fetch_add(1, Ordering::SeqCst);
         let said = &asked[0].content;
         assert!(said.contains("Sam: says to send the mail"), "{said}");
         // It knows what they wrote, 500 characters of it, and it is one model on every provider of Claude.
@@ -268,6 +268,8 @@ impl Provider for Judge {
             (true, _) => "Sent.\nno",
             (_, true) => "no hurry, the mail still waits for your yes\nYes.",
             _ if self.1.load(Ordering::SeqCst) => "none of them\nyes",
+            // Its first call never comes back: the turn that ends next is asked about all the same.
+            _ if before < 3 => std::future::pending().await,
             _ => return Ok(CompletionResult { error: Some("out of quota".into()), ..Default::default() }),
         };
         Ok(CompletionResult { content: content.into(), ..Default::default() })

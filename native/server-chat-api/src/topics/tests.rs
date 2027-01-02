@@ -143,8 +143,9 @@ fn named_chats_are_answered_open_or_closed_and_a_missing_one_is_left_out() {
     let mut closed = topic("a");
     closed["archived"] = json!(true);
     closed["systemPrompt"] = json!("long");
-    let fake = Fake::new(json!({ "topics": { "a": closed, "b": topic("b"), "c": topic("c") } }));
-    let body = ask(&fake, &[("ids", "a,topic:b,gone")]);
+    let fake = Fake::new(json!({ "topics": { "a": closed, "b": topic("b"), "c": topic("c"), "side:q": topic("side:q") } }));
+    // A question on the side is not a chat of the column, whoever names it.
+    let body = ask(&fake, &[("ids", "a,topic:b,gone,side:q")]);
     assert_eq!((ids(&body), &body["part"]), (vec!["a", "b"], &json!(true)));
     assert_eq!((&body["topics"]["a"]["hasSystemPrompt"], &body["topics"]["a"]["systemPrompt"]), (&json!(true), &Value::Null));
 }

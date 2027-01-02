@@ -369,13 +369,16 @@ fn uuid() -> String {
 /// How long after a call that failed the judge is asked again. Left for the next turn, a chat that really
 /// waits for its owner stayed dark for as long as the provider was out of quota.
 const JUDGE_AGAIN: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 10 } else { 600 });
+/// A judge that never answers would hold its chat until the next start: nobody asks twice while a call is out.
+const JUDGE_LIMIT: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 1 } else { 120 });
 
 /// What the judge says is kept and moves the verdict. With no answer the wait stays as it is: in the list, asking
 /// nobody. A call that failed, or an answer that could not be kept, takes none of the times a message may be asked about.
 async fn rule(weak: Weak<App>, ask: Unruled) {
     let Some(app) = weak.upgrade() else { return };
     let id = ask.topic_id.clone();
-    let kept = match still_asked(&app, &ask).await {
+    let said = tokio::time::timeout(JUDGE_LIMIT, still_asked(&app, &ask)).await;
+    let kept = match said.unwrap_or_else(|_| Err("the judge did not answer in time".into())) {
         Ok(ruling) => {
             let kept = ask.clone();
             app.ctx.db.write(move |db| kept.store(db, ruling)).await.map(drop).map_err(|e| e.to_string())

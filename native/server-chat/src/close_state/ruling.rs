@@ -10,8 +10,9 @@ use super::tail::{owner_wrote_after, CHANNEL_AUTHOR};
 pub const PURPOSE: &str = "close-judge";
 /// On every provider of Claude: the model before it took «I send it as soon as the check ends» for a question.
 pub const MODEL: &str = "claude-haiku-5-5";
-/// The turns of the agent after one message of the owner the judge may read, until it says yes.
-const MAX_ASKS: i64 = 3;
+/// The turns of the agent after one message of the owner the judge may read, until it says yes: some ten hours of
+/// wakes every half an hour. With fewer, a chat that talks of something else for a while asked again unheard.
+pub const MAX_ASKS: i64 = 20;
 /// Of what the owner wrote.
 const OWNER_CHARS: usize = 500;
 /// The end of an answer is where it asks.
@@ -47,6 +48,11 @@ pub struct Ruled {
 }
 
 impl Ruled {
+    /// What holds. A judge that never could tell reads no more: a light too many, rather than a request unseen.
+    pub fn standing(&self) -> Option<Ruling> {
+        self.ruling.or_else(|| (self.asks >= MAX_ASKS).then_some(Ruling::Asked))
+    }
+
     /// Is there something to ask again? A «no» holds until the agent speaks again: «I send it when the check
     /// ends», and then the check is red and it needs their yes.
     pub fn open_at(&self, said_at: Option<f64>) -> bool {

@@ -44,9 +44,10 @@ proprietario, se no esce dall'elenco. NON SHALL dedurlo da una frase. Il giudizi
 proprietario: un suo messaggio nuovo lo azzera e rimette l'attesa fra le sospese, e una risposta del giudice su un
 messaggio che non è più l'ultimo SHALL essere scartata. Senza una risposta del giudice, o se la risposta dell'agente non
 ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente. Finché non è un sì, anche dopo un no, il
-server SHALL richiederlo alla fine del turno seguente, anche di un risveglio, al massimo tre volte per messaggio; dopo un
-no l'attesa SHALL restare fuori dall'elenco mentre si richiede. Una chiamata al giudice fallita SHALL essere rifatta
-dopo dieci minuti e NON SHALL contare fra le tre. Il giudizio è
+server SHALL richiederlo alla fine del turno seguente, anche di un risveglio, al massimo venti volte per messaggio; dopo un
+no l'attesa SHALL restare fuori dall'elenco mentre si richiede. Se alla ventesima il giudice non ha mai detto né sì né
+no, l'attesa SHALL tornare sul proprietario: meglio accesa di troppo che una richiesta mai vista. Una chiamata al giudice
+fallita, o senza risposta dopo due minuti, SHALL essere rifatta dopo dieci minuti e NON SHALL contare fra le venti. Il giudizio è
 registrato con la dichiarazione. Le attese su altre persone e le domande appuntate restano.
 
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).
@@ -119,7 +120,7 @@ finita non ha stato: la chiude la board.
 - **WHEN** il turno finisce
 - **THEN** l'attesa resta nell'elenco e non accende niente
 - **WHEN** il server si riavvia
-- **THEN** la domanda è fatta di nuovo, entro le tre per quel messaggio
+- **THEN** la domanda è fatta di nuovo, entro le venti per quel messaggio
 
 #### Scenario: Un «no» vale per un messaggio solo
 - **GIVEN** la stessa chat, dove il giudice ha detto «no» dopo il «manda» del proprietario
