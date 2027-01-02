@@ -332,7 +332,7 @@ test.describe("a chat inside a project pane shows the true state of its turn", (
    * the chunk was drawn twice, and the reconcile at the end was skipped as a
    * repeat within 5 s: the doubled chunk stayed until a refresh.
    */
-  test("the chat on screen, fast turns from outside: every chunk shows once", async ({ page, request }) => {
+  test("the chat on screen, fast turns from outside: every chunk shows once @nightly @webkit-only", async ({ page, request }) => {
     test.info().annotations.push({ type: "spec", description: "CCPROV-02" });
     test.setTimeout(180_000);
     // Its own chat: six turns of 150 chunks make a thread long enough that the

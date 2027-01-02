@@ -5,7 +5,7 @@ import type { PlanDecisionHandler } from './planDetection';
 import { ScrollToBottom, NewMessageBanner } from '../Shared/ScrollToBottom';
 import { CompactionDivider } from './CompactionDivider';
 import { LoadOlderDivider } from './LoadOlderDivider';
-import { countItemsAddedAbove } from './itemsAddedAbove';
+import { countItemsAddedAbove, countItemsArrivedBelow } from './itemsAddedAbove';
 import { readerGesture } from './readerGesture';
 import { mergeAtRest, type MergeAtRest } from './mergeAtRest';
 import { coverUntilDrawn, holdRowAt, isJumpScroll, isJumpSettling, placeRowAt as placeRowAtOffset, rowBody, rowHolder } from './placeRowAt';
@@ -2155,7 +2155,7 @@ export function MessageList({
     // `currentMessages` prometteva «+3 nuovi» per righe che a schermo non
     // esistono — e cliccando non si trovava niente di nuovo.
     // And only what grew at the BOTTOM: the rest of the history merged above is old (CHAT-HIST-01).
-    const grown = filteredMessages.length - prevMsgCountRef.current - countItemsAddedAbove(countedItemsRef.current, filteredMessages, carrierById);
+    const grown = countItemsArrivedBelow(prevMsgCountRef.current, countedItemsRef.current, filteredMessages, carrierById);
     if (grown > 0 && isScrolledUp) {
       setNewMsgCount(prev => prev + grown);
       setShowNewBanner(true);

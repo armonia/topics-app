@@ -11,7 +11,6 @@
 
 import { spawn, type ChildProcess } from "child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "fs";
-import { networkInterfaces } from "os";
 import { join, resolve } from "path";
 import {
   E2E_BASE,
@@ -35,13 +34,6 @@ import { SERVER_DEATH_GRACE_MS, portHolders } from "./helpers/server-death";
 import { killSavedTestServer, killTestListeners, refuseProductionPort } from "./helpers/port-guard";
 import { removeTmpDir } from "./helpers/file-project";
 import { removeStaleFakeAnthropic } from "./helpers/fake-anthropic-api";
-
-/** True when the machine can listen on ::1 (the server's default bind is "::"). */
-function hasIpv6Loopback(): boolean {
-  return Object.values(networkInterfaces())
-    .flat()
-    .some((i) => i?.family === "IPv6" && i.address === "::1");
-}
 
 // Test server runs WITHOUT TLS for simplicity (NO_TLS=1)
 // Port 13334 is the default per il checkout principale, chosen to avoid
@@ -287,6 +279,10 @@ async function startTestServer(): Promise<void> {
     IS_WINDOWS ? "../../scripts/start-test-server.win.mjs" : "../../scripts/start-test-server.sh",
   );
 
+  // The server ends with this runner, also after a spec restarted it from a
+  // worker that does not live as long (start-test-server.sh).
+  process.env.TOPICS_TEST_SERVER_OWNER_PID = String(process.pid);
+
   serverProcess = spawn(IS_WINDOWS ? "node" : "bash", [scriptPath], {
     stdio: ["ignore", "pipe", "pipe"],
     // A process group of its own, so the whole tree dies with one signal. On
@@ -301,10 +297,6 @@ async function startTestServer(): Promise<void> {
       // qui, dentro start-test-server.sh e dentro lo spec che riavvia il server
       // — tre copie già divergenti fra loro.
       ...testServerEnv(TEST_SERVER_PORT),
-      // Without an IPv6 loopback (the cloud VM) the server's default bind "::"
-      // fails with EAFNOSUPPORT and the test server never answers on its port.
-      // An explicit SERVER_HOST in the environment always wins.
-      ...(process.env.SERVER_HOST || hasIpv6Loopback() ? {} : { SERVER_HOST: "127.0.0.1" }),
       // CHROMIUM_PATH and PLAYWRIGHT_BROWSERS_PATH come from testServerEnv()
       // above (single source shared with restartTestServer): the server's own
       // browsers must stay findable even when it is rebooted mid-suite.

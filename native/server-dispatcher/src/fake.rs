@@ -43,6 +43,9 @@ pub struct FakeState {
     pub script: Value,
     /// Parity: every write and side effect, in order, as `[name, args]`.
     pub calls: Vec<Value>,
+    /// What every `list` asked, and how many threads were read.
+    pub listed: Vec<Value>,
+    pub threads_read: usize,
 }
 
 /// Answers of the rules and hosts behind the ports, given from outside: the
@@ -278,12 +281,17 @@ impl TaskStore for Fake {
         Ok(None)
     }
     fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>> {
-        let state = self.state();
+        let mut state = self.state();
+        state.threads_read += 1;
         Ok(state.cards.get(task_id).filter(|c| project_id.is_none_or(|p| arg(c, "projectId") == p)).map(|card| {
             json!({ "task": card, "comments": state.comments.get(task_id).cloned().unwrap_or_default(), "children": [] })
         }))
     }
+    fn card(&self, task_id: &str) -> PortResult<Option<Value>> {
+        Ok(self.state().cards.get(task_id).cloned())
+    }
     fn list(&self, input: Value) -> PortResult<Vec<Value>> {
+        self.state().listed.push(input.clone());
         if let Some(fail) = self.take("list").filter(|f| !f.is_null()) {
             return Err(thrown(&fail));
         }
@@ -291,7 +299,7 @@ impl TaskStore for Fake {
             Some(value) => arg(card, key) == value,
             None => true,
         };
-        Ok(self.state().cards.values().filter(|c| wanted(c, "projectId") && wanted(c, "status")).cloned().collect())
+        Ok(self.state().cards.values().filter(|c| wanted(c, "projectId") && wanted(c, "status") && wanted(c, "dispatchState")).cloned().collect())
     }
     fn claim(&self, args: Value) -> PortResult<Option<Value>> {
         // One lock for the check and the write: the compare-and-set of the SQL.
@@ -661,6 +669,10 @@ impl TaskStore for Fake {
 }
 
 impl HostPorts for Fake {
+    /// A topic named `gone-*` no longer exists.
+    fn topic_exists(&self, topic_id: &str) -> Option<bool> {
+        topic_id.starts_with("gone-").then_some(false)
+    }
     fn has_open_question(&self, session_key: &str) -> bool {
         self.other::<crate::ports_resume::FakeResume>().open_questions.lock().unwrap_or_else(PoisonError::into_inner).contains(session_key)
     }

@@ -593,6 +593,10 @@ pub trait StreamPorts: Send + Sync {
     fn open_partial_row(&self, session_key: &str, kind: &str) -> Value;
     /// `{content, thinking, toolCallsJson, blocksJson}`, decoded and whole.
     fn read_row_body(&self, row_id: &str) -> Option<Value>;
+    /// Has the turn of this row ended already, whoever followed it.
+    fn row_closed(&self, _row_id: &str) -> bool {
+        false
+    }
     fn last_message_id(&self, session_key: &str) -> Option<String>;
     /// `clearsPartial` in the patch: `partial` and `streamedAt` are cleared.
     fn update_message(&self, session_key: &str, patch: Value, row_id: Option<&str>) -> Option<Value>;
@@ -984,6 +988,8 @@ pub trait ToolResponsePorts: ChatRows {
     /// One transaction: patch the row (and the live turn's copy) and record the answer as owed.
     fn queue_owed_answer(&self, session_key: &str, tool_call_id: &str, row_id: &str, patch: serde_json::Value);
     fn enqueue_answer(&self, owed: serde_json::Value);
+    /// The questions of the call have their answer, and no leg comes back to say so on the session's card.
+    fn answered_without_asker(&self, session_key: &str, call: &serde_json::Value);
     fn question_texts(&self, call: &serde_json::Value) -> serde_json::Value;
     fn answer_as_next_message(&self, question_texts: serde_json::Value, answers: &serde_json::Value) -> String;
     fn can_approve_cards(&self) -> bool;
