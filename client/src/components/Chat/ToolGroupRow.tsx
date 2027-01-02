@@ -23,6 +23,7 @@ import {
   firstFailedTool,
   formatDurationMs,
   formatToolCounts,
+  groupShows,
   hotTools,
   isWhollyFailed,
   partitionToolGroup,
@@ -51,7 +52,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
   const usageText = useUsageText();
   const { metered, onPlan = true } = useContext(TurnHeaderContext) ?? {};
   const settledMetricClass = useSettledMetricClass();
-  const [open, setOpen] = useState(false);
+  const [chosen, setChosen] = useState<boolean | null>(null);
   const summary = useMemo(() => summarizeToolGroup(tools), [tools]);
   const firstFailure = useMemo(() => (summary.errors > 0 ? firstFailedTool(tools) : null), [summary.errors, tools]);
   // The failed row the badge opened the group on: ringed and scrolled into
@@ -70,7 +71,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
   const [seenFindSeq, setSeenFindSeq] = useState(0);
   if (findFocus.seq !== 0 && findFocus.seq !== seenFindSeq) {
     setSeenFindSeq(findFocus.seq);
-    setOpen(true);
+    setChosen(true);
   }
   // Live while any call is unsettled, queued ones included: the run is not
   // over. Its stopwatch counts from the first call that really started.
@@ -80,12 +81,10 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
   // What the group took, in the unit every surface uses.
   const groupCost = usageText({ listCents: onPlan ? summary.costCents : null, costCents: summary.costCents, metered, tokens: summary.tokens });
 
-  // Il corpo è aperto anche mentre la corsa è VIVA: lì mostra le azioni in
-  // corso, ed è il pannello caldo che passa di tool in tool. Il chevron deve
-  // dire QUESTO, non lo stato di `open`: puntato a destra su un corpo aperto
-  // era semplicemente falso, e il click sembrava non fare niente. Aperto, il
-  // click continua a scegliere fra tutte le azioni e le sole attive.
-  const expanded = open || live || !!growing;
+  // Open by itself while the run is live or growing, on the call it is on. The
+  // chevron says what is SHOWN, and a click takes away what is shown.
+  const shows = groupShows(chosen, live || !!growing);
+  const expanded = shows !== 'none';
 
   // A click on the row holds it where it is while the body unrolls under it
   // (`transcriptDisclosure.ts`). The failure badge does not: it is a jump to
@@ -94,7 +93,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
   const onRowResize = useContext(TranscriptRowResizeContext);
   const toggle = (e: MouseEvent<HTMLElement>) => {
     disclose(e.currentTarget);
-    setOpen((v) => !v);
+    setChosen(!expanded);
   };
   // The menu's verbs have no event: they anchor the disclosure on the summary
   // row itself, as a click on it would.
@@ -107,14 +106,14 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
         id: expanded ? 'collapse' : 'expand',
         label: tr(expanded ? 'objectMenu.collapse' : 'objectMenu.expand'),
         icon: expanded ? ChevronDown : ChevronRight,
-        run: () => { disclose(summaryRef.current); setOpen((v) => !v); },
+        run: () => { disclose(summaryRef.current); setChosen(!expanded); },
       },
       // The failure badge's own verb.
       summary.errors > 0 && {
         id: 'jump-to-failure',
         label: tr('toolgroup.jumpToFailure'),
         icon: X,
-        run: () => { setOpen(true); if (firstFailure) setFocusId(firstFailure.id); },
+        run: () => { setChosen(true); if (firstFailure) setFocusId(firstFailure.id); },
       },
     ],
   });
@@ -180,7 +179,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
               title={firstFailure?.firstLine || tr('toolgroup.jumpToFailure')}
               onClick={(e) => {
                 e.stopPropagation();
-                setOpen(true);
+                setChosen(true);
                 if (firstFailure) setFocusId(firstFailure.id);
               }}
               className="flex-shrink-0 inline-flex items-center gap-0.5 text-mini tabular-nums text-red-500 rounded px-0.5 -mx-0.5 hover:bg-red-500/10 hover:underline"
@@ -222,7 +221,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
           e che non c'era. Senza, le azioni del gruppo stavano sulla stessa
           colonna della riga che le contiene, e la gerarchia spariva. */}
       <DisclosureBody open={expanded} className="ml-2.25 pl-3 border-l border-app-border/50 space-y-px" onMotion={onRowResize ?? undefined}>
-        {(open ? tools : hotTools(tools)).map((tc) => (
+        {(shows === 'all' ? tools : hotTools(tools)).map((tc) => (
           <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} highlighted={tc.id === focusId} />
         ))}
       </DisclosureBody>

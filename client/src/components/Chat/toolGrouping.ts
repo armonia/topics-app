@@ -70,6 +70,18 @@ export function hotTools(tools: ToolCall[]): ToolCall[] {
   return active.length > 0 ? active : tools.slice(-1);
 }
 
+/**
+ * What a group shows: nothing under its row, the calls the agent is on, or all
+ * of them. `chosen` is what the person's last click left, null with none: it
+ * wins over the run, which opens the group only for somebody who has not said
+ * otherwise. So a group still growing closes under a click and stays closed,
+ * and the next click opens it whole.
+ */
+export function groupShows(chosen: boolean | null, busy: boolean): 'none' | 'hot' | 'all' {
+  if (chosen !== null) return chosen ? 'all' : 'none';
+  return busy ? 'hot' : 'none';
+}
+
 /** Split a consecutive run into aggregatable stretches and solo rows, in order. */
 export function partitionToolGroup(tools: ToolCall[]): ToolGroupSegment[] {
   const segments: ToolGroupSegment[] = [];

@@ -302,4 +302,32 @@ test.describe("A live run of tools", () => {
       await deleteTopic(request, topic.id).catch(() => {});
     }
   });
+
+  test("closed by a click it stays closed while the run goes on", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-TOOL-02" });
+    const removeCli = installSlowTurnCli();
+    const topic = await createTopic(request, `tool-click-${Date.now()}`);
+    try {
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await openTopic(page, new RegExp(topic.name));
+      const field = page.locator('[data-testid="chat-input-area"]:visible [data-testid="chat-message-input"]').first();
+      await field.fill("TOOLRUN:6:1200:900");
+      await field.press("Enter");
+      const fold = page.getByTestId("tool-group-toggle");
+      await expect(fold).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
+      await page.getByTestId("tool-group-summary").click();
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
+      // Two calls later it still is, with nothing under it.
+      await expect(page.getByTestId("tool-group-summary")).toContainText("/5 azioni", { timeout: 30_000 });
+      await expect(fold).toHaveAttribute("aria-expanded", "false");
+      // And the next click shows all of them, not the running one alone.
+      await page.getByTestId("tool-group-summary").click();
+      await expect(page.locator('[data-testid="tool-group-row"] [data-testid^="tool-call-row-"]')).not.toHaveCount(1);
+      await expect(fold).toHaveAttribute("aria-expanded", "true");
+    } finally {
+      removeCli();
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
 });

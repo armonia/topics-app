@@ -16,7 +16,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ToolCall } from '../../types';
 import { GroupedToolRows } from './ToolGroupRow';
-import { firstFailedTool } from './toolGrouping';
+import { firstFailedTool, groupShows } from './toolGrouping';
 
 const ok = (id: string): ToolCall => ({ id, name: 'Read', args: { file_path: `/r/${id}.ts` }, status: 'success' });
 const failed = (id: string, error: string): ToolCall => ({ id, name: 'Bash', args: { command: 'bun test' }, status: 'error', error });
@@ -109,5 +109,16 @@ describe('a group at the end of a turn still being written', () => {
 
   test('closes once something else follows, or the turn ends', () => {
     expect(isOpen(draw([ok('a'), ok('b'), ok('c')], false))).toBe(false);
+  });
+});
+
+describe('what a group shows, and who decides it', () => {
+  test('untouched, the run opens it on the call it is on and folds it when it ends', () => {
+    expect([groupShows(null, true), groupShows(null, false)]).toEqual(['hot', 'none']);
+  });
+
+  test('a click wins over the run: closed it stays closed while the turn goes on, opened it shows every call', () => {
+    expect([groupShows(false, true), groupShows(false, false)]).toEqual(['none', 'none']);
+    expect([groupShows(true, true), groupShows(true, false)]).toEqual(['all', 'all']);
   });
 });

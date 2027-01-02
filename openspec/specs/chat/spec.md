@@ -694,6 +694,8 @@ per-call. Con il gruppo ancora in streaming, la sintesi delle call completate e 
 attiva (body aperto) SHALL essere visibili insieme. Finché il gruppo è in fondo a un turno
 che si sta ancora scrivendo SHALL restare aperto anche fra una call e la successiva,
 sull'ultima finita, e SHALL chiudersi una volta sola: quando segue altro o il turno finisce.
+Un click della persona SHALL prevalere anche a turno aperto: chiude il gruppo, che resta chiuso
+alle call dopo; il click seguente lo apre con tutte le sue righe.
 `waiting_for_input` e sub-agent non
 si aggregano mai; gli errori SHALL restare visibili (conteggio) anche a gruppo chiuso.
 
