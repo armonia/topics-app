@@ -432,7 +432,7 @@ fn entry_of(trash: &Path, name: &str, days: i64) -> PathBuf {
     std::fs::create_dir_all(entry.join("folder")).unwrap();
     let card = json!({
         "version": 1, "id": entry.file_name().unwrap().to_str(), "from": "/gone", "name": name, "repo": null, "branch": null,
-        "head": null, "task": null, "at": topics_server_core::js::iso_time(at), "bytes": 0,
+        "head": null, "task": null, "only_here": null, "at": topics_server_core::js::iso_time(at), "bytes": 0,
     });
     std::fs::write(entry.join("entry.json"), card.to_string()).unwrap();
     entry

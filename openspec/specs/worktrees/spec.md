@@ -383,7 +383,8 @@ timed roads, the ends of a card and the dispatcher's clean-up. In by rename only
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
 repository, branch, commit, card and time, and the commit held by a ref. It SHALL be deleted for good only from in there, only
 when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
-under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
+under `worktree_disk_floor_gb`, the oldest first and never before Topics has been on for 24 hours with the
+entry in there. A time in the future waits.
 `list` does not stop this deletion, the switch-off file does. A folder that stays after its lock was lifted SHALL
 get it back with the same reason.
 An entry SHALL leave the list whole or not at all: it SHALL first be renamed, in one step, to `{id}.deleting`,
@@ -396,6 +397,14 @@ them (nor on the local main of a project that never publishes), when a remote do
 commit cannot be read, or when the folder has a `.git` and its card names no repository and commit. Only
 the ends of a card can put a folder with an unpublished commit in there: a timed round and the close of a
 card leave it where it is. So a repository with no remote, not marked as never publishing, keeps them all.
+Nor SHALL any round delete for good what only the folder holds. Whatever road brings it, a folder SHALL be
+looked at as it goes in, while git still knows it: first for a repository inside (its own `.git` apart),
+`node_modules` included, before anything is slimmed; then, once what can be rebuilt is out, with the question
+of the timed rounds (`file_only_in_folder`: the ignored files by presence, never by name). What is found
+SHALL be written on its card (`only_here`), and so SHALL a question git does not answer and a search that
+does not end within a minute. That entry SHALL stay whatever its age, on a full disk too, until a person
+takes it back; a card that does not say whether anybody looked SHALL count as one that found something. A
+folder that was never a checkout (evidence, an expired quarantine) SHALL be searched for repositories only.
 Nor SHALL it delete for good a folder whose card is open today (not `done` and not archived), or whose card
 cannot be read; a card that no longer exists holds nothing. The card of an entry is the one the folder
 served, that of a discarded attempt and of an evidence folder included, an open one first; when the cards
@@ -407,11 +416,15 @@ nothing SHALL be deleted, not even on a full disk. The hold SHALL end once Topic
 hours: an interval from one round to the next counts only when it is at most four periods of the round
 (two hours), a longer one had Topics closed or the computer asleep and SHALL count nothing; a new jump
 while the hold is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
-so that the hold ends while the server is on even if the note cannot be written.
+so that the hold ends while the server is on even if the note cannot be written. A jump forward of less than
+24 hours opens no hold, since a computer that was off looks the same: an entry may go that much before its 7
+days. For a full disk, which waits for a day only, the note SHALL count the hours on of each entry (`on_for`).
+Known limit: two servers with databases of their own over one `~/.topics/removed-folders` read only their own
+cards, and one may delete the folder of a card open in the other. One server per home.
 Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give
 `own`, true where folders go to Topics' own Trash, and for each folder its id, name, where it was, its card,
 its `title`, whether it holds evidence (`files`), when it went in, and either when it may be deleted (7 days
-after, sooner on a full disk) or why it stays: the sentence, a code (`keptBy`: `card`, `work`, `clock`, `off`)
+after, sooner on a full disk) or why it stays: the sentence, a code (`keptBy`: `card`, `files`, `work`, `clock`, `off`)
 and, with `clock`, the hours Topics still has to be on (`holdHours`). The title SHALL be taken as the folder
 goes in, since the tie is lost afterwards: of a checkout the title of its card, else the name of its chat; of a
 card's evidence the title of the card; of a chat's evidence the name of the chat. A hold of the clock SHALL be
@@ -563,6 +576,21 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** a clone of its own in there, or a commit git no longer has, SHALL stay whatever its age
 
 > Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` and `a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_round_of_the_server_never_takes_work_published_nowhere`.
+
+#### Scenario: work only an ignored folder holds, in Topics' own Trash
+- **GIVEN** a finished card whose folder has, under an ignored `out/`, a video and a repository with a commit never published
+- **WHEN** the card ends, and the rounds of eight days pass, with room on the disk and on a full one
+- **THEN** the folder SHALL have gone in, and SHALL still be there, whole, with the reason on its card
+- **AND** a repository under `node_modules` SHALL be found before the slimming, and kept with the folder
+- **AND** a folder left with only what can be rebuilt SHALL go in time, with no reason on its card
+
+> Tests: `native/server-worktrees/tests/lifecycle.rs`, `work_only_in_an_ignored_folder_is_never_deleted_for_good`; `native/server-worktrees/tests/own_trash.rs`, `a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from`, `a_repository_inside_is_found_before_anything_is_taken_out`, `a_folder_with_only_what_can_be_rebuilt_waits_for_nobody`, `a_doubt_about_what_is_only_there_counts_as_something_found`.
+
+#### Scenario: a full disk and a clock put ahead by less than a day
+- **GIVEN** an entry an hour old on a full disk, and the clock put 23 hours ahead
+- **THEN** it SHALL stay until Topics has been on for a day with it in there
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `on_a_short_disk_a_day_is_a_day_of_topics_on`.
 
 #### Scenario: a card opened again, its folder in Topics' own Trash
 - **GIVEN** the checkout of a discarded attempt and the evidence folder of another card, both in there and over 7 days old
