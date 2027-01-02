@@ -105,7 +105,7 @@ function WhatIsLost({ folder, inside }: { folder: RemovedFolder; inside: Removed
     <div className="space-y-2.5" data-testid="removed-folder-inside">
       <p>{tr(lost, { n: inside.count, size: formatSize(inside.bytes) ?? '' })}</p>
       {inside.files.length > 0 && (
-        <ul className="max-h-60 divide-y divide-app-border overflow-y-auto rounded-lg border border-app-border">
+        <ul className="max-h-[min(21rem,45vh)] divide-y divide-app-border overflow-y-auto rounded-lg border border-app-border">
           {inside.files.map((file) => (
             <li key={file.path} className="flex items-baseline justify-between gap-3 px-2.5 py-1.5 text-compact">
               <span className="min-w-0 break-all text-app-text">
