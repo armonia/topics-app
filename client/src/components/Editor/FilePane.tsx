@@ -1,4 +1,5 @@
 import { useT } from '../../hooks/useT';
+import { Button } from '../../ui/primitives/Button';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { flushSync } from 'react-dom';
 import { GitBranch } from 'lucide-react';
@@ -21,6 +22,8 @@ import { CopyPathBtn, WrapBtn, PreviewBtn } from './ToolbarButtons';
 import { useUnsavedText } from '../../hooks/useUnsavedText';
 import { useRefMirror } from '../../hooks/useRefMirror';
 import '../../lib/i18n-code-words';
+import { reviewKeyOfFile } from '../../lib/suggest/store';
+import { useSuggestOpen } from '../../state/suggestOpen';
 import { publishPaneSheetChrome, retirePaneSheetChrome } from '../../state/paneSheetChrome';
 
 // `lazyWarm` and not `lazy`: this pane arrives warm at boot (`panePreload`
@@ -36,6 +39,10 @@ const CodeEditor = lazyWarm(loadCodeEditor, (m) => m.CodeEditor);
 const UnsavedNotice = lazy(async () => {
   const { UnsavedNotice } = await import('./UnsavedNotice');
   return { default: UnsavedNotice };
+});
+const SuggestEditor = lazy(async () => {
+  const { SuggestEditor: editor } = await import('../Suggest/SuggestEditor');
+  return { default: editor };
 });
 const loadDiffViewer = () => import('./DiffViewer');
 const DiffViewer = lazyWarm(loadDiffViewer, (m) => m.DiffViewer);
@@ -197,6 +204,8 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   }, []);
 
   const togglePreview = useCallback(() => setMdPreview(prev => !prev), []);
+  // «Correct» (FILE-32): the file is not written, its suggestions go to a chat.
+  const [correcting, setCorrecting] = useSuggestOpen(reviewKeyOfFile(filePath));
   const toggleHtmlPreview = useCallback(() => setHtmlPreview(prev => !prev), []);
 
   // Dark mode observer
@@ -385,6 +394,9 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
   const shownIsHtml = isHtmlFile(shownName);
   const shownMdBaseDir = displayPath.substring(0, displayPath.lastIndexOf('/'));
 
+  // Prose only: source code has the editor.
+  const correctable = !diff && !switching && !shownIsMedia && /\.(md|mdx|markdown|txt)$/i.test(shownName);
+
   // A file that did not load keeps its path bar, as in the twin EditorTabs: the
   // error alone («File too large (max 100KB)») does not say WHICH file it is,
   // and the breadcrumb is also the way to a sibling that does open. Without it
@@ -413,10 +425,13 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
         <>
           {switching && <Spinner size="xs" className="mr-1" />}
           {diff && <DiffSides />}
-          {!shownIsMedia && !mdPreview && !(shownIsHtml && htmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">{tr('editor.cursor', { line: cursorPos.line, col: cursorPos.col })}</span>}
-          {!shownIsMedia && !(shownIsHtml && htmlPreview) && <WrapBtn active={wordWrap} onClick={toggleWrap} />}
-          {shownIsMd && <PreviewBtn previewing={mdPreview} onClick={togglePreview} />}
-          {shownIsHtml && <PreviewBtn previewing={htmlPreview} onClick={toggleHtmlPreview} label="HTML" />}
+          {/* Correcting: the editor's own controls have nothing under them. */}
+          {!(correctable && correcting) && <>
+            {!shownIsMedia && !mdPreview && !(shownIsHtml && htmlPreview) && <span className="text-mini text-app-text-muted tabular-nums">{tr('editor.cursor', { line: cursorPos.line, col: cursorPos.col })}</span>}
+            {!shownIsMedia && !(shownIsHtml && htmlPreview) && <WrapBtn active={wordWrap} onClick={toggleWrap} />}
+            {shownIsMd && <PreviewBtn previewing={mdPreview} onClick={togglePreview} />}
+            {shownIsHtml && <PreviewBtn previewing={htmlPreview} onClick={toggleHtmlPreview} label="HTML" />}
+          </>}
           <CopyPathBtn filePath={displayPath} projectPath={projectPath} />
         </>
       } />
@@ -444,8 +459,25 @@ export function FilePane({ filePath, projectPath, diff, diffProjectPath, onPin }
       <FindBar paneId={findPaneId} />
       </div>
       {/* Content area */}
-      <div className="flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
-        {shownIsMedia ? (
+      <div className="relative flex-1 overflow-hidden peer-has-data-[comparing=true]:hidden">
+        {correctable && !correcting && content.trim() && (
+          <Button testId="suggest-open" variant="outline" size="lg" className="absolute bottom-3 right-4 z-10 rounded-full! shadow-md coarse:h-11" onClick={() => setCorrecting(true)}>
+            {tr('editor.correct')}
+          </Button>
+        )}
+        {correctable && correcting ? (
+          <div className="flex h-full flex-col pt-(--chat-gutter)">
+            <Suspense fallback={<EditorSkeleton />}>
+              <SuggestEditor
+                reviewKey={reviewKeyOfFile(filePath)}
+                text={content}
+                target={{ projectPath }}
+                file={displayPath.replace(`${projectPath}/`, '')}
+                onClose={() => setCorrecting(false)}
+              />
+            </Suspense>
+          </div>
+        ) : shownIsMedia ? (
           <div className="h-full pt-(--chat-gutter)"><MediaViewer filePath={displayPath} mediaType={shownMediaType} filename={shownName} /></div>
         ) : diff ? (
           <Suspense fallback={<EditorSkeleton />}>

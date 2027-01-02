@@ -623,7 +623,7 @@ export default defineConfig({
       // Due spec, stesso telefono: la prima misura la CHROME (cosa c'è in alto e
       // in basso), la seconda il BORDO (chi si prende il trascinamento che parte
       // dal margine dello schermo, il cassetto o la cronologia).
-      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts", "**/phone-composer-voice.spec.ts"],
+      testMatch: ["**/mobile-chrome-bar.spec.ts", "**/door-sheets.spec.ts", "**/mobile-no-horizontal-scroll.spec.ts", "**/mobile-edge-swipe-no-history.spec.ts", "**/mobile-no-tab-strip.spec.ts", "**/shown-in-message.spec.ts", "**/chat-stream-phone-still.spec.ts", "**/mobile-composer-row-fit.spec.ts", "**/phone-composer-voice.spec.ts", "**/suggest-corrections.spec.ts", "**/suggest-corrections-kept.spec.ts"],
       use: {
         browserName: "chromium",
         // GPU on the PC under pw-remote, nothing elsewhere: tests/e2e/helpers/remote-gpu.ts
@@ -713,7 +713,7 @@ export default defineConfig({
       testMatch: [
         ...WEBKIT_NIGHTLY_SPECS,
         // A report written again: the new one must not move under the reader (no scroll anchoring here).
-        "**/chat-rewritten-report.spec.ts",
+        "**/chat-rewritten-report.spec.ts", "**/suggest-corrections.spec.ts", "**/suggest-corrections-file.spec.ts", "**/suggest-corrections-kept.spec.ts",
         // The row the arrows land on is lit: WebKit does not call a focus moved by code after a click a keyboard one.
         "**/needs-you-bell.spec.ts", "**/bell-failed-automation.spec.ts", "**/words-in-english.spec.ts",
         // The project's shown name on the first frames after a reload, on the desktop shell's engine.
