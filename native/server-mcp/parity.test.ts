@@ -740,7 +740,9 @@ describe("the gateway", () => {
   test("what a CLI session is given", async () => {
     for (const dir of [bunDir, join(root, "no-gateway")]) {
       for (const home of [topicsHome, root]) {
-        expect(await driver.ask({ op: "gatewaySpec", baseUrl: "http://h//", appData: dir, topicsHome: home })).toEqual(recorded.take(`gatewaySpec ${dir.slice(root.length)} ${home.slice(root.length)}`));
+        const given = await driver.ask({ op: "gatewaySpec", baseUrl: "http://h//", appData: dir, topicsHome: home });
+        if (given) given.headers["x-daemon-token"] = FAKES[given.headers["x-daemon-token"]] ?? given.headers["x-daemon-token"];
+        expect(given).toEqual(recorded.take(`gatewaySpec ${dir.slice(root.length)} ${home.slice(root.length)}`));
       }
     }
   });
