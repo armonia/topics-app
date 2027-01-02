@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -10,6 +10,18 @@ import { join, resolve } from "node:path";
 // A trial cut halfway cleans nothing up: the server has to leave by itself, and
 // while it lives it must not be reachable from the network.
 const SCRIPT = resolve(import.meta.dir, "../../scripts/start-test-server.sh");
+const GUARD = resolve(import.meta.dir, "../../native/turn-host/src/shell");
+
+/** The signal guard of a Topics chat, laid out as the turn host writes it. */
+function signalGuard(dir: string): string {
+  mkdirSync(dir);
+  for (const name of ["kill", "pkill", "killall"]) {
+    writeFileSync(join(dir, name), readFileSync(join(GUARD, "guard.sh")));
+    chmodSync(join(dir, name), 0o755);
+  }
+  writeFileSync(join(dir, "preamble.sh"), readFileSync(join(GUARD, "preamble.sh")));
+  return join(dir, "preamble.sh");
+}
 
 function alive(pid: number): boolean {
   try {
@@ -36,16 +48,25 @@ function listening(pid: number): string[] {
 }
 
 describe("a test server whose run is interrupted", () => {
-  test.skipIf(process.platform === "win32" || !Bun.which("lsof"))(
-    "listens on 127.0.0.1 only and ends when its starter is killed",
-    async () => {
+  // Guarded: the run is a command of a Topics chat whose workspace is elsewhere,
+  // so the guard refuses the `kill` of the launcher's watcher.
+  test.skipIf(process.platform === "win32" || !Bun.which("lsof")).each([
+    ["a plain shell", false, 13962],
+    ["a Topics chat", true, 13963],
+  ])(
+    "started from %s, listens on 127.0.0.1 only and ends when its starter is killed",
+    async (_from, guarded, port) => {
       const dataDir = mkdtempSync(join(tmpdir(), "sts-cut-"));
-      const port = 13962;
+      const workspace = join(dataDir, "workspace");
+      mkdirSync(workspace);
+      const preamble = guarded ? signalGuard(join(dataDir, "guard")) : "";
       // The starter stands for a run: it launches the server, tells its PID and waits.
-      const starter = spawn("bash", ["-c", 'bash "$1" >/dev/null 2>&1 & echo $!; wait', "starter", SCRIPT], {
+      const run = '[ -z "$2" ] || source "$2" "$3"; bash "$1" >/dev/null 2>&1 & echo $!; wait';
+      const starter = spawn("bash", ["-c", run, "starter", SCRIPT, preamble, workspace], {
         stdio: ["ignore", "pipe", "ignore"],
         env: {
-          ...process.env,
+          // A chat that runs this test carries its own guard: the case decides.
+          ...Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "BASH_ENV" && !name.startsWith("TOPICS_SIGNAL_GUARD_"))),
           BUN_PORT: String(port),
           DATA_DIR: dataDir,
           // What a preview inherits from the live server: it must not win.

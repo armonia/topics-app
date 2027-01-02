@@ -299,9 +299,11 @@ cd "$REPO_ROOT"
 export SERVER_HOST="${TOPICS_TEST_SERVER_HOST:-127.0.0.1}"
 # @covers E2E-ISO-02
 # A test server must not outlive its run. A run cut halfway (killed, crashed,
-# session closed) left servers alive for days, 16.7 GB in all. `exec` keeps this
-# PID, so a detached watcher ends the server when whoever started it is gone, or
-# after a fixed lifetime. The owner is the caller of this script; a caller that
+# session closed) left servers alive for days, 16.7 GB in all. The server ends
+# itself when whoever started it is gone, or after a fixed lifetime (the two
+# arguments below, server-rs/src/trial_end.rs). `exec` keeps this PID, and a
+# detached watcher does the same for a server program older than those arguments
+# (a preview may run one). The owner is the caller of this script; a caller that
 # restarts the server from a shorter-lived process names the real one, and 0
 # means none (the lifetime alone). It leaves as soon as the server does, so no
 # sleeper stays behind. The command line is checked before the kill, so a reused
@@ -325,11 +327,13 @@ owner_gone() {
       kill -TERM "$SERVER_PID" 2>/dev/null
       for _ in 1 2 3 4 5 6 7 8 9 10; do is_server || exit 0; sleep 1; done
       kill -KILL "$SERVER_PID" 2>/dev/null
-      exit 0
+      # No exit here: a refused signal (the guard of a Topics chat) leaves the
+      # server up, and the loop ends only with it.
     fi
     sleep 1
   done ) </dev/null >/dev/null 2>&1 &
-# The argument is a name tag, and the server ignores it: after `exec` this
+# The first argument is a name tag, and the server ignores it: after `exec` this
 # script's name is gone from the process, and the tests' port guard
 # (tests/e2e/helpers/port-guard.ts) kills a listener only if it is a test server.
-exec env TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" --started-by=start-test-server
+exec env TOPICS_RUST_SOLO=1 TOPICS_FRONT_ROOT="$REPO_ROOT" "$SERVER_BIN" --started-by=start-test-server \
+  --exit-with="$OWNER_PID" --exit-after="$MAX_AGE_SEC"

@@ -424,6 +424,11 @@ default 3 ore, 0 = spento), senza lasciare il proprio guardiano acceso.
 - **GIVEN** un server di prova avviato con vita massima di 4 secondi
 - **THEN** SHALL uscire da solo
 
+#### Scenario: la prova è partita da una chat di Topics
+- **GIVEN** un server di prova avviato sotto la guardia dei segnali, fuori dalla cartella della chat
+- **WHEN** quel processo viene ucciso, e la guardia rifiuta il `kill` del guardiano
+- **THEN** il server SHALL uscire comunque, da sé
+
 ### Requirement: E2E-ISO-01 — Il server di prova NON scrive nella cartella VIVA
 
 L'isolamento del banco vale solo se copre TUTTO lo stato mutabile, non il solo
