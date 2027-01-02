@@ -25,6 +25,8 @@ mod webrtc;
 #[cfg(test)]
 mod background_tests;
 #[cfg(test)]
+mod serve_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::{HashMap, HashSet};

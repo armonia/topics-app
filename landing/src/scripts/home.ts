@@ -18,8 +18,11 @@ const slot = $('#agentSlot');
 if (slot && !reduceMotion) {
   const NAMES = ['Claude Code', 'Codex', 'Gemini CLI', 'OpenCode'];
   let i = 0;
-  setInterval(() => {
+  // One round, back to the first name: a fade every 2.6 s repaints for as long as
+  // the page stays open, and WebKit spent 15% of a core on it with nobody reading.
+  const turn = setInterval(() => {
     i = (i + 1) % NAMES.length;
+    if (i === 0) clearInterval(turn);
     slot.classList.add('is-out');
     setTimeout(() => {
       slot.textContent = NAMES[i];

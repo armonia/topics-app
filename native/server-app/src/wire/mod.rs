@@ -165,6 +165,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
+        .merge(worktrees::gate::removed_folders::router(app))
         .layer(axum::middleware::from_fn(test_surface::route_fault))
         .layer(axum::middleware::from_fn_with_state(app.clone(), request_log::logged))
 }

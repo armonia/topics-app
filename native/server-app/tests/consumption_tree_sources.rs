@@ -288,3 +288,33 @@ fn a_card_waiting_for_its_node_says_so() {
     let row = find_branch(&root, "card:k2").expect("the card");
     assert_eq!(row.reason.map(|r| (r.code, r.position)), Some(("node", Some(1))));
 }
+
+/// @covers USAGE-41
+#[test]
+fn the_first_look_shows_the_last_measured_reading_and_the_next_one_its_own() {
+    let _register = clean_register();
+    let measured = {
+        let rig = Rig::new(&[server()], &[server()], None);
+        let service = ConsumptionTreeService::default();
+        service.read(&rig, None);
+        service.read(&rig, None)
+    };
+    let view = ConsumptionTreeService::default();
+    view.seed(measured.clone());
+    let rig = Rig::new(&[server()], &[server()], None);
+    assert_eq!(view.read(&rig, None), measured, "no window yet: the sampler's answer");
+    assert_eq!(view.read(&rig, None).window_s, Some(10.0));
+}
+
+/// Who weighs a project reads the command past the cut of its title, and only on the server.
+#[test]
+fn a_command_keeps_its_whole_line_beside_the_cut_title_and_never_sends_it() {
+    let _register = clean_register();
+    let line = format!("/bin/bash -lc source '/var/folders/{}/preamble.sh'; bun test tests/unit", "d".repeat(150));
+    let procs = [server(), (601, server().0, 0.0, line.as_str())];
+    let root = Rig::new(&procs, &procs, None).read();
+    let service = find_branch(&root, "service").expect("the server's row");
+    let command = service.children.iter().find(|n| n.line.is_some()).expect("the command");
+    assert_eq!((command.line.as_deref(), command.title.as_deref().map(str::len)), (Some(line.as_str()), Some(140)));
+    assert!(!serde_json::to_string(&root).unwrap().contains("tests/unit"));
+}

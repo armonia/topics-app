@@ -16,8 +16,9 @@ use topics_server_core::{Caller, Ctx};
 
 use super::{BackgroundKind, Out, PaneHub, Upgrade};
 
-/// `maxPayloadLength` of the Bun server.
-const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+/// A pane answers a screenshot in one message, PNG in base64: a detailed page
+/// passes 1 MB, and a message over the limit costs the pane its socket.
+pub(super) const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 const CLIENT_ID_MAX: usize = 64;
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
@@ -100,6 +101,12 @@ async fn run(hub: Arc<PaneHub>, info: Upgrade, mut ws: WebSocket) {
                 }
                 Some(Err(error)) => {
                     eprintln!("[WS][browser] socket {} broke: {error}", socket.id);
+                    // Axum hides the error's type; the text is the one it keeps.
+                    if error.to_string().contains("Space limit exceeded") {
+                        let limit = MAX_MESSAGE_BYTES / (1024 * 1024);
+                        let why = format!("the browser pane's answer is over the {limit} MB limit of one message: ask for a smaller area or a less detailed page");
+                        hub.delegates().fail_ops(&socket.info.context, socket.n, &why);
+                    }
                     break;
                 }
                 None => break,

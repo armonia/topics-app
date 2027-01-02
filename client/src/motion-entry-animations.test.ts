@@ -52,12 +52,15 @@ function animatedClasses(): { cls: string; keyframes: string; loops: boolean }[]
     .map((m) => ({ cls: m[1], keyframes: m[2], loops: m[3].includes('infinite') }));
 }
 
+/** 0.001 is as invisible as 0: `.space-frame` starts there and left the workspace empty. */
+const invisible = (opacity: string | null | undefined): boolean => opacity != null && Number(opacity) < 0.05;
+
 describe('one-shot entry animations under .anims-paused', () => {
   it('every one-shot class starting at opacity 0 is switched off, not paused', () => {
     const opacityByName = firstFrameOpacity();
     const off = switchedOff();
     const uncovered = animatedClasses()
-      .filter((a) => !a.loops && opacityByName.get(a.keyframes) === '0' && !off.has(a.cls))
+      .filter((a) => !a.loops && invisible(opacityByName.get(a.keyframes)) && !off.has(a.cls))
       .map((a) => `.${a.cls} (@keyframes ${a.keyframes})`);
     // The cure is NOT to widen this test: it is to add the class to the
     // `.anims-paused … { animation: none }` list in index.css, where the comment
@@ -76,7 +79,7 @@ describe('one-shot entry animations under .anims-paused', () => {
     const opacityByName = firstFrameOpacity();
     const off = switchedOff();
     const loopingAndOff = animatedClasses()
-      .filter((a) => a.loops && opacityByName.get(a.keyframes) === '0' && off.has(a.cls))
+      .filter((a) => a.loops && invisible(opacityByName.get(a.keyframes)) && off.has(a.cls))
       .map((a) => a.cls);
     // Pausing them is the whole point of `.anims-paused`: they resume on focus and
     // leave nothing invisible behind. Switching one off would spend the compositor

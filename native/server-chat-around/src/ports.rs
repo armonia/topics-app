@@ -171,6 +171,8 @@ pub trait GoalHost: Send + Sync {
     fn background_work(&self, session_key: &str) -> bool;
     /// A task just reported and a wake is about to start.
     fn wake_queued(&self, session_key: &str) -> bool;
+    /// A `wait_for_pr` or `wait_for_local` of the session is open and not expired.
+    fn declared_wait(&self, session_key: &str) -> bool;
     /// `turnGateForTopic` for a `goal-nudge`.
     fn gate_allows(&self, topic_id: &str) -> bool;
     fn project_of_topic(&self, topic_id: &str) -> Option<String>;

@@ -643,6 +643,8 @@ impl Flow {
             self.lamp(round, None);
             self.stop_point(lane)?;
         }
+        // Read before the heavy test adds its own row, skipped for want of a green CI.
+        let no_outcome = runs.len() == round.local.len() + round.ci.len() && self.ci_ran_with_no_outcome(&runs);
         if let Some(touched) = &round.touched {
             self.touched_tests(round, touched, &mut runs, lane)?;
         }
@@ -650,7 +652,7 @@ impl Flow {
         let mut ok = runs.len() == total && runs.iter().all(|r| r.ok);
         // Judged by the merge group.
         let delegated = !ok && checks.delegated_to_queue(&runs, total, round.queue);
-        ok |= delegated;
+        ok |= delegated || no_outcome;
         let is_ci = |cmd: &str| self.ports.thread_rules.is_ci_evidence(cmd);
         let owed = settle_same_red(round.same_red.as_ref(), &runs, &checks.verdict_of(&runs, total), is_ci);
         ok &= !owed.uncured;
@@ -662,12 +664,21 @@ impl Flow {
         }
         let comment = format!("{}{}", owed.note, checks.format_comment(&runs, commit));
         let mut summary = format!("{}{}", owed.note, checks.format_thread_summary(&runs, commit));
-        if delegated && !owed.uncured {
-            summary.push_str(&format!("\n\n{QUEUE_DELEGATED_NOTE}"));
+        if (delegated || no_outcome) && !owed.uncured {
+            let note = if delegated { QUEUE_DELEGATED_NOTE } else { CI_NO_OUTCOME_NOTE };
+            summary.push_str(&format!("\n\n{note}"));
         }
         self.record_verdict(round, ok, &runs, &summary, owed.kept);
         self.settle_delivery(task);
         Ok(ChecksVerdict { ok, comment })
+    }
+
+    /// Nothing is missing but the word of a CI that did run on this commit: cancelled, or ended
+    /// without a verdict. Not a red, and no work for the agent: the card enters review `unknown`.
+    /// A row that links no `run:` (an empty branch, a conflict) is the author's to settle.
+    fn ci_ran_with_no_outcome(&self, runs: &[CheckRun]) -> bool {
+        let silent = |r: &CheckRun| r.not_measured && self.ports.thread_rules.is_ci_evidence(&r.cmd) && r.tail.lines().any(|line| line.starts_with("run: "));
+        runs.iter().any(|r| !r.ok) && runs.iter().all(|r| r.ok || silent(r))
     }
 
     /// The outcome counts more than its record.

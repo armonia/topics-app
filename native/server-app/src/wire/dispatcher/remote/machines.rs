@@ -57,6 +57,24 @@ pub(super) fn row(app: &App, machine_id: &str) -> Option<Value> {
     serde_json::to_value(found).ok()
 }
 
+/// The paired computers: every row with an address but Claude's cloud, which keeps no mirror.
+pub(super) fn mirroring_nodes(app: &App) -> Vec<String> {
+    let listed = match wait(store(app).list()) {
+        Ok(Ok(listed)) => listed,
+        Ok(Err(error)) => return unread(error),
+        Err(error) => return unread(error),
+    };
+    let rows = listed.iter().filter_map(|m| serde_json::to_value(m).ok());
+    rows.filter(|m| m["baseUrl"].as_str().is_some_and(|url| !url.is_empty() && !is_cloud_base_url(Some(url))))
+        .filter_map(|m| m["id"].as_str().map(str::to_string))
+        .collect()
+}
+
+fn unread(error: impl std::fmt::Display) -> Vec<String> {
+    eprintln!("[dispatcher] the machines cannot be read: {error}");
+    Vec::new()
+}
+
 /// `projectPathForNode`: a card carries its board id, the store wants the other.
 pub(super) fn project_path(app: &App, project_id: &str) -> Option<String> {
     struct Ids;

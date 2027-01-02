@@ -82,6 +82,23 @@ struct LiveWork {
     /// Files both the card and the live folder changed.
     overlap: Vec<String>,
     staged: HashSet<String>,
+    /// Untracked files the card brings exactly as they are on disk.
+    already_there: Vec<String>,
+}
+
+/// The untracked `files` whose content or mode, as git would store them, is not
+/// what `target` holds. A git that fails answers all of them.
+fn unlike_target(git: Git<'_>, cwd: &str, files: &[String], target: &str) -> Vec<String> {
+    let unlike = || {
+        let dir = TempDir::new("land-carry-same-").ok()?;
+        let index = path_text(&dir.join("index"));
+        let env = [("GIT_INDEX_FILE", index.as_str())];
+        let said = |args: &[&str], stdin: Option<&str>| Some(git.with(cwd, args, &env, stdin)).filter(|out| out.code == 0);
+        said(&["read-tree", target], None)?;
+        said(&["update-index", "--add", "-z", "--stdin"], Some(&files.join("\0")))?;
+        Some(names(&said(&["diff", "--cached", "--name-only", "--no-renames", "-z", target], None)?.stdout))
+    };
+    unlike().unwrap_or_else(|| files.to_vec())
 }
 
 /// Files whose mode in the live folder differs from HEAD's.
@@ -99,14 +116,18 @@ fn mode_changed(git: Git<'_>, cwd: &str, files: &[String]) -> Vec<String> {
     changed.collect()
 }
 
-/// Refuses an untracked file in the way, a file staged and edited again (its
-/// staged version would be lost) and a mode change (the merge carries text only).
-fn check_live_work(git: Git<'_>, cwd: &str, changed: &[String]) -> Result<LiveWork, Refusal> {
+/// Refuses an untracked file in the way unless `target` holds the same one, a
+/// file staged and edited again (its staged version would be lost) and a mode
+/// change (the merge carries text only).
+fn check_live_work(git: Git<'_>, cwd: &str, changed: &[String], target: &str) -> Result<LiveWork, Refusal> {
     let list = |args: &[&str]| names(&git.run(cwd, args).stdout);
     let untracked: HashSet<String> = list(&["ls-files", "--others", "--exclude-standard", "-z"]).into_iter().collect();
-    let collision: Vec<String> = changed.iter().filter(|f| untracked.contains(*f)).cloned().collect();
-    if !collision.is_empty() {
-        return refuse(RefusalCode::UntrackedCollision, collision, "");
+    let already_there: Vec<String> = changed.iter().filter(|f| untracked.contains(*f)).cloned().collect();
+    if !already_there.is_empty() {
+        let collision = unlike_target(git, cwd, &already_there, target);
+        if !collision.is_empty() {
+            return refuse(RefusalCode::UntrackedCollision, collision, "");
+        }
     }
     let staged_list = list(&["diff", "--cached", "--name-only", "-z"]);
     let modified = list(&["diff", "--name-only", "-z"]);
@@ -122,7 +143,7 @@ fn check_live_work(git: Git<'_>, cwd: &str, changed: &[String]) -> Result<LiveWo
     if !modes.is_empty() {
         return refuse(RefusalCode::DirtyOverlap, modes, "il file ha un cambio di permessi non committato"); // allow-italian: shown on the card
     }
-    Ok(LiveWork { overlap, staged })
+    Ok(LiveWork { overlap, staged, already_there })
 }
 
 /// The file as text; bytes that are not UTF-8 become U+FFFD, as in Bun.
@@ -181,7 +202,7 @@ pub fn precheck_live_checkout(git: Git<'_>, cwd: &str, theirs: &str) -> io::Resu
         let why = why.into_iter().find(|w| !w.is_empty()).unwrap_or_default();
         return Ok(refuse(RefusalCode::DirtyCheckout, vec![], tail(trim(why), 200)));
     }
-    let work = match check_live_work(git, cwd, &names(&diff.stdout)) {
+    let work = match check_live_work(git, cwd, &names(&diff.stdout), theirs) {
         Ok(work) => work,
         Err(refusal) => return Ok(Err(refusal)),
     };
@@ -216,14 +237,30 @@ pub fn restore_live_files(git: Git<'_>, cwd: &str, files: &[(&str, &str)], stage
 /// uncommitted work.
 pub fn advance_live_checkout(git: Git<'_>, cwd: &str, target: &str) -> io::Result<AdvanceResult> {
     let changed = names(&git.run(cwd, &["diff", "--name-only", "-z", "--no-renames", "HEAD", target]).stdout);
-    let LiveWork { overlap, staged } = match check_live_work(git, cwd, &changed) {
+    let LiveWork { overlap, staged, already_there } = match check_live_work(git, cwd, &changed, target) {
         Ok(work) => work,
         Err(refusal) => return Ok(Err(refusal)),
     };
+    // Git fast-forwards over an untracked file only when the index already holds
+    // the target's version, and then never writes it. One edited since the check
+    // is indexed as edited: git refuses it.
+    let index_untracked = |how: &str| git.with(cwd, &["update-index", how, "-z", "--stdin"], &[], Some(&already_there.join("\0")));
     let fast_forward = || {
-        let out = git.run(cwd, &["merge", "--ff-only", target]);
+        let mut out = Output { code: 0, ..Output::default() };
+        if !already_there.is_empty() {
+            out = index_untracked("--add");
+        }
+        if out.code == 0 {
+            out = git.run(cwd, &["merge", "--ff-only", target]);
+        }
+        if out.code == 0 {
+            return Ok(());
+        }
+        if !already_there.is_empty() {
+            index_untracked("--force-remove");
+        }
         let why = if out.stderr.is_empty() { out.stdout } else { out.stderr };
-        if out.code == 0 { Ok(()) } else { Err(tail(trim(&why), 200).to_owned()) }
+        Err(tail(trim(&why), 200).to_owned())
     };
     if overlap.is_empty() {
         return Ok(match fast_forward() {
@@ -385,6 +422,55 @@ mod tests {
     fn an_untracked_file_in_the_way_is_refused() {
         let repo = live("carry-untracked");
         repo.write("card", "mine\n");
+        refused(&repo, RefusalCode::UntrackedCollision, "card");
+    }
+
+    #[test]
+    fn an_untracked_file_the_card_brings_as_it_is_lets_it_land_and_is_not_rewritten() {
+        let repo = live("carry-same");
+        repo.write("card", "card\n");
+        repo.write("shared", &BASE.replace("seven", "SEVEN"));
+        let written = || std::fs::metadata(repo.dir.join("card")).unwrap().modified().unwrap();
+        let before = written();
+        assert_eq!(precheck_live_checkout(git(), repo.path(), "topics/card").unwrap(), Ok(vec![]));
+        assert_eq!(repo.git(&["status", "--porcelain", "card"]), "?? card");
+        assert_eq!(advance_live_checkout(git(), repo.path(), "topics/card").unwrap(), Ok(vec![]));
+        assert_eq!((repo.git(&["rev-parse", "HEAD"]), written()), (repo.git(&["rev-parse", "topics/card"]), before));
+        assert_eq!(repo.git(&["status", "--porcelain"]), "M shared");
+    }
+
+    #[test]
+    fn one_different_untracked_file_among_identical_ones_is_the_only_one_named() {
+        let repo = live("carry-mixed");
+        repo.git(&["switch", "-q", "topics/card"]);
+        repo.commit("other [1]", "other\n", "other");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("card", "card\n");
+        repo.write("other [1]", "mine\n");
+        refused(&repo, RefusalCode::UntrackedCollision, "other [1]");
+    }
+
+    #[test]
+    fn a_fast_forward_that_fails_leaves_the_identical_file_untracked() {
+        let repo = live("carry-same-failed");
+        repo.git(&["switch", "-q", "topics/card"]);
+        repo.commit("folder/file", "file\n", "folder");
+        repo.git(&["switch", "-q", "main"]);
+        repo.write("card", "card\n");
+        // A file where the card needs a folder: git alone refuses it.
+        repo.write("folder", "mine\n");
+        let refusal = advance_live_checkout(git(), repo.path(), "topics/card").unwrap().unwrap_err();
+        assert_eq!(refusal.code, RefusalCode::DirtyCheckout);
+        assert_eq!(repo.git(&["status", "--porcelain"]), "?? card\n?? folder");
+        assert_eq!((repo.read("card"), repo.read("folder")), ("card\n".into(), "mine\n".into()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_identical_untracked_file_with_another_mode_is_refused() {
+        let repo = live("carry-same-mode");
+        repo.write("card", "card\n");
+        std::fs::set_permissions(repo.dir.join("card"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
         refused(&repo, RefusalCode::UntrackedCollision, "card");
     }
 

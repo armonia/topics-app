@@ -91,7 +91,7 @@ pub fn route_verify(rows: &[Obj], writer: &str, project_info: Option<&Value>, ov
     if !same_claude {
         let g = gate(rows, "massivo", &opts(now, project_info, vec!["free".into(), "muse".into(), "codex".into()], overrides, conf))?;
         if truthy(g.get("go")) {
-            return Ok(merge(merge(g, base), obj(json!({ "model": "sonnet", "effort": "high", "modelReason": "verifica su Sonnet 5.5 a high: un modello diverso da chi ha scritto" }))));
+            return Ok(merge(merge(g, base), obj(json!({ "model": "sonnet", "effort": "high", "modelReason": "verifica su Sonnet 5.6 a high: un modello diverso da chi ha scritto" }))));
         }
     }
     let mut skip: Vec<String> = Vec::new();

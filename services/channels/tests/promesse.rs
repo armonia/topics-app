@@ -289,6 +289,24 @@ fn a_long_text_does_not_close_a_promise_with_a_time() {
     assert!(open(&db).is_empty());
 }
 
+// 01/01, a Discord thread: at 18:53 «non sono ancora online» closed the promise of 18:21 and left nothing open, so no
+// beat would have come; at 19:18 the owner asked «??»
+#[test]
+fn a_long_not_yet_to_the_owner_leaves_one_promise_open() {
+    let db = store::open(":memory:").unwrap();
+    owner_turn(&db, "39333@s.whatsapp.net");
+    let rec = |text: &str, at: i64| jarvis_channels::promises::record_sent(&db, "f", "39333@s.whatsapp.net", None, text, "invio:1", at, at);
+    rec("Ora girano i controlli e poi ripubblico: 40-70 minuti. Resta aperto: aspetto questa pubblicazione.", dec10(18, 21));
+    let not_yet = "Le correzioni alla pagina e ai documenti scaricati non sono ancora online: la correzione che sblocca la pubblicazione ha passato \
+                   compilazione e test, mancano le due prove sulle schermate, una partita alle 18:51 e una in coda. Se sono verdi la unisco, \
+                   e da lì servono circa 10 minuti per andare online.";
+    assert!(not_yet.chars().count() > jarvis_channels::promises::RESULT_CHARS);
+    rec(not_yet, dec10(18, 53));
+    assert_eq!(open(&db), vec![("39333@s.whatsapp.net".to_string(), not_yet.to_string())], "the debt moves to the latest word");
+    rec("Fatto: le correzioni alla pagina sono online", dec10(20, 36));
+    assert!(open(&db).is_empty());
+}
+
 // 10/12: «arriva per le 18:00», then at 16:43 «slitta alle 18:45»: the second closed the first as a long text and left
 // nothing open for 18:45
 #[test]

@@ -134,6 +134,12 @@ impl RemoteNodePorts for RemoteNodes {
     fn cancel_run(&self, input: &Value) -> PortFuture<NodeResult<()>> {
         failure::cancel_run(self, input)
     }
+    fn mirroring_nodes(&self) -> Vec<String> {
+        machines::mirroring_nodes(&self.app)
+    }
+    fn open_runs(&self, input: &Value) -> PortFuture<NodeResult<Vec<Value>>> {
+        report::open_runs(self, input)
+    }
     fn answer_run(&self, input: &Value) -> PortFuture<NodeResult<String>> {
         failure::answer_run(self, input)
     }

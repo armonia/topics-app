@@ -68,7 +68,7 @@ const HEAVY = new RegExp(
   `playwright${WS}+test|(^|[^\\w-])(vitest|jest)${END}|cypress${WS}+run|(pnpm|npm|yarn|bun)${WS}+(run${WS}+)?(test|e2e|build)([:\\s;&|)\`]|$)|pytest|cargo${WS}+(test|build)|go${WS}+test|(^|[^\\w-])(astro|vite|next|nuxt)${WS}+build${END}`,
 );
 const LIGHT = new RegExp(
-  `(^|[^\\w.-])(tsc|tsgo|eslint|knip)${END}|(pnpm|npm|yarn|bun)${WS}+(run${WS}+)?(typecheck|type-check|lint|knip|check:deadcode)([:\\s;&|)\`]|$)`,
+  `(^|[^\\w.-])(tsc|tsgo|eslint|knip)${END}|(pnpm|npm|yarn|bun)${WS}+(run${WS}+)?(typecheck|type-check|lint|knip|check:deadcode|gates)([:\\s;&|)\`]|$)`,
 );
 const INTERPRETER = /(^|[\s;&|(/])(bun|node|deno|tsx|ts-node|python3?(\.[0-9]+)?|ruby|Rscript|julia)\s+([^-\s]|-\s|-$)/;
 const COMPUTE_IMPORT = /(^|[\s;])(import|from)\s+(cv2|numpy|torch|scipy|sklearn|onnxruntime|tensorflow|jax)([\s.,;]|$)/m;

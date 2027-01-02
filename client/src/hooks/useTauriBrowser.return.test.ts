@@ -206,7 +206,8 @@ async function openPane() {
   await settle();
   const handle = () => seen[seen.length - 1]!;
   handle().setBounds(SHOWN);
-  await pass(100);
+  // Past the return of the page that has just been opened: each test starts from a page at rest.
+  await pass(20_000);
   const leave = async () => {
     handle().setBounds(NO_BOX);
     visible = false;
@@ -246,12 +247,12 @@ describe('useTauriBrowser: a page that comes back', () => {
     await pass(850);
     answerWake!();
     await settle();
-    await pass(10_000);
+    await pass(15_000);
     expect(steps().slice(3)).toEqual(['short 4', 'placed', 'short 4', 'placed']);
 
     await __flushPaneAttachTraceForTests();
     expect(returns().map((l) => [l.event, l.fields])).toEqual([
-      ['browser page return', { contextId: 'ctx-return', answerMs: 1_200, waitedMs: 1_200, awayMin: 2, resizes: 2, resizedByHand: false }],
+      ['browser page return', { contextId: 'ctx-return', answerMs: 1_200, waitedMs: 1_200, awayMin: 2, resizes: 2, movedPt: 0, resizedByHand: false }],
     ]);
     pane.harness.unmount();
   });
@@ -288,21 +289,95 @@ describe('useTauriBrowser: a page that comes back', () => {
     pane.harness.unmount();
   });
 
-  test('a quick return writes nothing, a resize by the person right after it does', async () => {
+  test('whose slot moves after the resize is sent its new size by the move itself', async () => {
     const pane = await openPane();
     await pane.leave();
     await pane.comeBack();
-    await pass(11_000);
-    await __flushPaneAttachTraceForTests();
-    expect(returns()).toEqual([]);
-
-    await pane.leave();
-    await pane.comeBack();
-    await pass(2_000);
+    await pass(300);
+    invocations = [];
     pane.handle().setBounds({ ...SHOWN, width: SHOWN.width + 200 });
-    await __flushPaneAttachTraceForTests();
-    expect(returns().map((l) => l.fields.resizedByHand)).toEqual([true]);
+    await pass(1_000);
+
+    expect(invocations.filter((i) => i.cmd === 'browser_set_bounds').map((i) => i.args.width)).toEqual([SHOWN.width + 200]);
     pane.harness.unmount();
+  });
+
+  test('is still resized when it answers, if its slot moved before', async () => {
+    const pane = await openPane();
+    await pane.leave();
+    asleep = true;
+    await pane.comeBack();
+    await pass(1_000);
+    pane.handle().setBounds({ ...SHOWN, width: SHOWN.width + 200 });
+    await pass(3_000);
+    invocations = [];
+    answerWake!();
+    await settle();
+    await pass(1_000);
+
+    expect(steps()).toEqual(['short 4', 'placed']);
+    pane.harness.unmount();
+  });
+
+  test('a live page taken over by a remount is resized once it has a place', async () => {
+    const first = await openPane();
+    await pass(20_000);
+    const seen: NativeBrowserHandle[] = [];
+    invocations = [];
+    const remount = mount(createElement(function Probe(): null {
+      seen.push(useTauriBrowser('ctx-return', 'https://example.com/', true));
+      return null;
+    }));
+    await settle();
+    expect(invocations.map((i) => i.cmd)).not.toContain('browser_open');
+    expect(steps()).toEqual(['shown']);
+
+    seen[seen.length - 1]!.setBounds(SHOWN);
+    await settle();
+    await pass(1_000);
+    expect(steps()).toEqual(['shown', 'placed', 'woken', 'short 4', 'placed']);
+    remount.unmount();
+    first.harness.unmount();
+  });
+
+  describe('the line in the log', () => {
+    /** Widths the slot takes after the return, each after a wait; then what was written. */
+    async function written(...moves: [wait: number, width: number][]) {
+      const pane = await openPane();
+      await pane.leave();
+      await __flushPaneAttachTraceForTests();
+      lines = [];
+      await pane.comeBack();
+      for (const [wait, width] of moves) {
+        await pass(wait);
+        pane.handle().setBounds({ ...SHOWN, width });
+      }
+      await pass(16_000);
+      await __flushPaneAttachTraceForTests();
+      pane.harness.unmount();
+      return returns().map((l) => [l.fields.movedPt, l.fields.resizedByHand]);
+    }
+
+    test('a quick return writes nothing, nor does a layout that settles at once', async () => {
+      expect(await written()).toEqual([]);
+      expect(await written([300, 600])).toEqual([]);
+    });
+
+    test('a slot that changes and stays is not a hand', async () => {
+      expect(await written([2_000, 600])).toEqual([[200, false]]);
+    });
+
+    test('a slot made wider and put back is a hand, to within a few points', async () => {
+      expect(await written([2_000, 500], [50, 600], [1_500, 500], [50, 410])).toEqual([[200, true]]);
+    });
+
+    test('a hand is told from the layout that settled before it', async () => {
+      expect(await written([1_000, 600], [2_000, 700], [1_000, 600])).toEqual([[300, true]]);
+    });
+
+    test('a slot back where it was much later is not the gesture', async () => {
+      expect(await written([2_000, 600], [8_000, 400])).toEqual([[200, false]]);
+    });
   });
 
   test('nothing moves once the tab changed again', async () => {

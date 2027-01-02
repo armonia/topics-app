@@ -18,6 +18,9 @@ use topics_server_worktrees::cleanup::*;
 use topics_server_worktrees::lifecycle::{read_lock_off_disk, ListedWorktree};
 use topics_server_worktrees::ports::*;
 
+#[path = "cleanup/slimming.rs"]
+mod slimming;
+
 const DAY: i64 = 86_400_000;
 
 fn sh(dir: &Path, args: &[&str]) -> String {
@@ -100,92 +103,6 @@ impl Bench {
     fn entries(&self) -> Vec<WorktreeEntry> {
         list_worktrees(&text(&self.repo))
     }
-}
-
-// ---- slimming ----
-
-fn slim(bench: &Bench, siblings: bool) -> SlimResult {
-    slim_worktree(&StandIn::default(), &bench.wt, &Skip::new(), &SlimOptions { sibling_proofs: siblings, cargo: None })
-}
-
-/// @covers WORKTREE-07
-#[test]
-fn slimming_takes_only_what_can_be_built_again() {
-    let b = Bench::new();
-    write(b.wt.join("node_modules/x/index.js"), "x");
-    write(b.wt.join("web/node_modules/y.js"), "y");
-    write(b.wt.join("target/mine.txt"), "no CACHEDIR.TAG here");
-    write(b.wt.join("data/only-copy.txt"), "ignored, and not an artifact");
-    write(b.wt.join("dist/out.js"), "no package.json beside");
-    write(b.wt.join("draft.txt"), "untracked");
-    let before = sh(&b.wt, &["status", "--porcelain"]);
-    let done = slim(&b, true);
-    let mut gone: Vec<&str> = done.removed.iter().map(|r| r.rel_path.as_str()).collect();
-    gone.sort_unstable();
-    assert_eq!(gone, ["node_modules", "web/node_modules"]);
-    for kept in ["target/mine.txt", "data/only-copy.txt", "dist/out.js", "draft.txt", "a.txt"] {
-        assert!(b.wt.join(kept).exists(), "{kept}");
-    }
-    assert_eq!(sh(&b.wt, &["status", "--porcelain"]), before);
-}
-
-#[test]
-fn slimming_leaves_an_artifact_git_does_not_ignore() {
-    let b = Bench::new();
-    write(b.wt.join("test-results/r.txt"), "not ignored");
-    assert_eq!(slim(&b, false).refused, [Refused { rel_path: "test-results".into(), reason: SlimRefusal::NotIgnored }]);
-    assert!(b.wt.join("test-results/r.txt").exists());
-}
-
-#[test]
-fn slimming_leaves_an_artifact_with_tracked_files() {
-    let b = Bench::new();
-    write(b.wt.join("node_modules/patched.js"), "mine");
-    sh(&b.wt, &["add", "-f", "node_modules/patched.js"]);
-    assert_eq!(slim(&b, false).refused, [Refused { rel_path: "node_modules".into(), reason: SlimRefusal::Tracked }]);
-    assert!(b.wt.join("node_modules/patched.js").exists());
-}
-
-#[test]
-fn slimming_leaves_everything_when_git_does_not_answer() {
-    let b = Bench::new();
-    write(b.wt.join("node_modules/x.js"), "x");
-    fs::write(b.wt.join(".git"), "gitdir: /nowhere\n").expect("break");
-    let done = slim(&b, false);
-    assert!(done.removed.is_empty() && done.refused.len() == 1, "{done:?}");
-    assert!(b.wt.join("node_modules/x.js").exists());
-}
-
-#[test]
-fn slimming_leaves_a_dist_with_something_precious() {
-    let b = Bench::new();
-    write(b.wt.join("package.json"), "{}");
-    write(b.wt.join("dist/deep/.env"), "SECRET=1");
-    assert!(slim(&b, true).removed.is_empty());
-    fs::remove_file(b.wt.join("dist/deep/.env")).expect("rm");
-    assert_eq!(slim(&b, true).removed.len(), 1);
-}
-
-#[test]
-fn slimming_obeys_the_skip_list() {
-    let b = Bench::new();
-    write(b.wt.join("node_modules/x.js"), "x");
-    let done = slim_worktree(&StandIn::default(), &b.wt, &parse_slim_skip(Some(" node_modules, ")), &SlimOptions::default());
-    assert_eq!(done, SlimResult::default());
-}
-
-#[cfg(unix)]
-#[test]
-fn slimming_and_purging_never_follow_a_link() {
-    let b = Bench::new();
-    write(b.repo.join("elsewhere/x.js"), "x");
-    std::os::unix::fs::symlink(b.repo.join("elsewhere"), b.wt.join("node_modules")).expect("link");
-    assert!(slim(&b, false).removed.is_empty());
-    let held = b.root.join(".quarantine/2020-01-01-1577836800000/app");
-    fs::create_dir_all(&held).expect("mkdir");
-    std::os::unix::fs::symlink(b.repo.join("elsewhere"), held.join("ghost")).expect("link");
-    assert_eq!(purge(&b.root, 1, js::now_ms()), 0);
-    assert!(b.repo.join("elsewhere/x.js").exists());
 }
 
 // ---- quarantine ----
@@ -715,6 +632,21 @@ fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
     }
 }
 
+/// Windows lists no process: the folder is asked, and goes once nobody is in it.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_finished_folder_goes_as_soon_as_nobody_works_in_it() {
+    let b = Bench::new();
+    let mut busy = Command::new("ping").args(["-n", "120", "127.0.0.1"]).current_dir(&b.wt).stdout(std::process::Stdio::null()).spawn().expect("ping runs");
+    let (summary, acts) = collect(&b, json!({}), done_task());
+    let _ = busy.kill();
+    let _ = busy.wait();
+    assert!(deletes(&acts).is_empty(), "{acts:?}");
+    assert_eq!(summary.sweep.kept_reasons, vec![("un processo o un file aperto nella cartella".to_owned(), 1)]); // allow-italian: text of the plan
+    let (_, acts) = collect(&b, json!({}), done_task());
+    assert_eq!(deletes(&acts).len(), 1, "{acts:?}");
+}
+
 #[test]
 fn another_branch_with_work_is_pinned_before_the_folder_goes() {
     let b = Bench::new();
@@ -967,6 +899,7 @@ fn only_a_folder_that_goes_is_measured() {
         held: Box::new(|| None),
         db: None,
         trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(|_| None),
         read_processes: Box::new(move || Ok(vec![ProcessCwd { command: "zsh".into(), cwd: wt.clone() }])),
         own_ignored: Box::new(|_, _| OwnIgnored::None),
         clock: js::now_ms,

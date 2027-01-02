@@ -76,7 +76,12 @@ impl Bridge {
 
     /// Una scrittura che solo i moduli dell'hub sanno fare (POST): un processo, nessuna copia.
     pub async fn post(&self, path: &str, body: &[u8]) -> Result<(u16, String), String> {
-        self.run_with(path, Some(body.to_vec())).await
+        let answer = self.run_with(path, Some(body.to_vec())).await;
+        // a used reset changes the quotas: the kept overview is old, whatever the answer says
+        if path == "/api/reset-credits/use" {
+            self.cache.lock().await.remove("/api/overview");
+        }
+        answer
     }
 
     async fn run_with(&self, path: &str, body: Option<Vec<u8>>) -> Result<(u16, String), String> {
@@ -167,6 +172,22 @@ mod tests {
         let _ = tokio::time::timeout(Duration::from_millis(100), b.get("/api/live")).await;
         let got = tokio::time::timeout(Duration::from_secs(5), b.get("/api/live")).await.expect("il percorso è rimasto bloccato");
         assert_eq!(got.unwrap().body, "ok");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_used_reset_drops_the_kept_overview() {
+        let dir = std::env::temp_dir().join(format!("bridge-reset-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("count.sh");
+        // every read answers how many processes ran before it
+        let runs = dir.join("runs");
+        std::fs::write(&script, format!("echo x >> '{0}'; printf '{{\"status\":200,\"body\":\"%s\"}}' $(wc -l < '{0}')\n", runs.display())).unwrap();
+        let b = Bridge { node: "/bin/sh".into(), script, timeout: Duration::from_secs(10), cache: Default::default() };
+        assert_eq!(b.get("/api/overview").await.unwrap().body, "1");
+        assert_eq!(b.get("/api/overview").await.unwrap().body, "1");
+        b.post("/api/reset-credits/use", b"{}").await.unwrap();
+        assert_eq!(b.get("/api/overview").await.unwrap().body, "3");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

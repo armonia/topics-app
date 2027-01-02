@@ -406,6 +406,7 @@ fn whoever_enters_after_the_first_answer_still_holds_the_checkout() {
         held: Box::new(|| None),
         db: Some(Db::new(Some(b.base.join("topics.db")), [SOLE_WRITER.to_string()])),
         trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(|_| None),
         read_processes: Box::new(move || match asked.fetch_add(1, Ordering::SeqCst) {
             0 => Ok(Vec::new()),
             _ => Ok(vec![ProcessCwd { command: "zsh".into(), cwd: inside.clone() }]),
@@ -503,4 +504,37 @@ fn a_card_whose_dispatcher_never_answers_says_that_and_nothing_more() {
     assert!(note.contains("il dispatcher non ha risposto"), "{note}");
     assert!(!note.contains("ancora in corso"), "{note}");
     b.intact();
+}
+
+/// A folder a person has just taken back from Topics' own Trash: the answer comes before
+/// its processes are read, its name is tried or a line is written for it.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_checkout_given_back_is_left_alone_before_anything_is_tried() {
+    let b = Bench::new();
+    let (wt, reports, trash) = (text(&b.wt), b.base.join("reports"), b.base.join("trash"));
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (given, read) = (wt.clone(), asked.clone());
+    let gate = CleanupGate::new(GateOptions {
+        road: CleanupRoad::Gc,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: Some(Db::new(Some(b.base.join("topics.db")), [SOLE_WRITER.to_string()])),
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(move |path| (text(path) == given).then(|| "a person has it".to_owned())),
+        read_processes: Box::new(move || {
+            read.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }),
+        own_ignored: Box::new(|_, _| topics_server_worktrees::ports::OwnIgnored::None),
+        clock: topics_server_core::js::now_ms,
+        report_dir: Some(reports.clone()),
+    });
+    let folder = CleanupFolder { path: wt, repo: text(&b.repo), branch: Some("work".into()), id: Some("w".into()), closed_card: Some("t".into()) };
+    for preview in [true, false] {
+        assert_eq!(gate.unsaved(&folder, preview).as_deref(), Some("a person has it"), "preview: {preview}");
+    }
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "nobody was looked for");
+    assert!(!reports.join("removals.jsonl").exists() && b.wt.exists());
 }

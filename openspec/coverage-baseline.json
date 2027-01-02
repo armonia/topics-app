@@ -1,6 +1,6 @@
 {
   "_perche": "Il debito di tracciabilita' NOTO al momento in cui il cancello e' nato. Non e' un permesso: e' una lista che deve scendere. Una voce che non e' piu' violata fa fallire il cancello, cosi' si toglie invece di restare.",
-  "_quando": "2027-01-01",
+  "_quando": "2027-01-02",
   "motivi": {},
   "motiviPenzolanti": {},
   "scoperti": [
@@ -21,7 +21,6 @@
     "ATTN-17",
     "AUTHERR-02",
     "AUTO-02",
-    "BGSHELL-04",
     "BGVIS-11",
     "BOARD-DEDUPE-01",
     "BOARD-POLICY-01",
@@ -466,7 +465,6 @@
     "WORKTREE-06",
     "WORKTREE-08",
     "WORKTREE-12",
-    "WORKTREE-STD-04",
     "WORKTREE-STD-09",
     "WORKTREE-STD-10",
     "WORKTREE-STD-11"

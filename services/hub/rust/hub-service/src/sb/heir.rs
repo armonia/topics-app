@@ -115,6 +115,17 @@ impl Sb {
         }
     }
 
+    /// Spegnendosi senza successore: i consumi non ancora attribuiti, per chi ripartirà.
+    pub fn leave_unclaimed(&self) {
+        let rows: Vec<RecentUsage> = {
+            let mut g = self.lock();
+            let out = g.recent_usage.iter().filter(|e| !e.claimed).cloned().collect();
+            g.recent_usage.clear();
+            out
+        };
+        rows.iter().for_each(|e| self.leave_usage(e));
+    }
+
     /// I consumi lasciati da chi c'era prima entrano fra quelli da attribuire.
     pub(super) fn collect_left_usage(&self) {
         if crate::handover::frozen() {

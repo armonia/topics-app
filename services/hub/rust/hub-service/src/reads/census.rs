@@ -55,6 +55,10 @@ fn exe_of(command: &str) -> &str {
     if let Some(m) = re!(r"^(.*?\.app/Contents/[^\s]*/[^/\s]+)").find(command) {
         return m.as_str();
     }
+    // «Library/Application Support/» ha uno spazio nel nome: l'eseguibile si taglia al primo spazio dopo quella cartella
+    if let Some(m) = re!(r"^(\S*/Library/Application Support/\S+)").find(command) {
+        return m.as_str();
+    }
     command.split_whitespace().next().unwrap_or("")
 }
 
@@ -361,7 +365,11 @@ pub fn build(input: &Value) -> Value {
     let gpu: HashMap<i64, f64> = num_map(&input["gpu"], Value::as_f64);
     let net: HashMap<i64, (f64, f64)> = num_map(&input["net"], |v| Some((v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0))));
     let window = input["gpuNetWindowS"].as_f64();
-    let aw = input["awHours"].as_object();
+    // an empty reading is no reading: ActivityWatch with nothing to say is not «never used»
+    let aw = input["awHours"].as_object().filter(|m| !m.is_empty());
+    // CPU time average over the window, by pid: absent input (the Node shape) adds no field, `null` is «not measured»
+    let cpu_asked = input.get("cpu").is_some();
+    let cpu: Option<HashMap<i64, f64>> = input["cpu"].is_object().then(|| num_map(&input["cpu"], Value::as_f64));
     let login_set: HashSet<String> = input["loginItems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_lowercase)).collect()).unwrap_or_default();
 
     // a Topics command counts only while the pid is still the same one (pidLstart ≈ birth time)
@@ -403,10 +411,6 @@ pub fn build(input: &Value) -> Value {
             if let Some(&si) = script_by_pid.get(&row.pid) {
                 return Some(Head { kind: "lavoro", key: format!("topics:{}", scripts[si].process_id), row: r, script: Some(si), ..Default::default() });
             }
-            if p.is_some_and(|p| alive[p].command.contains("mcp-hot-gateway")) {
-                let n = mcp_name(c);
-                return Some(Head { kind: "mcp", key: format!("mcp:{n}"), row: r, mcp: Some(n), ..Default::default() });
-            }
             if let Some(ak) = agent_kind(c) {
                 let via = p.is_some_and(|p| alive[p].command.contains("ai-bridge"));
                 let job = (ak == "claude-print" && !via) || ak == "codex-exec" || ak == "muse-job";
@@ -414,6 +418,13 @@ pub fn build(input: &Value) -> Value {
             }
             if p.is_some_and(|p| gateway_row(p)) && !gateway_internal(c) {
                 return Some(Head { kind: "lavoro", key: format!("job:{}", row.pid), row: r, job: true, ..Default::default() });
+            }
+            // prima del dev server: un vite o un next tenuto su da launchd ha un padrone, e chiuso a mano riparte
+            if let Some(l) = launch_by_pid.get(&row.pid) {
+                let label = l["label"].as_str().unwrap_or("");
+                if !label.starts_with("com.apple.") {
+                    return Some(Head { kind: "servizio", key: format!("launchd:{label}"), row: r, ..Default::default() });
+                }
             }
             let dk = dev_server_kind(c);
             if let Some(dk) = dk {
@@ -423,12 +434,6 @@ pub fn build(input: &Value) -> Value {
                     } else {
                         Some(Head { kind: "devserver", key: format!("dev:{}", row.pid), row: r, dev: Some(dk), ..Default::default() })
                     };
-                }
-            }
-            if let Some(l) = launch_by_pid.get(&row.pid) {
-                let label = l["label"].as_str().unwrap_or("");
-                if !label.starts_with("com.apple.") {
-                    return Some(Head { kind: "servizio", key: format!("launchd:{label}"), row: r, ..Default::default() });
                 }
             }
             if let Some(app) = outer_app(c) {
@@ -721,6 +726,9 @@ pub fn build(input: &Value) -> Value {
                 use_v = json!({ "clients": c, "text": if c > 0 { format!("{c} connession{} attiv{}", if c == 1 { "e" } else { "i" }, if c == 1 { "a" } else { "e" }) } else { "nessun client adesso".into() } });
                 extra.insert("label".into(), json!(label));
                 extra.insert("gateway".into(), json!(h.gateway));
+                if dev_server_kind(&alive[root].command).is_some() {
+                    extra.insert("ports".into(), json!(ports_of(u)));
+                }
             }
             "sessione" => {
                 let o = owner_of_head(h, None, &mut head_memo);
@@ -835,6 +843,11 @@ pub fn build(input: &Value) -> Value {
         v.insert("netOutBps".into(), net_out.map_or(Value::Null, num));
         v.insert("n".into(), json!(u.rows.len()));
         v.insert("pids".into(), json!(u.rows.iter().map(|&r| alive[r].pid).collect::<Vec<_>>()));
+        if cpu_asked {
+            let pct = cpu.as_ref().map(|c| js_round(u.rows.iter().map(|&r| c.get(&alive[r].pid).copied().unwrap_or(0.0)).sum::<f64>() * 10.0) / 10.0);
+            v.insert("cpuPct".into(), pct.map_or(Value::Null, num));
+            v.insert("cpuText".into(), json!(pct.map_or("CPU non misurata".to_string(), |p| format!("{}% di un core", p.to_string().replace('.', ",")))));
+        }
         for (k, x) in extra {
             v.insert(k, x);
         }
@@ -859,7 +872,7 @@ pub fn build(input: &Value) -> Value {
     let jobs: Vec<&Out> = out.iter().filter(|o| o.owner_gateway && !o.is_mcp && !o.gateway).collect();
     let jobs_mb: f64 = jobs.iter().map(|o| o.mem).sum();
     let all_mem = js_round(alive.iter().map(|r| r.fp_mb).sum());
-    json!({
+    let mut census = json!({
         "at": num(now),
         "units": out.iter().map(|o| Value::Object(o.v.clone())).collect::<Vec<_>>(),
         "summary": {
@@ -869,7 +882,11 @@ pub fn build(input: &Value) -> Value {
             "netOutBps": if window.is_some() { num(out.iter().map(|o| o.net.1).sum()) } else { Value::Null },
             "jarvis": { "gatewayMB": num(gateway_mb), "jobsMB": num(jobs_mb), "totalMB": num(gateway_mb + jobs_mb), "jobs": jobs.len() },
         },
-    })
+    });
+    if cpu_asked {
+        census["summary"]["cpuWindowS"] = input["cpuWindowS"].as_f64().map_or(Value::Null, |w| num(js_round(w)));
+    }
+    census
 }
 
 /// Where a unit works (worktree, subfolder) for the units that share a name.
@@ -955,11 +972,30 @@ mod tests {
     }
 
     #[test]
+    fn a_launchd_dev_server_has_its_owner_and_every_unit_says_its_cpu() {
+        let p = |pid: i64, c: &str| json!({ "pid": pid, "ppid": 1, "stat": "S", "user": "me", "etime": "03:00:00", "command": c, "fpMB": 10 });
+        let mut input = json!({ "now": 1, "home": "/Users/me", "me": "me",
+            "procs": [p(10, "/Users/me/.bun/bin/bun --bun node_modules/.bin/vite --port 5317"), p(11, "next-server (v16.2.11)"), p(12, "/Applications/Discord.app/Contents/MacOS/Discord")],
+            "launchd": [{ "pid": 10, "label": "com.jarvis.agora-preview", "keepAlive": true }, { "pid": 11, "label": "com.jarvis.orl-anatomia-3476" }],
+            "ports": { "10": [5317] }, "awHours": {}, "cpu": { "10": 1.25, "12": 3.0 }, "cpuWindowS": 61.4 });
+        let got = build(&input);
+        let unit = |pid: i64| got["units"].as_array().unwrap().iter().find(|u| u["pids"][0] == pid).unwrap().clone();
+        assert_eq!((unit(10)["owner"]["kind"].clone(), unit(10)["owner"]["label"].clone(), unit(10)["ports"].clone()), (json!("launchd"), json!("com.jarvis.agora-preview"), json!([5317])));
+        assert_eq!(unit(11)["owner"]["label"], "com.jarvis.orl-anatomia-3476");
+        assert_eq!((unit(12)["cpuPct"].clone(), unit(12)["use"]["text"].clone()), (json!(3), json!("uso non misurato")));
+        assert_eq!(got["summary"]["cpuWindowS"], 61);
+        input["cpu"] = Value::Null;
+        assert!(build(&input)["units"].as_array().unwrap().iter().all(|u| u["cpuPct"].is_null() && u["cpuText"] == "CPU non misurata"));
+    }
+
+    #[test]
     fn names_read_like_a_person() {
         let r = |c: &str| Row { pid: 9, command: c.into(), ..Default::default() };
         assert_eq!(cmd_label(&r("node /x/y/server.mjs --port 3"), None, ""), "node · y");
         assert_eq!(cmd_label(&r("/usr/bin/python3 -m http.server 80"), None, ""), "python3 · http.server");
         assert_eq!(cmd_label(&r("bun run dev"), None, "quadra"), "bun · quadra");
+        assert_eq!(cmd_label(&r("/Users/z/Library/Application Support/Steam/steamapps/steamclean --flag"), None, ""), "steamclean");
+        assert_eq!(cmd_label(&r("/Users/z/Library/Application Support/Steam/Steam/SteamApps/pt arg"), None, ""), "pt");
         assert_eq!(mcp_name("uvx mcp-server-airbnb"), "airbnb");
         assert_eq!(service_name("com.apple.thing-x"), "Apple · thing x");
         assert_eq!(etime_seconds("1-02:00:00"), Some(93600.0));

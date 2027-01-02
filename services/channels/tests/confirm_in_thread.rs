@@ -100,6 +100,7 @@ fn message(thread: Option<&str>, text: &str, id: &str) -> Inbound {
         mention_ids: vec![],
         reply_to: None,
         quoted_text: None,
+        cited_text: None,
         own: false,
         media: vec![],
         msg_id: Some(id.into()),

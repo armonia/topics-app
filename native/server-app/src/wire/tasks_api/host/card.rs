@@ -285,10 +285,10 @@ pub(super) fn merged_pr_note(env: &Env, task_id: &str) -> Value {
 /// `deleteTaskWorktree`: worktree, branch and row, through the manager, which
 /// refuses a folder with unsaved work.
 pub(super) fn delete_worktree(env: &Env, task_id: &str) -> Answer {
-    delete_through(env, task_id, trash_door())
+    delete_through(env, task_id, trash_door(&env.app.ctx.db))
 }
 
-pub(super) fn delete_through(env: &Env, task_id: &str, trash: Option<TrashDoor>) -> Answer {
+pub(super) fn delete_through(env: &Env, task_id: &str, trash: TrashDoor) -> Answer {
     let Some(wt) = of_task(env, task_id) else { return Ok(json!(false)) };
     let Some(manager) = env.app.services.find::<WorktreeManager>() else {
         return Err(not_wired("server-worktrees::WorktreeManager::delete_to_trash"));

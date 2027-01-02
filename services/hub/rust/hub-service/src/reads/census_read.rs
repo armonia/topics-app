@@ -7,7 +7,7 @@ use super::footprint::Footprints;
 use super::{Paths, out};
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,6 +16,11 @@ pub const CACHE: Duration = Duration::from_secs(30);
 const AW_CACHE: Duration = Duration::from_secs(30 * 60);
 const GPU_MAX_GAP_MS: u64 = 5 * 60_000;
 const GPU_FIRST_GAP: Duration = Duration::from_millis(2000);
+/// CPU is the CPU time spent over at least a minute (a single `ps` catches spikes); an older mark than ten minutes says nothing about now.
+const CPU_WINDOW_MS: u64 = 60_000;
+const CPU_STALE_MS: u64 = 10 * 60_000;
+const CPU_MARK_GAP_MS: u64 = 20_000;
+const AW_URL: &str = "http://localhost:5600";
 
 pub fn parse_ps(text: &str) -> Vec<Row> {
     let re = Regex::new(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$").expect("regex");
@@ -49,6 +54,34 @@ pub fn parse_cpu(text: &str) -> Map<String, Value> {
             Some((pid.to_string(), json!(cpu)))
         })
         .collect()
+}
+
+/// CPU time of `ps -o time=` («12:34.56», «1:02:03») in seconds.
+pub fn cpu_time_seconds(t: &str) -> Option<f64> {
+    t.split(':').try_fold(0.0, |acc, part| Some(acc * 60.0 + part.replace(',', ".").parse::<f64>().ok()?))
+}
+
+type CpuMarks = VecDeque<(u64, HashMap<i64, f64>)>;
+
+/// Average CPU percent by pid (100 = one core) against the newest mark at least a minute old, and the window in seconds.
+/// A pid born (or reused) inside the window spent all its time in it. `None` until there is such a mark.
+fn cpu_average(marks: &mut CpuMarks, now: u64, cur: &HashMap<i64, f64>) -> Option<(HashMap<i64, f64>, f64)> {
+    let old = |at: u64| now.saturating_sub(at) >= CPU_WINDOW_MS;
+    while marks.len() > 1 && old(marks[1].0) {
+        marks.pop_front();
+    }
+    let got = marks.front().filter(|(at, _)| old(*at) && now - at <= CPU_STALE_MS).map(|(at, prev)| {
+        let dt = (now - at) as f64 / 1000.0;
+        let pct = cur.iter().map(|(p, t)| {
+            let before = prev.get(p).copied().filter(|b| b <= t).unwrap_or(0.0);
+            (*p, (t - before) / dt * 100.0)
+        }).collect();
+        (pct, dt)
+    });
+    if marks.back().is_none_or(|(at, _)| now.saturating_sub(*at) >= CPU_MARK_GAP_MS) {
+        marks.push_back((now, cur.clone()));
+    }
+    got
 }
 
 /// `launchctl list`: the jobs that have a process (pid, label).
@@ -206,6 +239,7 @@ struct State {
     cwds: HashMap<i64, (String, Option<String>)>,
     plists: HashMap<String, Value>,
     gpu_last: Option<GpuSnap>,
+    cpu_marks: CpuMarks,
     aw: Option<Map<String, Value>>,
     aw_at: Option<Instant>,
     aw_busy: bool,
@@ -282,11 +316,13 @@ impl Procs {
             async { let p = pids_all.clone(); tokio::task::spawn_blocking(move || libproc(&p)).await.unwrap_or_default() },
             out("/usr/sbin/lsof", &["-nP", "-iTCP", "-FpnT"], 8),
             out("/bin/launchctl", &["list"], 8),
-            out("/bin/ps", &["-axo", "pid=,rss="], 8),
+            out("/bin/ps", &["-axo", "pid=,rss=,time="], 8),
             self.sample_gpu_net(),
         );
         let mut fps: HashMap<i64, f64> = lib.iter().filter(|(_, v)| v.1 > 0.0).map(|(p, v)| (*p, v.1 / 1_048_576.0)).collect();
         let rss: HashMap<i64, f64> = rss_text.lines().filter_map(|l| { let mut t = l.split_whitespace(); Some((t.next()?.parse().ok()?, t.next()?.parse().ok()?)) }).collect();
+        let cpu_time: HashMap<i64, f64> = rss_text.lines().filter_map(|l| { let mut t = l.split_whitespace(); Some((t.next()?.parse().ok()?, cpu_time_seconds(t.nth(1)?)?)) }).collect();
+        let cpu = cpu_average(&mut self.lock().cpu_marks, super::now_ms(), &cpu_time);
         // the ones libproc cannot read (root's): footprint or top, only for the 12 biggest by RSS
         let mut missing: Vec<i64> = alive.iter().copied().filter(|p| !fps.contains_key(p)).collect();
         missing.sort_by(|a, b| rss.get(b).unwrap_or(&0.0).partial_cmp(rss.get(a).unwrap_or(&0.0)).unwrap_or(std::cmp::Ordering::Equal));
@@ -337,6 +373,8 @@ impl Procs {
             "cwdGone": cwd_gone, "quietStreak": map_of(&quiet, |v| json!(v)),
             "mcpCalls": self.gateway_log.as_deref().map(mcp_calls).unwrap_or_else(|| json!({})),
         });
+        input["cpu"] = cpu.as_ref().map_or(Value::Null, |c| map_of(&c.0, |v| json!(v)));
+        input["cpuWindowS"] = cpu.as_ref().map_or(Value::Null, |c| json!(c.1));
         if let Some(aw) = self.cached_aw() {
             input["awHours"] = Value::Object(aw);
         }
@@ -404,7 +442,8 @@ impl Procs {
         async fn read() -> (GpuSnap, bool) {
             let (io, nt) = tokio::join!(
                 out("/usr/sbin/ioreg", &["-r", "-c", "AGXDeviceUserClient", "-l", "-d", "1"], 4),
-                out("/usr/bin/nettop", &["-P", "-L", "1", "-x", "-t", "external", "-J", "bytes_in,bytes_out"], 4),
+                // `-n`: senza, nettop chiede al DNS il nome di ogni indirizzo collegato, e il router di casa blocca chi chiede troppo.
+                out("/usr/bin/nettop", &["-n", "-P", "-L", "1", "-x", "-t", "external", "-J", "bytes_in,bytes_out"], 4),
             );
             (GpuSnap { at: super::now_ms(), gpu: parse_gpu_clients(&io), net: parse_nettop(&nt) }, !io.trim().is_empty() || !nt.trim().is_empty())
         }
@@ -464,7 +503,7 @@ impl Procs {
         if start {
             let me = self.clone();
             tokio::spawn(async move {
-                let v = read_aw_hours().await;
+                let v = read_aw_hours(AW_URL).await;
                 let mut s = me.st.lock().unwrap_or_else(|e| e.into_inner());
                 s.aw_busy = false;
                 match v {
@@ -496,6 +535,10 @@ pub fn titles_from_tasks(tasks: &[Value]) -> Value {
 
 /// The cards of every board, from the local Topics server (the certificate is the one of the owner's install).
 async fn fetch_topic_tasks(ca: &Path) -> Vec<Value> {
+    // A locked keychain would answer `security` with a dialog on every census tick.
+    if crate::sb::cred::keychain_locked() {
+        return vec![];
+    }
     let token = out("/usr/bin/security", &["find-generic-password", "-s", "topics", "-a", "agent-token", "-w"], 5).await.trim().to_string();
     let Ok(pem) = std::fs::read(ca) else { return vec![] };
     if token.is_empty() {
@@ -555,27 +598,43 @@ pub fn mcp_calls(file: &Path) -> Value {
     Value::Object(calls)
 }
 
-async fn read_aw_hours() -> Option<Map<String, Value>> {
+/// Window and presence buckets paired by the name of the Mac they end with: ActivityWatch opens new ones when the Mac
+/// changes name, and a window of one name crossed with the presence of another is empty.
+pub fn aw_pairs(buckets: &Value) -> Vec<(String, String)> {
+    let Some(all) = buckets.as_object() else { return vec![] };
+    let mut pairs: Vec<(String, String)> = all.keys().filter_map(|w| {
+        let afk = format!("aw-watcher-afk_{}", w.strip_prefix("aw-watcher-window_")?);
+        all.contains_key(&afk).then(|| (w.clone(), afk))
+    }).collect();
+    pairs.sort();
+    pairs
+}
+
+/// Hours per app summed over every name the Mac had. `None` when nothing was measured: no use is never written as zero.
+async fn read_aw_hours(url: &str) -> Option<Map<String, Value>> {
     let now = super::now_ms() as i64;
     let iso = |t: i64| chrono::DateTime::from_timestamp_millis(t).map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()).unwrap_or_default();
-    let body = json!({ "timeperiods": [format!("{}/{}", iso(now - 14 * 86_400_000), iso(now))], "query": [
-        "win = flood(query_bucket(find_bucket(\"aw-watcher-window_\")));",
-        "afk = flood(query_bucket(find_bucket(\"aw-watcher-afk_\")));",
-        "win = filter_period_intersect(win, filter_keyvals(afk, \"status\", [\"not-afk\"]));",
-        "win = merge_events_by_keys(win, [\"app\"]);",
-        "RETURN = sort_by_duration(win);"] });
+    let period = format!("{}/{}", iso(now - 14 * 86_400_000), iso(now));
     let c = reqwest::Client::builder().timeout(Duration::from_secs(180)).build().ok()?;
-    let text = c.post("http://localhost:5600/api/0/query/").header("content-type", "application/json").body(body.to_string()).send().await.ok()?.text().await.ok()?;
-    let r: Value = serde_json::from_str(&text).ok()?;
-    let events = r.get(0)?.as_array()?;
+    let buckets: Value = serde_json::from_str(&c.get(format!("{url}/api/0/buckets/")).send().await.ok()?.text().await.ok()?).ok()?;
     let mut out: Map<String, Value> = Map::new();
-    for e in events {
-        if let Some(app) = e["data"]["app"].as_str().filter(|a| !a.is_empty()) {
-            let cur = out.get(app).and_then(Value::as_f64).unwrap_or(0.0);
-            out.insert(app.to_string(), json!(cur + e["duration"].as_f64().unwrap_or(0.0) / 3600.0));
+    for (win, afk) in aw_pairs(&buckets) {
+        let body = json!({ "timeperiods": [period], "query": [
+            format!("win = flood(query_bucket({}));", json!(win)),
+            format!("afk = flood(query_bucket({}));", json!(afk)),
+            "win = filter_period_intersect(win, filter_keyvals(afk, \"status\", [\"not-afk\"]));",
+            "win = merge_events_by_keys(win, [\"app\"]);",
+            "RETURN = sort_by_duration(win);"] });
+        let text = c.post(format!("{url}/api/0/query/")).header("content-type", "application/json").body(body.to_string()).send().await.ok()?.text().await.ok()?;
+        let r: Value = serde_json::from_str(&text).ok()?;
+        for e in r.get(0)?.as_array()? {
+            if let Some(app) = e["data"]["app"].as_str().filter(|a| !a.is_empty()) {
+                let cur = out.get(app).and_then(Value::as_f64).unwrap_or(0.0);
+                out.insert(app.to_string(), json!(cur + e["duration"].as_f64().unwrap_or(0.0) / 3600.0));
+            }
         }
     }
-    Some(out)
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]
@@ -596,6 +655,49 @@ mod tests {
         let (a, b) = (GpuSnap { at: 0, gpu: HashMap::from([(1, 0.0)]), net: HashMap::from([(1, (100.0, 200.0))]) }, GpuSnap { at: 2000, gpu: HashMap::from([(1, 1e9)]), net: HashMap::from([(1, (300.0, 100.0))]) });
         let (g, n, w) = rates(&a, &b);
         assert_eq!((g.get(&1).map(|x| x.round()), n.get(&1).copied(), w), (Some(50.0), Some((100.0, 0.0)), Some(2.0)));
+    }
+
+    /// A stand-in ActivityWatch with the Mac under two names: each pair answers its own hours.
+    #[tokio::test]
+    async fn two_names_of_the_mac_add_up_and_an_empty_reading_is_not_zero() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        async fn serve(buckets: &'static str) -> String {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}", l.local_addr().unwrap());
+            tokio::spawn(async move {
+                while let Ok((mut s, _)) = l.accept().await {
+                    let (mut req, mut buf) = (String::new(), [0u8; 4096]);
+                    // the request is whole when the headers ended and, for a query, the body closed
+                    while !(req.contains("\r\n\r\n") && (req.starts_with("GET") || req.ends_with('}'))) {
+                        let n = s.read(&mut buf).await.unwrap();
+                        if n == 0 { break; }
+                        req.push_str(&String::from_utf8_lossy(&buf[..n]));
+                    }
+                    let body = if req.starts_with("GET") { buckets.to_string() }
+                        else if req.contains("window_Old") && req.contains("afk_Old") { r#"[[{"duration":3600,"data":{"app":"Discord"}},{"duration":7200,"data":{"app":"Helium"}}]]"#.into() }
+                        else if req.contains("window_New") && req.contains("afk_New") { r#"[[{"duration":1800,"data":{"app":"Discord"}}]]"#.into() }
+                        else { "[[]]".into() };
+                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                }
+            });
+            url
+        }
+        let two = serve(r#"{"aw-watcher-window_Old.local":{},"aw-watcher-window_New.home":{},"aw-watcher-afk_Old.local":{},"aw-watcher-afk_New.home":{},"aw-stopwatch":{}}"#).await;
+        let h = read_aw_hours(&two).await.expect("hours");
+        assert_eq!((h["Discord"].as_f64(), h["Helium"].as_f64()), (Some(1.5), Some(2.0)));
+        let crossed = serve(r#"{"aw-watcher-window_Old.local":{},"aw-watcher-afk_New.home":{}}"#).await;
+        assert!(read_aw_hours(&crossed).await.is_none());
+    }
+
+    #[test]
+    fn cpu_is_the_average_over_at_least_a_minute() {
+        assert_eq!((cpu_time_seconds("2:03.50"), cpu_time_seconds("1:00:00")), (Some(123.5), Some(3600.0)));
+        let mut m = CpuMarks::new();
+        assert!(cpu_average(&mut m, 1_000, &HashMap::from([(1, 10.0)])).is_none());
+        assert!(cpu_average(&mut m, 31_000, &HashMap::from([(1, 30.0)])).is_none());
+        let (pct, w) = cpu_average(&mut m, 101_000, &HashMap::from([(1, 60.0), (2, 25.0)])).unwrap();
+        assert_eq!((w, pct[&1].round(), pct[&2]), (70.0, 43.0, 25.0 / 70.0 * 100.0));
+        assert!(cpu_average(&mut m, 101_000 + CPU_STALE_MS + 1, &HashMap::new()).is_none());
     }
 
     #[test]

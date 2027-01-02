@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::Request;
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::Router;
 use serde_json::{json, Value};
 use topics_server_attention::api::WaitingStore;
@@ -31,6 +31,7 @@ use crate::App;
 
 mod consumption;
 mod consumption_tree;
+mod project_weight;
 
 /// How long one transcript scan is reused.
 const TOP_SESSIONS_TTL_MS: i64 = 60_000;
@@ -125,6 +126,10 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
             async move { live_weights(app) }
         })
     };
+    let project_weight = {
+        let put = put(move |ctx: Ctx, req: Request| set_project_cap(ctx, req));
+        get(move |ctx: Ctx| project_weights(ctx)).merge(put)
+    };
     // `GET /api/usage/people/merge` is the person "merge", as in Bun.
     let merge = merge.merge(read());
     Router::new()
@@ -143,6 +148,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/usage/consumption", consumption)
         .route("/api/usage/consumption/tree", tree)
         .route("/api/usage/live-weights", weights)
+        .route("/api/usage/project-weight", project_weight)
         .route("/api/usage/top-sessions", top)
         .route("/api/usage/top-sessions/send", send)
 }
@@ -150,8 +156,33 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 /// The dispatcher's beat of `boot/governor.ts`.
 const WEIGHT_BEAT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// `GET /api/usage/project-weight`: each project's normal, current weight and state.
+async fn project_weights(ctx: Ctx) -> Response {
+    match ctx.db.read(|db| project_weight::report(db, now_ms())).await {
+        Ok(report) => Reply::json(report),
+        Err(error) => failed(error),
+    }
+}
+
+/// `PUT { project, cpuPct?, memMB? }`: the ceiling fixed by hand; an absent figure removes it.
+async fn set_project_cap(ctx: Ctx, req: Request) -> Response {
+    if !owner(&ctx) {
+        return Reply::json_status(403, json!({ "error": "owner only" }));
+    }
+    let body = body(req).await.unwrap_or(Value::Null);
+    let Some(project) = body["project"].as_str().filter(|p| !p.is_empty()).map(str::to_string) else {
+        return Reply::json_status(400, json!({ "error": "project is required" }));
+    };
+    let (cpu, mem) = (body["cpuPct"].as_f64(), body["memMB"].as_f64());
+    match ctx.db.write(move |db| project_weight::set_cap(db, &project, cpu, mem)).await {
+        Ok(()) => Reply::json(json!({ "ok": true })),
+        Err(error) => failed(error),
+    }
+}
+
 pub fn start(app: &Arc<App>) {
     register_bridge_sockets(app);
+    consumption_tree::watch_weights(app);
     let app = Arc::downgrade(app);
     tokio::spawn(async move {
         let mut beat = tokio::time::interval(WEIGHT_BEAT);

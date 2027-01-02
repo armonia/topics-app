@@ -55,12 +55,17 @@ Il freno delle accensioni SHALL considerarsi chiuso quando la macchina ha un bat
 
 ### Requirement: LOSSLESS-06 — Il land in una cartella viva non perde e non chiede stash
 
-Prima di toccare una cartella viva con lavoro non committato il land SHALL fotografarlo in un ref proprio, senza usare lo stash condiviso; i file in stage o modificati che il merge non tocca SHALL non fermare il land; una sovrapposizione fondibile SHALL passare; un conflitto o un non tracciato in collisione SHALL fermare il land con un codice proprio, mai `conflict`.
+Prima di toccare una cartella viva con lavoro non committato il land SHALL fotografarlo in un ref proprio, senza usare lo stash condiviso; i file in stage o modificati che il merge non tocca SHALL non fermare il land; una sovrapposizione fondibile SHALL passare; un conflitto o un non tracciato in collisione SHALL fermare il land con un codice proprio, mai `conflict`. Un non tracciato con lo stesso contenuto e gli stessi permessi di quello del ramo SHALL non essere una collisione, e il land SHALL non riscriverlo; se git non sa confrontarli SHALL restare una collisione.
 
 #### Scenario: file in stage nella casa di un agente
 - **GIVEN** una casa con 5 file in stage che il ramo non tocca
 - **WHEN** la card atterra
 - **THEN** il merge SHALL essere su main, i 5 file SHALL restare in stage col loro contenuto e lo stash SHALL restare com'era
+
+#### Scenario: file non tracciati uguali a quelli della card
+- **GIVEN** una cartella viva con due file non tracciati che la card mette in git, uno identico e uno diverso
+- **WHEN** la card atterra
+- **THEN** il land SHALL fermarsi con `untracked-collision` e nominare solo quello diverso; reso identico anche quello, SHALL passare
 
 ### Requirement: LOSSLESS-07 — jarvis-channels rientra da solo da un aggiornamento rotto
 

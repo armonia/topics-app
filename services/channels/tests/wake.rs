@@ -4205,6 +4205,73 @@ async fn an_agent_launched_by_a_wake_in_the_middle_of_a_running_job_is_registere
     h.done();
 }
 
+/// The row of a round opened by a check at the end of a turn, as Topics serves it.
+fn nudge(id: &str, parent: &str, at: i64) -> Value {
+    json!({"id": id, "role": "user", "parentId": parent, "clientMessageId": format!("held-{id}"), "content": "Chiudi con l'ora.", "timestamp": iso(at),
+        "blocks": [{"kind": "hook-nudge", "attempt": 1, "hook": "eta-guard.py"}]})
+}
+
+/// 1/1, turn 1003887: the turn had answered and registered its launches, a check sent the agent back to work, and the command
+/// launched there was in no registry. Neither was the one launched on its return, and «it is online» stayed in Topics.
+#[tokio::test]
+async fn a_command_launched_after_a_check_at_the_end_of_the_turn_is_followed_with_all_its_chain() {
+    let h = Harness::new("nudge-launch", "printf mai");
+    let turn = {
+        let c = h.db.lock().unwrap();
+        let meta = serde_json::to_string(&Meta { agent: "main".into(), owner: true, ..Default::default() }).unwrap();
+        c.execute("INSERT INTO turns (key, channel, chat, thread, chat_type, text, status, created, meta) VALUES ('whatsapp:7:th1', 'whatsapp', '7', 'th1', 'group', '', 'done', ?1, ?2)", (day(), meta)).unwrap();
+        c.last_insert_rowid()
+    };
+    let scripts = |v: Vec<Value>| *h.probe.scripts.lock().unwrap() = json!({"scripts": v});
+    let mut rows = vec![
+        json!({"id": "t1", "role": "user", "clientMessageId": format!("channels-turn-{turn}-9e2e"), "content": "(turno)", "timestamp": iso(day()), "blocks": [{"kind": "dispatched-envelope"}]}),
+        answer("a0", "t1", Some("done"), "NO_REPLY", day()),
+        nudge("n1", "a0", day() + MIN),
+        answer("a1", "n1", None, "", day() + MIN),
+    ];
+    h.set_messages(rows.clone());
+    scripts(vec![script("c1", "running", None, day() + MIN + 5_000)]);
+    h.tick(day() + 2 * MIN).await;
+    assert!(jobs_of(&h, "c1").is_empty(), "the answer still in flight is waited for");
+    rows[3] = answer("a1", "n1", Some("done"), "NO_REPLY", day() + MIN);
+    h.set_messages(rows.clone());
+    h.tick(day() + 5 * MIN).await;
+    assert_eq!(jobs_of(&h, "c1").len(), 1);
+    // c1 ends, and its answer launches c2
+    rows.extend([wake_exit("w1", "c1", day() + 7 * MIN), answer("a2", "w1", Some("done"), "NO_REPLY", day() + 7 * MIN)]);
+    h.set_messages(rows.clone());
+    scripts(vec![script("c1", "done", Some(0), day() + MIN + 5_000), script("c2", "running", None, day() + 7 * MIN + 5_000)]);
+    h.tick(day() + 8 * MIN).await;
+    assert_eq!(jobs_of(&h, "c2").len(), 1);
+    rows.extend([wake_exit("w2", "c2", day() + 13 * MIN), answer("a3", "w2", Some("done"), "La protezione è online.", day() + 13 * MIN)]);
+    h.set_messages(rows);
+    scripts(vec![script("c2", "done", Some(0), day() + 7 * MIN + 5_000)]);
+    for m in [14, 17] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(h.texts().iter().filter(|t| *t == "La protezione è online.").count(), 1, "{:?}", h.lines());
+    assert!(h.lines().iter().all(|l| l.1 == "7" && l.2.as_deref() == Some("th1")), "{:?}", h.lines());
+    h.done();
+}
+
+/// The same check after a message a person wrote in Topics: what it launches answers there, never in the channel.
+#[tokio::test]
+async fn a_command_launched_after_a_check_in_a_conversation_opened_in_topics_stays_there() {
+    let h = Harness::new("nudge-launch-person", "printf mai");
+    h.job("1", "dm", &owner_dm(), "agent", "ag1", "Proposta");
+    h.set_messages(vec![
+        json!({"id": "p1", "role": "user", "content": "guarda qui", "timestamp": iso(day() + MIN)}),
+        answer("a0", "p1", Some("done"), "Guardo.", day() + MIN),
+        nudge("n1", "a0", day() + 2 * MIN),
+        answer("a1", "n1", Some("done"), "Lancio.", day() + 2 * MIN),
+    ]);
+    set_live(&h, vec![live_agent("ag1", "Proposta", "working", day(), None)]);
+    *h.probe.scripts.lock().unwrap() = json!({"scripts": [script("c1", "running", None, day() + 2 * MIN + 5_000)]});
+    h.tick(day() + 4 * MIN).await;
+    assert!(jobs_of(&h, "c1").is_empty());
+    h.done();
+}
+
 /// 31/12, job 3731: the agent died on the network and the parent put it back to work in 23 seconds, before a tick saw it
 /// stopped. The job never left `running`, and what the parent wrote to the owner stayed in Topics. It goes once, the job
 /// stays open, and the outcome that follows is not taken for a copy of it.

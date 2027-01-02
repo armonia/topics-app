@@ -53,6 +53,14 @@ describe('per process: GPU and network, a dash where not measured', () => {
     expect(rows[2]).toMatchObject({ cpuPct: null, cpuPartial: false });
   });
 
+  test('the census CPU of a unit wins over hogs and trees; null is a dash, and only a missing field falls back on them', () => {
+    const unit = (id: string, pid: number, cpu: object) => ({ id, name: id, type: 'app', memMB: 10, pids: [pid, pid + 1], ...cpu });
+    const units = { units: [unit('present', 10, { cpuPct: 2.9 }), unit('idle', 50, { cpuPct: 0 }), unit('null', 42, { cpuPct: null }), unit('absent', 42, {})] };
+    const rows = processRows(units, mac, []);
+    expect(rows.map((r) => [r.id, r.cpuPct, r.cpuPartial])).toEqual([['present', 2.9, false], ['idle', 0, false], ['null', null, false], ['absent', 9, false]]);
+    expect(formatPct(rows[2]!.cpuPct)).toBe(NOT_MEASURED);
+  });
+
   test('a hog grouped by name says nothing about its first pid', () => {
     // The live hub: its Claude Code sessions group sums 8 processes under pid 73098.
     const grouped = { hogs: [{ pid: 73098, cpu: 0.027, n: 8 }], trees: [] };

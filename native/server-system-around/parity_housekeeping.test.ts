@@ -78,11 +78,10 @@ function twins(fill: (d: string) => void): [string, string] {
 const under = (base: string, value: unknown) => JSON.parse(JSON.stringify(value).replaceAll(base, "<base>"));
 
 describe("retention", () => {
-  test("TOPICS_BACKUP_KEEP, log and media days read the same", async () => {
+  test("TOPICS_BACKUP_KEEP and log days read the same", async () => {
     for (const raw of [undefined, "", "0", "-2", "1", "2", "5", "7.9", "abc", "1e2", "0x10", " 4 ", "Infinity", "inf", "nan", "-0.5", "14"]) {
       expect(await driver.call("keepCount", { raw: raw ?? null })).toEqual(was("keep count"));
       expect(await driver.call("logDays", { raw: raw ?? null })).toEqual(was("log days"));
-      expect(await driver.call("mediaDays", { raw: raw ?? null })).toEqual(was("media days"));
     }
   });
 
@@ -124,11 +123,10 @@ describe("retention", () => {
     }
   });
 
-  test("old logs and media, and the stat of files that vanished", async () => {
+  test("old logs, and the stat of files that vanished", async () => {
     const files = [1, 13, 14, 15, 40].map((d) => ({ id: `f${d}`, mtimeMs: NOW - d * DAY }));
     for (const days of [0, 1, 14, 30]) {
       expect(await driver.call("expiredFiles", { files, now: NOW, days })).toEqual(was("expired logs"));
-      expect(await driver.call("expiredFiles", { files, now: NOW, days, media: true })).toEqual(was("expired media"));
     }
     const d = dir();
     write(join(d, "a"), "x", 3);

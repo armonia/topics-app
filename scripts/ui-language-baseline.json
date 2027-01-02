@@ -72,7 +72,6 @@
     "client/src/lib/shell/app.ts": 1,
     "client/src/lib/tabLink.ts": 3,
     "client/src/lib/terminalAgents.ts": 1,
-    "client/src/lib/thinkingPhrases.ts": 2,
     "client/src/state/turnClock.ts": 4,
     "client/src/test/reactHarness.ts": 6,
     "shared/board-parking.ts": 9,

@@ -214,6 +214,9 @@ async function openAndShow(): Promise<Bench> {
   const handle = () => seen[seen.length - 1]!;
   handle().setBounds(SHOWN);
   await settle();
+  // A page just placed is a few points short for 50 ms (NATIVERETURN-01).
+  await new Promise((r) => setTimeout(r, 80));
+  await settle();
   return { handle, harness };
 }
 

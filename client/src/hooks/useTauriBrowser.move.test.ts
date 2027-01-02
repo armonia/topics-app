@@ -396,6 +396,13 @@ describe('useTauriBrowser: a page in the middle of a move is not painted where i
     await settle();
   }
 
+  /** An adopted page is a few points short for 50 ms once it has its place (NATIVERETURN-01). */
+  async function resized(): Promise<void> {
+    await settle();
+    await new Promise((r) => setTimeout(r, 80));
+    await settle();
+  }
+
   test('the sheet that lets go hides the view at once, not after the move', async () => {
     const ctx = 'ctx-ghost-park';
     await letGo(ctx);
@@ -414,7 +421,7 @@ describe('useTauriBrowser: a page in the middle of a move is not painted where i
     const tab = surface(ctx, 'https://example.com/inbox?after=login', seen);
     await settle();
     seen[seen.length - 1]!.setBounds(IN_TAB);
-    await settle();
+    await resized();
 
     const { painted, final } = replay(ctx, SHOWN_IN_WINDOW);
     expect(painted.slice(1).map(({ x, y }) => ({ x, y })), 'shown somewhere other than the tab').toEqual(
@@ -463,7 +470,7 @@ describe('useTauriBrowser: a page in the middle of a move is not painted where i
     // The menu closes: the page comes back, on the tab.
     overlays = [];
     for (const fn of occlusionListeners) fn([]);
-    await settle();
+    await resized();
     const after = replay(ctx, SHOWN_IN_WINDOW);
     expect(after.final).toMatchObject({ visible: true, ...IN_TAB });
     tab.unmount();
