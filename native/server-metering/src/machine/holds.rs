@@ -1,12 +1,14 @@
-//! How long a brake may hold one command: never longer than the command has worked, and a
+//! How long a brake may hold one command: never longer than it has been let run, and a
 //! minute is always allowed.
 //!
-//! What counts is the work done, not the age: one that began long ago and was held most of
-//! the time has worked little. One that weighs is held again as soon as it has worked for as
-//! long as it was held, so the computer gets its rest from who loads it, and a command of
-//! ten seconds does not wait for minutes. Both brakes of the processor write here, the budget
-//! and the heat: what one has asked the other does not ask again. The freezer of the memory
-//! has its own rules: there a command that has just begun may be the one that fills it.
+//! What counts is the time since it began less the time it was held, not its age alone. Time
+//! spent waiting, in a queue or for the network, counts as run: the time of the processor
+//! would tell them apart, and nobody reads it here yet. One that weighs is held again as soon
+//! as it has run for as long as it was held, so the computer gets its rest from who loads it,
+//! and a command of ten seconds does not wait for minutes. Both brakes of the processor write
+//! here, the budget and the heat: what one has asked the other does not ask again. The freezer
+//! of the memory has its own rules: there a command that has just begun may be the one that
+//! fills it.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -81,10 +83,18 @@ mod tests {
         held: Vec<f64>,
     }
 
+    impl Job {
+        fn runs(&self, now: f64) -> bool {
+            self.started_at <= now && self.worked < self.needs
+        }
+    }
+
     struct Loaded {
         now: f64,
         jobs: Vec<Job>,
         stopped: HashSet<i32>,
+        /// How many were held at each beat.
+        at_once: Vec<usize>,
         log: Vec<String>,
     }
 
@@ -113,19 +123,21 @@ mod tests {
         }
         fn load_table(&self) -> Option<(Vec<HeatRow>, String)> {
             let busy = |j: &Job| HeatRow { pid: i64::from(j.pid), ppid: 1, pgid: i64::from(j.pid), command: "busy".into(), cpu_pct: 400.0 };
-            Some((lock(&self.0).jobs.iter().filter(|j| j.worked < j.needs).map(busy).collect(), String::new()))
+            let m = lock(&self.0);
+            Some((m.jobs.iter().filter(|j| j.runs(m.now)).map(busy).collect(), String::new()))
         }
         fn agent_commands(&self) -> Option<Result<Vec<FreezableRun>, String>> {
             let m = lock(&self.0);
             let run = |j: &Job| FreezableRun { id: format!("cmd:{}", j.pid), pid: j.pid, name: "busy".into(), started_at: j.started_at, ..Default::default() };
-            Some(Ok(m.jobs.iter().filter(|j| j.worked < j.needs).map(run).collect()))
+            Some(Ok(m.jobs.iter().filter(|j| j.runs(m.now)).map(run).collect()))
         }
     }
 
     /// Runs the governor as the server does, a beat every ten seconds and a release when it is due.
+    /// Each job: its pid, its age (less than zero: it has yet to begin) and the work it needs.
     fn under_load(jobs: Vec<(i32, f64, f64)>, lasts: f64) -> Loaded {
         let jobs = jobs.into_iter().map(|(pid, age, needs)| Job { pid, started_at: NOON - age, needs, worked: 0.0, held: Vec::new() }).collect();
-        let machine = Arc::new(Machine(Mutex::new(Loaded { now: NOON, jobs, stopped: HashSet::new(), log: Vec::new() })));
+        let machine = Arc::new(Machine(Mutex::new(Loaded { now: NOON, jobs, stopped: HashSet::new(), at_once: Vec::new(), log: Vec::new() })));
         let governor = BudgetGovernor::new(machine.clone());
         let mut beat = NOON;
         while beat < NOON + lasts {
@@ -135,6 +147,9 @@ mod tests {
                 let passed = due.unwrap_or(beat) - m.now;
                 m.now += passed;
                 for job in &mut m.jobs {
+                    if job.started_at > m.now - passed {
+                        continue;
+                    }
                     if !m.stopped.contains(&job.pid) {
                         job.worked += passed;
                     } else if let Some(held) = job.held.last_mut() {
@@ -146,6 +161,8 @@ mod tests {
                 governor.release_due();
             } else {
                 governor.sample_once();
+                let m = &mut *lock(&machine.0);
+                m.at_once.push(m.stopped.len());
                 beat += 10.0 * SECOND;
             }
         }
@@ -160,7 +177,7 @@ mod tests {
     #[test]
     fn a_command_of_a_few_seconds_is_not_stopped_for_minutes() {
         for (pid, needs) in [(61_001, 24.0 * SECOND), (61_002, 50.0 * SECOND), (61_003, 66.0 * SECOND)] {
-            let end = under_load(vec![(pid, 0.0, needs), (pid + 100, 60.0 * MINUTE, f64::INFINITY)], 20.0 * MINUTE);
+            let end = under_load(vec![(pid, 0.0, needs)], 20.0 * MINUTE);
             let job = &end.jobs[0];
             assert!(job.worked >= needs, "{pid} never ended: worked {}, held {:?}", job.worked, job.held);
             assert!(!job.held.is_empty() && job.held.iter().sum::<f64>() <= MINUTE, "{pid} was held {:?}", job.held);
@@ -180,6 +197,21 @@ mod tests {
         // And then left alone, as one held for four minutes at once.
         assert!(held < 5.0 * MINUTE, "held {:?}", job.held);
         assert!(held <= job.worked + MINUTE, "held {held} for {} of work", job.worked);
+    }
+
+    /// Ten long commands, and a short one that begins every ten seconds. One more is stopped every
+    /// half a minute: the long ones first, which stay stopped for four, and the brake holds as many
+    /// together as it did before the short ones were let go within a minute.
+    ///
+    /// @covers PERF-HOLD-01
+    #[test]
+    fn among_many_the_ones_that_may_wait_longest_are_stopped_first() {
+        let long = (0..10).map(|i| (65_101 + i, 60.0 * MINUTE + f64::from(i), f64::INFINITY));
+        let short = (0..24).map(|i| (65_201 + i, -10.0 * SECOND * f64::from(i), 50.0 * SECOND));
+        let end = under_load(long.chain(short).collect(), 4.0 * MINUTE);
+        let most = end.at_once.iter().max().copied().unwrap_or(0);
+        assert!(most >= 7, "at most {most} held at once: {:?}", end.at_once);
+        assert!(end.jobs.iter().filter(|j| j.pid > 65_200).all(|j| j.held.is_empty()), "a short one was stopped with long ones free");
     }
 
     /// One that has worked for long is held as before: four minutes at once, and then left alone.

@@ -302,7 +302,7 @@ impl BudgetGovernor {
             Some((rows, launcher)) => weighing_commands(list, rows, launcher, frozen),
             None => list.into_iter().filter(|r| frozen.contains(&r.id)).collect(),
         };
-        let target = |kind| move |r: FreezableRun| FreezeTarget { id: r.id, kind, started_at: r.started_at };
+        let target = |kind| move |r: FreezableRun| FreezeTarget { kind, started_at: r.started_at, hold: longest_hold(&r, now, BUDGET_FREEZE_MAX_MS), id: r.id };
         let checks = freezable_runs().into_iter().filter(|r| (!r.queued && !state.immune.contains(&r.id) && may_hold(r, now)) || frozen.contains(&r.id));
         // A frozen one stays in even when immune: the plan must still see it alive to thaw it.
         let commands = state.commands.iter().filter(|r| (!state.immune.contains(&r.id) && may_hold(r, now)) || frozen.contains(&r.id)).cloned();
