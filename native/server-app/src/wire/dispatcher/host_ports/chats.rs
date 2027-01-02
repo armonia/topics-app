@@ -1,6 +1,6 @@
 //! The chats of the cards: created, read and judged.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use serde_json::{json, Value};
 use topics_server_capacity::overflow::card_rules::{OverflowCard, RepoPlace};
@@ -8,6 +8,7 @@ use topics_server_capacity::overflow::Overflow;
 use topics_server_capacity::ports as capacity;
 use topics_server_chat::checks::permission_policy::child_policy_pin;
 use topics_server_chat::checks::session_control_core::{create_detached_topic, DetachedTopicOptions};
+use topics_server_chat::external::bridge_topic_map::BridgeTopicMap;
 use topics_server_chat::external::client_chat::{any_live_client_chat, ChatFacts};
 use topics_server_chat::ports::{ClientHub, SessionControlHost};
 use topics_server_chat::turn::shared_message_blob::decode_col;
@@ -25,6 +26,7 @@ use topics_server_tasks::pure::board_parking::TURN_ERROR_PREFIX;
 use topics_server_tasks::pure::task_coding_models as models;
 
 use super::super::DispatcherHost;
+use crate::wire::attention::bridge_topic_map;
 use crate::wire::fleet::machines::repository_key_of_folder;
 use crate::wire::project_reads::Ids;
 use super::{machine, not_wired, wait};
@@ -126,6 +128,12 @@ impl ClientHub for Hub {
     fn is_client_token(&self, token: &str) -> bool {
         self.0.as_ref().is_some_and(|hub| hub.is_client_token(Some(token), topics_server_core::js::now_ms() as f64))
     }
+}
+
+/// The channel and thread ids the bridge holds for a topic id or a session key.
+fn channel_ids(reference: &str, map: &std::path::Path) -> Vec<String> {
+    static MAP: LazyLock<BridgeTopicMap> = LazyLock::new(BridgeTopicMap::default);
+    MAP.ids_of_topic(reference, map)
 }
 
 impl DispatcherHost {
@@ -338,6 +346,10 @@ impl DispatcherHost {
     }
 
     pub(super) fn client_turn_running(&self) -> bool {
+        self.client_chat_among(&self.busy_sessions())
+    }
+
+    fn client_chat_among(&self, sessions: &[String]) -> bool {
         let facts = |key: &str| {
             let read = self.app.ctx.db.read_blocking(|c| {
                 c.query_row("SELECT project_path, id FROM topics WHERE session_key = ?", [key], |r| {
@@ -351,8 +363,9 @@ impl DispatcherHost {
             let read = self.app.ctx.db.read_blocking(|c| topics_server_shared::services::agent_census::board_task_for_session(c, key));
             read.ok().flatten().is_some()
         };
-        // Channel and thread ids of a chat have no public reader: folder and session key decide.
-        any_live_client_chat(&self.busy_sessions(), &facts, &card, &self.hub(), &|_| Vec::new())
+        // Every chat of an always-on agent runs in that agent's home: its channel says whose it is.
+        let map = bridge_topic_map(&self.app.ctx.home);
+        any_live_client_chat(sessions, &facts, &card, &self.hub(), &|reference| channel_ids(reference, &map))
     }
 
     fn local_machine(&self) -> Option<String> {
@@ -445,5 +458,35 @@ impl topics_server_metering::money::ports::Workspace for Transcripts {
     }
     fn worktrees_root(&self) -> std::path::PathBuf {
         self.worktrees.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// @covers KANBAN-CLOUD-PACE-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_client_is_recognised_by_the_channel_of_an_always_on_agents_chat() {
+        let app = crate::wire::nodes::test_app("client-channel");
+        let chats = "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES
+            ('t-client', 'A', 'a', 'topic:client', '/home/agent', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z'),
+            ('t-own', 'B', 'b', 'topic:own', '/home/agent', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')";
+        app.ctx.db.write(|db| db.execute(chats, [])).await.unwrap();
+        let map = bridge_topic_map(&app.ctx.home);
+        std::fs::create_dir_all(map.parent().unwrap()).unwrap();
+        std::fs::write(&map, r#"{"discord:2222222222222222222:":{"id":"t-client"},"discord:1111111111111111111:":{"id":"t-own"}}"#).unwrap();
+        let client = topics_server_metering::money::hub_budget::HubProject {
+            name: "acme".into(),
+            match_list: vec!["acme".into(), "2222222222222222222".into()],
+            budget_pct: 10.0,
+            claude_pct: 0.0,
+            budget_source: "default".into(),
+            client: true,
+        };
+        app.services.get::<HubBudget>().set_snapshot(Some(vec![client]), topics_server_core::js::now_ms() as f64);
+        let host = DispatcherHost { app };
+        assert!(host.client_chat_among(&["topic:own".into(), "topic:client".into()]));
+        assert!(!host.client_chat_among(&["topic:own".into()]));
     }
 }

@@ -69,3 +69,8 @@ A ogni sessione cloud nuova il server SHALL scegliere fra tutti gli account aper
 - **THEN** il ritmo SHALL essere giudicato contro il rinnovo letto
 
 > Tests: `server/usage/cloud-pace.test.ts`, `server/providers/claude-cloud/node-pace-rotation.test.ts`, `server/services/task-dispatcher-remote-node-wait.test.ts`.
+
+#### Scenario: a client writes in the chat of an always-on agent
+- **GIVEN** an agent whose chats all run in its own home, and a client the hub knows by the id of a channel
+- **WHEN** a turn runs in the chat the bridge ties to that channel, or to a thread of it
+- **THEN** the margin kept for clients SHALL be in force; a turn in another chat of the same agent SHALL NOT raise it
