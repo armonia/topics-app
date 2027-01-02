@@ -23,9 +23,8 @@ import { isWorkOnlyAssistant } from './coalesceToolRun';
 import { MessageContent, markdownComponents } from '../MessageContent';
 import { MessageMarkdownContext } from './messageMarkdownContext';
 import { turnIsOnlyError, turnErrorOf } from './turnError';
-import { FlatToolRowsContext, TurnHeaderContext, type TurnHeaderInfo } from './turnHeaderContext';
-import { isMeteredProvider, onClaudePlan, providerLabel } from '../../../../shared/provider-labels';
-import { friendlyModelLabel } from '../../lib/modelLabel';
+import { FlatToolRowsContext, TurnHeaderContext } from './turnHeaderContext';
+import { useTurnHeader } from './useTurnHeader';
 import { isReserveStop, confirmReserve } from './reserveConfirm';
 import { goalLoopRowOf } from './goalLoopRow';
 import { hookNudgeOf, machineStopOf } from './machineRow';
@@ -159,15 +158,7 @@ export const MessageBubble = memo(function MessageBubble({
   const locale = useLocale();
   // Only inside the chat of a board task, and only on wordless machine work.
   const foldWork = useTaskWorkFold() && isMachineWork(msg);
-  const turnHeader = useMemo<TurnHeaderInfo>(() => ({
-    agent: topic.provider ? providerLabel(topic.provider) : undefined,
-    model: msg.model ? friendlyModelLabel(msg.model) : undefined,
-    durationMs: msg.latencyMs ?? undefined,
-    metered: isMeteredProvider(topic.provider),
-    // A turn still streaming may not carry its model yet: the chat's own, or the share would flip in under the eyes.
-    onPlan: onClaudePlan(topic.provider, msg.model ?? topic.model),
-    failed: !!turnErrorOf(msg),
-  }), [topic.provider, topic.model, msg]);
+  const turnHeader = useTurnHeader(topic, msg);
   // I numeri del turno: se non ce n'è nemmeno uno, la riga dei metadati non ha
   // niente da dire oltre all'ora.
   const hasTurnMetrics =

@@ -15,6 +15,8 @@ pub(crate) fn pattern(source: &str) -> Regex {
 
 static MAX_TOKENS: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)(max(imum)?[ _-]?tokens?)|(context[ _-]?(length|window)[^.]{0,24}exceed)|(prompt is too long)|(input length and `max_tokens`)|(too many tokens)"));
 static REFUSAL: LazyLock<Regex> = LazyLock::new(|| pattern(r#"(?i)(?-u:\b)(refus(al|ed|es)|declined to (assist|answer|comply)|stop_reason["' :]+refusal)(?-u:\b)"#));
+/// A machine that refuses the connection, in the words of the systems and of the clients.
+static CONNECTION_REFUSED: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)connection (?:(?:was|is|has been) )?(?:actively )?refused|refused (?:the|to|our|your) connect(?:ion)?|actively refused it"));
 static RATE_LIMIT: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)rate_limit_error|rate.?limit|overloaded_error|(?-u:\b)API (?:429|529)(?-u:\b)|you.ve hit your (?:[a-z0-9-]+ ){0,3}limit"));
 static MAX_TURNS: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)error_max_turns|max[ _-]?turns? (exceeded|reached)"));
 static WALL_CLOCK: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)wall-clock"));
@@ -24,6 +26,11 @@ pub static BILLING_FAILED: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)(?-u
 
 pub fn is_acp_stop_reason(value: &Value) -> bool {
     matches!(value.as_str(), Some("end_turn" | "max_tokens" | "max_turn_requests" | "refusal" | "cancelled"))
+}
+
+/// Did the MODEL refuse? A door that did not open is tried again, a model that says no is not.
+fn is_refusal(text: &str) -> bool {
+    REFUSAL.is_match(&CONNECTION_REFUSED.replace_all(text, ""))
 }
 
 fn ended(end: TurnEnd, cause: Option<StopCause>, detail: String) -> TurnEndInfo {
@@ -60,7 +67,7 @@ pub fn classify_result_event(event: &Value) -> TurnEndInfo {
         ended(TurnEnd::MaxTurnRequests, None, text)
     } else if MAX_TOKENS.is_match(&text) {
         ended(TurnEnd::MaxTokens, None, text)
-    } else if REFUSAL.is_match(&text) {
+    } else if is_refusal(&text) {
         ended(TurnEnd::Refusal, None, text)
     } else if event["terminal_reason"] == "api_error" && is_api_down_status(&event["api_error_status"]) {
         ended(TurnEnd::Error, Some(StopCause::ApiUnavailable), text)
@@ -93,7 +100,7 @@ pub fn classify_turn_error(message: &str, fallback: Option<StopCause>) -> TurnEn
         ended(TurnEnd::MaxTokens, None, msg)
     } else if MAX_TURNS.is_match(message) {
         ended(TurnEnd::MaxTurnRequests, None, msg)
-    } else if REFUSAL.is_match(message) {
+    } else if is_refusal(message) {
         ended(TurnEnd::Refusal, None, msg)
     } else if RATE_LIMIT.is_match(message) || CREDIT_EXHAUSTED.is_match(message) || BILLING_FAILED.is_match(message) {
         ended(TurnEnd::Error, Some(StopCause::RateLimit), msg)
@@ -146,5 +153,32 @@ pub fn describe_turn_end(info: &TurnEndInfo) -> &'static str {
             Some(C::BrokerDied) => "Si è fermato il processo che ospitava l'agente (ai-bridge)",
             _ => "Turno finito in errore",
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A network that refuses the connection sent the card to review as if the model had said no.
+    /// @covers KANBAN-REFUSAL-01
+    #[test]
+    fn a_refused_connection_is_no_refusal_of_the_model() {
+        for text in [
+            "connection refused",
+            "API Error: Connection refused (os error 61)",
+            "connect ECONNREFUSED 127.0.0.1:3391: the connection was refused",
+            "127.0.0.1 refused to connect",
+            "The server refused the connection",
+            "No connection could be made because the target machine actively refused it. (os error 10061)",
+        ] {
+            assert_eq!(classify_turn_error(text, None).end, TurnEnd::Error, "{text}");
+            let event = json!({ "subtype": "error_during_execution", "is_error": true, "errors": [text] });
+            assert_eq!(classify_result_event(&event).end, TurnEnd::Error, "{text}");
+        }
+        for text in ["The model refused this request", "stop_reason: refusal", "declined to answer", "connection refused, then the model refused the request"] {
+            assert_eq!(classify_turn_error(text, None).end, TurnEnd::Refusal, "{text}");
+        }
     }
 }

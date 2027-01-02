@@ -102,18 +102,3 @@ fn an_evidence_folder_that_is_a_link_is_left_alone() {
     .expect("scan");
     assert_eq!(files.own.len(), 2);
 }
-
-/// What a chat wrote in a loose folder of `media/` leaves by the one road that asks who
-/// else uses it (WORKTREE-25): "Delete forever" does not ask, so it does not take it.
-#[test]
-fn what_a_chat_wrote_in_a_loose_folder_is_not_among_its_files() {
-    let files = scan_of("loose", &[], |root| {
-        let dir = root.join("media/takes");
-        std::fs::create_dir_all(&dir).expect("folder");
-        std::fs::write(dir.join("render.mov"), "x").expect("file");
-        std::fs::write(dir.join(".topics-owners"), "chat-evidence/gone\t0\t9999999999999\n").expect("owners");
-    })
-    .expect("scan");
-    let own = names(&files.own);
-    assert!(!own.contains(&"render.mov".to_string()) && own.len() == 2, "{own:?}");
-}

@@ -14,6 +14,7 @@ import type { ReactElement } from 'react';
 import { mount } from '../test/reactHarness';
 import { attentionActions, useAttentionStore } from './attention';
 import { derivePhaseTerminals, signalsActions, activeAgentRowsFrom, useSignalsStore } from './signals';
+import { openTurnTopics } from './openTurns';
 import { TopicsProvider } from '../contexts/TopicsContext';
 import { ProjectStreamingSpinner, TerminalStreamingSpinner } from '../components/Layout/StreamingIndicator';
 import type { TerminalSessionInfo } from '../types';
@@ -59,7 +60,7 @@ describe('a terminal waiting on its background task', () => {
     const sig = useSignalsStore.getState();
     const menu = activeAgentRowsFrom([term], {}, {
       active: sig.claudePhaseActiveTermIds, resting: sig.claudePhaseRestingTermIds, busy: sig.terminalBusyIds,
-      liveStream: sig.liveStreamTopics, hydratedStream: sig.hydratedStreamTopics, attention: useAttentionStore.getState().rows,
+      turns: openTurnTopics(sig), attention: useAttentionStore.getState().rows,
     });
     expect({ working: menu.working.map((r) => r.id), finished: menu.finished.map((r) => r.id) }).toEqual({ working: ['S'], finished: [] });
   });

@@ -411,6 +411,11 @@ fn image_refs(history: &[Value]) -> Vec<(usize, usize, usize, usize)> {
     refs
 }
 
+/// The message of the oldest live image, for `cache::mark_before`.
+pub fn oldest_message(history: &[Value]) -> Option<usize> {
+    image_refs(history).first().map(|r| r.0)
+}
+
 fn replace_blocks(history: &mut [Value], targets: &HashSet<(usize, usize)>) {
     for &(mi, bi) in targets {
         let seen = was_sent(history, mi);
@@ -491,6 +496,64 @@ mod tests {
         assert!(h[20]["content"][0]["content"].is_array());
         let left = image_refs(&h).iter().map(|r| r.2).sum::<usize>();
         assert_eq!(left, 10);
+    }
+
+    /// What the API can read back: a mark finds an entry an earlier request
+    /// wrote at one of the 20 blocks behind it, over an identical prefix.
+    fn messages_read_back(history: &[Value], written: &mut HashSet<String>) -> usize {
+        let mut prefixes: Vec<(usize, String, bool)> = Vec::new();
+        let mut so_far = String::new();
+        for (mi, m) in history.iter().enumerate() {
+            for b in m["content"].as_array().unwrap() {
+                let mut bare = b.clone();
+                let marked = bare.as_object_mut().unwrap().shift_remove("cache_control").is_some();
+                so_far.push_str(&format!("{}{bare}", m["role"]));
+                prefixes.push((mi + 1, so_far.clone(), marked));
+            }
+        }
+        let marks: Vec<usize> = (0..prefixes.len()).filter(|i| prefixes[*i].2).collect();
+        let hit = marks.iter().filter_map(|&i| (i.saturating_sub(20)..=i).rev().find(|&j| written.contains(&prefixes[j].1))).max();
+        written.extend(marks.iter().map(|&i| prefixes[i].1.clone()));
+        hit.map_or(0, |i| prefixes[i].0)
+    }
+
+    /// One request as `turn.rs` prepares it.
+    fn request(history: &mut [Value], fourth_mark: bool) {
+        let oldest = oldest_message(history);
+        enforce_budget(history);
+        crate::cache::mark_history(history);
+        if fourth_mark {
+            crate::cache::mark_before(history, oldest);
+        }
+    }
+
+    /// Thirty rounds of plain work, then one image a round, up to the request
+    /// that prunes a second time. What each request read back of its messages.
+    fn rounds_with_images(fourth_mark: bool) -> Vec<usize> {
+        let mut history = vec![json!({"role":"user","content":[{"type":"text","text":"go"}]})];
+        let (mut written, mut read) = (HashSet::new(), Vec::new());
+        for i in 0..63 {
+            request(&mut history, fourth_mark);
+            read.push(messages_read_back(&history, &mut written));
+            history.push(json!({"role":"assistant","content":[{"type":"tool_use","id":format!("t{i}"),"name":"read_file","input":{}}]}));
+            history.push(match i {
+                0..30 => json!({"role":"user","content":[{"type":"tool_result","tool_use_id":format!("t{i}"),"content":"text"}]}),
+                _ => history_with(1).remove(0),
+            });
+        }
+        read
+    }
+
+    /// The defect: the request that prunes reads back no message, not even those
+    /// before the first image, because no mark is left near them. The fourth
+    /// mark reads back all that precedes the oldest image, at every prune.
+    #[test]
+    fn a_prune_reads_back_all_that_precedes_the_oldest_image() {
+        let without = rounds_with_images(false);
+        assert_eq!((without[50], without[51], without[62]), (99, 0, 0), "{without:?}");
+        let with = rounds_with_images(true);
+        assert_eq!((with[50], with[51], with[62]), (99, 61, 83), "{with:?}");
+        assert!(with.iter().zip(&without).all(|(a, b)| a >= b), "never worse than before");
     }
 
     #[test]

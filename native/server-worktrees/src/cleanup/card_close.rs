@@ -3,7 +3,6 @@
 //! and within a minute its checkouts and its evidence folder are in the Trash, or
 //! the card says why one stayed. An archived chat's evidence folder takes the same
 //! road (WORKTREE-23): whoever archives a chat tells [`CardCloser::close_chat`].
-//! So do the loose folders of `media/` that the card or chat wrote (`loose_folders.rs`).
 //!
 //! A checkout goes only when the one rule of `saved.rs` finds nothing to lose, with
 //! one fact the timed roads do not have: the card's own chats are over.
@@ -15,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use topics_server_core::chat_evidence::{chat_attachments_dir, chat_evidence_dir, sessions_writing_into};
 use topics_server_core::rusqlite::{self, OptionalExtension};
-use topics_server_core::{js, media_owner, Db};
+use topics_server_core::{js, Db};
 
-use super::card_evidence::{card_attachments_dir, card_evidence_dir, remove_card_evidence};
+use super::card_evidence::{card_attachments_dir, card_evidence_dir, leave_marked, remove_card_evidence, LEFT_ONCE};
 use super::chat_evidence::keep_shown_evidence;
 use super::disk::{canonical_text, exists, inside};
 use super::gate::{CleanupGate, CleanupRoad, GateOptions, TrashDoor};
@@ -28,10 +27,6 @@ use crate::ports::{NoteKind, RunnerPorts, StoredRow, WorktreePorts};
 
 /// What tells a chat from a card in the line: a card's id never carries it.
 const CHAT: &str = "chat:";
-fn chat_owner(topic_id: &str) -> String {
-    format!("chat-evidence/{topic_id}")
-}
-
 /// Why a folder stays when the question about the card's turn got no answer.
 const UNANSWERED: &str = "il dispatcher non ha risposto, non si sa se un turno dell'agente è in corso";
 
@@ -74,13 +69,13 @@ struct Line {
 }
 
 pub struct CardCloser {
-    pub(super) host: Arc<dyn RunnerPorts>,
-    pub(super) db: Db,
-    pub(super) data_dir: PathBuf,
+    host: Arc<dyn RunnerPorts>,
+    db: Db,
+    data_dir: PathBuf,
     /// A second root that may still hold evidence folders.
     former_dir: OnceLock<PathBuf>,
-    pub(super) gate: CleanupGate,
-    pub(super) trash: Option<TrashDoor>,
+    gate: CleanupGate,
+    trash: Option<TrashDoor>,
     waits: CloseWaits,
     line: Mutex<Line>,
     more: Condvar,
@@ -118,7 +113,7 @@ impl CardCloser {
     }
 
     /// The current root first: stored paths are rewritten by their tail, and its files are the ones that open.
-    pub(super) fn roots(&self) -> impl Iterator<Item = &Path> {
+    fn roots(&self) -> impl Iterator<Item = &Path> {
         std::iter::once(self.data_dir.as_path()).chain(self.former_dir.get().map(PathBuf::as_path))
     }
 
@@ -135,8 +130,7 @@ impl CardCloser {
     /// The chat was archived: its evidence folder goes. Returns at once and never
     /// fails the archive.
     pub fn close_chat(self: &Arc<Self>, topic_id: &str) {
-        let has_folder = |root: &Path| chat_evidence_dir(root, topic_id).exists() || !media_owner::folders_of(&root.join("media"), &chat_owner(topic_id)).is_empty();
-        if !topic_id.is_empty() && self.roots().any(has_folder) {
+        if !topic_id.is_empty() && self.roots().any(|root| chat_evidence_dir(root, topic_id).exists()) {
             self.queue(&format!("{CHAT}{topic_id}"));
         }
     }
@@ -157,11 +151,13 @@ impl CardCloser {
     }
 
     /// The evidence folders of cards closed and chats archived while the server was
-    /// down. The folder of an open card or chat is left alone by the turn itself.
+    /// down. The folder of an open card or chat is left alone by the turn itself, and one
+    /// that a person took out of the Trash by its mark.
     pub fn close_leftovers(self: &Arc<Self>) {
         let ids = |of_any: PathBuf| -> Vec<String> {
             let Some(names) = of_any.parent().and_then(|root| std::fs::read_dir(root).ok()) else { return Vec::new() };
-            names.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
+            let left_over = names.flatten().filter(|entry| !entry.path().join(LEFT_ONCE).exists());
+            left_over.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect()
         };
         for root in self.roots() {
             for id in ids(card_evidence_dir(root, "any")) {
@@ -169,15 +165,6 @@ impl CardCloser {
             }
             for id in ids(chat_evidence_dir(root, "any")) {
                 self.close_chat(&id);
-            }
-            for folder in media_owner::loose_folders(&root.join("media")) {
-                for owner in media_owner::owners(&folder).unwrap_or_default() {
-                    match owner.key.split_once('/') {
-                        Some(("card-evidence", id)) => self.close(id),
-                        Some(("chat-evidence", id)) => self.close_chat(id),
-                        _ => {}
-                    }
-                }
             }
         }
     }
@@ -246,7 +233,7 @@ impl CardCloser {
     }
 
     /// A read that fails is a card nobody can call closed.
-    pub(super) fn is_closed(&self, task_id: &str) -> bool {
+    fn is_closed(&self, task_id: &str) -> bool {
         let row = self.db.read_blocking(|c| {
             c.query_row("SELECT status, COALESCE(archived, 0) FROM tasks WHERE id = ?", [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).optional()
         });
@@ -273,7 +260,7 @@ impl CardCloser {
     }
 
     /// The sessions of the card's chat and of each attempt's.
-    pub(super) fn chats_of(&self, task_id: &str) -> Result<Vec<String>, String> {
+    fn chats_of(&self, task_id: &str) -> Result<Vec<String>, String> {
         let sql = "SELECT session_key FROM topics WHERE session_key IS NOT NULL AND id IN (
              SELECT assigned_topic_id FROM tasks WHERE id = ?1 UNION SELECT topic_id FROM task_attempts WHERE task_id = ?1)";
         self.db
@@ -282,7 +269,7 @@ impl CardCloser {
     }
 
     /// A terminal, a script or a session at work in the folder.
-    pub(super) fn held(&self, path: &str) -> Option<String> {
+    fn held(&self, path: &str) -> Option<String> {
         let canonical = canonical_text(path);
         let within = |dir: &str| inside(dir, path) || inside(dir, &canonical);
         if subagent_cwds(&self.db).iter().chain(&self.host.live_cwds()).any(|cwd| !cwd.is_empty() && within(cwd)) {
@@ -340,7 +327,7 @@ impl CardCloser {
         }
     }
 
-    pub(super) fn process_inside(&self, path: &str) -> Option<String> {
+    fn process_inside(&self, path: &str) -> Option<String> {
         let canonical = canonical_text(path);
         match self.host.read_open_paths() {
             Err(unread) => Some(format!("processi non leggibili: {unread}")),
@@ -369,7 +356,7 @@ impl CardCloser {
         })
     }
 
-    pub(super) fn is_archived_chat(&self, topic_id: &str) -> bool {
+    fn is_archived_chat(&self, topic_id: &str) -> bool {
         let row = self.db.read_blocking(|c| {
             c.query_row("SELECT COALESCE(archived, 0) FROM topics WHERE id = ?", [topic_id], |r| r.get::<_, i64>(0)).optional()
         });
@@ -410,14 +397,7 @@ impl CardCloser {
         kept.into_iter().next()
     }
 
-    /// The chat's evidence folder and the loose ones it wrote.
     fn clean_chat_under(&self, root: &Path, topic_id: &str) -> Option<String> {
-        let evidence = self.clean_chat_evidence(root, topic_id);
-        let loose = self.clean_loose(root, &chat_owner(topic_id), &|| self.chat_taken_back(topic_id));
-        evidence.or_else(|| loose.into_iter().next().map(|(_, why)| why))
-    }
-
-    fn clean_chat_evidence(&self, root: &Path, topic_id: &str) -> Option<String> {
         let dir = chat_evidence_dir(root, topic_id);
         if !dir.exists() {
             return None;
@@ -437,11 +417,7 @@ impl CardCloser {
             if let Some(why) = keep_shown_evidence(&self.db, topic_id, &dir, &attachments, &|| self.chat_taken_back(topic_id)) {
                 return Some(why);
             }
-            match trash(&dir) {
-                Err(error) => Some(format!("Cestino: {error}")),
-                Ok(()) if dir.exists() => Some("Cestino: la cartella è ancora lì".into()),
-                Ok(()) => None,
-            }
+            leave_marked(&dir, trash)
         });
         self.gate.report(&[], &[]);
         kept
@@ -469,9 +445,6 @@ impl CardCloser {
         // The evidence outlives a checkout that stayed: whoever picks the work up may need it.
         if kept.is_empty() {
             for root in self.roots() {
-                for (folder, why) in self.clean_loose(root, &format!("card-evidence/{task_id}"), &|| self.taken_back(task_id)) {
-                    kept.push(format!("la cartella `{}` resta: {why}", folder.display()));
-                }
                 let dir = card_evidence_dir(root, task_id);
                 if !dir.exists() {
                     continue;

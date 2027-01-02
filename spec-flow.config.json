@@ -5,6 +5,7 @@
   "videosDir": "videos",
   "videosIndex": "videos/INDEX.md",
   "outHtml": "uat.html",
+  "measuresFile": "bench/sessions.json",
   "actors": {
     "developer": {
       "label": "Developer",

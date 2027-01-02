@@ -41,6 +41,42 @@ fn names(port: &FakePort) -> Vec<String> {
     port.recorded().iter().map(|e| e[0].as_str().unwrap_or("").to_string()).collect()
 }
 
+/// The CLI opened a turn by itself, and before its stream was there to see a restart's pick-up
+/// of the same turn came in: two streams on one row.
+/// @covers TIMEDOUT-03
+#[test]
+fn a_woken_turn_holds_its_chat_until_it_is_there_to_see() {
+    let provider = json!({ "name": "claude-code", "streaming": true, "canReattach": true });
+    let port = FakePort::new(world(json!({ "providers": { "claude-code": provider }, "provider": provider })));
+    let state = IntakeState::default();
+    let of_mode = |mode: &str| request(json!({ "sessionKey": "topic:t1", "messages": [], "mode": mode, "provider": "claude-code" }));
+    let woken = intake(&port, &state, of_mode("woken"));
+    assert!(state.room.is_opening("topic:t1"), "{woken:?}");
+    let (status, answer) = answered(intake(&port, &state, of_mode("reattach")));
+    assert_eq!((status, answer["code"].as_str()), (409, Some("stream_in_flight")));
+    drop(woken);
+    assert!(!state.room.is_opening("topic:t1"), "the chat stays taken");
+}
+
+/// The other way round: the wake came in while a restart's pick-up was opening, and went on all
+/// the same.
+/// @covers TIMEDOUT-03
+#[test]
+fn a_wake_does_not_open_a_second_stream_beside_a_pick_up_that_is_opening() {
+    let provider = json!({ "name": "claude-code", "streaming": true, "canReattach": true });
+    let port = FakePort::new(world(json!({ "providers": { "claude-code": provider }, "provider": provider })));
+    let state = IntakeState::default();
+    let of_mode = |mode: &str| request(json!({ "sessionKey": "topic:t1", "messages": [], "mode": mode, "provider": "claude-code" }));
+    let picked_up = intake(&port, &state, of_mode("reattach"));
+    assert!(state.room.is_opening("topic:t1"), "{picked_up:?}");
+    let (status, answer) = answered(intake(&port, &state, of_mode("woken")));
+    assert_eq!((status, answer["code"].as_str()), (409, Some("stream_in_flight")));
+    assert!(state.room.is_opening("topic:t1"), "the refused wake freed a chat it did not hold");
+    drop(picked_up);
+    let woken = intake(&port, &state, of_mode("woken"));
+    assert!(matches!(woken, Outcome::Proceed(_)), "the chat is free again: {woken:?}");
+}
+
 #[test]
 fn holds_leave_no_row() {
     for (extra, code) in [

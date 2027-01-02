@@ -1,0 +1,106 @@
+{
+  "tables": [
+    {
+      "key": "session-replay",
+      "title": "Controllo istantaneo delle sessioni",
+      "note": "Tre sessioni vere rigiocate sul server di Topics con un modello finto: quanto Topics invia, quanto la cache trattiene, quanto tempo aggiunge. Non misura la qualità delle risposte: qui un modello non c'è. I token sono caratteri diviso 3,5. Claude Code rigioca la stessa sessione della chat.",
+      "columns": [
+        {
+          "key": "first",
+          "label": "Prima richiesta",
+          "unit": "tokens",
+          "better": "lower"
+        },
+        {
+          "key": "input",
+          "label": "Token inviati",
+          "unit": "tokens",
+          "better": "lower"
+        },
+        {
+          "key": "uncached",
+          "label": "Fuori cache",
+          "unit": "tokens",
+          "better": "lower"
+        },
+        {
+          "key": "cache",
+          "label": "Letti dalla cache",
+          "unit": "pct",
+          "better": "higher"
+        },
+        {
+          "key": "start",
+          "label": "Avvio",
+          "unit": "ms",
+          "better": "lower"
+        },
+        {
+          "key": "step",
+          "label": "Tra un passo e l'altro",
+          "unit": "ms",
+          "better": "lower"
+        }
+      ],
+      "rows": [
+        {
+          "key": "card",
+          "label": "Card"
+        },
+        {
+          "key": "chat",
+          "label": "Chat"
+        },
+        {
+          "key": "channel",
+          "label": "Canale"
+        },
+        {
+          "key": "claude-code",
+          "label": "Claude Code",
+          "reference": true
+        }
+      ],
+      "runs": [
+        {
+          "at": "2026-12-31",
+          "note": "Prima misura, sulla macchina di GitHub",
+          "values": {
+            "card": {
+              "first": 19879,
+              "input": 802762,
+              "uncached": 34943,
+              "cache": 95.6,
+              "start": 6169,
+              "step": 32
+            },
+            "chat": {
+              "first": 15643,
+              "input": 2230837,
+              "uncached": 51098,
+              "cache": 97.7,
+              "start": 24,
+              "step": 32
+            },
+            "channel": {
+              "first": 34827,
+              "input": 2240342,
+              "uncached": 64109,
+              "cache": 97.1,
+              "start": 24,
+              "step": 33
+            },
+            "claude-code": {
+              "first": 13978,
+              "input": 2239731,
+              "uncached": 50946,
+              "cache": 97.7,
+              "start": 143,
+              "step": 16
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

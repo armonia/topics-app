@@ -69,9 +69,14 @@ export function hasLoadedBoardTasks(): boolean {
 }
 
 /** Publish changed rows immediately. A repeated feed keeps its identities, so
- * subscribers and the first-frame cache pay only for real changes. */
+ * subscribers and the first-frame cache pay only for real changes. Matched by
+ * id, not by place: one new card on top is not a change to every card under it. */
 export function setBoardTasks(next: readonly BoardTask[]): void {
-  const reconciled = next.map((row, i) => sameJsonValue(tasks[i], row) ? tasks[i] : row);
+  const held = new Map(tasks.map((row) => [row.id, row]));
+  const reconciled = next.map((row) => {
+    const own = held.get(row.id);
+    return own && sameJsonValue(own, row) ? own : row;
+  });
   const unchanged = reconciled.length === tasks.length && reconciled.every((row, i) => row === tasks[i]);
   // IDENTICAL ROWS ARE STILL AN ANSWER. The bail-out exists so a repeated feed
   // does not redraw and does not rewrite the cache; what it must not also
