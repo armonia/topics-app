@@ -177,7 +177,7 @@ impl CardCloser {
         Ok(all)
     }
 
-    /// A project or a chat works in it, or the machine starts something from it.
+    /// A project or a chat works in it, or the machine or the scheduler starts something from it.
     fn in_use_elsewhere(&self, folder: &Path) -> bool {
         let path = folder.to_string_lossy();
         let paths = self.db.read_blocking(|c| {
@@ -195,6 +195,26 @@ impl CardCloser {
             return true;
         }
         let needle = format!("media/{}", folder.file_name().unwrap_or_default().to_string_lossy());
+        // A scheduled command is started by the machine too.
+        let scheduled = self.db.read_blocking(|c| {
+            let has: bool = c.query_row("SELECT COUNT(*) > 0 FROM pragma_table_info('scheduled_jobs') WHERE name = 'action_json'", [], |r| r.get(0))?;
+            if !has {
+                return Ok(Vec::new());
+            }
+            let mut statement = c.prepare("SELECT action_json FROM scheduled_jobs WHERE deleted_at IS NULL")?;
+            let all = statement.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>();
+            all
+        });
+        let runs_it = |action: &String| {
+            serde_json::from_str::<Value>(action).is_ok_and(|job| {
+                let mut said = String::new();
+                strings(&job, &mut said);
+                job["kind"] == "command" && said.contains(&needle)
+            })
+        };
+        if !scheduled.is_ok_and(|all| !all.iter().any(runs_it)) {
+            return true;
+        }
         let agents = std::fs::read_dir(dirs::home().join("Library/LaunchAgents"));
         agents.into_iter().flatten().flatten().any(|plist| {
             // A binary one writes accented strings in two bytes per letter.

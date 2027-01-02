@@ -591,3 +591,46 @@ fn a_closed_card_loses_the_loose_folder_its_chat_wrote() {
     until(|| !folder.exists());
     assert!(!folder.exists(), "{:?}", host.taken());
 }
+
+/// @covers WORKTREE-25
+///
+/// What is still to run or to be sent holds what it names; a command job holds
+/// the whole folder, since its script reads files nobody names.
+#[test]
+fn an_archived_chat_keeps_what_scheduled_work_and_waiting_messages_name() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    b.sql(
+        "ALTER TABLE tasks ADD COLUMN bar TEXT;
+         CREATE TABLE scheduled_jobs (action_json TEXT, deleted_at TEXT);
+         CREATE TABLE local_waits (target TEXT);
+         CREATE TABLE waiting_messages (text TEXT, body TEXT);",
+    );
+    let media = b.base.join("data/media");
+    let file = |path: &str| media.join(path);
+    let m = text(&media);
+    turn(&b, "kg", &format!("render {m}/takes {m}/nightly"), "done");
+    let named = ["takes/prompted.png", "takes/watched.log.bin", "takes/bar.png", "takes/queued.png", "takes/queued.mp4"];
+    for path in named.iter().chain(&["takes/frame.png", "nightly/run.sh", "nightly/input.png"]) {
+        write(&file(path), "x");
+    }
+    let db = Connection::open(b.base.join("topics.db")).expect("db");
+    let job = |action: Value| db.execute("INSERT INTO scheduled_jobs (action_json) VALUES (?1)", [action.to_string()]).expect("job");
+    job(json!({ "kind": "agent", "prompt": format!("Compare with {}", text(&file(named[0]))) }));
+    job(json!({ "kind": "command", "argv": ["sh", text(&file("nightly/run.sh"))] }));
+    db.execute("INSERT INTO local_waits VALUES (?1)", [text(&file(named[1]))]).expect("wait");
+    db.execute("UPDATE tasks SET bar = ?1", [format!("Matches {}", text(&file(named[2])))]).expect("bar");
+    db.execute("INSERT INTO waiting_messages VALUES (?1, ?2)", [text(&file(named[3])), json!({ "media": [text(&file(named[4]))] }).to_string()]).expect("queued");
+    let host = Arc::new(b.host(json!({})));
+    let closer = b.closer(&host);
+    assert_eq!(closer.claim_written("kg"), None);
+
+    b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
+    closer.close_chat("gone");
+    until(|| !file("takes/frame.png").exists());
+
+    assert!(!file("takes/frame.png").exists(), "{:?}", host.taken());
+    for kept in named.into_iter().chain(["nightly/run.sh", "nightly/input.png"]) {
+        assert!(file(kept).exists(), "{kept}");
+    }
+}

@@ -6,7 +6,8 @@ into it SHALL NOT make it the chat's. When the owner is archived or closed the s
 written there since the owner first wrote, and the whole folder when nothing of it stays. It SHALL leave in place, with
 no path rewritten: what a writer showed or attached, text and prompt files, what another chat or card cites, what those
 link, what was there before the first owner wrote, a folder that another open chat or card also writes or uses in a command, and one that a
-project, a running process or a launch agent uses. "Delete forever" SHALL count among the files of a chat what it wrote
+project, a running process, a launch agent or a scheduled command uses. A file named by a scheduled job, a local
+wait, the bar of a card or a waiting message SHALL stay. "Delete forever" SHALL count among the files of a chat what it wrote
 in a folder it alone owns. A chat whose folders weigh a gigabyte or more SHALL be told their weight with its evidence
 folder.
 
@@ -18,3 +19,7 @@ folder.
 #### Scenario: Closing the card takes it too
 - **WHEN** the chat of an open card writes into such a folder and the card closes
 - **THEN** the folder SHALL be gone
+
+#### Scenario: Scheduled work keeps what it uses
+- **WHEN** a scheduled command runs a script of such a folder and the chat that wrote it is archived
+- **THEN** the whole folder SHALL still be on disk
