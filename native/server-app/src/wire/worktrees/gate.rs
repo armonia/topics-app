@@ -133,6 +133,17 @@ pub fn restore_own_folder(id: &str) -> Result<Option<PathBuf>, String> {
     wt::restore_own_trash(&wt::own_trash_dir(&process_env), id, js::now_ms())
 }
 
+/// Deletes for good an entry of `dir` that waits for a person. One that something else keeps
+/// (its card is open, its commit cannot be asked about) stays, whoever asks.
+pub fn delete_own_folder(db: &Db, dir: &Path, id: &str) -> Result<bool, String> {
+    let Some((_, entry)) = wt::own_trash_entries(dir).into_iter().find(|(_, entry)| entry.id == id) else { return Ok(false) };
+    match wt::why_entry_stays(db, dir, &entry, js::now_ms(), &wt::SavedMemo::default()) {
+        Some(held) if held.by == wt::OwnTrashKeptBy::Files => wt::delete_own_trash(dir, id),
+        Some(held) => Err(format!("la cartella resta: {}", held.why)),
+        None => Err("questa cartella non aspetta una decisione: Topics la elimina a suo tempo".into()),
+    }
+}
+
 /// Why a folder stays because a person has just taken it back from there.
 pub fn given_back(path: &Path) -> Option<String> {
     wt::given_back(&wt::own_trash_dir(&process_env), path, js::now_ms())

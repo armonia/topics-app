@@ -345,6 +345,22 @@ fn finish_deletions(dir: &Path) {
     }
 }
 
+/// Out of the list in one step, then off the disk: a deletion cut short must not leave half a
+/// folder listed as a whole one. Windows refuses the step while a file inside is open, and the
+/// entry is then whole. `commit`: the ref that held its commit goes too.
+pub(super) fn take_away(dir: &Path, entry: &OwnTrashEntry, commit: bool) -> std::io::Result<()> {
+    let leaving = dir.join(format!("{}{LEAVING}", entry.id));
+    fs::rename(dir.join(&entry.id), &leaving)?;
+    if let (true, Some(repo), Some(_)) = (commit, &entry.repo, &entry.head) {
+        git(Path::new(repo), &["update-ref", "-d", &trash_ref(&entry.id)]);
+    }
+    // A link inside is unlinked, never followed. What is left, the next round finishes.
+    if let Err(error) = fs::remove_dir_all(&leaving) {
+        eprintln!("[topics-trash] {} is not all deleted yet: {error}", entry.id);
+    }
+    Ok(())
+}
+
 /// Deletes for good the entries whose time is over and says how many went. A time
 /// in the future (a clock set back) waits; a disk nobody can measure is not short.
 /// `clock`: nothing goes while it holds. `kept`: why an entry stays all the same.
@@ -379,20 +395,9 @@ pub fn expire_own_trash(
             continue;
         }
         let _turn = own_trash_turn();
-        let at = dir.join(&entry.id);
-        let leaving = dir.join(format!("{}{LEAVING}", entry.id));
-        // In one step, before a single file goes: a deletion cut short must not leave half a
-        // folder listed as a whole one. Windows refuses it while a file inside is open.
-        if let Err(error) = fs::rename(&at, &leaving) {
+        if let Err(error) = take_away(dir, &entry, true) {
             eprintln!("[topics-trash] {} could not be taken out to be deleted: {error}", entry.id);
             continue;
-        }
-        if let (Some(repo), Some(_)) = (&entry.repo, &entry.head) {
-            git(Path::new(repo), &["update-ref", "-d", &trash_ref(&entry.id)]);
-        }
-        // A link inside is unlinked, never followed. What is left, the next round finishes.
-        if let Err(error) = fs::remove_dir_all(&leaving) {
-            eprintln!("[topics-trash] {} is not all deleted yet: {error}", entry.id);
         }
         println!("[topics-trash] deleted {} ({}), there since {}", entry.from, entry.id, entry.at);
         gone += 1;

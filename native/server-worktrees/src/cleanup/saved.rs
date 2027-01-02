@@ -445,11 +445,20 @@ pub fn nested_repository_inside(dir: &Path, until: Instant) -> std::io::Result<O
     repository_under(dir, false, Some(until))
 }
 
+/// A repository with no `.git` of its own: a bare one.
+fn bare_repository(dir: &Path) -> bool {
+    dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir()
+}
+
+pub(super) fn is_repository(dir: &Path) -> bool {
+    fs::symlink_metadata(dir.join(".git")).is_ok() || bare_repository(dir)
+}
+
 fn repository_under(dir: &Path, itself: bool, until: Option<Instant>) -> std::io::Result<Option<String>> {
     if until.is_some_and(|until| Instant::now() >= until) {
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "la cartella non si è letta in tempo"));
     }
-    if itself && dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
+    if itself && bare_repository(dir) {
         return Ok(Some(format!("contiene un repository git: {}", dir.display())));
     }
     for entry in fs::read_dir(dir)? {

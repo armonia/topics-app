@@ -442,6 +442,16 @@ its branch when that still points at its commit and git gives it (no other check
 on the commit; with the project's folder no longer there it SHALL come back as it is, unregistered; the restore SHALL refuse when
 something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
 A restore and a round that deletes SHALL NOT run on an entry together.
+An entry that stays for what only it holds (`keptBy: files`), a file that came later included, SHALL be deletable by a person, and by nobody
+else: `POST /api/removed-folders/{id}/delete` SHALL take a signature of the person over that very request, and
+with no key registered SHALL refuse everybody: the mark of the interface is a header any process can write. It
+SHALL refuse before it says whether the folder is there; it SHALL refuse a folder kept by anything else
+(an open card, a commit nobody can ask about) and one that goes by itself. Before that gesture the person SHALL
+have been shown what would be lost: `GET /api/removed-folders/{id}/inside` SHALL give the files its commit does
+not have or has otherwise, ten by name (the repositories first, each as one, then the heaviest), how many they are and what they weigh,
+nothing that can be rebuilt; with no project to ask (`toldByGit` false) every file SHALL count. When that
+cannot be read there SHALL be no question and no deletion. A commit no branch has SHALL keep its ref: the
+person was shown files, and it stays in the project.
 What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
 for 7 days the door into Topics' own Trash SHALL refuse that folder before touching any file of it, saying
 who took it back and when: the rounds take up finished work again. Every gate of the cleanup SHALL ask this
@@ -610,6 +620,15 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **AND** a `node_modules` it filled again SHALL hold nothing, nor a link made or removed elsewhere; once the file is gone the folder SHALL go in time
 
 > Tests: `native/server-worktrees/tests/own_trash_late.rs`, `work_that_arrives_after_the_folder_went_in_keeps_it`.
+
+#### Scenario: a person deletes a folder that waits for them
+- **GIVEN** an entry kept for an ignored `out/` with a video and a repository, on a commit no branch has
+- **WHEN** its owner presses «Elimina» in the settings
+- **THEN** the question SHALL name the repository and then the heaviest files, say how many they are and what they weigh, and that the commits of the repository go with it
+- **AND** once confirmed the folder SHALL be gone and the commit SHALL still be in the project
+- **AND** the same request from an agent, or with no signature, SHALL answer 403 and delete nothing; for an entry whose card is open, or that goes in time, 409
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `what_waits_for_a_person_names_what_git_does_not_have`, `a_person_deletes_the_files_they_were_shown_and_never_a_commit`; `native/server-app/src/wire/worktrees/gate/removed_folders.rs`, `only_a_signed_person_deletes_a_folder_and_only_one_that_waits_for_them`; `tests/contract/person-routes.test.ts`; `tests/e2e/settings-removed-folders.spec.ts`.
 
 #### Scenario: a full disk and a clock put ahead by less than a day
 - **GIVEN** an entry an hour old on a full disk, and the clock put 23 hours ahead
