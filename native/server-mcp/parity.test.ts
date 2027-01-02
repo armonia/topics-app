@@ -740,7 +740,9 @@ describe("the gateway", () => {
   test("what a CLI session is given", async () => {
     for (const dir of [bunDir, join(root, "no-gateway")]) {
       for (const home of [topicsHome, root]) {
-        expect(await driver.ask({ op: "gatewaySpec", baseUrl: "http://h//", appData: dir, topicsHome: home })).toEqual(recorded.take(`gatewaySpec ${dir.slice(root.length)} ${home.slice(root.length)}`));
+        const spec = await driver.ask({ op: "gatewaySpec", baseUrl: "http://h//", appData: dir, topicsHome: home });
+        // The token read from the disk goes by its name too, as in the recorded case.
+        expect(JSON.parse(JSON.stringify(spec), (_, value) => FAKES[value] ?? value)).toEqual(recorded.take(`gatewaySpec ${dir.slice(root.length)} ${home.slice(root.length)}`));
       }
     }
   });
