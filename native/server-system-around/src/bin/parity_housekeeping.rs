@@ -362,11 +362,9 @@ fn run(op: &str, a: &Value) -> Result<Value, String> {
             })
         }
         "logDays" => json!(retention::log_retention_days(a["raw"].as_str())),
-        "mediaDays" => json!(retention::media_retention_days(a["raw"].as_str())),
         "expiredFiles" => {
             let files: Vec<retention::FileStat> = a["files"].as_array().into_iter().flatten().map(|f| retention::FileStat { id: text(&f["id"]).into(), mtime_ms: num(&f["mtimeMs"]) }).collect();
-            let f = if a["media"] == json!(true) { retention::expired_media_files } else { retention::expired_log_files };
-            json!(f(&files, num(&a["now"]), num(&a["days"])))
+            json!(retention::expired_log_files(&files, num(&a["now"]), num(&a["days"])))
         }
         "mtimes" => json!(retention::file_mtimes(&strings(&a["paths"])).map_err(err)?.iter().map(|f| json!({ "id": f.id, "mtimeMs": f.mtime_ms })).collect::<Vec<_>>()),
         "stateFile" => json!(state::read_json_state_file(&path(&a["file"]), "test", int(&a["now"]))),

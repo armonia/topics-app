@@ -76,7 +76,7 @@ static HEAVY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static LIGHT: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
-        r"(^|[^A-Za-z0-9_.-])(tsc|tsgo|eslint|knip){END}|(pnpm|npm|yarn|bun)\s+(run\s+)?(typecheck|type-check|lint|knip|check:deadcode)([:\s;&|)`]|$)"
+        r"(^|[^A-Za-z0-9_.-])(tsc|tsgo|eslint|knip){END}|(pnpm|npm|yarn|bun)\s+(run\s+)?(typecheck|type-check|lint|knip|check:deadcode|gates)([:\s;&|)`]|$)"
     ))
 });
 
@@ -267,4 +267,32 @@ pub fn parse_offload_guard_config(raw: &Value) -> OffloadGuardConfig {
         config.agent_launchers = list;
     }
     config
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct AsWritten;
+    impl ShellTextPort for AsWritten {
+        fn shell_exec_text(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    fn verdict(command: &str, load_per_core: f64) -> OffloadVerdict {
+        let input = OffloadGuardInput { command: command.into(), ..Default::default() };
+        let config = OffloadGuardConfig { offload_command: "offload".into(), ..Default::default() };
+        decide_offload(&input, &config, load_per_core, &AsWritten, &|_, _| None)
+    }
+
+    /// @covers HOOKS-02
+    #[test]
+    fn a_whole_round_of_gates_is_held_like_a_type_check() {
+        for command in ["bun run typecheck", "bun run gates:deliver", "bun run gates:fast"] {
+            assert!(matches!(verdict(command, 0.5), OffloadVerdict::Pass { hint: Some(_), .. }), "{command}");
+            assert!(matches!(verdict(command, 4.0), OffloadVerdict::Block { .. }), "{command}");
+        }
+        assert_eq!(verdict("bun run check:gates-orfani", 4.0), pass(None, None));
+    }
 }

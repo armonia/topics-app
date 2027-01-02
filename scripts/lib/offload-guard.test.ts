@@ -60,6 +60,14 @@ describe("decideOffload", () => {
     expect(run("npx tsc --noEmit", {}, config, { loadPerCore: 4 }).action).toBe("block");
     expect(run("tsgo --lsp").action).toBe("pass");
   });
+  test("a whole round of gates is held like a type-check", () => {
+    for (const command of ["bun run gates:deliver", "bun run gates:fast", "bun gates:ci"]) {
+      const v = run(command);
+      expect(v.action === "pass" && v.hint).toContain("nice -n 10");
+      expect(run(command, {}, config, { loadPerCore: 4 }).action).toBe("block");
+    }
+    expect(run("bun run check:gates-orfani", {}, config, { loadPerCore: 4 })).toEqual({ action: "pass" });
+  });
   test("a loaded machine stops even a permitted local suite", () => {
     expect(run("npm test", { cwd: "/w/mac-only" }, config, { loadPerCore: 4 }).action).toBe("block");
   });

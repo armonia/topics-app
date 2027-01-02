@@ -388,10 +388,11 @@ impl GcRunner {
             failed.remove(id);
             return done;
         }
+        let why = done.as_ref().err().map(|error| format!(" ({error})")).unwrap_or_default();
         let entry = failed.entry(id.to_owned()).or_insert((0, 0));
         *entry = (entry.0 + 1, (self.clock)());
         if entry.0 == MAX_FAILED_PASSES {
-            self.host.warn(&format!("[worktree-gc] {id}: {MAX_FAILED_PASSES} passes failed in a row, left alone for {} h", FAILED_PASS_REST_MS / HOUR_MS));
+            self.host.warn(&format!("[worktree-gc] {id}: {MAX_FAILED_PASSES} passes failed in a row{why}, left alone for {} h", FAILED_PASS_REST_MS / HOUR_MS));
         }
         done
     }
@@ -448,7 +449,23 @@ impl GcRunner {
     fn pin_row(&self, wt: &GcWorktree) -> Result<bool, String> {
         let Some(repo) = self.repo_of(&wt.project_id).filter(|_| wt.mode == Mode::Branch) else { return Ok(true) };
         let name = self.ports.task_of(&wt.id)?.map_or_else(|| format!("wt-{}", wt.id), |t| t.task_id);
-        Ok(pin_before_free(&*self.ports, wt, &repo, &name))
+        let pinned = pin_before_free(&*self.ports, wt, &repo, &name);
+        if !pinned {
+            self.stays(wt, "i suoi commit non si sono potuti archiviare");
+        }
+        Ok(pinned)
+    }
+
+    /// The folder stays: why, in the log and in the report.
+    fn stays(&self, wt: &GcWorktree, why: &str) {
+        self.gate.keep(&wt.abs_path, why);
+        self.host.log(&format!("[worktree-gc] {} stays: {why}", wt.abs_path));
+    }
+
+    /// `pin_row` would refuse the folder: known before the gate clears it to go.
+    fn detached_work(&self, wt: &GcWorktree) -> Option<String> {
+        let repo = self.repo_of(&wt.project_id).filter(|_| wt.mode == Mode::Branch)?;
+        detached_work(&*self.ports, wt, &repo)
     }
 
     fn teardown_preview_of(&self, worktree_id: &str) {
@@ -683,7 +700,11 @@ impl CleanupPorts for PassHost<'_> {
     }
     fn held_now(&self, wt: &GcWorktree) -> Option<String> {
         if self.preview {
-            return self.runner.held_as_read(&wt.id, &wt.abs_path);
+            return self.runner.held_as_read(&wt.id, &wt.abs_path).or_else(|| self.runner.detached_work(wt));
+        }
+        if let Some(why) = self.runner.detached_work(wt) {
+            self.runner.stays(wt, &why);
+            return Some(why);
         }
         self.runner.held_or_unsaved(&wt.id, &wt.abs_path)
     }

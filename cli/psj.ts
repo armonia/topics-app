@@ -60,11 +60,21 @@ function projectOf(path: string): string | null {
   return m ? m[1] : null;
 }
 
+/**
+ * The executable: `ps` joins path and arguments with spaces, and
+ * `Library/Application Support/` has one of its own, so the cut is the first
+ * space after that folder.
+ */
+function executableOf(cmd: string): string {
+  return /^\S*\/Library\/Application Support\/\S+/.exec(cmd)?.[0] ?? cmd.split(/\s+/)[0] ?? cmd;
+}
+
 /** Human name for a process: script > launchd label > app bundle > argv0. */
 export function nameFor(pr: Proc, cwd: string, label?: string): { name: string; project: string } {
   const home = homedir();
-  const argv = pr.cmd.split(/\s+/);
-  const base = basename(argv[0] ?? pr.cmd);
+  const exe = executableOf(pr.cmd);
+  const argv = [exe, ...pr.cmd.slice(exe.length).trim().split(/\s+/).filter(Boolean)];
+  const base = basename(exe);
   const am = /\/([^/]+)\.app\/Contents\/(?:MacOS|Resources)\//.exec(pr.cmd);
   let app = am ? am[1] : null;
   if (app && (app.includes(" Helper") || app.endsWith("Helper"))) app = `${app.split(" Helper")[0]} helper`;

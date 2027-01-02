@@ -171,9 +171,49 @@ fn slug_of_repository(db: &Connection, dir: &Path) -> rusqlite::Result<Option<St
     Ok(None)
 }
 
-/// The `CARGO_TARGET_DIR` of the agent behind a session, when it works in a
-/// worktree under one of the roots. `None` on any failure: a slower first build, never a lost session.
-pub fn worktree_cargo_target(db: &Connection, session_key: &str, roots: &CargoRoots) -> Option<PathBuf> {
+/// A `RUSTC_WORKSPACE_WRAPPER` that only runs the compiler, at a path of this
+/// copy alone: cargo hashes that path into the artifacts of the project's own
+/// crates. Without it a crate has the same fingerprint in every copy, cargo
+/// compares dates, and a test may run on the code another copy just built. It
+/// sits in git's folder of the worktree, out of the status and of `cargo clean`,
+/// and goes with it.
+#[cfg(unix)]
+fn rustc_of_this_copy(dir: &Path) -> Option<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    const SCRIPT: &str = "#!/bin/sh\nexec \"$@\"\n";
+    let dot_git = dir.join(".git");
+    let admin = if dot_git.is_dir() { dot_git } else { super::worktree_admin_dir(dir).filter(|admin| admin.is_dir())? };
+    let folder = admin.join("topics-cargo");
+    let wrapper = folder.join("rustc");
+    // Cargo probes the compiler again when the file is newer: written once.
+    if std::fs::read_to_string(&wrapper).is_ok_and(|text| text == SCRIPT) {
+        return Some(wrapper);
+    }
+    std::fs::create_dir_all(&folder).ok()?;
+    let draft = folder.join(format!("rustc.{}.{:?}.tmp", std::process::id(), std::thread::current().id()));
+    let mut file = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o755).open(&draft).ok()?;
+    file.write_all(SCRIPT.as_bytes()).ok()?;
+    drop(file);
+    std::fs::rename(&draft, &wrapper).ok()?;
+    Some(wrapper)
+}
+
+/// Windows starts only a real executable there: each copy builds in its own folder.
+#[cfg(not(unix))]
+fn rustc_of_this_copy(_: &Path) -> Option<PathBuf> {
+    None
+}
+
+/// What the agent behind a session builds with, when it works in a worktree
+/// under one of the roots: the folder its project shares, never without the mark
+/// that keeps its own code apart. `None` on any failure: a slower first build,
+/// never a lost session.
+pub fn worktree_cargo_env(db: &Connection, session_key: &str, roots: &CargoRoots) -> Option<[(&'static str, PathBuf); 2]> {
+    let env = |dir: &str, slug: &str| {
+        let target = cargo_target_dir(roots, slug)?;
+        Some([("CARGO_TARGET_DIR", target), ("RUSTC_WORKSPACE_WRAPPER", rustc_of_this_copy(Path::new(dir))?)])
+    };
     let ours = |dir: &str| paths::is_inside(Path::new(dir), &roots.root) || paths::is_inside(Path::new(dir), &roots.default_root);
     let row = db
         .query_row(
@@ -185,10 +225,10 @@ pub fn worktree_cargo_target(db: &Connection, session_key: &str, roots: &CargoRo
         .optional()
         .ok()?;
     if let Some((path, slug)) = row.filter(|(path, slug)| !path.is_empty() && !slug.is_empty()) {
-        return if ours(&path) { cargo_target_dir(roots, &slug) } else { None };
+        return if ours(&path) { env(&path, &slug) } else { None };
     }
     // A plain `git worktree add` has no row: the folder of the topic says which repository.
     let folder: Option<String> = db.query_row("SELECT project_path FROM topics WHERE session_key = ? LIMIT 1", [session_key], |row| row.get(0)).ok()?;
     let folder = folder.filter(|dir| !dir.is_empty() && ours(dir))?;
-    cargo_target_dir(roots, &slug_of_repository(db, Path::new(&folder)).ok()??)
+    env(&folder, &slug_of_repository(db, Path::new(&folder)).ok()??)
 }

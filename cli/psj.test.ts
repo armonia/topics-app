@@ -1,5 +1,5 @@
 /**
- * @covers CLITRANS-01
+ * @covers CLITRANS-01, CLI-02
  */
 import { describe, expect, test } from "bun:test";
 import { nameFor, parseListen, parsePs, runPsj } from "./psj";
@@ -26,6 +26,15 @@ describe("topics psj", () => {
   test("nameFor names a runtime by its script and project", () => {
     const pr = { pid: 1, user: "u", cpu: 0, mem: 0, etime: "0", cmd: "node /x/Projects/demo/server.js --flag" };
     expect(nameFor(pr, "")).toEqual({ name: "node:server.js", project: "demo" });
+  });
+
+  test("nameFor reads the program past the space of Application Support", () => {
+    const named = (cmd: string) => nameFor({ pid: 1, user: "u", cpu: 0, mem: 0, etime: "0", cmd }, "").name;
+    const support = "/Users/u/Library/Application Support";
+    expect(named(`${support}/jarvis-channels/jarvis-channels run`)).toBe("jarvis-channels");
+    expect(named(`${support}/Steam/steamapps/steamclean`)).toBe("steamclean");
+    expect(named(`${support}/tool/bin/node /x/server.js --flag`)).toBe("node:server.js");
+    expect(named("/usr/local/bin/redis-server --dir /Users/u/Library/Application Support/redis")).toBe("redis-server");
   });
 
   test("--help exits 0 with usage", async () => {

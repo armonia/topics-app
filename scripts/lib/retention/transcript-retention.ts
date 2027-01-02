@@ -13,9 +13,8 @@
  * itself — they are
  * the CLI's OWN resumption log, replayed only to detect a sub-agent's
  * completion event. Deleting them loses nothing a user can see in the app, so
- * pruning this folder is a different case from `media/` (this card is
- * scoped to never delete REFERENCED user data; see
- * `media-retention.ts` for why that one stays opt-in).
+ * pruning this folder is a different case from `media/`, whose files a message
+ * or a card can still show (SYSTEM-DISK-02 decides those).
  *
  * Even so, this module never deletes: a `.jsonl` older than the configured
  * cutoff is GZIPPED IN PLACE instead. Nothing is lost — the compressed file
