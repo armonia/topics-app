@@ -601,8 +601,10 @@ async fn the_green_bar_of_a_free_model_is_not_a_pass() {
     sql(&app, "UPDATE tasks SET model = 'free-auto:x' WHERE id = 't1';".into());
 
     let ChecksLeg::Verdict(verdict) = legs(&app).await else { panic!("no verdict") };
-    assert!(!verdict.ok, "{}", verdict.comment);
+    // Nobody chose a model for the reviews: it is the person's to look at, and nothing lands it alone.
+    assert!(verdict.comment.contains("NON MISURATI"), "{}", verdict.comment); // allow-italian: words of the card
     assert_ne!(checks_of_card(&app).0.as_deref(), Some("pass"));
+    assert!(value(&app, "SELECT human_ask FROM tasks WHERE id = 't1'").is_some_and(|ask| ask.contains("modello gratuito"))); // allow-italian: words of the card
 }
 
 /// The CI phase's automatic land carries no look of its own: it merges nothing.
