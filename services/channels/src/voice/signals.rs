@@ -74,6 +74,7 @@ pub fn signal(c: &IncomingCall, creator: &Jid, own: &[Jid]) -> Option<Value> {
     Some(line)
 }
 
+// @covers CHANNELS-CALL-01
 #[cfg(test)]
 mod tests {
     use super::*;
