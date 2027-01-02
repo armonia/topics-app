@@ -26,6 +26,10 @@ use crate::App;
 /// How long a silent body is still read once its turn has ended.
 const ENDED_GRACE: Duration = Duration::from_secs(5);
 
+/// How often a turn another stream follows is looked at, and how long one that is opening may take to show.
+const FOLLOW_EVERY: Duration = Duration::from_millis(200);
+const OPENING_MAX: Duration = Duration::from_secs(60);
+
 struct Rows<'a> {
     app: &'a App,
     prompt: &'a PromptService,
@@ -163,6 +167,28 @@ impl HeadlessHost for Headless {
 
     fn take_turn_end(&self, session_key: &str) -> Option<Value> {
         self.app.upgrade()?.services.find::<TurnEnds>()?.take(session_key)
+    }
+
+    fn follow_live(&self, session_key: &str, since_ms: i64) -> Option<Value> {
+        let app = self.app.upgrade()?;
+        let (streams, ends) = (app.services.find::<PromptService>()?, app.services.find::<TurnEnds>()?);
+        let began = std::time::Instant::now();
+        let mut followed: Option<String> = None;
+        loop {
+            let live = streams.streams().is_streaming(session_key).map(|s| s.message_id.clone());
+            let end = ends.last(session_key).filter(|(_, at)| *at >= since_ms).map(|(end, _)| end);
+            if followed.is_some() {
+                if live != followed {
+                    return Some(end.unwrap_or_else(|| json!({ "end": "end_turn" })));
+                }
+            } else if live.is_some() {
+                eprintln!("[chat-reattach] {session_key}: this server already follows the turn, waiting for its end");
+                followed = live;
+            } else if end.is_some() || began.elapsed() > OPENING_MAX {
+                return end;
+            }
+            std::thread::sleep(FOLLOW_EVERY);
+        }
     }
 
     fn arm_stall(&self, session_key: &str, idle_ms: i64) -> Box<dyn StallWatch> {
