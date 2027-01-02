@@ -19,8 +19,27 @@ use crate::App;
 
 /// Only `parent_id` and `merge_mode` change: no row, card or chat is removed.
 pub(super) fn adopt_worktree_projects(app: &App) {
-    let found = app.ctx.db.write_blocking(|db| Ok(backfill_project_parents(&mut Family(db), true, js::now_ms())));
-    match found {
+    // The folders are asked first and the parents written after: a slow disk must not
+    // hold the writer of the whole server.
+    let looked = app.ctx.db.read_blocking(|db| {
+        let mut family = Family { db, parents: Vec::new() };
+        let found = backfill_project_parents(&mut family, true, js::now_ms());
+        Ok((found, family.parents))
+    });
+    let written = looked.and_then(|(found, parents)| {
+        if !parents.is_empty() {
+            app.ctx.db.write_blocking(|db| {
+                for (child, parent, at) in &parents {
+                    if let Err(error) = project_store::adopt(db, child, parent, at) {
+                        eprintln!("[Startup] project {child} stays where it is: {error}");
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(found)
+    });
+    match written {
         Ok(found) => {
             for a in found["assigned"].as_array().into_iter().flatten() {
                 println!("[Startup] project {} is a worktree of {}: parent set, cards untouched", a["slug"], a["parentSlug"]);
@@ -45,16 +64,20 @@ fn candidates(rows: &[Value]) -> Vec<resolver::CanonicalProjectRow> {
         .collect()
 }
 
-struct Family<'a>(&'a Connection);
+struct Family<'a> {
+    db: &'a Connection,
+    /// Child, parent and time of what is left to write.
+    parents: Vec<(String, String, String)>,
+}
 
 impl ProjectFamily for Family<'_> {
     fn family_rows(&self) -> Vec<Value> {
-        let rows = project_store::family_rows(self.0).unwrap_or_default();
+        let rows = project_store::family_rows(self.db).unwrap_or_default();
         rows.iter().filter_map(|r| serde_json::to_value(r).ok()).collect()
     }
 
     fn slugs_if_family_columns(&self) -> Option<HashMap<String, String>> {
-        let mut query = self.0.prepare("SELECT id, slug, parent_id FROM projects").ok()?;
+        let mut query = self.db.prepare("SELECT id, slug, parent_id FROM projects").ok()?;
         let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
         Some(rows.filter_map(Result::ok).collect())
     }
@@ -79,9 +102,7 @@ impl ProjectFamily for Family<'_> {
     }
 
     fn set_parent(&mut self, child: &str, parent: &str, updated_at: &str) {
-        if let Err(error) = project_store::adopt(self.0, child, parent, updated_at) {
-            eprintln!("[Startup] project {child} stays where it is: {error}");
-        }
+        self.parents.push((child.into(), parent.into(), updated_at.into()));
     }
 }
 
