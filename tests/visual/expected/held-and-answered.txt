@@ -1,3 +1,0 @@
-# The user bar is masked whole: a mask on each figure moved with its digits.
-visual-desktop/chat.png
-visual-desktop/home.png
