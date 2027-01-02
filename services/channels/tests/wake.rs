@@ -4283,6 +4283,36 @@ async fn a_command_launched_when_a_wait_is_over_is_followed_for_the_chat_of_the_
     h.done();
 }
 
+/// 2/1: the checks the owner was waiting for were done, and what the agent wrote to him about it stayed in Topics.
+#[tokio::test]
+async fn the_words_written_when_a_wait_is_over_reach_the_chat_once() {
+    let h = Harness::new("wait-words", "printf mai");
+    h.job("1", "dm", &owner_dm(), "agent", "ag1", "Chiamate");
+    set_live(&h, vec![live_agent("ag1", "Chiamate", "working", day(), None)]);
+    let mut rows = vec![
+        wake_agents("w0", &["ag1"], day() + MIN),
+        answer("a0", "w0", Some("done"), "NO_REPLY", day() + MIN),
+        json!({"id": "p1", "role": "user", "parentId": "a0", "clientMessageId": "mail-wait:348596a3", "content": "Pull request a/b#1: checks done (SUCCESS) (wait 348596a3). You decide what to do now.",
+            "timestamp": iso(day() + 5 * MIN), "blocks": [{"kind": "dispatched-envelope", "wake": true}]}),
+        answer("a1", "p1", None, "", day() + 5 * MIN),
+    ];
+    h.set_messages(rows.clone());
+    *h.probe.activity.lock().unwrap() = Ok(Some(day() + 5 * MIN));
+    h.tick(day() + 6 * MIN).await;
+    let said = || h.all_outbox_text().matches("Chiamate: non ancora").count();
+    assert_eq!(said(), 0, "the answer still in flight is waited for");
+    rows[3] = answer("a1", "p1", Some("done"), "Chiamate: non ancora, circa un'ora.", day() + 5 * MIN);
+    h.set_messages(rows);
+    h.tick(day() + 9 * MIN).await;
+    let reads = h.probe.calls("messages");
+    for m in [12, 15] {
+        h.tick(day() + m * MIN).await;
+    }
+    assert_eq!(said(), 1, "{}", h.all_outbox_text());
+    assert!(h.probe.calls("messages") <= reads + 2, "nothing new was written: only the road of the running agent reads");
+    h.done();
+}
+
 /// 2/1, jobs 3802 and 3842: on a full machine the wake of a finished command came after the ten minutes it is waited for. The
 /// chat had the neutral line, and the words answered to the late wake stayed in Topics.
 #[tokio::test]

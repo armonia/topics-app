@@ -12,6 +12,8 @@ job is running, finished or closed, SHALL be followed for the chat of that job,
 also at night and also when the answer is silence. The same SHALL hold for the
 work launched in the round a check at the end of a turn opens, or the end of
 something the chat was waiting for, for the chat of the turn or job before it; a conversation a person opened in Topics stays there.
+The words the agent writes when such a wait is over SHALL be delivered too, once,
+unless it has already written in that chat since.
 The words answered to a wake of a job still running, whose agent is already back
 at work, SHALL be delivered the same way, once per wake. The job stays open, and
 its outcome SHALL be delivered too, never taken for a copy of those words. Where
@@ -41,6 +43,11 @@ only an explicit send reaches the chat, they stay private.
 - **GIVEN** a chat that was waiting for a pull request
 - **WHEN** it is merged and the agent launches a command in that round
 - **THEN** the command is followed, and its outcome reaches the same thread
+
+#### Scenario: the agent speaks when a wait is over
+- **GIVEN** a chat that was waiting for the checks of a pull request
+- **WHEN** they end and the agent answers with words
+- **THEN** those words are sent to the chat of the turn or job before it, once
 
 #### Scenario: the wake of a finished command comes late
 - **GIVEN** a command closed with a neutral line, because its wake had not come
