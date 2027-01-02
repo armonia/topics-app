@@ -40,7 +40,7 @@ export default function ClipPlayer({ src, name, onNoPicture, onFail }: Props) {
       controls
       playsInline
       preload="metadata"
-      className="absolute inset-0 h-full w-full object-contain"
+      className="block h-full w-full object-contain"
       onLoadedMetadata={(e) => { if (!e.currentTarget.videoWidth) onNoPicture(); }}
       onError={onFail}
     />
