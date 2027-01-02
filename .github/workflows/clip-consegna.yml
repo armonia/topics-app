@@ -15,6 +15,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+      - name: The routes crate compiles
+        run: cargo test --no-run --locked --manifest-path native/server-tasks-api/Cargo.toml --target-dir native/server-app/target
       - name: The server as it is built, with the cure
         run: cargo test --locked --manifest-path native/server-app/Cargo.toml --lib -- other_board_tests sender_tests
       - name: The routes crate and the tool
@@ -31,6 +33,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           bun install --frozen-lockfile --ignore-scripts
+          cargo build --release --locked --manifest-path native/server-db/Cargo.toml
+          cargo build --release --locked --manifest-path native/server-tasks-api/Cargo.toml
           bun test --timeout 600000 native/server-tasks-api/parity.test.ts
       - name: Without the cure the two new tests fall
         if: ${{ !cancelled() }}
