@@ -272,6 +272,40 @@ async fn a_turn_that_never_started_is_not_a_turn_that_ended_well() {
     assert_eq!(ends.read("topic:b").expect("an end").0["cause"], "user", "a person's Stop became an error, and the card tries again");
 }
 
+/// Its stream was closed between the refusal and the first look: the wait ran out, and the turn
+/// was sent again.
+/// @covers TIMEDOUT-03
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_that_ended_as_it_was_refused_is_read_from_its_row() {
+    use topics_server_chat::ports::HeadlessHost;
+    let (app, _fake) = with_fake("live-ended-meanwhile").await;
+    crate::wire::chat::start(&app);
+    let turn = silent_turn(&app, 600_000, 600_000);
+    let row = turn.row_id().to_string();
+    app.services.get::<crate::wire::chat::TurnEnds>().record("topic:b", json!({ "end": "max_tokens" }));
+    app.services.get::<topics_server_prompt::service::PromptService>().streams().forget("topic:b");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let headless = app.services.get::<crate::wire::chat::Headless>();
+    let waited = tokio::task::spawn_blocking(move || headless.follow_live("topic:b", Some(&row), topics_server_core::js::now_ms(), 600_000));
+    let end = tokio::time::timeout(Duration::from_secs(10), waited).await.expect("it waits for a turn that is over").expect("join").expect("end");
+    assert_eq!(end["end"], "max_tokens");
+
+    // Its stream still there: an end from before it opened is of an earlier try of the same message.
+    let (app, _fake) = with_fake("live-earlier-try").await;
+    crate::wire::chat::start(&app);
+    app.services.get::<crate::wire::chat::TurnEnds>().record("topic:b", json!({ "end": "end_turn" }));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let turn = silent_turn(&app, 600_000, 600_000);
+    let (row, closed) = (turn.row_id().to_string(), turn.row_id().to_string());
+    let headless = app.services.get::<crate::wire::chat::Headless>();
+    let waited = tokio::task::spawn_blocking(move || headless.follow_live("topic:b", Some(&row), topics_server_core::js::now_ms(), 600_000));
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.ctx.db.write(move |db| db.execute("UPDATE messages SET partial = 0, end_reason = 'error' WHERE id = ?", [closed])).await.expect("row");
+    app.services.get::<topics_server_prompt::service::PromptService>().streams().forget("topic:b");
+    let end = tokio::time::timeout(Duration::from_secs(20), waited).await.expect("it waits for ever").expect("join").expect("end");
+    assert_eq!(end["end"], "error", "{end}");
+}
+
 /// The end of the turn before, written late, was read as the one of the turn followed; and an end
 /// written just before the wait began was not read at all, so a row that says `done` hid it.
 /// @covers TIMEDOUT-03

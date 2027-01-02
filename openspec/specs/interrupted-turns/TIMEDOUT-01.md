@@ -42,7 +42,8 @@ A request to pick a turn up again SHALL be refused while a stream of this server
 opening, a turn of that chat. Who asked, the dispatcher of a card as the boot, SHALL wait for
 that turn and read its real end: it SHALL NOT count an attempt nor send the turn again. A turn
 whose stream is gone with no end written is read from its row, and only `done` is a good end.
-While it waits, the silence of that turn SHALL be judged as that of a turn of its own.
+While it waits, the silence of that turn SHALL be judged as that of a turn of its own. A turn the CLI
+opens by itself SHALL hold the chat too until its stream is there to see.
 
 #### Scenario: A command's wake and the dispatcher after a restart
 - **GIVEN** a card at work whose chat was opened again by the wake of a finished command
