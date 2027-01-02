@@ -16,7 +16,7 @@ const FOLLOW_WAIT: Duration = Duration::from_secs(2);
 /// The preview of a pass as `GET /api/worktrees/gc/plan` shows it; `None` when
 /// it could not be built. One still working answers with `run`, to ask about it
 /// again. Nothing is written. Blocks: on a blocking thread of the runtime.
-pub(super) fn gc_plan(app: &App, weigh: bool, run: Option<u64>) -> Result<Option<Value>, String> {
+pub(in crate::wire) fn gc_plan(app: &App, weigh: bool, run: Option<u64>) -> Result<Option<Value>, String> {
     let runner = app.services.find::<GcRunner>().ok_or("not wired: server-worktrees::GcRunner")?;
     let wait = if run.is_some() { FOLLOW_WAIT } else { PREVIEW_WAIT };
     let answer = runner.plan_within(weigh, run, wait, |work| {
