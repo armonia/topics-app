@@ -109,7 +109,7 @@ pub struct CloseState {
 }
 
 /// What the agent declared at the end of its work, as stored.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
     pub closable: bool,
     pub reason: String,

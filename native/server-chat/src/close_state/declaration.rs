@@ -110,7 +110,7 @@ pub fn store_declaration(db: &Connection, topic_id: &str, d: &Declaration) -> Re
     db.execute(
         "INSERT INTO chat_close_declarations (topic_id, state, reason, waits_json, declared_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(topic_id) DO UPDATE SET state = excluded.state, reason = excluded.reason, waits_json = excluded.waits_json, declared_at = excluded.declared_at,
-           owner_ruling = NULL, owner_ruled_message = NULL, owner_asks = 0",
+           owner_ruling = NULL, owner_ruled_message = NULL, owner_ruled_said_at = NULL, owner_asks = 0",
         params![topic_id, if d.closable { "closable" } else { "waiting" }, d.reason, waits, d.declared_at],
     )
     .map_err(CloseRefused::failed)?;

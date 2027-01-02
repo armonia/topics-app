@@ -90,11 +90,12 @@ pub fn read_open_topics(db: &Connection) -> rusqlite::Result<Vec<OpenTopic>> {
 }
 
 pub fn read_declarations(db: &Connection) -> rusqlite::Result<HashMap<String, Declaration>> {
-    let mut query = db.prepare_cached("SELECT topic_id, state, reason, waits_json, declared_at, owner_ruling, owner_ruled_message, owner_asks FROM chat_close_declarations")?;
+    let mut query = db.prepare_cached("SELECT topic_id, state, reason, waits_json, declared_at, owner_ruling, owner_ruled_message, owner_asks, owner_ruled_said_at FROM chat_close_declarations")?;
     let rows = query
         .query_map([], |r| {
             let (ruling, asks) = (Ruling::stored(r.get::<_, Option<String>>(5)?.as_deref()), r.get(7)?);
-            let owner_ruled = r.get::<_, Option<String>>(6)?.map(|message| Ruled { message, ruling, asks });
+            let said_at = r.get(8)?;
+            let owner_ruled = r.get::<_, Option<String>>(6)?.map(|message| Ruled { message, said_at, ruling, asks });
             // An unreadable list waits for nothing it can name.
             let waits = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
             Ok((r.get(0)?, Declaration { closable: r.get::<_, String>(1)? != "waiting", reason: r.get(2)?, waits, declared_at: r.get(4)?, owner_ruled }))

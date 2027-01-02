@@ -10,8 +10,8 @@ use super::tail::{owner_wrote_after, CHANNEL_AUTHOR};
 pub const PURPOSE: &str = "close-judge";
 /// On every provider of Claude: the model before it took «I send it as soon as the check ends» for a question.
 pub const MODEL: &str = "claude-haiku-5-5";
-/// The turns of the agent after one message of the owner the judge may read, until it says yes or no.
-pub const MAX_ASKS: i64 = 3;
+/// The turns of the agent after one message of the owner the judge may read, until it says yes.
+const MAX_ASKS: i64 = 3;
 /// Of what the owner wrote.
 const OWNER_CHARS: usize = 500;
 /// The end of an answer is where it asks.
@@ -37,14 +37,29 @@ impl Ruling {
 }
 
 /// What came out for one message of the owner. With no `ruling` the judge could not tell, `asks` times so far.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ruled {
     pub message: String,
+    /// Where the words of the agent it was about stand.
+    pub said_at: Option<f64>,
     pub ruling: Option<Ruling>,
     pub asks: i64,
 }
 
-/// A wait set aside that nobody ruled on yet.
+impl Ruled {
+    /// Is there something to ask again? A «no» holds until the agent speaks again: «I send it when the check
+    /// ends», and then the check is red and it needs their yes.
+    pub fn open_at(&self, said_at: Option<f64>) -> bool {
+        self.asks < MAX_ASKS
+            && match self.ruling {
+                Some(Ruling::Asked) => false,
+                Some(Ruling::Answered) => self.said_at != said_at,
+                None => true,
+            }
+    }
+}
+
+/// A wait set aside that the judge has to read on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unruled {
     pub topic_id: String,
@@ -60,9 +75,7 @@ pub struct Unruled {
 
 impl Unruled {
     pub fn prompt(&self, owner_wrote: &str, last_words: &str) -> String {
-        // A channel puts the chat so far before their words.
-        let own = owner_wrote.rfind(CHANNEL_AUTHOR).map_or(owner_wrote, |at| &owner_wrote[at..]);
-        let wrote: String = own.trim().chars().take(OWNER_CHARS).collect();
+        let wrote = own_words(owner_wrote);
         let from = last_words.char_indices().rev().nth(WORDS_CHARS - 1).map_or(0, |(at, _)| at);
         format!(
             "An assistant was waiting for these things from a person, one a line:\n{}\n\n\
@@ -72,8 +85,9 @@ impl Unruled {
              assistant say of those things? Different words for the same thing count: «the mail waits for your go» speaks of a request to approve the mail.\n\
              Answer with two lines and nothing else. First the words of the message that speak of any of those things, \
              or «none». Then EXACTLY ONE of these words:\n\
-             - yes: at least one of them is still up to the person.\n\
-             - no: all of them were given, done or dropped. What it now waits for from somebody else does not count.\n\
+             - yes: the message says that at least one of them is still up to the person, or is up to them again: what they wrote \
+             may have given it, and the assistant still asks.\n\
+             - no: the message asks the person for none of them any more: given, done or dropped. What it now waits for from somebody else does not count.\n\
              - unsure: it speaks of none of them. Silence is unsure, never no.",
             self.request,
             wrote,
@@ -87,12 +101,30 @@ impl Unruled {
             return Ok(0);
         }
         db.execute(
-            "UPDATE chat_close_declarations SET owner_ruling = ?1, owner_ruled_message = ?2,
+            // Silence after a «no» leaves the «no».
+            "UPDATE chat_close_declarations SET
+                owner_ruling = COALESCE(?1, CASE WHEN owner_ruled_message IS ?2 THEN owner_ruling END),
+                owner_ruled_message = ?2, owner_ruled_said_at = ?5,
                 owner_asks = CASE WHEN owner_ruled_message IS ?2 THEN owner_asks + 1 ELSE 1 END
              WHERE topic_id = ?3 AND declared_at = ?4",
-            params![ruling.map(Ruling::word), self.message, self.topic_id, self.declared_at],
+            params![ruling.map(Ruling::word), self.message, self.topic_id, self.declared_at, self.said_at],
         )
     }
+}
+
+/// What the owner wrote, its two ends when it is long. A channel puts the chat so far before their words, and
+/// of a voice message it puts there the transcript too: with nothing left after the cut, all of it stays.
+fn own_words(wrote: &str) -> String {
+    let own = wrote.rfind(CHANNEL_AUTHOR).map(|at| &wrote[at..]).filter(|own| {
+        let inside = own.split_once('>').map_or("", |(_, rest)| rest);
+        !inside.rsplit_once("</").map_or(inside, |(words, _)| words).trim().is_empty()
+    });
+    let words: Vec<char> = own.unwrap_or(wrote).trim().chars().collect();
+    if words.len() <= OWNER_CHARS {
+        return words.into_iter().collect();
+    }
+    let (start, end) = (&words[..OWNER_CHARS / 2], &words[words.len() - OWNER_CHARS / 2..]);
+    format!("{}\n[...]\n{}", start.iter().collect::<String>(), end.iter().collect::<String>())
 }
 
 /// The word it ends on, after the quote. `None`: the judge cannot tell, or said something else.
@@ -114,7 +146,10 @@ mod tests {
         let channel = format!("<recent>{}</recent>\n{CHANNEL_AUTHOR}\"Sam\">send it", "before ".repeat(200));
         let prompt = ask.prompt(&channel, "Sent.");
         assert!(prompt.contains("send it") && !prompt.contains("before"), "{prompt}");
-        assert!(!ask.prompt(&format!("{}late", "é".repeat(500)), "Sent.").contains("late"));
+        let voice = format!("<files>transcript: send it</files>\n{CHANNEL_AUTHOR}\"Sam\">\n\n</end>");
+        assert!(ask.prompt(&voice, "Sent.").contains("transcript: send it"), "a voice message has its words before the tag");
+        let long = format!("first{}middle{}last", "é".repeat(245), "é".repeat(246));
+        assert_eq!(own_words(&long), format!("first{}\n[...]\n{}last", "é".repeat(245), "é".repeat(246)));
         let said = ["none\nunsure", "no hurry, it waits for your go\nYes.", "Sent.\nno", ""].map(parse_ruling);
         assert_eq!(said, [None, Some(Ruling::Asked), Some(Ruling::Answered), None]);
     }

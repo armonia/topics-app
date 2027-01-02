@@ -11,7 +11,7 @@ use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
 use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
-use super::ruling::{Ruling, Unruled, MAX_ASKS};
+use super::ruling::{Ruling, Unruled};
 use super::tail::{agent_spoke_last, follow_up_done, owner_wrote_after, person_wrote_after, read_tail, ChatTail};
 use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
 use crate::external::util::parse_iso_ms;
@@ -320,7 +320,7 @@ impl CloseStates {
             };
             // What the judge said belongs to one message of theirs: a newer one is another question.
             let ruled = declaration.and_then(|d| d.owner_ruled.as_ref()).filter(|r| Some(&r.message) == owner_wrote.as_ref());
-            let (ruling, asks) = ruled.map_or((None, 0), |r| (r.ruling, r.asks));
+            let ruling = ruled.and_then(|r| r.ruling);
             let set_aside = declaration.filter(|_| owner_wrote.is_some() && ruling != Some(Ruling::Asked));
             let read = read.or_else(|| set_aside.map(|d| owner_set_aside(d, &owners, ruling == Some(Ruling::Answered))));
             let verdict = close_verdict(CloseFacts {
@@ -348,7 +348,7 @@ impl CloseStates {
             });
             // The turn is over, it declared nothing since, and its words did not close the chat.
             let over = !(working || tail.unanswered || tail.unsettled || tail.cut_short || verdict.explicit);
-            if let Some((message, d)) = owner_wrote.zip(declaration).filter(|_| over && ruling.is_none() && asks < MAX_ASKS) {
+            if let Some((message, d)) = owner_wrote.zip(declaration).filter(|_| over && ruled.is_none_or(|r| r.open_at(tail.said_at))) {
                 let request: Vec<&str> = d.waits.iter().filter(|w| names_owner(w, &owners)).map(|w| w.label.as_str()).collect();
                 to_rule.push(Unruled {
                     topic_id: topic.id.clone(),

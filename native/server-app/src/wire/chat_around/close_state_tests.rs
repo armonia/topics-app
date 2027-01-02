@@ -157,6 +157,10 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
     // The people it waits for: a row nobody answered yet adds a wait of its own.
     let labels = |state: Value| state["waits"].as_array().into_iter().flatten().filter(|w| w["kind"] == "person").map(|w| w["label"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     let both = ["Sam: look at the page", "Samuel: sends the logo"];
+    let wake = |w: &mut World, id: &str| {
+        w.say(id, "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
+        w.say(id, "assistant", "Green.", None, Some("done"));
+    };
     for (id, marks) in [("new-turn", None), ("open-turn", Some(r#"[{"kind":"steered","into":"m"}]"#)), ("channel", Some(r#"[{"kind":"dispatched-envelope","byPerson":true}]"#))] {
         w.chat(id, &[("user", "Build the page"), ("assistant", "It is online.")]);
         w.declare(id, waits.clone()).unwrap();
@@ -186,13 +190,25 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
         w.rule(&asks[0], Ruling::Asked);
         assert_eq!(labels(w.of(id)), both, "{id}: the judge says it still asks");
         assert!(w.states.unruled().is_empty(), "{id}: and is not asked twice");
+        wake(&mut w, id);
+        assert_eq!(labels(w.of(id)), both, "{id}: a yes stays");
+        assert!(w.states.unruled().is_empty(), "{id}: and no later turn is read");
         w.typed(id, "Later", marks);
         w.say(id, "assistant", "As you like.", None, Some("done"));
         assert_eq!(labels(w.of(id)), both[1..], "{id}: they wrote again");
         let later = w.states.unruled()[0].clone();
         w.rule(&later, Ruling::Answered);
         assert_eq!(kinds(&w.of(id)), ["person"], "{id}: answered, it is gone");
-        assert!(w.states.unruled().is_empty(), "{id}");
+        assert!(w.states.unruled().is_empty(), "{id}: those words were read");
+        // «I send it when the check ends», and a wake ends with «the check is red, it waits for your yes».
+        for (ruling, want) in [(None, vec!["person"]), (Some(Ruling::Asked), vec!["person", "person"])] {
+            wake(&mut w, id);
+            assert_eq!(kinds(&w.of(id)), ["person"], "{id}: out of sight while the judge reads the next turn");
+            let again = w.states.unruled().to_vec();
+            assert_eq!(again.len(), 1, "{id}: a no is read again at the next turn");
+            w.rule(&again[0], ruling);
+            assert_eq!(kinds(&w.of(id)), want, "{id}");
+        }
         // A «no» is about one message of theirs: they ask for a change, and the agent needs their word again.
         w.typed(id, "And the margin?", marks);
         w.say(id, "assistant", "Wider. The page waits for your look again.", None, Some("done"));
@@ -206,8 +222,7 @@ async fn a_wait_on_the_owner_ends_when_they_write_and_one_on_somebody_else_stays
         // The judge cannot tell: it reads the next turn too, a wake's included, and three in all.
         w.typed(id, "Fine", marks);
         for turn in 1..=4 {
-            w.say(id, "user", "Build finished: exit 0", Some(r#"[{"kind":"process-exit"}]"#), None);
-            w.say(id, "assistant", "Green.", None, Some("done"));
+            wake(&mut w, id);
             assert_eq!(labels(w.of(id)), both[1..], "{id}");
             let asks = w.states.unruled().to_vec();
             assert_eq!(asks.len(), usize::from(turn <= 3), "{id}: turn {turn}");
@@ -247,8 +262,8 @@ impl Provider for Judge {
         self.0.fetch_add(1, Ordering::SeqCst);
         let said = &asked[0].content;
         assert!(said.contains("Sam: says to send the mail"), "{said}");
-        // It knows what they wrote, as far as 500 characters, and it is one model on every provider of Claude.
-        self.2.lock().unwrap().push((options.model, said.contains("Send it") || said.contains("How come?"), said.contains("the end of a long one")));
+        // It knows what they wrote, 500 characters of it, and it is one model on every provider of Claude.
+        self.2.lock().unwrap().push((options.model, said.contains("Send it") || said.contains("How come?"), said.contains(&"x".repeat(501))));
         let content = match (said.contains("answer of Dino"), said.contains("waits for your yes")) {
             (true, _) => "Sent.\nno",
             (_, true) => "no hurry, the mail still waits for your yes\nYes.",

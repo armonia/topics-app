@@ -43,8 +43,9 @@ il messaggio del proprietario e l'ultima risposta, se l'agente chiede ancora que
 proprietario, se no esce dall'elenco. NON SHALL dedurlo da una frase. Il giudizio SHALL appartenere a quel messaggio del
 proprietario: un suo messaggio nuovo lo azzera e rimette l'attesa fra le sospese, e una risposta del giudice su un
 messaggio che non è più l'ultimo SHALL essere scartata. Senza una risposta del giudice, o se la risposta dell'agente non
-ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente; il server SHALL richiederla alla fine
-del turno seguente, anche di un risveglio, o dopo un riavvio, al massimo tre volte per messaggio. Il giudizio è
+ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente. Finché non è un sì, anche dopo un no, il
+server SHALL richiederlo alla fine del turno seguente, anche di un risveglio, al massimo tre volte per messaggio; dopo un
+no l'attesa SHALL restare fuori dall'elenco mentre si richiede. Il giudizio è
 registrato con la dichiarazione. Le attese su altre persone e le domande appuntate restano.
 
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).
@@ -124,6 +125,11 @@ finita non ha stato: la chiude la board.
 - **WHEN** il proprietario chiede una modifica e l'agente finisce con «Aspetta il tuo sì», senza dichiararlo
 - **THEN** il giudice è interrogato su questo messaggio, e l'attesa torna sul proprietario
 - **AND** un «no» sul messaggio di prima, arrivato dopo, non la toglie
+
+#### Scenario: Un «no» che un risveglio smentisce
+- **GIVEN** la stessa chat, dove il giudice ha detto «no» a «La mando appena finisce il controllo»
+- **WHEN** un risveglio apre un altro turno, che finisce con «Controllo rosso, non l'ho mandata: aspetta il tuo sì»
+- **THEN** il giudice è interrogato di nuovo, e l'attesa torna sul proprietario
 
 #### Scenario: Il primo fine turno non ne parla
 - **GIVEN** la stessa chat, dove il giudice ha detto «non so» alla fine del turno del proprietario
