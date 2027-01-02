@@ -110,6 +110,8 @@ function world(s: Scenario, scenario: string) {
     measure_delivery_red: traced("measure_delivery_red"),
     measure_ceiling_ms: () => null,
 
+    // No node holds a forgotten mirror here: `tests/forgotten_mirrors.rs` has that case.
+    mirroring_nodes: () => [],
     get_task: (id) => (task(id) ? clone({ task: task(id), comments: comments.get(id) ?? [] }) : null),
     node_run_of: (id) => runs.get(id)?.runId ?? null,
     start_work: (id) => { note("start_work", id); return task(id) ? patchCard(id, { workSince: new Date(NOW).toISOString() }) : null; },

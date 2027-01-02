@@ -35,6 +35,15 @@ fn pin_folder_head(ports: &dyn WorktreePorts, wt: &GcWorktree, repo: &Path) -> b
     other_branch_off_main(path, branch_of(wt), repo).is_some_and(|(branch, sha)| write_archive_ref(repo, &custody_ref_name(&branch, now), &sha))
 }
 
+/// Why the folder would stay when its turn to go comes: commits only its detached
+/// HEAD reaches, which nothing here pins. Said before the gate is asked, as the
+/// round of the finished sessions does.
+pub fn detached_work(ports: &dyn WorktreePorts, wt: &GcWorktree, repo: &Path) -> Option<String> {
+    let path = Path::new(&wt.abs_path);
+    let only_here = head_holds_commits_off_branch(ports, path, branch_of(wt), repo) && other_branch_off_main(path, branch_of(wt), repo).is_none();
+    only_here.then(|| "commit non pubblicati: HEAD staccata, su nessun ramo".to_owned())
+}
+
 /// Before a checkout is freed: the folder's HEAD, then the stored branch under
 /// `refs/topics/archive/<name>`. False when a commit would be left without a ref.
 pub fn pin_before_free(ports: &dyn WorktreePorts, wt: &GcWorktree, repo: &Path, name: &str) -> bool {

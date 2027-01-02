@@ -84,7 +84,6 @@ Writers to decide before switching on: `security::identities`, `security::revoca
 | `server/lib/loop-lag-sampler.ts` | housekeeping/loop_health |
 | `scripts/lib/loop-watchdog.ts` | housekeeping/loop_health |
 | `server/lib/media-cleanup.ts` | housekeeping/media_cleanup |
-| `scripts/lib/retention/media-retention.ts` | housekeeping/retention |
 | `server/lib/muted-projects.ts` | product/text |
 | `scripts/lib/offload-guard.ts` | processes/offload_guard |
 | `server/lib/outbound-cli.ts` | security/outbound_cli |

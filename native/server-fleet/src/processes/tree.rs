@@ -1,7 +1,6 @@
 //! `lib/process-tree.ts`: descendants, identities and the kill of a whole tree.
 
 use std::collections::{HashMap, HashSet};
-use std::future::Future;
 use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -9,9 +8,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
-use super::sys::{self, Signal};
 use super::{js_space, misc, spawn};
-use crate::api::processes::{spawn_timeout, SpawnOptions};
 
 /// `PROC_TABLE_DEADLINE_MS`.
 pub const PROC_TABLE_DEADLINE: Duration = Duration::from_secs(5);
@@ -117,89 +114,35 @@ pub async fn descendant_pids(pid: u32, fresh: bool) -> HashSet<u32> {
     descendants_in(&table().children, pid)
 }
 
-/// `pid -> lstart`: a reused pid has a different start time.
-pub fn parse_start_times(text: &str) -> HashMap<u32, String> {
-    text.split('\n').filter_map(number_and_rest).map(|(pid, at)| (pid, at.to_string())).collect()
-}
-
-fn pid_list(pids: &[u32]) -> String {
-    pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",")
-}
-
-/// `getPidStartTimes`. Empty on failure, so that the delayed SIGKILL is skipped.
-pub async fn pid_start_times(pids: &[u32]) -> HashMap<u32, String> {
-    if pids.is_empty() {
-        return HashMap::new();
-    }
-    let argv: Vec<String> = vec!["ps".into(), "-o".into(), "pid=,lstart=".into(), "-p".into(), pid_list(pids)];
-    let result = spawn::run_bounded(&argv, SpawnOptions { timeout: spawn_timeout::QUERY, ..Default::default() }).await;
-    parse_start_times(&result.stdout)
-}
-
-/// `KillTreeDeps`. `signal` takes a negative pid for a group.
-pub trait KillTree: Send + Sync + 'static {
-    fn descendants(&self, pid: u32) -> impl Future<Output = Option<Vec<u32>>> + Send;
-    fn start_times(&self, pids: &[u32]) -> impl Future<Output = HashMap<u32, String>> + Send;
-    fn signal(&self, pid: i64, signal: Signal);
-}
-
-/// The primitives of the real machine.
-pub struct Machine;
-
-impl KillTree for Machine {
-    async fn descendants(&self, pid: u32) -> Option<Vec<u32>> {
-        let mut pids: Vec<u32> = descendant_pids(pid, true).await.into_iter().collect();
-        pids.sort_unstable();
-        Some(pids)
-    }
-
-    async fn start_times(&self, pids: &[u32]) -> HashMap<u32, String> {
-        pid_start_times(pids).await
-    }
-
-    fn signal(&self, pid: i64, signal: Signal) {
-        sys::signal(pid, signal);
+/// What runs under each of `roots`, pid to start mark, in one reading (`forced_stop.rs`).
+/// `None`: nobody answered in time, or this system has no such reading.
+pub async fn started_under(roots: &[u32]) -> Option<HashMap<u32, HashMap<u32, String>>> {
+    #[cfg(unix)]
+    return crate::forced_stop::started_under(roots).await;
+    #[cfg(not(unix))]
+    {
+        let _ = roots;
+        None
     }
 }
 
-/// `killProcessTreeWith`: SIGTERM to the tree, and after the grace SIGKILL to
-/// whoever is still the same incarnation. Returns once the SIGTERM is out; the
-/// delayed pass is the returned task, which nobody has to await.
-pub async fn kill_process_tree_with<D: KillTree>(pid: u32, grace: Duration, deps: D, group: bool) -> Option<tokio::task::JoinHandle<()>> {
-    // 1 is init: nothing here has a reason to take it down with its tree.
-    if pid == 0 {
-        return None;
-    }
-    let mut pids = deps.descendants(pid).await.unwrap_or_else(|| vec![pid]);
-    if !pids.contains(&pid) {
-        pids.push(pid);
-    }
-    // Read before the signal: after the grace the number alone may be somebody else's.
-    let identity = deps.start_times(&pids).await;
-    for p in &pids {
-        deps.signal(i64::from(*p), Signal::Term);
-    }
-    if group {
-        deps.signal(-i64::from(pid), Signal::Term);
-    }
-    Some(tokio::spawn(async move {
-        tokio::time::sleep(grace).await;
-        let still = deps.start_times(&pids).await;
-        for p in &pids {
-            if identity.get(p).is_some_and(|then| still.get(p) == Some(then)) {
-                deps.signal(i64::from(*p), Signal::Kill);
-            }
-        }
-        // Skip the group only when the leader's pid now belongs to another
-        // process: a leader gone with members left is the orphan case.
-        let recycled = identity.get(&pid).is_some_and(|then| still.get(&pid).is_some_and(|now| now != then));
-        if group && !recycled {
-            deps.signal(-i64::from(pid), Signal::Kill);
-        }
-    }))
-}
-
-/// `killProcessTree`.
+/// Stops a process, what it started and, with `group`, the group it leads: SIGTERM now, and
+/// after the grace SIGKILL to what is left of them (`forced_stop.rs`). Returns once the
+/// SIGTERM is out; the delayed half goes on by itself.
 pub async fn kill_process_tree(pid: u32, grace: Duration, group: bool) {
-    kill_process_tree_with(pid, grace, Machine, group).await;
+    // 1 is init: nothing here has a reason to take it down with its tree.
+    if pid <= 1 {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        let asked = crate::forced_stop::ask(pid, group, grace).await;
+        tokio::spawn(asked.force());
+    }
+    // Windows has no groups and no polite signal: the one process ends at once.
+    #[cfg(not(unix))]
+    {
+        let _ = (grace, group);
+        super::sys::signal(i64::from(pid), super::sys::Signal::Term);
+    }
 }

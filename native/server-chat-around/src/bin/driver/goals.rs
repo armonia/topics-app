@@ -188,6 +188,9 @@ impl GoalHost for Fake {
     fn wake_queued(&self, _s: &str) -> bool {
         self.flag("wakeQueued")
     }
+    fn declared_wait(&self, _s: &str) -> bool {
+        self.flag("declaredWait")
+    }
     fn gate_allows(&self, _t: &str) -> bool {
         !self.flag("paused")
     }

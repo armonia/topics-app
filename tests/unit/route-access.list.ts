@@ -631,7 +631,9 @@ export const ROUTE_ACCESS: Readonly<Record<string, Caller>> = {
   "POST /api/worktrees/gc": "owner",
   "POST /api/worktrees/register": "agent",
   "POST /api/worktrees/relocate": "owner",
-  "POST /api/worktrees/unregister": "agent",};
+  "POST /api/worktrees/unregister": "agent",
+  // native/server-app/src/wire/worktrees/gate/removed_folders.rs: Topics' own Trash
+  "POST /api/removed-folders/:id/restore": "owner",};
 
 /**
  * Writes the inventory cannot tie to a path (the path is tested by a helper, or

@@ -245,8 +245,8 @@ impl HostPorts for DispatcherHost {
 
     fn delete_worktree(&self, worktree_id: &str) -> Option<PortFuture<PortResult<()>>> {
         let manager = self.worktree_manager()?;
-        let id = worktree_id.to_string();
-        Some(on_thread(move || manager.delete_to_trash(&id, crate::wire::worktrees::trash_door()).map(drop).map_err(|e| PortError::new(e.to_string()))))
+        let (id, trash) = (worktree_id.to_string(), crate::wire::worktrees::trash_door(&self.app.ctx.db));
+        Some(on_thread(move || manager.delete_to_trash(&id, trash).map(drop).map_err(|e| PortError::new(e.to_string()))))
     }
 
     /// In doubt, yes: not knowing does not allow destroying.

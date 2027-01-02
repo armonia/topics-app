@@ -2,6 +2,7 @@
 //! is ever called. The bearer token decides the answer:
 //!   tok-limited*  -> 429 retry-after 3600            tok-dead*  -> 401 (until refreshed)
 //!   tok-nocredit* -> 400 "credit balance is too low"   tok-badreq* -> 400 invalid_request_error (not credit)
+//!   tok-unpaid*   -> 403 oauth_not_allowed_for_organization (invoice not paid)
 //!   *no5h*        -> rate-limit headers without the 5h window
 //!   anything else -> 200, JSON or SSE when the body asks for "stream": true
 //! `x-fake-delay-ms` delays the answer, `x-fake-chunk-ms` spaces the SSE frames. Every request is recorded: GET /_log, POST /_reset.
@@ -103,6 +104,9 @@ async fn handle(State(f): State<Arc<Fake>>, req: Request) -> Response<Body> {
         rl_headers(&mut r, false);
         r.headers_mut().insert("retry-after", HeaderValue::from_static("7200"));
         return r;
+    }
+    if auth.starts_with("tok-unpaid") {
+        return json_resp(403, json!({"type": "error", "error": {"type": "permission_error", "message": "OAuth authentication is currently not allowed for this organization.", "details": {"error_code": "oauth_not_allowed_for_organization"}}}));
     }
     if auth.starts_with("tok-nocredit") {
         return json_resp(400, json!({"type": "error", "error": {"type": "invalid_request_error", "message": "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}));

@@ -192,6 +192,15 @@ fn bridge(base_url: String) -> Bridge {
     b
 }
 
+/// The bridge of a chat `tool` is offered to: the tools of every board are only the orchestrator's.
+fn offering(tool: &str, base_url: String) -> Bridge {
+    if !tool.contains("_global_") {
+        return bridge(base_url);
+    }
+    let args = BridgeArgs { base_url, session_key: "topic:t".into(), profile: Some("global-orchestrator".into()), ..BridgeArgs::default() };
+    Bridge::new(args, Arc::new(Fake::default()))
+}
+
 async fn text_of(bridge: &Bridge, tool: &str, args: Value) -> (bool, String) {
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
     let answer = bridge.handle_message(&message, &|_| {}).await.unwrap();
@@ -226,6 +235,15 @@ async fn a_lost_get_is_sent_again_once_and_a_lost_post_is_not() {
     let (failed, text) = text_of(&bridge(url), "run_script", json!({ "script": "s" })).await;
     assert!(failed && text.ends_with("(topics-app unreachable?)"), "{text}");
     assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+/// @covers KANBAN-OTHER-BOARD-CARD-01
+#[tokio::test]
+async fn a_card_of_another_project_says_it_is_only_read() {
+    let card = r#"{"task":{"id":"t","text":"Header","status":"todo"},"comments":[],"otherProject":"Alpha"}"#;
+    let (url, ..) = serve(vec![Reply::Json(200, card)]).await;
+    let (failed, text) = text_of(&bridge(url), "get_task", json!({ "task_id": "t" })).await;
+    assert!(!failed && text.contains("Header") && text.contains("«Alpha»") && text.contains("not change it or comment on it"), "{text}");
 }
 
 /// The card was moved, or taken by a person, while its wait was being written.
@@ -283,6 +301,30 @@ async fn the_poll_loops_have_an_end() {
     let answer = b.handle_message(&message, &|v| beats.lock().unwrap().push(v["params"]["progress"].as_u64())).await.unwrap();
     assert!(answer["result"]["content"][0]["text"].as_str().unwrap().contains("nessuna risposta dopo 3 gambe"));
     assert_eq!(*beats.lock().unwrap(), vec![Some(1), Some(2), Some(3)]);
+}
+
+/// @covers KANBAN-08
+#[tokio::test]
+async fn a_step_put_in_todo_under_an_idle_parent_says_it_will_not_start() {
+    const CHILD: &str = r#"{"id":"c","text":"step","status":"todo","parentTaskId":"p"}"#;
+    let create = json!({ "text": "step", "parent_task_id": "p", "wait_reason": "CI", "wait_minutes": 5 });
+    let update = json!({ "task_id": "c", "status": "todo" });
+    for (tool, args) in [("create_task", &create), ("update_task", &update), ("update_global_task", &update)] {
+        for parent in [r#"{"task":{"id":"p","status":"backlog"}}"#, r#"{"task":{"id":"p","status":"review"}}"#] {
+            let (url, ..) = serve(vec![Reply::Json(200, CHILD), Reply::Json(200, parent)]).await;
+            let (failed, text) = text_of(&offering(tool, url), tool, args.clone()).await;
+            assert!(!failed && text.contains("will NOT start by itself") && text.contains("blockedByTaskIds"), "{tool}: {text}");
+        }
+        for silent in [Reply::Json(200, r#"{"task":{"id":"p","status":"in_progress"}}"#), Reply::Json(500, "{}")] {
+            let (url, ..) = serve(vec![Reply::Json(200, CHILD), silent]).await;
+            let (failed, text) = text_of(&offering(tool, url), tool, args.clone()).await;
+            assert!(!failed && !text.contains("WARNING"), "{tool}: {text}");
+        }
+    }
+    // A card of its own asks nothing more.
+    let (url, _, asked) = serve(vec![Reply::Json(200, r#"{"id":"c","text":"step","status":"todo","parentTaskId":null}"#)]).await;
+    assert!(!text_of(&bridge(url), "update_task", update).await.1.contains("WARNING"));
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

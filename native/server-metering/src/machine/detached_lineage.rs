@@ -66,19 +66,27 @@ pub struct LineageHead {
     pub pid: i64,
 }
 
-#[derive(Default)]
 pub struct DetachedLineage {
+    /// This server: it and what it runs are no chat's, whoever started it. Once taken for a
+    /// chat's, all of it was billed to that chat until the next restart.
+    server: i64,
     /// Whose each live pid is. The command guards against a recycled pid.
     owner: BTreeMap<i64, (String, String)>,
     /// Orphans already asked for their environment and found without the marker.
     unmarked: HashMap<i64, String>,
 }
 
-/// Every pid of the tree under `root`, itself included.
-fn walk(root: i64, by_pid: &HashMap<i64, &PsRow>, children: &HashMap<i64, Vec<i64>>) -> Vec<i64> {
+impl Default for DetachedLineage {
+    fn default() -> Self {
+        Self { server: i64::from(std::process::id()), owner: BTreeMap::new(), unmarked: HashMap::new() }
+    }
+}
+
+/// Every pid of the tree under `root`, itself included, without `server` and what it runs.
+fn walk(root: i64, server: i64, by_pid: &HashMap<i64, &PsRow>, children: &HashMap<i64, Vec<i64>>) -> Vec<i64> {
     let (mut stack, mut done, mut out) = (vec![root], HashSet::new(), Vec::new());
     while let Some(pid) = stack.pop() {
-        if !done.insert(pid) || !by_pid.contains_key(&pid) {
+        if pid == server || !done.insert(pid) || !by_pid.contains_key(&pid) {
             continue;
         }
         out.push(pid);
@@ -102,7 +110,7 @@ impl DetachedLineage {
 
         let mut under_head = HashSet::new();
         for head in heads {
-            for pid in walk(head.pid, &by_pid, &children) {
+            for pid in walk(head.pid, self.server, &by_pid, &children) {
                 under_head.insert(pid);
                 self.owner.insert(pid, (head.session_key.clone(), by_pid[&pid].command.clone()));
             }
@@ -116,14 +124,14 @@ impl DetachedLineage {
                 self.unmarked.insert(row.pid, row.command.clone());
                 continue;
             };
-            for pid in walk(row.pid, &by_pid, &children).into_iter().filter(|p| !under_head.contains(p)) {
+            for pid in walk(row.pid, self.server, &by_pid, &children).into_iter().filter(|p| !under_head.contains(p)) {
                 self.owner.insert(pid, (session.clone(), by_pid[&pid].command.clone()));
             }
         }
         // Whatever a remembered process starts from now on is the same chat's.
         let remembered: Vec<(i64, String)> = self.owner.iter().filter(|(pid, _)| !under_head.contains(pid)).map(|(pid, o)| (*pid, o.0.clone())).collect();
         for (pid, session) in remembered {
-            for child in walk(pid, &by_pid, &children).into_iter().filter(|p| !under_head.contains(p)) {
+            for child in walk(pid, self.server, &by_pid, &children).into_iter().filter(|p| !under_head.contains(p)) {
                 self.owner.entry(child).or_insert_with(|| (session.clone(), by_pid[&child].command.clone()));
             }
         }
@@ -168,6 +176,33 @@ mod tests {
         assert_eq!(lineage.observe(&rows, &[], &env)["topic:b"], [40, 41]);
         assert_eq!(session_key_in_env(b"A=1\0TOPICS_SESSION_KEY=topic:b\0B=2\0"), Some("topic:b".into()));
         assert_eq!(session_key_in_env(b"TOPICS_SESSION_KEY=\0"), None);
+    }
+
+    /// The server under a chat's process, and the server a chat started and left: its parent
+    /// stays the chat's, the server and what it runs do not.
+    ///
+    /// @covers USAGE-38
+    #[test]
+    fn the_server_is_never_what_a_chat_left() {
+        let no_env = |_| None;
+        let env = |pid| (pid == 12).then(|| "topic:a".to_string());
+        let started = |parent| [row(12, parent, "sh start"), row(20, 12, "topics-server"), row(21, 20, "chrome")];
+        let of_server = || DetachedLineage { server: 20, ..Default::default() };
+
+        // Registered as the chat's own process, then released.
+        let mut lineage = of_server();
+        let itself = [LineageHead { session_key: "topic:a".into(), pid: 20 }];
+        assert!(lineage.observe(&started(1), &itself, &no_env).is_empty());
+        assert!(lineage.observe(&started(1), &[], &no_env).is_empty());
+
+        // Seen under the chat, then left behind by it.
+        let mut lineage = of_server();
+        let under = [&[row(10, 2, "claude")], &started(10)[..]].concat();
+        assert!(lineage.observe(&under, &heads(), &no_env).is_empty());
+        assert_eq!(lineage.observe(&started(1), &[], &no_env)["topic:a"], [12]);
+
+        // Named only by the environment.
+        assert_eq!(of_server().observe(&started(1), &[], &env)["topic:a"], [12]);
     }
 
     #[cfg(target_os = "linux")]

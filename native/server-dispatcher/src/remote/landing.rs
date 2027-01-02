@@ -9,10 +9,25 @@ use tokio::sync::oneshot;
 
 use super::*;
 use crate::ports::WorkRefAnswer;
-use crate::remote_node_empty::return_empty_node_run_to_todo;
-use crate::support::utf16_prefix;
+use crate::remote_node_empty::{leave_unfit_node, return_empty_node_run_to_todo};
+use crate::support::{js_trim, utf16_prefix};
 
 const NO_BRANCH_REQUEUE_NOTE: &str = "Ramo non consegnato dal nodo"; // allow-italian: board comment text
+
+/// The card itself has to wait, and no wish to see it closed.
+const WAIT_WORDS: [&str; 4] = ["va rimessa in attesa", "va rimesso in attesa", "va messa in attesa", "back to waiting"]; // allow-italian: matched in the delivery
+const CLOSE_WORDS: [&str; 5] = ["chiudere la card", "chiudere questa card", "card va chiusa", "card da chiudere", "close the card"]; // allow-italian: matched in the delivery
+
+/// Why the card waits, when the delivery says in prose that it must: a session
+/// that forgot the line declaring it (KANBAN-CLOUD-WAIT-01).
+fn wait_in_words(report: &Value) -> Option<String> {
+    let comments = array(report, "comments");
+    let delivery = js_trim(string(comments.iter().rev().find(|c| string(c, "kind") == "delivery")?, "content"));
+    let said = delivery.to_lowercase();
+    let waits = WAIT_WORDS.iter().any(|words| said.match_indices(words).any(|(at, _)| !said[..at].ends_with("non "))); // allow-italian: matched in the delivery
+    let why = delivery.split("\n\n").next().map(|first| utf16_prefix(js_trim(first), 300))?;
+    (waits && !CLOSE_WORDS.iter().any(|words| said.contains(words))).then_some(why)
+}
 
 /// What `plantBranch` answered.
 #[derive(Debug, Clone, Default)]
@@ -111,6 +126,17 @@ impl RemoteNodeLane {
                 self.close_run(task_id);
                 return self.retire_done_run(task_id, node).await;
             }
+            // Before the delivery is recorded: an empty branch sits on a commit of main, and a card
+            // carrying that as its delivery is closed as landed when it wakes.
+            if planted.planted && planted.commit_count == 0 && !self.host.is_archived(task_id) {
+                let asked = self.host.empty_run_host().has_pending_question(&self.comments(task_id));
+                if let Some(why) = wait_in_words(report).filter(|_| !asked) {
+                    if let Err(err) = self.host.set_delivery_branch(task_id, branch) {
+                        self.log_error(&format!("node: waiting branch {branch} not kept on {task_id}"), &err);
+                    }
+                    return self.put_to_wait(&task, node, report, &why);
+                }
+            }
             if planted.planted {
                 let record = |planted: &Planted| {
                     let commit = planted.commit.clone().map(Value::from).unwrap_or_else(|| report.get("deliveryCommit").cloned().unwrap_or(Value::Null));
@@ -186,6 +212,26 @@ impl RemoteNodeLane {
             node_comments: array(report, "comments").to_vec(),
         })
         .await;
+    }
+
+    /// The card waits here as after a local turn that declared it, and the run on the node is over.
+    pub(super) fn put_to_wait(&self, task: &Value, node: &NodeSlot, report: &Value, why: &str) {
+        let task_id = string(task, "id");
+        self.host.delete_slot(task_id);
+        self.forget_node_run(task_id);
+        self.close_run(task_id);
+        // A wait for another machine is not a wait.
+        let fresh = self.card(task_id).unwrap_or_else(|| task.clone());
+        let needs = self.node_needs(node, report);
+        let name = self.node_name(&node.machine_id);
+        let waiting = match leave_unfit_node(self.host.empty_run_host().as_ref(), &fresh, &name, needs.as_ref()) {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => self.host.defer_wait(task_id, why, report["waitMinutes"].as_i64(), "agent").map(drop).map_err(|err| err.message),
+            Err(err) => Err(err),
+        };
+        if let Err(err) = waiting {
+            self.host.log(&format!("nodo: attesa dichiarata di {task_id} non applicata"), Some(&err)); // allow-italian: dispatcher log
+        }
     }
 
     fn close_run(&self, task_id: &str) {

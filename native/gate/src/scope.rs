@@ -38,7 +38,7 @@ pub fn is_node_allowed(pathname: &str, method: &str) -> bool {
     let m = method.to_uppercase();
     let exact = matches!(
         (m.as_str(), pathname),
-        ("POST", "/api/nodes/runs")
+        ("POST" | "GET", "/api/nodes/runs")
             | ("GET", "/api/providers/snapshot")
             | ("GET", "/api/version")
             | ("GET", "/api/system/machine-metrics")

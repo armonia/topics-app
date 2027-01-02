@@ -642,7 +642,6 @@
       "topics_server_capacity::heavy_label native/server-capacity/src/queues/heavy_command.rs",
       "topics_server_capacity::heavy_max_wait_ms native/server-capacity/src/queues/heavy_slot_default.rs",
       "topics_server_capacity::heavy_port native/server-capacity/src/queues/heavy_slot_default.rs",
-      "topics_server_capacity::is_heavy_command native/server-capacity/src/queues/heavy_command.rs",
       "topics_server_capacity::live_pressure_band native/server-capacity/src/capacity/pressure.rs",
       "topics_server_capacity::local_memory_measurable native/server-capacity/src/capacity/memory.rs",
       "topics_server_capacity::queue_reason_text native/server-capacity/src/overflow/queue_reason_text.rs",
@@ -922,13 +921,11 @@
       "topics_server_system_around::dispatch_route_table native/server-system-around/src/product/routes.rs",
       "topics_server_system_around::expired_backup_entries native/server-system-around/src/housekeeping/backups.rs",
       "topics_server_system_around::expired_log_files native/server-system-around/src/housekeeping/retention.rs",
-      "topics_server_system_around::expired_media_files native/server-system-around/src/housekeeping/retention.rs",
       "topics_server_system_around::expired_restart_copies native/server-system-around/src/housekeeping/backups.rs",
       "topics_server_system_around::heap_census_line native/server-system-around/src/housekeeping/loop_health.rs",
       "topics_server_system_around::heap_census_tick native/server-system-around/src/housekeeping/loop_health.rs",
       "topics_server_system_around::is_inside_known_project native/server-system-around/src/product/projects.rs",
       "topics_server_system_around::log_retention_days native/server-system-around/src/housekeeping/retention.rs",
-      "topics_server_system_around::media_retention_days native/server-system-around/src/housekeeping/retention.rs",
       "topics_server_system_around::mismatched_precompressed_siblings native/server-system-around/src/housekeeping/bundle.rs",
       "topics_server_system_around::not_archived_sql native/server-system-around/src/product/text.rs",
       "topics_server_system_around::own_ignored_reason native/server-system-around/src/housekeeping/own_ignored.rs",
@@ -1237,6 +1234,13 @@
     "reason": "Asked only by a test (01/01): it proves that the conversation sent to the engine leaves the memory once the engine has answered.",
     "functions": [
       "topics_server_native_agent::Detached::keeps_opening native/server-native-agent/src/session/detached.rs"
+    ]
+  },
+  {
+    "reason": "The one rule of a stop: `server-fleet` includes this file by path and calls them from `processes/tree.rs` and `commands/shells.rs`; the turn host keeps no list of background shells (read 02/01).",
+    "functions": [
+      "topics_turn_host::started_under native/turn-host/src/forced_stop.rs",
+      "topics_turn_host::stop_left native/turn-host/src/forced_stop.rs"
     ]
   }
 ]

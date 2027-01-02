@@ -593,7 +593,7 @@ impl FlowHost for Host {
             }
             let review = self.find::<ReviewHost>()?;
             let card: evidence_api::HoldCard = reshape!(FlowCards::get(self, task_id, Some(project_id))?).ok()?;
-            Some(evidence_api::delegated_sight_of_card(&*review, &card).is_some())
+            Some(evidence_api::delegated_sight_of_card(&*review, &card).is_ok())
         };
         read().unwrap_or(false)
     }

@@ -95,6 +95,12 @@ turn).
 - **THEN** the command SHALL NOT be executed
 - **AND** the tool result SHALL carry the hook's stderr and SHALL be marked as an error
 
+#### Scenario: The offload guard holds a whole round of gates like a type-check
+- **GIVEN** the reference offload guard (`scripts/offload-guard-hook.ts`) on `pre-tool`
+- **WHEN** an agent runs `bun run gates:deliver` or `bun run gates:fast`
+- **THEN** above the load ceiling it SHALL be refused, and below it SHALL pass with the advice to lower its priority
+- **AND** a single light check such as `check:gates-orfani` SHALL pass
+
 #### Scenario: A refused worktree leaves no row
 - **GIVEN** a `worktree-create` hook that exits non-zero
 - **WHEN** a worktree creation is requested

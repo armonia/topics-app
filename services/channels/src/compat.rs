@@ -490,7 +490,20 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
             Some(0)
         }
         // the clock launches `cron-run` by itself: running it by hand stays the file's way
-        "run" | "runs" | "get" | "show" if clock.is_some() => None,
+        "run" | "runs" if clock.is_some() => None,
+        // The file keeps the definition paused so that it does not start twice: whether the job runs, and when, is the
+        // clock's to say (on 1 January a morning report told the owner that working jobs were paused)
+        "get" | "show" if clock.is_some() && !runs_here => {
+            let mut j = file.iter().find(|j| j["id"] == id.as_str()).cloned().unwrap_or_default();
+            let on = target["enabled"] == true;
+            j["paused"] = json!(!on);
+            j["schedule"] = target["schedule"].clone();
+            j["nextRunAt"] = if on { target["nextRunAt"].clone() } else { Value::Null };
+            j["startedBy"] = json!("Topics");
+            println!("{}", serde_json::to_string_pretty(&j).unwrap());
+            Some(0)
+        }
+        "get" | "show" if clock.is_some() => None,
         "run" => Some(tc::run_now(&base, &id).map_or_else(|e| fail(e).unwrap(), |_| {
             if rest.iter().any(|a| a == "--json") { println!("{}", json!({"ok": true, "enqueued": true, "jobId": id})) } else { println!("avviato") }
             0
@@ -508,9 +521,20 @@ fn topics_dispatch(home: &Path, sub: &str, r: &str, o: &mut HashMap<String, Stri
         }
         _ => {
             // edit: the clock takes the time, the name and the on/off; the file keeps the body (prompt, model)
+            // The body is checked first: a refusal after the clock changed would leave half an edit
+            if let Some(mut j) = file.iter().find(|j| clock.is_some() && j["id"] == id.as_str()).cloned()
+                && let Err(e) = edit_job(&mut j, o, r)
+            {
+                return fail(e);
+            }
             let mut patch = json!({});
             match schedule(o) {
                 Ok(Some(s)) => patch["schedule"] = s,
+                // the time zone alone moves the clock too, or Topics would go on at the old hour
+                Ok(None) if o.contains_key("tz") && target["schedule"]["kind"] == "cron" => {
+                    patch["schedule"] = target["schedule"].clone();
+                    patch["schedule"]["tz"] = json!(tz_word(&o["tz"]));
+                }
                 Ok(None) => {}
                 Err(e) => return fail(e),
             }
@@ -562,6 +586,11 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
             eprintln!("cron: --{k} non ha effetto qui e non viene scritto nel job; tolta l'opzione");
             return 2;
         }
+    }
+    // an edit says ok only for what it writes: `--command` used to exit 0 and change nothing (01/01)
+    if sub == "edit" && let Some(k) = o.keys().filter(|k| !EDIT_TAKES.contains(&k.as_str())).min() {
+        eprintln!("cron edit: --{k} non si può cambiare qui, il job resta com'era (si cambiano: --{})", EDIT_TAKES.join(", --"));
+        return 2;
     }
     let r#ref = o.get("id").cloned().or_else(|| pos.first().cloned()).unwrap_or_default();
     if let Some(code) = topics_dispatch(home, sub, &r#ref, &mut o, rest) {
@@ -667,34 +696,7 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
         "edit" => jobs_rw(home, |js| {
             let i = crate::cron::find_job(js, &r#ref)?;
             let j = &mut js[i];
-            if let Some(s) = schedule(&o)? {
-                guard_recurring(&j["schedule"], &s, flag_on(&o, "force"), j["name"].as_str().unwrap_or(""))?;
-                j["schedule"] = s;
-            } else if let Some(tz) = o.get("tz") {
-                // il 28/11 `edit <id> --tz local` rispondeva ok e non cambiava niente: il fuso da solo sposta un cron
-                if j["schedule"]["kind"] != "cron" {
-                    return Err(format!("job {}: --tz da solo cambia solo un job --cron; per un --at dai l'ora con l'offset", r#ref));
-                }
-                let tz = tz.trim();
-                j["schedule"]["tz"] = json!(if tz.is_empty() || tz.eq_ignore_ascii_case("local") { "local" } else { tz });
-            }
-            if let Some(m) = o.get("message").filter(|_| j["run"]["kind"] == "agent") {
-                j["run"]["prompt"] = json!(m);
-            }
-            if let Some(m) = o.get("model").filter(|_| j["run"]["kind"] == "agent") {
-                j["run"]["model"] = json!(m);
-            }
-            if let Some(n) = o.get("name") {
-                j["name"] = json!(n);
-            }
-            if let Some(t) = o.get("timeout-seconds") {
-                let t = timeout_seconds(t, &j["run"]).map_err(|e| format!("job {}: {e}", r#ref))?;
-                j["run"]["timeoutSeconds"] = json!(t);
-            }
-            if let Some(e) = o.get("command-env") {
-                let e = command_env(e, &j["run"]).map_err(|e| format!("job {}: {e}", r#ref))?;
-                j["run"]["env"] = e;
-            }
+            edit_job(j, &o, &r#ref)?;
             if o.contains_key("enable") || o.contains_key("disable") {
                 j["paused"] = json!(o.contains_key("disable"));
             }
@@ -717,9 +719,12 @@ fn cron(home: &Path, argv: &[String]) -> i32 {
             let run = if let Some(text) = o.get("remind") {
                 json!({"kind": "command", "argv": [exe().display().to_string(), "echo", format!("⏰ {}", text.trim())]})
             } else if o.contains_key("command-argv") || o.contains_key("command") {
-                let argv: Value = match o.get("command-argv") {
-                    Some(a) => serde_json::from_str(a).unwrap_or(json!([])),
-                    None => json!(["/bin/sh", "-lc", o["command"]]),
+                let argv = match command_argv(&o) {
+                    Ok(a) => a,
+                    Err(e) => {
+                        eprintln!("cron add: {e}");
+                        return 2;
+                    }
                 };
                 let mut r = json!({"kind": "command", "argv": argv});
                 if let Some(c) = o.get("command-cwd") {
@@ -920,6 +925,70 @@ pub async fn main(home: &Path, argv: &[String]) -> i32 {
         }
         _ => unsupported(&argv.iter().take(2).cloned().collect::<Vec<_>>().join(" ")),
     }
+}
+
+/// The argv of a command job, from `--command-argv` or `--command`: the same check for `add` and `edit`.
+fn command_argv(o: &HashMap<String, String>) -> Result<Value, String> {
+    if let Some(raw) = o.get("command-argv") {
+        let v: Option<Vec<String>> = serde_json::from_str(raw).ok();
+        return v.filter(|a| a.first().is_some_and(|p| !p.trim().is_empty())).map(|a| json!(a))
+            .ok_or_else(|| format!("--command-argv {raw:?}: serve un elenco JSON di stringhe, il programma per primo"));
+    }
+    match o.get("command").filter(|c| !c.trim().is_empty()) {
+        Some(c) => Ok(json!(["/bin/sh", "-lc", c])),
+        None => Err("--command è vuoto: serve il comando da lanciare".into()),
+    }
+}
+
+/// What `cron edit` can change. Anything else is refused: an option it ignored looked like an edit that worked.
+const EDIT_TAKES: &[&str] = &["id", "at", "every", "cron", "tz", "message", "model", "command", "command-argv", "command-cwd", "command-env", "name", "timeout-seconds", "enable", "disable", "force", "json"];
+
+/// Writes an edit into the job, or says why it cannot: nothing asked for is dropped in silence.
+fn edit_job(j: &mut Value, o: &HashMap<String, String>, r: &str) -> Result<(), String> {
+    if let Some(s) = schedule(o)? {
+        guard_recurring(&j["schedule"], &s, flag_on(o, "force"), j["name"].as_str().unwrap_or(""))?;
+        j["schedule"] = s;
+    } else if let Some(tz) = o.get("tz") {
+        // il 28/11 `edit <id> --tz local` rispondeva ok e non cambiava niente: il fuso da solo sposta un cron
+        if j["schedule"]["kind"] != "cron" {
+            return Err(format!("job {r}: --tz da solo cambia solo un job --cron; per un --at dai l'ora con l'offset"));
+        }
+        j["schedule"]["tz"] = json!(tz_word(tz));
+    }
+    let is_command = j["run"]["kind"] == "command";
+    for (option, field) in [("message", "prompt"), ("model", "model")] {
+        let Some(v) = o.get(option) else { continue };
+        if j["run"]["kind"] != "agent" {
+            return Err(format!("job {r}: --{option} vale solo per un lavoro d'agente, questo lancia un comando"));
+        }
+        j["run"][field] = json!(v);
+    }
+    if let Some(option) = ["command", "command-argv", "command-cwd"].into_iter().find(|k| !is_command && o.contains_key(*k)) {
+        return Err(format!("job {r}: --{option} vale solo per un lavoro a comando, questo è d'agente"));
+    }
+    if o.contains_key("command") || o.contains_key("command-argv") {
+        j["run"]["argv"] = command_argv(o).map_err(|e| format!("job {r}: {e}"))?;
+    }
+    if let Some(c) = o.get("command-cwd") {
+        j["run"]["cwd"] = json!(c);
+    }
+    if let Some(n) = o.get("name") {
+        j["name"] = json!(n);
+    }
+    if let Some(t) = o.get("timeout-seconds") {
+        let t = timeout_seconds(t, &j["run"]).map_err(|e| format!("job {r}: {e}"))?;
+        j["run"]["timeoutSeconds"] = json!(t);
+    }
+    if let Some(e) = o.get("command-env") {
+        let e = command_env(e, &j["run"]).map_err(|e| format!("job {r}: {e}"))?;
+        j["run"]["env"] = e;
+    }
+    Ok(())
+}
+
+fn tz_word(tz: &str) -> &str {
+    let tz = tz.trim();
+    if tz.is_empty() || tz.eq_ignore_ascii_case("local") { "local" } else { tz }
 }
 
 /// `--command-env` is a JSON object of string values, only for a command job.

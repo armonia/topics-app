@@ -136,6 +136,54 @@ fn two_instances_keep_their_own_group_registry() {
     assert_eq!(a.commands.process_groups().list().len(), usize::from(cfg!(unix)));
 }
 
+/// The first start after the update: the row holds the date `ps` told, which the clock has
+/// moved since. The registry of the groups knows the command by what the kernel says.
+///
+/// @covers PROC-CLOCK-02
+#[cfg(unix)]
+#[test]
+fn a_command_an_earlier_server_left_running_is_adopted_whatever_its_date_says() {
+    use std::os::unix::process::CommandExt;
+    let mut child = std::process::Command::new("sleep").arg("60").process_group(0).spawn().expect("sleep");
+    let pid = i64::from(child.id());
+    let leader = read_process_group_identity(pid).expect("the leader");
+    let group = |started: &str| CommandProcessGroup {
+        process_id: "left".into(),
+        owner_key: "s".into(),
+        card_id: None,
+        topic_id: None,
+        pgid: leader.pgid,
+        leader_pid: pid,
+        leader_start_time: started.into(),
+        started_at: "2026-01-01T00:00:00.000Z".into(),
+        retiring_at: None,
+        stop_failed: None,
+        extra: Default::default(),
+    };
+    for (name, started, adopted) in [("ours", leader.start_time.clone(), true), ("another", "1".into(), false)] {
+        let f = fixture(&format!("date-{name}"));
+        f.commands.process_groups().register(group(&started)).expect("registered");
+        let mut left = row("left", None);
+        left.pid = Some(pid);
+        left.pid_lstart = Some("Thu Jan  1 00:00:00 1970".into());
+        f.commands.insert_running(left);
+        f.commands.save_state();
+        f.commands.flush_state();
+
+        let next = Commands::new(f.host.clone(), f.dir.clone());
+        next.load_registry();
+        let running = next.running_rows();
+        assert_eq!(running.len(), usize::from(adopted), "{name}");
+        // From here on it is known by the new words, and the next start needs no registry.
+        if let Some(row) = running.first() {
+            assert_ne!(row.pid_lstart.as_deref(), Some("Thu Jan  1 00:00:00 1970"));
+            assert!(row.pid_lstart.is_some());
+        }
+    }
+    child.kill().expect("killed");
+    child.wait().expect("reaped");
+}
+
 #[cfg(unix)]
 mod processes {
     use super::*;

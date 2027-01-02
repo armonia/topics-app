@@ -269,7 +269,7 @@ fn wait_for_group_exit(pgid: i64, timeout_ms: u64) -> bool {
     }
 }
 
-fn identity_matches(group: &CommandProcessGroup) -> bool {
+pub(super) fn identity_matches(group: &CommandProcessGroup) -> bool {
     process_group_identity_matches(&ProcessGroupIdentity { pid: group.leader_pid, pgid: group.pgid, start_time: group.leader_start_time.clone() })
 }
 

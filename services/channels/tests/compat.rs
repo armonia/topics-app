@@ -193,6 +193,49 @@ fn cron_add_and_edit_keep_the_timeout_of_a_command_job() {
     assert_eq!(jobs(&h).as_array().unwrap().len(), 2, "i due rifiutati non nascono");
 }
 
+/// On 1 January `cron edit <id> --command '<text>'` exited 0 twice and `run.argv` stayed what it was.
+/// @covers CRONCLI-01
+#[test]
+fn cron_edit_writes_the_command_or_refuses() {
+    let h = home("edit-command");
+    let add = |args: &[&str]| {
+        let a = [&["cron", "add", "--name", "t", "--cron", "0 9 * * *"][..], args].concat();
+        serde_json::from_str::<Value>(&out(&run(&h, &a))).unwrap()["id"].as_str().unwrap().to_string()
+    };
+    let (cmd, agent) = (add(&["--command", "echo prima"]), add(&["--message", "ciao"]));
+    let job = |id: &str| jobs(&h).as_array().unwrap().iter().find(|j| j["id"] == id).unwrap().clone();
+
+    out(&run(&h, &["cron", "edit", &cmd, "--command", "echo dopo"]));
+    assert_eq!(job(&cmd)["run"]["argv"], json!(["/bin/sh", "-lc", "echo dopo"]));
+    out(&run(&h, &["cron", "edit", &cmd, "--command-argv", "[\"/bin/echo\",\"x\"]", "--command-cwd", "/tmp"]));
+    assert_eq!(job(&cmd)["run"]["argv"], json!(["/bin/echo", "x"]));
+    assert_eq!(job(&cmd)["run"]["cwd"], "/tmp");
+
+    let before = jobs(&h);
+    let refused: [(&str, &[&str]); 12] = [
+        (&cmd, &["--command", " "]),
+        (&cmd, &["--command-argv", "non json"]),
+        (&cmd, &["--command-argv", "[]"]),
+        (&cmd, &["--message", "x"]),
+        (&cmd, &["--model", "sonnet"]),
+        (&cmd, &["--name", "nuovo", "--command-input", "x"]),
+        (&cmd, &["--channel", "whatsapp", "--to", "+39333"]),
+        (&cmd, &["--host", "mac"]),
+        (&agent, &["--command", "echo x"]),
+        (&agent, &["--command-argv", "[\"/bin/echo\"]"]),
+        (&agent, &["--command-cwd", "/tmp"]),
+        (&agent, &["--agent", "zeno"]),
+    ];
+    for (id, extra) in refused {
+        let o = run(&h, &[&["cron", "edit", id][..], extra].concat());
+        assert!(!o.status.success() && !o.stderr.is_empty(), "{extra:?} must be written or refused out loud");
+        assert_eq!(jobs(&h), before, "{extra:?}: a refused edit changes nothing");
+    }
+    let o = run(&h, &["cron", "add", "--name", "t", "--at", "2026-12-01T09:00", "--command-argv", "non json"]);
+    assert_eq!(o.status.code(), Some(2), "add makes the same check");
+    assert_eq!(jobs(&h), before);
+}
+
 #[test]
 fn channels_status_per_account() {
     let h = home("channels");

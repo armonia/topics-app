@@ -104,8 +104,7 @@ pub struct SweepReport {
 /// What a round does beside asking; the defaults are the nightly job's.
 pub trait SweepHost: IdleHost {
     fn slim(&self, ports: &dyn WorktreePorts, path: &str) -> SlimResult {
-        let skip = parse_slim_skip(process_env("TOPICS_WORKTREE_SLIM_SKIP").as_deref());
-        slim_worktree(ports, Path::new(path), &skip, &SlimOptions { sibling_proofs: true, cargo: resolve_cargo(&process_env) })
+        slim_worktree(ports, Path::new(path), &slim_skip(&process_env), &SlimOptions { sibling_proofs: true, cargo: resolve_cargo(&process_env) })
     }
     /// Asked again right before a removal; `None` when it cannot tell.
     fn open_paths(&self) -> Option<Vec<String>> {

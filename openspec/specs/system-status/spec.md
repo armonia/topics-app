@@ -241,7 +241,10 @@ singola cartella sfora, nominando la cartella.
 
 I file di registro SHALL avere una scadenza generica e configurabile (default 14
 giorni), oltre la quale si potano; nessun percorso di una persona nel codice. Il
-controllo non cancella mai dati dell'utente né tocca il database vivo.
+controllo non cancella mai dati dell'utente né tocca il database vivo: gli
+allegati SHALL misurarli e basta, qualunque impostazione sia accesa, e la lettura
+delle cartelle che pota o comprime NON SHALL entrare nei collegamenti. Che cosa
+esce dagli allegati lo decide solo SYSTEM-DISK-02.
 
 #### Scenario: rapporto oltre il tetto
 - **GIVEN** una cartella dati più grande di 3 volte il database vivo
@@ -260,6 +263,15 @@ da 0 e da 90, così chi sorveglia il lavoro notturno distingue i due casi.
 #### Scenario: registro scaduto
 - **GIVEN** un file di registro più vecchio della scadenza
 - **THEN** SHALL essere fra quelli da potare, e uno più recente no
+
+#### Scenario: allegato vecchio
+- **GIVEN** un allegato vecchio di un anno e la vecchia scadenza degli allegati ancora impostata
+- **WHEN** il controllo gira
+- **THEN** il peso della cartella SHALL essere nel resoconto e l'allegato SHALL restare al suo posto
+
+#### Scenario: collegamento dentro una cartella letta
+- **GIVEN** un collegamento verso una cartella o un file altrove
+- **THEN** ciò che sta dall'altra parte NON SHALL essere elencato né toccato
 
 ### Requirement: SYSTEM-DISK-02 — Gli allegati inutili vanno nel Cestino da soli, con una regola spenta di default
 

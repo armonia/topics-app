@@ -4,11 +4,13 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use serde::Serialize;
 use topics_server_files::exec;
 
+use super::disk::Env;
 use crate::api::LONG;
 use crate::ports::WorktreePorts;
 
@@ -26,6 +28,19 @@ pub type Skip = HashSet<String>;
 
 pub fn parse_slim_skip(raw: Option<&str>) -> Skip {
     raw.unwrap_or("").split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
+/// The names no slimming of the server takes: what an operator exempts, and what a run of
+/// tests showed. Whoever reviews a card looks at it, for as long as the card is open.
+pub fn slim_skip(env: Env) -> Skip {
+    let mut skip = parse_slim_skip(env("TOPICS_WORKTREE_SLIM_SKIP").as_deref());
+    skip.extend(SHOWN.iter().cloned());
+    skip
+}
+
+/// Whether the ignored path `git status` names is what a run of tests showed.
+pub(super) fn shown_by_tests(path: &str) -> bool {
+    SHOWN.contains(path.trim_end_matches('/').rsplit('/').next().unwrap_or_default())
 }
 
 pub fn is_slimmable_dir_name(name: &str, has_marker: impl Fn(&str) -> bool, skip: &Skip) -> bool {
@@ -149,9 +164,9 @@ fn contains_precious(ports: &dyn WorktreePorts, dir: &Path) -> bool {
 }
 
 struct Scan<'a> {
-    ports: &'a dyn WorktreePorts,
+    /// Who says what is precious, when `dist` beside a `package.json` may go too.
+    siblings: Option<&'a dyn WorktreePorts>,
     skip: &'a Skip,
-    siblings: bool,
     found: Vec<String>,
 }
 
@@ -168,11 +183,9 @@ impl Scan<'_> {
             }
             let path = entry.path();
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
-            let beside = self.siblings
-                && name == BESIDE.0
-                && !self.skip.contains(&name)
-                && dir.join(BESIDE.1).exists()
-                && !contains_precious(self.ports, &path);
+            let beside = self.siblings.is_some_and(|ports| {
+                name == BESIDE.0 && !self.skip.contains(&name) && dir.join(BESIDE.1).exists() && !contains_precious(ports, &path)
+            });
             if beside || is_slimmable_dir_name(&name, |marker| path.join(marker).exists(), self.skip) {
                 self.found.push(relative);
             } else if depth < MAX_DEPTH {
@@ -209,10 +222,29 @@ fn refuse_all(candidates: Vec<String>, reason: SlimRefusal) -> SlimResult {
 }
 
 pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, options: &SlimOptions) -> SlimResult {
+    slim(options.sibling_proofs.then_some(ports), root, skip, options.cargo.as_deref())
+}
+
+/// What a run of tests showed: another run shows another day, and a card points at these files.
+static SHOWN: LazyLock<Skip> = LazyLock::new(|| ["test-results", "playwright-report"].map(str::to_owned).into());
+
+/// Only the folders known by their name, but for what a run of tests showed: for a folder
+/// that goes in Topics' own Trash.
+pub(super) fn slim_by_name(root: &Path) -> SlimResult {
+    slim(None, root, &SHOWN, None)
+}
+
+/// Whether the folder `at` has a name `slim_by_name` takes. Git is not asked.
+pub(super) fn goes_by_name(at: &Path) -> bool {
+    let name = at.file_name().unwrap_or_default().to_string_lossy();
+    is_slimmable_dir_name(&name, |marker| at.join(marker).exists(), &SHOWN)
+}
+
+fn slim(siblings: Option<&dyn WorktreePorts>, root: &Path, skip: &Skip, cargo: Option<&str>) -> SlimResult {
     if !root.exists() {
         return SlimResult::default();
     }
-    let mut scan = Scan { ports, skip, siblings: options.sibling_proofs, found: Vec::new() };
+    let mut scan = Scan { siblings, skip, found: Vec::new() };
     scan.walk(root, "", 1);
     let candidates = scan.found;
     if candidates.is_empty() {
@@ -241,7 +273,7 @@ pub fn slim_worktree(ports: &dyn WorktreePorts, root: &Path, skip: &Skip, option
     for rel_path in verdict.purge {
         let path = root.join(&rel_path);
         let bytes = directory_size_bytes(&path);
-        let via = if options.cargo.as_deref().is_some_and(|cargo| cargo_clean(cargo, &path)) {
+        let via = if cargo.is_some_and(|cargo| cargo_clean(cargo, &path)) {
             SlimVia::Cargo
         } else {
             match std::fs::remove_dir_all(&path) {
