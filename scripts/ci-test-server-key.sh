@@ -33,10 +33,12 @@ if [ "${1:-}" = "--check" ]; then
   exit 0
 fi
 
+files="$(git ls-files -s -- "${INPUTS[@]}")"
+[ -n "$files" ] || { echo "No tracked file to name the test server from." >&2; exit 1; }
+toolchain="$(rustc -V)"
 sha() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
 {
-  git ls-files -s -- "${INPUTS[@]}"
-  rustc -V
+  printf '%s\n' "$files" "$toolchain"
   uname -sm
   echo "${ImageOS:-}"
 } | sha | cut -c1-40 | sed 's/^/test-server-bin-v1-/'

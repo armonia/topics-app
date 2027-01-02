@@ -49,6 +49,15 @@ describe("the key of the compiled test server", () => {
     expect(key()).not.toBe(second);
   });
 
+  it("with no tree to read there is no key, not one key for every tree", () => {
+    const bare = realpathSync(mkdtempSync(join(tmpdir(), "test-server-bare-")));
+    mkdirSync(join(bare, "scripts"));
+    copyFileSync(join(ROOT, SCRIPT), join(bare, SCRIPT));
+    const r = Bun.spawnSync(["/bin/bash", join(bare, SCRIPT)], { cwd: bare, env: gitEnv(), stdout: "pipe", stderr: "pipe" });
+    rmSync(bare, { recursive: true, force: true });
+    expect([r.exitCode === 0, r.stdout.toString()]).toEqual([false, ""]);
+  });
+
   it("a file compiled in from outside the key is red and named, a crate of the registry is not", () => {
     const listing = join(repo, "server.d");
     const inside = `${repo}/target/server: ${repo}/native/server-db/src/lib.rs ${repo}/native/server-db/../../runtime/db/migrations/001.sql /home/x/.cargo/registry/y.rs`;

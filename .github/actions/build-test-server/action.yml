@@ -11,13 +11,18 @@ runs:
   using: composite
   steps:
     - uses: dtolnay/rust-toolchain@stable
-    # The PROGRAM, not the crates: a few MB under a key made of everything it is compiled from
+    # The PROGRAM, not the crates: some 60 MB under a key made of everything it is compiled from
     # (scripts/ci-test-server-key.sh). On 02/01/2027 a merge group compiled it in eleven jobs, 13 to 18
     # minutes each, and 35 of the last 60 merges had not touched a line of Rust.
     - name: Name the server of this tree
       id: key
       shell: bash
-      run: echo "key=$(scripts/ci-test-server-key.sh)" >> "$GITHUB_OUTPUT"
+      # In a container the checkout belongs to another user, and git refuses to read it. On a line of its own, a key
+      # that cannot be computed stops the job: one name for every tree would test an old server, green.
+      run: |
+        git config --global --add safe.directory "$PWD"
+        key="$(scripts/ci-test-server-key.sh)"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
     # Red never: whatever stops the download, the next step compiles it.
     - name: Take it from main
       id: program
