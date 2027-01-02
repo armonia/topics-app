@@ -570,7 +570,11 @@ test.describe("Infinite scroll della chat", () => {
       for (let i = 0; i < 300 && !(await completeWithin(page, 30)); i++) {
         await page.keyboard.press(key);
         presses++;
-        if ((await stillView(page)) === 0) atTop();
+        if ((await stillView(page)) > 0) continue;
+        atTop();
+        // The late answer is on its way: one more Home landing with it goes to the new top, as Home should,
+        // and the probe read that as the merge moving the rows.
+        if (delay) break;
       }
       await expect(list).toHaveAttribute("data-history", "complete", { timeout: 10000 });
       await afterFrames(page, 30);
