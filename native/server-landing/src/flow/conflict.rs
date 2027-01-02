@@ -15,6 +15,7 @@ use crate::auto_merge::{AutoLandOutcome, RealignConflict};
 use crate::conflict::git::{branch_head, sync_branch_head, BranchHead};
 use crate::conflict::{conflict_instructions, ConflictPlan, ConflictStep, Instructions};
 use crate::history::delivery_conflict_gate::{conflict_refusal_for_branch, GateCard};
+use crate::history::Git;
 use crate::ports::flow::{CiReturn, Retraction};
 use crate::ports::history::LandText;
 use crate::ports::StepMark;
@@ -165,7 +166,7 @@ impl Flow {
     pub(super) fn land_conflict(&self, project: &str, task: &str, to_merge: Option<&str>, seen: Seen<'_>) -> Result<(), String> {
         let files = seen.realign.map(|rc| rc.files.as_slice()).or(seen.pull_request).or(seen.merge).unwrap_or_default();
         let repo = self.ports.host.integration_repo(task);
-        let work = repo.map_or_else(|| "main".to_owned(), |repo| work_branch::of(Path::new(&repo)));
+        let work = repo.as_deref().map_or_else(|| "main".to_owned(), |repo| work_branch::of(Path::new(repo)));
         let on = |files: &[String]| format!(" su {} file: {}", files.len(), named(files)); // allow-italian: note on the card
         let conflict_line = match seen.pull_request {
             Some(pr) => {
@@ -235,7 +236,9 @@ impl Flow {
                 step.sent(&back)
             }
             None => {
-                self.send_back_after_land(project, task, &conflict_instructions(&Instructions { files, who: &[], new_branch: None, node: false, work: Some(&work) }));
+                let git = Git::query(self.ports.conflicts.runner());
+                let unrelated = repo.as_deref().is_some_and(|repo| work_branch::origin_is_unrelated(&work, |args| git.run(repo, args).code));
+                self.send_back_after_land(project, task, &conflict_instructions(&Instructions { files, who: &[], new_branch: None, node: false, work: Some(&work), unrelated }));
                 Ok(())
             }
         }

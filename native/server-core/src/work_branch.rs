@@ -49,6 +49,13 @@ pub fn name_in(text: &str, branch: &str) -> String {
     out
 }
 
+/// `origin/<branch>` shares no commit with the local one (a mirror born again from
+/// one commit): the local one is where the work merges. Only exit 1 of
+/// `merge-base`, git's definite "no common commit", says so. `exit` runs git.
+pub fn origin_is_unrelated(branch: &str, exit: impl FnOnce(&[&str]) -> i32) -> bool {
+    exit(&["merge-base", &format!("refs/heads/{branch}"), &format!("refs/remotes/origin/{branch}")]) == 1
+}
+
 /// `origin/<branch>` where this checkout has a copy of it, else the local branch.
 /// Nothing is fetched.
 pub fn published(repo: &Path) -> String {

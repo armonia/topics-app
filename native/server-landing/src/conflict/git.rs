@@ -41,14 +41,14 @@ fn said(out: &Output) -> String {
     tail(if out.stderr.trim().is_empty() { &out.stdout } else { &out.stderr })
 }
 
-/// `origin/main` when the repository has one, else the local `main`. A failed
-/// fetch compares against a stale copy.
+/// `origin/main` when the repository has one related to the local `main`, else the
+/// local `main`. A failed fetch compares against a stale copy.
 pub fn main_ref_of(runner: &dyn Runner, repo: &str) -> String {
     let work = work_branch::of(Path::new(repo));
     slow(runner, timeouts::WRITE, repo, &["fetch", "--quiet", "origin", &work]);
     let published = format!("origin/{work}");
     let origin = ask(runner, repo, &["rev-parse", "--verify", "--quiet", &format!("{published}^{{commit}}")]);
-    if word(&origin).is_some() { published } else { work }
+    if word(&origin).is_some() && !work_branch::origin_is_unrelated(&work, |args| ask(runner, repo, args).code) { published } else { work }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

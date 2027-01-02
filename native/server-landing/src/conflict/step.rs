@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
-use topics_server_core::step_owners;
+use topics_server_core::{step_owners, work_branch};
 
 use super::git::{changed_by, main_ref_of, probe_merge, refresh_base, same_work, Delivered, MergeProbe, Refresh, MIGRATIONS_MANIFEST};
 use super::log::*;
@@ -146,7 +146,7 @@ impl ConflictStep<'_> {
             if rounds()? >= MAX_CONFLICT_ROUNDS {
                 return self.out_of_rounds(&task, &files);
             }
-            let message = conflict_instructions(&Instructions { files: &files, who: &[], new_branch: None, node: false, work: None });
+            let message = conflict_instructions(&Instructions { files: &files, who: &[], new_branch: None, node: false, work: None, unrelated: false });
             return Ok(ConflictPlan::Send(Box::new(SendBack { message, files, new_branch: None, task })));
         };
         let runner = self.conflicts.runner();
@@ -178,7 +178,9 @@ impl ConflictStep<'_> {
         let published = !node && self.git().run(&repo, &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/origin/{branch}")]).code == 0;
         let new_branch = published.then(|| self.next_branch(&repo, &task));
         let who = changed_by(runner, &repo, base, &commit, &files, &|sha| self.card_of(sha));
-        let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: new_branch.as_deref(), node, work: Some(base.trim_start_matches("origin/")) });
+        // A base without `origin/` is the local branch: no origin, or an unrelated one.
+        let unrelated = !base.starts_with("origin/") && work_branch::origin_is_unrelated(base, |args| self.git().run(&repo, args).code);
+        let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: new_branch.as_deref(), node, work: Some(base.trim_start_matches("origin/")), unrelated });
         Ok(ConflictPlan::Send(Box::new(SendBack { message, files, new_branch, task })))
     }
 

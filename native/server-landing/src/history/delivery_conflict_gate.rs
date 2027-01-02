@@ -1,5 +1,6 @@
 //! The node door of the conflict step (`delivery-conflict-gate.ts`): a delivery
-//! that does not merge into origin's main goes back to its agent, not into review.
+//! that does not merge into main (origin's, unless unrelated to the local one) goes
+//! back to its agent, not into review.
 //! Fails open: the land still refuses a branch that does not merge.
 
 use std::path::Path;
@@ -30,8 +31,9 @@ pub struct GateCard<'a> {
 pub fn conflict_refusal_for_branch(runner: &dyn Runner, text: &dyn LandText, repo: &str, branch: &str, card: Option<&GateCard<'_>>) -> Option<String> {
     // A fetch that fails compares against the main this machine has: stale, never wrong.
     let work = work_branch::of(Path::new(repo));
-    let main = format!("origin/{work}");
     Git { runner, timeout: timeouts::WRITE }.run(repo, &["fetch", "--quiet", "origin", &work]);
+    let unrelated = work_branch::origin_is_unrelated(&work, |args| Git::query(runner).run(repo, args).code);
+    let main = if unrelated { work.clone() } else { format!("origin/{work}") };
     let MergeProbe::Conflict(files) = probe_merge(runner, &|out| text.conflicted_files(out), repo, &main, branch) else { return None };
     // The land regenerates the baselines by itself.
     if !files.is_empty() && files.iter().all(|f| generated_baseline_script(f).is_some()) {
@@ -44,7 +46,7 @@ pub fn conflict_refusal_for_branch(runner: &dyn Runner, text: &dyn LandText, rep
         card.and_then(|c| c.db.query_row(known, [sha], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten())
     };
     let who = changed_by(runner, repo, &main, commit, &files, &delivered);
-    let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: None, node: true, work: Some(&work) });
+    let message = conflict_instructions(&Instructions { files: &files, who: &who, new_branch: None, node: true, work: Some(&work), unrelated });
     match card.map(|card| take_round(card, commit)) {
         // Past the cap, or a round that could not be counted: never an uncounted send-back.
         Some(Ok(false) | Err(_)) => None,
@@ -73,7 +75,11 @@ mod tests {
 
     fn ask(code: i32, stdout: &str) -> Option<String> {
         let stdout = stdout.to_owned();
-        let runner = Scripted::new(move |args| if args[0] == "fetch" { (1, String::new()) } else { (code, stdout.clone()) });
+        let runner = Scripted::new(move |args| match args[0].as_str() {
+            "fetch" => (1, String::new()),
+            "merge-base" => (0, String::new()),
+            _ => (code, stdout.clone()),
+        });
         conflict_refusal_for_branch(&runner, &Text, "/r", "topics/x", None)
     }
 
