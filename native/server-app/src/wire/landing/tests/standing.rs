@@ -84,3 +84,28 @@ async fn a_card_that_stands_still_in_the_ci_phase_is_raised_to_a_person() {
     ask(&topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 90 * 60_000)).await;
     assert!(asked().is_some_and(|a| a.starts_with("Fase CI ferma da 90 min")), "{:?}", asked()); // allow-italian: question on the card
 }
+
+/// A card that lost its preview while it stood in review: no column change gives it back, the boot does.
+///
+/// @covers KANBAN-REVIEW-PREVIEW-BOOT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_left_in_review_with_no_preview_has_one_after_a_boot() {
+    let folder = Folder::new("blind-card");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    delivered_card(&app, &repo);
+    let preview = || value(&app, "SELECT NULLIF(preview_image, '') FROM tasks WHERE id = 't1'");
+    assert_eq!(preview(), None);
+
+    let env = topics_server_shared::api::Env::from([("TOPICS_TEST_BOOT_TIMER_MS".to_string(), "1".to_string())]);
+    let armed = arm_passes(&app, &env);
+    for _ in 0..200 {
+        if preview().is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    armed.into_iter().for_each(|task| task.abort());
+    assert!(preview().is_some_and(|path| path.contains("task-sheets/")), "the card is still blind");
+}

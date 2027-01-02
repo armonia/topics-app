@@ -92,6 +92,15 @@ impl Sweeps {
         AuditWiring { runner: self.desk.runner().as_ref(), repos: &self.desk.host, text: &self.desk.host, board: self, projects: self, memory: &self.judged }
     }
 
+    /// The cards already in review at boot cross no column any more, so nothing would give back a preview they lost. Blocks.
+    fn cover_review_cards(&self) {
+        match records::run_on(&self.board, &records::own_readers(&self.board), |r| Ok(r.sweep_review_previews())) {
+            Ok(0) => {}
+            Ok(covered) => eprintln!("[landing] {covered} card(s) in review have a preview again"),
+            Err(error) => eprintln!("[landing] previews of the cards in review: {error}"),
+        }
+    }
+
     /// The verdict on one card, for a land that did not see its own outcome. Blocks.
     pub(super) fn audit_card(&self, task_id: &str) {
         audit_one_landing(&self.wiring(), task_id);
@@ -468,6 +477,9 @@ pub(super) fn arm_production_check(app: &Arc<App>, env: &Env) -> Option<tokio::t
     }))
 }
 
+/// Once, a little after boot.
+const REVIEW_PREVIEWS_MS: f64 = 8_000.0;
+
 /// The passes over cards and repositories: the audit, the merged pull requests
 /// and the unpushed lands, each on its own timer.
 pub(super) fn arm_passes(app: &Arc<App>, env: &Env) -> Vec<tokio::task::JoinHandle<()>> {
@@ -476,6 +488,15 @@ pub(super) fn arm_passes(app: &Arc<App>, env: &Env) -> Vec<tokio::task::JoinHand
         return Vec::new();
     };
     let refusals = Arc::new(Mutex::new(Refusals::default()));
+    let previews = (!quiet_skip("review previews sweep (builds and dev servers)", env)).then(|| {
+        let (sweeps, first) = (sweeps.clone(), Duration::from_millis(boot_timer_delay(REVIEW_PREVIEWS_MS, env) as u64));
+        tokio::spawn(async move {
+            tokio::time::sleep(first).await;
+            if tokio::task::spawn_blocking(move || sweeps.cover_review_cards()).await.is_err() {
+                eprintln!("[landing] the previews of the cards in review were not read again");
+            }
+        })
+    });
     timer_list(env)
         .into_iter()
         .filter(|t| t.pass != Pass::ProductionCheckout)
@@ -508,6 +529,7 @@ pub(super) fn arm_passes(app: &Arc<App>, env: &Env) -> Vec<tokio::task::JoinHand
                 }
             })
         })
+        .chain(previews)
         .collect()
 }
 

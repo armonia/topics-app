@@ -16,7 +16,7 @@ use topics_server_landing::ports::{BoardWrite, NewComment};
 use topics_server_landing::records::boot::Pass;
 
 use super::super::tasks::Board;
-use super::sweeps::{arm_production_check, production_timer, Sweeps};
+use super::sweeps::{arm_passes, arm_production_check, production_timer, Sweeps};
 use super::*;
 
 struct Folder(PathBuf);
