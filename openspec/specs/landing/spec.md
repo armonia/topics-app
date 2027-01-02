@@ -697,6 +697,10 @@ Un rifiuto con commento di una persona SHALL togliere `land_intent`.
 - **GIVEN** una card in fase CI su cui scrive un'automazione a nome dell'utente (origine `api` o `mcp`: il revisore automatico, un coordinatore)
 - **THEN** il land SHALL proseguire; solo un commento di una persona scritto durante la fase SHALL fermarlo
 
+#### Scenario: una card ferma in fase CI
+- **GIVEN** una card in fase CI, con il land chiesto, su cui non si scrive da più di un'ora e che la coda di unione di GitHub non tiene
+- **THEN** il ripasso SHALL farne una domanda per una persona, una volta sola, con da quanto è ferma e perché, senza toglierla dalla coda
+
 #### Scenario: un tentativo rimasto in corso dopo la fine del turno
 - **GIVEN** una card con un tentativo scritto `running` la cui sessione non ha nessun turno aperto
 - **WHEN** la consegna entra in review

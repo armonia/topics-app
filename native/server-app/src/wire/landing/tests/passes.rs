@@ -817,3 +817,27 @@ async fn a_queued_card_whose_work_is_on_main_closes_and_starts_no_agent() {
         assert_eq!((status_of_card(&app) == "done", thread().contains("todo→in_progress")), (whole, !whole), "{}", thread());
     }
 }
+
+/// A card silent in the CI phase for more than an hour asks a person, once, and says why.
+///
+/// @covers LAND-16
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_stands_still_in_the_ci_phase_is_raised_to_a_person() {
+    use topics_server_landing::ports::flow::FlowCiPhase;
+
+    let folder = Folder::new("ci-stall");
+    let app = app(&folder);
+    let repo = folder.0.join("repo");
+    repository(&repo);
+    delivered_card(&app, &repo);
+    let ask = |since: &str| {
+        sql(&app, format!("UPDATE tasks SET stage = 'ci', land_intent = 'human', land_intent_at = '{since}', delivery_branch = NULL WHERE id = 't1';"));
+        let desk = desk(&app);
+        async move { blocking(&desk, |desk| desk.flow_host().sweep_after_land()).await }
+    };
+    let asked = || value(&app, "SELECT human_ask FROM tasks WHERE id = 't1'");
+    ask(&topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 30 * 60_000)).await;
+    assert_eq!(asked(), None, "half an hour is no fault");
+    ask(&topics_server_core::js::iso_time(topics_server_core::js::now_ms() - 90 * 60_000)).await;
+    assert!(asked().is_some_and(|a| a.starts_with("Fase CI ferma da 90 min")), "{:?}", asked()); // allow-italian: question on the card
+}
