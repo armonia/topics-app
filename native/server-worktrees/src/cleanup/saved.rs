@@ -9,7 +9,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use regex::Regex;
 use topics_server_core::rusqlite::{self, params_from_iter, Connection};
@@ -20,6 +20,7 @@ use super::disk::{canonical_text, inside};
 use super::process_cwds::ProcessRead;
 use super::salvage::only_in_folder;
 use super::session_reap::RESUME_WINDOW_MS;
+use super::slim::shown_by_tests;
 use crate::api::{git, run_git, LONG};
 use crate::lifecycle::{list_repo_worktrees, path_key, read_lock_off_disk, worktree_admin_dir};
 
@@ -281,6 +282,16 @@ fn is_rebuilt_or_copied(p: &str, worktree: &Path, main: &Path) -> bool {
 /// git by presence, never by name: `out/`, `build/` and `*.log` are regenerable
 /// only until a person puts a video in there.
 pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
+    file_git_does_not_hold(path, repo, &|_| false)
+}
+
+/// The same for a folder about to go to a Trash, which takes it whole: what a run of tests
+/// showed can be looked at there, and does not keep the folder where it is.
+fn file_that_keeps(path: &Path, repo: &Path) -> Option<String> {
+    file_git_does_not_hold(path, repo, &shown_by_tests)
+}
+
+fn file_git_does_not_hold(path: &Path, repo: &Path, goes_along: &dyn Fn(&str) -> bool) -> Option<String> {
     // `matching`: the path the ignore rule names (`client/node_modules/`), neither each file inside it nor the folder above.
     let status = run_git(path, &["--no-optional-locks", "status", "--porcelain=v1", "--ignored=matching", "--ignore-submodules=none"], Vec::new(), LONG);
     if !status.ok() {
@@ -294,7 +305,7 @@ pub fn file_only_in_folder(path: &Path, repo: &Path) -> Option<String> {
     if let Some(changed) = lines.iter().find(|l| !l.starts_with("!! ")) {
         return Some(format!("file non salvati: {}", tail(changed)));
     }
-    lines.iter().map(|l| tail(l)).find(|p| !is_rebuilt_or_copied(p, path, repo)).map(|p| format!("file ignorato suo: {p}"))
+    lines.iter().map(|l| tail(l)).find(|p| !goes_along(p) && !is_rebuilt_or_copied(p, path, repo)).map(|p| format!("file ignorato suo: {p}"))
 }
 
 /// Every spelling of a folder: as stored, resolved, as the volume stores it.
@@ -409,6 +420,20 @@ fn unpublished(f: &CleanupFolder, head: &str, branches: &[String], tips: &Tips) 
     }
 }
 
+/// Why this commit is saved only in this repository, or `None` when a remote has it (the
+/// local main, for a project that never publishes). Any doubt is a reason.
+pub fn unpublished_commit(db: &Db, repo: &str, sha: &str, now_ms: i64, memo: &SavedMemo) -> Option<String> {
+    let at = Path::new(repo);
+    // A commit git no longer has would count as none.
+    if !git(at, &["cat-file", "-e", &format!("{sha}^{{commit}}")]).ok() {
+        return Some("commit illeggibile".into());
+    }
+    let mut tips = memo.tips.get(repo, now_ms, || remote_tips(at));
+    tips.tips.extend(local_main_where_nothing_is_published(db, at));
+    let whole = CleanupFolder { path: repo.to_owned(), repo: repo.to_owned(), branch: None, id: None, closed_card: None };
+    unpublished(&whole, sha, &[], &tips)
+}
+
 /// A registered checkout inside this one would go away with it: no mode allows that.
 pub fn nested_checkout(f: &CleanupFolder) -> Option<String> {
     let Some(listed) = list_repo_worktrees(Path::new(&f.repo)) else { return Some("git non risponde".into()) };
@@ -422,17 +447,33 @@ pub fn nested_checkout(f: &CleanupFolder) -> Option<String> {
 /// clone, a bare one or a copy git has lost: their commits may be nowhere else.
 /// `Err` when a folder cannot be read.
 pub fn nested_checkout_under(dir: &Path) -> std::io::Result<Option<String>> {
-    if dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
+    repository_under(dir, true, None)
+}
+
+/// The same inside a folder that may be a checkout itself: its own `.git` is not the
+/// answer. Past `until` it gives up with an error, and whoever asked keeps the folder.
+pub fn nested_repository_inside(dir: &Path, until: Instant) -> std::io::Result<Option<String>> {
+    repository_under(dir, false, Some(until))
+}
+
+fn repository_under(dir: &Path, itself: bool, until: Option<Instant>) -> std::io::Result<Option<String>> {
+    if until.is_some_and(|until| Instant::now() >= until) {
+        return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "la cartella non si è letta in tempo"));
+    }
+    if itself && dir.join("HEAD").is_file() && dir.join("objects").is_dir() && dir.join("refs").is_dir() {
         return Ok(Some(format!("contiene un repository git: {}", dir.display())));
     }
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         if entry.file_name() == ".git" {
+            if !itself {
+                continue;
+            }
             let registered = worktree_admin_dir(dir).is_some_and(|admin| admin.exists());
             let what = if registered { "un'altra copia registrata in git" } else { "un repository git" };
             return Ok(Some(format!("contiene {what}: {}", dir.display())));
         } else if entry.file_type()?.is_dir() {
-            if let Some(inner) = nested_checkout_under(&entry.path())? {
+            if let Some(inner) = repository_under(&entry.path(), true, until)? {
                 return Ok(Some(inner));
             }
         }
@@ -471,7 +512,7 @@ pub fn not_fully_saved(f: &CleanupFolder, src: &SavedSources, own_ignored: &dyn 
         Ok(Some(user)) => return Some(user),
         Ok(None) => {}
     }
-    if let Some(early) = file_only_in_folder(path, repo) {
+    if let Some(early) = file_that_keeps(path, repo) {
         return Some(early);
     }
     if let Some(only) = only_in_folder(path, || own_ignored(path, repo)) {
@@ -497,5 +538,5 @@ pub fn not_fully_saved(f: &CleanupFolder, src: &SavedSources, own_ignored: &dyn 
         return Some(format!("processo nella cartella: {command}"));
     }
     // The files again, last of all: the questions above take seconds, and somebody may have written meanwhile.
-    file_only_in_folder(path, repo)
+    file_that_keeps(path, repo)
 }

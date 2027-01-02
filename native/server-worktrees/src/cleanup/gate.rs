@@ -19,7 +19,7 @@ use topics_server_core::{js, Db};
 
 use super::disk::exists;
 use super::gc_mode::GcMode;
-use super::process_cwds::ProcessRead;
+use super::process_cwds::{refuses_to_move, ProcessRead};
 use super::salvage::{hidden_file_reason, ARCHIVE_REF_PREFIX};
 use super::saved::{file_only_in_folder, nested_checkout, nested_checkout_under, not_fully_saved, CleanupFolder, SavedMemo, SavedSources};
 use super::slim::directory_size_bytes;
@@ -144,6 +144,8 @@ pub struct GateOptions {
     pub db: Option<Db>,
     /// `None`: this system has no Trash, and every folder stays.
     pub trash: Option<TrashDoor>,
+    /// Why a folder stays because a person has just taken it back from Topics' own Trash.
+    pub given_back: Box<dyn Fn(&Path) -> Option<String> + Send + Sync>,
     /// Who holds what, open files included.
     pub read_processes: Box<dyn Fn() -> ProcessRead + Send + Sync>,
     pub own_ignored: Box<dyn Fn(&Path, &Path) -> OwnIgnored + Send + Sync>,
@@ -379,11 +381,14 @@ impl CleanupGate {
         } else if self.o.trash.is_none() {
             // Said here too: nothing is written or stopped for a folder that cannot go.
             Some(NO_TRASH.to_owned())
+        } else if let Some(back) = (self.o.given_back)(Path::new(&f.path)) {
+            // Before anything is stopped, run or renamed for a folder somebody wanted back.
+            Some(back)
         } else {
             nested_checkout(f).or_else(|| (mode != GcMode::Remove || preview).then(|| self.not_saved(f, preview)).flatten())
         };
         if why.is_none() && !preview {
-            why = self.register_closed();
+            why = refuses_to_move(Path::new(&f.path)).or_else(|| self.register_closed());
         }
         match &why {
             Some(why) => self.state().refuse(&f.path, why),

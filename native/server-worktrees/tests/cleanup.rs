@@ -170,6 +170,8 @@ fn slimming_leaves_a_dist_with_something_precious() {
 fn slimming_obeys_the_skip_list() {
     let b = Bench::new();
     write(b.wt.join("node_modules/x.js"), "x");
+    let named = slim_skip(&|name| (name == "TOPICS_WORKTREE_SLIM_SKIP").then(|| " node_modules, ".to_owned()));
+    assert!(["node_modules", "test-results", "playwright-report"].iter().all(|name| named.contains(*name)), "{named:?}");
     let done = slim_worktree(&StandIn::default(), &b.wt, &parse_slim_skip(Some(" node_modules, ")), &SlimOptions::default());
     assert_eq!(done, SlimResult::default());
 }
@@ -715,6 +717,21 @@ fn a_process_an_open_chat_or_an_unreadable_list_keeps_the_worktree() {
     }
 }
 
+/// Windows lists no process: the folder is asked, and goes once nobody is in it.
+#[cfg(windows)]
+#[test]
+fn on_windows_a_finished_folder_goes_as_soon_as_nobody_works_in_it() {
+    let b = Bench::new();
+    let mut busy = Command::new("ping").args(["-n", "120", "127.0.0.1"]).current_dir(&b.wt).stdout(std::process::Stdio::null()).spawn().expect("ping runs");
+    let (summary, acts) = collect(&b, json!({}), done_task());
+    let _ = busy.kill();
+    let _ = busy.wait();
+    assert!(deletes(&acts).is_empty(), "{acts:?}");
+    assert_eq!(summary.sweep.kept_reasons, vec![("un processo o un file aperto nella cartella".to_owned(), 1)]); // allow-italian: text of the plan
+    let (_, acts) = collect(&b, json!({}), done_task());
+    assert_eq!(deletes(&acts).len(), 1, "{acts:?}");
+}
+
 #[test]
 fn another_branch_with_work_is_pinned_before_the_folder_goes() {
     let b = Bench::new();
@@ -967,6 +984,7 @@ fn only_a_folder_that_goes_is_measured() {
         held: Box::new(|| None),
         db: None,
         trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(|_| None),
         read_processes: Box::new(move || Ok(vec![ProcessCwd { command: "zsh".into(), cwd: wt.clone() }])),
         own_ignored: Box::new(|_, _| OwnIgnored::None),
         clock: js::now_ms,

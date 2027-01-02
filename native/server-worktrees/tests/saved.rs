@@ -124,6 +124,125 @@ fn a_saved_folder_goes_to_the_trash_with_the_line_to_rebuild_it() {
     assert!(b.read("cleanup-last-gc.json").contains("\"to\": \"trash\""));
 }
 
+/// The pictures of a card stay in its folder while it is open, and the folder is not kept
+/// for them once it is closed: they go to the Trash with it.
+///
+/// @covers WORKTREE-07
+#[test]
+fn a_finished_folder_goes_to_the_trash_with_what_its_tests_showed() {
+    let b = Bench::new();
+    write(b.repo.join(".git/info/exclude"), "test-results\nplaywright-report\n");
+    write(b.wt.join("test-results/card/proof.png"), "seen that day");
+    write(b.wt.join("client/playwright-report/index.html"), "the report");
+    assert!(file_only_in_folder(&b.wt, &b.repo).is_some(), "on no branch");
+    b.pass(json!({}), json!({}));
+    let trash = b.base.join("trash/work");
+    assert!(!b.wt.exists(), "{}", b.read("cleanup-last-gc.json"));
+    assert_eq!(fs::read_to_string(trash.join("test-results/card/proof.png")).expect("whole"), "seen that day");
+    assert!(trash.join("client/playwright-report/index.html").exists());
+}
+
+/// The round of Topics' own Trash `days` after `now`, with the rule that keeps an entry.
+/// Topics has been on for the day before it, so the clock holds nothing.
+fn trash_round(db: &Db, dir: &Path, now: i64, days: i64, free_gb: f64) -> usize {
+    let clock = OwnTrashClock::default();
+    let round = |at: i64| {
+        let memo = SavedMemo::default();
+        expire_own_trash(dir, &clock, at, 12.0, &|| Some(free_gb), &|entry| why_entry_stays(db, dir, entry, at, &memo))
+    };
+    let at = now + days * 24 * HOUR;
+    for ago in (1..=48).rev() {
+        assert_eq!(round(at - ago * HOUR / 2), 0, "held");
+    }
+    round(at)
+}
+
+/// The ends of a card put in Topics' own Trash folders whose commits are only in the
+/// repository: seven days, a year or a full disk never delete one. Published, it goes.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good() {
+    let b = Bench::new();
+    commit(&b.wt, "only-here.txt");
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    move_to_own_trash(&b.wt, &dir, OwnTrashLabel::default(), now).expect("in the Trash");
+    let entry = own_trash_entries(&dir).remove(0).1;
+    let folder = dir.join(&entry.id).join("folder");
+    let held = why_entry_stays(&db, &dir, &entry, now, &SavedMemo::default());
+    assert_eq!(held.map(|held| held.by), Some(OwnTrashKeptBy::Work));
+    for (days, free_gb) in [(8, 100.0), (2, 1.0), (365, 1.0)] {
+        assert_eq!(trash_round(&db, &dir, now, days, free_gb), 0, "{days} days, {free_gb} GB free");
+        assert_eq!(fs::read_to_string(folder.join("only-here.txt")).expect("whole"), "only-here.txt");
+    }
+    // A remote that does not answer is a doubt, and a doubt keeps.
+    let (origin, away) = (b.base.join("origin.git"), b.base.join("away.git"));
+    sh(&b.repo, &["push", "-q", "origin", &format!("{}:refs/heads/work", entry.head.as_deref().expect("head"))]);
+    fs::rename(&origin, &away).expect("away");
+    assert_eq!(trash_round(&db, &dir, now, 8, 100.0), 0, "the remote does not answer");
+    fs::rename(&away, &origin).expect("back");
+    assert_eq!(trash_round(&db, &dir, now, 8, 100.0), 1);
+    assert!(!folder.exists());
+}
+
+/// A clone of its own carries its commits with it, and the card names none: no remote
+/// can be asked. The same for a commit git no longer has.
+///
+/// @covers WORKTREE-09
+#[test]
+fn a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good() {
+    let b = Bench::new();
+    let clone = b.base.join("worktrees/app/clone");
+    sh(&b.base, &["init", "-q", &text(&clone)]);
+    commit(&clone, "only-here.txt");
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    move_to_own_trash(&clone, &dir, OwnTrashLabel::default(), now).expect("in the Trash");
+    let folder = |entry: &OwnTrashEntry| dir.join(&entry.id).join("folder");
+    let of_the_clone = own_trash_entries(&dir).remove(0).1;
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 0);
+    assert!(folder(&of_the_clone).join("only-here.txt").exists());
+
+    // A published checkout, whose card then names a commit nobody has.
+    move_to_own_trash(&b.wt, &dir, OwnTrashLabel::default(), now + 1).expect("in the Trash");
+    let mut of_the_checkout = own_trash_entries(&dir).remove(1).1;
+    of_the_checkout.head = Some("0".repeat(40));
+    let card = serde_json::to_string(&of_the_checkout).expect("card");
+    fs::write(dir.join(&of_the_checkout.id).join("entry.json"), card).expect("write");
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 0);
+    assert!(folder(&of_the_checkout).join("a.txt").exists());
+}
+
+/// A card reopened after its folder went in there still needs it: the entry stays while
+/// the card is open, or while nobody can read the cards.
+///
+/// @covers WORKTREE-09
+#[test]
+fn the_folder_of_a_card_that_is_open_again_is_never_deleted_for_good() {
+    let b = Bench::new();
+    let (db, dir, now) = (Db::new(Some(b.base.join("topics.db")), []), b.base.join("home/removed-folders"), now_ms());
+    let cards = [("open", "'review', 0"), ("done", "'done', 0"), ("archived", "'todo', 1"), ("gone", "")];
+    for (at, (name, card)) in cards.into_iter().enumerate() {
+        if !card.is_empty() {
+            b.sql(&format!("INSERT INTO tasks (id, status, archived) VALUES ('{name}', {card})"));
+        }
+        let from = b.base.join("worktrees/app").join(name);
+        write(from.join("f.txt"), name);
+        move_to_own_trash(&from, &dir, OwnTrashLabel { task: Some(name.into()), ..Default::default() }, now + at as i64).expect("in the Trash");
+    }
+    let left = || own_trash_entries(&dir).into_iter().map(|(_, entry)| entry.name).collect::<Vec<_>>();
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 3);
+    assert_eq!(left(), ["open"]);
+    let open = own_trash_entries(&dir).remove(0).1;
+    let held = why_entry_stays(&db, &dir, &open, now, &SavedMemo::default());
+    assert_eq!(held.map(|held| held.by), Some(OwnTrashKeptBy::Card));
+
+    let nobody = Db::new(Some(b.base.join("repo/a.txt")), []);
+    assert_eq!(trash_round(&nobody, &dir, now, 365, 1.0), 0, "the cards cannot be read");
+    b.sql("UPDATE tasks SET status = 'done' WHERE id = 'open'");
+    assert_eq!(trash_round(&db, &dir, now, 365, 1.0), 1);
+    assert!(left().is_empty());
+}
+
 #[test]
 fn what_is_not_saved_in_full_stays_whole_and_the_report_says_why() {
     type Change = fn(&Bench);
@@ -438,21 +557,26 @@ fn the_first_round_only_tells_and_the_next_day_it_acts() {
     let env = |_: &str| None;
     let now = 1_000_000 * HOUR;
     assert!(cleanup_mode(&dir, GcMode::Saved, &env, now).first_round);
-    let told = announce_cleanup(&[], &Announce { dir: &dir, language: None, trash: true, notify: &|_| false, now_ms: now });
+    let told = announce_cleanup(&[], &Announce { dir: &dir, language: None, own_trash: true, notify: &|_| false, now_ms: now });
     assert!(!told && cleanup_mode(&dir, GcMode::Saved, &env, now + 48 * HOUR).first_round, "a notice not written starts no count");
     let seen = Mutex::new(Vec::new());
     let notify = |n: &Notice| {
         seen.lock().expect("lock").push(n.body.clone());
         true
     };
-    assert!(announce_cleanup(&[], &Announce { dir: &dir, language: Some("it"), trash: true, notify: &notify, now_ms: now }));
-    assert!(seen.lock().expect("lock")[0].contains("worktreeGcMode su list"));
+    assert!(announce_cleanup(&[], &Announce { dir: &dir, language: Some("it"), own_trash: true, notify: &notify, now_ms: now }));
+    let said = seen.lock().expect("lock")[0].clone();
+    assert!(said.contains("worktreeGcMode su list"));
+    // Topics' own Trash: no word about the system having none.
+    assert!(!said.contains("non ne ha"), "{said}");
     for wait in [0, 24 * HOUR - 1, -48 * HOUR] {
         assert_eq!(cleanup_mode(&dir, GcMode::Saved, &env, now + wait).mode, GcMode::List, "{wait}");
     }
     assert_eq!(cleanup_mode(&dir, GcMode::Saved, &env, now + 24 * HOUR).mode, GcMode::Saved);
 }
 
+// Windows lists nobody: see `on_windows_a_finished_folder_goes_as_soon_as_nobody_works_in_it`.
+#[cfg(unix)]
 #[test]
 fn a_process_holding_a_file_of_the_folder_open_is_seen() {
     let b = Bench::new();

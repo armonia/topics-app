@@ -225,11 +225,21 @@ Symlinks SHALL never be followed and never removed. The search SHALL NOT descend
 into `.git`, SHALL stop at a bounded depth, and SHALL NOT descend into a
 directory it has already matched.
 
-An operator SHALL be able to exempt names through `TOPICS_WORKTREE_SLIM_SKIP`.
+An operator SHALL be able to exempt names through `TOPICS_WORKTREE_SLIM_SKIP`. The server itself SHALL always
+exempt the QA output directories, at the delivery of a card, under the cap of a project and in the idle sweep:
+the pictures a review looks at are in there. They SHALL stay while the card is open and SHALL NOT keep its folder
+once it is closed: they go to the Trash with it, whole.
 
 #### Scenario: the ordinary case
 - **GIVEN** a worktree carrying `node_modules`, ignored by git and holding no tracked file
 - **THEN** it SHALL be deleted, and the freed bytes SHALL be reported
+
+#### Scenario: the pictures of a delivered card
+- **GIVEN** a card in review whose worktree carries `node_modules` and a `test-results` with a picture, both ignored
+- **WHEN** its delivery slims the worktree, and later the card is closed and a round takes the folder away
+- **THEN** `node_modules` SHALL go at the delivery and the picture SHALL stay; then the folder SHALL go to the Trash with the picture in it
+
+> Tests: `native/server-app/src/wire/dispatcher/host_ports/tests.rs`, `a_delivered_worktree_is_slimmed`; `native/server-worktrees/tests/saved.rs`, `a_finished_folder_goes_to_the_trash_with_what_its_tests_showed`.
 
 #### Scenario: a tracked file inside an artefact directory
 - **GIVEN** a directory on the list that nevertheless contains a tracked file
@@ -329,7 +339,9 @@ somebody holds (`worktree-gc-holders.ts`), and the plan SHALL say who:
   by real path, whoever started it;
 - a chat that is not archived, bound to the row or working inside the folder;
 - a list of processes (or of chats) that failed, timed out or is partial. Windows
-  cannot give that list, so there no pass removes a folder.
+  cannot give that list: there each folder about to go SHALL be asked instead, by
+  renaming it and back, which Windows refuses while a process works inside or holds
+  a file of it open. A refusal SHALL keep the folder.
 The processes SHALL be read once per pass, off the event loop, and read again only for a
 folder about to go: before anything is archived, parked or committed for it, and inside
 the manager's queue right before the removal. Without root the system hides where the
@@ -375,16 +387,78 @@ refused for modified or untracked files; only a person's explicit discard does.
 
 The folder SHALL go to the system's Trash, whole, on every timed road; one the Trash refuses
 SHALL stay. Topics SHALL never empty the Trash, and the report SHALL count that space apart,
-never as freed. Where the system has none (a headless Linux) the folder SHALL go to Topics' own,
-`~/.topics/removed-folders`, an expired quarantine included: one door (`folderTrash`) serves the
+never as freed. Where the system has none (a headless Linux, Windows) the folder SHALL go to Topics' own,
+`~/.topics/removed-folders`, an expired quarantine included: one door (`trash_door`) serves the
 timed roads, the ends of a card and the dispatcher's clean-up. In by rename only, so a folder on another
 disk stays; without what `worktree-slim.ts` can rebuild; with a card that says where it came from, its
-repository, branch, commit, card and time, and the commit held by a ref. `scripts/topics-trash.ts
-restore <id>` SHALL put it back, registered in git. It SHALL be deleted for good only from in there, only
+repository, branch, commit, card and time, and the commit held by a ref. It SHALL be deleted for good only from in there, only
 when Topics wrote its card, never through a link: 7 days after the time on disk or, while free disk is
-under `worktree_disk_floor_gb`, the oldest first and never before 24 hours. A time in the future waits.
-`list` does not stop this, the switch-off file does. A folder that stays after its lock was lifted SHALL get it back
-with the same reason.
+under `worktree_disk_floor_gb`, the oldest first and never before Topics has been on for 24 hours with the
+entry in there. A time in the future waits.
+`list` does not stop this deletion, the switch-off file does. A folder that stays after its lock was lifted SHALL
+get it back with the same reason.
+An entry SHALL leave the list whole or not at all: it SHALL first be renamed, in one step, to `{id}.deleting`,
+then its ref removed, then deleted. When the rename is refused (Windows, a file open inside) the entry SHALL
+stay whole, with the reason in the log. A `{id}.deleting` is no entry; every round SHALL finish it first, a
+hold of the clock included, and only such a real folder whose name starts with an entry's.
+It SHALL never delete for good a folder whose work is not published: before every deletion the remotes
+themselves are asked, and an entry SHALL stay, with the reason in the log, when its commit is on none of
+them (nor on the local main of a project that never publishes), when a remote does not answer, when the
+commit cannot be read, or when the folder has a `.git` and its card names no repository and commit. Only
+the ends of a card can put a folder with an unpublished commit in there: a timed round and the close of a
+card leave it where it is. So a repository with no remote, not marked as never publishing, keeps them all.
+Nor SHALL any round delete for good what only the folder holds. Whatever road brings it, a folder SHALL be
+looked at as it goes in, while git still knows it: first for a repository inside (its own `.git` apart),
+`node_modules` included, before anything is slimmed; then, once what can be rebuilt is out (not `test-results` and
+`playwright-report`: what a run of tests showed is on no branch, and a card points at it), with the question
+of the timed rounds (`file_only_in_folder`: the ignored files by presence, never by name). What is found
+SHALL be written on its card (`only_here`), and so SHALL a question git does not answer and a search that
+does not end within a minute. That entry SHALL stay whatever its age, on a full disk too, until a person
+takes it back; a card that does not say whether anybody looked SHALL count as one that found something. A
+folder that was never a checkout (evidence, an expired quarantine) SHALL be searched for repositories only.
+On Linux a folder goes in with whoever works in it, and they go on writing there. So its card SHALL say when
+the files were looked at and how many there were (`looked_ms`, `held_files`), and before a deletion, and in the
+list, a file written there after that, or more files than there were (one moved in keeps an older date), SHALL
+keep the entry as what only it holds does. What the slimming takes by name SHALL NOT count; a folder that cannot
+be read through in a minute SHALL. The date the system keeps (`ctime`) SHALL NOT be asked: it moves when another
+link to the same file is made or removed, which is how a guard of the disk joins equal files.
+Nor SHALL it delete for good a folder whose card is open today (not `done` and not archived), or whose card
+cannot be read; a card that no longer exists holds nothing. The card of an entry is the one the folder
+served, that of a discarded attempt and of an evidence folder included, an open one first; when the cards
+cannot be read as the folder goes in, the folder SHALL stay where it is.
+A clock put forward SHALL NOT make the entries old. The time of the last round SHALL be written down in
+there (`last-round.json`, whole or not at all). When two rounds are more than 24 hours apart, when the
+time went back, or when that note is missing or cannot be read, a hold SHALL open, and while it is open
+nothing SHALL be deleted, not even on a full disk. The hold SHALL end once Topics has been on for 24
+hours: an interval from one round to the next counts only when it is at most four periods of the round
+(two hours), a longer one had Topics closed or the computer asleep and SHALL count nothing; a new jump
+while the hold is open SHALL NOT start it over, it only does not count. The round SHALL also be kept in memory,
+so that the hold ends while the server is on even if the note cannot be written. A jump forward of less than
+24 hours opens no hold, since a computer that was off looks the same: an entry may go that much before its 7
+days. For a full disk, which waits for a day only, the note SHALL count the hours on of each entry (`on_for`).
+Known limit: two servers with databases of their own over one `~/.topics/removed-folders` read only their own
+cards, and one may delete the folder of a card open in the other. One server per home.
+Who has only the app SHALL see what is in there and take it back: `GET /api/removed-folders` SHALL give
+`own`, true where folders go to Topics' own Trash, and for each folder its id, name, where it was, its card,
+its `title`, whether it holds evidence (`files`), when it went in, and either when it may be deleted (7 days
+after, sooner on a full disk) or why it stays: the sentence, a code (`keptBy`: `card`, `files`, `work`, `clock`, `off`)
+and, with `clock`, the hours Topics still has to be on (`holdHours`). The title SHALL be taken as the folder
+goes in, since the tie is lost afterwards: of a checkout the title of its card, else the name of its chat; of a
+card's evidence the title of the card; of a chat's evidence the name of the chat. A hold of the clock SHALL be
+said only of an entry whose 7 days are over, and its sentence SHALL NOT claim the clock was changed: a hold
+also opens on a new installation and after a day with the computer off. `POST /api/removed-folders/{id}/restore` SHALL put
+it back where it was. Both SHALL be the owner's alone. A checkout SHALL come back registered in git, on
+its branch when that still points at its commit and git gives it (no other checkout holds it), else detached
+on the commit; with the project's folder no longer there it SHALL come back as it is, unregistered; the restore SHALL refuse when
+something is already there, and one that fails half way SHALL leave the entry whole and say what happened.
+A restore and a round that deletes SHALL NOT run on an entry together.
+What was put back SHALL be written down (`given-back.json`, whole or not at all, dropped after 7 days), and
+for 7 days the door into Topics' own Trash SHALL refuse that folder before touching any file of it, saying
+who took it back and when: the rounds take up finished work again. Every gate of the cleanup SHALL ask this
+first, its preview too: for a folder somebody wanted back no process is stopped, no archive script run and, on
+Windows, no name tried. A note that cannot be read SHALL count as empty; one that cannot be written SHALL NOT
+stop the restore. The answer to a restore SHALL say when git no longer knows the folder (`outOfGit`).
+The notice of the first round SHALL NOT say that the computer has no Trash.
 
 On every installation the first round of `saved` SHALL only list, and tell once in the app's
 notices, restarts included, how many folders, how much space and how to switch it off. It SHALL
@@ -508,8 +582,116 @@ until every counted folder has a weight, and SHALL weigh a folder again right be
 - **THEN** the folder SHALL be in the Trash with the file in it; with no Trash, or one that refuses, it SHALL stay and a comment on the card SHALL say why
 
 #### Scenario: a node with no Trash of its own
-- **GIVEN** a headless Linux, and a folder a land, a clean-up or a timed round takes away
-- **THEN** it SHALL be in `~/.topics/removed-folders` with its card; one command SHALL put it back on its commit; 7 days later it SHALL be gone for good, and nothing outside that folder with it
+- **GIVEN** a headless Linux or a Windows, and a folder a land, a clean-up or a timed round takes away
+- **THEN** it SHALL be in `~/.topics/removed-folders` with its card; it SHALL be put back on its commit from the app's server; 7 days later it SHALL be gone for good, and nothing outside that folder with it
+- **AND** with `worktree_gc_mode` on `list` the entries over their time SHALL still go, and with the switch-off file none SHALL
+- **AND** a card that closes while a process works in its folder SHALL leave the folder there; once the process is over a later attempt SHALL move it
+
+> Tests: `native/server-app/src/wire/worktrees/tests.rs`, `where_there_is_no_trash_a_closed_cards_folder_goes_to_topics_own_for_seven_days`, `the_switch_off_file_holds_topics_own_trash_and_list_does_not`, `a_closed_cards_folder_somebody_works_in_stays_until_they_are_done`; `native/server-worktrees/tests/own_trash.rs` (the rules).
+
+#### Scenario: work published nowhere, in Topics' own Trash
+- **GIVEN** an entry whose commit is on no remote, eight days old, a year old, or on a disk that is full
+- **WHEN** the round that empties that Trash passes
+- **THEN** the folder SHALL be there, whole; once its commit is on the remote, and the remote answers, the next round SHALL delete it
+- **AND** a clone of its own in there, or a commit git no longer has, SHALL stay whatever its age
+
+> Tests: `native/server-worktrees/tests/saved.rs`, `a_folder_whose_work_is_published_nowhere_is_never_deleted_for_good` and `a_repository_whose_commit_cannot_be_asked_about_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_round_of_the_server_never_takes_work_published_nowhere`.
+
+#### Scenario: work only an ignored folder holds, in Topics' own Trash
+- **GIVEN** a finished card whose folder has, under an ignored `out/`, a video and a repository with a commit never published
+- **WHEN** the card ends, and the rounds of eight days pass, with room on the disk and on a full one
+- **THEN** the folder SHALL have gone in, and SHALL still be there, whole, with the reason on its card
+- **AND** a repository under `node_modules` SHALL be found before the slimming, and kept with the folder
+- **AND** a `test-results` or a `playwright-report` git ignores SHALL go in with the folder, whole, and keep it
+- **AND** a folder left with only what can be rebuilt SHALL go in time, with no reason on its card
+
+> Tests: `native/server-worktrees/tests/lifecycle.rs`, `work_only_in_an_ignored_folder_is_never_deleted_for_good`; `native/server-worktrees/tests/own_trash.rs`, `a_folder_goes_in_with_what_only_it_had_and_says_where_it_came_from`, `a_repository_inside_is_found_before_anything_is_taken_out`, `what_a_run_of_tests_showed_goes_in_with_the_folder`, `a_folder_with_only_what_can_be_rebuilt_waits_for_nobody`, `a_doubt_about_what_is_only_there_counts_as_something_found`.
+
+#### Scenario: a process that goes on working in a folder after it went in
+- **GIVEN** a headless Linux, and a folder in Topics' own Trash with a process still at work in it
+- **WHEN** the process writes a file there, or copies one in with its old date, and eight days of rounds pass, on a full disk too
+- **THEN** the folder SHALL still be there, whole, and the reason SHALL name the file
+- **AND** a `node_modules` it filled again SHALL hold nothing, nor a link made or removed elsewhere; once the file is gone the folder SHALL go in time
+
+> Tests: `native/server-worktrees/tests/own_trash_late.rs`, `work_that_arrives_after_the_folder_went_in_keeps_it`.
+
+#### Scenario: a full disk and a clock put ahead by less than a day
+- **GIVEN** an entry an hour old on a full disk, and the clock put 23 hours ahead
+- **THEN** it SHALL stay until Topics has been on for a day with it in there
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `on_a_short_disk_a_day_is_a_day_of_topics_on`.
+
+#### Scenario: a card opened again, its folder in Topics' own Trash
+- **GIVEN** the checkout of a discarded attempt and the evidence folder of another card, both in there and over 7 days old
+- **WHEN** their cards are open as the round passes
+- **THEN** both SHALL stay; once the cards are done, archived or gone, the next round SHALL delete them
+
+> Tests: `native/server-worktrees/tests/saved.rs`, `the_folder_of_a_card_that_is_open_again_is_never_deleted_for_good`; `native/server-app/src/wire/worktrees/tests.rs`, `the_door_names_the_card_of_a_folder_and_an_open_card_holds_it`.
+
+#### Scenario: the clock of the computer jumps
+- **GIVEN** entries one and two days old, and the clock put seven days ahead while the server is on
+- **WHEN** the rounds pass, on a full disk too, and the clock is then put right
+- **THEN** nothing SHALL be deleted
+- **AND** the first round ever, a note nobody can understand and a computer off for ten days SHALL hold the same way
+
+#### Scenario: a night with the computer off during a hold
+- **GIVEN** a hold open for half an hour, the computer then off for 14 hours
+- **THEN** nothing SHALL be deleted until Topics has been on for 23 and a half hours more
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_night_with_the_computer_off_does_not_count_towards_the_hold`.
+
+#### Scenario: a computer that is on for a few hours every other day
+- **GIVEN** an entry over 7 days old and a server started eight times, two days apart, for three hours
+- **THEN** the hold SHALL end with the eighth start, and the entry SHALL go
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_clock_put_seven_days_ahead_deletes_nothing_and_nothing_is_lost_once_it_is_right_again`, `the_first_round_ever_holds_until_topics_has_been_on_for_a_day`, `a_note_of_the_last_round_nobody_can_understand_opens_a_hold`, `a_computer_off_for_ten_days_holds_before_it_deletes`, `eight_starts_of_three_hours_are_enough_for_the_hold_to_end`, `the_hold_ends_while_the_server_is_on_even_if_nothing_can_be_written_down`.
+
+#### Scenario: a folder taken back
+- **GIVEN** a checkout in Topics' own Trash, whether git still names its registration or not
+- **WHEN** its owner asks for it back
+- **THEN** it SHALL be where it was with every file, registered, on its branch and clean for `git status`
+- **AND** with the branch moved or deleted it SHALL be detached on its commit, and the branch left as it is
+- **AND** with anything already at that place, or with a step of git that fails, the answer SHALL say why and the entry SHALL be whole
+- **AND** a guest, a node, a screen or a caller with no identity SHALL NOT reach either route
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_taken_out_is_where_it_was_registered_in_git_and_on_its_branch`, `a_branch_that_moved_or_is_gone_leaves_the_folder_detached_on_its_commit`, `a_restore_leaves_alone_what_is_already_there`, `a_restore_that_fails_half_way_leaves_the_entry_whole`, `what_is_shown_says_when_a_folder_goes_or_why_it_stays`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`; `native/gate/tests/removed_folders.rs`, `only_the_owner_gets_to_the_removed_folders`.
+
+#### Scenario: a deletion that cannot be carried out in one piece
+- **GIVEN** an entry over its time with a file held open inside it, or whose rename is refused
+- **WHEN** the round passes
+- **THEN** every file SHALL still be there and the entry listed; once the rename succeeds a later round SHALL delete it
+- **AND** what an interrupted deletion left as `{id}.deleting` SHALL NOT be listed nor restored, and the next round SHALL delete it, while a folder somebody else named `mine.deleting` SHALL stay
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `what_a_deletion_left_behind_is_no_entry_and_the_next_round_finishes_it`, `an_entry_that_cannot_be_taken_out_stays_whole` (Unix), `a_file_held_open_keeps_the_whole_folder_until_it_is_closed` (Windows).
+
+#### Scenario: a folder taken back is not taken again
+- **GIVEN** the evidence folder of a closed card, put back by its owner
+- **WHEN** the round takes up the folders of closed cards, within 7 days
+- **THEN** it SHALL stay where it is, whole, and the card SHALL say that a person took it back
+- **AND** a checkout taken back SHALL be answered for before its processes are read, its name tried or a line written
+- **AND** after 7 days the door SHALL take it again
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_folder_given_back_to_a_person_is_left_alone_for_seven_days`, `a_note_of_what_was_given_back_that_cannot_be_kept_stops_neither_way`; `native/server-app/src/wire/worktrees/tests.rs`, `an_evidence_folder_given_back_is_left_where_it_is_by_the_round`; `native/server-worktrees/tests/card_close.rs`, `a_checkout_given_back_is_left_alone_before_anything_is_tried`.
+
+#### Scenario: a folder taken back while its branch is in use
+- **GIVEN** a card opened again that holds the branch of the entry in another checkout
+- **WHEN** the owner asks for the folder back
+- **THEN** it SHALL be back, detached on its commit, and the other checkout and the branch SHALL be as before
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_branch_another_checkout_holds_leaves_the_folder_detached`.
+
+#### Scenario: a folder taken back after its project moved
+- **GIVEN** an entry whose repository was renamed or deleted
+- **WHEN** the owner asks for the folder back
+- **THEN** it SHALL be where it was with every file, not registered in git, and the answer SHALL say so
+
+> Tests: `native/server-worktrees/tests/own_trash.rs`, `a_project_that_moved_still_gives_the_folder_back`; `native/server-app/src/wire/worktrees/tests.rs`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`.
+
+#### Scenario: what the list of Topics' own Trash says of a folder
+- **GIVEN** a checkout and the evidence of a chat with no card, and a hold of the clock with one entry over its 7 days and one not
+- **THEN** both folders of the chat SHALL go in under its name, and only the entry over its time SHALL be kept by `clock`
+
+> Tests: `native/server-app/src/wire/worktrees/tests.rs`, `a_chats_folders_go_in_under_the_name_of_the_chat`, `the_owner_sees_what_topics_own_trash_holds_and_puts_a_folder_back`; `native/server-worktrees/tests/own_trash.rs`, `what_is_shown_says_when_a_folder_goes_or_why_it_stays`.
 
 #### Scenario: nobody can say who is inside
 - **GIVEN** a process list that fails, expires, or lacks a living process of the same user

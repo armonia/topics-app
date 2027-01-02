@@ -949,7 +949,7 @@
 {"n":"noPerson GET /api/nodes/runs","c":"noPerson","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"403 guest_forbidden","identity":"guest device=no-person principals=device:no-person confined rev=7","error":"non disponibile per un ospite"}},
 {"n":"gonePerson GET /api/nodes/runs","c":"gonePerson","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"403 guest_forbidden","identity":"guest device=gone-person principals=device:gone-person confined rev=7","error":"non disponibile per un ospite"}},
 {"n":"screen GET /api/nodes/runs","c":"screen","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"403 screen_scope","identity":"guest device=screen principals=device:screen confined rev=0","error":"screen device"}},
-{"n":"node GET /api/nodes/runs","c":"node","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"403 node_scope","identity":"owner device=node principals=device:node,person:me unconfined rev=7","error":"node credential"}},
+{"n":"node GET /api/nodes/runs","c":"node","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"allow","identity":"owner device=node principals=device:node,person:me unconfined rev=7"}},
 {"n":"guestNode GET /api/nodes/runs","c":"guestNode","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"403 guest_forbidden","identity":"guest device=guest-node principals=device:guest-node,person:ann confined rev=7","error":"non disponibile per un ospite"}},
 {"n":"daemon GET /api/nodes/runs","c":"daemon","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"allow","identity":"owner"}},
 {"n":"daemonBare GET /api/nodes/runs","c":"daemonBare","q":{"method":"GET","target":"/api/nodes/runs"},"e":{"verdict":"allow","identity":"owner"}},

@@ -20,6 +20,7 @@ use super::leftover_branches::{LeftoverBranch, LeftoverPass};
 use super::holders::{Seen, LIVE_SESSION_REASON};
 use super::notice::{abandon_notice_from_repo, Delivery, TaskFate};
 use super::passes::*;
+use super::process_cwds::refuses_to_move;
 use super::pin::*;
 use super::residue::commit_worktree_residue;
 use super::root_gc::{RootAction, RootClass, RootPlanEntry, RootVerdict};
@@ -147,7 +148,7 @@ impl GcRunner {
     }
 
     pub fn with_clock(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, clock: fn() -> i64) -> Self {
-        let (read_host, mode_host, held_host) = (host.clone(), host.clone(), host.clone());
+        let (read_host, mode_host, held_host, back_host) = (host.clone(), host.clone(), host.clone(), host.clone());
         let own = ports.clone();
         let gate = CleanupGate::new(GateOptions {
             road: CleanupRoad::Gc,
@@ -155,6 +156,7 @@ impl GcRunner {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: host.trash(),
+            given_back: Box::new(move |path| back_host.given_back(path)),
             read_processes: Box::new(move || read_host.read_open_paths()),
             own_ignored: Box::new(move |path, repo| own.own_ignored(path, Some(repo))),
             clock,
@@ -166,7 +168,7 @@ impl GcRunner {
             db,
             gate,
             clock,
-            slim_skip: parse_slim_skip(process_env("TOPICS_WORKTREE_SLIM_SKIP").as_deref()),
+            slim_skip: slim_skip(&process_env),
             locked_by_others: Mutex::default(),
             holders: Mutex::default(),
             failed: Mutex::default(),
@@ -194,14 +196,14 @@ impl GcRunner {
     }
 
     /// `is_busy_inside`, or any other process of the machine works there, read
-    /// now: what a person moving a folder by hand is asked. Windows cannot say and
+    /// now: what a person moving a folder by hand is asked. Windows lists nobody and
     /// refuses by itself to move a folder somebody is in.
     pub fn is_held_inside(&self, path: &str) -> bool {
         if self.is_busy_inside(path) {
             return true;
         }
         self.refresh_holders();
-        lock(&self.holders).process_inside(path).unwrap_or(!cfg!(windows))
+        lock(&self.holders).process_inside(path).unwrap_or(true)
     }
 
     pub fn is_task_active(&self, worktree_id: &str) -> Result<bool, String> {
@@ -313,7 +315,7 @@ impl GcRunner {
     fn held_now(&self, path: &str, row_id: Option<&str>) -> Option<String> {
         self.held(path, row_id).or_else(|| {
             self.refresh_holders();
-            self.held(path, row_id)
+            self.held(path, row_id).or_else(|| refuses_to_move(Path::new(path)))
         })
     }
 

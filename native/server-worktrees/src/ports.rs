@@ -351,6 +351,8 @@ pub trait RunnerPorts: MergedPullPorts {
     fn read_open_paths(&self) -> ProcessRead;
     /// `None`: this system has no Trash, and no folder goes.
     fn trash(&self) -> Option<TrashDoor>;
+    /// Why a folder stays because a person has just taken it back from Topics' own Trash.
+    fn given_back(&self, path: &Path) -> Option<String>;
     /// Where the cleanup leaves its reports and the trace of what it removes;
     /// `None`: nowhere.
     fn report_dir(&self) -> Option<PathBuf>;
