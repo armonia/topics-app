@@ -11,6 +11,10 @@
         {
           "text": "Questions that cannot be understood by themselves stand apart, under «To be rewritten», and after 24 hours they are back in the list",
           "scope": null
+        },
+        {
+          "text": "on Windows, and on Linux without a desktop, the folders Topics removed are in Settings › «Working copies», with when each one goes, and you can take one back",
+          "scope": null
         }
       ],
       "fixes": [
@@ -76,6 +80,34 @@
         },
         {
           "text": "on Discord a thread no longer stays on «answering»",
+          "scope": null
+        },
+        {
+          "text": "when a limit or an outage cuts an answer that resumes by itself, the chat says so and no longer asks you to write again",
+          "scope": null
+        },
+        {
+          "text": "on Mac and Linux, a short command paused because the computer is overloaded usually waits a minute at most, and a change of time zone no longer leaves it stopped",
+          "scope": null
+        },
+        {
+          "text": "on Windows the session environment panel opens again, and you can choose where agents' folders go",
+          "scope": null
+        },
+        {
+          "text": "a card on a free model is no longer always sent back: it asks you to look at the work",
+          "scope": null
+        },
+        {
+          "text": "Disk space lists the Rust build folders again",
+          "scope": null
+        },
+        {
+          "text": "pictures taken by an agent in the cloud come back to the card with the work",
+          "scope": null
+        },
+        {
+          "text": "with «Closing a tab archives it» on, closing a tab from another device archives its chat at once",
           "scope": null
         }
       ],

@@ -7,6 +7,7 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 ### Novità
 - La Board si apre su «Per te»: un elenco solo delle card che aspettano te, la più recente in alto. Rispondi e si apre la richiesta dopo, con 8 secondi per annullare. La board completa è a un clic, «Tutte le card»
 - Le domande che non si capiscono da sole stanno a parte, sotto «Da riscrivere», e dopo 24 ore tornano in elenco
+- su Windows, e su Linux senza desktop, le cartelle tolte da Topics si vedono in Impostazioni › «Copie di lavoro», con quando se ne vanno, e puoi riprenderne una
 
 ### Correzioni
 - una risposta data su una card poco prima di un riavvio di Topics arriva all'agente, una volta sola; se riguarda soldi o qualcosa che non si annulla, la domanda torna
@@ -25,6 +26,13 @@ _Generato da `bun run changelog` a partire dalla cronologia git su `main`. Non m
 - Stop ferma la risposta giusta, anche premuto all'ultimo momento
 - un agente che sta ripartendo non resta più muto, e un lavoro ripreso da un comando finito non resta appeso per sempre
 - su Discord un thread non resta più su «sto rispondendo»
+- se un limite o un guasto taglia una risposta che riprende da sola, la chat lo dice e non ti chiede più di riscrivere
+- su Mac e Linux, un comando corto messo in pausa perché il computer è carico di solito aspetta un minuto al massimo, e un cambio di fuso orario non lo lascia più fermo
+- su Windows si apre di nuovo il pannello dell'ambiente della sessione, e si sceglie dove vanno le cartelle degli agenti
+- una card su un modello gratuito non viene più sempre rimandata: chiede a te di guardare il lavoro
+- in «Spazio su disco» torna la voce delle cartelle di build di Rust
+- le immagini fatte da un agente nel cloud tornano sulla card con il lavoro
+- con «Chiudere una tab la archivia» acceso, chiudere una tab da un altro dispositivo archivia subito la sua chat
 
 ### Prestazioni
 - il server rilegge molto meno: una consegna si giudica di nuovo solo quando qualcosa si è mosso
