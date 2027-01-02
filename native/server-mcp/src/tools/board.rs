@@ -195,6 +195,9 @@ impl Bridge {
         let who = js::some(task, "assignedTo").or_else(|| js::some(task, "assigned_to")).filter(|w| js::truthy(Some(w)));
         let who = who.map_or_else(String::new, |w| format!(" @{}", js::text(Some(w))));
         let mut lines = vec![format!("[{}] {} (id={}{who})", t(task, "status"), t(task, "text"), t(task, "id"))];
+        if let Some(project) = js::string(res, "otherProject") {
+            lines.push(format!("On the board of «{project}», another project: from here you can read this card, not change it or comment on it."));
+        }
         let comments = js::array(res, "comments");
         if js::truthy(js::field(task, "archived")) {
             lines.push(format!("ARCHIVED: this card is off the board ({}). Do not update it.", self.ports.archived_sentence(js::field(res, "comments"))));
