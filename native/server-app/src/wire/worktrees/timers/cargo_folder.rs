@@ -6,8 +6,8 @@ use topics_server_core::{paths, Db};
 use topics_server_worktrees::api as wt;
 use topics_server_worktrees::cleanup::disk::process_env;
 
-use super::gate::cleanup_mode_now;
-use super::host::worktree_root_in;
+use crate::wire::worktrees::gate::cleanup_mode_now;
+use crate::wire::worktrees::host::worktree_root_in;
 
 /// Most the shared cargo folder of one project may hold, in GB.
 /// `TOPICS_CARGO_CACHE_MAX_GB` changes it, 0 switches it off.

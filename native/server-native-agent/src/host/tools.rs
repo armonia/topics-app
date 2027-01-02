@@ -175,10 +175,10 @@ impl HeavySlots for Heavy {
     }
 }
 
-/// The commands running now, for the swap freezer, and the database where what
-/// they leave running is recorded.
+/// The commands running now, for the swap freezer, the database where what they
+/// leave running is recorded, and who knows what they build with.
 #[derive(Default)]
-pub struct Commands(pub Arc<Mutex<NativeCommands>>, pub Option<Db>);
+pub struct Commands(pub Arc<Mutex<NativeCommands>>, pub Option<Db>, pub Option<Arc<dyn super::Neighbours>>);
 
 impl CommandRegistry for Commands {
     fn register(&self, command: NativeCommand) -> Box<dyn FnOnce() + Send> {
@@ -204,6 +204,10 @@ impl CommandRegistry for Commands {
         if let Some(db) = &self.1 {
             chat_processes::record(db, session_key, list);
         }
+    }
+
+    fn build_env(&self, session_key: &str) -> Vec<(String, String)> {
+        self.2.as_ref().map_or_else(Vec::new, |services| services.build_env(session_key))
     }
 }
 

@@ -20,6 +20,8 @@ use super::gate::{cleanup_gate, empty_own_trash};
 use super::host::{Checkouts, Neighbours};
 use crate::App;
 
+mod cargo_folder;
+
 const REAP_FIRST_AFTER: Duration = Duration::from_secs(10 * 60);
 
 /// In the registry once the cleanup is armed: the timers live as long as it does,
@@ -70,7 +72,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
                 closer.close_leftovers();
             }
             empty_own_trash(&db, &wt::own_trash_dir(&process_env), &clock, &reports);
-            super::cargo_folder::hold_ceiling(&db, &reports);
+            cargo_folder::hold_ceiling(&db, &reports);
         }));
     }
     let neighbours = Neighbours::new(app);

@@ -4,6 +4,9 @@
 //! so the folder gains the crates of every copy and cargo never takes one out.
 //! Everything in it is made again by a build: what goes is deleted, not moved to
 //! the Trash.
+//!
+//! A copy may also build in a `target` of its own: a command that names one, or a
+//! road the shared folder does not reach. Those count under the same ceiling.
 
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -200,10 +203,75 @@ pub fn trim_cargo_folder(folder: &Path, max: u64, now: SystemTime, cargo_at_work
     Some(CargoTrim { folder: folder.to_path_buf(), before, after: bytes_of(&read_units(&profiles)) })
 }
 
-/// The ceiling over the cargo folder of every project, under each of the roots.
+/// How deep in a copy a crate is looked for: `services/channels`, `native/turn-host`.
+const CRATE_DEPTH: usize = 2;
+
+/// The folders cargo made under `dir`, a working copy: a `target` beside a
+/// `Cargo.toml`, with a profile cargo has locked. A folder that only has the name stays.
+fn own_targets(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+    let target = dir.join("target");
+    if is_folder(&target) && dir.join("Cargo.toml").is_file() && !profiles_of(&target).is_empty() {
+        found.push(target);
+    }
+    if depth == 0 {
+        return;
+    }
+    for child in children(dir) {
+        let name = name_of(&child);
+        if !name.starts_with('.') && !matches!(name.as_str(), "target" | "node_modules") && is_folder(&child) {
+            own_targets(&child, depth - 1, found);
+        }
+    }
+}
+
+/// The copies of one project, with what its shared folder holds: over `max` bytes in
+/// all, the builds of their own unused for a day go, the longest unused first. Only
+/// what cargo made there: a note or a link left beside its profiles stays.
+pub fn trim_own_targets(project: &Path, shared: u64, max: u64, now: SystemTime) -> Vec<CargoTrim> {
+    let mut targets = Vec::new();
+    children(project).iter().filter(|copy| is_folder(copy)).for_each(|copy| own_targets(copy, CRATE_DEPTH, &mut targets));
+    let mut weighed: Vec<(PathBuf, Vec<PathBuf>, u64, SystemTime)> = Vec::new();
+    for target in targets {
+        let profiles = profiles_of(&target);
+        let units = read_units(&profiles);
+        let used = units.all.iter().fold(SystemTime::UNIX_EPOCH, |last, unit| last.max(unit.used));
+        weighed.push((target, profiles, bytes_of(&units), used));
+    }
+    weighed.sort_by_key(|(_, _, _, used)| *used);
+    let mut held = shared + weighed.iter().map(|(_, _, bytes, _)| bytes).sum::<u64>();
+    let mut done = Vec::new();
+    for (folder, profiles, before, used) in weighed {
+        if held <= max || !now.duration_since(used).is_ok_and(|idle| idle >= IN_USE) {
+            break;
+        }
+        // Somebody builds in one of its profiles: the whole folder stays.
+        let Some(locks) = profiles.iter().map(|profile| lock_profile(profile)).collect::<Option<Vec<_>>>() else { continue };
+        for profile in &profiles {
+            // A failure leaves a piece behind: the next round finds it again.
+            let _ = fs::remove_dir_all(profile);
+        }
+        drop(locks);
+        let after = bytes_of(&read_units(&profiles_of(&folder)));
+        held = held.saturating_sub(before.saturating_sub(after));
+        done.push(CargoTrim { folder, before, after });
+    }
+    done
+}
+
+/// The ceiling over the cargo folder of every project, under each of the roots, and
+/// over the builds its copies keep for themselves.
 pub fn trim_cargo_folders(roots: &[PathBuf], max: u64, cargo_at_work: &dyn Fn() -> bool) -> Vec<CargoTrim> {
     let mut folders: Vec<PathBuf> = roots.iter().flat_map(|root| children(&root.join(CACHE_FOLDER).join("cargo"))).filter(|dir| is_folder(dir)).collect();
     folders.sort();
     folders.dedup();
-    folders.iter().filter_map(|folder| trim_cargo_folder(folder, max, SystemTime::now(), cargo_at_work)).collect()
+    let mut done: Vec<CargoTrim> = folders.iter().filter_map(|folder| trim_cargo_folder(folder, max, SystemTime::now(), cargo_at_work)).collect();
+    let mut projects: Vec<PathBuf> = roots.iter().flat_map(|root| children(root)).filter(|dir| !name_of(dir).starts_with('_') && is_folder(dir)).collect();
+    projects.sort();
+    projects.dedup();
+    for project in projects {
+        let of_it = folders.iter().filter(|folder| folder.file_name() == project.file_name());
+        let shared = of_it.map(|folder| bytes_of(&read_units(&profiles_of(folder)))).sum();
+        done.extend(trim_own_targets(&project, shared, max, SystemTime::now()));
+    }
+    done
 }

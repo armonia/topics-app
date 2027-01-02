@@ -94,3 +94,29 @@ fn a_real_folder_is_emptied_and_the_copy_builds_again() {
     assert_eq!(run(), ("built".into(), true));
     assert_eq!(run(), ("built".into(), false));
 }
+
+/// @covers WORKTREE-STD-04
+#[test]
+fn a_build_a_copy_keeps_for_itself_goes_after_a_day_when_the_project_is_over() {
+    let bench = bench();
+    let project = bench.base.join("proj");
+    let build = |copy: &str, days: u32| {
+        let of = project.join(copy).join("native/app");
+        let piece = piece(of.join("target/debug/build/app/00000000000000aa/out/app"), days);
+        fs::write(of.join("target/debug/.cargo-lock"), "").expect("lock");
+        fs::write(of.join("Cargo.toml"), "[package]\n").expect("write");
+        piece
+    };
+    let (old, older, today, building) = (build("old", 2), build("older", 3), build("today", 0), build("building", 4));
+    let note = piece(project.join("old/native/app/target/NOTES.txt"), 9);
+    // Only the name of a build: nothing of cargo in it.
+    let named = piece(project.join("old/site/target/page.html"), 9);
+    let held = fs::File::open(project.join("building/native/app/target/debug/.cargo-lock")).expect("lock");
+    held.lock().expect("held");
+    let trim = |shared: u64, max: u64| trim_own_targets(&project, shared, max, SystemTime::now()).len();
+    assert_eq!(trim(0, 4 * MB), 0, "under the ceiling nothing goes");
+    assert_eq!(trim(MB, 4 * MB), 1, "what the project shares counts too");
+    assert_eq!([&old, &older, &today, &building].map(|p| p.exists()), [true, false, true, true]);
+    assert_eq!(trim(0, 0), 1);
+    assert_eq!([&old, &today, &building, &note, &named].map(|p| p.exists()), [false, true, true, true, true]);
+}

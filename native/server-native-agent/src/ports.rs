@@ -110,6 +110,10 @@ pub trait CommandRegistry: Send + Sync {
         Vec::new()
     }
     fn record_processes(&self, _session_key: &str, _list: &[crate::chat_procs::ChatProcess]) {}
+    /// What the commands of this chat build with: the cargo folder its project shares.
+    fn build_env(&self, _session_key: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// The hold in force (`lib/provider-hold.ts`).
