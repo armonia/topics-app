@@ -68,7 +68,7 @@ export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projec
   }
 
   return (
-    <div data-testid={`weekly-budget-line-${surface}`} className={`${CHAT_STRIP} flex shrink-0 flex-wrap items-center gap-x-2 px-3 text-mini text-app-text-muted`}>
+    <div data-testid={`weekly-budget-line-${surface}`} className={`${CHAT_STRIP} flex shrink-0 flex-wrap items-center gap-x-2 px-3 text-mini text-app-text-muted ${surface === 'board' ? 'pt-1.5' : ''}`}>
       <Gauge className="h-3.5 w-3.5 shrink-0" aria-hidden />
       <span className="tabular-nums" title={tr(`weeklyBudget.meter.title.${row.capSource}`, shares)}>{tr('weeklyBudget.line', shares)}</span>
       <button type="button" data-testid="weekly-budget-change" aria-expanded={open} onClick={() => setOpen((was) => !was)} className="tap-expand-y rounded px-1 font-medium text-app-text-secondary hover:bg-app-hover">
@@ -82,6 +82,7 @@ export function WeeklyBudgetStrip({ projectPath, sessionKey, surface }: { projec
             onChange={(pct) => { void answer('raise', Number(pct)); }}
             ariaLabel={tr('weeklyBudget.change')}
             testId="weekly-budget-cap"
+            className="max-w-md"
             disabled={busy}
           />
           <span role="status">{failed ?? tr('weeklyBudget.changeHint', shares)}</span>

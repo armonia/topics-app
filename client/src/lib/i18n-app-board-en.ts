@@ -615,7 +615,7 @@ const APP_BOARD_EN = {
   'weeklyBudget.expiring.let': 'Let it expire',
   'weeklyBudget.line': '{used}% of {cap}% of the Claude week',
   'weeklyBudget.change': 'Change cap',
-  'weeklyBudget.changeHint': 'In % of the Claude week. Holds until the end of the week, then goes back to {base}%.',
+  'weeklyBudget.changeHint': 'Holds until the end of the week, then goes back to {base}%.',
   'board.loadFailed': 'Failed to load the board',
   'topics.slowCached': 'Server slow, showing cached data',
   'topics.unreachableCached': 'Using cached data, server unreachable',

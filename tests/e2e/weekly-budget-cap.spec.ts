@@ -56,6 +56,7 @@ test.describe("the weekly cap of a project", () => {
       await page.setViewportSize({ width: w, height: h });
       await goToApp(page);
       await openMainChat(page, scene!);
+      await expect(page.getByTestId("chat-skeleton").filter({ visible: true })).toHaveCount(0);
       const line = page.getByTestId("weekly-budget-line-chat");
       await expect(line).toContainText("14% di 20%");
       await line.getByTestId("weekly-budget-change").click();
@@ -71,6 +72,7 @@ test.describe("the weekly cap of a project", () => {
       await page.setViewportSize({ width: w, height: h });
       await goToApp(page);
       await openMainChat(page, scene!);
+      await expect(page.getByTestId("chat-skeleton").filter({ visible: true })).toHaveCount(0);
       const strip = page.getByTestId("weekly-budget-strip-chat");
       await expect(strip).toHaveAttribute("data-reason", "expiring");
       await page.screenshot({ path: testInfo.outputPath(`cap-expiring-${w}.png`) });

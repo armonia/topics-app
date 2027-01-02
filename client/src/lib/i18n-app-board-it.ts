@@ -622,7 +622,7 @@ const APP_BOARD_IT = {
   'weeklyBudget.expiring.let': 'Lascia scadere',
   'weeklyBudget.line': '{used}% di {cap}% della settimana Claude',
   'weeklyBudget.change': 'Cambia tetto',
-  'weeklyBudget.changeHint': 'In % della settimana Claude. Vale fino a fine settimana, poi torna al {base}%.',
+  'weeklyBudget.changeHint': 'Vale fino a fine settimana, poi torna al {base}%.',
   'board.loadFailed': 'Board non caricata',
   'topics.slowCached': 'Server lento, mostro i dati salvati',
   'topics.unreachableCached': 'Server irraggiungibile, mostro i dati salvati',
