@@ -4,6 +4,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use crate::git_known;
+
 fn read(repo: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git").args(args).current_dir(repo).output().ok().filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&out.stdout).trim().to_owned()).filter(|s| !s.is_empty())
@@ -11,7 +13,12 @@ fn read(repo: &Path, args: &[&str]) -> Option<String> {
 
 /// `git config topics.mainBranch`, when the repository sets one.
 pub fn configured(repo: &Path) -> Option<String> {
-    read(repo, &["config", "--get", "topics.mainBranch"])
+    let ask = || {
+        let out = Command::new("git").args(["config", "--get", "topics.mainBranch"]).current_dir(repo).output().ok()?;
+        // Exit 1 is git's "not set"; any other failure is no answer.
+        matches!(out.status.code(), Some(0 | 1)).then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    git_known::setting(repo, "topics.mainBranch", &ask).filter(|s| !s.is_empty())
 }
 
 /// The configured branch, else `main`. What `origin/HEAD` points at is not asked:

@@ -13,6 +13,7 @@ use super::decide::TaskStatus;
 use super::disk::{filled, mtime_ms, quiet_git, real_text, Env, DAY_MS, HOUR_MS};
 use super::junk::{is_worktree_junk, real_dirt_paths};
 use super::processes::open_inside;
+use crate::branches::commit_is_in;
 use crate::ports::{OwnIgnored, WorktreePorts};
 
 /// Where cargo is, for a job without a login shell.
@@ -304,7 +305,7 @@ pub fn collect_idle_facts(e: &WorktreeEntry, host: &dyn IdleHost, open_paths: Op
     // An unknown HEAD is never read as "in main".
     let Some(head) = commit_of(&e.path, "HEAD") else { return base };
     let work = topics_server_core::work_branch::of(Path::new(&e.path));
-    let in_main = [format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}")].iter().any(|m| commit_of(&e.path, m).is_some() && is_ancestor(&e.path, &head, m));
+    let in_main = [format!("refs/remotes/origin/{work}"), format!("refs/heads/{work}")].iter().any(|m| commit_is_in(Path::new(&e.path), &head, m) == Some(true));
     let branch = e.branch.as_deref().filter(|b| !b.is_empty());
     let origin = branch.and_then(|b| commit_of(&e.path, &format!("refs/remotes/origin/{b}")));
     let same_as_origin = origin.as_deref() == Some(head.as_str());

@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use super::base_ref::unrelated_origin;
 use super::support::{count_of, git_with_stdin, lines};
-use crate::api::{git, GitResult};
+use crate::api::{git, GitResult, TIMEOUT_CODE};
 use crate::cleanup::RESIDUE_SUBJECT;
 
 pub const INTEGRATION_BRANCH_PREFIX: &str = "topics/integrazione-";
@@ -49,14 +49,7 @@ pub fn resolve_main_ref(repo: &Path) -> String {
 /// Is `commit` in the history of `reference`? `None` when git cannot tell.
 pub fn commit_is_in(repo: &Path, commit: &str, reference: &str) -> Option<bool> {
     let sha = commit.trim();
-    if sha.is_empty() {
-        return None;
-    }
-    match git(repo, &["merge-base", "--is-ancestor", sha, reference]).code {
-        0 => Some(true),
-        1 => Some(false),
-        _ => None,
-    }
+    if sha.is_empty() { None } else { super::commit_is_ancestor(repo, sha, reference) }
 }
 
 /// The local branches to subtract, as full references.
@@ -92,19 +85,57 @@ fn without_integrators(repo: &Path, branch: &str, main_ref: &str, others: Vec<St
     let probe = git(repo, &["rev-list", "--first-parent", "--no-merges", "--max-count=1", "--fixed-strings", &grep, "--invert-grep", &range]);
     let tip = probe.ok().then(|| lines(&probe.stdout).into_iter().next()).flatten();
     let Some(tip) = tip.filter(|t| t.len() >= 40 && t.bytes().all(|b| b.is_ascii_hexdigit())) else { return others };
-    let holding = git(repo, &["for-each-ref", "--format=%(refname)", &format!("--contains={tip}"), "refs/heads/"]);
+    let holding = git(repo, &["for-each-ref", "--format=%(objectname) %(refname)", &format!("--contains={tip}"), "refs/heads/"]);
     if !holding.ok() {
         return others;
     }
-    let holders: HashSet<String> = lines(&holding.stdout).into_iter().collect();
-    let integrator = |other: &String| {
-        if !holders.contains(other) {
-            return false;
-        }
-        let chain = git(repo, &["rev-list", "--first-parent", &format!("{main}..{other}")]);
-        chain.ok() && !lines(&chain.stdout).contains(&tip)
+    let asked: HashSet<&str> = others.iter().map(String::as_str).collect();
+    let holding = lines(&holding.stdout);
+    let holders: Vec<(&str, &str)> = holding.iter().filter_map(|l| l.split_once(' ')).filter(|(_, name)| asked.contains(name)).collect();
+    let integrators: HashSet<String> = merged_in(repo, &main, &tip, &holders).into_iter().map(str::to_owned).collect();
+    others.into_iter().filter(|other| !integrators.contains(other)).collect()
+}
+
+/// Of these branches (tip, name), all holding `commit`, the ones whose own first-parent
+/// chain past main does not pass through it. Read for all of them at once: one process for
+/// each was hundreds for every card, in a repository that keeps the branches of its cards.
+fn merged_in<'a>(repo: &Path, main: &str, commit: &str, holders: &[(&str, &'a str)]) -> Vec<&'a str> {
+    if holders.is_empty() {
+        return Vec::new();
+    }
+    let tips: String = holders.iter().map(|(tip, _)| format!("{tip}\n")).collect();
+    let chains = git_with_stdin(repo, &["rev-list", "--first-parent", "--parents", "--stdin"], format!("^{main}\n{tips}"));
+    if chains.code == TIMEOUT_CODE {
+        return Vec::new();
+    }
+    if !chains.ok() {
+        // One unreadable branch fails them all: only that one must go without an answer.
+        return match holders {
+            [_] => Vec::new(),
+            _ => holders.chunks(holders.len().div_ceil(2)).flat_map(|half| merged_in(repo, main, commit, half)).collect(),
+        };
+    }
+    let before: HashMap<&str, Option<&str>> = chains.stdout.lines().filter_map(|l| {
+        let mut ids = l.split_whitespace();
+        Some((ids.next()?, ids.next()))
+    }).collect();
+    // Chains of branches born one from another share their tail: each commit is walked once.
+    let mut passes: HashMap<&str, bool> = HashMap::from([(commit, true)]);
+    let mut through = |tip: &str| {
+        let (mut walked, mut at) = (Vec::new(), before.get_key_value(tip).map(|(id, _)| *id));
+        let found = loop {
+            let Some(id) = at else { break false };
+            if let Some(known) = passes.get(id) {
+                break *known;
+            }
+            let Some(parent) = before.get(id) else { break false };
+            walked.push(id);
+            at = *parent;
+        };
+        passes.extend(walked.into_iter().map(|id| (id, found)));
+        found
     };
-    others.into_iter().filter(|other| !integrator(other)).collect()
+    holders.iter().filter(|(tip, _)| !through(*tip)).map(|(_, name)| *name).collect()
 }
 
 /// `^ref` lines for `rev-list --stdin`: a thousand references do not fit in argv on Windows.

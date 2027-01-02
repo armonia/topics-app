@@ -16,6 +16,7 @@ mod db;
 pub mod chat_evidence;
 pub mod dirs;
 pub mod etag;
+pub mod git_known;
 pub mod github_token;
 pub mod usage_words;
 mod events;

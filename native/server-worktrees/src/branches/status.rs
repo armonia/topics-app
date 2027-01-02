@@ -6,7 +6,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
+use topics_server_core::git_known;
 
+use super::integration::said;
 use super::support::{count_of, is_object_id, lines};
 use super::{commit_is_in, integration_branch, list_own_commits, work_base_on_main, OwnCommitsOptions};
 use crate::api::git;
@@ -42,21 +44,31 @@ pub fn published_main_ref(repo: &Path) -> String {
         return trunk;
     }
     let remote = format!("refs/remotes/origin/{trunk}");
-    if succeeds(repo, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]) { remote } else { trunk }
+    let there = || succeeds(repo, &["rev-parse", "--verify", "--quiet", &format!("{remote}^{{commit}}")]);
+    if git_known::reference_is_there(repo, &remote, &there) { remote } else { trunk }
 }
 
 /// `topics.publishMain false`: origin does not take this main.
 pub fn publish_main_disabled(repo: &Path) -> bool {
-    out(repo, &["config", "--type=bool", "--get", "topics.publishMain"]).trim() == "false"
+    let ask = || said(git(repo, &["config", "--type=bool", "--get", "topics.publishMain"]));
+    git_known::setting(repo, "topics.publishMain", &ask).as_deref() == Some("false")
 }
 
 /// `None` when git cannot tell (a missing commit, a missing base).
 pub fn commit_is_ancestor(repo: &Path, commit: &str, main_ref: &str) -> Option<bool> {
-    match git(repo, &["merge-base", "--is-ancestor", commit, main_ref]).code {
-        0 => Some(true),
-        1 => Some(false),
-        _ => None,
-    }
+    // A git that never started reads 1, with words on stderr. It counts as a no, never as
+    // one to remember.
+    let started = std::cell::Cell::new(true);
+    let ask = |commit: &str, of: &str| {
+        let out = git(repo, &["merge-base", "--is-ancestor", commit, of]);
+        started.set(out.code != 1 || out.stderr.is_empty());
+        match out.code {
+            0 => Some(true),
+            1 if started.get() => Some(false),
+            _ => None,
+        }
+    };
+    git_known::history_holds(repo, commit, main_ref, &ask).or((!started.get()).then_some(false))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

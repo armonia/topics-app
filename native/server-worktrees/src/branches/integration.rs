@@ -2,20 +2,23 @@
 
 use std::path::Path;
 
-use crate::api::git;
+use topics_server_core::{git_known, work_branch};
+
+use crate::api::{git, GitResult};
+
+/// What git printed, empty when it answered with exit 1, `None` when it failed. One that
+/// never started reads 1 too, with words on stderr: that is no answer.
+pub(super) fn said(out: GitResult) -> Option<String> {
+    (out.ok() || (out.code == 1 && out.stderr.is_empty())).then(|| out.stdout.trim().to_owned())
+}
 
 /// The branch a repository integrates work on: `git config topics.mainBranch`, then
 /// the one `origin/HEAD` points at, then `main`.
 pub fn integration_branch(repo: &Path) -> String {
-    let read = |args: &[&str]| {
-        let out = git(repo, args);
-        if out.ok() { out.stdout.trim().to_owned() } else { String::new() }
-    };
-    let configured = read(&["config", "--get", "topics.mainBranch"]);
-    if !configured.is_empty() {
+    if let Some(configured) = work_branch::configured(repo) {
         return configured;
     }
-    let head = read(&["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    let head = git_known::origin_head(repo, &|| said(git(repo, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]))).unwrap_or_default();
     head.strip_prefix("origin/").filter(|b| !b.is_empty()).unwrap_or("main").to_owned()
 }
 
