@@ -139,8 +139,10 @@ test("a question withdrawn while it is answered takes nothing", async ({ page, r
 });
 
 test("the board counts the cards that wait, the bell the one only the person can answer, the one list every question; and the bell answers the card", async ({ page, request }) => {
-  // What a spec before this one left waiting is in the list too.
-  await forgetHubItems();
+  // What a spec before this one left waiting is in the list too. Asked first: forgetting waits for the server's live
+  // reader to drop the fake hub, a whole reading interval, and with nothing of the hub's listed there is nothing to do.
+  const waiting = (await (await request.get("/api/needs-you")).json()) as { source: string }[];
+  if (waiting.some((row) => row.source === "entry")) await forgetHubItems();
   agent = await startAskingAgent(request, "Colori del tema scuro", [BACKGROUND, TEXT]);
   for (let i = 0; i < 3; i++) await agent.goOn();
   await page.setViewportSize({ width: 1440, height: 900 });

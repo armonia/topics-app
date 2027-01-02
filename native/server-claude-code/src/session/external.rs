@@ -83,14 +83,36 @@ pub(crate) fn inside(candidate: &str, dir: &str) -> bool {
 
 /// `resolveOwningProject`: the longest candidate that holds `cwd`.
 pub fn resolve_owning_project(cwd: &str, candidates: &[String]) -> Option<String> {
-    let mut best: Option<String> = None;
-    for raw in candidates.iter().filter(|c| Path::new(c).has_root()) {
-        let p = paths::text(&paths::resolve(raw));
-        if inside(cwd, &p) && best.as_ref().is_none_or(|b| jsval::len(&p) > jsval::len(b)) {
-            best = Some(p);
-        }
+    Owners::new(candidates).of(cwd)
+}
+
+/// [`resolve_owning_project`] for many folders: a census asks for thousands of transcripts
+/// that lie in a few hundred folders, and the candidates are the same for all.
+struct Owners {
+    roots: Vec<String>,
+    known: HashMap<String, Option<String>>,
+}
+
+impl Owners {
+    fn new(candidates: &[String]) -> Self {
+        let roots = candidates.iter().filter(|c| Path::new(c).has_root()).map(|raw| paths::text(&paths::resolve(raw))).collect();
+        Self { roots, known: HashMap::new() }
     }
-    best
+
+    fn of(&mut self, cwd: &str) -> Option<String> {
+        if let Some(known) = self.known.get(cwd) {
+            return known.clone();
+        }
+        let mut best: Option<&String> = None;
+        for p in &self.roots {
+            if inside(cwd, p) && best.is_none_or(|b| jsval::len(p) > jsval::len(b)) {
+                best = Some(p);
+            }
+        }
+        let best = best.cloned();
+        self.known.insert(cwd.to_string(), best.clone());
+        best
+    }
 }
 
 /// `isTopicsOwnedSession`.
@@ -201,6 +223,7 @@ pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession>
     let cutoff = opts.now_ms - opts.window_ms;
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+    let mut owners = Owners::new(opts.candidate_paths);
     let mut guard = cache();
     let cache = guard.get_or_insert_with(HashMap::new);
     for st in listing::shared(Path::new(&opts.projects_dir), opts.listing_max_age, || transcripts(opts)).iter() {
@@ -223,7 +246,7 @@ pub fn scan_external_claude_sessions(opts: &ScanOptions) -> Vec<ExternalSession>
         if is_topics_owned_session(session_id, &cwd, opts.known_session_ids, &opts.worktree_root) {
             continue;
         }
-        let project_path = resolve_owning_project(&cwd, opts.candidate_paths);
+        let project_path = owners.of(&cwd);
         out.push(ExternalSession {
             session_id: session_id.to_string(),
             project_id: project_path.as_deref().filter(|p| !p.is_empty()).map(|p| (opts.project_id_for)(p)),

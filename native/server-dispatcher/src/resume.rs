@@ -180,7 +180,7 @@ impl Engine {
     }
 
     fn card_of(self: &Rc<Self>, task_id: &str) -> PortResult<Option<Task>> {
-        Ok(self.ports.get(task_id, None)?.and_then(|found| found.get("task").filter(|t| !t.is_null()).cloned()))
+        self.ports.card(task_id)
     }
 
     /// What holds a resume, in the order its door asks.

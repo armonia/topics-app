@@ -382,6 +382,8 @@ impl ToolResponsePorts for Scripted {
     fn question_texts(&self, call: &Value) -> Value {
         self.call("questionTexts", json!([call]))
     }
+    /// Not in the recorded cases: Bun left the question open on the card.
+    fn answered_without_asker(&self, _sk: &str, _call: &Value) {}
     fn answer_as_next_message(&self, texts: Value, answers: &Value) -> String {
         opt_str(self.call("answerAsNextMessage", json!([texts, answers]))).unwrap_or_default()
     }

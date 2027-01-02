@@ -110,7 +110,8 @@ for (const size of SIZES) {
     } finally { await context.close(); }
   });
 
-  test(`decisions at ${size.width}: approve and take it back, send back with words, a picture made large`, async ({ browser, request }) => {
+  for (const whole of [false, true]) {
+  test(`decisions at ${size.width}: approve and take it back, send back with words, a picture made large${whole ? " @nightly @webkit-only" : ""}`, async ({ browser, request }) => {
     scene = await seedDecideScene(request, browser, ["theme", "prices", "disk", "export"]);
     const { context, page } = await open(browser, size);
     try {
@@ -173,15 +174,19 @@ for (const size of SIZES) {
       await expect.poll(() => scene.words("disk"), { timeout: 15_000 }).toEqual(["I giochi vecchi (111 GB, si riscaricano) (consigliata)"]);
       await expect(card(page, "disk").getByTestId("review-change"), "too late to change it").toHaveCount(0);
 
-      // Long after the pause, the choice made before the reload has still not left.
+      // Long after the pause, the choice made before the reload has still not left. An approval left alone is not
+      // waited for here: what it sends is `useCardDecision.approve.test.tsx`, what that does `landing/tests/approve.rs`.
       await expect.poll(() => Date.now() - reloadedAt, { timeout: 15_000 }).toBeGreaterThan(6_000);
       expect(await scene.status("export")).toBe("review");
       // Left alone, the approval goes too.
-      await answer(page, "export", "Approva").click();
-      await expect.poll(() => scene.status("export"), { timeout: 20_000 }).toBe("done");
+      if (whole) {
+        await answer(page, "export", "Approva").click();
+        await expect.poll(() => scene.status("export"), { timeout: 20_000 }).toBe("done");
+      }
       await pageNeverOpened(page);
     } finally { await context.close(); }
   });
+  }
 }
 
 test("the scene of the study keeps four whole cards on a computer and three on a phone", async ({ browser, request }) => {
@@ -207,6 +212,34 @@ test("the scene of the study keeps four whole cards on a computer and three on a
       expect(Math.max(...boxes.map((b) => b.inner)), "nothing is cut on the side").toBeLessThanOrEqual(1);
     } finally { await context.close(); }
   }
+});
+
+test("a press the column moves away from answers nothing and does not open the card", async ({ browser, request }) => {
+  scene = await seedDecideScene(request, browser, ["theme", "export"]);
+  const { context, page } = await open(browser, SIZES[2]);
+  try {
+    const approve = answer(page, "export", "Approva");
+    await approve.scrollIntoViewIfNeeded();
+    const box = (await approve.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    // The card slides down by little more than its button: the pointer is left on the card, above it.
+    const drop = Math.round(box.height / 2) + 6;
+    await card(page, "export").evaluate((el, px) => { (el as HTMLElement).style.translate = `0 ${px}px`; }, drop);
+    const under = () => card(page, "export").evaluate((el, [px, py]) => {
+      const hit = document.elementFromPoint(px, py);
+      return { card: el.contains(hit), command: !!hit?.closest("button") };
+    }, [x, y] as const);
+    await expect.poll(under, { message: "control: on the card, beside the button" }).toEqual({ card: true, command: false });
+    await page.mouse.up();
+    // A whole press after it is heard, so the one before had its time.
+    await approve.click();
+    await expect(said(page, "export")).toContainText("parte tra");
+    await pageNeverOpened(page);
+    await card(page, "export").getByTestId("review-undo").click();
+    expect(await scene.status("export")).toBe("review");
+  } finally { await context.close(); }
 });
 
 test("the keys answer the card that has the focus, and show on it alone", async ({ browser, request }) => {

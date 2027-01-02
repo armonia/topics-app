@@ -169,7 +169,7 @@ impl AbortPorts for Ports {
     fn provider_abort(&self, session_key: &str, cause: &str) {
         // The turn closes first: the provider's own "aborted" must find it so.
         super::stop_live(&self.app, session_key);
-        StreamPorts::provider_abort(self, session_key, cause);
+        self.provider_abort_now(session_key, cause);
         StreamPorts::provider_unregister_handler(self, session_key);
     }
 

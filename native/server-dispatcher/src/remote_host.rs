@@ -153,6 +153,9 @@ impl RemoteNodeHost for EngineHost {
     fn get_task(&self, task_id: &str) -> Option<Value> {
         self.ports.get(task_id, None).ok().flatten()
     }
+    fn card_alone(&self, task_id: &str) -> Option<Value> {
+        self.ports.card(task_id).ok().flatten()
+    }
     fn node_run_of(&self, task_id: &str) -> Option<String> {
         self.ports.node_run_of(task_id)
     }

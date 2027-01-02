@@ -20,7 +20,7 @@ import { join, resolve } from "node:path";
 import { parseState, type QueueSighting, type RunnerKind, type State } from "../shared/ci-quarantine.ts";
 import { failedTestsOf } from "./lib/ci/approval-merge-group.ts";
 import type { GithubJob } from "./lib/ci/github-types.ts";
-import { isSetupStep, stuckStep } from "./lib/ci/merge-queue-ejection.ts";
+import { isSetupStep, stuckStep, sumsUp } from "./lib/ci/merge-queue-ejection.ts";
 import { trimLog, type QueueEvent } from "./ci-quarantine-rules.ts";
 import { graphFiles, isTestFile, pathLiterals, resolveSpecifier, specifiersOf } from "./test-touched.ts";
 
@@ -81,9 +81,6 @@ export interface QueueSource {
   mainCommits: (since: string) => Array<{ at: string; files: string[] }>;
 }
 
-/** The jobs that only add up others: their log names no test of their own. */
-const SUMMARY_JOBS = new Set(["unit", "check", "verdict", "living-doc"]);
-
 const runnerKind = (job: GroupJob): RunnerKind =>
   job.labels?.some((l) => l.startsWith("pc-")) ? "pc" : /^GitHub Actions /.test(job.runner_name ?? "") ? "github-hosted" : "self-hosted";
 
@@ -137,7 +134,7 @@ export async function collect(state: State, source: QueueSource): Promise<QueueE
         const reds: QueueSighting[] = [];
         const unnamed: string[] = [];
         for (const job of await source.jobs(run.id)) {
-          if ((job.conclusion !== "failure" && job.conclusion !== "timed_out") || SUMMARY_JOBS.has(job.name)) continue;
+          if ((job.conclusion !== "failure" && job.conclusion !== "timed_out") || job.name === "living-doc" || sumsUp(job as GithubJob)) continue;
           const log = await source.log(job.id);
           const failed = new Set(failedTestsOf(log).map((t) => t.file));
           if (!failed.size && failedOnCode(job)) unnamed.push(job.name);

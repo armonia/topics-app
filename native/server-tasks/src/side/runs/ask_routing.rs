@@ -16,7 +16,7 @@ use super::text;
 mod reread;
 pub use reread::{held_by_asker, mark_reply_read, mark_sent, owe_reply, take_for_asker};
 use crate::ports::{ReplyTaken, RunPorts};
-use crate::pure::board_questions::{question_block, read_answers_text, CONFIRM_OPTION};
+use crate::pure::board_questions::{parse_question_block, question_block, read_answers_text, CONFIRM_OPTION};
 use crate::pure::comment_author::is_agent_author;
 use crate::pure::js_text::{collapse_spaces, pattern};
 use crate::service::core::has_column;
@@ -259,18 +259,21 @@ fn as_written(content: &str, options: &[String]) -> String {
 /// card's thread: the same rows the card draws its buttons from. A reply, a
 /// closing line or anything said since makes the question a new one.
 fn unanswered_row(db: &Connection, task_id: &str, written: &str) -> Option<String> {
+    last_said(db, task_id).filter(|(_, author, said)| is_agent_author(author.as_deref()) && reread::without_note(said) == written).map(|(id, ..)| id)
+}
+
+/// The last thing said in the thread: its id, who said it, the words.
+fn last_said(db: &Connection, task_id: &str) -> Option<(String, Option<String>, String)> {
     let quiet = if has_column(db, "task_comments", "quiet") { "AND COALESCE(quiet, 0) = 0" } else { "" };
     let sql = format!(
         "SELECT id, author, content FROM task_comments WHERE task_id = ? AND COALESCE(kind, 'comment') NOT IN ('status', 'service') {quiet} \
          ORDER BY created_at DESC, rowid DESC LIMIT 1"
     );
-    let last = db
-        .query_row(&sql, [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
+    db.query_row(&sql, [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))
         .optional()
         .map_err(|e| eprintln!("[tasks] open question in the thread: {e}"))
         .ok()
-        .flatten();
-    last.filter(|(_, author, said)| is_agent_author(author.as_deref()) && reread::without_note(said) == written).map(|(id, ..)| id)
+        .flatten()
 }
 
 /// `again` writes the row even when the same words were written a moment ago.
@@ -516,6 +519,27 @@ impl RoutedAsks {
         }
         self.clear(ask_id);
         on_card
+    }
+
+    /// The person answered in the chat a question whose asker is gone: a restart cut its turn, or
+    /// its turn was closed. No leg comes back for the answer, so [`Self::answered`] never runs,
+    /// and the thread still offers the buttons: a press there would be a second answer.
+    ///
+    /// The row is found by the question and not by its whole text: the server that wrote it may
+    /// be an older one, with other words around it. `false`: the card waits on something else.
+    pub fn answered_without_asker(&self, db: &Connection, ports: &dyn RunPorts, session_key: &str, questions: &[Value]) -> bool {
+        let Some(owner) = ports.board_task_for_session(db, session_key) else { return false };
+        let asked: Vec<String> = questions.iter().filter_map(|one| normalize_ask(std::slice::from_ref(one))).map(|one| collapse_spaces(&one.text)).collect();
+        let Some((ask_id, author, said)) = last_said(db, &owner.task_id) else { return false };
+        let words = collapse_spaces(&said);
+        let same = !asked.is_empty() && asked.iter().all(|text| words.contains(text.as_str()));
+        if !same || !is_agent_author(author.as_deref()) || parse_question_block(&said).is_none() {
+            return false;
+        }
+        self.take(|r| r.ask_id == ask_id);
+        self.clear(&ask_id);
+        comment(ports, &owner.task_id, &owner.project_id, ANSWERED_IN_CHAT_LINE, &[], &[], session_key, false);
+        true
     }
 
     /// My question is over and nobody answered it in the thread: say so there.

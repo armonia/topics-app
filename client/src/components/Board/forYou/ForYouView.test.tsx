@@ -43,7 +43,7 @@ test('what does not wait for you is named by its card, never by a question or an
   const clear = asks('clear', 'Do I keep both pages open?');
   const technical = asks('technical', 'Which cache do I clear tonight?', { humanAskClass: 'technical' });
   const advised = asks('advised', 'Merge it (recommended): the tests are green.', { humanAskClass: 'technical' });
-  const delivered = asks('delivered', '', { humanAsk: null, waitOnPerson: null });
+  const delivered = asks('delivered', '', { humanAsk: undefined, waitOnPerson: undefined });
   forYouPlace('aside').open = new Set(['aside']);
   const html = draw('aside', [clear, technical, advised, delivered]);
   expect(rowsOf(html).sort()).toEqual(['advised', 'clear', 'delivered', 'technical']);

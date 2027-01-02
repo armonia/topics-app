@@ -67,6 +67,8 @@ const env = {
     process.env.TOPICS_AI_BRIDGE_SOCKET || `\\\\.\\pipe\\topics-ai-bridge-e2e-${port}`,
   TOPICS_E2E: process.env.TOPICS_E2E || "1",
   TOPICS_RUST_SOLO: "1",
+  // Loopback only, and a name of its own: see start-test-server.sh.
+  SERVER_HOST: process.env.TOPICS_TEST_SERVER_HOST || "127.0.0.1",
   TOPICS_FRONT_ROOT: REPO_ROOT,
   TOPICS_PUBLIC_DIR: process.env.TOPICS_PUBLIC_DIR || "",
 };
@@ -119,16 +121,27 @@ const server = spawn(program, ["--started-by=start-test-server"], {
   stdio: "inherit",
 });
 server.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
-// A test server must not outlive its run: a card that ends without cleaning up
-// left servers alive for days. After a fixed lifetime the whole tree goes
-// (the server spawns bridges), then this wrapper exits. 0 turns it off.
+// A test server must not outlive its run: a run cut halfway left servers alive
+// for days. When whoever started this wrapper is gone, or after a fixed
+// lifetime, the whole tree goes (the server spawns bridges), then this wrapper
+// exits. The owner rules are the ones of start-test-server.sh.
+const owner = Number(process.env.TOPICS_TEST_SERVER_OWNER_PID ?? process.ppid);
 const maxAgeSec = Number(process.env.TOPICS_TEST_SERVER_MAX_AGE_SEC ?? 10800);
-if (maxAgeSec > 0) {
-  setTimeout(() => {
-    spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"], { stdio: "ignore" });
-    process.exit(0);
-  }, maxAgeSec * 1000);
-}
+const born = Date.now();
+const ownerGone = () => {
+  if (!(owner > 1)) return false;
+  try {
+    process.kill(owner, 0);
+    return false;
+  } catch (err) {
+    return err.code === "ESRCH";
+  }
+};
+setInterval(() => {
+  if (!ownerGone() && !(maxAgeSec > 0 && Date.now() - born >= maxAgeSec * 1000)) return;
+  spawnSync("taskkill", ["/pid", String(server.pid), "/T", "/F"], { stdio: "ignore" });
+  process.exit(0);
+}, 1000);
 server.on("error", (err) => {
   console.error(`[start-test-server.win] cannot start the server: ${err.message}`);
   process.exit(1);

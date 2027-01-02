@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use topics_server_tasks::pure::board_parking::{BOARD_ACTION_LABELS, PUBLISH_ACTION_LABEL};
 use topics_server_tasks::side::runs::ask_routing::RoutedAsks;
 use topics_server_tasks_api::{Forward, Request, TasksApi};
+use tower::ServiceExt;
 
 use super::owners_tests::app;
 use super::{call, Env};
@@ -189,4 +190,67 @@ async fn superseded_question_answered_in_the_chat_takes_no_more_presses() {
     let id = routed.ask_id.expect("the question row");
     crate::wire::chat_api::approvals::answered_in_chat(&app, &id);
     assert_eq!((press(&api, label, &id).await["stale"].clone(), count(&orders)), (json!("answered"), 0));
+}
+
+/// The person's answer to a question of the chat, as the app sends it.
+async fn answer_in_the_chat(app: &Arc<App>, label: &str) -> Value {
+    let body = json!({ "sessionKey": "topic:t", "toolCallId": "ask1", "response": { "kind": "questions", "answers": { "Shall I?": label } } });
+    let mut request = axum::http::Request::builder()
+        .method("POST")
+        .uri("/api/chat/tool-response")
+        .header("content-type", "application/json")
+        .header("x-topics-action-origin", "interface")
+        .body(axum::body::Body::from(body.to_string()))
+        .unwrap();
+    request.extensions_mut().insert(topics_server_core::Caller {
+        role: Some(topics_server_core::Role::Owner),
+        address: std::net::Ipv4Addr::LOCALHOST.into(),
+        via_tunnel: false,
+        ..topics_server_core::Caller::unknown()
+    });
+    let answer = app.router().with_state(app.ctx.clone()).oneshot(request).await.unwrap();
+    let said = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
+    serde_json::from_slice(&said).unwrap()
+}
+
+/// A restart cuts the turn that asks: the registry is empty and the asker never comes back. The
+/// answer given in the chat closes the card's row all the same; without one the row still works.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn superseded_question_answered_in_the_chat_after_a_restart_takes_no_more_presses() {
+    let label = BOARD_ACTION_LABELS[0];
+    for answered in [true, false] {
+        let (app, _, orders) = card(&format!("answered-after-restart-{answered}")).await;
+        let question = json!({ "question": "Shall I?", "header": "Land", "class": "decision", "options": [{ "label": label }, { "label": "Not now", "description": "it waits" }] });
+        let blocks = json!([{ "kind": "tool", "toolCall": {
+            "id": "ask1", "name": "ask_user_question", "status": "waiting_for_input", "args": { "questions": [question] }, "startedAt": 1,
+            "userInputSchema": { "kind": "questions", "questions": [question] },
+        } }]);
+        // The row as the start leaves it before it looks at its tools: closed, and cut by the restart.
+        app.ctx
+            .db
+            .write(move |db| {
+                db.execute(
+                    "INSERT INTO messages (id, session_key, role, content, blocks, partial, end_reason, timestamp, sort_order) VALUES ('m1', 'topic:t', 'assistant', '', ?1, 0, 'cut-by-restart', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 1)",
+                    [blocks.to_string()],
+                )
+            })
+            .await
+            .unwrap();
+        let (board, asks) = (app.services.get::<Board>(), app.services.get::<RoutedAsks>());
+        let routed = crate::wire::chat_around::outbound::route_on_card(&app.ctx, &board, &asks, "topic:t", vec![question]).unwrap().expect("the session has a card");
+        let id = routed.ask_id.expect("the question row");
+
+        let (app, api) = restart(&app, &orders);
+        crate::wire::chat::orphans::start_after_a_crash(&app);
+        if answered {
+            let said = answer_in_the_chat(&app, "Not now").await;
+            assert_eq!(said["deliveredAs"], "message", "nobody waits for it: {said}");
+            let told = "SELECT COUNT(*) FROM task_comments WHERE content LIKE '%dalla chat.%' OR content LIKE '%from the chat.%'";
+            let lines = app.ctx.db.read(move |db| db.query_row(told, [], |r| r.get::<_, i64>(0))).await.unwrap();
+            assert_eq!(lines, 1, "the card says it once, whichever rule closes the question");
+        }
+        let pressed = press(&api, label, &id).await;
+        let expected = if answered { (json!("answered"), 0) } else { (Value::Null, 1) };
+        assert_eq!((pressed["stale"].clone(), count(&orders)), expected, "answered in the chat: {answered}; {pressed}");
+    }
 }

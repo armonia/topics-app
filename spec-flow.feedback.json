@@ -1,0 +1,74 @@
+{
+  "channels": {},
+  "sources": [
+    {
+      "source": "card:b32bdaa4",
+      "date": "2026-12-09",
+      "points": 1,
+      "items": [
+        {
+          "point": 1,
+          "text": "I seguiti riusano il thread esistente e la card figlia scrive nel thread della madre",
+          "kind": "behavior",
+          "status": "open",
+          "requirement": "CHTHREAD-01"
+        }
+      ]
+    },
+    {
+      "source": "card:c04d8ee8",
+      "date": "2026-12-09",
+      "points": 1,
+      "items": [
+        {
+          "point": 1,
+          "text": "Il thread Discord di review si apre solo per domande a una persona",
+          "kind": "behavior",
+          "status": "open",
+          "requirement": "KANBAN-REVIEW-THREAD-01"
+        }
+      ]
+    },
+    {
+      "source": "card:f2906ab3",
+      "date": "2026-12-09",
+      "points": 3,
+      "items": [
+        {
+          "point": 1,
+          "text": "Un lavoro in corso si chiama col nome vero del suo agente, anche se il nome arriva tardi",
+          "kind": "behavior",
+          "status": "open",
+          "requirement": "CHANNELS-01"
+        },
+        {
+          "point": 2,
+          "text": "Lavoro sui thread (preso dal titolo della card, testo originale da recuperare)",
+          "kind": "behavior",
+          "status": "open"
+        },
+        {
+          "point": 3,
+          "text": "Un messaggio lungo si divide senza perdere righe né lasciare blocchi di codice aperti",
+          "kind": "bug",
+          "status": "open",
+          "requirement": "CHANNELS-02"
+        }
+      ]
+    },
+    {
+      "source": "card:74545db0",
+      "date": "2026-12-09",
+      "points": 1,
+      "items": [
+        {
+          "point": 1,
+          "text": "Le card di un progetto non devono finire sulla board personale",
+          "kind": "bug",
+          "status": "open",
+          "requirement": "KANBAN-BOARD-BY-TITLE-01"
+        }
+      ]
+    }
+  ]
+}
