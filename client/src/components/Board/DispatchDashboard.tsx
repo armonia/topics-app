@@ -29,7 +29,9 @@ import { loadSnapshot, snapshotIsLive, useMemoryQueueSnapshot } from './dispatch
 import { useGlobalDispatchCap } from '../../state/globalDispatchCap';
 import { brokenCards, chartMax, overflowedCards, queuedCards, rowReason, waitingLabel, type BrokenCard, type MovedCard, type QueuedCard } from './dispatchDashboardModel';
 import { DANGER_TEXT } from '../../lib/popoverStyles';
-import { admissionVerdictText, verdictSentence } from './dispatchLoad';
+import { admissionVerdictText, removedFoldersSize, verdictSentence } from './dispatchLoad';
+import { Button } from '../../ui/primitives/Button';
+import { openSettingsPlace } from '../SettingsPage/settingsNav';
 import { FoldArrow } from '../../ui/primitives/FoldArrow';
 import '../../lib/i18n-card-words';
 
@@ -252,7 +254,9 @@ function useAnswer({ capacity, snapshot, queue, broken = 0, dispatchOn }: Dashbo
  * The controls come right after it; the detail (chart, queue, who holds the
  * memory) is `DispatchDetailsView`, below the controls.
  */
-export function DispatchSummaryView({ capacity, snapshot, queue, broken = 0, brokenList, dispatchOn, live, onTurnOn, onOpenTask }: DashboardInput & {
+export function DispatchSummaryView({ capacity, snapshot, queue, broken = 0, brokenList, dispatchOn, live, onTurnOn, onOpenTask, onLeave }: DashboardInput & {
+  /** Closes the dropdown around the panel before leaving it for Settings. */
+  onLeave?: () => void;
   /** Opens the card's drawer: the stopped cards in the red box are links. */
   onOpenTask?: (id: string) => void;
   /** The server's read is fresh; absent = there is a snapshot. */
@@ -264,6 +268,7 @@ export function DispatchSummaryView({ capacity, snapshot, queue, broken = 0, bro
   const running = capacity?.running ?? 0;
   const isLive = live ?? snapshot !== null;
   const answer = useAnswer({ capacity, snapshot, queue, broken, dispatchOn });
+  const removedSize = removedFoldersSize(capacity?.admission);
   const turnOnButton = onTurnOn && (
     <button
       type="button"
@@ -294,6 +299,12 @@ export function DispatchSummaryView({ capacity, snapshot, queue, broken = 0, bro
         <p className="min-w-0 flex-1 break-words" data-testid="dispatch-dashboard-answer">{answer.text}</p>
         {answer.off && answer.tone !== 'bad' && turnOnButton}
       </div>
+      {/* Whatever sentence wins above (a fault, stalled cards), the disk stays short until somebody frees it. */}
+      {removedSize && (
+        <Button size="sm" className="coarse:min-h-11" testId="dispatch-dashboard-removed-folders" onClick={() => { onLeave?.(); openSettingsPlace('agents', 'removedFolders'); }}>
+          {tr('board.dispatch.removedFolders', { size: removedSize })}
+        </Button>
+      )}
       {answer.tone === 'bad' && brokenList && brokenList.listed.length > 0 && (
         <ul className="min-w-0 space-y-0.5 font-normal" data-testid="dispatch-dashboard-broken-list">
           {brokenList.listed.map((c) => (
@@ -462,9 +473,9 @@ function useDashboardData(tasks: readonly BoardTask[]) {
 }
 
 /** The live summary, for the top of the panel. */
-export function DispatchSummary({ tasks, dispatchOn, onTurnOn, onOpenTask }: { tasks: readonly BoardTask[]; dispatchOn?: boolean | null; onTurnOn?: () => void; onOpenTask?: (id: string) => void }) {
+export function DispatchSummary({ tasks, dispatchOn, onTurnOn, onOpenTask, onLeave }: { tasks: readonly BoardTask[]; dispatchOn?: boolean | null; onTurnOn?: () => void; onOpenTask?: (id: string) => void; onLeave?: () => void }) {
   const d = useDashboardData(tasks);
-  return <DispatchSummaryView capacity={d.capacity} snapshot={d.snapshot} queue={d.queue} broken={d.broken} brokenList={d.brokenList} dispatchOn={dispatchOn} live={snapshotIsLive(d.now)} onTurnOn={onTurnOn} onOpenTask={onOpenTask} />;
+  return <DispatchSummaryView capacity={d.capacity} snapshot={d.snapshot} queue={d.queue} broken={d.broken} brokenList={d.brokenList} dispatchOn={dispatchOn} live={snapshotIsLive(d.now)} onTurnOn={onTurnOn} onOpenTask={onOpenTask} onLeave={onLeave} />;
 }
 
 /** The live detail (chart, queue, holders), for below the controls. */

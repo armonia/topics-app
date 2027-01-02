@@ -364,6 +364,7 @@ const CARD_IT: Dict = {
   // derived from the gate's own numbers (`admissionVerdictText`); otherwise
   // the sentence stops after the current percentage, no invented target.
   'board.dispatch.verdictWaitFloor': 'In attesa: il Mac è quasi pieno, riparte da solo quando si libera spazio',
+  'board.dispatch.removedFolders': 'Cartelle tolte ({size})',
   'board.dispatch.verdictWaitDrain': 'In attesa: riavvio del server in arrivo, riparte da solo dopo',
   'board.dispatch.verdictWaitFrozen': 'In attesa: prima ripartono i check congelati, poi partono i nuovi agenti',
   'board.dispatch.verdictFirst': 'il primo parte comunque',
