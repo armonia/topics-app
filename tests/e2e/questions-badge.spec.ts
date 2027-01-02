@@ -564,6 +564,7 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
     const ws = await openSidebar(page, request, [QUIET, PINNED, STOPPED]);
     const asking = row(page, PINNED);
     const weak: string[] = [];
+    let figuresDrawn = 0;
     for (const [name, state] of [["needs-you", { state: "needs-you", reason: "question", detail: BLOCKING }], ["unread", { state: "finished", unread: 1 }], ["error", { state: "finished", outcome: "error", unread: 1 }]] as const) {
       const light = () => stageAttention(ws, attentionUpdated(`topic:${chat[PINNED]!.id}`, state));
       await light();
@@ -575,7 +576,19 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
       const figures = asking.locator("[data-count]").filter({ visible: true });
       expect(await figures.count(), `${name}: a count to measure`).toBeGreaterThan(0);
       for (const figure of await asking.locator(".row-count:not([data-fold]) [data-count]").all()) {
-        await read("count", figure, AA_TESTO);
+        // On a tight row who does not wait for the person gives its figure up (`RowCounts`): it is gone whole, and its pill says it.
+        const room = await figure.evaluate((el) => {
+          const first = el.closest(".row-figure-first");
+          const pill = el.closest(".row-count")!;
+          return { px: first ? first.getBoundingClientRect().width : null, whole: el.getBoundingClientRect().width, n: el.getAttribute("data-count")!, said: `${pill.getAttribute("title")} ${pill.getAttribute("aria-label")}` };
+        });
+        if (room.px !== null && room.px < room.whole) {
+          expect(room.px, `${name}: a figure is drawn whole or not at all`).toBe(0);
+          expect(room.said, `${name}: the pill says the figure it gave up`).toContain(room.n);
+        } else {
+          figuresDrawn += 1;
+          await read("count", figure, AA_TESTO);
+        }
         await read("glyph", figure.locator("xpath=ancestor::*[contains(@class,'row-count')][1]").locator("svg").first(), AA_GRAFICA);
       }
       // One question of one chat is its sign with no figure: read as the figure would be (LAYOUT-51).
@@ -589,6 +602,8 @@ for (const theme of ["light", "dark"] as const) for (const [width, height] of [[
       await shot(page, `stato-${name}-${theme}-${width}`);
     }
     expect(weak).toEqual([]);
+    // The phone's row has room for its figures: there they are, and they were read.
+    if (width === 375) expect(figuresDrawn, "figures drawn and read").toBeGreaterThan(0);
   });
 }
 
