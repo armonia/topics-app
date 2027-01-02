@@ -222,7 +222,7 @@ pub async fn tool_response<P: ToolResponsePorts>(ports: Arc<P>, request: &Reques
             return Answer::status(409, json!({ "error": p.ask_not_current_line(), "code": "ask_not_current" }));
         }
         let picked = answers_or_empty();
-        let Switched { answers, outcomes } = match carry_out_pick(p, request, sk, asked.as_ref(), &picked, &response["approves"]) {
+        let Switched { answers, outcomes } = match carry_out_pick(p, request, (sk, tool), asked.as_ref(), &picked, &response["approves"]) {
             Ok(switched) => switched,
             Err(refusal) => return refusal,
         };

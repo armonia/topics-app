@@ -77,10 +77,9 @@ pub fn prove_ssh_rm(values: &[String], scope: Option<&Scope>) -> bool {
     targets > 0
 }
 
-/// What `ssh [options] host command…` runs on the other machine, when the line
-/// shows a person where and what: options that start nothing here, one host, and
-/// the command on the line itself. Any other form is `None`.
-pub fn plain_ssh(values: &[String]) -> Option<String> {
+/// The place of the host in `ssh [options] host command…`, behind options that start
+/// nothing here and send the connection nowhere else.
+pub fn ssh_host_at(values: &[String]) -> Option<usize> {
     const QUIET: [&str; 6] = ["BatchMode=", "ConnectTimeout=", "StrictHostKeyChecking=", "ServerAliveInterval=", "ServerAliveCountMax=", "LogLevel="];
     let flag = |v: &str| v.len() > 1 && v.starts_with('-') && v[1..].chars().all(|c| "46AaCqTtvx".contains(c));
     let mut at = 0;
@@ -89,11 +88,18 @@ pub fn plain_ssh(values: &[String]) -> Option<String> {
         at += match values.get(at)?.as_str() {
             "-p" if !value.is_empty() && value.chars().all(|c| c.is_ascii_digit()) => 2,
             "-i" if value.starts_with('/') => 2,
-            "-o" if QUIET.iter().any(|q| value.starts_with(q)) && !remote_syntax(value) => 2,
+            "-o" if value == "ControlPath=none" || (QUIET.iter().any(|q| value.starts_with(q)) && !remote_syntax(value)) => 2,
             v if flag(v) => 1,
-            _ => break,
+            _ => return Some(at),
         };
     }
+}
+
+/// What `ssh [options] host command…` runs on the other machine, when the line
+/// shows a person where and what: one host, and the command on the line itself.
+/// Any other form is `None`.
+pub fn plain_ssh(values: &[String]) -> Option<String> {
+    let at = ssh_host_at(values)?;
     let host = values.get(at)?;
     let words = &values[at + 1..];
     // ssh reads options after the host too, and a `~` is a home nobody here knows.

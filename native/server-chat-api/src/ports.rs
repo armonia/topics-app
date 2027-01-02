@@ -973,8 +973,9 @@ pub trait ToolResponsePorts: ChatRows {
     fn askable_jobs(&self, ids: &[String], asked_at: Option<f64>) -> Option<Result<Vec<serde_json::Value>, String>>;
     /// `ctx.chatJobs.switchOn`, in the name of who asks.
     fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, request: &RequestInfo) -> Result<Vec<serde_json::Value>, String>;
-    /// The person approved this command for this chat, once (AGENT-PERMIT-01).
-    fn grant_command(&self, session_key: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand);
+    /// The person approved this command for this chat, once (AGENT-PERMIT-01). False when
+    /// it is an `ssh` and nobody knows where the panel of this call said it lands.
+    fn grant_command(&self, session_key: &str, tool_call_id: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand) -> bool;
     /// `isPersonForOwnSetting`: must be false when in doubt.
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// The person's own signature over this very request, with nothing standing in

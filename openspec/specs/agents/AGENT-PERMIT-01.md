@@ -12,7 +12,9 @@ The permission SHALL lift the refusal for what cannot be undone, and only when t
 
 What is read SHALL be what runs. Every folder of a path SHALL be where it is written: a link among them, also one made after the click, is a refusal, with `/private` and `/System/Volumes/Data` in front of a path the only exceptions. A `git` SHALL say its folder, with `git -C /path` or with the declared `cwd`, which the panel shows and the run repeats. A command that moves or links something and then deletes SHALL NOT be lifted either, nor one that changes folder on the way: a `cd` can fail, and what follows runs elsewhere.
 
-A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands is written in the person's configuration, not on the panel. Read as approved, whatever the host is called, its paths SHALL NOT reach the production checkout, what is inside it or the folders above it, in any case of its letters: the other machine may be this one.
+A command that `ssh` runs on another machine SHALL be liftable too, judged whole by the same rules with what can be known from here: whole paths from the root only, never `/`, a folder right under it or anybody's home, never a pattern that picks inside one of these, never after a move or a link made over there. The line SHALL show it: one host, options that start nothing here, the command on the line. A command from stdin, no command, an `ssh` behind the `ssh`, or anything else on the line besides that one `ssh` SHALL stay refused. Whatever the host is called, its paths SHALL NOT reach the production checkout, what is inside it or the folders above it, in any case of its letters: the other machine may be this one.
+
+Where it lands is written in the person's configuration, so the server SHALL read it with `ssh -G` and the options of the command, within five seconds, while the question waits. The panel SHALL show under the command the real host, the user and the port. The server SHALL keep the whole answer it read first, and approve that one. When the command runs it SHALL read again and compare the whole answer: any difference is a refusal. It SHALL refuse, and say why on the panel, a configuration with a `ProxyCommand`, a `ProxyJump`, a `KnownHostsCommand`, a permitted `LocalCommand` or a `ControlPath`, whose open connection goes where it was opened to (`-o ControlPath=none` on the line is fine), and one that cannot be read.
 
 #### Scenario: The person picks the option
 - **GIVEN** a deletion that was refused, shown word for word on an option
@@ -29,6 +31,16 @@ A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands
 - **WHEN** an agent answers it, the other option is picked, or the person types words that contain the label
 - **THEN** nothing is approved
 
+#### Scenario: Folders on another machine
+- **GIVEN** an approved `ssh host 'rm -r …'` with four whole paths
+- **WHEN** the chat runs it, then again, then with a fifth path, then on another host
+- **THEN** the first runs and the others are refused
+
+#### Scenario: The configuration of ssh changed
+- **GIVEN** an approved `ssh box 'rm -r …'`, with the host read on the panel
+- **WHEN** any line of what `ssh -G` answers changes before the run
+- **THEN** it is refused
+
 #### Scenario: Nobody signed
 - **GIVEN** no key registered, or the protection switched off by the owner
 - **WHEN** a local process answers with the mark of the interface
@@ -44,6 +56,6 @@ A command that `ssh` runs on another machine SHALL NOT be lifted: where it lands
 - **WHEN** the chat runs it
 - **THEN** it is refused
 
-**Known limits.** The links are looked at right before the run, not during it: a folder swapped for a link in the instant between the two is followed, and what is inside a folder is whatever is there then. A turn that outlives a restart of the server cannot spend a permission until it ends. With no key and no passkey registered no command can be approved: the passkey of the phone is enough, and registering it does not switch the protection back on. Off macOS passkeys are not kept, so there only a key installed by an administrator approves.
+**Known limits.** The links are looked at right before the run, not during it: a folder swapped for a link in the instant between the two is followed, and what is inside a folder is whatever is there then. The same instant exists for the configuration of `ssh`. The name of a host is resolved when it connects, and the server asks the `ssh` of its own PATH: who answers for that name, or another program called `ssh` for the chat, is not seen here. A turn that outlives a restart of the server cannot spend a permission until it ends. With no key and no passkey registered no command can be approved: the passkey of the phone is enough, and registering it does not switch the protection back on. Off macOS passkeys are not kept, so there only a key installed by an administrator approves.
 
-> Tests: `native/server-shared/src/server/command_permit.rs`, `native/turn-host/src/guards.rs`, `native/turn-host/src/rm_targets.rs`, `native/server-native-agent/src/guard/rm_targets.rs`, `native/turn-host/src/permit.rs`, `native/server-native-agent/tests/command_permit.rs`, `native/server-chat-api/src/approvals/tests.rs`, `native/server-app/src/wire/command_permit_tests.rs`, `native/server-providers/src/openai/ask_user.rs`, `client/src/components/Chat/ToolInputForm.actions.test.tsx`, `client/src/lib/shell/passkey.test.ts`, `client/src/lib/shell/net.person-signature.test.ts`
+> Tests: `native/server-shared/src/server/command_permit.rs`, `native/server-shared/src/server/ssh_landing.rs`, `native/turn-host/src/guards.rs`, `native/turn-host/src/rm_targets.rs`, `native/server-native-agent/src/guard/rm_targets.rs`, `native/turn-host/src/permit.rs`, `native/server-native-agent/tests/command_permit.rs`, `native/server-chat-api/src/approvals/tests.rs`, `native/server-app/src/wire/command_permit_tests.rs`, `native/server-providers/src/openai/ask_user.rs`, `client/src/components/Chat/ToolInputForm.actions.test.tsx`, `client/src/lib/shell/passkey.test.ts`, `client/src/lib/shell/net.person-signature.test.ts`

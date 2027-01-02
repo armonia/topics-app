@@ -26,6 +26,7 @@ pub use signal::{guarded_command, signal_guard_dir, GUARD as SIGNAL_GUARD, MAX_B
 pub use write_roots::{default_write_roots_file, inside_any_root, load_write_roots, WRITE_ROOTS_FILE};
 
 pub use crate::guards::{Approved, Lift};
+pub use crate::rm_proof::ssh_alone;
 use crate::ports::LiveCheckout;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

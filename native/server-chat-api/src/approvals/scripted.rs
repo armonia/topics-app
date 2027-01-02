@@ -324,8 +324,8 @@ impl ToolResponsePorts for Scripted {
     fn switch_jobs_on(&self, ids: &[String], asked_at: Option<f64>, _request: &RequestInfo) -> Result<Vec<Value>, String> {
         thrown(self.call("switchJobsOn", json!([ids, asked_at]))).map(list)
     }
-    fn grant_command(&self, sk: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand) {
-        self.call("grantCommand", json!([sk, approved.command, approved.cwd]));
+    fn grant_command(&self, sk: &str, _tool: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand) -> bool {
+        self.call("grantCommand", json!([sk, approved.command, approved.cwd])) != json!(false)
     }
     fn is_person_for_own_setting(&self, _request: &RequestInfo) -> bool {
         yes(self.call("isPersonForOwnSetting", json!([])))

@@ -17,6 +17,7 @@ use topics_server_chat::ports::{ActingPerson, FreeModeHost};
 use topics_server_chat::turn::message_author;
 use topics_server_chat_api::ports::{CardComment, ChatRows, CommandPermit, PermissionPaint, PermissionPorts, RequestInfo, Reviewed, RoutedAsk, SessionPolicy, WaitError};
 use topics_server_fleet::api::commands::confine_command_cwd;
+use super::ssh_landing::{spend, Spent};
 use topics_server_native_agent::guard::{review, Lift};
 use topics_server_native_agent::host::facts;
 use topics_server_providers::registry::Registry;
@@ -50,6 +51,8 @@ use crate::App;
 const RECENT_ROWS: u32 = 20;
 /// Tenths of a second a permission waits for the row of its call.
 const ANNOUNCED_TRIES: u32 = 20;
+/// What the model reads when the host of an approved `ssh` is not the one the person read.
+const ELSEWHERE: &str = " Il sì c'era, ma dopo il clic la configurazione di ssh è cambiata o non si legge: serve una domanda nuova."; // allow-italian: the refusal the model reads
 
 pub(super) struct Ports {
     pub host: Host,
@@ -323,10 +326,11 @@ impl PermissionPorts for Ports {
                 break;
             }
             if self.announced(session_key, tool_use_id, command) {
-                if COMMAND_PERMITS.take(session_key, command, None, now_ms()) {
-                    return CommandPermit::Taken;
+                match spend(&self.app, session_key, command, None).await {
+                    Spent::Yes => return CommandPermit::Taken,
+                    Spent::Elsewhere => return CommandPermit::Refused(ELSEWHERE),
+                    Spent::No => break,
                 }
-                break;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

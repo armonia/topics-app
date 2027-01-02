@@ -165,7 +165,7 @@ async fn an_answer_approves_a_command_only_for_the_person_who_picked_it_and_sign
             "switchJobsOn": [[{ "jobId": "j", "name": "Nightly", "outcome": "switched_on" }]], "personOnlyBody": [{ "code": "person_only" }],
         });
         for name in who {
-            script[name] = json!([true]);
+            script[name.trim_start_matches('!')] = json!([!name.starts_with('!')]);
         }
         let fake = Scripted::new(&script);
         async move {
@@ -215,6 +215,12 @@ async fn an_answer_approves_a_command_only_for_the_person_who_picked_it_and_sign
     assert_eq!((status, grant, switched), (200, granted, true));
     assert_eq!(names.iter().filter(|n| *n == "isSignedByPerson" || *n == "isPersonForOwnSetting").count(), 1);
     assert!(delivered.and_then(|d| d.as_str().map(str::to_string)).is_some_and(|d| d.contains("Nightly") && d.ends_with("entro un'ora."))); // allow-italian: line shown in the chat
+    // An `ssh` whose host nobody can name any more.
+    both["enable_job_ids"] = Value::Null;
+    let (status, _, delivered, ..) = run(&["isSignedByPerson", "!grantCommand"], "yes", both.clone(), true).await;
+    assert_eq!(status, 200);
+    assert!(delivered.and_then(|d| d.as_str().map(str::to_string)).is_some_and(|d| d.starts_with("yes\nComando non approvato: non si legge dove arriva"))); // allow-italian: line shown in the chat
+    both["enable_job_ids"] = json!(["j"]);
     // The jobs keep their own rule (SCHED-16).
     let (status, grant, _, switched, _) = run(&["isPersonForOwnSetting", "isPersonByInterface"], "yes", both, true).await;
     assert_eq!((status, grant, switched), (200, None, true));

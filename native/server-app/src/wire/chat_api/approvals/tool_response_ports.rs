@@ -62,8 +62,13 @@ impl ToolResponsePorts for Ports {
         block_in_place(|| chat_switch::switch_on(self.app(), ids, asked_at, &author))
     }
 
-    fn grant_command(&self, session_key: &str, approved: &ApprovedCommand) {
-        COMMAND_PERMITS.grant(session_key, approved, now_ms());
+    fn grant_command(&self, session_key: &str, tool_call_id: &str, approved: &ApprovedCommand) -> bool {
+        let landing = COMMAND_PERMITS.shown_landing(session_key, tool_call_id, &approved.command);
+        if landing.is_none() && topics_server_native_agent::guard::ssh_alone(&approved.command).is_some() {
+            return false;
+        }
+        COMMAND_PERMITS.grant(session_key, approved, landing, now_ms());
+        true
     }
 
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool {

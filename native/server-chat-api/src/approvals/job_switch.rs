@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 use topics_server_shared::server::chat_job_enable::{clean_enable_job_ids, jobs_in_answer, switch_note};
-use topics_server_shared::server::command_permit::{commands_in_answer, was_drawn, APPROVED_LINE, UNSIGNED_LINE};
+use topics_server_shared::server::command_permit::{commands_asked, commands_in_answer, was_drawn, APPROVED_LINE, LOST_LINE, UNSIGNED_LINE};
 
 use super::jsval::set;
 use super::tool_response::QUESTION_LOOKBACK_ROWS;
@@ -36,6 +36,15 @@ pub fn askable_jobs<P: ToolResponsePorts>(ports: &P, session_key: Option<&str>, 
     Answer::ok(json!({ "jobs": jobs }))
 }
 
+/// The commands the options of a question could approve, from its stored call.
+pub fn asked_commands<P: ToolResponsePorts>(ports: &P, session_key: &str, tool_call_id: &str) -> Vec<String> {
+    if session_key.is_empty() || tool_call_id.is_empty() {
+        return Vec::new();
+    }
+    let rows = ports.recent_active_rows(session_key, Some(QUESTION_LOOKBACK_ROWS)).unwrap_or_default();
+    ports.stored_tool_call(&rows, tool_call_id).map(|call| commands_asked(&call["args"])).unwrap_or_default()
+}
+
 /// The answers as they are delivered, and what became of each named job.
 pub(super) struct Switched {
     pub answers: Value,
@@ -48,7 +57,7 @@ pub(super) struct Switched {
 /// interface is something any process here can send. Where a signature can be given the
 /// app is told `person_only` and sends the answer again, signed; where none can, and
 /// from an agent, an answer is only an answer.
-pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, session_key: &str, asked: Option<&Value>, picked: &Value, drawn: &Value) -> Result<Switched, Answer> {
+pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, (session_key, tool): (&str, &str), asked: Option<&Value>, picked: &Value, drawn: &Value) -> Result<Switched, Answer> {
     let mut done = Switched { answers: picked.clone(), outcomes: Vec::new() };
     let named = asked.map(|call| jobs_in_answer(&call["args"], picked)).unwrap_or_default();
     let commands = asked.map(|call| commands_in_answer(&call["args"], picked)).unwrap_or_default();
@@ -75,12 +84,14 @@ pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestI
         done.outcomes.extend(outcomes);
     }
     for (question, approved) in commands {
-        let granted = signed && drawn.is_some_and(|drawn| was_drawn(drawn, &approved.command));
-        if granted {
-            ports.grant_command(session_key, &approved);
-        }
+        let yes = signed && drawn.is_some_and(|drawn| was_drawn(drawn, &approved.command));
+        let outcome = match yes {
+            true if ports.grant_command(session_key, tool, &approved) => APPROVED_LINE,
+            true => LOST_LINE,
+            false => UNSIGNED_LINE,
+        };
         let said = done.answers[&question].as_str().unwrap_or_default();
-        let said = format!("{said}\n{}", if granted { APPROVED_LINE } else { UNSIGNED_LINE });
+        let said = format!("{said}\n{outcome}");
         set(&mut done.answers, &question, Some(said.into()));
     }
     Ok(done)

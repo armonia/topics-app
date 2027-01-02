@@ -1,18 +1,25 @@
 import { useT } from '../../hooks/useT';
 import '../../lib/i18n-surface-words';
+import { hostOf, type Approval } from './askSignature';
 
 /**
  * The command an option lets run once (AGENT-PERMIT-01), whole and as written, with its folder.
- * `signs` false: this device cannot give the signature it takes, said here before the click.
+ * An `ssh` says the host it really lands on, or why it stays blocked; a device that cannot give
+ * the signature says so. Both before the click.
  */
-export function AskCommand({ command, cwd, signs }: { command: string; cwd?: string; signs: boolean | undefined }) {
+export function AskCommand({ command, cwd, approval }: { command: string; cwd?: string; approval: Approval | undefined }) {
   const tr = useT();
+  const at = approval && hostOf(approval, command);
+  const note = 'text-compact leading-snug text-amber-700 dark:text-amber-400';
   return (
     <>
       {[cwd, command].map((text, i) => text && <code key={i} className="block whitespace-pre-wrap break-all">{text}</code>)}
-      {signs === false && (
-        <div data-testid="ask-cannot-sign" className="text-compact leading-snug text-amber-700 dark:text-amber-400">{tr('ask.command.cannotSign')}</div>
+      {at && (
+        <div data-testid="ask-command-host" className={at.refused ? note : 'text-compact leading-snug text-app-text break-all'}>
+          {at.refused ? tr(`ask.command.host.${at.refused}`) : tr('ask.command.lands', { user: at.user ?? '', host: at.host ?? '', port: at.port ?? '' })}
+        </div>
       )}
+      {approval && !approval.signs && <div data-testid="ask-cannot-sign" className={note}>{tr('ask.command.cannotSign')}</div>}
     </>
   );
 }

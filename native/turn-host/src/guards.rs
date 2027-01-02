@@ -151,15 +151,11 @@ impl Lift {
     pub fn hint(self) -> &'static str {
         match self {
             Lift::OtherRule => "",
-            Lift::Never => " Così com'è non lo sblocca nemmeno un sì: ogni percorso va scritto per intero (per git: git -C /percorso), senza variabili, collegamenti o cd, e ogni operazione va chiesta come comando a sé.",
-            Lift::ByPerson => " Per averlo, fai la domanda con ask_user_question e scrivi questo comando, identico, in approve_command dell'opzione che lo approva (se passi un cwd, lo stesso in approve_command_cwd): dopo il clic passa una volta sola, entro un'ora.",
+            Lift::Never => " Così com'è non lo sblocca nemmeno un sì: ogni percorso va scritto per intero (per git: git -C /percorso), senza variabili, collegamenti o cd, e ogni operazione va chiesta come comando a sé (un ssh da solo, col comando remoto sulla riga).",
+            Lift::ByPerson => " Per averlo, fai la domanda con ask_user_question e scrivi questo comando, identico, in approve_command dell'opzione che lo approva (se passi un cwd, lo stesso in approve_command_cwd): dopo il clic passa una volta sola, entro un'ora. Per un ssh aggiungi -o ControlPath=none se la sua configurazione riusa le connessioni.",
         }
     }
 }
-
-/// Whether a yes may lift a command that `ssh` runs on another machine. Where it
-/// lands is written in the person's own configuration, which no panel shows.
-pub const SSH_IS_LIFTED: bool = false;
 
 /// Nothing in it takes a value the person who reads it cannot see, and nothing
 /// changes folder on the way: each path says whole where it is.
@@ -430,7 +426,7 @@ mod tests {
     fn lifts(cmd: &str, folder_said: bool) -> Lift {
         let created = HashSet::new();
         // With a checkout to guard, a git command in a folder that is not there is refused at every level.
-        let production_root = cmd.contains("/prod").then(|| "/prod/topics".to_string());
+        let production_root = cmd.to_lowercase().contains("/prod").then(|| "/prod/topics".to_string());
         let server = ServerScope { temp_dir: PathBuf::from("/tmp/topics-turn-test"), production_root, ..Default::default() };
         let scope = server.scope(Path::new("/work/p"), &created);
         assert!(bash_refusal(cmd, "auto-apply", &scope).is_some(), "not refused to begin with: {cmd}");
@@ -567,17 +563,19 @@ mod tests {
     /// @covers AGENT-PERMIT-01
     #[cfg(unix)]
     #[test]
-    fn a_yes_does_not_reach_another_machine() {
+    fn a_yes_reaches_whole_paths_on_another_machine_and_nothing_near_its_root() {
         for cmd in [
             "ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'",
             "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four",
             "ssh -p 22 -o BatchMode=yes -i /keys/id root@10.0.0.1 'rm -rf -- /srv/a/one'",
+            "ssh -o ControlPath=none host 'rm -rf /srv/a/one'",
+            "ssh host 'git -C /srv/a/one reset --hard'",
             "ssh host 'find /srv/a -name old -delete'",
             "ssh host 'rm -rf /srv/a/*'",
             "ssh host 'rm -rf \"/srv/a/with space\" && ls /srv/a'",
             "ssh host 'rm -rf /home/user/old /tmp/x'",
         ] {
-            assert_eq!(lifts(cmd, false), Lift::Never, "{cmd}");
+            assert_eq!(lifts(cmd, false), Lift::ByPerson, "{cmd}");
         }
         let never = |there: &str| {
             for cmd in [format!("ssh host '{there}'"), format!("ssh host 'rm -rf /srv/a/one; {there}'"), format!("ssh host '{there}; rm -rf /srv/a/one'"), format!("rm -rf /opt/x/y; ssh host '{there}; rm -rf /srv/a/one'")] {
@@ -600,7 +598,9 @@ mod tests {
         for cmd in [
             "ssh host rm -rf \"/srv/a/my /root\"", "ssh host rm -rf ~/x", "ssh host rm -rf /srv/a/*", "echo 'rm -rf /srv/a/one' | ssh host", "echo 'rm -rf /srv/a/one' | ssh host sh", "ssh host sh <<< 'rm -rf /srv/a/one'",
             "echo x | ssh host 'rm -rf /srv/a/one'", "ssh -o ProxyCommand='touch /x/y' host 'rm -rf /srv/a/one'", "ssh host -oProxyCommand=x rm -rf /srv/a/one", "ssh -F /x/conf host 'rm -rf /srv/a/one'", "sudo ssh host 'rm -rf /srv/a/one'",
-            "ssh host 'rm -rf /srv/a/one' && rm -rf ~", "rm -rf /; ssh host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one'; ssh host 'rm -rf /root'", "ssh host 'rm -rf /srv/a/one' > /dev/disk0",
+            "ssh host 'rm -rf /srv/a/one' && rm -rf ~", "ssh host 'rm -rf /srv/a/one'; ls", "rm -rf /opt/x/y; ssh host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one' && ssh other 'rm -rf /srv/a/one'", "(ssh host 'rm -rf /srv/a/one')",
+            "HOME=/x ssh host 'rm -rf /srv/a/one'", "/opt/x/ssh host 'rm -rf /srv/a/one'", "sh -c \"ssh host 'rm -rf /srv/a/one'\"", "ssh -o ControlPath=/run/x host 'rm -rf /srv/a/one'", "ssh host 'git reset --hard'", "ssh host 'git -C /root reset --hard'",
+            "ssh localhost 'rm -rf /prod/topics/data'", "ssh localhost 'rm -rf /prod'", "ssh other 'rm -rf /PROD/Topics'", "rm -rf /; ssh host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one'; ssh host 'rm -rf /root'", "ssh host 'rm -rf /srv/a/one' > /dev/disk0",
         ] {
             assert_eq!(lifts(cmd, true), Lift::Never, "{cmd}");
         }

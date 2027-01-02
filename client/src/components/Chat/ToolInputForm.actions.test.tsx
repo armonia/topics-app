@@ -15,6 +15,7 @@ import type { ToolCall, UserInputSchema } from '../../types';
 import { ToolCallRow } from './ToolCallRow';
 import { actionsAnswer } from '../../../../shared/plan-decision';
 import { AskCommand, AskError } from './AskCommand';
+import { approvable, type Approval } from './askSignature';
 import { ToolInputForm } from './ToolInputForm';
 import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
 
@@ -99,7 +100,7 @@ describe('ToolInputForm, actions variant', () => {
 
   /** @covers AGENT-PERMIT-01 */
   test('the panel says before the click that this device cannot sign, and after it how to go on', () => {
-    const shown = (signs: boolean | undefined) => renderToStaticMarkup(createElement(AskCommand, { command: 'ls', signs }));
+    const shown = (signs: boolean | undefined) => renderToStaticMarkup(createElement(AskCommand, { command: 'ls', approval: signs === undefined ? undefined : { signs, hosts: [] } }));
     expect(shown(false)).toContain('ask-cannot-sign');
     expect(shown(true)).not.toContain('ask-cannot-sign');
     expect(shown(undefined)).not.toContain('ask-cannot-sign');
@@ -109,6 +110,21 @@ describe('ToolInputForm, actions variant', () => {
     const failed = renderToStaticMarkup(createElement(AskError, { text: 'offline' }));
     expect(failed).toContain('offline');
     expect(failed).not.toContain('<button');
+  });
+
+  /** @covers AGENT-PERMIT-01 */
+  test('an ssh shows where it lands, and one that can lead elsewhere is not in the answer', () => {
+    const [box, away, unread] = ["ssh box 'ls /a'", "ssh away 'ls /a'", "ssh unread 'ls /a'"] as const;
+    const approval: Approval = { signs: true, hosts: [{ command: box, host: '10.9.8.7', user: 'root', port: '2222' }, { command: away, refused: 'proxy' }] };
+    const shown = (command: string) => renderToStaticMarkup(createElement(AskCommand, { command, approval }));
+    for (const part of ['10.9.8.7', 'root', '2222']) expect(shown(box)).toContain(part);
+    for (const command of [away, unread]) {
+      expect(shown(command)).toContain('ask-command-host');
+      expect(shown(command)).not.toContain('10.9.8.7');
+    }
+    expect(shown('ls /a')).not.toContain('ask-command-host');
+    expect(approvable(approval, [box, away, unread, 'ls /a', undefined])).toEqual([box, undefined, undefined, 'ls /a', undefined]);
+    expect(approvable({ ...approval, signs: false }, [box, 'ls /a'])).toEqual([]);
   });
 
   test('a click sends the label keyed by the question', () => {

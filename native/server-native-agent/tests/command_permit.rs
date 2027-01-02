@@ -73,9 +73,9 @@ fn a_folder_the_command_moves_or_links_first_is_not_lifted() {
 
 /// @covers AGENT-PERMIT-01
 #[test]
-fn a_yes_does_not_reach_another_machine() {
+fn a_yes_reaches_whole_paths_on_another_machine_and_nothing_near_its_root() {
     for command in ["ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'", "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four", "ssh host 'rm -rf /srv/a/*'"] {
-        assert_eq!(lifts(command), Lift::Never, "{command}");
+        assert_eq!(lifts(command), Lift::ByPerson, "{command}");
     }
     for there in ["/", "/root", "/srv", "/srv/*", "/home/user", "/home/user/*", "/Users/someone", "relative", "~/x", "$HOME", "/srv/a/../.."] {
         for command in [format!("ssh host 'rm -rf {there}'"), format!("ssh host 'rm -rf /srv/a/one; rm -rf {there}'"), format!("ssh host 'rm -rf {there} /srv/a/one'")] {
@@ -83,7 +83,7 @@ fn a_yes_does_not_reach_another_machine() {
         }
     }
     for command in [
-        "ssh host ssh other rm -rf /srv/a/one", "echo 'rm -rf /srv/a/one' | ssh host", "ssh -o ProxyCommand='touch /x/y' host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one'; rm -rf ~", "ssh host 'rm -rf /srv/a/one; rm -rf \"/srv'",
+        "ssh host ssh other rm -rf /srv/a/one", "echo 'rm -rf /srv/a/one' | ssh host", "ssh -o ProxyCommand='touch /x/y' host 'rm -rf /srv/a/one'", "ssh host 'rm -rf /srv/a/one'; rm -rf ~", "ssh host 'rm -rf /srv/a/one'; ls", "bash -c \"ssh host 'rm -rf /srv/a/one'\"", "ssh localhost 'rm -rf /prod/topics/data'", "ssh localhost 'rm -rf /PROD'", "ssh host 'rm -rf /srv/a/one; rm -rf \"/srv'",
     ] {
         assert_eq!(lifts(command), Lift::Never, "{command}");
     }

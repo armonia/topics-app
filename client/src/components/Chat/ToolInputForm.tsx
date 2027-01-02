@@ -22,7 +22,7 @@ import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
 import { AskCommand, AskError } from './AskCommand';
-import { errorMessage, useSignature } from './askSignature';
+import { approvable, errorMessage, useApproval } from './askSignature';
 import { apiErrorCode } from '../../lib/apiBase';
 import { AskEnabledJobs } from './AskEnabledJobs';
 import '../../lib/i18n-surface-words';
@@ -273,10 +273,10 @@ function QuestionsForm({
     if (cur.includes(OTHER) && (otherText[q.question] || '').trim().length === 0) return false;
     return true;
   };
-  const signs = useSignature(questions.some((q) => q.options.some((o) => o.approve_command)));
+  const approval = useApproval(questions.flatMap((q) => q.options.map((o) => o.approve_command)), sessionKey, toolCallId);
   /** Goes on, or sends at the last step. `chosen` is the option given in this same gesture; `plain` approves no command. */
   function advance(chosen = selections, plain = false) {
-    if (submitting || signs === undefined) return;
+    if (submitting || !approval) return;
     if (!isLast) {
       if (answered(current, chosen)) setStep((s) => Math.min(s + 1, questions.length - 1));
       return;
@@ -288,13 +288,13 @@ function QuestionsForm({
     // reprints every answer verbatim in its one-line recap.
     void onSubmit({
       kind: 'questions',
-      answers: resolved, approves: signs && !plain ? pressedCommands(questions, chosen) : [],
+      answers: resolved, approves: plain ? [] : approvable(approval, pressedCommands(questions, chosen)),
       ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
       submittedAt: '',
     });
   }
 
-  const allAnswered = signs !== undefined && questions.every((q) => answered(q));
+  const allAnswered = !!approval && questions.every((q) => answered(q));
   const canAdvance = answered(current);
 
   function resolveAnswerFor(q: AskUserQuestionItem, chosen = selections): string {
@@ -520,7 +520,7 @@ function QuestionsForm({
                       only thing that distinguishes two options. */}
                   {opt.description && (
                     <div className="text-prose leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
-                  )}{opt.approve_command && <AskCommand command={opt.approve_command} cwd={opt.approve_command_cwd} signs={signs} />}
+                  )}{opt.approve_command && <AskCommand command={opt.approve_command} cwd={opt.approve_command_cwd} approval={approval} />}
                 </div>
                 {!q.multiSelect && !consent && <span className="flex h-[1lh] items-center"><OptionEnter on={at === oIdx} consent={false} /></span>}
                 {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}

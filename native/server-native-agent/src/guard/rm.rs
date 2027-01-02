@@ -624,13 +624,14 @@ fn plain_word(word: &Word, state: &State) -> Option<String> {
 /// The command an approved `ssh` runs over there and the scope it is read in, or
 /// `None` for a form that does not show it: see the turn host's `rm_guard.rs`.
 fn approved_remote(values: Option<Vec<String>>, scope: Option<&TurnScope>) -> Option<(String, TurnScope)> {
-    let here = scope.filter(|s| crate::guards::SSH_IS_LIFTED && !matches!(s.approved, Approved::No | Approved::Remote))?;
+    let here = scope.filter(|s| !matches!(s.approved, Approved::No | Approved::Remote))?;
     Some((crate::rm_floor::plain_ssh(&values?)?, TurnScope { approved: Approved::Remote, cwd: None, ..here.clone() }))
 }
 
 fn judge_approved_ssh(args: &[Word], state: &State, on_the_line: bool) -> Verdict {
     let values = args.iter().map(|w| plain_word(w, state)).collect();
-    let Some((source, there)) = approved_remote(values, state.scope).filter(|_| on_the_line && state.stdin.is_empty()) else { return Some(REASON_UNRESOLVED) };
+    let shown = on_the_line && state.stdin.is_empty() && crate::rm_proof::ssh_alone(state.root).is_some();
+    let Some((source, there)) = approved_remote(values, state.scope).filter(|_| shown) else { return Some(REASON_UNRESOLVED) };
     let source = u(&source);
     let script = parse(&source);
     if !script.errors.is_empty() || shell::blown() {

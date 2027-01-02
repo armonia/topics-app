@@ -4,7 +4,7 @@
 
 use crate::guards::{Approved, Scope};
 use crate::js_path::{basename, from_bash, realpath};
-use crate::rm_floor::{plain_ssh, prove_ssh_rm};
+use crate::rm_floor::{plain_ssh, prove_ssh_rm, ssh_host_at};
 use crate::rm_guard::{initial_state, literal_word, mentions_rm, parts_of, plain_parameter, word_values, St};
 use crate::rm_targets::{glob_allowed, glob_target, target_allowed};
 use crate::shell_lexer::{Part, Word};
@@ -129,9 +129,35 @@ fn proven_cd_target(args: &[Word], st: &St) -> Option<String> {
     std::path::Path::new(&real).is_dir().then_some(real)
 }
 
+/// The words that tell `ssh` where to go, its host last, when the whole command is
+/// that one `ssh`. Only then a person can read before the click where it lands.
+pub fn ssh_alone(command: &str) -> Option<Vec<String>> {
+    let script = parse(command);
+    let [only] = script.commands.as_slice() else { return None };
+    let mut node = only;
+    while let Node::Statement { command, redirects } = node {
+        if !redirects.is_empty() {
+            return None;
+        }
+        node = command;
+    }
+    let Node::Command(c) = node else { return None };
+    if script.errors || !(c.prefix.is_empty() && c.redirects.is_empty() && c.indexes.is_empty() && c.arrays.is_empty()) {
+        return None;
+    }
+    let st = initial_state(command, None);
+    let mut words = c.name.iter().chain(&c.suffix).map(|w| plain_word(w, &st)).collect::<Option<Vec<String>>>()?;
+    if words.is_empty() || words.remove(0) != "ssh" {
+        return None;
+    }
+    plain_ssh(&words)?;
+    words.truncate(ssh_host_at(&words)? + 1);
+    Some(words)
+}
+
 /// What a person approved on another machine, proven as it would be here.
 fn prove_approved_ssh(values: &[String], scope: Option<&Scope>) -> bool {
-    let Some(here) = scope.filter(|s| crate::guards::SSH_IS_LIFTED && !matches!(s.approved, Approved::No | Approved::Remote)) else { return false };
+    let Some(here) = scope.filter(|s| !matches!(s.approved, Approved::No | Approved::Remote)) else { return false };
     plain_ssh(values).is_some_and(|source| proven_safe(&source, Some(&Scope { approved: Approved::Remote, cwd: None, ..*here })))
 }
 

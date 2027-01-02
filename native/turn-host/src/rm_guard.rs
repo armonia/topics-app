@@ -549,7 +549,8 @@ fn judge_invocation(name: &str, args: &[Word], st: &St, cwd: Option<&str>, feede
 /// The same, read as approved: what runs over there is judged whole, as what runs
 /// here, and a form that does not show it is not the person's to give.
 fn judge_approved_ssh(args: &[Word], st: &St, on_the_line: bool) -> Reason {
-    let here = st.scope.filter(|s| crate::guards::SSH_IS_LIFTED && s.approved != Approved::Remote && on_the_line && st.stdin.is_empty());
+    let shown = on_the_line && st.stdin.is_empty() && crate::rm_proof::ssh_alone(st.root).is_some();
+    let here = st.scope.filter(|s| s.approved != Approved::Remote && shown);
     let source = args.iter().map(|w| crate::rm_proof::plain_word(w, st)).collect::<Option<Vec<String>>>().and_then(|v| plain_ssh(&v));
     let (Some(here), Some(source)) = (here, source) else { return Some(REASON_UNRESOLVED) };
     if too_much_to_reread(&source, st) {

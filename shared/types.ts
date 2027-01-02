@@ -1801,6 +1801,15 @@ export interface ClaudeSessionState {
 export * from './goal-types';
 
 /** A scheduled job named on an option, as the panel shows it before the click (SCHED-16). */
+/** Where an `ssh` an option approves really lands, or why it cannot be approved (AGENT-PERMIT-01). */
+export interface CommandHostView {
+  command: string;
+  host?: string;
+  user?: string;
+  port?: string;
+  refused?: "proxy" | "control_path" | "local_command" | "known_hosts_command" | "changed" | "unreadable";
+}
+
 export interface AskableJobView {
   jobId: string;
   verdict: "switchable" | "already_on" | "changed" | "not_found";

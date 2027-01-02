@@ -19,6 +19,7 @@ use topics_server_system_around::security::person_key::{AdminAnchor, PersonKeys}
 use tower::ServiceExt;
 
 use super::anchored_tests::anchored;
+use super::chat_api::approvals::ssh_landing::SshProgram;
 use super::chat_around::person::Person;
 use super::person_gates_tests::{key, public, signature};
 use super::switch_on_tests::{ask, built, Scratch};
@@ -145,14 +146,121 @@ async fn a_click_lets_the_command_on_the_panel_run_once_in_its_chat() {
     assert!(!passed(&bash(&app, "topic:t", "b5", command).await), "the second time");
 }
 
+const HOSTS: &str = "/api/chat/command-hosts";
+const FOUR: &str = "/srv/a/one /srv/a/two /srv/a/three /srv/a/four";
+
+/// The app with an `ssh` of its own: the real program, reading a made up configuration.
+async fn with_ssh(name: &str, config: &str) -> (Scratch, Arc<App>, std::path::PathBuf) {
+    let (at, app) = signing(name).await;
+    let (program, file) = (app.root.join("ssh"), app.root.join("ssh_config"));
+    std::fs::write(&file, config).unwrap();
+    std::fs::write(&program, format!("#!/bin/sh\nexec /usr/bin/ssh -F '{}' \"$@\"\n", file.display())).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.services.put(Arc::new(SshProgram(program)));
+    (at, app, file)
+}
+
+/// What the panel shows under the command of this question.
+async fn hosts(app: &Arc<App>, id: &str) -> Value {
+    ask(app, "GET", &format!("{HOSTS}?sessionKey=topic:t&toolCallId={id}"), Value::Null, false).await.1["hosts"].clone()
+}
+
+async fn answers(app: &Arc<App>, id: &str, command: &str) -> String {
+    let (status, said) = post(app, &answer_body(id, "Delete them", &json!([command])), By::Person).await;
+    assert_eq!(status, 200, "{said}");
+    id.to_string()
+}
+
 /// @covers AGENT-PERMIT-01
 #[tokio::test(flavor = "multi_thread")]
-async fn a_click_does_not_reach_another_machine() {
-    let (_at, app) = signing("permit-ssh").await;
-    let command = "ssh host 'rm -r /srv/a/one /srv/a/two'";
-    answered(&app, "s-q", command, "Delete them", By::Person).await;
-    let said = bash(&app, "topic:t", "s1", command).await;
-    assert!(!passed(&said) && !said["reason"].as_str().unwrap_or_default().contains("approve_command"), "{said}");
+async fn a_click_lets_one_deletion_on_another_machine_run_once() {
+    let config = "Host box\n  HostName 10.9.8.7\n  User root\n  Port 2222\n";
+    let (_at, app, file) = with_ssh("permit-ssh", config).await;
+    let on = |host: &str, folders: &str| format!("ssh {host} 'rm -r {folders}'");
+    let command = on("box", FOUR);
+    let before = bash(&app, "topic:t", "s1", &command).await;
+    assert!(!passed(&before) && before["reason"].as_str().is_some_and(|r| r.contains("approve_command")), "{before}");
+
+    question(&app, "s-q", &command).await;
+    assert_eq!(hosts(&app, "s-q").await, json!([{ "command": command, "host": "10.9.8.7", "user": "root", "port": "2222" }]));
+    answers(&app, "s-q", &command).await;
+    for (id, other) in [("s2", on("box", &format!("{FOUR} /srv/a/five"))), ("s3", on("other", FOUR)), ("s4", format!("ssh box rm -r {FOUR}"))] {
+        assert!(!passed(&bash(&app, "topic:t", id, &other).await), "{other}");
+    }
+    // The configuration changes after the click: another host, or any other line of it.
+    for (id, changed) in [("s5", "Host box\n  HostName 10.9.8.8\n  User root\n  Port 2222\n"), ("s6", "Host box\n  HostName 10.9.8.7\n  User root\n  Port 2222\n  Compression yes\n"), ("s7", "Host box\n  ProxyCommand nc elsewhere 22\n"), ("s8", "not a configuration\n")] {
+        std::fs::write(&file, changed).unwrap();
+        let said = bash(&app, "topic:t", id, &command).await;
+        assert!(!passed(&said) && said["reason"].as_str().is_some_and(|r| r.contains("configurazione di ssh")), "{changed}: {said}"); // allow-italian: the refusal the model reads
+    }
+    std::fs::write(&file, config).unwrap();
+    assert_eq!(bash(&app, "topic:t", "s9", &command).await, json!({ "decision": "allow" }));
+    assert!(!passed(&bash(&app, "topic:t", "s10", &command).await), "the second time");
+
+    let root = on("box", "/srv/a/one /root");
+    question(&app, "s-root", &root).await;
+    hosts(&app, "s-root").await;
+    answers(&app, "s-root", &root).await;
+    assert!(!passed(&bash(&app, "topic:t", "s11", &root).await));
+}
+
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ssh_that_can_lead_elsewhere_is_not_approved() {
+    let (_at, app, file) = with_ssh("permit-ssh-away", "").await;
+    let plain = "Host box\n  HostName 10.9.8.7\n  User root\n";
+    for (n, (more, why)) in [
+        ("  ProxyCommand nc elsewhere 22\n", "proxy"),
+        ("  ProxyJump elsewhere\n", "proxy"),
+        ("  ControlPath /tmp/permit-ssh-%C\n", "control_path"),
+        ("  KnownHostsCommand /opt/x %H\n", "known_hosts_command"),
+        ("  PermitLocalCommand yes\n  LocalCommand /opt/x\n", "local_command"),
+        ("  NoSuchOption yes\n", "unreadable"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&file, format!("{plain}{more}")).unwrap();
+        let (id, command) = (format!("away-{n}"), format!("ssh box 'rm -r /srv/away/{n}'"));
+        question(&app, &id, &command).await;
+        assert_eq!(hosts(&app, &id).await, json!([{ "command": command, "refused": why }]), "{more}");
+        answers(&app, &id, &command).await;
+        assert!(!held(&command), "{more}");
+    }
+    // One connection of its own, said on the line.
+    std::fs::write(&file, format!("{plain}  ControlPath /tmp/permit-ssh-%C\n")).unwrap();
+    let command = "ssh -o ControlPath=none box 'rm -r /srv/away/alone'";
+    question(&app, "alone", command).await;
+    assert_eq!(hosts(&app, "alone").await[0]["host"], "10.9.8.7");
+    answers(&app, "alone", command).await;
+    assert!(held(command));
+
+    // The panel never read the host, or read another one first.
+    std::fs::write(&file, plain).unwrap();
+    let unread = "ssh box 'rm -r /srv/away/unread'";
+    question(&app, "unread", unread).await;
+    answers(&app, "unread", unread).await;
+    assert!(!held(unread));
+    let moved = "ssh box 'rm -r /srv/away/moved'";
+    question(&app, "moved", moved).await;
+    hosts(&app, "moved").await;
+    std::fs::write(&file, "Host box\n  HostName 10.9.8.8\n").unwrap();
+    assert_eq!(hosts(&app, "moved").await[0]["refused"], "changed");
+    answers(&app, "moved", moved).await;
+    assert!(!passed(&bash(&app, "topic:t", "m1", moved).await));
+}
+
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn an_ssh_that_does_not_answer_is_a_refusal() {
+    let (_at, app) = signing("permit-ssh-slow").await;
+    let program = app.root.join("ssh");
+    std::fs::write(&program, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    app.services.put(Arc::new(SshProgram(program)));
+    let command = "ssh box 'rm -r /srv/slow/one'";
+    question(&app, "slow", command).await;
+    assert_eq!(hosts(&app, "slow").await[0]["refused"], "unreadable");
 }
 
 /// A place that answers without the command on screen only answers.
@@ -186,7 +294,7 @@ async fn a_click_does_not_lift_what_is_not_the_persons_to_lift() {
 async fn a_ticket_without_the_daemon_token_spends_nothing() {
     let (_at, app) = built("permit-ticket").await;
     let command = "rm -rf /opt/permit-ticket";
-    COMMAND_PERMITS.grant("topic:permit-ticket", &ApprovedCommand { command: command.into(), cwd: None }, now_ms());
+    COMMAND_PERMITS.grant("topic:permit-ticket", &ApprovedCommand { command: command.into(), cwd: None }, None, now_ms());
     let ticket = COMMAND_PERMITS.open_turn("topic:permit-ticket").unwrap();
     let (status, body) = ask(&app, "POST", TAKE, json!({ "command": command, "sessionKey": "topic:permit-ticket", "ticket": ticket }), true).await;
     assert_eq!(status, 401, "{body}");
@@ -249,7 +357,7 @@ async fn one_signature_approves_the_body_it_was_made_for_and_once() {
     // The signature of the person, and then the same one again.
     let header = made_for(&yes);
     assert_eq!(post(&app, &yes, By::Headers(vec![header.clone()])).await.0, 200);
-    assert!(COMMAND_PERMITS.take("topic:t", command, None, now_ms()));
+    assert!(COMMAND_PERMITS.take("topic:t", command, None, None, now_ms()));
     post(&app, &yes, By::Headers(vec![header])).await;
     assert!(!held(command));
     let person = Person::new(&app, &app.ctx);

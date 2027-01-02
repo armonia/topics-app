@@ -3,6 +3,7 @@
 
 mod cards;
 mod permission_ports;
+pub(crate) mod ssh_landing;
 pub(crate) use permission_ports::ask_reviewer;
 pub(in crate::wire) use relay::owed_by_call;
 pub(super) mod relay;
@@ -116,8 +117,8 @@ async fn take_command_permit(app: Arc<App>, ctx: Ctx, headers: HeaderMap, body: 
     }
     let body = body_of(&body);
     let ticket = said("x-topics-turn-ticket").unwrap_or_default();
-    let allowed = match (&body["command"], &body["cwd"]) {
-        (Value::String(command), cwd @ (Value::Null | Value::String(_))) => COMMAND_PERMITS.take_by_turn(&ticket, command, cwd.as_str(), now_ms()),
+    let allowed = match (COMMAND_PERMITS.chat_of_turn(&ticket), &body["command"], &body["cwd"]) {
+        (Some(session), Value::String(command), cwd @ (Value::Null | Value::String(_))) => ssh_landing::spend(&app, &session, command, cwd.as_str()).await == ssh_landing::Spent::Yes,
         _ => false,
     };
     Reply::json(json!({ "allowed": allowed }))
@@ -181,6 +182,8 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
     let on = app.clone();
     let jobs = move |ctx: Ctx, uri: Uri| askable_jobs(on.clone(), ctx, uri);
     let on = app.clone();
+    let hosts = move |ctx: Ctx, uri: Uri| ssh_landing::command_hosts(on.clone(), ctx, uri);
+    let on = app.clone();
     let permit = move |ctx: Ctx, headers: HeaderMap, body: Bytes| take_command_permit(on.clone(), ctx, headers, body);
     let on = app.clone();
     let grant = move |ctx: Ctx, Path(key): Path<String>, method: Method, uri: Uri, headers: HeaderMap, body: Bytes| {
@@ -195,6 +198,7 @@ pub(super) fn router(app: &Arc<App>) -> Router<Ctx> {
         .route("/api/chat/tool-response", post(responses))
         .route("/api/chat/approvable-cards", get(cards))
         .route("/api/chat/askable-jobs", get(jobs))
+        .route("/api/chat/command-hosts", get(hosts))
         .route("/api/chat/command-permit/take", post(permit))
         .route("/api/sessions/{sessionKey}/move-grant", get(read_move_grant).put(grant))
 }

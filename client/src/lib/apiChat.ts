@@ -319,6 +319,11 @@ export const chatApi = {
     return await request<{ jobs: import('../../../shared/types').AskableJobView[] }>(`/chat/askable-jobs?${q.toString()}`, { signal });
   },
 
+  /** Where each `ssh` of a question's options lands, as the click would approve it (AGENT-PERMIT-01). */
+  async commandHosts(sessionKey: string, toolCallId: string): Promise<{ hosts: import('../../../shared/types').CommandHostView[] }> {
+    return await request<{ hosts: import('../../../shared/types').CommandHostView[] }>(`/chat/command-hosts?${new URLSearchParams({ sessionKey, toolCallId })}`);
+  },
+
   async toolResponse(
     sessionKey: string,
     toolCallId: string,

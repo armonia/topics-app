@@ -19,9 +19,13 @@ const MAX_LINES: usize = 20;
 const MAX_SPACES: usize = 8;
 /// What the panel draws: a question or an option past these is never on screen.
 const MAX_SHOWN: usize = 4;
+/// Questions nobody answered are forgotten after this many.
+const MAX_LANDINGS: usize = 200;
 
 /// The line under the answer, for the person and for the model.
 pub const APPROVED_LINE: &str = "Comando approvato: passa una volta sola, entro un'ora."; // allow-italian: line shown in the chat
+/// The same place, when nobody can say any more where the `ssh` on the panel lands.
+pub const LOST_LINE: &str = "Comando non approvato: non si legge dove arriva la connessione ssh. Va chiesto di nuovo."; // allow-italian: line shown in the chat
 /// The same place, when the option was picked with no signature: a yes that is only an answer.
 pub const UNSIGNED_LINE: &str = "Comando non approvato: manca la firma della persona, quindi resta bloccato."; // allow-italian: line shown in the chat
 
@@ -100,9 +104,18 @@ pub fn commands_in_answer(args: &Value, answers: &Value) -> Vec<(String, Approve
     found
 }
 
+/// The commands a question could approve, on whichever option.
+pub fn commands_asked(args: &Value) -> Vec<String> {
+    let parsed = args.as_str().map(|text| serde_json::from_str(text).unwrap_or(Value::Null));
+    let questions = parsed.as_ref().unwrap_or(args)["questions"].as_array().into_iter().flatten().take(MAX_SHOWN);
+    questions.flat_map(|q| q["options"].as_array().into_iter().flatten().take(MAX_SHOWN)).filter_map(approved_command).map(|approved| approved.command).collect()
+}
+
 struct Permit {
     session: String,
     approved: ApprovedCommand,
+    /// Of an `ssh`, the configuration it was approved with: the whole answer of `ssh -G`.
+    landing: Option<String>,
     granted_at: i64,
 }
 
@@ -117,9 +130,18 @@ impl Permit {
     }
 }
 
+/// What a panel was told about an `ssh` of its question.
+struct Shown {
+    session: String,
+    tool: String,
+    command: String,
+    landing: String,
+}
+
 #[derive(Default)]
 struct State {
     permits: Vec<Permit>,
+    shown: Vec<Shown>,
     /// The ticket of the last turn of each chat that runs in another process.
     turns: HashMap<String, String>,
 }
@@ -136,11 +158,29 @@ impl CommandPermits {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Keeps where an `ssh` of this question lands, the first time it is read, and says
+    /// whether it is still so: every panel shows what the click will approve.
+    pub fn show_landing(&self, session: &str, tool: &str, command: &str, landing: &str) -> bool {
+        let mut state = self.state();
+        if let Some(shown) = state.shown.iter().find(|s| s.session == session && s.tool == tool && s.command == command) {
+            return shown.landing == landing;
+        }
+        if state.shown.len() >= MAX_LANDINGS {
+            state.shown.remove(0);
+        }
+        state.shown.push(Shown { session: session.into(), tool: tool.into(), command: command.into(), landing: landing.into() });
+        true
+    }
+
+    pub fn shown_landing(&self, session: &str, tool: &str, command: &str) -> Option<String> {
+        self.state().shown.iter().find(|s| s.session == session && s.tool == tool && s.command == command).map(|s| s.landing.clone())
+    }
+
     /// One click, one run: approving the same command again renews it, it does not add a second.
-    pub fn grant(&self, session: &str, approved: &ApprovedCommand, now: i64) {
+    pub fn grant(&self, session: &str, approved: &ApprovedCommand, landing: Option<String>, now: i64) {
         let mut state = self.state();
         state.permits.retain(|p| p.alive(now) && !p.is_for(session, &approved.command, approved.cwd.as_deref()));
-        state.permits.push(Permit { session: session.to_string(), approved: approved.clone(), granted_at: now });
+        state.permits.push(Permit { session: session.to_string(), approved: approved.clone(), landing, granted_at: now });
     }
 
     pub fn holds(&self, session: &str, command: &str, cwd: Option<&str>, now: i64) -> bool {
@@ -148,10 +188,11 @@ impl CommandPermits {
     }
 
     /// Spends it: found and removed under one lock, so of two calls at once one passes.
-    pub fn take(&self, session: &str, command: &str, cwd: Option<&str>, now: i64) -> bool {
+    /// `landing` is the configuration read now, of an `ssh`.
+    pub fn take(&self, session: &str, command: &str, cwd: Option<&str>, landing: Option<&str>, now: i64) -> bool {
         let mut state = self.state();
         state.permits.retain(|p| p.alive(now));
-        let found = state.permits.iter().position(|p| p.is_for(session, command, cwd));
+        let found = state.permits.iter().position(|p| p.is_for(session, command, cwd) && p.landing.as_deref() == landing);
         found.map(|at| state.permits.swap_remove(at)).is_some()
     }
 
@@ -165,11 +206,10 @@ impl CommandPermits {
         Some(ticket)
     }
 
-    /// As [`Self::take`], for the chat the ticket was given to.
-    pub fn take_by_turn(&self, ticket: &str, command: &str, cwd: Option<&str>, now: i64) -> bool {
+    /// The chat the ticket was given to.
+    pub fn chat_of_turn(&self, ticket: &str) -> Option<String> {
         let same = |held: &str| super::outbound_gate::constant_time_eq(held.as_bytes(), ticket.as_bytes());
-        let session = self.state().turns.iter().find(|(_, held)| same(held)).map(|(session, _)| session.clone());
-        session.is_some_and(|session| self.take(&session, command, cwd, now))
+        self.state().turns.iter().find(|(_, held)| same(held)).map(|(session, _)| session.clone())
     }
 }
 
@@ -241,7 +281,7 @@ mod tests {
     }
 
     fn approve(permits: &CommandPermits, command: &str, cwd: Option<&str>) {
-        permits.grant("chat", &ApprovedCommand { command: command.into(), cwd: cwd.map(str::to_string) }, 1_000);
+        permits.grant("chat", &ApprovedCommand { command: command.into(), cwd: cwd.map(str::to_string) }, None, 1_000);
     }
 
     /// @covers AGENT-PERMIT-01
@@ -249,24 +289,24 @@ mod tests {
     fn it_passes_once_in_its_chat_word_for_word_and_for_an_hour() {
         let permits = CommandPermits::default();
         let command = "rm -rf /a/b";
-        assert!(!permits.take("chat", command, None, 1_000), "nothing was clicked");
+        assert!(!permits.take("chat", command, None, None, 1_000), "nothing was clicked");
         approve(&permits, command, None);
         approve(&permits, command, None);
         for (session, said, cwd) in [("other", command, None), ("chat", "rm -rf /a/c", None), ("chat", "rm -rf /a/b ", None), ("chat", "rm  -rf /a/b", None), ("chat", command, Some("/a"))] {
-            assert!(!permits.take(session, said, cwd, 1_001), "{session} {said:?} {cwd:?}");
+            assert!(!permits.take(session, said, cwd, None, 1_001), "{session} {said:?} {cwd:?}");
         }
-        assert!(permits.take("chat", command, None, 1_001));
-        assert!(!permits.take("chat", command, None, 1_002), "once, however many clicks");
+        assert!(permits.take("chat", command, None, None, 1_001));
+        assert!(!permits.take("chat", command, None, None, 1_002), "once, however many clicks");
 
         approve(&permits, "x", Some("/a"));
-        assert!(!permits.take("chat", "x", None, 1_001) && !permits.take("chat", "x", Some("/b"), 1_001));
-        assert!(permits.take("chat", "x", Some("/a"), 1_001));
+        assert!(!permits.take("chat", "x", None, None, 1_001) && !permits.take("chat", "x", Some("/b"), None, 1_001));
+        assert!(permits.take("chat", "x", Some("/a"), None, 1_001));
 
         approve(&permits, "x", None);
-        assert!(!permits.take("chat", "x", None, 999), "a clock set back");
+        assert!(!permits.take("chat", "x", None, None, 999), "a clock set back");
         approve(&permits, "x", None);
         assert!(!permits.holds("chat", "x", None, 1_000 + PERMIT_MS));
-        assert!(!permits.take("chat", "x", None, 1_000 + PERMIT_MS), "an hour later");
+        assert!(!permits.take("chat", "x", None, None, 1_000 + PERMIT_MS), "an hour later");
     }
 
     /// @covers AGENT-PERMIT-01
@@ -278,7 +318,7 @@ mod tests {
             let gate = std::sync::Barrier::new(8);
             let call = || {
                 gate.wait();
-                permits.take("chat", "x", None, 1_001)
+                permits.take("chat", "x", None, None, 1_001)
             };
             let passed = std::thread::scope(|scope| {
                 let calls: Vec<_> = (0..8).map(|_| scope.spawn(call)).collect();
@@ -294,11 +334,36 @@ mod tests {
         let permits = CommandPermits::default();
         let (first, other) = (permits.open_turn("chat").unwrap(), permits.open_turn("other").unwrap());
         approve(&permits, "x", None);
-        assert!(!permits.take_by_turn(&other, "x", None, 1_001));
-        assert!(!permits.take_by_turn("", "x", None, 1_001) && !permits.take_by_turn("chat", "x", None, 1_001));
+        let spends = |ticket: &str| permits.chat_of_turn(ticket).is_some_and(|chat| permits.take(&chat, "x", None, None, 1_001));
+        assert!(!spends(&other) && !spends("") && !spends("chat"));
         let second = permits.open_turn("chat").unwrap();
-        assert!(!permits.take_by_turn(&first, "x", None, 1_001), "the ticket of a turn before");
-        assert!(permits.take_by_turn(&second, "x", None, 1_001));
-        assert!(!permits.take_by_turn(&second, "x", None, 1_001));
+        assert!(!spends(&first), "the ticket of a turn before");
+        assert!(spends(&second));
+        assert!(!spends(&second));
+    }
+
+    /// @covers AGENT-PERMIT-01
+    #[test]
+    fn an_ssh_runs_only_with_the_configuration_the_panel_showed() {
+        let permits = CommandPermits::default();
+        let approved = ApprovedCommand { command: "ssh box ls".into(), cwd: None };
+        assert!(permits.show_landing("chat", "q", "ssh box ls", "hostname a\n"));
+        assert!(!permits.show_landing("chat", "q", "ssh box ls", "hostname b\n"), "what was shown first stays");
+        assert_eq!(permits.shown_landing("chat", "q", "ssh box ls").as_deref(), Some("hostname a\n"));
+        for (session, tool, command) in [("other", "q", "ssh box ls"), ("chat", "r", "ssh box ls"), ("chat", "q", "ssh box rm")] {
+            assert_eq!(permits.shown_landing(session, tool, command), None);
+        }
+        permits.grant("chat", &approved, Some("hostname a\n".into()), 1_000);
+        for now in [None, Some("hostname b\n"), Some("hostname a\nport 23\n")] {
+            assert!(!permits.take("chat", "ssh box ls", None, now, 1_001), "{now:?}");
+        }
+        assert!(permits.take("chat", "ssh box ls", None, Some("hostname a\n"), 1_001));
+        assert!(!permits.take("chat", "ssh box ls", None, Some("hostname a\n"), 1_001));
+        permits.grant("chat", &approved, None, 1_000);
+        assert!(!permits.take("chat", "ssh box ls", None, Some("hostname a\n"), 1_001), "a yes that read no host");
+        for n in 0..MAX_LANDINGS + 5 {
+            permits.show_landing("chat", &n.to_string(), "x", "y");
+        }
+        assert_eq!(permits.state().shown.len(), MAX_LANDINGS);
     }
 }
