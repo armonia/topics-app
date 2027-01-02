@@ -70,13 +70,13 @@ for (const size of SIZES) {
       const rounds = agent.rounds();
       await answers(page).first().click();
       await expect(card(page).getByTestId("review-said")).toHaveText("2 risposte date, l'agente legge a fine turno");
-      const receipt = await card(page).getByTestId("review-said").evaluate((el) => {
+      // Read again until the card, which shrinks when its answers leave, has settled.
+      await expect.poll(() => card(page).getByTestId("review-said").evaluate((el) => {
         const [said, next] = [...el.children].map((c) => c.getBoundingClientRect());
         const change = el.parentElement!.querySelector("[data-testid=review-change]")?.getBoundingClientRect();
         const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1 && getComputedStyle(c).display !== "inline");
         return { cut, apart: !change || Math.max(said!.right, next!.right) <= change.left + 1 };
-      });
-      expect(receipt, "what was said is read whole, beside its button").toEqual({ cut: false, apart: true });
+      }), { message: "what was said is read whole, beside its button", timeout: 5_000 }).toEqual({ cut: false, apart: true });
       await expect.poll(owed).toEqual(["Blu notte", "Grigio caldo"]);
       const during = await agent.read();
       expect([during.task.status, during.task.dispatchState, agent.rounds()], "the turn goes on, not cut and not restarted").toEqual(["in_progress", "working", rounds]);

@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { expect, type APIRequestContext, type Page, type WebSocketRoute } from "@playwright/test";
 import type { AttentionSnapshot } from "../../../shared/attention";
 import { projectIdForPath } from "../../../shared/board";
-import { createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
+import { askPersonOnCard, createTerminalSession, createTopic, deleteTask, deleteTerminalSession, deleteTopic, putAgentOnCard, resetPaneStore, seedProjectInnerPanes, seedProjectPane } from "./api-fixtures";
 import { attentionUpdated, sessionKeyOf } from "./attention";
 import { canonicalTmpDir, removeTmpDir } from "./file-project";
 import { seedMessage } from "./seed-messages";
@@ -81,7 +81,10 @@ export async function seedRowScene(request: APIRequestContext): Promise<RowScene
     const board = projectIdForPath(path(project));
     const res = await request.post(`${E2E_BASE}/api/boards/${board}/tasks`, { data: { text, status, ...(from ? { originTopicId: scene.ids[from] } : {}) } });
     expect(res.status(), await res.text()).toBe(201);
-    scene.cards.push([board, ((await res.json()) as { id: string }).id]);
+    const { id } = (await res.json()) as { id: string };
+    scene.cards.push([board, id]);
+    // In review it is the person's, for every count, only with a question that is theirs (`whyNotPerson`).
+    if (status === "review") await askPersonOnCard(request, board, id, "Va bene la spedizione calcolata prima di pagare?");
   };
   for (const text of ["Carrello: totale sempre in vista", "Carrello: togli un articolo", "Buono sconto nel carrello"]) await card(SHOP, text, "todo", ROWS.family);
   await card(SHOP, "Spedizione calcolata prima di pagare", "review", ROWS.both);
