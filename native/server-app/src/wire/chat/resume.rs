@@ -170,6 +170,14 @@ impl Resume {
         resume_interrupted_turns(&self.sweeper, &sweep, Ceilings::default(), only);
     }
 
+    /// The resume's own verdict on a chat a restart cut (SUBAGENT-19): can a pass still send
+    /// its last turn again? Like [`Self::pass`], never on a runtime thread.
+    pub(crate) fn cut_turn_resumable(self: &Arc<Self>, session_key: &str) -> Result<bool, String> {
+        let db = open_connection(&self.app)?;
+        let sweep = Sweep { db: &db, host: &Host(self.clone()), blobs: &MessageColumns, notices: &CutNotices };
+        sweep.cut_turn_resumable(session_key, now_ms() as f64).map_err(|e| e.to_string())
+    }
+
     fn release_boot_hold(&self, session_key: &str) {
         if lock(&self.boot_holds).remove(session_key) {
             set_turn(&self.app, session_key, TurnSource::Boot, false);

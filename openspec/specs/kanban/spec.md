@@ -6863,7 +6863,7 @@ Work SHALL enter from a requirement (spec-flow D24). Every pull request SHALL ca
 
 > Born on 17/12/2026: on the last 30 merged pull requests 2 declared a requirement (1 of 30 squash commits alone).
 > The delivery gate born on 18/12/2026: in one night five cards (e36720a5, 7a60e80e, 9ef4b88e, 999bf9c6, 93647b59) came back from CI for the missing trailer, a full round each.
-> Tests: `server/services/task-dispatcher-kickoff.work-ref.test.ts`, `server/services/work-ref-gate.test.ts`, `server/routes/tasks.work-ref-gate.test.ts`.
+> Tests: `native/server-agents-around/src/services/work_ref_gate.rs`, `native/server-agents-around/tests/work_ref_declare.rs`, `native/server-app/src/wire/dispatcher/remote/e2e_tests.rs` (a delivery from a node, up to review).
 
 ### Requirement: KANBAN-MAC-PRESSURE-01 — On macOS admissions close on swap growth, compression with available memory short, or the kernel's pressure level
 

@@ -113,6 +113,8 @@ pub struct ChatStream {
     pub(crate) last_save_chunk: u64,
     pub(crate) tracked: Vec<String>,
     pub(crate) executing: Vec<String>,
+    /// Browser tools the route runs for a provider that cannot, not answered yet.
+    pub(crate) route_tools: Vec<String>,
     pub(crate) tools_started: u64,
     pub(crate) signals_exec_start: bool,
     pub(crate) retry_announced: bool,
@@ -187,6 +189,7 @@ impl ChatStream {
             last_save_chunk: 0,
             tracked: Vec::new(),
             executing: Vec::new(),
+            route_tools: Vec::new(),
             tools_started: 0,
             retry_announced: false,
             compacted_this_turn: false,
