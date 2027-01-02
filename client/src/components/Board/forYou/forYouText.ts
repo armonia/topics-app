@@ -1,5 +1,5 @@
 /** What a card says in «Per te», read from the same places the card reads it. */
-import { parseQuestionBlock } from '../../../../../shared/board';
+import { offersServerOrder, parseQuestionBlock, pendingQuestionComment, PUBLISH_ACTION_LABEL } from '../../../../../shared/board';
 import { asksAlone, splitAsk } from '../../../../../shared/person-wait';
 import { lastLaunchCause } from '../../../../../shared/review-place';
 import { isDeliverySheetPath, isPreviewablePath } from '../../../../../shared/media-kind';
@@ -113,14 +113,28 @@ function isCutNote(task: BoardTask, ask: string): boolean {
   return !!note && stripMarkdown(note) === ask && isCut(ask);
 }
 
+/** Is the card's row a comment that offers an order of the server, and not a question of its own? `waits_on_order` in Rust. */
+function waitsOnOrder(task: BoardTask, comment: CardComment | null | undefined): boolean {
+  const source = forYouSource(task, comment);
+  if (source === 'open' || (source === 'ask' && task.humanAsk?.trim())) return false;
+  // A card in another column draws no thread, and waits on its question all the same.
+  const drawn = task.status === 'in_progress' || task.status === 'review';
+  const asked = drawn ? comment : pendingQuestionComment(task.recentComments ?? []);
+  const block = asked && parseQuestionBlock(asked.content);
+  // The reader drops «publish» from the options: that one is read in the text.
+  return !!block && (offersServerOrder(block.options) || asked.content.includes(`- ${PUBLISH_ACTION_LABEL}`));
+}
+
 /**
  * Does the row say what is asked? With the sentence its asker wrote, or with a question that opens the text and stands by
- * itself. Otherwise the title is the card's name, or a sentence torn from the one that explains it.
+ * itself. Otherwise the title is the card's name, or a sentence torn from the one that explains it. A plan and a merge
+ * order are not read as questions: they say what they are by their answers.
  */
 export function asksReadably(task: BoardTask): boolean {
   if (isOutOfLaunches(reviewPlaceOf(task))) return true;
   const comment = cardCommentsFromRow(task)?.questionComment;
   if (askersWords(task, forYouSource(task, comment)).short) return true;
+  if (waitsOnOrder(task, comment)) return true;
   // The sentence of a place («do you approve it?») is the board's, not the asker's: no words for it.
   const ask = forYouAsk(task, () => '', comment);
   return asksAlone(ask) && !isCutNote(task, ask);

@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use super::board_parking::is_board_action_label;
+use super::board_parking::{is_board_action_label, offers_server_order, PUBLISH_ACTION_LABEL};
 use super::comment_author::comment_author_label;
 use super::js_text::{collapse_spaces, pattern, trim};
 
@@ -68,6 +68,12 @@ pub fn parse_question_block(text: &str) -> Option<Question> {
 pub fn parse_question_blocks(text: &str) -> Vec<Question> {
     static BLOCKS: LazyLock<Regex> = LazyLock::new(|| pattern(r"```question[{S}]+(?s:.)*?```"));
     BLOCKS.find_iter(text).filter_map(|block| parse_question_block(block.as_str())).collect()
+}
+
+/// `offers_server_order` of a comment as the thread keeps it. The reader drops «publish» from the options, so that one is
+/// read in the text.
+pub(crate) fn carries_server_order(content: &str) -> bool {
+    parse_question_block(content).is_some_and(|q| offers_server_order(&q.options) || content.contains(&format!("- {PUBLISH_ACTION_LABEL}")))
 }
 
 /// Whether writing `content` on the thread must leave the card's agent where it
