@@ -14,7 +14,7 @@ use crate::call::{
 };
 use crate::feed::{feed_page, feed_rows, DONE_FEED_LIMIT};
 use crate::guards::{
-    after_agent_update, as_task_status, asked_on, said_as_question, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
+    after_agent_update, as_task_status, asked_on, said_as_question, created, fail_in, fan_out_gate, filter_media, follow_status, parse_patch, patch_global_orchestrator_task,
     proven_global_orchestrator, proven_session, refuse_archived, reject_delivery_patch, reject_unexpected_global_fields,
     resolve_explicit_global_board, resolve_global_task, resolve_session, review_delivery_gate, step_timeout, take_leg_ms, Chat,
 };
@@ -887,7 +887,7 @@ fn session_create(call: &mut Call, session_key: &str, project_id: &str, topic_id
             confirm_origin(call, &task, &born, "agent:session", session_key, topic)?;
         }
         crate::intake::title_in_background(call, &task, &born);
-        status(201, crate::other_board::say_where_it_was_born(call, task, project_id)?)
+        status(201, crate::other_board::say_where_it_was_born(call, task, project_id))
     })
 }
 

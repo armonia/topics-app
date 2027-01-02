@@ -75,13 +75,14 @@ pub(crate) fn only_the_start(call: &Call, card: &Value, patch: &Value) -> Result
     )))
 }
 
-/// The new card, with the project it was born on when it is not the chat's.
-pub(crate) fn say_where_it_was_born(call: &Call, mut task: Value, session_board: &str) -> Result<Value, PortError> {
+/// The new card, with the project it was born on when it is not the chat's. It
+/// never fails: the card is already there, and an error would have it made twice.
+pub(crate) fn say_where_it_was_born(call: &Call, mut task: Value, session_board: &str) -> Value {
     let board = field(&task, "projectId");
     if !board.is_empty() && board != session_board {
-        task["otherProject"] = json!(project_name(call, &board)?);
+        task["otherProject"] = json!(project_name(call, &board).unwrap_or_else(|_| without_hash(&board).to_string()));
     }
-    Ok(task)
+    task
 }
 
 /// `reference` is a full or short id the session's own board did not match.
