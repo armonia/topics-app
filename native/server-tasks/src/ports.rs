@@ -263,6 +263,8 @@ pub trait CardPorts: Clock {
     fn machine_seats(&self, machine: &serde_json::Value, running: i64) -> i64;
     /// `MODEL_SKIP_MS` of the overflow.
     fn model_skip_ms(&self) -> i64;
+    /// Brings an archived chat back among the open ones; nothing for an open one.
+    fn reopen_chat(&self, _session_key: &str) {}
     /// The measured share of an account's week per dollar, when there is a quota history.
     fn points_per_usd(&self) -> Option<f64> {
         None

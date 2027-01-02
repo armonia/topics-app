@@ -279,6 +279,10 @@ impl CardPorts for Board {
         Ok(rows.into_iter().map(|a| json!({ "error": a.error, "summary": a.summary })).collect())
     }
 
+    fn reopen_chat(&self, session_key: &str) {
+        crate::wire::shared::reopen_chat(&self.app, session_key);
+    }
+
     fn is_chat_busy(&self, session_key: &str) -> bool {
         let Some(prompt) = self.find::<PromptService>() else {
             not_wired("server-prompt::PromptService::streams");

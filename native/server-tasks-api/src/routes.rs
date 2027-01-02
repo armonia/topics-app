@@ -16,7 +16,7 @@ use crate::feed::{feed_page, feed_rows, DONE_FEED_LIMIT};
 use crate::guards::{
     after_agent_update, as_task_status, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
     proven_global_orchestrator, proven_session, refuse_archived, reject_delivery_patch, reject_unexpected_global_fields,
-    resolve_explicit_global_board, resolve_global_task, resolve_session, review_delivery_gate, step_timeout, take_leg_ms, Chat,
+    resolve_explicit_global_board, resolve_global_task, resolve_session, review_delivery_gate, step_timeout, take_leg_ms, take_status_reason, with_status_reason, Chat,
 };
 use crate::guests::{match_guest_task_action, GuestAction};
 use crate::patch::{js_trim, Parsed, Scope};
@@ -1179,6 +1179,7 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
     }
     // `legMs` is transport: off the body BEFORE the parser, which refuses unknown fields.
     let leg_ms = take_leg_ms(call, &mut body)?;
+    let reason = take_status_reason(&mut body);
     let chat = Chat { session_key, topic_id: session.topic_id.as_deref() };
     if let Some(gated) = review_delivery_gate(call, task_id, project, &body, leg_ms, path, chat)? {
         return Ok(Some(gated));
@@ -1192,10 +1193,11 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
         let prev_status = prev.as_ref().and_then(|p| str_of(p, "status")).map(String::from);
         // The same anchor as a comment: the row being streamed.
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
-        let task = call.ports.svc_update(json!({
+        let input = json!({
             "taskId": task_id, "actor": "agent", "by": session.actor, "origin": origin, "projectId": project,
             "agentTopicId": session.topic_id, "patch": patch, "messageId": message_id,
-        }))?;
+        });
+        let task = call.ports.svc_update(with_status_reason(input, reason))?;
         if prev_status.as_deref() != Some("done") && str_of(&task, "status") == Some("done") {
             crate::shared::stop_card_processes(call, task_id);
         }

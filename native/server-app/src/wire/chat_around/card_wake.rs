@@ -316,4 +316,77 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(500)).await;
         assert_eq!(woken(&app).len(), 1);
     }
+
+    async fn call(app: &Arc<App>, method: &str, path: &str, body: serde_json::Value) -> (u16, serde_json::Value) {
+        let api = app.services.get::<topics_server_tasks_api::TasksApi>();
+        let request = topics_server_tasks_api::Request { method: method.into(), path: path.into(), body: body.to_string().into_bytes(), ..Default::default() };
+        tokio::task::spawn_blocking(move || {
+            let outcome = api.handle(&request).expect("a route");
+            outcome.after.into_iter().for_each(|job| job());
+            (outcome.reply.status, serde_json::from_slice(&outcome.reply.body).unwrap())
+        })
+        .await
+        .unwrap()
+    }
+
+    /// A card born from a chat, waiting with a fixed resume, is put in the backlog by an agent:
+    /// it will not resume by itself, so the chat that promised a time is told, even archived.
+    ///
+    /// @covers KANBAN-PARKED-WAIT-01
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_waiting_card_put_in_the_backlog_tells_the_chat_it_came_from() {
+        let (at, app) = built("postponed");
+        let project = at.0.to_string_lossy().into_owned();
+        app.ctx
+            .db
+            .write(move |db| {
+                for topic in ["t", "other"] {
+                    db.execute(
+                        "INSERT INTO topics (id, name, slug, session_key, project_path, created_at, updated_at) VALUES (?1, ?1, ?1, 'topic:' || ?1, ?2, 'x', 'x')",
+                        [topic, &project],
+                    )?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap();
+        some_provider(&app);
+        start_with(&app, WakeTimes { poll_ms: 20, busy_retry_ms: 20, debounce_ms: 20, quiet_ms: 20, max_wait_ms: 1_000, fresh_ms: 60_000 });
+
+        let (status, card) = call(&app, "POST", "/api/sessions/topic:t/tasks", json!({ "text": "Colours of the folders" })).await;
+        assert_eq!(status, 201, "{card}");
+        // A request without a session proof names no chat: the card's origin is written here.
+        app.ctx.db.write(|db| db.execute("UPDATE tasks SET origin_topic_id = 't', created_by_topic_id = 't'", [])).await.unwrap();
+        let path = format!("/api/sessions/topic:other/tasks/{}", card["id"].as_str().unwrap());
+        let (status, waiting) = call(&app, "POST", &format!("{path}/defer"), json!({ "reason": "the release is not out", "minutes": 30 })).await;
+        assert_eq!((status, &waiting["dispatchState"]), (200, &json!("waiting")), "{waiting}");
+        // The person closed the chat after the card was born.
+        app.ctx
+            .db
+            .write(|db| {
+                db.execute("UPDATE topics SET archived = 1 WHERE id = 't'", [])?;
+                db.execute("INSERT OR REPLACE INTO retirements (kind, ref_id, reason, retired_at) VALUES ('topic', 't', 'archive', '9999-01-01')", [])
+            })
+            .await
+            .unwrap();
+
+        // An agent that gives no reason is asked for one, and nothing moves.
+        let (status, refused) = call(&app, "PATCH", &path, json!({ "status": "backlog" })).await;
+        assert_eq!((status, &refused["code"]), (409, &json!("parked_wait_needs_reason")), "{refused}");
+
+        let (status, parked) = call(&app, "PATCH", &path, json!({ "status": "backlog", "reason": "it waits for the release of the weekend" })).await;
+        assert_eq!((status, &parked["status"]), (200, &json!("backlog")), "{parked}");
+        // The route's frame goes out through the front door, which this bench does not serve.
+        app.services.get::<LocalHub>().broadcast_to_all(json!({ "type": "task:updated", "task": parked }));
+
+        let told = || woken(&app).into_iter().filter(|row| row.contains("status=\"postponed\"")).collect::<Vec<_>>();
+        assert!(until(|| !told().is_empty()).await, "the chat was not told: {:?}", woken(&app));
+        let row = &told()[0];
+        assert!(row.contains("Colours of the folders"), "{row}");
+        assert!(row.contains("it waits for the release of the weekend"), "{row}");
+        let archived: i64 = app.ctx.db.read_blocking(|db| db.query_row("SELECT COALESCE(archived, 0) FROM topics WHERE id = 't'", [], |r| r.get(0))).unwrap();
+        assert_eq!(archived, 0, "the chat stays archived");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(told().len(), 1);
+    }
 }
