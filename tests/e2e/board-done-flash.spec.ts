@@ -186,7 +186,8 @@ test.describe("Done: ordine e lampo", () => {
     // La classe porta l'animazione; l'attributo è il gancio del test, così non
     // si asserisce su un nome di classe di Tailwind.
     const card = doneCol.locator(`[data-task-card][data-just-done]`);
-    await expect(card).toContainText(approvato);
+    // A yes waits 8 s with its «Stop», then the card keeps its place 1.5 s.
+    await expect(card).toContainText(approvato, { timeout: 20_000 });
     await expect(card).toHaveClass(/task-flash-done/);
     // E il lampo è DIPINTO, non solo dichiarato: la classe da sola passerebbe
     // anche con un keyframe scritto male o con un nome che non esiste in
