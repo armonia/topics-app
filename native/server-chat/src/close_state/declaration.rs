@@ -46,7 +46,7 @@ fn positive_integer(value: &Value) -> Option<i64> {
     (n.fract() == 0.0 && n > 0.0 && n < 9e15).then_some(n as i64)
 }
 
-fn wait_of(db: &Connection, raw: &Value, now: i64, date: &dyn Fn(&str) -> Option<i64>) -> Result<CloseWait, CloseRefused> {
+fn wait_of(db: &Connection, raw: &Value, now: i64, own_work: bool, date: &dyn Fn(&str) -> Option<i64>) -> Result<CloseWait, CloseRefused> {
     let refuse = |m: String| Err(CloseRefused::Invalid(m));
     let note = line(&raw["note"], 160);
     match raw["kind"].as_str() {
@@ -69,8 +69,15 @@ fn wait_of(db: &Connection, raw: &Value, now: i64, date: &dyn Fn(&str) -> Option
             if who.is_empty() {
                 return refuse("a 'person' wait needs 'who'".into());
             }
+            let after_work = raw["after_work"].as_bool();
+            if own_work && after_work.is_none() {
+                return refuse(format!(
+                    "this chat still waits for work of its own: on the wait for '{who}' say 'after_work': true if they are needed only once that work is over \
+                     (they are not called before), false if they are needed now"
+                ));
+            }
             let label = if note.is_empty() { who } else { format!("{who}: {note}") };
-            Ok(CloseWait::new(format!("person:{}", label.to_lowercase()), WaitKind::Person, label))
+            Ok(CloseWait { after_work: after_work == Some(true), ..CloseWait::new(format!("person:{}", label.to_lowercase()), WaitKind::Person, label) })
         }
         Some("time") => {
             let Some(at) = date(&line(&raw["at"], 64)).filter(|at| *at > now) else {
@@ -83,8 +90,8 @@ fn wait_of(db: &Connection, raw: &Value, now: i64, date: &dyn Fn(&str) -> Option
     }
 }
 
-/// `date` is `Date.parse` in the zone of this computer.
-pub fn parse_declaration(db: &Connection, body: &Value, now: i64, date: &dyn Fn(&str) -> Option<i64>) -> Result<Declaration, CloseRefused> {
+/// `date` is `Date.parse` in the zone of this computer. `own_work`: something the chat started still goes and wakes it.
+pub fn parse_declaration(db: &Connection, body: &Value, now: i64, own_work: bool, date: &dyn Fn(&str) -> Option<i64>) -> Result<Declaration, CloseRefused> {
     let refuse = |m: &str| Err(CloseRefused::Invalid(m.into()));
     let closable = match body["state"].as_str() {
         Some("closable") => true,
@@ -101,7 +108,7 @@ pub fn parse_declaration(db: &Connection, body: &Value, now: i64, date: &dyn Fn(
     if raw.len() > MAX_WAITS {
         return refuse("at most 10 waits");
     }
-    let waits = raw.iter().map(|w| wait_of(db, w, now, date)).collect::<Result<_, _>>()?;
+    let waits = raw.iter().map(|w| wait_of(db, w, now, own_work, date)).collect::<Result<_, _>>()?;
     Ok(Declaration { closable, reason: line(&body["reason"], 300), waits, declared_at: iso_time(now), owner_ruled: None })
 }
 

@@ -76,8 +76,9 @@ impl World {
             .ctx
             .db
             .read_blocking(|db| {
+                let own_work = own_work(db, now);
                 let pass =
-                    Pass { now, phrases: &phrases, external: external_waits(db, now), working: &|t| working.contains(&t.id), asking: &|_| None, hook: &|_| hook };
+                    Pass { now, own_work: &own_work, phrases: &phrases, external: external_waits(db, now), working: &|t| working.contains(&t.id), asking: &|_| None, hook: &|_| hook };
                 states.refresh(db, pass, FrameWatch::default().take())
             })
             .unwrap()
@@ -93,7 +94,7 @@ impl World {
         self.app
             .ctx
             .db
-            .write_blocking(|db| Ok(parse_declaration(db, &body, now, &|at| parse_date(at, "UTC")).and_then(|d| store_declaration(db, id, &d))))
+            .write_blocking(|db| Ok(parse_declaration(db, &body, now, own_work(db, now).contains(&format!("sk-{id}")), &|at| parse_date(at, "UTC")).and_then(|d| store_declaration(db, id, &d))))
             .unwrap()
     }
 
@@ -141,6 +142,48 @@ async fn a_moment_leaves_when_it_passes_and_a_person_never_does() {
     w.now = at + 1;
     assert_eq!(w.of("a")["waits"][0]["label"], "the client: approves");
     assert_eq!(kinds(&w.of("a")), ["person"]);
+}
+
+/// @covers CHAT-CLOSE-03
+/// 02/01: «look at the film when it arrives» kept a row amber for the hours the film took to render.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_needed_after_the_work_is_not_called_before_it_ends() {
+    let mut w = World::new("after");
+    let person = |after: Value| json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "person", "who": "Sam", "note": "look at the film", "after_work": after }] });
+    let renders = |w: &World, id: &str| {
+        let (now, end) = (iso_time(w.now), iso_time(w.now + 3_600_000));
+        w.run("INSERT INTO local_waits (id, session_key, kind, target, state, created_at, expires_at) VALUES ('l-' || ?1, 'sk-' || ?1, 'file', '/tmp/film.log', 'open', ?2, ?3)", [id, &now, &end]);
+    };
+    for id in ["ends", "lost", "now"] {
+        w.chat(id, &[("user", "Make the film"), ("assistant", "It renders.")]);
+        renders(&w, id);
+        w.declare(id, person(json!(id != "now"))).unwrap();
+    }
+    assert_eq!(kinds(&w.of("ends")), ["other"], "the film is not there yet");
+    assert_eq!(kinds(&w.of("lost")), ["other"]);
+    assert_eq!(kinds(&w.of("now")), ["person"], "a question for now is asked while the work goes");
+
+    // It ends and wakes the chat: nobody is called until that turn is over.
+    w.run("UPDATE local_waits SET state = 'matched' WHERE id = 'l-ends'", []);
+    w.working.insert("ends".into());
+    assert_eq!(kinds(&w.of("ends")), ["other"]);
+    w.working.clear();
+    assert_eq!(kinds(&w.of("ends")), ["person"]);
+    // Nothing ever said it ended: past its time the chat asks by itself.
+    w.now += 3_600_001;
+    assert_eq!(kinds(&w.of("lost")), ["person"]);
+}
+
+/// @covers CHAT-CLOSE-03
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_with_work_of_its_own_says_when_it_needs_the_person() {
+    let mut w = World::new("when");
+    w.chat("a", &[("user", "Make the film"), ("assistant", "It renders.")]);
+    let vague = json!({ "state": "waiting", "reason": "r", "waits": [{ "kind": "person", "who": "Sam" }] });
+    w.declare("a", vague.clone()).unwrap();
+    w.run("INSERT INTO local_waits (id, session_key, kind, target, state, created_at, expires_at) VALUES ('l', 'sk-a', 'file', '/tmp/f', 'open', ?1, ?2)", [iso_time(w.now), iso_time(w.now + 60_000)]);
+    let Err(CloseRefused::Invalid(why)) = w.declare("a", vague) else { panic!("it has to say when") };
+    assert!(why.contains("'after_work'") && why.contains("Sam"), "{why}");
 }
 
 /// @covers CHAT-CLOSE-02

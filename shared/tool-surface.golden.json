@@ -1205,6 +1205,10 @@
                     "type": "string",
                     "description": "person: who is waited for. If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told."
                   },
+                  "after_work": {
+                    "type": "boolean",
+                    "description": "person: true when they are needed only once work this chat still waits for (a render, a build, checks) is over. They are not called before; when it ends, declare again."
+                  },
                   "at": {
                     "type": "string",
                     "description": "time: the moment, as an ISO time."
@@ -4319,6 +4323,10 @@
                   "who": {
                     "type": "string",
                     "description": "person: who is waited for. If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told."
+                  },
+                  "after_work": {
+                    "type": "boolean",
+                    "description": "person: true when they are needed only once work this chat still waits for (a render, a build, checks) is over. They are not called before; when it ends, declare again."
                   },
                   "at": {
                     "type": "string",

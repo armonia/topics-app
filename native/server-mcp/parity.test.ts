@@ -56,10 +56,11 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
  * Rust only, on purpose: a sub-agent is told how to name whoever launched it (CHAT-CLOSE-02, ce3bc29e3b).
  * Bun's words go back in before the comparison, so every other byte is still held to them.
  * `blocked_by_pr` was born after Bun was gone (KANBAN-PR-WAIT-01): its two schema entries come out the same way.
+ * So does `after_work` of a declared wait on a person (CHAT-CLOSE-03).
  */
 const asBun = (text: string) => {
   const added = / If another chat launched you and waits for your result, write 'the chat that launched me', not a person; what only the person can decide goes through ask_open_question, or they are not told\./g;
-  return text.replace(added, "").replace(/,"blocked_by_pr":\{"type":"number","description":"[^"]*"\}/g, "");
+  return text.replace(added, "").replace(/,"blocked_by_pr":\{"type":"number","description":"[^"]*"\}/g, "").replace(/,"after_work":\{"type":"boolean","description":"[^"]*"\}/, "");
 };
 
 /** What the server answered to each question of a port, by its arguments. */

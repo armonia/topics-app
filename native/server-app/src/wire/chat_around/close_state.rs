@@ -149,6 +149,14 @@ fn external_waits(db: &Connection, now: i64) -> Vec<ExternalWait> {
     out
 }
 
+/// The chats that wait for something they started and that wakes them, by session key. One that comes back
+/// forever ends nothing, and a card that waits is the board's.
+fn own_work(db: &Connection, now: i64) -> HashSet<String> {
+    let wakes = |t: &Value| t["recurring"] != true && t["kind"] != "card-wait";
+    let waits = read_external_waits(db, now, &|_| false).0.into_iter();
+    waits.filter(|(_, tasks)| tasks.iter().any(|(_, t)| wakes(t))).map(|(session_key, _)| session_key).collect()
+}
+
 struct Chat {
     id: String,
     session_key: String,
@@ -214,8 +222,10 @@ impl Closing {
                 // `off` stops the automatic archive, not the reading of what a chat says.
                 let phrases = if own.is_empty() { DEFAULT_CLOSE_PHRASES.map(String::from).to_vec() } else { own };
                 let now = now_ms();
+                let own_work = own_work(db, now);
                 let pass = Pass {
                     now,
+                    own_work: &own_work,
                     phrases: &phrases,
                     external: external_waits(db, now),
                     working: &|topic| live.working(topic),
@@ -274,7 +284,8 @@ impl Closing {
             .db
             .write_blocking(|db| {
                 Ok(chat_where(db, "session_key = ? AND archived = 0", session_key).and_then(|topic| {
-                    let declaration = parse_declaration(db, body, now_ms(), &|at| parse_date(at, &zone))?;
+                    let now = now_ms();
+                    let declaration = parse_declaration(db, body, now, own_work(db, now).contains(session_key), &|at| parse_date(at, &zone))?;
                     store_declaration(db, &topic.id, &declaration)?;
                     Ok(topic)
                 }))

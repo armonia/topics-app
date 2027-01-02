@@ -50,6 +50,8 @@ pub struct Pass<'a> {
     pub external: Vec<ExternalWait>,
     /// A turn, background work, a sub-agent or a command the chat waits for.
     pub working: &'a dyn Fn(&OpenTopic) -> bool,
+    /// The chats whose own work still goes and wakes them, by session key.
+    pub own_work: &'a HashSet<String>,
     /// The question a chat with no turn left on screen.
     pub asking: &'a dyn Fn(&str) -> Option<String>,
     pub hook: &'a dyn Fn(&OpenTopic) -> ClosingHook,
@@ -184,6 +186,13 @@ fn owner_set_aside(d: &Declaration, owners: &HashSet<String>, answered: bool) ->
     let waits = d.waits.iter().filter(|w| !(answered && names_owner(w, owners))).cloned();
     let read = |w: CloseWait| if names_owner(&w, owners) { CloseWait { kind: WaitKind::Other, ..w } } else { w };
     Declaration { waits: waits.map(read).collect(), ..d.clone() }
+}
+
+/// A declaration while the chat's own work goes: whoever is needed once it is over is not called yet, so the
+/// wait on them reads as one nobody can check. The work ended, lost or expired, they are asked.
+fn not_yet(d: &Declaration) -> Declaration {
+    let read = |w: &CloseWait| if w.after_work { CloseWait { kind: WaitKind::Other, ..w.clone() } } else { w.clone() };
+    Declaration { waits: d.waits.iter().map(read).collect(), ..d.clone() }
 }
 
 /// The one other chat that already follows everything `waits` names.
@@ -323,6 +332,9 @@ impl CloseStates {
             let ruling = ruled.and_then(|r| r.standing());
             let set_aside = declaration.filter(|_| owner_wrote.is_some() && ruling != Some(Ruling::Asked));
             let read = read.or_else(|| set_aside.map(|d| owner_set_aside(d, &owners, ruling == Some(Ruling::Answered))));
+            let goes_on = working || pass.own_work.contains(&topic.session_key);
+            let later = read.as_ref().or(declaration).filter(|d| goes_on && d.waits.iter().any(|w| w.after_work)).map(not_yet);
+            let read = later.or(read);
             let verdict = close_verdict(CloseFacts {
                 working,
                 declaration: read.as_ref().or(declaration),

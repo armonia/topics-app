@@ -51,11 +51,14 @@ pub struct CloseWait {
     pub task_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
+    /// On a `Person` wait: they are needed once the chat's own work is over, not now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_work: bool,
 }
 
 impl CloseWait {
     pub fn new(key: impl Into<String>, kind: WaitKind, label: impl Into<String>) -> Self {
-        Self { key: key.into(), kind, label: label.into(), repo: None, pr_number: None, task_id: None, at: None }
+        Self { key: key.into(), kind, label: label.into(), repo: None, pr_number: None, task_id: None, at: None, after_work: false }
     }
 
     pub fn pr(repo: &str, number: i64) -> Self {

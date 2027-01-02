@@ -48,6 +48,8 @@ export interface CloseWait {
   taskId?: string;
   /** ISO time, on a `time` wait. */
   at?: string;
+  /** On a `person` wait: needed once the chat's own work is over. Until then the server sends it as `other`. */
+  afterWork?: boolean;
 }
 
 /** Another open chat that already follows everything this one waits for. */

@@ -63,6 +63,9 @@ fn parse_wait(raw: &Value, index: usize) -> Tool<Value> {
                 return refuse(format!("{at}.{field} is required for a {kind} wait"));
             }
             wait[field] = value.into();
+            if let Some(after) = js::field(raw, "after_work").and_then(Value::as_bool).filter(|_| kind == "person") {
+                wait["after_work"] = after.into();
+            }
         }
         _ => {
             let moment = trimmed(raw, "at");

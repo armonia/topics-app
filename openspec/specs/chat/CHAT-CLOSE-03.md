@@ -12,6 +12,13 @@ risponde che la chat si può chiudere, SHALL cadere le sole attese che nessuno p
 (persona, orario), non quelle su pull request e card. Una dichiarazione `closable` invece SHALL
 decadere come dice CHAT-CLOSE-02: non è una promessa su ciò che succede dopo.
 
+Un'attesa `person` SHALL poter dire che la persona serve solo a lavoro finito (`after_work`). Finché la chat
+ha un lavoro suo che la risveglia (un file o un processo, una pull request, una mail, un lavoro programmato una
+volta) o un turno aperto, quell'attesa SHALL leggersi come `other` e NON SHALL accendere la riga, la tab o la
+campanella; finito, perso o scaduto il lavoro SHALL tornare una richiesta alla persona. Con un lavoro così in
+corso, un'attesa `person` che non dice se serve adesso o dopo SHALL essere rifiutata con parole su cui l'agente
+può agire. Un'attesa che serve adesso SHALL restare una richiesta anche col lavoro in corso.
+
 Una pull request solo nominata SHALL essere controllata dal server senza svegliare la chat.
 
 #### Scenario: Riepilogo dopo la dichiarazione
@@ -28,3 +35,9 @@ Una pull request solo nominata SHALL essere controllata dal server senza sveglia
 - **GIVEN** una chat dichiarata `closable`
 - **WHEN** una persona scrive da un canale, oppure un risveglio porta «i controlli sono rossi», e l'agente risponde senza dire che ha finito
 - **THEN** lo stato è `undeclared` e la chat non si archivia da sola
+
+#### Scenario: La persona serve a lavoro finito
+- **GIVEN** una chat che aspetta un video in calcolo e dichiara che la persona lo guarderà dopo
+- **THEN** la riga non chiede niente finché il calcolo va
+- **WHEN** il calcolo finisce e il turno che ne nasce si chiude, oppure l'attesa scade
+- **THEN** la riga chiede alla persona di guardarlo
