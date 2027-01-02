@@ -12,6 +12,8 @@ use topics_server_worktrees::lifecycle::driver::{open_store, Host};
 use topics_server_worktrees::lifecycle::OWNER_LOCK_PREFIX;
 use topics_server_worktrees::ports::{KnownProject, OwnedScript};
 
+#[path = "lifecycle/cargo_ceiling.rs"]
+mod cargo_ceiling;
 #[path = "lifecycle/cargo_folder.rs"]
 mod cargo_folder;
 

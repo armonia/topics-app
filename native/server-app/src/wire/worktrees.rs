@@ -34,6 +34,7 @@ use topics_server_worktrees::api::{self as wt, is_valid_worktree_name, GcRunner,
 use crate::wire::capacity::peaks::app_data_dir;
 use crate::App;
 
+mod cargo_folder;
 mod collector;
 pub(super) mod gate;
 pub(super) use gate::{cleanup_gate, trash_door};

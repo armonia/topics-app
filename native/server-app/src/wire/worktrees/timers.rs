@@ -70,6 +70,7 @@ pub fn arm(app: &Arc<App>, quiet: bool, dir: &Path) {
                 closer.close_leftovers();
             }
             empty_own_trash(&db, &wt::own_trash_dir(&process_env), &clock, &reports);
+            super::cargo_folder::hold_ceiling(&db, &reports);
         }));
     }
     let neighbours = Neighbours::new(app);

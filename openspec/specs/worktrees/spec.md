@@ -1243,6 +1243,13 @@ Oltre il tetto di worktree per progetto il GC SHALL prima alleggerire (slim) le 
 - **WHEN** la prova Rust gira nella prima e poi nella seconda
 - **THEN** la seconda SHALL eseguire il proprio codice
 
+La cartella `{radice}/_cache/cargo/{slug}` di ogni progetto SHALL avere un tetto, `TOPICS_CARGO_CACHE_MAX_GB` (8 di serie, 0 = nessun tetto): ogni copia ci mette i suoi pezzi del progetto e cargo non ne toglie mai. Sopra il tetto il giro del GC SHALL togliere i pezzi interi, prima quelli fermi da più tempo, finché non è sotto. Un pezzo usato nell'ultimo giorno SHALL andare solo se nessun `cargo` lavora in una copia, e dove una compilazione tiene il lucchetto di cargo non SHALL andare niente. È tutto rifatto da una compilazione: si cancella, non va nel Cestino. In `list`, e con la pulizia spenta, NON SHALL togliere nulla.
+
+#### Scenario: la cartella di compilazione oltre il tetto
+- **GIVEN** la cartella comune di un progetto oltre il tetto, con pezzi fermi da due giorni e pezzi di oggi
+- **WHEN** gira il GC mentre un `cargo` lavora in una copia
+- **THEN** SHALL andare i pezzi fermi e restare quelli di oggi; nel giro dopo, senza nessun `cargo`, SHALL scendere sotto il tetto, e la copia SHALL compilare ancora
+
 ### Requirement: WORKTREE-STD-05 — Una worktree non è mai un progetto
 **Intersects:** TOPIC-WT-02
 
