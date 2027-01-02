@@ -772,22 +772,26 @@ chat che non è la sessione di un task il comportamento SHALL restare invariato.
 
 ### Requirement: CHAT-TOOL-03 — Niente flash del pannello per i tool rapidi
 
-Il body auto-aperto di una tool call running SHALL aprirsi solo se l'esecuzione supera
-una soglia percettiva (~250ms) e, una volta aperto, restare visibile per un tempo minimo
-(~1.5s) anche se il tool termina prima. La soglia conta dall'inizio della call: una riga
+Il body auto-aperto di una tool call running SHALL aprirsi solo se l'esecuzione supera i 5 secondi; un file
+che si sta scrivendo ha la sua regola (CHAT-TOOL-19). Da chiusa la riga SHALL dire dal primo istante che cosa fa,
+col segno che lavora e i secondi che scorrono, anche se il comando non ha ancora scritto niente. Un body aperto da
+solo NON SHALL chiudersi quando il comando finisce: si piega col suo gruppo o, se è da solo, a fine turno, dopo un
+minimo di ~1.5s dall'apertura. La soglia conta dall'inizio della call: una riga
 montata di nuovo a comando già avviato (la corsa che diventa gruppo, la chat aperta a metà)
 SHALL nascere aperta. Un toggle esplicito dell'utente SHALL sempre
 prevalere sull'automatismo.
 
 #### Scenario: tool istantaneo non sfarfalla
-- **GIVEN** una tool call che completa in meno di 250ms
+- **GIVEN** una tool call che completa in meno di 5 secondi
 - **WHEN** la call passa da running a success
 - **THEN** il body non si è mai auto-aperto (nessun flash open/close)
 
-#### Scenario: tool breve resta leggibile
-- **GIVEN** una tool call che completa in ~500ms
-- **WHEN** il body si è auto-aperto
-- **THEN** resta aperto almeno il dwell minimo prima di collassare
+#### Scenario: il comando lungo si apre una volta e si chiude una volta
+- **GIVEN** un comando di 7 secondi, da solo, in un turno che poi continua
+- **WHEN** ha girato per 1 secondo
+- **THEN** la riga è chiusa e dice che cosa fa, col segno che lavora e i secondi
+- **WHEN** passano i 5 secondi, poi il comando finisce
+- **THEN** il body si apre, resta aperto finché il turno continua e si chiude quando finisce
 
 ### Requirement: CHAT-FOLD-01 — A fold opened by hand does not move the transcript
 

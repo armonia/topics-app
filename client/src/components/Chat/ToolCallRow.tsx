@@ -33,7 +33,7 @@ import { sendOutcomeOf } from '../../../../shared/outbound-confirm';
 import { editedPlanFrom, isActionsPanel, planDecisionFrom } from '../../../../shared/plan-decision';
 import { useSettledMetricClass } from './settledMetrics';
 import { isAwaitingHuman } from '../../../../shared/types';
-import { AUTO_OPEN_DELAY_MS, autoOpenSchedule, bodyIsOpen, opensAtMount } from './toolRowDisclosure';
+import { AUTO_OPEN_DELAY_MS, FILE_OPEN_DELAY_MS, autoOpenSchedule, bodyIsOpen, opensAtMount } from './toolRowDisclosure';
 import { ErrorBoundary } from '../Shared/ErrorBoundary';
 import { ActionsPanelRow } from './ActionsPanel';
 import { SpinnerFallback } from '../Shared/Spinner';
@@ -113,6 +113,8 @@ interface Props {
    * ring it, open it and bring it into view. Transient, the group clears it.
    */
   highlighted?: boolean;
+  /** Its turn is still being written: a body that opened by itself waits for the end of it to fold. */
+  turnOpen?: boolean;
 }
 
 /**
@@ -171,7 +173,7 @@ function useIsTextCut(ref: RefObject<HTMLElement | null>, text: string | undefin
 
 const isQuestion = (name: string): boolean => name === 'AskUserQuestion' || name === 'ask_user_question' || name.endsWith('__ask_user_question');
 
-export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted }: Props) {
+export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionKey, messageId, onPlanDecision, highlighted, turnOpen }: Props) {
   useLearnedPhrases(); // a model-written tool phrase arriving re-renders the row with its sentence and icon
   const tr = useT(), locale = useLocale();
   const usageText = useUsageText();
@@ -298,15 +300,14 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
   // Auto-open rows that NEED to be open: sub-agent (action log is the
   // primary signal), waiting_for_input (the form is the row's whole
   // reason for showing), and RUNNING tools — the open body is the live
-  // preview of what the agent is doing right now; it collapses back on
-  // completion so finished rows stay compact. Honor user toggles afterwards.
+  // preview of what the agent is doing right now. Honor user toggles afterwards.
   //
-  // CHAT-TOOL-03 anti-flash gating: the running auto-open engages only after
-  // AUTO_OPEN_DELAY_MS of sustained running (instant tools never flash), and
-  // once engaged it lingers AUTO_OPEN_MIN_DWELL_MS past completion so a
-  // sub-second tool stays readable instead of blinking.
+  // CHAT-TOOL-03: the running auto-open engages only for a command that lasts
+  // AUTO_OPEN_DELAY_MS, and then stays until its turn ends (or its group
+  // folds), so the text around it moves once.
+  const opensAfter = hasFileText(detail) ? FILE_OPEN_DELAY_MS : AUTO_OPEN_DELAY_MS;
   const [userToggled, setUserToggled] = useState(false);
-  const [autoOpen, setAutoOpen] = useState(() => !answer && opensAtMount(isRunning, toolCall.startedAt, Date.now()));
+  const [autoOpen, setAutoOpen] = useState(() => !answer && opensAtMount(isRunning, toolCall.startedAt, Date.now(), opensAfter));
   // The chat find bar landed on a result inside this call (CHAT-FIND-02): the
   // row opens on the edge of that, as for the failure badge above, and stays
   // as the reader leaves it. Opening fetches the whole output below
@@ -318,7 +319,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     setUserToggled(true);
     setOpen(true);
   }
-  const autoOpenedAtRef = useRef(autoOpen ? (toolCall.startedAt ?? 0) + AUTO_OPEN_DELAY_MS : 0);
+  const autoOpenedAtRef = useRef(autoOpen ? (toolCall.startedAt ?? 0) + opensAfter : 0);
   useEffect(() => {
     // The rule itself lives in `toolRowDisclosure.ts`, where a test can reach
     // it; this effect is only the timer that carries it out. An answered
@@ -326,7 +327,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
     // the model reading the answer: opening its body would swap the one-line
     // recap for the full card, and a window that was not the one answering
     // (slower, or in the background) never got to read the choice.
-    const plan = autoOpenSchedule((isRunning || showsFile) && !answer, autoOpen, autoOpenedAtRef.current, Date.now());
+    const plan = autoOpenSchedule((isRunning || showsFile) && !answer, autoOpen, autoOpenedAtRef.current, Date.now(), { startedAt: toolCall.startedAt, delayMs: opensAfter, turnOpen });
     if (!plan) return;
     const t = setTimeout(() => {
       if (plan.action === 'open') {
@@ -337,7 +338,7 @@ export const ToolCallRow = memo(function ToolCallRow({ toolCall, label, sessionK
       }
     }, plan.delayMs);
     return () => clearTimeout(t);
-  }, [isRunning, showsFile, answer, autoOpen]);
+  }, [isRunning, showsFile, answer, autoOpen, toolCall.startedAt, opensAfter, turnOpen]);
   const effectiveOpen = bodyIsOpen({
     userToggled,
     open,

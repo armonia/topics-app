@@ -9,7 +9,7 @@
  * The two halves fail in OPPOSITE directions, and only one of them looks like
  * a bug in a screenshot:
  *
- *  - open too eagerly → a burst of sub-100 ms tools flashes panels open and
+ *  - open too eagerly → a burst of short tools flashes panels open and
  *    shut, the transcript jumps, and whatever you were reading moves;
  *  - close too eagerly → a 500 ms tool opens a panel that is gone before you
  *    can read a line of it. That one is easy to "fix" by deleting the dwell,
@@ -26,6 +26,7 @@ import { describe, test, expect } from "bun:test";
 import {
   AUTO_OPEN_DELAY_MS,
   AUTO_OPEN_MIN_DWELL_MS,
+  FILE_OPEN_DELAY_MS,
   autoOpenSchedule,
   bodyIsOpen,
   opensAtMount,
@@ -51,11 +52,31 @@ describe("an instant tool never opens at all", () => {
     expect(finished(false, 0, 100)).toBeNull();
   });
 
-  test("the threshold is a quarter second, and that is a measurement", () => {
-    // ~250 ms is the edge of noticing a panel appear. Below it the open and
-    // the close read as one flicker rather than as two events. If this number
-    // ever moves, it should move because someone measured again.
-    expect(AUTO_OPEN_DELAY_MS).toBe(250);
+  test("the threshold is five seconds, and that is a measurement", () => {
+    // On 54 real turns (02/01) eight bodies a turn opened at 250 ms, three at
+    // 5 s. If this number ever moves, it should move because someone measured again.
+    expect(AUTO_OPEN_DELAY_MS).toBe(5_000);
+  });
+
+  test("the delay counts from the start of the call, not from when the row was drawn", () => {
+    expect(autoOpenSchedule(true, false, 0, 4_000, { startedAt: 1_000 })).toEqual({ action: "open", delayMs: AUTO_OPEN_DELAY_MS - 3_000 });
+    // A device whose clock is behind waits the delay, never more.
+    expect(autoOpenSchedule(true, false, 0, 1_000, { startedAt: 60_000 })).toEqual({ action: "open", delayMs: AUTO_OPEN_DELAY_MS });
+  });
+
+  test("a file being written opens at once: its text is what there is to see", () => {
+    expect(FILE_OPEN_DELAY_MS).toBe(250);
+    expect(autoOpenSchedule(true, false, 0, 0, { delayMs: FILE_OPEN_DELAY_MS })).toEqual({ action: "open", delayMs: 250 });
+  });
+});
+
+describe("what opened by itself folds once", () => {
+  test("the command ends and the turn goes on: it stays open", () => {
+    expect(autoOpenSchedule(false, true, 1_000, 9_000, { turnOpen: true })).toBeNull();
+  });
+
+  test("the turn ends: it folds", () => {
+    expect(autoOpenSchedule(false, true, 1_000, 9_000, { turnOpen: false })).toEqual({ action: "close", delayMs: 0 });
   });
 });
 
@@ -91,7 +112,7 @@ describe("an explicit toggle always wins over the automatism", () => {
 
   test("closed by the user stays closed even while the tool runs", () => {
     // The failure this pins is a control that fights back: you close a panel,
-    // and it reopens itself a quarter second later.
+    // and it reopens itself a moment later.
     expect(bodyIsOpen({ ...base, userToggled: true, open: false, autoOpen: true })).toBe(false);
   });
 

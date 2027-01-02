@@ -46,7 +46,7 @@ import '../../lib/i18n-surface-words';
  * between two calls, and collapses to the summary row ONCE, when something
  * else follows or the turn ends.
  */
-function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; growing?: boolean; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
+function ToolGroupRow({ tools, growing, turnOpen, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; growing?: boolean; turnOpen?: boolean; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const tr = useT();
   const locale = useLocale();
   const usageText = useUsageText();
@@ -222,7 +222,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
           colonna della riga che le contiene, e la gerarchia spariva. */}
       <DisclosureBody open={expanded} className="ml-2.25 pl-3 border-l border-app-border/50 space-y-px" onMotion={onRowResize ?? undefined}>
         {(shows === 'all' ? tools : hotTools(tools)).map((tc) => (
-          <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} highlighted={tc.id === focusId} />
+          <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} highlighted={tc.id === focusId} turnOpen={turnOpen} />
         ))}
       </DisclosureBody>
     </div>
@@ -236,7 +236,7 @@ function ToolGroupRow({ tools, growing, sessionKey, messageId, onPlanDecision }:
  * per-call rows below it. This is the single entry MessageContent (blocks
  * timeline + legacy bucket) uses for tool runs.
  */
-export const GroupedToolRows = memo(function GroupedToolRows({ tools, growing, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; /** The run ends a turn still being written. */ growing?: boolean; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
+export const GroupedToolRows = memo(function GroupedToolRows({ tools, growing, turnOpen, sessionKey, messageId, onPlanDecision }: { tools: ToolCall[]; /** The run ends a turn still being written. */ growing?: boolean; /** The turn they belong to is still being written. */ turnOpen?: boolean; sessionKey?: string; messageId?: string; onPlanDecision?: PlanDecisionHandler }) {
   const segments = useMemo(() => partitionToolGroup(tools), [tools]);
   const flat = useContext(FlatToolRowsContext);
   return (
@@ -249,11 +249,11 @@ export const GroupedToolRows = memo(function GroupedToolRows({ tools, growing, s
         ) : seg.kind === 'sent' ? (
           <SentMessages key={`sent-${seg.tools[0].id}`} tools={seg.tools} sessionKey={sessionKey} messageId={messageId} />
         ) : seg.kind === 'solo' ? (
-          <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
+          <ToolCallRow key={seg.tool.id} toolCall={seg.tool} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} turnOpen={turnOpen} />
         ) : !flat && seg.tools.length >= GROUP_MIN ? (
-          <ToolGroupRow key={`grp-${seg.tools[0].id}`} tools={seg.tools} growing={growing && i === segments.length - 1} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
+          <ToolGroupRow key={`grp-${seg.tools[0].id}`} tools={seg.tools} growing={growing && i === segments.length - 1} turnOpen={turnOpen} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />
         ) : (
-          seg.tools.map((tc) => <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} />)
+          seg.tools.map((tc) => <ToolCallRow key={tc.id} toolCall={tc} sessionKey={sessionKey} messageId={messageId} onPlanDecision={onPlanDecision} turnOpen={turnOpen} />)
         ),
       )}
     </>

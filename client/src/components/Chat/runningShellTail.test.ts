@@ -123,7 +123,7 @@ describe('a call that is not a shell', () => {
 describe('the row hands its partial to the card', () => {
   /** The row's markup with its body open. */
   function paint(tc: ToolCall): string {
-    // A running row opens its body by itself 250 ms in (CHAT-TOOL-03), which a
+    // A running row opens its body by itself 5 s in (CHAT-TOOL-03), which a
     // static render never reaches; a highlighted row is open from its first one.
     return renderToStaticMarkup(createElement(ToolCallRow, { toolCall: tc, sessionKey: 'sk', highlighted: true }));
   }

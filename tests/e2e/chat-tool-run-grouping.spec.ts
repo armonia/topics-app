@@ -330,4 +330,52 @@ test.describe("A live run of tools", () => {
       await deleteTopic(request, topic.id).catch(() => {});
     }
   });
+
+  test("a long command says it works from its first second, opens at five and folds with its turn", async ({ page, request }) => {
+    test.info().annotations.push({ type: "spec", description: "CHAT-TOOL-03" });
+    const removeCli = installSlowTurnCli();
+    const topic = await createTopic(request, `tool-long-${Date.now()}`);
+    try {
+      await resetPaneStore(request, [topic.id]);
+      await goToApp(page);
+      await openTopic(page, new RegExp(topic.name));
+      // Every change of the row's fold: when, and the seconds the row was saying.
+      await page.evaluate(() => {
+        const seen: { open: string; at: number; says: number }[] = [];
+        (window as unknown as { __folds: typeof seen }).__folds = seen;
+        const read = () => {
+          const now = document.querySelector('[data-testid^="tool-call-row-"] button')?.getAttribute("aria-expanded");
+          if (!now || now === seen[seen.length - 1]?.open) return;
+          const says = Number.parseInt(document.querySelector('[data-testid^="tool-call-row-"] [data-testid="tool-elapsed"]')?.textContent ?? "", 10);
+          seen.push({ open: now, at: performance.now() / 1000, says });
+        };
+        new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-expanded"] });
+      });
+      const field = page.locator('[data-testid="chat-input-area"]:visible [data-testid="chat-message-input"]').first();
+      await field.fill("TOOLRUN:1:4000:7000");
+      await field.press("Enter");
+      const row = page.locator('[data-testid^="tool-call-row-"]').first();
+      const head = row.getByRole("button").first();
+      // Closed, it says what it does and for how long, with nothing written yet.
+      await expect(row.getByTestId("tool-elapsed")).toHaveText(/^1\s?s$/, { timeout: 30_000 });
+      await expect(head).toHaveAttribute("aria-expanded", "false");
+      await expect(row.getByTestId("tool-call-name")).not.toBeEmpty();
+      await expect(head).toContainText("echo step 1");
+      if (isEvidenceRun()) await page.screenshot({ path: "test-results/daily-annoyances/long-command-1s.png" });
+      await expect(head).toHaveAttribute("aria-expanded", "true", { timeout: 15_000 });
+      // The command is over, the turn is not: it stays open.
+      await expect(row).toHaveAttribute("data-status", "success", { timeout: 15_000 });
+      await expect(head).toHaveAttribute("aria-expanded", "true");
+      if (isEvidenceRun()) await page.screenshot({ path: "test-results/daily-annoyances/long-command-over.png" });
+      await expect(page.locator('[data-testid="chat-message"]').filter({ hasText: "END of the run." })).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => page.evaluate(() => (window as unknown as { __folds: { open: string }[] }).__folds.map((f) => f.open))).toEqual(["false", "true", "false"]);
+      const [, opened, closed] = await page.evaluate(() => (window as unknown as { __folds: { at: number; says: number }[] }).__folds);
+      // The delay counts from the start of the command, which the row's clock reads too: the row may be drawn a second late.
+      expect(opened!.says, "not before five seconds").toBeGreaterThanOrEqual(4);
+      expect(closed!.at - opened!.at, "not as the command ends: with the turn").toBeGreaterThan(4);
+    } finally {
+      removeCli();
+      await deleteTopic(request, topic.id).catch(() => {});
+    }
+  });
 });
