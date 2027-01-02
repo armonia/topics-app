@@ -196,9 +196,10 @@ describe("the entries are deleted by order of value", () => {
     const doc = parse(text) as W;
     const out: string[] = [];
     if (JSON.stringify(doc.permissions) !== '{"actions":"write"}') out.push("the token can do more than delete caches");
-    if (JSON.stringify(doc.on?.push?.branches) !== '["main"]') out.push("no run on a push to main");
+    // A push to main has a ceiling of jobs at once: the run after the warmer, which starts on each one, covers it.
+    if (doc.on && "push" in doc.on) out.push("takes a machine on every push to main");
     if (!doc.on?.schedule?.length) out.push("no hourly run");
-    for (const file of ["server-rs", "sidecar-smoke", "channels"]) {
+    for (const file of ["server-rs", "sidecar-smoke", "channels", "ci-cache-warm"]) {
       const name = read(`.github/workflows/${file}.yml`).match(/^name: (.*)$/m)![1]!;
       if (!doc.on?.workflow_run?.workflows?.includes(name)) out.push(`no run after ${name}`);
     }
@@ -210,6 +211,18 @@ describe("the entries are deleted by order of value", () => {
   }
   const PRUNE = read(".github/workflows/ci-cache-prune.yml");
   it("the workflow runs the code of main, with one permission", () => expect(workflowGaps(PRUNE)).toEqual([]));
+
+  it("mutation: a run on every push to main, red", () => {
+    const m = PRUNE.replace("  schedule:\n", "  push:\n    branches: [main]\n  schedule:\n");
+    expect(m).not.toBe(PRUNE);
+    expect(workflowGaps(m)).toContain("takes a machine on every push to main");
+  });
+
+  it("mutation: no run after the warmer, red", () => {
+    const m = PRUNE.replace(', "Warm the shared CI caches"', "");
+    expect(m).not.toBe(PRUNE);
+    expect(workflowGaps(m)).toContain("no run after Warm the shared CI caches");
+  });
 
   it("mutation: a second permission, red", () => {
     const m = PRUNE.replace("  actions: write\n", "  actions: write\n  contents: write\n");
