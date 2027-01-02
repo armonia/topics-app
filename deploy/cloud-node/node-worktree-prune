@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs ON the permanent node (as root, hourly, via node-worktree-prune.timer): moves the finished card worktrees of the
-# node's Topics (~topics/.topics/worktrees/*/*) to that user's Trash, which node-disk-guard empties after 14 days.
+# node's Topics (~topics/.topics/worktrees/*/*) to that user's Trash, which node-disk-guard empties after 60 days.
 # 191 topics-app checkouts (29 GB, 131 idle for 7+ days) once kept the disk at 75-80%: the disk guard only drops
 # their node_modules.
 # A worktree goes only when: clean (no changes, no untracked), no process inside, HEAD on a named branch (the branch

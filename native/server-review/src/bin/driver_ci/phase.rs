@@ -638,7 +638,7 @@ async fn answer(call: &str, a: &Value, host: Arc<Host>) -> Result<Value, String>
         "relatedSpecs" => json!(related_specs(Path::new(s(a, "cwd")), &strings(&a["touched"]))),
         "pickEvidence" => {
             let specs: Vec<SpecPick> = parsed(&a["specs"])?;
-            json!(pick_evidence_preview(&*remote, &strings(&a["paths"]), &strings(&a["touched"]), &specs))
+            json!(pick_evidence_preview(&*remote, Path::new(""), &strings(&a["paths"]), &strings(&a["touched"]), &specs))
         }
         "fetchEvidence" | "attachEvidence" => {
             let pictures = CardPictures { board: remote.clone(), pictures: remote.clone(), spawn: remote.clone(), media: PathBuf::from(s(a, "media")) };

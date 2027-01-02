@@ -211,7 +211,75 @@ async fn a_process_is_known_by_its_start_and_a_probe_that_cannot_look_keeps_the_
     assert!(wakes.len() == 1 && wakes[0].contains("the pid now belongs to another one"), "{wakes:?}");
 }
 
-/// The real `ps`: this process is there, a finished one is not.
+/// A machine with a `/proc` of its own, whose clock is corrected by a second at every look:
+/// `ps` tells another start each time for a process that never changed.
+struct Corrected {
+    proc_root: PathBuf,
+    looks: AtomicU32,
+}
+
+impl LocalProbes for Corrected {
+    fn has_launchd(&self) -> bool {
+        false
+    }
+    fn proc_root(&self) -> Option<PathBuf> {
+        Some(self.proc_root.clone())
+    }
+    fn run<'a>(&'a self, _: &'a [&'a str]) -> BoxFuture<'a, Ran> {
+        let second = self.looks.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move { Ran { code: 0, out: format!("S    Sat Dec 26 09:00:{second:02} 2026\n"), err: String::new() } })
+    }
+}
+
+/// @covers LOCALWAIT-02
+#[tokio::test(flavor = "multi_thread")]
+async fn a_correction_of_the_clock_does_not_end_the_wait_for_a_process() {
+    let proc_root = std::env::temp_dir().join(format!("local-waits-proc-{}", std::process::id()));
+    std::fs::create_dir_all(proc_root.join("42")).unwrap();
+    std::fs::create_dir_all(proc_root.join("sys/kernel/random")).unwrap();
+    let boot = |id: &str| std::fs::write(proc_root.join("sys/kernel/random/boot_id"), format!("{id}\n")).unwrap();
+    // A name with a bracket and a space, as `comm` may be.
+    let stat = |state: &str, tick: u32| {
+        let between = "1 42 42 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0";
+        std::fs::write(proc_root.join("42/stat"), format!("42 (a) b (c) {state} {between} {tick} 0 0")).unwrap();
+    };
+    boot("first");
+    for (name, ends, says) in [
+        ("finished", None, "the process has finished (its exit code"),
+        ("a zombie", Some(("Z", 777, "first")), "the process has finished (its exit code"),
+        ("the pid reused", Some(("S", 778, "first")), "the pid now belongs to another one"),
+        ("another boot", Some(("S", 777, "second")), "the pid now belongs to another one"),
+    ] {
+        boot("first");
+        stat("S", 777);
+        let s = Setup::new(Arc::new(Corrected { proc_root: proc_root.clone(), looks: AtomicU32::new(0) }));
+        let (_, happened) = s.create(NewLocalWait { pid: Some(42.0), ..Default::default() }).await.unwrap();
+        assert_eq!(happened, None, "{name}: over at once, and the process is there");
+        for _ in 0..3 {
+            assert!(s.round().await.is_empty(), "{name}: woken while the process runs");
+        }
+        match ends {
+            Some((state, tick, id)) => {
+                stat(state, tick);
+                boot(id);
+            }
+            None => std::fs::remove_file(proc_root.join("42/stat")).unwrap(),
+        }
+        let wakes = s.round().await;
+        assert!(wakes.len() == 1 && wakes[0].contains(says), "{name}: {wakes:?}");
+    }
+
+    // A wait an earlier server left with the time `ps` told: nothing to compare it with.
+    boot("first");
+    stat("S", 777);
+    let s = Setup::new(Arc::new(Corrected { proc_root: proc_root.clone(), looks: AtomicU32::new(0) }));
+    s.create(NewLocalWait { pid: Some(42.0), ..Default::default() }).await.unwrap();
+    s.db.write(|db| db.execute("UPDATE local_waits SET baseline = 'Sat Dec 26 08:59:59 2026'", [])).await.unwrap();
+    assert!(s.round().await.is_empty(), "an old wait ended by the change of server");
+    std::fs::remove_dir_all(&proc_root).unwrap();
+}
+
+/// The real processes of this machine: this one is there, a finished one is not.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_process_is_waited_for_until_it_ends() {

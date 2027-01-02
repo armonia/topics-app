@@ -3,7 +3,6 @@
 //! and within a minute its checkouts and its evidence folder are in the Trash, or
 //! the card says why one stayed. An archived chat's evidence folder takes the same
 //! road (WORKTREE-23): whoever archives a chat tells [`CardCloser::close_chat`].
-//! So do the loose folders of `media/` that the card or chat wrote (`loose_folders.rs`).
 //!
 //! A checkout goes only when the one rule of `saved.rs` finds nothing to lose, with
 //! one fact the timed roads do not have: the card's own chats are over.
@@ -15,23 +14,19 @@ use std::time::{Duration, Instant};
 
 use topics_server_core::chat_evidence::{chat_attachments_dir, chat_evidence_dir, sessions_writing_into};
 use topics_server_core::rusqlite::{self, OptionalExtension};
-use topics_server_core::{js, media_owner, Db};
+use topics_server_core::{js, Db};
 
 use super::card_evidence::{card_attachments_dir, card_evidence_dir, remove_card_evidence};
 use super::chat_evidence::keep_shown_evidence;
 use super::disk::{canonical_text, exists, inside};
 use super::gate::{CleanupGate, CleanupRoad, GateOptions, TrashDoor};
-use super::process_cwds::ProcessRead;
+use super::process_cwds::refuses_to_move;
 use super::runner::{mode_of, subagent_cwds};
 use super::saved::CleanupFolder;
 use crate::ports::{NoteKind, RunnerPorts, StoredRow, WorktreePorts};
 
 /// What tells a chat from a card in the line: a card's id never carries it.
 const CHAT: &str = "chat:";
-fn chat_owner(topic_id: &str) -> String {
-    format!("chat-evidence/{topic_id}")
-}
-
 /// Why a folder stays when the question about the card's turn got no answer.
 const UNANSWERED: &str = "il dispatcher non ha risposto, non si sa se un turno dell'agente è in corso";
 
@@ -75,41 +70,21 @@ struct Line {
 
 pub struct CardCloser {
     host: Arc<dyn RunnerPorts>,
-    pub(super) db: Db,
-    pub(super) data_dir: PathBuf,
+    db: Db,
+    data_dir: PathBuf,
     /// A second root that may still hold evidence folders.
     former_dir: OnceLock<PathBuf>,
-    pub(super) gate: CleanupGate,
-    pub(super) trash: Option<TrashDoor>,
+    gate: CleanupGate,
+    trash: Option<TrashDoor>,
     waits: CloseWaits,
     line: Mutex<Line>,
     more: Condvar,
 }
 
-/// No process list on Windows: each folder is asked whether it can be moved instead.
-fn open_paths(host: &dyn RunnerPorts) -> ProcessRead {
-    if cfg!(windows) { Ok(Vec::new()) } else { host.read_open_paths() }
-}
-
-/// Windows cannot say where a process works, but it refuses to rename a folder
-/// somebody is in: that refusal, asked before anything is touched, is the answer.
-pub(super) fn refuses_to_move(path: &Path) -> Option<String> {
-    if !cfg!(windows) {
-        return None;
-    }
-    let mut probe = path.as_os_str().to_owned();
-    probe.push(".closing");
-    if std::fs::rename(path, &probe).is_err() {
-        return Some("un processo o un file aperto nella cartella".into());
-    }
-    let back = std::fs::rename(&probe, path);
-    back.err().map(|error| format!("la cartella è rimasta come {}: {error}", probe.to_string_lossy()))
-}
-
 impl CardCloser {
     /// `data_dir`: where the evidence folders are.
     pub fn new(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, data_dir: PathBuf, waits: CloseWaits) -> Arc<Self> {
-        let (mode_host, held_host, read_host) = (host.clone(), host.clone(), host.clone());
+        let (mode_host, held_host, read_host, back_host) = (host.clone(), host.clone(), host.clone(), host.clone());
         let trash = host.trash();
         let gate = CleanupGate::new(GateOptions {
             road: CleanupRoad::CardClose,
@@ -121,7 +96,8 @@ impl CardCloser {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: trash.clone(),
-            read_processes: Box::new(move || open_paths(&*read_host)),
+            given_back: Box::new(move |path| back_host.given_back(path)),
+            read_processes: Box::new(move || read_host.read_open_paths()),
             own_ignored: Box::new(move |path, repo| ports.own_ignored(path, Some(repo))),
             clock: js::now_ms,
             report_dir: host.report_dir(),
@@ -137,7 +113,7 @@ impl CardCloser {
     }
 
     /// The current root first: stored paths are rewritten by their tail, and its files are the ones that open.
-    pub(super) fn roots(&self) -> impl Iterator<Item = &Path> {
+    fn roots(&self) -> impl Iterator<Item = &Path> {
         std::iter::once(self.data_dir.as_path()).chain(self.former_dir.get().map(PathBuf::as_path))
     }
 
@@ -154,8 +130,7 @@ impl CardCloser {
     /// The chat was archived: its evidence folder goes. Returns at once and never
     /// fails the archive.
     pub fn close_chat(self: &Arc<Self>, topic_id: &str) {
-        let has_folder = |root: &Path| chat_evidence_dir(root, topic_id).exists() || !media_owner::folders_of(&root.join("media"), &chat_owner(topic_id)).is_empty();
-        if !topic_id.is_empty() && self.roots().any(has_folder) {
+        if !topic_id.is_empty() && self.roots().any(|root| chat_evidence_dir(root, topic_id).exists()) {
             self.queue(&format!("{CHAT}{topic_id}"));
         }
     }
@@ -188,15 +163,6 @@ impl CardCloser {
             }
             for id in ids(chat_evidence_dir(root, "any")) {
                 self.close_chat(&id);
-            }
-            for folder in media_owner::loose_folders(&root.join("media")) {
-                for owner in media_owner::owners(&folder) {
-                    match owner.split_once('/') {
-                        Some(("card-evidence", id)) => self.close(id),
-                        Some(("chat-evidence", id)) => self.close_chat(id),
-                        _ => {}
-                    }
-                }
             }
         }
     }
@@ -265,7 +231,7 @@ impl CardCloser {
     }
 
     /// A read that fails is a card nobody can call closed.
-    pub(super) fn is_closed(&self, task_id: &str) -> bool {
+    fn is_closed(&self, task_id: &str) -> bool {
         let row = self.db.read_blocking(|c| {
             c.query_row("SELECT status, COALESCE(archived, 0) FROM tasks WHERE id = ?", [task_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))).optional()
         });
@@ -292,7 +258,7 @@ impl CardCloser {
     }
 
     /// The sessions of the card's chat and of each attempt's.
-    pub(super) fn chats_of(&self, task_id: &str) -> Result<Vec<String>, String> {
+    fn chats_of(&self, task_id: &str) -> Result<Vec<String>, String> {
         let sql = "SELECT session_key FROM topics WHERE session_key IS NOT NULL AND id IN (
              SELECT assigned_topic_id FROM tasks WHERE id = ?1 UNION SELECT topic_id FROM task_attempts WHERE task_id = ?1)";
         self.db
@@ -301,7 +267,7 @@ impl CardCloser {
     }
 
     /// A terminal, a script or a session at work in the folder.
-    pub(super) fn held(&self, path: &str) -> Option<String> {
+    fn held(&self, path: &str) -> Option<String> {
         let canonical = canonical_text(path);
         let within = |dir: &str| inside(dir, path) || inside(dir, &canonical);
         if subagent_cwds(&self.db).iter().chain(&self.host.live_cwds()).any(|cwd| !cwd.is_empty() && within(cwd)) {
@@ -341,7 +307,7 @@ impl CardCloser {
         let Some(repo) = repo else { return Some("progetto sconosciuto".into()) };
         let path = w.abs_path.as_str();
         let folder = CleanupFolder { id: Some(w.id.clone()), path: path.to_owned(), repo, branch: w.branch_name.clone(), closed_card: Some(task_id.to_owned()) };
-        if let Some(why) = self.held(path).or_else(|| self.gate.unsaved(&folder, false)).or_else(|| refuses_to_move(Path::new(path))) {
+        if let Some(why) = self.held(path).or_else(|| self.gate.unsaved(&folder, false)) {
             return Some(why);
         }
         let said: Mutex<Option<String>> = Mutex::default();
@@ -359,9 +325,9 @@ impl CardCloser {
         }
     }
 
-    pub(super) fn process_inside(&self, path: &str) -> Option<String> {
+    fn process_inside(&self, path: &str) -> Option<String> {
         let canonical = canonical_text(path);
-        match open_paths(&*self.host) {
+        match self.host.read_open_paths() {
             Err(unread) => Some(format!("processi non leggibili: {unread}")),
             Ok(all) => all.iter().find(|p| inside(&p.cwd, path) || inside(&p.cwd, &canonical)).map(|p| {
                 format!("processo nella cartella: {}", if p.command.is_empty() { "senza nome" } else { &p.command })
@@ -374,7 +340,8 @@ impl CardCloser {
     fn remove_evidence(&self, task_id: &str, root: &Path) -> Option<String> {
         let dir = &card_evidence_dir(root, task_id);
         let path = dir.to_string_lossy();
-        let why = self.taken_back(task_id).or_else(|| self.held(&path)).or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
+        let asked = self.host.given_back(dir).or_else(|| self.taken_back(task_id)).or_else(|| self.held(&path));
+        let why = asked.or_else(|| self.process_inside(&path)).or_else(|| refuses_to_move(dir));
         if why.is_some() {
             return why;
         }
@@ -387,7 +354,7 @@ impl CardCloser {
         })
     }
 
-    pub(super) fn is_archived_chat(&self, topic_id: &str) -> bool {
+    fn is_archived_chat(&self, topic_id: &str) -> bool {
         let row = self.db.read_blocking(|c| {
             c.query_row("SELECT COALESCE(archived, 0) FROM topics WHERE id = ?", [topic_id], |r| r.get::<_, i64>(0)).optional()
         });
@@ -428,14 +395,7 @@ impl CardCloser {
         kept.into_iter().next()
     }
 
-    /// The chat's evidence folder and the loose ones it wrote.
     fn clean_chat_under(&self, root: &Path, topic_id: &str) -> Option<String> {
-        let evidence = self.clean_chat_evidence(root, topic_id);
-        let loose = self.clean_loose(root, &chat_owner(topic_id), &|| self.chat_taken_back(topic_id));
-        evidence.or_else(|| loose.into_iter().next().map(|(_, why)| why))
-    }
-
-    fn clean_chat_evidence(&self, root: &Path, topic_id: &str) -> Option<String> {
         let dir = chat_evidence_dir(root, topic_id);
         if !dir.exists() {
             return None;
@@ -487,9 +447,6 @@ impl CardCloser {
         // The evidence outlives a checkout that stayed: whoever picks the work up may need it.
         if kept.is_empty() {
             for root in self.roots() {
-                for (folder, why) in self.clean_loose(root, &format!("card-evidence/{task_id}"), &|| self.taken_back(task_id)) {
-                    kept.push(format!("la cartella `{}` resta: {why}", folder.display()));
-                }
                 let dir = card_evidence_dir(root, task_id);
                 if !dir.exists() {
                     continue;

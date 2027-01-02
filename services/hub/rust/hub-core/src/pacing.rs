@@ -11,7 +11,11 @@ const READ_OPTIONAL: [&str; 2] = ["codex", "muse"];
 const CARRY_MS: f64 = 2.0 * 3_600_000.0;
 pub const MARGIN_HYSTERESIS: f64 = 1.25;
 
+/// Same order as loginOf in src/pacing.mjs: an unpaid invoice (the hub's `billing` record) wins over the login state.
 fn login_of(a: Option<&Value>) -> &'static str {
+    if truthy(get(a, "billing")) {
+        return "pagamento";
+    }
     let s = get(a, "status");
     if js::is_str(s, "error") { "scaduto" } else if js::is_str(s, "off") { "spento" } else { "ok" }
 }
@@ -56,6 +60,10 @@ pub fn build_pace(overview: &Value, now: f64) -> Vec<Obj> {
         }
         for a in accounts {
             let a = Some(a);
+            // Same rule as buildPace in src/pacing.mjs: an account that cannot take work is not capacity.
+            if login_of(a) != "ok" {
+                continue;
+            }
             let week = find_quota(a, "7d");
             let resets = get(week, "resetsAt");
             if week.is_none() || !truthy(resets) || num(resets) * 1000.0 <= now {
@@ -431,6 +439,16 @@ pub fn provider_states(rows: &[Obj], now: f64, overrides: &[Value], conf: &Route
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_says_billing_failed_when_the_account_has_a_billing_record() {
+        let billing = json!({"status": "error", "billing": {"status": "past_due", "invoiceUrl": "https://claude.ai/settings/billing/o?action=pay_overdue_invoice", "since": 1, "checkedAt": 2}});
+        assert_eq!(login_of(Some(&billing)), "pagamento", "billing is checked before status");
+        assert_eq!(login_of(Some(&json!({"billing": null, "status": "error"}))), "scaduto");
+        assert_eq!(login_of(Some(&json!({"billing": null, "status": "off"}))), "spento");
+        assert_eq!(login_of(Some(&json!({"status": "ok"}))), "ok");
+        assert_eq!(login_of(None), "ok");
+    }
 
     #[test]
     fn paced_codex_is_chosen_before_claude_in_background() {

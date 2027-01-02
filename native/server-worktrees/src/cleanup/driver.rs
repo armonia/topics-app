@@ -112,6 +112,7 @@ fn scripted_gate(args: &Value, ports: &StandIn, db: &Db) -> CleanupGate {
         held: Box::new(|| None),
         db: args["db"].as_str().map(|_| db.clone()),
         trash,
+        given_back: Box::new(|_| None),
         read_processes: Box::new(move || {
             let all = || processes.iter().map(|(command, cwd)| ProcessCwd { command: command.clone(), cwd: cwd.clone() }).collect();
             unread.clone().map_or_else(|| Ok(all()), Err)

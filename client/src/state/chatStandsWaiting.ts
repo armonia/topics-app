@@ -5,7 +5,6 @@
  * only by the row that says them.
  */
 import { useMemo } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 import type { CloseState } from '../../../shared/close-state';
 import { useOwnerName } from '../hooks/useOwnerName';
 import { useLocale, useT } from '../hooks/useT';
@@ -22,6 +21,7 @@ import { standingOf } from './chatStanding';
 import { useChatWaits, useWorkPulse } from './chatWaits';
 import { useAgentsAtWork, useChildrenOf } from './childWork';
 import { useCloseState, useCloseStates } from './closeStates';
+import { openTurnTopics } from './openTurns';
 import { useSignalsStore, useTopicBackgroundTasks, useTopicInProgress, useTopicLoading } from './signals';
 
 const openers = new WeakMap<readonly BoardTask[], ReadonlyMap<string, readonly string[]>>();
@@ -82,8 +82,8 @@ export const useAskOfOwner = (topicId: string | undefined): string | null => ask
 function useParkedOnPerson(): string {
   const asked = useAttentionStore((s) => [...s.rows.values()].flatMap((r) => (r.state === 'needs-you' && r.subject.startsWith(TOPIC_SUBJECT_PREFIX) ? [r.subject.slice(TOPIC_SUBJECT_PREFIX.length)] : [])).join(' '));
   const waits = useAgentActionStore((s) => [...s.actions].flatMap(([id, entry]) => (entry.action === 'wait' ? [id] : [])).join(' '));
-  const { live, hydrated } = useSignalsStore(useShallow((s) => ({ live: s.liveStreamTopics, hydrated: s.hydratedStreamTopics })));
-  return [asked, waits.split(' ').filter((id) => live.has(id) || hydrated.has(id)).join(' ')].filter(Boolean).join(' ');
+  const turns = useSignalsStore(openTurnTopics);
+  return [asked, waits.split(' ').filter((id) => turns.has(id)).join(' ')].filter(Boolean).join(' ');
 }
 
 /** The chats whose open turn is parked on the person: they ask, and do not work. */

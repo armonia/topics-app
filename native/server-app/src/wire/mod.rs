@@ -165,6 +165,7 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
         .merge(usage::router(app))
         .merge(voice_call::router(app))
         .merge(worktrees::router(app))
+        .merge(worktrees::gate::removed_folders::router(app))
         .layer(axum::middleware::from_fn(test_surface::route_fault))
         .layer(axum::middleware::from_fn_with_state(app.clone(), request_log::logged))
 }
@@ -212,7 +213,6 @@ pub fn start(app: &Arc<App>) {
     usage::start(app);
     voice_call::start(app);
     worktrees::start(app);
-    worktrees::loose_folders::claim(app);
     // Last: a turn picked up or resumed goes through the chat route, which needs
     // the providers, and a cut child's parent is told by `NativeSubagents`.
     chat_around::start_wakes(app);

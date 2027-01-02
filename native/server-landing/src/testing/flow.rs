@@ -957,6 +957,8 @@ impl FlowChecks for World {
             .map(|c| match answer.as_str() {
                 Some("green") => row_for(c, &[]),
                 Some("red") => row_for(c, std::slice::from_ref(&c.cmd)),
+                Some("cancelled") => self.ci_not_measured(c, "NOT MEASURED: the latest CI run for this commit was cancelled or superseded\nPR: https://github.com/o/r/pull/1\nrun: https://github.com/o/r/actions/runs/2", false),
+                Some("conflict") => self.ci_not_measured(c, "NOT MEASURED: the pull request conflicts with main, so no CI run starts\nPR: https://github.com/o/r/pull/1", false),
                 _ => self.ci_not_measured(c, "deadline", true),
             })
             .collect()))

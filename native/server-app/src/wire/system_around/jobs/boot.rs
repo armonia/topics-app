@@ -1,7 +1,6 @@
 //! The services of the three areas and what Bun does once at boot: the swap
 //! freezer's thaw, the pane repair, the end of a release, and one line for each job left off.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -24,6 +23,7 @@ use topics_server_system_around::processes::probes::capture_with_deadline;
 
 use super::quiet_skip;
 use crate::wire::db::Panes;
+use crate::wire::metering::money::start_times;
 use crate::App;
 
 /// The watchers of the open projects: the files crate asks for this type and
@@ -90,15 +90,6 @@ pub(super) fn install(app: &Arc<App>) {
 fn thaw_what_was_frozen(state_dir: &std::path::Path) {
     let io = FileLedgerIo { path: state_dir.join(".state").join("swap-freeze.json"), log: |line: &str| eprintln!("{line}") };
     let mut ledger = SwapFreezeLedger::new(io);
-    let lstart_of = |pids: &[i64]| -> Option<HashMap<i64, String>> {
-        let list = pids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let answer = capture_with_deadline(&["/bin/ps", "-o", "pid=,lstart=", "-p", &list], 4_000, &[("LC_ALL", "C")])?;
-        let line = |l: &str| {
-            let (pid, start) = l.trim().split_once(char::is_whitespace)?;
-            Some((pid.parse().ok()?, start.trim().to_string()))
-        };
-        Some(answer.text.lines().filter_map(line).collect())
-    };
     let signal = |pid: i64| -> Result<(), String> {
         // 0, 1 and -1 would reach a whole group or init.
         if pid.unsigned_abs() <= 1 {
@@ -110,8 +101,8 @@ fn thaw_what_was_frozen(state_dir: &std::path::Path) {
             _ => Err("gone".into()),
         }
     };
-    ledger.unslow_at_boot(lstart_of, |pid| topics_server_shared::server::low_priority::set_background(pid, false));
-    if let Err(error) = ledger.thaw_at_boot(lstart_of, signal, |line| eprintln!("{line}")) {
+    ledger.unslow_at_boot(start_times, |pid| topics_server_shared::server::low_priority::set_background(pid, false));
+    if let Err(error) = ledger.thaw_at_boot(start_times, signal, |line| eprintln!("{line}")) {
         eprintln!("[freeze] boot thaw failed: {error}");
     }
 }

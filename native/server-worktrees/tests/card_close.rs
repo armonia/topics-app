@@ -406,6 +406,7 @@ fn whoever_enters_after_the_first_answer_still_holds_the_checkout() {
         held: Box::new(|| None),
         db: Some(Db::new(Some(b.base.join("topics.db")), [SOLE_WRITER.to_string()])),
         trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(|_| None),
         read_processes: Box::new(move || match asked.fetch_add(1, Ordering::SeqCst) {
             0 => Ok(Vec::new()),
             _ => Ok(vec![ProcessCwd { command: "zsh".into(), cwd: inside.clone() }]),
@@ -505,175 +506,35 @@ fn a_card_whose_dispatcher_never_answers_says_that_and_nothing_more() {
     b.intact();
 }
 
-/// A turn of `session` that has just started, with one shell call and an answer.
-fn turn(b: &Bench, session: &str, command: &str, said: &str) {
-    let call = json!([{ "name": "Bash", "args": { "command": command }, "result": "ok", "status": "success" }]);
-    let db = Connection::open(b.base.join("topics.db")).expect("db");
-    let sql = "INSERT INTO messages (session_key, role, content, tool_calls, timestamp) VALUES (?1, ?2, ?3, ?4, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))";
-    db.execute(sql, [session, "user", "go", "[]"]).expect("asked");
-    db.execute(sql, [session, "assistant", said, &call.to_string()]).expect("answered");
-    // The file system stamps with a coarser clock than the database.
-    std::thread::sleep(Duration::from_millis(50));
-}
-
-fn until(done: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(60);
-    while !done() && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
-const CHATS: &str = "ALTER TABLE subagents ADD COLUMN parent_session_key TEXT;
-     ALTER TABLE subagents ADD COLUMN adopted_at TEXT;
-     CREATE TABLE messages (session_key TEXT, role TEXT, content TEXT, media TEXT, blocks TEXT, tool_calls TEXT, timestamp TEXT);
-     INSERT INTO topics VALUES ('gone', NULL, NULL, 0, 'kg'), ('other', NULL, NULL, 0, 'ko');";
-
-/// @covers WORKTREE-25
+/// A folder a person has just taken back from Topics' own Trash: the answer comes before
+/// its processes are read, its name is tried or a line is written for it.
 ///
-/// Archiving a chat takes what it wrote in folders of its own: not what it showed
-/// or attached, not what anybody else writes or cites, not what was there before.
+/// @covers WORKTREE-09
 #[test]
-fn an_archived_chat_loses_the_loose_folders_it_wrote_and_nothing_it_showed() {
+fn a_checkout_given_back_is_left_alone_before_anything_is_tried() {
     let b = Bench::new();
-    b.sql(CHATS);
-    let media = b.base.join("data/media");
-    let file = |path: &str| media.join(path);
-    write(&file("older/before.mov"), "from before");
-    write(&file("only-read/theirs.png"), "png");
-    write(&file("older/score.wav"), "from before");
-    std::thread::sleep(Duration::from_millis(1100));
-
-    let m = text(&media);
-    turn(&b, "kg", &format!("render {m}/renders {m}/scratch {m}/shared {m}/cited {m}/older {m}/input {m}/browser; ls {m}/only-read"), &format!("Here: ![cut]({m}/renders/shown.png)"));
-    for path in ["renders/frame.png", "renders/shown.png", "renders/attached.mp4", "renders/notes.md", "scratch/frames/1.png", "shared/a.png", "cited/a.png", "older/new.png", "input/score.wav", "browser/page.png"] {
-        write(&file(path), "x");
+    let (wt, reports, trash) = (text(&b.wt), b.base.join("reports"), b.base.join("trash"));
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (given, read) = (wt.clone(), asked.clone());
+    let gate = CleanupGate::new(GateOptions {
+        road: CleanupRoad::Gc,
+        mode: Box::new(|| GcMode::Saved),
+        held: Box::new(|| None),
+        db: Some(Db::new(Some(b.base.join("topics.db")), [SOLE_WRITER.to_string()])),
+        trash: Some(Arc::new(move |path: &Path| fs::rename(path, &trash).map_err(|e| e.to_string()))),
+        given_back: Box::new(move |path| (text(path) == given).then(|| "a person has it".to_owned())),
+        read_processes: Box::new(move || {
+            read.fetch_add(1, Ordering::SeqCst);
+            Ok(Vec::new())
+        }),
+        own_ignored: Box::new(|_, _| topics_server_worktrees::ports::OwnIgnored::None),
+        clock: topics_server_core::js::now_ms,
+        report_dir: Some(reports.clone()),
+    });
+    let folder = CleanupFolder { path: wt, repo: text(&b.repo), branch: Some("work".into()), id: Some("w".into()), closed_card: Some("t".into()) };
+    for preview in [true, false] {
+        assert_eq!(gate.unsaved(&folder, preview).as_deref(), Some("a person has it"), "preview: {preview}");
     }
-    b.sql(&format!("INSERT INTO task_comments VALUES ('n', 'other-card', 'clip', '{}')", json!([text(&file("renders/attached.mp4"))])));
-    let host = Arc::new(b.host(json!({})));
-    let closer = b.closer(&host);
-    assert_eq!(closer.claim_written("kg"), None);
-
-    turn(&b, "ko", &format!("cp x {m}/theirs/a.png; cp x {m}/shared/b.png; ffmpeg -i {m}/input/score.wav"), &format!("The takes are in {m}/cited/"));
-    write(&file("theirs/a.png"), "x");
-    write(&file("shared/b.png"), "x");
-    assert_eq!(closer.claim_written("ko"), None);
-
-    b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
-    closer.close_chat("gone");
-    until(|| !file("scratch").exists() && !file("renders/frame.png").exists() && !file("older/new.png").exists());
-
-    assert!(!file("scratch").exists(), "a folder nothing is kept of goes whole: {:?}", host.taken());
-    assert!(!file("renders/frame.png").exists());
-    for kept in ["renders/shown.png", "renders/attached.mp4", "renders/notes.md", "theirs/a.png", "shared/a.png", "shared/b.png", "cited/a.png", "input/score.wav", "older/before.mov", "only-read/theirs.png", "browser/page.png"] {
-        assert!(file(kept).exists(), "{kept}");
-    }
-    assert!(!file("older/new.png").exists());
-    assert!(b.base.join("trash/scratch/frames/1.png").exists(), "restorable");
-}
-
-/// @covers WORKTREE-25
-///
-/// The chat of a card writes for the card, and closing the card takes it.
-#[test]
-fn a_closed_card_loses_the_loose_folder_its_chat_wrote() {
-    let b = Bench::new();
-    b.sql(CHATS);
-    b.sql("UPDATE tasks SET status = 'doing'");
-    let folder = b.base.join("data/media/takes");
-    turn(&b, "k", &format!("render {}/1.png", text(&folder)), "done");
-    write(&folder.join("1.png"), "x");
-    let host = Arc::new(b.host(json!({})));
-    let closer = b.closer(&host);
-    assert_eq!(closer.claim_written("k"), None);
-    assert!(folder.join(".topics-owners").exists());
-    b.sql("UPDATE tasks SET status = 'done'");
-    closer.close("t");
-    until(|| !folder.exists());
-    assert!(!folder.exists(), "{:?}", host.taken());
-}
-
-/// @covers WORKTREE-25
-///
-/// What is still to run or to be sent holds what it names; a command job holds
-/// the whole folder, since its script reads files nobody names.
-#[test]
-fn an_archived_chat_keeps_what_scheduled_work_and_waiting_messages_name() {
-    let b = Bench::new();
-    b.sql(CHATS);
-    b.sql(
-        "ALTER TABLE tasks ADD COLUMN bar TEXT;
-         CREATE TABLE scheduled_jobs (action_json TEXT, deleted_at TEXT);
-         CREATE TABLE local_waits (target TEXT);
-         CREATE TABLE waiting_messages (text TEXT, body TEXT);",
-    );
-    let media = b.base.join("data/media");
-    let file = |path: &str| media.join(path);
-    let m = text(&media);
-    turn(&b, "kg", &format!("render {m}/takes {m}/nightly"), "done");
-    let named = ["takes/prompted.png", "takes/watched.log.bin", "takes/bar.png", "takes/queued.png", "takes/queued.mp4"];
-    for path in named.iter().chain(&["takes/frame.png", "nightly/run.sh", "nightly/input.png"]) {
-        write(&file(path), "x");
-    }
-    let db = Connection::open(b.base.join("topics.db")).expect("db");
-    let job = |action: Value| db.execute("INSERT INTO scheduled_jobs (action_json) VALUES (?1)", [action.to_string()]).expect("job");
-    job(json!({ "kind": "agent", "prompt": format!("Compare with {}", text(&file(named[0]))) }));
-    job(json!({ "kind": "command", "argv": ["sh", text(&file("nightly/run.sh"))] }));
-    db.execute("INSERT INTO local_waits VALUES (?1)", [text(&file(named[1]))]).expect("wait");
-    db.execute("UPDATE tasks SET bar = ?1", [format!("Matches {}", text(&file(named[2])))]).expect("bar");
-    db.execute("INSERT INTO waiting_messages VALUES (?1, ?2)", [text(&file(named[3])), json!({ "media": [text(&file(named[4]))] }).to_string()]).expect("queued");
-    let host = Arc::new(b.host(json!({})));
-    let closer = b.closer(&host);
-    assert_eq!(closer.claim_written("kg"), None);
-
-    b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
-    closer.close_chat("gone");
-    until(|| !file("takes/frame.png").exists());
-
-    assert!(!file("takes/frame.png").exists(), "{:?}", host.taken());
-    for kept in named.into_iter().chain(["nightly/run.sh", "nightly/input.png"]) {
-        assert!(file(kept).exists(), "{kept}");
-    }
-}
-
-/// @covers WORKTREE-25
-///
-/// Only what the chat wrote itself leaves: not what it just listed, not what a
-/// person put or changed there, not a folder it cited, not where the record of
-/// owners is cut.
-#[test]
-fn an_archived_chat_takes_only_the_files_it_wrote_itself() {
-    let b = Bench::new();
-    b.sql(CHATS);
-    let media = b.base.join("data/media");
-    let file = |path: &str| media.join(path);
-    let m = text(&media);
-    let host = Arc::new(b.host(json!({})));
-    let closer = b.closer(&host);
-
-    // Somebody else writes while the chat only looks.
-    turn(&b, "kg", &format!("cd /tmp && ls -la {m}/theirs 2>&1 | head; grep -c x {m}/theirs/a.png"), "two files there");
-    write(&file("theirs/a.png"), "x");
-    assert_eq!(closer.claim_written("kg"), None);
-
-    turn(&b, "kg", &format!("cd {m}/takes && ffmpeg -i in.mov f.png; render {m}/finals {m}/torn"), "The masters are in media/finals/");
-    for path in ["takes/frame.png", "takes/retouched.png", "finals/master.mov", "torn/a.png"] {
-        write(&file(path), "x");
-    }
-    assert_eq!(closer.claim_written("kg"), None);
-
-    std::thread::sleep(Duration::from_millis(50));
-    write(&file("takes/by-hand.png"), "a person's");
-    write(&file("takes/retouched.png"), "a person's");
-    let record = file("torn/.topics-owners");
-    let cut = fs::read_to_string(&record).expect("record") + "chat-evidence/oth";
-    write(&record, &cut);
-
-    b.sql("UPDATE topics SET archived = 1 WHERE id = 'gone'");
-    closer.close_chat("gone");
-    until(|| !file("takes/frame.png").exists());
-
-    assert!(!file("takes/frame.png").exists(), "{:?}", host.taken());
-    for kept in ["theirs/a.png", "takes/by-hand.png", "takes/retouched.png", "finals/master.mov", "torn/a.png"] {
-        assert!(file(kept).exists(), "{kept}");
-    }
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "nobody was looked for");
+    assert!(!reports.join("removals.jsonl").exists() && b.wt.exists());
 }

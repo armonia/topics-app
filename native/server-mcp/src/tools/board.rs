@@ -124,6 +124,7 @@ impl Bridge {
         if patch.is_empty() {
             return fail("update_task: provide at least one of 'status', 'priority', 'assignee', 'output_url', 'text', 'description', 'bar', 'source', 'preview_image'");
         }
+        let global = endpoint.is_some();
         let path = endpoint.unwrap_or_else(|| self.task_path(id, ""));
         let leg_ms = self.ports.checks_leg_ms();
         let asked = patch.get("status").and_then(Value::as_str).map(String::from);
@@ -140,7 +141,17 @@ impl Bridge {
         }
         let title = js::field(&body, "text").filter(|t| js::truthy(Some(t))).map_or_else(String::new, |t| format!(" «{}»", js::text(Some(t))));
         let status = or_value(&body, "status", asked.as_deref().unwrap_or("updated"));
-        Ok(format!("task {id} → {status}{title}"))
+        Ok(format!("task {id} → {status}{title}{}", self.idle_parent(&body, global).await))
+    }
+
+    /// What an agent cannot see from a step in Todo: the queue serves no card with a parent, so
+    /// it starts only if the parent is at work. Empty for any other card, or a parent not read.
+    async fn idle_parent(&self, card: &Value, global: bool) -> String {
+        let Some(parent) = js::filled(card, "parentTaskId").filter(|_| js::string(card, "status") == Some("todo")) else { return String::new() };
+        let path = if global { self.global_task(parent) } else { self.task_path(parent, "") };
+        let status = self.get(&path).await.ok().and_then(|read| Some(js::filled(js::field(&read, "task")?, "status")?.to_string()));
+        let Some(status) = status.filter(|status| status != "in_progress") else { return String::new() };
+        format!("\nWARNING: this card will NOT start by itself. The queue never takes a card that has a parent, and its parent {parent} is in {status}, with no agent at work on its steps. To have it run on its own, create it without parent_task_id and put the cards it must wait for in blockedByTaskIds.")
     }
 
     /// The wait before attempt `failures` is repeated.
@@ -184,9 +195,9 @@ impl Bridge {
         let nested = js::filled(args, "parent_task_id").map_or_else(String::new, |p| format!(" (subtask of {p})"));
         let (id, status) = (or_value(&res, "id", "?"), or_value(&res, "status", "backlog"));
         if js::truthy(js::field(&res, "deduped")) {
-            return Ok(format!("deduplicated into existing task {id} [{status}]{nested}: {text}"));
+            return Ok(format!("deduplicated into existing task {id} [{status}]{nested}: {text}{}", self.idle_parent(&res, false).await));
         }
-        Ok(format!("created task {id} [{status}]{nested}: {text}"))
+        Ok(format!("created task {id} [{status}]{nested}: {text}{}", self.idle_parent(&res, false).await))
     }
 
     /// The card, its bar, the answers given to its questions, its steps and its thread.
@@ -195,6 +206,9 @@ impl Bridge {
         let who = js::some(task, "assignedTo").or_else(|| js::some(task, "assigned_to")).filter(|w| js::truthy(Some(w)));
         let who = who.map_or_else(String::new, |w| format!(" @{}", js::text(Some(w))));
         let mut lines = vec![format!("[{}] {} (id={}{who})", t(task, "status"), t(task, "text"), t(task, "id"))];
+        if let Some(project) = js::string(res, "otherProject") {
+            lines.push(format!("On the board of «{project}», another project: from here you can read this card, not change it or comment on it."));
+        }
         let comments = js::array(res, "comments");
         if js::truthy(js::field(task, "archived")) {
             lines.push(format!("ARCHIVED: this card is off the board ({}). Do not update it.", self.ports.archived_sentence(js::field(res, "comments"))));

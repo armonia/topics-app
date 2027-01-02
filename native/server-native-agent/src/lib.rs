@@ -30,6 +30,10 @@ pub mod image_views;
 mod command_text;
 #[path = "../../turn-host/src/chat_procs.rs"]
 pub mod chat_procs;
+#[cfg(unix)]
+#[path = "../../turn-host/src/forced_stop.rs"]
+#[allow(dead_code)]
+mod forced_stop;
 #[path = "../../turn-host/src/find_guard.rs"]
 #[allow(dead_code)]
 mod find_guard;

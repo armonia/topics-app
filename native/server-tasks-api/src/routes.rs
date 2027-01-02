@@ -898,7 +898,7 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
     let requested = body.get("media").map(|m| strings(m).len()).unwrap_or(0);
     let media = filter_media(call, body.get("media").unwrap_or(&Value::Null));
     if requested > 0 && media.as_ref().map_or(0, Vec::len) < requested {
-        return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into your evidence folder under ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
+        return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
     }
     guarded(call, |call| {
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
@@ -1500,7 +1500,7 @@ pub(crate) fn tasks_router(call: &mut Call) -> Routed {
             "GET" => match proven_session(call, &key)? {
                 Ok(session) => match call.get(task_id, Some(&session.project_id))? {
                     Some(got) => ok(got),
-                    None => crate::other_board::answer_missing_card(call, task_id),
+                    None => crate::other_board::read_from_another_board(call, task_id),
                 },
                 Err(refusal) => Ok(Some(refusal)),
             },

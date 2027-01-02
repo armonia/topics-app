@@ -79,7 +79,7 @@ fn serve_local_path<'a>(url: &str, files: Option<&'a dyn LocalFiles>) -> Result<
     let allowed = if files.is_path_allowed(&path) { Some(path.clone()) } else { files.resolve_project_path(&path)? };
     let Some(allowed) = allowed else {
         return Err(format!(
-            "\"{path}\" is outside the paths this server may serve. Local files are shown over http (/api/media), never as file://. Copy it into your evidence folder under ~/.topics/media (an allowed media folder) and open it from there, or open the project it belongs to."
+            "\"{path}\" is outside the paths this server may serve. Local files are shown over http (/api/media), never as file://. Copy it under ~/.topics/media (an allowed media folder) and open it from there, or open the project it belongs to."
         ));
     };
     if !files.exists(&allowed) {

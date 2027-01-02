@@ -227,8 +227,6 @@ const steps: Step[] = [
   { name: "session list", method: "GET", path: s("/tasks") },
   { name: "session list of every board", method: "GET", path: s("/tasks?scope=all&status=backlog") },
   { name: "session card", method: "GET", path: s("/tasks/{agent}") },
-  { name: "session card of another board", method: "GET", path: s("/tasks/{main}") },
-  { name: "session card of another board by short id", method: "GET", path: s("/tasks/{main:8}") },
   { name: "session comment", method: "POST", path: s("/tasks/{agent}/comments"), body: { content: "Done half.", options: ["a", 2, "b"] } },
   { name: "session comment too long", method: "POST", path: s("/tasks/{agent}/comments"), body: { content: "x".repeat(601) } },
   { name: "session comment with a refused file", method: "POST", path: s("/tasks/{agent}/comments"), body: { content: "see", media: ["/etc/x"] } },
@@ -383,6 +381,9 @@ const steps: Step[] = [
   { name: "guest run without the capability", method: "POST", path: "/api/tasks/{agent}/run", guest: "dev-1" },
   { name: "guest stops", method: "POST", path: "/api/tasks/{agent}/stop", guest: "dev-1" },
   { name: "guest without a device", method: "GET", path: b("/tasks"), guest: "" },
+  // Last: they show a whole card, and the ids in it would renumber every case after them.
+  { name: "session card of another board", method: "GET", path: s("/tasks/{main}") },
+  { name: "session card of another board by short id", method: "GET", path: s("/tasks/{main:8}") },
 ];
 
 let driver: ReturnType<typeof startDriver>;

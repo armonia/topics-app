@@ -14,7 +14,7 @@ use topics_server_chat::external::external_sessions::{CensusHost, CensusOptions,
 use topics_server_chat::external::external_sessions_registry::{default_providers, scan_all_external_sessions, SessionProvider};
 use topics_server_chat::ports::{ExternalSession, ScanOptions, SessionProjects};
 use topics_server_claude_code::session::external as claude_external;
-use topics_server_core::rusqlite::{Connection, OptionalExtension};
+use topics_server_core::rusqlite::{self, Connection, OptionalExtension};
 use topics_server_core::{dirs, js};
 use topics_server_fleet::api::commands::Commands;
 use topics_server_prompt::service::PromptService;
@@ -268,27 +268,9 @@ impl Neighbours {
 
     // ---- the card of a worktree ----
 
-    /// `taskOfWorktree`: through the topic, else the latest attempt not discarded.
+    /// `taskOfWorktree`.
     pub fn task_of(&self, worktree: &str) -> Result<Option<TaskRef>, String> {
-        let found = self.read(|c| {
-            let read = |r: &topics_server_core::rusqlite::Row<'_>| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0))
-            };
-            let topic: Option<String> = c.query_row("SELECT id FROM topics WHERE worktree_id = ? LIMIT 1", [worktree], |r| r.get(0)).optional()?;
-            if let Some(topic) = topic {
-                let found = c.query_row("SELECT id, status, archived FROM tasks WHERE assigned_topic_id = ? LIMIT 1", [topic], read).optional()?;
-                if found.is_some() {
-                    return Ok(found);
-                }
-            }
-            c.query_row(
-                "SELECT t.id, t.status, t.archived FROM task_attempts a JOIN tasks t ON t.id = a.task_id \
-                 WHERE a.worktree_id = ? AND a.state <> 'discarded' ORDER BY a.created_at DESC LIMIT 1",
-                [worktree],
-                read,
-            )
-            .optional()
-        })?;
+        let found = self.read(|c| card_row_of(c, worktree))?;
         let Some((task_id, status, archived)) = found else { return Ok(None) };
         let status = match status.as_deref().unwrap_or("todo") {
             "backlog" => TaskStatus::Backlog,
@@ -519,6 +501,26 @@ impl WorktreePorts for Checkouts {
     fn task_of(&self, worktree_id: &str) -> Result<Option<TaskRef>, String> {
         self.0.task_of(worktree_id)
     }
+}
+
+/// Id, status and archived flag of the card of a worktree: through the topic, else
+/// the latest attempt not discarded.
+pub(super) fn card_row_of(c: &Connection, worktree: &str) -> rusqlite::Result<Option<(String, Option<String>, bool)>> {
+    let read = |r: &rusqlite::Row<'_>| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<i64>>(2)?.unwrap_or(0) != 0));
+    let topic: Option<String> = c.query_row("SELECT id FROM topics WHERE worktree_id = ? LIMIT 1", [worktree], |r| r.get(0)).optional()?;
+    if let Some(topic) = topic {
+        let found = c.query_row("SELECT id, status, archived FROM tasks WHERE assigned_topic_id = ? LIMIT 1", [topic], read).optional()?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    c.query_row(
+        "SELECT t.id, t.status, t.archived FROM task_attempts a JOIN tasks t ON t.id = a.task_id \
+         WHERE a.worktree_id = ? AND a.state <> 'discarded' ORDER BY a.created_at DESC LIMIT 1",
+        [worktree],
+        read,
+    )
+    .optional()
 }
 
 /// `killProcessTree`: the whole group, after the grace.

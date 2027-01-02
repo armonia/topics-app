@@ -27,7 +27,7 @@ use topics_server_core::server_jobs::{list_ended_jobs, EndedJob};
 use topics_server_core::{Ctx, Reply};
 use topics_server_fleet::machine::cpu::sum_ticks;
 use topics_server_fleet::machine::host::{cpu_times, memory_bytes};
-use topics_server_metering::machine::fleet::{proc_cwd, process_started_at, responsible_pid, TableProbe};
+use topics_server_metering::machine::fleet::{proc_cwd, Fleet, process_started_at, responsible_pid, TableProbe};
 use topics_server_metering::machine::reaped_cpu::read_child_cpu_seconds;
 use topics_server_prompt::memory_gate::{parse_linux_memory, parse_vm_stat};
 use topics_server_remote_agents::cloud::node::CLOUD_NODE_HOST;
@@ -36,6 +36,7 @@ use topics_server_tasks::api::{ListTasksInput, TaskService};
 use topics_server_tasks::pure::board_base::project_id_for_path;
 
 use super::consumption::Sources;
+use super::project_weight;
 use super::{failed, not_wired};
 use crate::wire::capacity::HeavySlots;
 use crate::wire::metering::money::MoneyServices;
@@ -290,25 +291,67 @@ fn session_of(query: Option<&str>) -> Option<String> {
     topics_server_people::solo::query_value(query, "session")
 }
 
+/// One reading of the tree by `service`, or what is missing to make one. Blocking.
+fn read_tree(app: &Arc<App>, ctx: &Ctx, service: &ConsumptionTreeService, session: Option<&str>) -> Result<ConsumptionTreeAnswer, Option<&'static str>> {
+    let sources = Sources::find(app).map_err(Some)?;
+    let board = app.services.find::<Board>().ok_or(Some("server-tasks::TaskService::list"))?;
+    let wire = app.services.get::<TreeWire>();
+    let local = sources.local_machine();
+    ctx.db
+        .read_blocking(|db| {
+            let consumption = app.services.get::<SessionConsumptionService>();
+            let live = Live { db, ctx, wire: &wire, sources: &sources, local: local.clone(), consumption, board: board.clone() };
+            Ok(service.read(&live, session))
+        })
+        .map_err(|error| {
+            eprintln!("[usage] {error}");
+            None
+        })
+}
+
+/// Reads each project's weight every few minutes, and hands the measured tree to the
+/// view so that opening it shows the processor at once.
+pub(super) fn watch_weights(app: &Arc<App>) {
+    let app = Arc::downgrade(app);
+    tokio::spawn(async move {
+        // Its own window: two tables a minute apart, which no viewer can shorten.
+        let service = Arc::new(ConsumptionTreeService::with_max_window(2 * project_weight::WINDOW.as_millis() as i64));
+        let mut beat = tokio::time::interval(project_weight::rules::EVERY);
+        beat.tick().await;
+        loop {
+            beat.tick().await;
+            let mut measured = None;
+            for first in [true, false] {
+                if !first {
+                    tokio::time::sleep(project_weight::WINDOW).await;
+                }
+                let Some(app) = app.upgrade() else { return };
+                let service = service.clone();
+                measured = tokio::task::spawn_blocking(move || read_tree(&app, &app.ctx.clone(), &service, None).ok()).await.ok().flatten();
+            }
+            let (Some(app), Some(tree)) = (app.upgrade(), measured) else { continue };
+            if let Err(error) = tokio::task::spawn_blocking(move || keep_weights(&app, tree)).await.unwrap_or_else(|e| Err(e.to_string())) {
+                eprintln!("[project-weight] {error}");
+            }
+        }
+    });
+}
+
+fn keep_weights(app: &App, tree: ConsumptionTreeAnswer) -> Result<(), String> {
+    let cores = app.services.find::<Fleet>().ok_or("no fleet")?.cpu_cores();
+    let Some(readings) = project_weight::readings(&tree, cores) else { return Ok(()) };
+    let at = tree.at;
+    app.services.get::<TreeWire>().service.seed(tree);
+    project_weight::tick(&app.services.find::<Board>().ok_or("no board")?, at, &readings)
+}
+
 /// `GET /api/usage/consumption/tree[?session=<key>]`.
 pub(super) async fn answer(app: Option<Arc<App>>, ctx: Ctx, req: Request) -> Response {
     let Some(app) = app else { return Reply::error(503, "Shutting down") };
     let session = session_of(req.uri().query());
-    let asked = tokio::task::spawn_blocking(move || -> Result<ConsumptionTreeAnswer, Option<&'static str>> {
-        let sources = Sources::find(&app).map_err(Some)?;
-        let board = app.services.find::<Board>().ok_or(Some("server-tasks::TaskService::list"))?;
+    let asked = tokio::task::spawn_blocking(move || {
         let wire = app.services.get::<TreeWire>();
-        let local = sources.local_machine();
-        ctx.db
-            .read_blocking(|db| {
-                let consumption = app.services.get::<SessionConsumptionService>();
-                let live = Live { db, ctx: &ctx, wire: &wire, sources: &sources, local: local.clone(), consumption, board: board.clone() };
-                Ok(wire.service.read(&live, session.as_deref()))
-            })
-            .map_err(|error| {
-                eprintln!("[usage] {error}");
-                None
-            })
+        read_tree(&app, &ctx, &wire.service, session.as_deref())
     });
     match asked.await {
         Ok(Ok(answer)) => Reply::json(answer),

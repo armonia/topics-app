@@ -7,6 +7,10 @@
 //! One second after the return the shell also reads, without changing anything, how many surfaces the page's layers
 //! hold, how many of them the system emptied, and whether WebKit says the page is suspended. The calls that answer
 //! are private ones, looked up by name: a system without them writes nothing about them.
+//!
+//! What it read goes to the SERVER LOG, the one the client's own line is in: the stderr of the installed app is
+//! /dev/null. One line for a return, and only for a page that was not drawn or was suspended, or whose pane changed
+//! size right after: the gesture that cures a black page, and the reading then says whether it was black.
 
 use super::*;
 use std::collections::HashMap;
@@ -21,6 +25,13 @@ const CHECK: Duration = Duration::from_secs(1);
 const LAST_ANSWER: Duration = Duration::from_secs(60);
 /// An answer slower than this is written down.
 const SLOW_ANSWER: Duration = Duration::from_millis(700);
+/// How long after the check a change of size is still about this return, and how often it is looked for.
+const WATCH: Duration = Duration::from_secs(14);
+const LOOK: Duration = Duration::from_millis(250);
+/// A pane back where it was within this was moved by a hand.
+const BACK: Duration = Duration::from_secs(5);
+/// A change under this is not one: the returns themselves take `SHRINK_PT` off.
+const RESIZE_PT: f64 = 8.0;
 
 /// How many times each pane was shown or hidden: a late step of an older return does nothing.
 static TURNS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
@@ -67,13 +78,87 @@ pub(crate) fn after_visibility(wv: &tauri::Webview, id: &str, visible: bool) {
     let (wv, id) = (wv.clone(), id.to_string());
     std::thread::spawn(move || {
         std::thread::sleep(CHECK);
-        if on_screen_rect(turn(&id, 0) == mine, last_rect(&id)).is_none() {
+        let place = || on_screen_rect(turn(&id, 0) == mine, last_rect(&id));
+        let Some(start) = place() else { return };
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        let (tell, told) = std::sync::mpsc::channel();
+        let _ = wv.with_webview(move |platform| unsafe {
+            let _ = tell.send(read_drawing(platform.inner() as crate::mac::id));
+        });
+        let Ok(Some(drawing)) = told.recv_timeout(LAST_ANSWER) else {
+            return;
+        };
+        let mut moved = Moved::default();
+        let read = Instant::now();
+        while read.elapsed() < WATCH && turn(&id, 0) == mine {
+            std::thread::sleep(LOOK);
+            // Parked while a divider is dragged: the size that counts is the one it comes back with.
+            if let Some(r) = place() {
+                moved.note(r.2 - start.2, r.3 - start.3, read.elapsed());
+            }
+        }
+        if let Some(line) = log_line(&id, at, &drawing, &moved) {
+            let _ = crate::tray_menu_actions::daemon_exchange(
+                "/api/client-trace",
+                &line,
+                "x-client-id: shell\r\n",
+            );
+        }
+    });
+}
+
+/// What the page held one second after its return. `None` is a system that does not say.
+struct Drawing {
+    /// All of them, the emptied ones, the ones the system may empty.
+    surfaces: Option<(u32, u32, u32)>,
+    suspended: Option<bool>,
+}
+
+/// How far the pane went from the size it had at the check, and whether it also came back.
+#[derive(Default)]
+struct Moved {
+    far: f64,
+    left: Option<Duration>,
+    back: bool,
+}
+
+impl Moved {
+    fn note(&mut self, dw: f64, dh: f64, now: Duration) {
+        let d = dw.abs().max(dh.abs());
+        self.far = self.far.max(d);
+        if self.far < RESIZE_PT {
             return;
         }
-        let _ = wv.with_webview(move |platform| unsafe {
-            log_drawing(platform.inner() as crate::mac::id, &id)
-        });
-    });
+        let left = *self.left.get_or_insert(now);
+        // A hand does not land on the exact point it left.
+        self.back |= d <= self.far / 4.0 && now.saturating_sub(left) <= BACK;
+    }
+}
+
+/// The body of the one line of a return, or `None` when there is nothing to say. No address and no title.
+fn log_line(id: &str, at: u64, drawing: &Drawing, moved: &Moved) -> Option<serde_json::Value> {
+    let blank = drawing
+        .surfaces
+        .is_some_and(|(all, empty, _)| all == 0 || empty > 0);
+    let resized = moved.far >= RESIZE_PT;
+    if !blank && drawing.suspended != Some(true) && !resized {
+        return None;
+    }
+    Some(serde_json::json!({ "events": [{
+        "at": at,
+        "event": "browser page drawing",
+        "fields": {
+            "contextId": id,
+            "surfaces": drawing.surfaces.map(|s| s.0),
+            "empty": drawing.surfaces.map(|s| s.1),
+            "volatile": drawing.surfaces.map(|s| s.2),
+            "suspended": drawing.suspended,
+            "movedPt": if resized { moved.far.round() as u64 } else { 0 },
+            "resizedByHand": moved.back,
+        },
+    }] }))
 }
 
 /// An evaluation wakes a suspended page, and its answer says the page is there to draw the new size: the resize
@@ -204,39 +289,33 @@ impl Surfaces {
 }
 
 /// Main thread. Reads only.
-unsafe fn log_drawing(view: crate::mac::id, id: &str) {
+unsafe fn read_drawing(view: crate::mac::id) -> Option<Drawing> {
     use crate::mac::*;
     if view == nil {
-        return;
+        return None;
     }
     let known: bool = msg_send![view, respondsToSelector: sel!(_isSuspended)];
     let suspended = if known {
         let answer: bool = msg_send![view, _isSuspended];
-        if answer {
-            "yes"
-        } else {
-            "no"
-        }
+        Some(answer)
     } else {
-        "unknown"
+        None
     };
-    let drawing = match Surfaces::find() {
-        Some(mut s) => {
-            let layer: id = msg_send![view, layer];
-            s.count(layer, 0);
-            format!(
-                "surfaces={} empty={} volatile={}",
-                s.all, s.empty, s.volatile
-            )
-        }
-        None => "surfaces=unknown".to_string(),
-    };
-    eprintln!("[browser_return] {id}: {drawing} suspended={suspended}");
+    let surfaces = Surfaces::find().map(|mut s| {
+        let layer: id = msg_send![view, layer];
+        s.count(layer, 0);
+        (s.all, s.empty, s.volatile)
+    });
+    Some(Drawing {
+        surfaces,
+        suspended,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::on_screen_rect;
+    use super::{log_line, on_screen_rect, Drawing, Moved};
+    use std::time::Duration;
 
     #[test]
     fn only_the_pane_still_shown_and_on_screen_is_resized() {
@@ -249,5 +328,76 @@ mod tests {
             None
         );
         assert_eq!(on_screen_rect(true, Some((10.0, 20.0, 800.0, 40.0))), None);
+    }
+
+    const DRAWN: Drawing = Drawing {
+        surfaces: Some((12, 0, 3)),
+        suspended: Some(false),
+    };
+
+    fn moved(steps: &[(f64, u64)]) -> Moved {
+        let mut m = Moved::default();
+        for (width, ms) in steps {
+            m.note(*width, 0.0, Duration::from_millis(*ms));
+        }
+        m
+    }
+
+    #[test]
+    fn a_page_that_is_drawn_and_left_alone_writes_nothing() {
+        // Four points and back are the returns' own.
+        let own = moved(&[(-4.0, 250), (0.0, 500)]);
+        assert_eq!(log_line("pane", 1, &DRAWN, &own), None);
+        let unknown = Drawing {
+            surfaces: None,
+            suspended: None,
+        };
+        assert_eq!(log_line("pane", 1, &unknown, &Moved::default()), None);
+    }
+
+    #[test]
+    fn an_empty_or_suspended_page_writes_one_line() {
+        let emptied = Drawing {
+            surfaces: Some((12, 5, 3)),
+            suspended: Some(false),
+        };
+        assert_eq!(
+            log_line("pane", 7, &emptied, &Moved::default()),
+            Some(serde_json::json!({ "events": [{
+                "at": 7,
+                "event": "browser page drawing",
+                "fields": {
+                    "contextId": "pane", "surfaces": 12, "empty": 5, "volatile": 3,
+                    "suspended": false, "movedPt": 0, "resizedByHand": false,
+                },
+            }] }))
+        );
+        let undrawn = Drawing {
+            surfaces: Some((0, 0, 0)),
+            suspended: None,
+        };
+        assert!(log_line("pane", 7, &undrawn, &Moved::default()).is_some());
+        let suspended = Drawing {
+            suspended: Some(true),
+            ..DRAWN
+        };
+        assert!(log_line("pane", 7, &suspended, &Moved::default()).is_some());
+    }
+
+    #[test]
+    fn a_resize_right_after_says_whether_it_came_back() {
+        let said = |steps: &[(f64, u64)]| {
+            let line = log_line("pane", 7, &DRAWN, &moved(steps)).expect("a line");
+            let fields = &line["events"][0]["fields"];
+            (
+                fields["movedPt"].as_u64(),
+                fields["resizedByHand"].as_bool(),
+            )
+        };
+        assert_eq!(said(&[(200.0, 1_000)]), (Some(200), Some(false)));
+        let hand = [(90.0, 1_000), (200.0, 1_250), (10.0, 3_000)];
+        assert_eq!(said(&hand), (Some(200), Some(true)));
+        let late = [(200.0, 1_000), (0.0, 9_000)];
+        assert_eq!(said(&late), (Some(200), Some(false)));
     }
 }

@@ -190,12 +190,17 @@ What a chat said SHALL be cleaned as in the column (`cleanPreviewText`): no Mark
 
 ### Requirement: HUBBR-08 — The machine's Processes
 
-Where the hub is part of the installation, Sistema in the Topics menu and the command palette SHALL open «Processi», a view of the whole machine that takes the place of «Questo computer» (what that level said about this window, open tabs, archived and the health list, moves under Prestazioni). The view SHALL show the Mac (CPU, memory, swap, GPU and network of the machine, then, behind a fold, the processes by memory with memory, GPU and network for each, and the CPU of the processes the hub measures), the PC (asleep, on or working, with the hub's reasons, its measures and its heavy programs), the hub's services (state, memory, port; the stopped ones first, the ones switched off on purpose counted, not listed) and the Claude proxy's log. A number the hub did not measure SHALL be a dash, never 0. The only command SHALL be «Ferma» on a running project script started by Topics, with the project's name and the script's port; no row of an app, a service, a session or the system SHALL carry a stop or a restart. Without the hub the row and the palette entry SHALL not exist.
+Where the hub is part of the installation, Sistema in the Topics menu and the command palette SHALL open «Processi», a view of the whole machine that takes the place of «Questo computer» (what that level said about this window, open tabs, archived and the health list, moves under Prestazioni). The view SHALL show the Mac (CPU, memory, swap, GPU and network of the machine, then, behind a fold, the processes by memory with memory, CPU, GPU and network for each; the CPU is the one of the hub's census, and of its heaviest processes only where the census of an older hub carries none), the PC (asleep, on or working, with the hub's reasons, its measures and its heavy programs), the hub's services (state, memory, port; the stopped ones first, the ones switched off on purpose counted, not listed) and the Claude proxy's log. A number the hub did not measure SHALL be a dash, never 0. The only command SHALL be «Ferma» on a running project script started by Topics, with the project's name and the script's port; no row of an app, a service, a session or the system SHALL carry a stop or a restart. Without the hub the row and the palette entry SHALL not exist.
 
 #### Scenario: GPU and network per process
 - **GIVEN** a hub whose census measures GPU and network for some processes and not for one
 - **WHEN** «Processi» opens
 - **THEN** each measured row SHALL show its GPU and its network, the other SHALL show a dash, and only the row of the running project script SHALL carry «Ferma»
+
+#### Scenario: The CPU of every row
+- **GIVEN** a census that carries a CPU for one unit, 0 for another and null for a third
+- **WHEN** «Processi» opens
+- **THEN** the first two SHALL show their figure and the third a dash, whatever the hub's heaviest processes say
 
 #### Scenario: No hub
 - **GIVEN** nobody answers on the hub's address
@@ -423,6 +428,8 @@ A machine that takes the load (the PC) SHALL be able to show, full screen on its
 - **GIVEN** a loaded Windows machine whose PowerShell takes more than ten seconds to start
 - **WHEN** the page reads the programs for the first time
 - **THEN** the reading SHALL be waited for, up to thirty seconds, and one that still does not come SHALL leave the last list with the time it was read at, never an empty list
+- **AND** before that the same reading SHALL be asked of a PowerShell of its own, which ends after it; where a first answer never came, every reading SHALL be made that way until the server restarts
+- **AND** when that one does not answer either, the requests of the next five minutes SHALL get their answer at once, with no new PowerShell
 
 #### Scenario: The sleep keeper's own file, on the PC's ultrawide monitor
 - **GIVEN** the screen file exactly as the keeper writes it (`sospendeAlle` in epoch milliseconds) and a 3440x1440 screen

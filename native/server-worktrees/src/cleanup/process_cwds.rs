@@ -2,9 +2,11 @@
 //! read. An `Err` is a list that could not be read, or is known to be partial,
 //! and names who made it so. It is never "nobody": the caller deletes folders.
 //!
-//! Linux reads `/proc/<pid>/cwd`, macOS one `lsof -d cwd` checked against `ps`,
-//! Windows cannot say. Without root the system hides the directory of other
-//! users' processes: they are always there, so they do not make a read partial.
+//! Linux reads `/proc/<pid>/cwd`, macOS one `lsof -d cwd` checked against `ps`.
+//! Windows cannot say, so nobody is listed and the folder answers for itself,
+//! right before it goes: [`refuses_to_move`]. Without root the system hides the
+//! directory of other users' processes: they are always there, so they do not
+//! make a read partial.
 
 #[cfg(all(unix, not(target_os = "linux")))]
 use std::collections::HashMap;
@@ -282,8 +284,8 @@ fn read_machine(files: bool) -> ProcessRead {
     }
     #[cfg(not(unix))]
     {
-        let _ = (Path::new(""), files);
-        Err("Windows".into())
+        let _ = files;
+        Ok(Vec::new())
     }
 }
 
@@ -298,6 +300,24 @@ pub fn read_open_paths() -> ProcessRead {
     read_machine(true)
 }
 
+/// Windows cannot say where a process works, but it refuses to rename a folder
+/// somebody is in: that refusal, asked before anything is touched, is the answer.
+pub(super) fn refuses_to_move(path: &Path) -> Option<String> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let mut probe = path.as_os_str().to_owned();
+    probe.push(".closing");
+    match std::fs::rename(path, &probe) {
+        Ok(()) => {}
+        // A row whose folder is already gone: nobody can be in it.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some("un processo o un file aperto nella cartella".into()),
+    }
+    let back = std::fs::rename(&probe, path);
+    back.err().map(|error| format!("la cartella è rimasta come {}: {error}", probe.to_string_lossy()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,6 +326,20 @@ mod tests {
     fn lsof_names_are_decoded_and_a_directory_with_no_path_is_left_out() {
         let read = parse_lsof_cwds("p7\ncpython3\nfcwd\nn/tmp/caff\\xc3\\xa8\np8\ncx\nfcwd\nnunknown\n");
         assert_eq!(read, vec![(7, ProcessCwd { command: "python3".into(), cwd: "/tmp/caffè".into() })]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_is_gone_or_free_does_not_refuse() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let folder = dir.path().join("w");
+        assert_eq!(refuses_to_move(&folder), None, "gone");
+        std::fs::create_dir(&folder).unwrap();
+        let open = std::fs::File::create(folder.join("a.txt")).unwrap();
+        assert!(refuses_to_move(&folder).is_some(), "a file of it is open");
+        drop(open);
+        assert_eq!(refuses_to_move(&folder), None, "free");
+        assert!(folder.join("a.txt").exists(), "back where it was");
     }
 
     #[cfg(target_os = "linux")]

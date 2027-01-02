@@ -46,7 +46,7 @@ fn fake(hang: &'static str, answers: Value) -> (Bridge, Arc<Mutex<Vec<String>>>)
             "base_url_of" | "token_of" => json!("x"),
             "now_ms" => answers["now"].clone(),
             "set_dispatch_state" | "release_and_emit" | "deliver_to_review_by_system" => card,
-            "plant_branch" => json!({ "planted": true, "commit": "c", "commitCount": 1 }),
+            "plant_branch" => json!({ "planted": true, "commit": "c", "commitCount": answers["commits"].as_i64().unwrap_or(1) }),
             "fetch_bundle" => json!([1]),
             "read_run" => answers["report"].clone(),
             _ => Value::Null,
@@ -62,6 +62,14 @@ fn called(calls: &Arc<Mutex<Vec<String>>>, prefix: &str) -> bool {
 
 fn delivery() -> Value {
     json!({ "now": 0, "report": { "status": "review", "deliveryBranch": "b", "deliveryCommit": "c", "comments": [] } })
+}
+
+/// An empty branch, and the closing words of the session.
+fn empty_delivery(words: &str) -> Value {
+    let mut answers = delivery();
+    answers["commits"] = json!(0);
+    answers["report"]["comments"] = json!([{ "id": "1", "author": "agent", "kind": "delivery", "content": words }]);
+    answers
 }
 
 /// A lane with its slot already on the node.
@@ -112,5 +120,56 @@ fn a_node_that_never_answers_the_reattach_keeps_the_run_for_a_while() {
         let lane = RemoteNodeLane::new(Rc::new(bridge));
         let card = json!({ "id": "t", "projectId": "p", "status": "in_progress", "machineId": "m" });
         assert_eq!(lane.queue_after_restart(&card).await, Some(AfterRestart::Waiting));
+    });
+}
+
+/// The delivery of card 33d74061, 25/12/2026, which sat in review for a week.
+const WAITING_DELIVERY: &str = "Il conflitto con `main` è risolto, ma non c'è codice nuovo da consegnare: il ramo `claude/card-33d74061-547a-e5vb7z` ora coincide con `main` (`5e5eaa1`). La migrazione non è partita, perché la nuova UI non è ancora in `main`.
+
+**Per la board**
+- **Consegna vuota:** se per la review serve una differenza rispetto a `main`, qui non la troverà. La card va rimessa in attesa.
+- **PR #338:** la bozza aperta dalla board punta ancora al ramo vecchio. Si può chiudere, perché non contiene niente che manchi a `main`.";
+
+/// @covers KANBAN-CLOUD-WAIT-01
+#[test]
+fn an_empty_branch_whose_delivery_asks_to_wait_goes_back_to_waiting() {
+    run(async {
+        let (bridge, calls) = fake("", empty_delivery(WAITING_DELIVERY));
+        reattached(&bridge).await.poll().await;
+        let waits = calls.lock().map(|log| log.iter().filter(|c| c.starts_with("defer_wait")).cloned().collect::<Vec<_>>()).unwrap_or_default();
+        assert_eq!(waits.len(), 1);
+        assert!(waits[0].contains("la nuova UI non è ancora in `main`"), "{}", waits[0]);
+        assert!(called(&calls, "set_delivery_branch") && called(&calls, "close_node_run"));
+        // Recorded, the commit of main would close the card as landed when it wakes.
+        assert!(!called(&calls, "record_delivery") && !called(&calls, "deliver_to_review_by_system"));
+    });
+}
+
+/// @covers KANBAN-CLOUD-WAIT-01
+#[test]
+fn an_empty_branch_with_a_result_to_read_goes_to_review() {
+    for words in [
+        "**Cosa e perché** Analisi: il consumo viene dal ciclo delle anteprime, nessun codice da cambiare.",
+        "La cura è già su main: la card non va rimessa in attesa.",
+        "Niente da fare qui. La card va chiusa, oppure va rimessa in attesa.",
+    ] {
+        run(async {
+            let (bridge, calls) = fake("", empty_delivery(words));
+            reattached(&bridge).await.poll().await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(called(&calls, "deliver_to_review_by_system") && !called(&calls, "defer_wait"), "{words}");
+        });
+    }
+}
+
+#[test]
+fn a_branch_with_commits_goes_to_review_whatever_it_says() {
+    run(async {
+        let mut answers = empty_delivery(WAITING_DELIVERY);
+        answers["commits"] = json!(2);
+        let (bridge, calls) = fake("", answers);
+        reattached(&bridge).await.poll().await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(called(&calls, "deliver_to_review_by_system") && !called(&calls, "defer_wait"));
     });
 }

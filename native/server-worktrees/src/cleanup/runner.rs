@@ -20,6 +20,7 @@ use super::leftover_branches::{LeftoverBranch, LeftoverPass};
 use super::holders::{Seen, LIVE_SESSION_REASON};
 use super::notice::{abandon_notice_from_repo, Delivery, TaskFate};
 use super::passes::*;
+use super::process_cwds::refuses_to_move;
 use super::pin::*;
 use super::residue::commit_worktree_residue;
 use super::root_gc::{RootAction, RootClass, RootPlanEntry, RootVerdict};
@@ -147,7 +148,7 @@ impl GcRunner {
     }
 
     pub fn with_clock(host: Arc<dyn RunnerPorts>, ports: Arc<dyn WorktreePorts>, db: Db, clock: fn() -> i64) -> Self {
-        let (read_host, mode_host, held_host) = (host.clone(), host.clone(), host.clone());
+        let (read_host, mode_host, held_host, back_host) = (host.clone(), host.clone(), host.clone(), host.clone());
         let own = ports.clone();
         let gate = CleanupGate::new(GateOptions {
             road: CleanupRoad::Gc,
@@ -155,6 +156,7 @@ impl GcRunner {
             held: Box::new(move || held_host.settings().held),
             db: Some(db.clone()),
             trash: host.trash(),
+            given_back: Box::new(move |path| back_host.given_back(path)),
             read_processes: Box::new(move || read_host.read_open_paths()),
             own_ignored: Box::new(move |path, repo| own.own_ignored(path, Some(repo))),
             clock,
@@ -166,7 +168,7 @@ impl GcRunner {
             db,
             gate,
             clock,
-            slim_skip: parse_slim_skip(process_env("TOPICS_WORKTREE_SLIM_SKIP").as_deref()),
+            slim_skip: slim_skip(&process_env),
             locked_by_others: Mutex::default(),
             holders: Mutex::default(),
             failed: Mutex::default(),
@@ -194,14 +196,14 @@ impl GcRunner {
     }
 
     /// `is_busy_inside`, or any other process of the machine works there, read
-    /// now: what a person moving a folder by hand is asked. Windows cannot say and
+    /// now: what a person moving a folder by hand is asked. Windows lists nobody and
     /// refuses by itself to move a folder somebody is in.
     pub fn is_held_inside(&self, path: &str) -> bool {
         if self.is_busy_inside(path) {
             return true;
         }
         self.refresh_holders();
-        lock(&self.holders).process_inside(path).unwrap_or(!cfg!(windows))
+        lock(&self.holders).process_inside(path).unwrap_or(true)
     }
 
     pub fn is_task_active(&self, worktree_id: &str) -> Result<bool, String> {
@@ -313,7 +315,7 @@ impl GcRunner {
     fn held_now(&self, path: &str, row_id: Option<&str>) -> Option<String> {
         self.held(path, row_id).or_else(|| {
             self.refresh_holders();
-            self.held(path, row_id)
+            self.held(path, row_id).or_else(|| refuses_to_move(Path::new(path)))
         })
     }
 
@@ -388,10 +390,11 @@ impl GcRunner {
             failed.remove(id);
             return done;
         }
+        let why = done.as_ref().err().map(|error| format!(" ({error})")).unwrap_or_default();
         let entry = failed.entry(id.to_owned()).or_insert((0, 0));
         *entry = (entry.0 + 1, (self.clock)());
         if entry.0 == MAX_FAILED_PASSES {
-            self.host.warn(&format!("[worktree-gc] {id}: {MAX_FAILED_PASSES} passes failed in a row, left alone for {} h", FAILED_PASS_REST_MS / HOUR_MS));
+            self.host.warn(&format!("[worktree-gc] {id}: {MAX_FAILED_PASSES} passes failed in a row{why}, left alone for {} h", FAILED_PASS_REST_MS / HOUR_MS));
         }
         done
     }
@@ -448,7 +451,23 @@ impl GcRunner {
     fn pin_row(&self, wt: &GcWorktree) -> Result<bool, String> {
         let Some(repo) = self.repo_of(&wt.project_id).filter(|_| wt.mode == Mode::Branch) else { return Ok(true) };
         let name = self.ports.task_of(&wt.id)?.map_or_else(|| format!("wt-{}", wt.id), |t| t.task_id);
-        Ok(pin_before_free(&*self.ports, wt, &repo, &name))
+        let pinned = pin_before_free(&*self.ports, wt, &repo, &name);
+        if !pinned {
+            self.stays(wt, "i suoi commit non si sono potuti archiviare");
+        }
+        Ok(pinned)
+    }
+
+    /// The folder stays: why, in the log and in the report.
+    fn stays(&self, wt: &GcWorktree, why: &str) {
+        self.gate.keep(&wt.abs_path, why);
+        self.host.log(&format!("[worktree-gc] {} stays: {why}", wt.abs_path));
+    }
+
+    /// `pin_row` would refuse the folder: known before the gate clears it to go.
+    fn detached_work(&self, wt: &GcWorktree) -> Option<String> {
+        let repo = self.repo_of(&wt.project_id).filter(|_| wt.mode == Mode::Branch)?;
+        detached_work(&*self.ports, wt, &repo)
     }
 
     fn teardown_preview_of(&self, worktree_id: &str) {
@@ -683,7 +702,11 @@ impl CleanupPorts for PassHost<'_> {
     }
     fn held_now(&self, wt: &GcWorktree) -> Option<String> {
         if self.preview {
-            return self.runner.held_as_read(&wt.id, &wt.abs_path);
+            return self.runner.held_as_read(&wt.id, &wt.abs_path).or_else(|| self.runner.detached_work(wt));
+        }
+        if let Some(why) = self.runner.detached_work(wt) {
+            self.runner.stays(wt, &why);
+            return Some(why);
         }
         self.runner.held_or_unsaved(&wt.id, &wt.abs_path)
     }

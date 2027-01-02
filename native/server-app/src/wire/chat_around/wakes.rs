@@ -443,27 +443,49 @@ fn check_in(app: Weak<App>, session: String) -> PortFuture<'static, ()> {
     })
 }
 
+/// The judge of a finished turn: one short answer of a small model, on the provider of the chat.
+pub(super) async fn ask_judge(app: &App, topic_id: &str, purpose: &str, prompt: &str) -> Result<String, String> {
+    let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
+    let id = topic_id.to_string();
+    let pinned = read(app, "provider of a chat", move |db| Ok(db.query_row("SELECT provider FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional()?))
+        .flatten()
+        .flatten();
+    let provider = pinned.as_deref().and_then(|name| registry.try_get(Some(name))).or_else(|| registry.try_get(None)).ok_or("no provider")?;
+    let options = topics_server_providers::CompletionOptions {
+        model: rules::goal_judge_model(provider.name()).map(str::to_string),
+        purpose: Some(purpose.into()),
+        ..Default::default()
+    };
+    let message = topics_server_providers::ChatMessage { role: topics_server_providers::ChatRole::User, content: prompt.to_string() };
+    let answer = provider.complete(vec![message], options).await.map_err(|e| e.to_string())?;
+    match answer.error {
+        Some(error) => Err(error),
+        None => Ok(answer.content),
+    }
+}
+
+/// The agent's last words, past the lines the server writes in its name.
+pub(super) fn last_assistant_words(app: &App, session_key: &str) -> Result<Option<String>, String> {
+    let key = session_key.to_string();
+    let found = blocking(|| {
+        app.ctx.db.read_blocking(move |db| {
+            for row in rows_back(db, &MessageColumns, &key, None) {
+                let row = row?;
+                if row.role == "assistant" && !has_machine_mark(row.decoded.as_ref()) {
+                    return Ok(row.content);
+                }
+            }
+            Ok(None)
+        })
+    });
+    found.map_err(|e| e.to_string())
+}
+
 impl GoalHost for GoalWorld {
     fn judge<'a>(&'a self, prompt: &'a str, turn: &'a TurnEnd) -> PortFuture<'a, Result<String, String>> {
         Box::pin(async move {
             let app = self.app.upgrade().ok_or("the server is stopping")?;
-            let registry = app.services.find::<Registry>().ok_or("not wired: server-providers::Registry")?;
-            let id = turn.topic_id.clone();
-            let pinned = read(&app, "provider of a chat", move |db| Ok(db.query_row("SELECT provider FROM topics WHERE id = ?", [id], |r| r.get::<_, Option<String>>(0)).optional()?))
-                .flatten()
-                .flatten();
-            let provider = pinned.as_deref().and_then(|name| registry.try_get(Some(name))).or_else(|| registry.try_get(None)).ok_or("no provider")?;
-            let options = topics_server_providers::CompletionOptions {
-                model: rules::goal_judge_model(provider.name()).map(str::to_string),
-                purpose: Some("goal-judge".into()),
-                ..Default::default()
-            };
-            let message = topics_server_providers::ChatMessage { role: topics_server_providers::ChatRole::User, content: prompt.to_string() };
-            let answer = provider.complete(vec![message], options).await.map_err(|e| e.to_string())?;
-            match answer.error {
-                Some(error) => Err(error),
-                None => Ok(answer.content),
-            }
+            ask_judge(&app, &turn.topic_id, "goal-judge", prompt).await
         })
     }
 
@@ -522,6 +544,10 @@ impl GoalHost for GoalWorld {
             || server_waits(&app, session_key) == "wake-queued"
     }
 
+    fn declared_wait(&self, session_key: &str) -> bool {
+        self.app.upgrade().is_some_and(|app| server_waits(&app, session_key) == "running")
+    }
+
     fn gate_allows(&self, topic_id: &str) -> bool {
         self.app.upgrade().is_some_and(|app| paused_project_of_topic(&app, topic_id).is_none())
     }
@@ -562,20 +588,7 @@ impl GoalHost for GoalWorld {
     }
 
     fn last_assistant_words(&self, session_key: &str) -> Result<Option<String>, String> {
-        let app = self.app.upgrade().ok_or("the server is stopping")?;
-        let key = session_key.to_string();
-        let found = blocking(|| {
-            app.ctx.db.read_blocking(move |db| {
-                for row in rows_back(db, &MessageColumns, &key, None) {
-                    let row = row?;
-                    if row.role == "assistant" && !has_machine_mark(row.decoded.as_ref()) {
-                        return Ok(row.content);
-                    }
-                }
-                Ok(None)
-            })
-        });
-        found.map_err(|e| e.to_string())
+        last_assistant_words(&*self.app.upgrade().ok_or("the server is stopping")?, session_key)
     }
 
     fn has_open_question(&self, session_key: &str) -> bool {
@@ -850,8 +863,11 @@ mod tests {
         sql(&app, "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'now', 'now');
             INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('w', 'topic:t', 'pid', '42', '2999-01-01T00:00:00.000Z', 'now');").await;
         assert_eq!(server_waits(&app, "topic:t"), "running");
+        let world = GoalWorld { app: Arc::downgrade(&app), timers: Arc::default(), next: AtomicU64::new(0) };
+        assert!(world.declared_wait("topic:t") && !world.declared_wait("topic:other"));
         sql(&app, "UPDATE local_waits SET state = 'matched', wake_state = 'pending';").await;
         assert_eq!(server_waits(&app, "topic:t"), "wake-queued");
+        assert!(!world.declared_wait("topic:t"), "the wait is over, its wake is on the way");
         // The message is in the chat already: only the mark of its delivery is missing.
         sql(&app, "INSERT INTO messages (id, session_key, role, content, timestamp, client_message_id) VALUES ('m', 'topic:t', 'user', 'x', 'now', 'mail-wait:w');").await;
         assert_eq!(server_waits(&app, "topic:t"), "none");

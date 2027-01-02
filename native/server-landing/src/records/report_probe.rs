@@ -498,6 +498,24 @@ fn never_published(runner: &dyn Runner, root: &str, sha: &str) -> bool {
     })
 }
 
+/// A named branch that only this machine has, with the repository that holds it, in the
+/// folders the card works in. Nothing is said when the card's own checkout `own` has work
+/// of its own, when it holds the branch itself, or when git or GitHub do not answer.
+pub(super) fn unpublished_branch(runner: &dyn Runner, own: &str, work_dirs: &[String], names: &[String]) -> Option<(String, String)> {
+    if off_default_branch(runner, own, "HEAD").is_some() {
+        return None;
+    }
+    let tip = |root: &str, name: &str| match git(runner, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{name}")], GIT_LOOKUP_TIMEOUT, root) {
+        Git::Out(sha) => Some(sha.trim().to_string()),
+        _ => None,
+    };
+    let hidden = |root: &str, name: &str| {
+        tip(root, name).is_some_and(|sha| tip(own, name).is_none() && off_default_branch(runner, root, &sha).is_some() && never_published(runner, root, &sha))
+    };
+    let held = work_dirs.iter().flat_map(|root| names.iter().map(move |name| (root, name)));
+    held.into_iter().find(|(root, name)| hidden(root, name)).map(|(root, name)| (name.clone(), display_root(root, &home_dir())))
+}
+
 /// Only an ignore rule whose last segment is the cited name counts, and the
 /// folder has to exist.
 fn ignored_by_name(runner: &dyn Runner, root: &str, citation: &str) -> bool {

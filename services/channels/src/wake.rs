@@ -277,6 +277,57 @@ pub fn wakes_in(messages: &Value) -> Vec<Wake> {
     out
 }
 
+/// A round Topics opens by itself when a check at the end of a turn sends the agent back to work (`hook-nudge`, `goal-nudge`).
+struct Nudge {
+    at: i64,
+    /// Until when its answer worked, `None` while in flight.
+    until: Option<i64>,
+    from: Opened,
+}
+
+/// What opened the conversation the nudge goes on with.
+enum Opened {
+    Turn(i64),
+    Work(Vec<String>),
+}
+
+/// The nudges among the last messages of a chat. One that goes on with a message a person wrote in Topics is not here: that
+/// conversation has no chat to answer to.
+fn nudges_in(messages: &Value) -> Vec<Nudge> {
+    let rows = messages["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let has = |m: &Value, kinds: &[&str]| m["blocks"].as_array().is_some_and(|bs| bs.iter().any(|b| b["kind"].as_str().is_some_and(|k| kinds.contains(&k))));
+    let nudge = |m: &Value| m["role"] == "user" && has(m, &["hook-nudge", "goal-nudge"]);
+    let parent = |m: &Value| m["parentId"].as_str().and_then(|p| rows.iter().find(|r| r["id"] == p));
+    let opened = |m: &Value| {
+        // each step goes to an older row, so the number of rows is a bound even on a broken chain
+        let mut row = parent(m)?;
+        for _ in 0..rows.len() {
+            if row["role"] != "user" || nudge(row) {
+                row = parent(row)?;
+                continue;
+            }
+            if let Some(id) = row["clientMessageId"].as_str().and_then(|c| c.strip_prefix("channels-turn-")).and_then(|c| c.split('-').next()).and_then(|n| n.parse().ok()) {
+                return Some(Opened::Turn(id));
+            }
+            let blocks = row["blocks"].as_array()?;
+            let agents = blocks.iter().filter(|b| b["kind"] == "subagent-result").flat_map(|b| b["results"].as_array().into_iter().flatten()).map(|r| &r["agentId"]);
+            let refs: Vec<String> = blocks.iter().filter(|b| b["kind"] == "process-exit").map(|b| &b["processId"]).chain(agents).filter_map(Value::as_str).map(str::to_string).collect();
+            return (!refs.is_empty()).then_some(Opened::Work(refs));
+        }
+        None
+    };
+    rows.iter()
+        .filter(|m| nudge(m))
+        .filter_map(|m| {
+            let (at, from) = (instant(&m["timestamp"])?, opened(m)?);
+            let answer = rows.iter().rev().find(|c| c["role"] == "assistant" && c["parentId"] == m["id"]);
+            // an answer that ended badly counts too: what it launched is running all the same
+            let until = answer.filter(|c| c["endReason"].as_str().is_some_and(|e| !e.is_empty())).map(|c| instant(&c["timestamp"]).unwrap_or(at) + c["latencyMs"].as_i64().unwrap_or(0) + 10_000);
+            Some(Nudge { at, until, from })
+        })
+        .collect()
+}
+
 /// I risvegli che possono riguardare questo lavoro: lo citano, arrivano dopo la sua partenza e dopo il risveglio già letto
 /// (`wake_msg`). Un agente torna con lo stesso id a ogni incarico in più (`send_to_agent`): senza l'ora, il risveglio
 /// dell'incarico di prima, già consegnato, chiudeva subito quello nuovo.
@@ -637,17 +688,22 @@ impl TurnQueue {
     /// after it was closed. The two roads above read only the wake that closes a job or that is answered with words, so an
     /// agent born in the others (almost always NO_REPLY) was in no registry, and everything it brought stayed in Topics: 18
     /// of the 47 agents born in the answer to a wake between 12/12 and 26/12, against 2 of the 90 born in a message's turn.
-    /// Only chats with an agent: a command wakes once, and that wake closes it.
+    /// The same for the round a check at the end of a turn opens (`Nudge`): the turn has registered its launches by then, so
+    /// none of the commands born there was known (9 of 9, 26/12 to 1/1), nor was anything launched while answering them. On
+    /// 1/1 that was a whole evening: eight commands, and the last words («it is online») stayed in Topics. That is why the
+    /// chats of the recent turns are looked at too, even when they have no job yet.
     /// Messages are heavy: they are read only when Topics lists work of the chat that the registry does not know. Night
     /// included, since only the last messages can be read and in the morning the wake may be out of them.
     async fn wake_launches(self: &Arc<Self>, probe: &Arc<dyn Probe>, now: i64) {
         let mut topics: Vec<String> = crate::tick::jobs_where(
             &self.db,
-            &format!("kind = 'agent' AND topic_id <> '' AND (state IN ('running', 'ended', 'failed') OR (state = 'closed' AND ended > {}))", now - LATER_FOR_MS),
+            &format!("kind IN ('agent', 'command') AND topic_id <> '' AND (state IN ('running', 'ended', 'failed') OR (state = 'closed' AND ended > {}))", now - LATER_FOR_MS),
         )
         .into_iter()
         .map(|j| j.topic_id)
         .collect();
+        let (db, p) = (self.db.clone(), Arc::clone(probe));
+        topics.extend(tokio::task::spawn_blocking(move || launch::recent_convs(&db, now - CAP_MS).iter().filter_map(|c| p.topic_for(c)).collect::<Vec<_>>()).await.unwrap_or_default());
         topics.sort_unstable();
         topics.dedup();
         {
@@ -675,21 +731,51 @@ impl TurnQueue {
             let (p, t) = (Arc::clone(probe), topic.clone());
             let Ok(Ok(messages)) = tokio::task::spawn_blocking(move || p.messages(&t)).await else { continue };
             let mut waiting = false;
-            // oldest first: an agent registered here gives its destination to what the answer to its own wake launched
-            for w in wakes_in(&messages).iter().filter(|w| !w.orphan) {
-                match w.reply {
-                    Reply::Pending => waiting |= now - w.at < CAP_MS,
-                    Reply::Done { until, .. } if unknown.iter().any(|l| (w.at..=until).contains(&l.started)) => {
+            // oldest first: work registered here gives its destination to what the answer to its own wake launched
+            let (wakes, nudges) = (wakes_in(&messages), nudges_in(&messages));
+            let mut steps: Vec<(i64, Result<&Wake, &Nudge>)> = wakes.iter().filter(|w| !w.orphan).map(|w| (w.at, Ok(w))).chain(nudges.iter().map(|n| (n.at, Err(n)))).collect();
+            steps.sort_by_key(|(at, _)| *at);
+            for (at, step) in steps {
+                let until = match step {
+                    Ok(Wake { reply: Reply::Done { until, .. }, .. }) => Some(*until),
+                    Ok(Wake { reply: Reply::Pending, .. }) => None,
+                    Ok(_) => continue,
+                    Err(n) => n.until,
+                };
+                let Some(until) = until else {
+                    waiting |= now - at < CAP_MS;
+                    continue;
+                };
+                if !unknown.iter().any(|l| (at..=until).contains(&l.started)) {
+                    continue;
+                }
+                match step {
+                    Ok(w) => {
                         let Some(id) = w.refs.iter().find_map(|r| crate::bg::find(&self.db, &topic, r)) else { continue };
                         let Some(from) = crate::tick::jobs_where(&self.db, &format!("id = {id}")).pop() else { continue };
                         // an extra task given to a known agent is not ours to register: it would take the place of the closed
                         // row, and `later_turns` finds there where the words of this very answer must go
-                        let (fresh, _) = self.chain_from(probe, &topic, (w.at, until), &from, &[&from], true).await;
+                        let (fresh, _) = self.chain_from(probe, &topic, (at, until), &from, &[&from], true).await;
                         if !fresh.is_empty() {
                             note(&self.db, "lanci_da_risveglio", &format!("lavoro:{id} {}", fresh.len()));
                         }
                     }
-                    _ => {}
+                    // old ones stay out: after a long stop the chat would get the day's outcomes all at once
+                    Err(n) if now - at < CAP_MS => {
+                        let origin = match &n.from {
+                            Opened::Turn(id) => launch::Origin::from_turn(&self.db, *id),
+                            Opened::Work(refs) => refs.iter().find_map(|r| crate::bg::find(&self.db, &topic, r)).and_then(|id| launch::Origin::from_job(&self.db, id)),
+                        };
+                        let Some(origin) = origin else { continue };
+                        let mut found: Vec<launch::Launch> = unknown.iter().filter(|l| (at..=until).contains(&l.started)).cloned().collect();
+                        launch::complete_from_messages(&mut found, &Value::Null, at, Some(until), || Ok(messages.clone()));
+                        found.retain(|l| crate::bg::find(&self.db, &topic, &l.reference).is_none());
+                        let fresh = launch::register_ids(&self.db, &topic, &origin, &found);
+                        if !fresh.is_empty() {
+                            note(&self.db, "lanci_da_richiamo", &format!("turno:{} {}", origin.turn_id, fresh.len()));
+                        }
+                    }
+                    Err(_) => {}
                 }
             }
             // what is left was born elsewhere (a turn registers its own at its end, a message written in Topics has no chat to

@@ -238,6 +238,11 @@ impl GoalContinuation {
             } else if self.host.wake_queued(session) || !self.host.gate_allows(&w.info.topic_id) {
                 // A wake about to start, or a paused project: no check-in is spent.
                 Some(Some(self.host.set_timer(session, GOAL_WAKE_RECHECK_MS)))
+            } else if self.host.declared_wait(session) {
+                // The server owes this chat a wake, at the deadline at the latest. The
+                // clock counts from the oldest work the goal waited for, so a wait
+                // declared a moment ago would be checked in on at once.
+                Some(Some(self.host.set_timer(session, GOAL_WAKE_RECHECK_MS)))
             } else {
                 None
             };

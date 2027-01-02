@@ -7,7 +7,8 @@ use serde_json::Value;
 use topics_server_core::js;
 
 use super::output::remember_end;
-use super::persist::{pid_start_time, readopt_verdict};
+use super::groups::identity_matches;
+use super::persist::{is_lstart, pid_start_like, pid_start_time, readopt_verdict};
 use super::process::parse_iso_ms;
 use super::state::{CommandMeta, Commands, Effect, Effects, Follow, ForgottenEnd, ScriptProcess, State, Status, MAX_OUTPUT_BYTES};
 
@@ -86,7 +87,14 @@ impl Commands {
         if row.is_job_run() {
             return !self.host.job_group_is_dead(self.groups.get(&row.process_id).as_ref());
         }
-        readopt_verdict(row.pid, row.pid_lstart.as_deref(), pid_start_time)
+        let Some(stored) = row.pid_lstart.as_deref() else { return false };
+        readopt_verdict(row.pid, Some(stored), |pid| pid_start_like(pid, stored)) || (is_lstart(stored) && self.leads_its_group(row))
+    }
+
+    /// The registry of the groups already held what the kernel says of the leader: with the
+    /// clock corrected meanwhile, a row of an earlier server is known by that.
+    fn leads_its_group(&self, row: &ScriptProcess) -> bool {
+        self.groups.get(&row.process_id).is_some_and(|group| Some(group.leader_pid) == row.pid && identity_matches(&group))
     }
 
     fn restore(&self, state: &mut State, effects: &mut Effects) {
@@ -114,6 +122,9 @@ impl Commands {
             let id = row.process_id.clone();
             if self.adopt(&row) {
                 row.status = Status::Running;
+                if row.pid_lstart.as_deref().is_some_and(is_lstart) {
+                    row.pid_lstart = row.pid.and_then(pid_start_time).or(row.pid_lstart);
+                }
                 let log_bytes = self.load_log_file(&mut row);
                 if log_bytes.is_none() {
                     row.output = vec!["[server restarted: previous output lost]".into()];

@@ -494,14 +494,16 @@ empty_bins() {  # minutes
 
 # Topics moves the checkouts of closed cards to its user's trash, and on Linux nothing empties it: 14.9 GB in five days
 # (01/01/2027), 43 copies of one repository. Once a day identical files become hard links, which loses nothing (2.2 GB
-# left); an entry goes TRASH_DAYS after the date written when it was thrown away. Without a date it stays.
+# left); an entry goes TRASH_DAYS after the date written when it was thrown away. Without a date it stays. Nobody looks
+# inside before that, and some hold work that is nowhere else: 60 days, no longer 14 (02/01/2027). What Topics removes
+# now goes to its own Trash, which looks.
 TRASH_STAMP=${STATE%/*}/trash.stamp
 topics_trash() {
   local trash=$TOPICS_HOME/.local/share/Trash info at entry before after now=${NODE_DISK_NOW:-$(date +%s)}
   for info in "$trash"/info/*.trashinfo; do
     at=$(sed -n 's/^DeletionDate=//p' "$info" 2>/dev/null | head -1)
     [ -n "$at" ] && at=$(date -d "$at" +%s 2>/dev/null) || continue
-    [ $((now - at)) -ge $(( ${TRASH_DAYS:-14} * 86400 )) ] || continue
+    [ $((now - at)) -ge $(( ${TRASH_DAYS:-60} * 86400 )) ] || continue
     entry=$trash/files/$(basename "$info" .trashinfo)
     drop topics-trash "$entry"
     [ -n "$DRY" ] || [ -e "$entry" ] || rm -f "$info"
