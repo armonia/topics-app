@@ -34,7 +34,10 @@ async fn a_wake_is_held_and_delivered_to_its_adopter() {
     h.feed("w", said("second"));
     assert_eq!(wakes(&h), 1);
     let t = Tape::new();
+    let ticket = lock(&h.obs.wakes)[0].2;
+    assert!(h.p.holds_woken_turn("w", ticket));
     assert!(h.p.adopt_woken_turn("w", sink(&t), None));
+    assert!(!h.p.holds_woken_turn("w", ticket), "who comes later would open a second stream");
     assert_eq!(t.text(), "first part, second");
     assert_eq!(t.count("onToolStart"), 1);
     h.feed("w", result("done"));

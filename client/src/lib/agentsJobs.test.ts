@@ -3,10 +3,13 @@
  * hub's queue and the workflows of the diary sorted into the running, waiting
  * and finished filters, with no card of the Board listed twice and no raw prompt as a
  * title. Inputs are the services' own shapes, trimmed, with placeholder names.
- * @covers HUBBR-13
+ * @covers HUBBR-13 FEEDCOST-12
  */
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { agentsJobs, cancelRequest, foldRows, isBoardCard, jobTitle, modelLabel, openingFilter, placeOf, providerLabel, repairName, startOfDay, workflowSteps, workflowWhat, type JobRow } from './agentsJobs';
+import { remembered } from './jobTitle';
 
 // A fixed afternoon, so «today» and «yesterday» do not move with the clock.
 const NOW = new Date(2026, 10, 5, 15, 0, 0).getTime();
@@ -353,5 +356,38 @@ describe('where a delegated job runs: the hub\'s own word, never a guess', () =>
   test('the same job on two machines is two rows', () => {
     const r = (key: string, place: 'mac' | 'cloud'): JobRow => ({ key, source: 'queue', tone: 'live', title: 'x', fallback: null, at: null, place });
     expect(foldRows([r('a', 'mac'), r('b', 'cloud')])).toHaveLength(2);
+  });
+});
+
+describe('remembered: a text is read once, whoever asks again', () => {
+  test('the same text in a fresh answer of the hub is not read again', () => {
+    const read: string[] = [];
+    const title = remembered((text) => { read.push(text); return text.toUpperCase(); });
+    const answer = () => JSON.parse('["fix the door","paint the wall"]') as string[];
+    expect(answer().map(title)).toEqual(['FIX THE DOOR', 'PAINT THE WALL']);
+    expect(answer().map(title)).toEqual(['FIX THE DOOR', 'PAINT THE WALL']);
+    expect(read).toEqual(['fix the door', 'paint the wall']);
+  });
+
+  test('an empty answer is an answer, and what is not a text reads as none', () => {
+    let reads = 0;
+    const title = remembered(() => { reads++; return ''; });
+    for (const raw of ['x', 'x', null, undefined, 7]) expect(title(raw)).toBe('');
+    expect(reads).toBe(2);
+  });
+
+  test('what nobody asks for any more is let go, what is asked for stays', () => {
+    const read: string[] = [];
+    const title = remembered((text) => { read.push(text); return text; }, 10);
+    title('kept');
+    for (const old of ['aaaaaaaa', 'bbbbbbbb', 'cccccccc']) { title(old); title('kept'); }
+    title('aaaaaaaa');
+    expect(read.filter((t) => t === 'kept')).toHaveLength(1);
+    expect(read.filter((t) => t === 'aaaaaaaa')).toHaveLength(2);
+  });
+
+  test('the title of a job goes through it', () => {
+    const source = readFileSync(join(import.meta.dir, 'jobTitle.ts'), 'utf8');
+    expect(source).toContain('export const jobTitle = remembered(');
   });
 });

@@ -36,6 +36,7 @@ import { projectAttention, projectChildSubjects } from './attentionRollups';
 import { classifyToolAction, isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useAgentActionStore } from './agentActions';
 import { topicList } from '../lib/topicList';
+import { openTurnTopics } from './openTurns';
 import { isInProject } from './projectRoots';
 
 /** Phases that mean "Claude STOPPED and is waiting for YOU" — the subset of
@@ -683,12 +684,8 @@ export function terminalBelongsToProject(cwd: string, projectPath: string): bool
  * and thirty walks of the whole map held the main thread for half a second,
  * in the middle of whatever was moving on the screen.
  */
-export function openChatsOfProject(projectPath: string, topics: Record<string, Topic>, live: ReadonlySet<string>, hydrated: ReadonlySet<string>): string[] {
-  const out: string[] = [];
-  const add = (id: string) => { if (isInProject(topics[id]?.projectPath, projectPath)) out.push(id); };
-  for (const id of live) add(id);
-  for (const id of hydrated) if (!live.has(id)) add(id);
-  return out;
+export function openChatsOfProject(projectPath: string, topics: Record<string, Topic>, turns: ReadonlySet<string>): string[] {
+  return [...turns].filter((id) => isInProject(topics[id]?.projectPath, projectPath));
 }
 
 /**
@@ -715,10 +712,10 @@ export function projectWorkFrom(
   projectPath: string,
   topics: Record<string, Topic>,
   terminalSessions: readonly TerminalSessionInfo[],
-  sig: { live: ReadonlySet<string>; hydrated: ReadonlySet<string>; term: Set<string>; phaseActive: Set<string>; phaseResting?: Set<string> },
+  sig: { turns: ReadonlySet<string>; term: Set<string>; phaseActive: Set<string>; phaseResting?: Set<string> },
   attention: AttentionRows,
 ): { active: string[]; pending: boolean } {
-  const active = openChatsOfProject(projectPath, topics, sig.live, sig.hydrated);
+  const active = openChatsOfProject(projectPath, topics, sig.turns);
   for (const ts of terminalSessions) {
     if (ts.type === 'shell') continue;
     if (!ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;
@@ -742,10 +739,9 @@ export function useProjectWork(projectPath: string | undefined): { active: strin
   const topics = useTopics();
   const terminalSessions = useTerminalSessions();
   const attention = useAttentionRows();
-  const { live, hydrated, term, phaseActive, phaseResting } = useSignalsStore(
+  const { turns, term, phaseActive, phaseResting } = useSignalsStore(
     useShallow((s) => ({
-      live: s.liveStreamTopics,
-      hydrated: s.hydratedStreamTopics,
+      turns: openTurnTopics(s),
       term: s.terminalBusyIds,
       phaseActive: s.claudePhaseActiveTermIds,
       phaseResting: s.claudePhaseRestingTermIds,
@@ -753,9 +749,9 @@ export function useProjectWork(projectPath: string | undefined): { active: strin
   );
   return useMemo(() => {
     if (!projectPath) return { active: '', pending: false };
-    const w = projectWorkFrom(projectPath, topics, terminalSessions, { live, hydrated, term, phaseActive, phaseResting }, attention);
+    const w = projectWorkFrom(projectPath, topics, terminalSessions, { turns, term, phaseActive, phaseResting }, attention);
     return { active: w.active.join('\n'), pending: w.pending };
-  }, [projectPath, topics, terminalSessions, live, hydrated, term, phaseActive, phaseResting, attention]);
+  }, [projectPath, topics, terminalSessions, turns, term, phaseActive, phaseResting, attention]);
 }
 
 /** Reactive: is any child of this project at work, active or waiting on its own work?
@@ -1053,8 +1049,7 @@ type AgentActivitySlice = {
   active: Set<string>;
   resting: Set<string>;
   busy: Set<string>;
-  liveStream: Set<string>;
-  hydratedStream: Set<string>;
+  turns: ReadonlySet<string>;
   attention: AttentionRows;
   /** Subjects whose open turn sits on a tool that waits on work: drawn `pending`. */
   toolWaits?: ReadonlySet<string>;
@@ -1066,8 +1061,7 @@ function useAgentActivitySlice(): AgentActivitySlice {
       active: s.claudePhaseActiveTermIds,
       resting: s.claudePhaseRestingTermIds,
       busy: s.terminalBusyIds,
-      liveStream: s.liveStreamTopics,
-      hydratedStream: s.hydratedStreamTopics,
+      turns: openTurnTopics(s),
     })),
   );
   const attention = useAttentionRows();
@@ -1143,7 +1137,7 @@ export function activeAgentRowsFrom(
   // and parked on the person is waiting, not working: it is counted once, in
   // `awaitingInput` (before, a question on screen was «1 at work» and «1
   // waiting for you» at once).
-  const streamingTopics = new Set<string>([...sig.liveStream, ...sig.hydratedStream]);
+  const streamingTopics = sig.turns;
   for (const id of visibleTopicSignalIds(streamingTopics, topics)) {
     if (attentionOf(sig.attention, `topic:${id}`).tier === 'needs-you') continue;
     working.push({ id, kind: 'topic', label: topics[id].name });
