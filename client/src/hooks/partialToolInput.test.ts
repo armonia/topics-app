@@ -41,6 +41,7 @@ function open(sessionKey: string) {
   let redraws = 0;
   const off = subscribeSession(sessionKey, () => { redraws++; });
   return {
+    ws,
     call: (toolCall: Record<string, unknown>) => ws({ type: 'stream:tool_call', messageId: 'm1', toolCall: { id: 't1', name: 'Edit', ...toolCall } }),
     calls: () => getSessionMessagesFromStore(sessionKey).at(-1)?.toolCalls ?? [],
     redraws: () => redraws,
@@ -67,6 +68,23 @@ describe('partial tool arguments', () => {
       expect(chat.calls()[0]).toMatchObject({ status: 'running', args: { text: 'whole' } });
       expect(chat.redraws()).toBe(4);
     } finally { chat.close(); jest.useRealTimers(); }
+  });
+
+  test('a turn that ends with arguments still waiting shows the last of them, and nothing stays armed', () => {
+    for (const close of [{ type: 'stream:end' }, { type: 'stream:end', reason: 'user_abort', stopped: true }, { type: 'stream:error', error: 'gone' }]) {
+      jest.useFakeTimers();
+      const chat = open(`topic:partial-${close.type}-${'reason' in close}`);
+      try {
+        for (const n of [1, 2, 3]) chat.call({ status: 'running', inputStreaming: true, args: { n } });
+        expect(chat.calls()[0]?.args).toEqual({ n: 1 });
+        chat.ws(close);
+        jest.advanceTimersByTime(PARTIAL_INPUT_MS);
+        expect(chat.calls()[0]?.args).toEqual({ n: 3 });
+        const settled = chat.redraws();
+        jest.advanceTimersByTime(PARTIAL_INPUT_MS * 10);
+        expect(chat.redraws()).toBe(settled);
+      } finally { chat.close(); jest.useRealTimers(); }
+    }
   });
 
   test('two calls written together each keep their own arguments', () => {
