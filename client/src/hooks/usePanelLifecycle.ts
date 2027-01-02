@@ -53,7 +53,7 @@ import {
 } from 'react';
 import { getExtraTopicIds, subscribeExtraTopics, withExtraTopics, getShownTopicIds, subscribeShownTopics } from '../state/topicSubscriptions';
 import { subscribeThreadReconcile } from './threadReconcile';
-import { closeArchivedTabs } from './closeArchivedTabs';
+import { purgeOrphanTabs } from './purgeOrphanTabs';
 import type { CreateTopicRequest, PaneType, PanelTab, TerminalSessionInfo, Topic, WSMessage } from '../types';
 import type { ChatStreamHandlers, TerminalOps } from './appHookTypes';
 import {
@@ -782,7 +782,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // setOpenPanels call below — so the removal lands in the store and
       // the outbound sync clears ui_state on the server too.
       const orphanTopicIdsToPurge: string[] = [];
-      const archivedTopicIds: string[] = [];
       let placed: PendingProjectFocus | null = null;
       const validPanels = openPanels.filter(id => {
         // An archived chat's browser tab restored from this window's saved
@@ -817,9 +816,6 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           // left in the store comes back with every store change and is evicted
           // again, until React stops the app ("Maximum update depth exceeded").
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
-          // Archived by somebody else (the server on its own, another client):
-          // closed like a tab, so the history has it and reopening finds its place.
-          if (!topic.isGlobalOrchestrator) archivedTopicIds.push(id);
           return false;
         }
         // A project-bound chat lives INSIDE its project window: convert the
@@ -871,11 +867,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         // the same frame (Effect B then sees a clean openPanels and the
         // store already free of the orphan — no spurious REORDER_PANES).
         if (orphanTopicIdsToPurge.length > 0) {
-          const dispatch = usePaneStore.getState().dispatch;
-          closeArchivedTabs(archivedTopicIds, topics);
-          for (const orphanId of orphanTopicIdsToPurge) {
-            dispatch({ type: 'PURGE_ORPHAN_PANE', payload: { id: orphanId } });
-          }
+          purgeOrphanTabs(orphanTopicIdsToPurge, topics);
         }
         if (focusedPanelId && !validPanels.includes(focusedPanelId) && !isBrowserPaneId(focusedPanelId)) {
           const movedTopic = topics[focusedPanelId];
