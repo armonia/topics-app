@@ -141,9 +141,11 @@ async function shoot(page: Page, view: string, shape: ScreenShape = IPHONE) {
   // the frame rate the browser draws at, with its curve), the connection dot that follows the
   // socket, this install's random id, the machine's own line (the container's name, its free GB,
   // or that it has not reported yet: whichever came first).
+  // The user bar is masked whole: its figures are as wide as their digits and push the name beside
+  // them, so a mask on each one moved with the number (365 px, green and red in the same job).
   await expect(page).toHaveScreenshot(`${view}.png`, {
     maxDiffPixels: TOLERANCE[isPhone() ? view : `desktop ${view}`] ?? 0,
-    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("figure-memory"), page.getByTestId("figure-cpu"), page.getByTestId("figure-fps"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/), page.getByTestId("worktrees-machine-line")],
+    mask: [page.locator('[role="treeitem"] span[aria-hidden="true"].block.h-3'), page.getByTestId("identity-me-profile"), page.getByTestId("figure-memory"), page.getByTestId("figure-cpu"), page.getByTestId("figure-fps"), page.getByText(/\d+ MB/), page.getByText(/^\d+%$/), page.getByTestId("connection-status"), page.getByText(/^[0-9a-f]{16,}$/), page.getByTestId("worktrees-machine-line")],
   });
   await expectVisibleFocus(page, isPhone() ? view : `desktop ${view}`);
 }
