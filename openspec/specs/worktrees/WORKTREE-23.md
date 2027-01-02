@@ -35,6 +35,10 @@ that already exist elsewhere under the media folder SHALL NOT be touched.
 - **WHEN** a scheduled job, a wait on a file, the bar of a card or a message in the queue names a file of the folder and the chat is archived
 - **THEN** the file SHALL still be on disk, and each of them SHALL name it where it is
 
+#### Scenario: A folder taken back stays
+- **WHEN** a person takes the folder of an archived chat, or of a closed card, out of the Trash and the server starts again
+- **THEN** the folder SHALL stay where it is, until that chat is archived or that card closes again
+
 #### Scenario: Reopening is quiet
 - **WHEN** the archived chat is reopened
 - **THEN** no error SHALL appear and the chat SHALL be told the same folder

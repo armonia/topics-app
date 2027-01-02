@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
+use super::card_evidence::LEFT_ONCE;
 use super::own_trash::{own_trash_entries, own_trash_turn, take_away, OwnTrashEntry};
 use super::saved::is_repository;
 use super::slim::{directory_size_bytes, goes_by_name};
@@ -82,13 +83,13 @@ fn as_committed(entry: &OwnTrashEntry, folder: &Path) -> Option<HashSet<String>>
     known
 }
 
-/// Every file below `rel`, but for the folder's own `.git`. Under a name that can be rebuilt
+/// Every file below `rel`, but for the folder's own `.git` and the mark of the cleanup. Under a name that can be rebuilt
 /// only the repositories are told: one in there is why the folder was not slimmed.
 fn list(top: &Path, rel: &str, rebuilt: bool, out: &mut Vec<InsideFile>) -> std::io::Result<()> {
     for entry in fs::read_dir(top.join(rel))? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if rel.is_empty() && name == ".git" {
+        if rel.is_empty() && (name == ".git" || name == LEFT_ONCE) {
             continue;
         }
         let path = if rel.is_empty() { name.clone() } else { format!("{rel}/{name}") };

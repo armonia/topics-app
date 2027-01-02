@@ -595,3 +595,32 @@ fn what_is_still_to_run_or_to_be_sent_keeps_its_files_when_the_chat_is_archived(
     }
     assert!(!kept.join("frame.png").exists());
 }
+
+/// @covers WORKTREE-22
+/// @covers WORKTREE-23
+///
+/// The server looks for what was left over at every start: a folder that a person took out
+/// of the Trash is not, until the chat or the card closes again.
+#[test]
+fn a_folder_taken_out_of_the_trash_is_not_taken_again_at_the_next_start() {
+    let b = Bench::new();
+    b.sql(CHATS);
+    b.sql("UPDATE tasks SET status = 'done'");
+    let folder = |id: &str| b.base.join("data/media/chat-evidence").join(id);
+    write(&folder("gone").join("frame.png"), "png");
+    let closer = b.closer(&Arc::new(b.host(json!({}))));
+    closer.close_leftovers();
+    until_gone(&[&folder("gone"), &b.evidence, &b.wt]);
+
+    fs::rename(b.base.join("trash/gone"), folder("gone")).expect("the chat's, taken back");
+    fs::rename(b.base.join("trash/t"), &b.evidence).expect("the card's, taken back");
+    closer.close_leftovers();
+    // One at a time and in order: once this one is gone the two before it were judged.
+    write(&folder("last").join("frame.png"), "png");
+    closer.close_chat("last");
+    until_gone(&[&folder("last")]);
+    assert!(folder("gone").join("frame.png").exists() && b.evidence.join("frame.png").exists());
+
+    closer.close_chat("gone");
+    until_gone(&[&folder("gone")]);
+}
