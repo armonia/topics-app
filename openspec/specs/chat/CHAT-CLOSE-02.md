@@ -41,7 +41,7 @@ NON SHALL più accendere la riga, la tab o la campanella. A turno finito, se l'a
 dichiarazione nuova. Se non ha dichiarato niente, il server SHALL chiedere una volta sola per ogni messaggio del
 proprietario, allo stesso giudice degli obiettivi, se l'ultima risposta chiede ancora quella cosa: se sì l'attesa
 torna sul proprietario, se no sparisce. NON SHALL dedurlo da una frase. Senza una risposta del giudice, o se la
-risposta dell'agente non ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente; il server la richiede dopo un riavvio. La
+risposta dell'agente non ne parla, l'attesa SHALL restare sospesa: nell'elenco, senza accendere niente; se la chiamata al giudice è fallita il server SHALL rifarla dopo dieci minuti, e dopo un riavvio. La
 risposta del giudice è registrata con la dichiarazione. Le attese su altre persone e le domande appuntate restano.
 
 Il testo dell'ultimo messaggio è un ripiego, letto da un modulo solo (`shared/close-phrase.ts`).

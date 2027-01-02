@@ -265,7 +265,8 @@ async fn what_is_still_asked_of_the_owner_is_for_the_judge_to_say() {
                 ["sent", "else", "unheard"].map(|id| json!(states.published(id))["waits"].as_array().into_iter().flatten().filter(|w| w["label"] == "Sam: says to send the mail").map(|w| w["kind"].as_str().unwrap().to_string()).collect::<String>())
             };
             for _ in 0..400 {
-                if judge.0.load(Ordering::SeqCst) >= asked && tokio::task::block_in_place(read) == want {
+                // Read first: it is the reading that has the judge asked.
+                if tokio::task::block_in_place(read) == want && judge.0.load(Ordering::SeqCst) >= asked {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -275,8 +276,10 @@ async fn what_is_still_asked_of_the_owner_is_for_the_judge_to_say() {
     };
     start(&w.app);
     settled(3, ["", "person", "other"]).await;
-    // The server starts again: what was ruled stands, what nobody answered is asked once more.
+    // The provider answers again: a chat that really waits says so with no restart.
     judge.1.store(true, Ordering::SeqCst);
+    settled(4, ["", "person", "person"]).await;
+    // The server starts again: what was ruled stands, and nobody is asked twice.
     w.app.services.swap(closing(&w.app));
     start(&w.app);
     settled(4, ["", "person", "person"]).await;

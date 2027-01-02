@@ -78,7 +78,7 @@ pub(crate) struct Closing {
     /// Where the judge is called from: a pass runs on a thread of its own.
     runtime: OnceLock<tokio::runtime::Handle>,
     /// What the judge was asked since the start: the chat and the place of the owner's message. One with no
-    /// answer is asked again by the next server, not by the next pass.
+    /// answer is asked again after [`JUDGE_AGAIN`] or by the next server, not by the next pass.
     judged: Mutex<HashSet<(String, String, u64)>>,
 }
 
@@ -237,7 +237,7 @@ impl Closing {
     fn ask_about(&self, unruled: &[Unruled]) {
         let Some(runtime) = self.runtime.get() else { return };
         for ask in unruled {
-            if lock(&self.judged).insert((ask.topic_id.clone(), ask.declared_at.clone(), ask.wrote_at.to_bits())) {
+            if lock(&self.judged).insert(key_of(ask)) {
                 runtime.spawn(rule(self.app.clone(), ask.clone()));
             }
         }
@@ -355,13 +355,21 @@ impl Closing {
     }
 }
 
+fn key_of(ask: &Unruled) -> (String, String, u64) {
+    (ask.topic_id.clone(), ask.declared_at.clone(), ask.wrote_at.to_bits())
+}
+
 fn uuid() -> String {
     topics_server_metering::schedule::time::uuid()
 }
 
+/// How long after a call that failed the judge is asked again. Left for the next server, a chat
+/// that really waits for its owner stayed dark for as long as the provider was out of quota.
+const JUDGE_AGAIN: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 2 } else { 600 });
+
 /// What the judge says is kept and moves the verdict. With no answer the wait stays as it is: in the list, asking nobody.
-async fn rule(app: Weak<App>, ask: Unruled) {
-    let Some(app) = app.upgrade() else { return };
+async fn rule(weak: Weak<App>, ask: Unruled) {
+    let Some(app) = weak.upgrade() else { return };
     let ruled = async {
         let words = last_assistant_words(&app, &ask.session_key)?.unwrap_or_default();
         let answer = ask_judge(&app, &ask.topic_id, PURPOSE, &ask.prompt(&words)).await?;
@@ -372,7 +380,14 @@ async fn rule(app: Weak<App>, ask: Unruled) {
     match ruled.await {
         Ok(0) => {}
         Ok(_) => app.services.get::<Closing>().ring(Ring::Pass),
-        Err::<usize, String>(error) => eprintln!("[close-state] what {} still asks: {error}", ask.topic_id),
+        Err::<usize, String>(error) => {
+            eprintln!("[close-state] what {} still asks: {error}", ask.topic_id);
+            drop(app);
+            tokio::time::sleep(JUDGE_AGAIN).await;
+            let Some(closing) = weak.upgrade().and_then(|app| app.services.find::<Closing>()) else { return };
+            lock(&closing.judged).remove(&key_of(&ask));
+            closing.ring(Ring::Pass);
+        }
     }
 }
 
