@@ -78,8 +78,10 @@ impl Sb {
         let sb = self.clone();
         tasks.push(tokio::spawn(async move {
             let (mut mono, mut wall) = (std::time::Instant::now(), now_ms());
+            let beat = super::stallwatch::watch(sb.cfg.state.join("stall-samples"));
             loop {
                 tokio::time::sleep(HEARTBEAT).await;
+                beat.tick();
                 let (ran, passed) = (mono.elapsed(), Duration::from_secs_f64((now_ms() - wall).max(0.0) / 1000.0));
                 (mono, wall) = (std::time::Instant::now(), now_ms());
                 let (stalled, slept) = lost_time(ran, passed);

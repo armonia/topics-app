@@ -3,6 +3,7 @@
 //! activity-log.json, utilization-history.json, probe-log.json, token-usage.json): the service is its only writer,
 //! guaranteed by the lock taken in main.rs. Every write goes through `write_atomic`.
 pub mod route;
+pub mod stallwatch;
 pub mod acct;
 pub mod api;
 pub mod apikey;
