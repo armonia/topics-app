@@ -29,6 +29,8 @@ const ENDED_GRACE: Duration = Duration::from_secs(5);
 /// How often a turn another stream follows is looked at, and how long one that is opening may take to show.
 const FOLLOW_EVERY: Duration = Duration::from_millis(200);
 const OPENING_MAX: Duration = Duration::from_secs(60);
+/// How often its row is read for a sign of life: a tool leaves one there and no word.
+const ROW_EVERY: Duration = Duration::from_secs(5);
 
 struct Rows<'a> {
     app: &'a App,
@@ -160,6 +162,13 @@ fn end_on_row(app: &App, row: &str) -> Value {
     }
 }
 
+/// What a turn has written so far, tools included: two equal readings are a silence.
+/// Not the stream's `last_activity`, which a clock that extends a mute turn renews too.
+fn written(app: &App, row: &str) -> Option<(i64, i64)> {
+    let sql = "SELECT LENGTH(COALESCE(blocks, '')), LENGTH(COALESCE(tool_calls, '')) FROM messages WHERE id = ?";
+    app.ctx.db.read_blocking(|db| db.query_row(sql, [row], |r| Ok((r.get(0)?, r.get(1)?))).optional()).ok().flatten()
+}
+
 impl HeadlessHost for Headless {
     fn post_chat(&self, body: &str) -> Result<Option<HeadlessResponse>, String> {
         let (app, handle) = self.here()?;
@@ -178,27 +187,48 @@ impl HeadlessHost for Headless {
         self.app.upgrade()?.services.find::<TurnEnds>()?.take(session_key)
     }
 
-    fn follow_live(&self, session_key: &str, since_ms: i64) -> Option<Value> {
+    fn follow_live(&self, session_key: &str, since_ms: i64, idle_ms: i64) -> Option<Value> {
         let app = self.app.upgrade()?;
         let (streams, ends) = (app.services.find::<PromptService>()?, app.services.find::<TurnEnds>()?);
         let began = std::time::Instant::now();
         let mut followed: Option<String> = None;
         let mut gone: Option<std::time::Instant> = None;
+        let mut watch: Option<Box<dyn StallWatch>> = None;
+        let (mut said, mut on_row, mut read_at) = ((0, 0), None, began);
+        let real_end = |watch: &mut Option<Box<dyn StallWatch>>, end: Value| {
+            let stuck = watch.as_mut().is_some_and(|watch| {
+                watch.clear();
+                watch.stuck()
+            });
+            // The stall verdict is ours: it outranks whatever end was deposited.
+            if stuck { json!({ "end": "cancelled", "cause": "stall", "detail": "the judge found the turn followed here stuck" }) } else { end }
+        };
         loop {
-            let live = streams.streams().is_streaming(session_key).map(|s| s.message_id.clone());
+            let (live, words) = streams.streams().is_streaming(session_key).map(|s| (s.message_id.clone(), (s.content.len(), s.thinking.len()))).unzip();
             let end = ends.last(session_key).filter(|(_, at)| *at >= since_ms).map(|(end, _)| end);
             if let Some(row) = &followed {
                 if live.as_ref() != Some(row) {
-                    if end.is_some() {
-                        return end;
+                    if let Some(end) = end {
+                        return Some(real_end(&mut watch, end));
                     }
                     // The sweep of the silent streams closes one first and writes how it ended after.
                     if gone.get_or_insert_with(std::time::Instant::now).elapsed() > ENDED_GRACE {
-                        return Some(end_on_row(&app, row));
+                        return Some(real_end(&mut watch, end_on_row(&app, row)));
+                    }
+                } else if let Some(watch) = &mut watch {
+                    let mut moved = words.is_some_and(|words| std::mem::replace(&mut said, words) != words);
+                    if read_at.elapsed() > ROW_EVERY {
+                        read_at = std::time::Instant::now();
+                        let now = written(&app, row);
+                        moved |= std::mem::replace(&mut on_row, now) != now;
+                    }
+                    if moved {
+                        watch.note_activity();
                     }
                 }
             } else if live.is_some() {
                 eprintln!("[chat-reattach] {session_key}: this server already follows the turn, waiting for its end");
+                watch = Some(self.arm_stall(session_key, idle_ms));
                 followed = live;
             } else if end.is_some() || began.elapsed() > OPENING_MAX {
                 return end;

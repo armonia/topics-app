@@ -157,7 +157,9 @@ pub fn run_headless_reattach(host: &dyn HeadlessHost, session_key: &str, options
     let since = topics_server_core::js::now_ms();
     match start(host, session_key, body, "/api/chat (reattach)")? {
         // Somebody follows it already: its end is theirs, not «never started», which would send the card's turn again.
-        Err(end) if end["cause"] == "turn-in-flight" => Ok(host.follow_live(session_key, since).unwrap_or(end)),
+        Err(end) if end["cause"] == "turn-in-flight" => {
+            Ok(host.follow_live(session_key, since, options.idle_ms.unwrap_or(DEFAULT_STALL_IDLE_MS)).unwrap_or(end))
+        }
         Err(end) => Ok(end),
         Ok(response) => watch_body(host, response, session_key, options, " (reattach)"),
     }

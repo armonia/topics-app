@@ -18,12 +18,16 @@ pub(super) struct Fake {
     aborts: Mutex<Vec<AbortReason>>,
     /// `Some`: it can pick a turn up again, and how many times it was asked to.
     reattached: Mutex<Option<usize>>,
+    /// The judge of the silent turns is asked under the name of Claude Code.
+    named: std::sync::OnceLock<&'static str>,
+    /// What it says when asked whether a silent turn is stuck.
+    verdict: Mutex<&'static str>,
 }
 
 #[async_trait::async_trait]
 impl Provider for Fake {
     fn name(&self) -> &str {
-        "fake"
+        self.named.get().copied().unwrap_or("fake")
     }
     fn capabilities(&self) -> &[Capability] {
         &[Capability::Streaming]
@@ -36,7 +40,7 @@ impl Provider for Fake {
         Ok(SendOutcome::default())
     }
     async fn complete(&self, _: Vec<ChatMessage>, _: CompletionOptions) -> Result<CompletionResult, ProviderError> {
-        Ok(CompletionResult::default())
+        Ok(CompletionResult { content: lock(&self.verdict).to_string(), ..CompletionResult::default() })
     }
     fn is_turn_process_alive(&self, _: &str) -> Option<bool> {
         *lock(&self.alive)
@@ -236,6 +240,44 @@ async fn who_waits_for_a_followed_turn_never_takes_a_cut_for_a_good_end() {
         }
         let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
         assert_eq!(end["end"], expected, "{name}: {end}");
+    }
+}
+
+/// A wake arms no stall watch and the clocks of a stream spare a live process: whoever waits
+/// for that turn is the only one left to notice that it is stuck.
+/// @covers TIMEDOUT-03
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_followed_turn_that_is_stuck_is_judged_and_a_working_one_is_left_alone() {
+    use topics_server_chat::api::{run_headless_reattach, HeadlessOptions};
+    for (name, verdict, talks) in [("live-stuck", "stuck", false), ("live-slow", "alive", false), ("live-talks", "stuck", true)] {
+        let (app, fake) = (server(name).await, Arc::new(Fake::default()));
+        fake.named.set("claude-code").expect("name");
+        only_provider(&app, fake.clone());
+        crate::wire::chat::start(&app);
+        *lock(&fake.alive) = Some(true);
+        *lock(&fake.reattached) = Some(0);
+        *lock(&fake.verdict) = verdict;
+        sql(&app, "INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('u0', 'topic:b', 'user', 'go', 0, 'x', 0)".into()).await;
+        let mut turn = silent_turn(&app, 600_000, 600_000);
+        let headless = app.services.get::<crate::wire::chat::Headless>();
+        let options = HeadlessOptions { idle_ms: Some(1200), ..HeadlessOptions::default() };
+        let dispatcher = tokio::task::spawn_blocking(move || run_headless_reattach(&*headless, "topic:b", options, Some("claude-code"), true));
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if talks {
+                turn.on_event(ProviderEvent::TextDelta("A word. ".into()));
+            }
+        }
+        if verdict == "stuck" && !talks {
+            let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("nobody judges it").expect("join").expect("end");
+            assert_eq!((&end["end"], &end["cause"]), (&json!("cancelled"), &json!("stall")), "{name}: {end}");
+            assert_eq!(*lock(&fake.aborts), [AbortReason::Stall], "{name}");
+        } else {
+            assert!(!dispatcher.is_finished() && lock(&fake.aborts).is_empty(), "{name}: a working turn was stopped");
+            turn.on_event(ProviderEvent::Done(Value::Null));
+            let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
+            assert_eq!(end["end"], "end_turn", "{name}: {end}");
+        }
     }
 }
 

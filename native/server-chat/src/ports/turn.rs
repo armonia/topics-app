@@ -127,7 +127,9 @@ pub trait HeadlessHost {
     fn take_turn_end(&self, session_key: &str) -> Option<Value>;
     /// Waits for the end of the turn another stream of this server follows, and gives it.
     /// `None`: there is no such turn, and none ended since `since_ms`.
-    fn follow_live(&self, _session_key: &str, _since_ms: i64) -> Option<Value> {
+    /// The stall watch of `idle_ms` is armed on it: a wake that opened the turn arms none, and
+    /// the clocks of a stream never close one whose process is alive.
+    fn follow_live(&self, _session_key: &str, _since_ms: i64, _idle_ms: i64) -> Option<Value> {
         None
     }
     fn arm_stall(&self, session_key: &str, idle_ms: i64) -> Box<dyn StallWatch>;
