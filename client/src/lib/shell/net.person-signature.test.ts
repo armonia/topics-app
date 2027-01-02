@@ -203,6 +203,24 @@ describe('the person signature on writes (Tauri)', () => {
     expect(await personCanAct(server(false))).toBe(false);
   });
 
+  /** @covers AGENT-PERMIT-01 */
+  test('the desktop app can sign only with the key the server trusts, and finding out makes none', async () => {
+    const { deviceCanSign } = await import('./passkey');
+    const fingerprint = await key.keyFingerprint(publicKey);
+    const server = (state: unknown) => async () => new Response(JSON.stringify(state));
+    // The protection switched off takes the write, and signs nothing.
+    expect(await deviceCanSign(server({ enrolled: false, accepted: true }))).toBe(false);
+    for (const state of ['missing', 'mismatch', 'keychain_error']) {
+      shellState = state;
+      expect(await deviceCanSign(server({ enrolled: true, fingerprint }))).toBe(false);
+    }
+    expect(invokes.some((i) => i.cmd === 'person_public_key')).toBe(false);
+    shellState = 'ok';
+    expect(await deviceCanSign(server({ enrolled: true, fingerprint: 'another' }))).toBe(false);
+    expect(await deviceCanSign(server({ enrolled: true, fingerprint }))).toBe(true);
+    expect(invokes.some((i) => i.cmd === 'person_sign')).toBe(false);
+  });
+
   test('a GET and a HEAD are not signed and never ask the shell', async () => {
     await install();
     await wrappedFetch()('/api/topics');

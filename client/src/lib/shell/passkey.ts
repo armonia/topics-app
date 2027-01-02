@@ -9,7 +9,7 @@
 import type { AdminConfirm } from '../../../../shared/command-runs';
 import { isTauri } from './index';
 import type { GestureInit } from './personGesture';
-import { newNonce, requestBodyBytes, sha256Hex } from './personKey';
+import { appHoldsRegisteredKey, newNonce, requestBodyBytes, sha256Hex } from './personKey';
 
 export const PASSKEY_HEADER = 'X-Topics-Passkey';
 
@@ -210,6 +210,15 @@ export async function personCanAct(send: Send): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Can this very device give the person's signature? Unlike `personCanAct`, a server that takes the write
+ * unsigned is not enough. It asks nothing of the person and makes no key.
+ */
+export async function deviceCanSign(send: Send): Promise<boolean> {
+  if (isTauri) return appHoldsRegisteredKey(send);
+  return hasCredentials() && (await listPasskeys(send)).some((p) => p.rpId === location.hostname);
 }
 
 /**

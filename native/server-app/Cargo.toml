@@ -68,6 +68,7 @@ libc = "0.2"
 async-trait = "0.1"
 base64 = "0.22"
 ed25519-dalek = "2"
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 sha2 = "0.10"
 # The fake node of the remote lane tests listens on the loopback.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }

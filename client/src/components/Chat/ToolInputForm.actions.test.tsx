@@ -14,6 +14,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { ToolCall, UserInputSchema } from '../../types';
 import { ToolCallRow } from './ToolCallRow';
 import { actionsAnswer } from '../../../../shared/plan-decision';
+import { AskCommand, AskError } from './AskCommand';
 import { ToolInputForm } from './ToolInputForm';
 import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
 
@@ -94,6 +95,20 @@ describe('ToolInputForm, actions variant', () => {
     const shown = [...html.matchAll(/<code class="([^"]*)">([^<]*)<\/code>/g)].map((m) => [m[1], m[2]]);
     const whole = 'block whitespace-pre-wrap break-all';
     expect(shown).toEqual([[whole, '/work/here'], [whole, command.replace('<', '&lt;').replace('>', '&gt;').replaceAll('"', '&quot;')]]);
+  });
+
+  /** @covers AGENT-PERMIT-01 */
+  test('the panel says before the click that this device cannot sign, and after it how to go on', () => {
+    const shown = (signs: boolean | undefined) => renderToStaticMarkup(createElement(AskCommand, { command: 'ls', signs }));
+    expect(shown(false)).toContain('ask-cannot-sign');
+    expect(shown(true)).not.toContain('ask-cannot-sign');
+    expect(shown(undefined)).not.toContain('ask-cannot-sign');
+    const refused = renderToStaticMarkup(createElement(AskError, { text: 'person_only', onPlain: () => {} }));
+    expect(refused).toContain('ask-send-plain');
+    expect(refused).not.toContain('person_only');
+    const failed = renderToStaticMarkup(createElement(AskError, { text: 'offline' }));
+    expect(failed).toContain('offline');
+    expect(failed).not.toContain('<button');
   });
 
   test('a click sends the label keyed by the question', () => {

@@ -977,6 +977,11 @@ pub trait ToolResponsePorts: ChatRows {
     fn grant_command(&self, session_key: &str, approved: &topics_server_shared::server::command_permit::ApprovedCommand);
     /// `isPersonForOwnSetting`: must be false when in doubt.
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
+    /// The person's own signature over this very request, with nothing standing in
+    /// for it. Good for one reading. Must be false when in doubt.
+    fn is_signed_by_person(&self, request: &RequestInfo) -> bool;
+    /// Some device holds a key that `is_signed_by_person` would take.
+    fn person_can_sign(&self) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;

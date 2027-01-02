@@ -152,20 +152,20 @@ async fn an_answer_that_names_jobs_switches_them_on_only_for_the_person() {
     assert_eq!(delivered.unwrap()[2]["q"], "yes");
 }
 
-/// The option's command runs once only for the person who picked that very option.
+/// The option's command runs once only for the person who picked that very option and signed.
 ///
 /// @covers AGENT-PERMIT-01
 #[tokio::test]
-async fn an_answer_approves_a_command_only_for_the_person_who_picked_it() {
-    let run = |who: Value, label: &'static str, option: Value| {
-        let drawn = json!([option["approve_command"]]);
+async fn an_answer_approves_a_command_only_for_the_person_who_picked_it_and_signed() {
+    let run = |who: &[&str], label: &'static str, option: Value, drawn: bool| {
+        let drawn = if drawn { json!([option["approve_command"]]) } else { json!([]) };
         let mut script = json!({
             "recentActiveRows": [[{ "id": "r1" }]], "rowCarryingTool": ["r1"], "rowCarryingAsk": ["r1"], "askStillPolled": [true], "routeAnswer": ["live"],
             "storedToolCall": [{ "args": { "questions": [{ "question": "q", "options": [option, { "label": "no" }] }] } }],
             "switchJobsOn": [[{ "jobId": "j", "name": "Nightly", "outcome": "switched_on" }]], "personOnlyBody": [{ "code": "person_only" }],
         });
-        for (name, value) in who.as_object().into_iter().flatten() {
-            script[name] = json!([value]);
+        for name in who {
+            script[name] = json!([true]);
         }
         let fake = Scripted::new(&script);
         async move {
@@ -175,28 +175,49 @@ async fn an_answer_approves_a_command_only_for_the_person_who_picked_it() {
             let answer = tool_response::tool_response(Arc::new(fake.clone()), &RequestInfo::default(), &body).await;
             let calls = fake.calls();
             let call = |name: &str| calls.iter().find(|c| c[0] == name).cloned();
-            (answer.status, call("grantCommand"), call("deliverAnswer").map(|c| c[2]["q"].clone()), calls.iter().filter(|c| c[0] == "isPersonForOwnSetting").count())
+            (answer.status, call("grantCommand"), call("deliverAnswer").map(|c| c[2]["q"].clone()), call("switchJobsOn").is_some(), fake.names())
         }
     };
-    let person = json!({ "isPersonForOwnSetting": true, "isPersonByInterface": true });
     let yes = json!({ "label": "yes", "approve_command": "rm -rf /a/b", "approve_command_cwd": "/a" });
-    let said = json!("yes\nComando approvato: passa una volta sola, entro un'ora."); // allow-italian: line shown in the chat
-    assert_eq!(run(person.clone(), "yes", yes.clone()).await, (200, Some(json!(["grantCommand", "a", "rm -rf /a/b", "/a"])), Some(said), 1));
+    let granted = Some(json!(["grantCommand", "a", "rm -rf /a/b", "/a"]));
+    let approved = Some(json!("yes\nComando approvato: passa una volta sola, entro un'ora.")); // allow-italian: line shown in the chat
+    let unsigned = Some(json!("yes\nComando non approvato: manca la firma della persona, quindi resta bloccato.")); // allow-italian: line shown in the chat
+    let signed = ["isSignedByPerson", "personCanSign", "isPersonByInterface"];
+    let (status, grant, delivered, _, names) = run(&signed, "yes", yes.clone(), true).await;
+    assert_eq!((status, grant, delivered), (200, granted.clone(), approved));
+    assert!(!names.iter().any(|n| n == "isPersonForOwnSetting"), "a second reading would find the signature spent");
     for typed in ["no", "yes, go on", "I pick yes", "YES"] {
-        let (status, granted, delivered, _) = run(person.clone(), typed, yes.clone()).await;
-        assert_eq!((status, granted, delivered), (200, None, Some(json!(typed))), "{typed}");
+        let (status, grant, delivered, ..) = run(&signed, typed, yes.clone(), true).await;
+        assert_eq!((status, grant, delivered), (200, None, Some(json!(typed))), "{typed}");
     }
-    // An agent, or a request with no interface mark: an answer and nothing else.
-    assert_eq!(run(json!({}), "yes", yes.clone()).await, (200, None, Some(json!("yes")), 1));
-    // With a key registered the app is told to sign: nothing is delivered yet.
-    assert_eq!(run(json!({ "isPersonByInterface": true }), "yes", yes.clone()).await, (403, None, None, 1));
 
-    // One signature covers both things an option does: it is read once.
+    // What stands for the person elsewhere (no key, protection switched off) approves no command: an answer, and it says so.
+    let (status, grant, delivered, ..) = run(&["isPersonForOwnSetting", "isPersonByInterface"], "yes", yes.clone(), true).await;
+    assert_eq!((status, grant, delivered), (200, None, unsigned.clone()));
+    // An agent, or a request with no interface mark.
+    for who in [&[][..], &["personCanSign"], &["personCanSign", "isPersonForOwnSetting"]] {
+        let (status, grant, delivered, ..) = run(who, "yes", yes.clone(), true).await;
+        assert_eq!((status, grant, delivered), (200, None, unsigned.clone()), "{who:?}");
+    }
+    // Where a signature can be given the app is told to sign: nothing is delivered yet.
+    for who in [&["personCanSign", "isPersonByInterface"][..], &["personCanSign", "isPersonByInterface", "isPersonForOwnSetting"]] {
+        let (status, grant, delivered, ..) = run(who, "yes", yes.clone(), true).await;
+        assert_eq!((status, grant, delivered), (403, None, None), "{who:?}");
+    }
+    // A device that cannot sign names no command: its answer arrives, whoever else can sign.
+    let (status, grant, delivered, ..) = run(&["personCanSign", "isPersonByInterface", "isPersonForOwnSetting"], "yes", yes.clone(), false).await;
+    assert_eq!((status, grant, delivered), (200, None, unsigned));
+
+    // One signature covers both things an option does.
     let mut both = yes;
     both["enable_job_ids"] = json!(["j"]);
-    let (status, granted, delivered, asked) = run(person, "yes", both).await;
-    assert_eq!((status, granted.is_some(), asked), (200, true, 1));
+    let (status, grant, delivered, switched, names) = run(&signed, "yes", both.clone(), true).await;
+    assert_eq!((status, grant, switched), (200, granted, true));
+    assert_eq!(names.iter().filter(|n| *n == "isSignedByPerson" || *n == "isPersonForOwnSetting").count(), 1);
     assert!(delivered.and_then(|d| d.as_str().map(str::to_string)).is_some_and(|d| d.contains("Nightly") && d.ends_with("entro un'ora."))); // allow-italian: line shown in the chat
+    // The jobs keep their own rule (SCHED-16).
+    let (status, grant, _, switched, _) = run(&["isPersonForOwnSetting", "isPersonByInterface"], "yes", both, true).await;
+    assert_eq!((status, grant, switched), (200, None, true));
 }
 
 /// @covers AGENT-PERMIT-01

@@ -5,7 +5,7 @@
  * @covers PERSON-GESTURE-01
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { __resetPasskeyCacheForTests, __setPasskeyPauseForTests, fromBase64url, passkeyHeader, personCanAct, registerPasskey, toBase64url } from './passkey';
+import { __resetPasskeyCacheForTests, __setPasskeyPauseForTests, deviceCanSign, fromBase64url, passkeyHeader, personCanAct, registerPasskey, toBase64url } from './passkey';
 import { apiFetch } from './net';
 
 const g = globalThis as unknown as Record<string, unknown>;
@@ -123,6 +123,21 @@ describe('personCanAct', () => {
   test('no when the server does not say it', async () => {
     expect(await personCanAct(server({ enrolled: false }))).toBe(false);
     expect(await personCanAct(async () => { throw new Error('down'); })).toBe(false);
+  });
+});
+
+/** @covers AGENT-PERMIT-01 */
+describe('deviceCanSign', () => {
+  test('only with a passkey of this address: a server that asks for no signature is not enough', async () => {
+    const server = (passkeys: unknown[]) => async (path: string) =>
+      new Response(JSON.stringify(path === '/api/person-passkey' ? { passkeys } : { enrolled: true, accepted: true }));
+    expect(await deviceCanSign(server([]))).toBe(false);
+    __resetPasskeyCacheForTests();
+    expect(await deviceCanSign(server([{ credentialId: 'AQID', rpId: 'other.example' }]))).toBe(false);
+    __resetPasskeyCacheForTests();
+    expect(await deviceCanSign(server([{ credentialId: 'AQID', rpId: 'phone.example' }]))).toBe(true);
+    __resetPasskeyCacheForTests();
+    expect(await deviceCanSign(async () => { throw new Error('down'); })).toBe(false);
   });
 });
 

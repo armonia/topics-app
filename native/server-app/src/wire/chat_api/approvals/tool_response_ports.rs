@@ -71,6 +71,17 @@ impl ToolResponsePorts for Ports {
         block_in_place(|| self.person().own_setting(&request.method, &request.target, &headers, &request.body))
     }
 
+    /// Only by a key an administrator installed, or a passkey: the key file in the
+    /// home folder, which counts elsewhere, is one an agent can write.
+    fn is_signed_by_person(&self, request: &RequestInfo) -> bool {
+        let headers = super::permission_ports::header_map(request);
+        block_in_place(|| self.person().signed_by_installed_key(&request.method, &request.target, &headers, &request.body))
+    }
+
+    fn person_can_sign(&self) -> bool {
+        block_in_place(|| self.person().has_installed_key())
+    }
+
     /// The saving-phase panel has no turn: its click goes to the hold.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &Value) -> Option<Option<Value>> {
         let hold = self.app().services.find::<SavingHold>()?;

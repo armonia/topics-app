@@ -138,6 +138,9 @@ const SURFACE_IT: Dict = {
   'toolgroup.failed.one': '{n} fallita',
   'toolgroup.failed.many': '{n} fallite',
   'chat.composer.typing': 'Sta scrivendo…',
+  'ask.command.cannotSign': 'Da qui non puoi firmare: la risposta arriva, ma questo comando resta bloccato. Per approvarlo rispondi dal telefono con la passkey; se non ce l’hai, registrala dal telefono in Impostazioni, Strumenti MCP.',
+  'ask.command.notSigned': 'La firma non è arrivata, quindi non è partito niente. Premi di nuovo Invia per firmare, oppure manda solo la risposta: il comando resta bloccato.',
+  'ask.command.plain': 'Solo risposta',
 };
 
 export default SURFACE_IT;

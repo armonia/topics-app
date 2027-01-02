@@ -274,6 +274,14 @@ export async function checkKeyAtStart(send: Send, retry = false): Promise<KeyAla
   return null;
 }
 
+/** Is the key the server trusts the one this app holds? It makes no key: a missing one is a no. */
+export async function appHoldsRegisteredKey(send: Send): Promise<boolean> {
+  const server = await askServerKey(send, 1);
+  if (!server?.enrolled || (await readPersonKeyStatus())?.state !== 'ok') return false;
+  const publicKey = await readPublicKey();
+  return !!publicKey && server.fingerprint === (await keyFingerprint(publicKey));
+}
+
 /**
  * An action was refused for want of a signature. When the server holds no key at all, a signature would be
  * refused too: offers to register one (not while "Not now" holds) and answers true, so nobody is asked for a

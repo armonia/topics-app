@@ -159,6 +159,11 @@ impl Person {
         verdict.unwrap_or(false)
     }
 
+    /// Whether [`Self::signed_by_installed_key`] can ever say yes. Blocking.
+    pub fn has_installed_key(&self) -> bool {
+        self.keys().installed().is_some() || self.has_passkeys()
+    }
+
     /// A signature of the person over `order`, whenever it was made: by the key
     /// an administrator installed here, by the keys of their other computers an
     /// administrator listed, or by their passkey.

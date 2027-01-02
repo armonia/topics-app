@@ -22,6 +22,8 @@ const MAX_SHOWN: usize = 4;
 
 /// The line under the answer, for the person and for the model.
 pub const APPROVED_LINE: &str = "Comando approvato: passa una volta sola, entro un'ora."; // allow-italian: line shown in the chat
+/// The same place, when the option was picked with no signature: a yes that is only an answer.
+pub const UNSIGNED_LINE: &str = "Comando non approvato: manca la firma della persona, quindi resta bloccato."; // allow-italian: line shown in the chat
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovedCommand {
@@ -61,15 +63,19 @@ pub fn approved_command(option: &Value) -> Option<ApprovedCommand> {
     Some(ApprovedCommand { command: command.to_string(), cwd })
 }
 
-/// The commands the answer approves, each with its question. `args` is the stored
-/// call, never what the window sent. The answer must BE the label, the label must be
-/// the only one of its question and the question a single choice: anything else could
-/// approve a command the person did not see. `drawn` are the commands of the options
-/// pressed on the panel that answers: a place that answers without drawing them
-/// (words typed in the chat, a channel, a card, an older window) sends none, and
-/// what was drawn must be what the server kept.
-pub fn commands_in_answer(args: &Value, answers: &Value, drawn: &Value) -> Vec<(String, ApprovedCommand)> {
-    let was_drawn = |command: &str| drawn.as_array().is_some_and(|all| all.iter().any(|text| text == command));
+/// Whether the panel that answers says it drew this command on an option pressed. A
+/// place that answers without drawing them (words typed in the chat, a channel, a
+/// card, an older window, a device that cannot sign) names none, and what was drawn
+/// must be what the server kept.
+pub fn was_drawn(drawn: &Value, command: &str) -> bool {
+    drawn.as_array().is_some_and(|all| all.iter().any(|text| text == command))
+}
+
+/// The commands of the options the answer picks, each with its question. `args` is the
+/// stored call, never what the window sent. The answer must BE the label, the label must
+/// be the only one of its question and the question a single choice: anything else could
+/// approve a command the person did not see.
+pub fn commands_in_answer(args: &Value, answers: &Value) -> Vec<(String, ApprovedCommand)> {
     let parsed = args.as_str().map(|text| serde_json::from_str(text).unwrap_or(Value::Null));
     let args = parsed.as_ref().unwrap_or(args);
     let Some(questions) = args["questions"].as_array().filter(|q| q.len() <= MAX_SHOWN) else { return Vec::new() };
@@ -85,7 +91,7 @@ pub fn commands_in_answer(args: &Value, answers: &Value, drawn: &Value) -> Vec<(
         let Some(answer) = answers[question].as_str().filter(|a| !a.is_empty()) else { continue };
         let mut picked = options.iter().filter(|o| o["label"] == answer);
         if let (Some(option), None) = (picked.next(), picked.next()) {
-            found.extend(approved_command(option).filter(|a| was_drawn(&a.command)).map(|approved| (question.to_string(), approved)));
+            found.extend(approved_command(option).map(|approved| (question.to_string(), approved)));
         }
     }
     found
@@ -176,17 +182,17 @@ mod tests {
     /// @covers AGENT-PERMIT-01
     #[test]
     fn only_the_whole_label_of_a_single_choice_approves() {
-        let drawn = json!([null, "ls", "rm -rf /a/b", "rm -rf /a"]);
-        let found = |args: &Value, answer: &str| commands_in_answer(args, &json!({ "Q": answer }), &drawn).len();
+        let found = |args: &Value, answer: &str| commands_in_answer(args, &json!({ "Q": answer })).len();
         let args = json!({ "questions": [{ "question": "Q", "options": [yes("rm -rf /a/b"), { "label": "No" }] }] });
-        assert_eq!(commands_in_answer(&args, &json!({ "Q": "Yes" }), &drawn), [("Q".to_string(), ApprovedCommand { command: "rm -rf /a/b".into(), cwd: None })]);
+        assert_eq!(commands_in_answer(&args, &json!({ "Q": "Yes" })), [("Q".to_string(), ApprovedCommand { command: "rm -rf /a/b".into(), cwd: None })]);
         assert_eq!(found(&json!(args.to_string()), "Yes"), 1, "the arguments may be stored as text");
         for answer in ["No", "", "Yes, go on", "yes", "I said Yes", "Yes, No"] {
             assert_eq!(found(&args, answer), 0, "{answer}");
         }
         for unseen in [Value::Null, json!([]), json!([null]), json!("rm -rf /a/b"), json!(["rm -rf /a/c"]), json!(["rm -rf /a/b "])] {
-            assert!(commands_in_answer(&args, &json!({ "Q": "Yes" }), &unseen).is_empty(), "the panel drew {unseen}");
+            assert!(!was_drawn(&unseen, "rm -rf /a/b"), "the panel drew {unseen}");
         }
+        assert!(was_drawn(&json!([null, "rm -rf /a/b"]), "rm -rf /a/b"));
         let mut several = args.clone();
         several["questions"][0]["multiSelect"] = json!(true);
         assert_eq!(found(&several, "Yes"), 0);

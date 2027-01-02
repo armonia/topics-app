@@ -1,13 +1,27 @@
 //! The one-time permission of a command (AGENT-PERMIT-01) through the server's own
 //! routes: the question on its row, the click, and the permission a CLI asks.
 
+use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
+use axum::body::Body;
+use axum::http::{HeaderMap, HeaderName, Request};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use p256::ecdsa::signature::Signer;
+use p256::pkcs8::EncodePublicKey;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use topics_server_core::js::now_ms;
+use topics_server_core::{Caller, Role};
 use topics_server_shared::server::command_permit::{ApprovedCommand, COMMAND_PERMITS};
+use topics_server_system_around::security::person_key::{AdminAnchor, PersonKeys};
+use tower::ServiceExt;
 
-use super::switch_on_tests::{ask, built};
+use super::anchored_tests::anchored;
+use super::chat_around::person::Person;
+use super::person_gates_tests::{key, public, signature};
+use super::switch_on_tests::{ask, built, Scratch};
 use crate::App;
 
 const TAKE: &str = "/api/chat/command-permit/take";
@@ -38,18 +52,72 @@ async fn asked(app: &Arc<App>, session: &str, id: &str, command: &str) -> Value 
     ask(app, "POST", &format!("/api/sessions/{session}/permission"), body, true).await.1
 }
 
-/// The question on its row, and an answer to it: the person's, or an agent's.
-async fn answered(app: &Arc<App>, id: &str, command: &str, answer: &str, agent: bool) {
-    answered_from(app, id, command, answer, agent, json!([command])).await;
+const ANSWER: &str = "/api/chat/tool-response";
+
+/// Who answers, and what goes with the request.
+enum By {
+    /// The registered key signs this very request.
+    Person,
+    /// The mark of the interface alone: any process of this computer can send it.
+    Mark,
+    /// The same signature, from a request that carries an agent's credential.
+    Agent,
+    /// Headers made elsewhere.
+    Headers(Vec<(&'static str, String)>),
+}
+
+/// The app of a person whose key an administrator installed.
+async fn signing(name: &str) -> (Scratch, Arc<App>) {
+    let (at, app) = built(name).await;
+    let mut keys = PersonKeys::new(app.root.join("person"), None, None);
+    keys.admin = Some(AdminAnchor { read: Arc::new(|| Some(public(&key(1)))), install: Arc::new(|_| Ok(())), can_ask: true });
+    app.services.put(Arc::new(keys));
+    (at, app)
+}
+
+/// The question on its row, and an answer to it from the panel that drew the command.
+async fn answered(app: &Arc<App>, id: &str, command: &str, answer: &str, by: By) {
+    let (status, said) = answered_from(app, id, command, answer, by, json!([command])).await;
+    assert_eq!(status, 200, "{said}");
 }
 
 /// `drawn`: the commands of the options pressed, as the panel that answers drew them.
-async fn answered_from(app: &Arc<App>, id: &str, command: &str, answer: &str, agent: bool, drawn: Value) {
+async fn answered_from(app: &Arc<App>, id: &str, command: &str, answer: &str, by: By, drawn: Value) -> (u16, Value) {
+    question(app, id, command).await;
+    post(app, &answer_body(id, answer, &drawn), by).await
+}
+
+async fn question(app: &Arc<App>, id: &str, command: &str) {
     let options = json!([{ "label": "Delete them", "approve_command": command }, { "label": "Leave them" }]);
     row(app, "topic:t", json!({ "id": id, "name": "ask_user_question", "status": "waiting_for_input", "args": { "questions": [{ "question": id, "class": "irreversible", "options": options }] } })).await;
-    let body = json!({ "sessionKey": "topic:t", "toolCallId": id, "response": { "kind": "questions", "answers": { id: answer }, "approves": drawn } });
-    let (status, said) = ask(app, "POST", "/api/chat/tool-response", body, agent).await;
-    assert_eq!(status, 200, "{said}");
+}
+
+fn answer_body(id: &str, answer: &str, drawn: &Value) -> String {
+    json!({ "sessionKey": "topic:t", "toolCallId": id, "response": { "kind": "questions", "answers": { id: answer }, "approves": drawn } }).to_string()
+}
+
+async fn post(app: &Arc<App>, body: &str, by: By) -> (u16, Value) {
+    let signed = || ("x-topics-person-signature", signature(&key(1), "POST", ANSWER, body));
+    let more = match by {
+        By::Person => vec![signed()],
+        By::Mark => vec![],
+        By::Agent => vec![signed(), ("x-topics-session-token", "an-agent".to_string())],
+        By::Headers(headers) => headers,
+    };
+    let mut request = Request::builder().method("POST").uri(ANSWER).header("host", "localhost").header("content-type", "application/json").header("x-topics-action-origin", "interface");
+    for (name, value) in more {
+        request = request.header(name, value);
+    }
+    let mut request = request.body(Body::from(body.to_string())).unwrap();
+    request.extensions_mut().insert(Caller { role: Some(Role::Owner), address: std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), via_tunnel: false, ..Caller::unknown() });
+    let response = app.router().with_state(app.ctx.clone()).oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+fn held(command: &str) -> bool {
+    COMMAND_PERMITS.holds("topic:t", command, None, now_ms())
 }
 
 fn passed(answer: &Value) -> bool {
@@ -59,17 +127,17 @@ fn passed(answer: &Value) -> bool {
 /// @covers AGENT-PERMIT-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_click_lets_the_command_on_the_panel_run_once_in_its_chat() {
-    let (_at, app) = built("permit-click").await;
+    let (_at, app) = signing("permit-click").await;
     let command = "find /opt/permit-click/shots /opt/permit-click/clips -delete";
     let before = bash(&app, "topic:t", "b1", command).await;
     assert!(before["reason"].as_str().is_some_and(|r| r.contains("Comando bloccato") && r.contains("approve_command")), "{before}"); // allow-italian: the refusal the model reads
 
-    for (id, answer, agent) in [("q1", "Leave them", false), ("q2", "Delete them, go on", false), ("q3", "I say: Delete them", false), ("q4", "Delete them", true)] {
-        answered(&app, id, command, answer, agent).await;
-        assert!(!passed(&bash(&app, "topic:t", &format!("after-{id}"), command).await), "{answer} by {agent}");
+    for (id, answer, by) in [("q1", "Leave them", By::Person), ("q2", "Delete them, go on", By::Person), ("q3", "I say: Delete them", By::Person), ("q4", "Delete them", By::Agent)] {
+        answered(&app, id, command, answer, by).await;
+        assert!(!passed(&bash(&app, "topic:t", &format!("after-{id}"), command).await), "{answer}");
     }
 
-    answered(&app, "q5", command, "Delete them", false).await;
+    answered(&app, "q5", command, "Delete them", By::Person).await;
     assert!(!passed(&bash(&app, "topic:t", "b2", "find /opt/permit-click/shots /opt/permit-click/clipz -delete").await), "one letter changed");
     assert!(!passed(&bash(&app, "topic:u", "b3", command).await), "another chat");
     assert!(!passed(&asked(&app, "topic:t", "nobody-said", command).await), "a call the chat's turn never made");
@@ -80,9 +148,9 @@ async fn a_click_lets_the_command_on_the_panel_run_once_in_its_chat() {
 /// @covers AGENT-PERMIT-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_click_does_not_reach_another_machine() {
-    let (_at, app) = built("permit-ssh").await;
+    let (_at, app) = signing("permit-ssh").await;
     let command = "ssh host 'rm -r /srv/a/one /srv/a/two'";
-    answered(&app, "s-q", command, "Delete them", false).await;
+    answered(&app, "s-q", command, "Delete them", By::Person).await;
     let said = bash(&app, "topic:t", "s1", command).await;
     assert!(!passed(&said) && !said["reason"].as_str().unwrap_or_default().contains("approve_command"), "{said}");
 }
@@ -92,10 +160,11 @@ async fn a_click_does_not_reach_another_machine() {
 /// @covers AGENT-PERMIT-01
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_from_where_the_command_is_not_shown_approves_nothing() {
-    let (_at, app) = built("permit-unseen").await;
+    let (_at, app) = signing("permit-unseen").await;
     let command = "rm -rf /opt/permit-unseen/x";
     for (n, drawn) in [Value::Null, json!([]), json!([null]), json!(["rm -rf /opt/permit-unseen/y"])].into_iter().enumerate() {
-        answered_from(&app, &format!("q{n}"), command, "Delete them", false, drawn).await;
+        let (status, said) = answered_from(&app, &format!("q{n}"), command, "Delete them", By::Person, drawn).await;
+        assert_eq!(status, 200, "{said}");
         assert!(!passed(&bash(&app, "topic:t", &format!("b{n}"), command).await));
     }
 }
@@ -103,10 +172,10 @@ async fn an_answer_from_where_the_command_is_not_shown_approves_nothing() {
 /// @covers AGENT-PERMIT-01
 #[tokio::test(flavor = "multi_thread")]
 async fn a_click_does_not_lift_what_is_not_the_persons_to_lift() {
-    let (_at, app) = built("permit-beyond").await;
+    let (_at, app) = signing("permit-beyond").await;
     let root = app.root.to_string_lossy().into_owned();
     for (n, command) in ["rm -rf /", "git reset --hard; rm -rf /", "pkill -f permit-beyond -P 1", "rm -rf /opt/permit-beyond; pkill -f permit-beyond -P 1", "rm -rf relative", "rm -rf $HOME"].iter().enumerate() {
-        answered(&app, &format!("q{n}"), command, "Delete them", false).await;
+        answered(&app, &format!("q{n}"), command, "Delete them", By::Person).await;
         let said = bash(&app, "topic:t", &format!("b{n}"), command).await;
         assert!(!passed(&said) && !said["reason"].as_str().unwrap_or_default().contains("approve_command"), "{root}: {command}: {said}");
     }
@@ -122,4 +191,119 @@ async fn a_ticket_without_the_daemon_token_spends_nothing() {
     let (status, body) = ask(&app, "POST", TAKE, json!({ "command": command, "sessionKey": "topic:permit-ticket", "ticket": ticket }), true).await;
     assert_eq!(status, 401, "{body}");
     assert!(COMMAND_PERMITS.holds("topic:permit-ticket", command, None, now_ms()));
+}
+
+/// The mark of the interface is a header any process of this computer can send.
+///
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_persons_signature_a_click_is_only_an_answer() {
+    // No key anywhere; the owner's «off» behind the root anchor; the same with no «off».
+    for (n, protection) in [None, Some(Some("off\n")), Some(None)].into_iter().enumerate() {
+        let (_at, app) = match protection {
+            None => built("permit-no-key").await,
+            Some(word) => anchored(&format!("permit-off-{n}"), word).await,
+        };
+        let command = format!("rm -rf /opt/permit-unsigned-{n}/x");
+        answered(&app, "q", &command, "Delete them", By::Mark).await;
+        assert!(!held(&command), "{protection:?}");
+        assert!(!passed(&bash(&app, "topic:t", "b", &command).await), "{protection:?}");
+        // A key nobody registered signs nothing.
+        answered(&app, "q2", &command, "Delete them", By::Person).await;
+        assert!(!held(&command), "{protection:?}");
+    }
+}
+
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_left_in_the_home_folder_signs_no_command() {
+    let (_at, app) = built("permit-home-key").await;
+    let home = app.root.join("person");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("person-key.pub"), public(&key(1))).unwrap();
+    app.services.put(Arc::new(PersonKeys::new(home, None, None)));
+    let command = "rm -rf /opt/permit-home-key/x";
+    answered(&app, "q", command, "Delete them", By::Person).await;
+    assert!(!held(command));
+}
+
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn one_signature_approves_the_body_it_was_made_for_and_once() {
+    let (_at, app) = signing("permit-signed").await;
+    let command = "rm -rf /opt/permit-signed/x";
+    question(&app, "q", command).await;
+    let (yes, other) = (answer_body("q", "Delete them", &json!([command])), answer_body("q", "Leave them", &json!([command])));
+    let made_for = |body: &str| ("x-topics-person-signature", signature(&key(1), "POST", ANSWER, body));
+
+    // Told to sign, and nothing else happened: the answer still waits on the panel.
+    let (status, said) = post(&app, &yes, By::Mark).await;
+    assert_eq!((status, said["code"].as_str()), (403, Some("person_only")), "{said}");
+    assert!(!held(command));
+    let wrong = [made_for(&other), ("x-topics-person-signature", signature(&key(2), "POST", ANSWER, &yes)), ("x-topics-person-signature", signature(&key(1), "POST", "/api/chat/other", &yes))];
+    for header in wrong {
+        assert_eq!(post(&app, &yes, By::Headers(vec![header])).await.0, 403);
+        assert!(!held(command));
+    }
+
+    // The signature of the person, and then the same one again.
+    let header = made_for(&yes);
+    assert_eq!(post(&app, &yes, By::Headers(vec![header.clone()])).await.0, 200);
+    assert!(COMMAND_PERMITS.take("topic:t", command, None, now_ms()));
+    post(&app, &yes, By::Headers(vec![header])).await;
+    assert!(!held(command));
+    let person = Person::new(&app, &app.ctx);
+    let (name, value) = made_for(&yes);
+    let headers = [("x-topics-action-origin", "interface"), (name, value.as_str())];
+    let headers: HeaderMap = headers.iter().map(|(n, v)| (HeaderName::from_static(n), v.parse().unwrap())).collect();
+    let signed = || tokio::task::block_in_place(|| person.signed_by_installed_key("POST", ANSWER, &headers, yes.as_bytes()));
+    assert!(signed() && !signed(), "good for one reading");
+
+    // Refused the signature, the person can still send the answer alone.
+    let (status, said) = answered_from(&app, "q-plain", command, "Delete them", By::Mark, json!([])).await;
+    assert_eq!(status, 200, "{said}");
+    assert!(!held(command));
+}
+
+/// The header a phone sends for this body, by the passkey of this seed.
+fn passkey(seed: u8, body: &str) -> (&'static str, String) {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x9a7e_ffff_0000);
+    let (ts, nonce) = (now_ms(), format!("{:032x}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let digest: String = Sha256::digest(body).iter().map(|b| format!("{b:02x}")).collect();
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(format!("v2\nPOST\n{ANSWER}\n{digest}\n{ts}\n{nonce}")));
+    let client = json!({ "type": "webauthn.get", "challenge": challenge, "origin": "https://phone.example" }).to_string();
+    let device = [&Sha256::digest("phone.example")[..], &[5, 0, 0, 0, 0]].concat();
+    let signed: p256::ecdsa::Signature = phone(seed).sign(&[&device[..], &Sha256::digest(&client)].concat());
+    let encoded = [&device[..], client.as_bytes(), signed.to_der().as_bytes()].map(|part| URL_SAFE_NO_PAD.encode(part)).join(".");
+    ("x-topics-passkey", format!("{ts}.{nonce}.Y3JlZA.{encoded}"))
+}
+
+fn phone(seed: u8) -> p256::ecdsa::SigningKey {
+    p256::ecdsa::SigningKey::from_slice(&[seed; 32]).unwrap()
+}
+
+/// The protection switched off and a passkey on the phone: the phone approves, the
+/// computer, which can sign nothing, only answers.
+///
+/// @covers AGENT-PERMIT-01
+#[tokio::test(flavor = "multi_thread")]
+async fn the_passkey_of_the_phone_approves_and_the_computer_without_a_key_only_answers() {
+    let (_at, app) = anchored("permit-phone", Some("off\n")).await;
+    let file = app.root.join("anchor/person-passkeys");
+    let public = p256::PublicKey::from(phone(7).verifying_key()).to_public_key_der().unwrap();
+    std::fs::write(&file, format!("Y3JlZA:{}:phone.example", URL_SAFE_NO_PAD.encode(public.as_bytes()))).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let command = "rm -rf /opt/permit-phone/x";
+
+    // The app of the computer knows it cannot sign, and says it approves nothing.
+    let (status, said) = answered_from(&app, "q1", command, "Delete them", By::Mark, json!([])).await;
+    assert_eq!(status, 200, "{said}");
+    assert!(!held(command));
+
+    question(&app, "q2", command).await;
+    let yes = answer_body("q2", "Delete them", &json!([command]));
+    assert_eq!(post(&app, &yes, By::Headers(vec![passkey(8, &yes)])).await.0, 403, "another phone");
+    assert!(!held(command));
+    assert_eq!(post(&app, &yes, By::Headers(vec![passkey(7, &yes)])).await.0, 200);
+    assert!(held(command));
 }

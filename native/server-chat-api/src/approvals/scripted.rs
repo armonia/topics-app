@@ -330,6 +330,12 @@ impl ToolResponsePorts for Scripted {
     fn is_person_for_own_setting(&self, _request: &RequestInfo) -> bool {
         yes(self.call("isPersonForOwnSetting", json!([])))
     }
+    fn is_signed_by_person(&self, _request: &RequestInfo) -> bool {
+        yes(self.call("isSignedByPerson", json!([])))
+    }
+    fn person_can_sign(&self) -> bool {
+        yes(self.call("personCanSign", json!([])))
+    }
     fn saving_hold_answer(&self, sk: &str, tool: &str, answers: &Value) -> Option<Option<Value>> {
         let owns = yes(self.call("savingOwns", json!([sk, tool])));
         owns.then(|| some(self.call("savingAnswer", json!([sk, tool, answers]))))

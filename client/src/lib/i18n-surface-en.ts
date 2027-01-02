@@ -135,6 +135,9 @@ const SURFACE_EN: Dict = {
   'toolgroup.failed.one': '{n} failed',
   'toolgroup.failed.many': '{n} failed',
   'chat.composer.typing': 'Typing…',
+  'ask.command.cannotSign': 'You cannot sign from here: the answer arrives, but this command stays blocked. To approve it, answer from your phone with its passkey; if you have none, register it from the phone in Settings, MCP tools.',
+  'ask.command.notSigned': 'The signature did not arrive, so nothing was sent. Press Send again to sign, or send the answer alone: the command stays blocked.',
+  'ask.command.plain': 'Answer only',
 };
 
 export default SURFACE_EN;

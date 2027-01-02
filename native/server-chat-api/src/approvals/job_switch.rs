@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 use topics_server_shared::server::chat_job_enable::{clean_enable_job_ids, jobs_in_answer, switch_note};
-use topics_server_shared::server::command_permit::{commands_in_answer, APPROVED_LINE};
+use topics_server_shared::server::command_permit::{commands_in_answer, was_drawn, APPROVED_LINE, UNSIGNED_LINE};
 
 use super::jsval::set;
 use super::tool_response::QUESTION_LOOKBACK_ROWS;
@@ -43,21 +43,29 @@ pub(super) struct Switched {
 }
 
 /// A pick that names jobs switches them on in the person's name, and one that
-/// approves a command lets it run once. With a key registered the app is told
-/// `person_only` and sends the answer again, signed. An agent's answer is only an answer.
+/// approves a command lets it run once. A command takes the person's own signature:
+/// with no key registered, or with the protection switched off, the mark of the
+/// interface is something any process here can send. Where a signature can be given the
+/// app is told `person_only` and sends the answer again, signed; where none can, and
+/// from an agent, an answer is only an answer.
 pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestInfo, session_key: &str, asked: Option<&Value>, picked: &Value, drawn: &Value) -> Result<Switched, Answer> {
     let mut done = Switched { answers: picked.clone(), outcomes: Vec::new() };
     let named = asked.map(|call| jobs_in_answer(&call["args"], picked)).unwrap_or_default();
-    let commands = asked.map(|call| commands_in_answer(&call["args"], picked, drawn)).unwrap_or_default();
+    let commands = asked.map(|call| commands_in_answer(&call["args"], picked)).unwrap_or_default();
     if named.is_empty() && commands.is_empty() {
         return Ok(done);
     }
-    // Asked once for both: a signature is good for one reading.
-    if !ports.is_person_for_own_setting(request) {
-        return match ports.is_person_by_interface(request) {
-            true => Err(Answer::status(403, ports.person_only_body(if named.is_empty() { "approving a command" } else { "switching scheduled jobs on" }))),
-            false => Ok(done),
-        };
+    // A signature is good for one reading: it is read first, and covers the jobs too.
+    let drawn = commands.iter().any(|(_, approved)| was_drawn(drawn, &approved.command)).then_some(drawn);
+    let signed = drawn.is_some() && ports.is_signed_by_person(request);
+    if drawn.is_some() && !signed && ports.person_can_sign() && ports.is_person_by_interface(request) {
+        return Err(Answer::status(403, ports.person_only_body("approving a command")));
+    }
+    if !named.is_empty() && !signed && !ports.is_person_for_own_setting(request) {
+        if ports.is_person_by_interface(request) {
+            return Err(Answer::status(403, ports.person_only_body("switching scheduled jobs on")));
+        }
+        return Ok(done);
     }
     for jobs in named {
         let outcomes = ports.switch_jobs_on(&jobs.job_ids, asked_at(asked), request).map_err(|error| Answer::error(500, &error))?;
@@ -67,9 +75,12 @@ pub(super) fn carry_out_pick<P: ToolResponsePorts>(ports: &P, request: &RequestI
         done.outcomes.extend(outcomes);
     }
     for (question, approved) in commands {
-        ports.grant_command(session_key, &approved);
+        let granted = signed && drawn.is_some_and(|drawn| was_drawn(drawn, &approved.command));
+        if granted {
+            ports.grant_command(session_key, &approved);
+        }
         let said = done.answers[&question].as_str().unwrap_or_default();
-        let said = format!("{said}\n{APPROVED_LINE}");
+        let said = format!("{said}\n{}", if granted { APPROVED_LINE } else { UNSIGNED_LINE });
         set(&mut done.answers, &question, Some(said.into()));
     }
     Ok(done)

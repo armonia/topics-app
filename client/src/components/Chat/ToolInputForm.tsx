@@ -21,19 +21,13 @@ import { questionImageRefs } from '../../../../shared/ask-images';
 import { Spinner } from '../Shared/Spinner';
 import { ActionsPanel } from './ActionsPanel';
 import { AskApprovedCards } from './AskApprovedCards';
+import { AskCommand, AskError } from './AskCommand';
+import { errorMessage, useSignature } from './askSignature';
+import { apiErrorCode } from '../../lib/apiBase';
 import { AskEnabledJobs } from './AskEnabledJobs';
 import '../../lib/i18n-surface-words';
 import { FACT_SIGNALS } from '../../lib/rowState';
 const ASKS = { ...FACT_SIGNALS['needs-you'], sign: FACT_SIGNALS['needs-you'].sign! };
-
-/** The message of a rejected submit: `{ status, message }` on HTTP errors, but anything can be thrown. */
-function errorMessage(err: unknown): string | undefined {
-  if (err && typeof err === 'object' && 'message' in err) {
-    const m = (err as { message?: unknown }).message;
-    if (typeof m === 'string') return m;
-  }
-  return undefined;
-}
 
 interface Props {
   /** Drawn inside the questions deck: the deck card already says who waits and frames the form. */
@@ -81,6 +75,7 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionK
   const tr = useT();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unsigned, setUnsigned] = useState(false);
 
   /**
    * Un solo imbuto per l'invio, così la bozza si cancella in UN posto: quando la
@@ -94,6 +89,7 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionK
       await onSubmit(payload);
       clearAskDraft(toolCallId);
     } catch (err: unknown) {
+      setUnsigned(apiErrorCode(err) === 'person_only' && payload.kind === 'questions' && !!payload.approves?.some(Boolean));
       setError(errorMessage(err) || tr('ask.submitFailed'));
       setSubmitting(false);
     }
@@ -122,6 +118,7 @@ export function ToolInputForm({ schema, onSubmit, toolCallId, planText, sessionK
         sessionKey={sessionKey}
         planText={planText}
         inDeck={inDeck}
+        unsigned={unsigned}
         submitting={submitting}
         error={error}
         onSubmit={(response) => submitAndForget(response)}
@@ -170,7 +167,7 @@ const OTHER = 'Other';
 const OTHER_LABEL_KEY = 'ask.other';
 
 function QuestionsForm({
-  questions: asked, toolCallId, submitting, error, onSubmit, planText, sessionKey, inDeck,
+  questions: asked, toolCallId, submitting, error, unsigned, onSubmit, planText, sessionKey, inDeck,
 }: {
   inDeck?: boolean;
   questions: AskUserQuestionItem[];
@@ -178,6 +175,8 @@ function QuestionsForm({
   sessionKey?: string;
   submitting: boolean;
   error: string | null;
+  /** The command was not approved for want of the signature. */
+  unsigned: boolean;
   onSubmit: (response: ToolUserResponse) => Promise<void>;
   planText?: string;
 }) {
@@ -274,9 +273,10 @@ function QuestionsForm({
     if (cur.includes(OTHER) && (otherText[q.question] || '').trim().length === 0) return false;
     return true;
   };
-  /** Goes on, or sends at the last step. `chosen` is the option given in this same gesture. */
-  function advance(chosen = selections) {
-    if (submitting) return;
+  const signs = useSignature(questions.some((q) => q.options.some((o) => o.approve_command)));
+  /** Goes on, or sends at the last step. `chosen` is the option given in this same gesture; `plain` approves no command. */
+  function advance(chosen = selections, plain = false) {
+    if (submitting || signs === undefined) return;
     if (!isLast) {
       if (answered(current, chosen)) setStep((s) => Math.min(s + 1, questions.length - 1));
       return;
@@ -288,13 +288,13 @@ function QuestionsForm({
     // reprints every answer verbatim in its one-line recap.
     void onSubmit({
       kind: 'questions',
-      answers: resolved, approves: pressedCommands(questions, chosen),
+      answers: resolved, approves: signs && !plain ? pressedCommands(questions, chosen) : [],
       ...(planDraft ? { metadata: { [PLAN_EDIT_KEY]: planDraft } } : {}),
       submittedAt: '',
     });
   }
 
-  const allAnswered = questions.every((q) => answered(q));
+  const allAnswered = signs !== undefined && questions.every((q) => answered(q));
   const canAdvance = answered(current);
 
   function resolveAnswerFor(q: AskUserQuestionItem, chosen = selections): string {
@@ -520,7 +520,7 @@ function QuestionsForm({
                       only thing that distinguishes two options. */}
                   {opt.description && (
                     <div className="text-prose leading-snug text-app-text-muted break-words [overflow-wrap:anywhere]">{opt.description}</div>
-                  )}{/* Whole and as written (AGENT-PERMIT-01) */ opt.approve_command && [opt.approve_command_cwd, opt.approve_command].map((text, i) => text && <code key={i} className="block whitespace-pre-wrap break-all">{text}</code>)}
+                  )}{opt.approve_command && <AskCommand command={opt.approve_command} cwd={opt.approve_command_cwd} signs={signs} />}
                 </div>
                 {!q.multiSelect && !consent && <span className="flex h-[1lh] items-center"><OptionEnter on={at === oIdx} consent={false} /></span>}
                 {opt.image && <OptionImage question={q} image={opt.image} label={rec.label} />}
@@ -549,9 +549,7 @@ function QuestionsForm({
       </div>
       </div>
       {inDeck && (stepped ? [current] : questions).map(otherAnswer)}
-      {error && (
-        <div className="shrink-0 text-compact text-red-500 bg-red-500/5 rounded px-2 py-1">{error}</div>
-      )}
+      {error && <AskError text={error} onPlain={unsigned ? () => advance(selections, true) : undefined} />}
       <div className="flex shrink-0 justify-end items-center gap-2">
         {stepped && step > 0 && (
           <button

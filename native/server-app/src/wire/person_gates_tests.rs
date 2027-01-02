@@ -35,7 +35,7 @@ enum Who<'a> {
     Agent(&'a SigningKey),
 }
 
-fn key(seed: u8) -> SigningKey {
+pub(super) fn key(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32])
 }
 
@@ -43,7 +43,7 @@ fn base64_of(bytes: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(bytes)
 }
 
-fn public(key: &SigningKey) -> String {
+pub(super) fn public(key: &SigningKey) -> String {
     base64_of(&key.verifying_key().to_bytes())
 }
 
@@ -53,7 +53,7 @@ fn nonce() -> String {
     format!("{:032x}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-fn signature(key: &SigningKey, method: &str, path: &str, body: &str) -> String {
+pub(super) fn signature(key: &SigningKey, method: &str, path: &str, body: &str) -> String {
     let (ts, nonce) = (now_ms(), nonce());
     let digest: String = Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     let signed = key.sign(format!("v2\n{method}\n{path}\n{digest}\n{ts}\n{nonce}").as_bytes());
