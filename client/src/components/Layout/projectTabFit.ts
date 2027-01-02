@@ -1,7 +1,7 @@
 /**
  * The arithmetic of the numbers beside a project tab's name (LAYOUT-TABS-02):
- * what each one takes, and which fit the room the bar has left over once every
- * name is whole. Apart from the bar so it can be checked without mounting it.
+ * what each one takes, and which fit the room its tab has over the least a name
+ * keeps (`stripTab`). Apart from the bar so it can be checked without mounting it.
  */
 export type ProjectTabKind = 'git' | 'processes' | 'files' | 'budget';
 
@@ -37,24 +37,4 @@ export function fitProjectTab(wants: readonly ProjectTabWant[], roomPx: number):
     taken.push(kind);
   }
   return PROJECT_TAB_ORDER.filter((kind) => taken.includes(kind));
-}
-
-/**
- * Splits the bar's leftover among its project tabs: every tab gets its most
- * important number before any gets its second. Returns the px each one grows.
- */
-export function shareLeftover(leftoverPx: number, wants: ReadonlyMap<string, readonly ProjectTabWant[]>): Map<string, number> {
-  const extra = new Map<string, number>();
-  const full = new Set<string>();
-  let left = leftoverPx;
-  for (const kind of PRIORITY) {
-    for (const [id, list] of wants) {
-      const want = list.find((w) => w.kind === kind);
-      if (!want || full.has(id)) continue;
-      if (want.px > left) { full.add(id); continue; }
-      left -= want.px;
-      extra.set(id, (extra.get(id) ?? 0) + want.px);
-    }
-  }
-  return extra;
 }

@@ -6,12 +6,12 @@
 //! readings of the processor seconds, so the first one has none: a null, never 0.
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use serde_json::{json, Map, Value};
 
 use crate::commands::process::parse_iso_ms;
+use crate::processes::warm_lister::WarmLister;
 
 const TOP: usize = 12;
 /// A reading younger than this is served again.
@@ -238,24 +238,16 @@ pub fn machine_readout_dir() -> Option<std::path::PathBuf> {
     std::env::var("TOPICS_MACHINE_READOUT_DIR").ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(Into::into)
 }
 
-/// The OS's listing. Bun keeps one PowerShell warm on Windows; here each
-/// reading starts its own, which costs more CPU there.
+/// The OS's listing. On Windows one PowerShell is kept warm between readings.
 fn list_processes() -> String {
     if !cfg!(windows) {
         let mut ps = Command::new("ps");
         ps.args(["-axo", "pid=,rss=,%cpu=,comm="]);
         return crate::commands::persist::output_within(ps, std::time::Duration::from_secs(30)).unwrap_or_default();
     }
-    let script = windows_ps_loop();
-    let run = || -> std::io::Result<String> {
-        let mut child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command", &script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(b"\n")?;
-        }
-        let out = child.wait_with_output()?;
-        Ok(String::from_utf8_lossy(&out.stdout).replace(WINDOWS_PS_END, ""))
-    };
-    run().unwrap_or_default()
+    static WARM: std::sync::OnceLock<WarmLister> = std::sync::OnceLock::new();
+    let argv = || ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", &windows_ps_loop()].map(String::from).to_vec();
+    WARM.get_or_init(|| WarmLister::new(argv(), WINDOWS_PS_END)).read().unwrap_or_default()
 }
 
 /// The reader of this machine, with its cache.
@@ -273,9 +265,12 @@ impl LocalReadout {
                 return value.clone();
             }
         }
+        self.reading(&list_processes(), now_ms, platform, cores, mem_total_mb)
+    }
+
+    fn reading(&mut self, listed: &str, now_ms: i64, platform: &str, cores: usize, mem_total_mb: Option<f64>) -> Value {
         let windows = platform == "win32";
-        let listed = list_processes();
-        let mut procs = if windows { parse_win_proc_lines(&listed) } else { parse_ps_lines(&listed) };
+        let mut procs = if windows { parse_win_proc_lines(listed) } else { parse_ps_lines(listed) };
         if windows {
             let by_pid: HashMap<u64, f64> = procs.iter().filter_map(|p| Some((p.pid, p.cpu_seconds?))).collect();
             if let Some((at, previous)) = &self.previous_cpu {
@@ -287,6 +282,12 @@ impl LocalReadout {
         }
         // A broken `ps` does not hide the countdown.
         let screen = machine_readout_dir().and_then(|d| std::fs::read_to_string(d.join("schermo").join("stato.js")).ok()).and_then(|t| parse_screen_file(&t));
+        // A listing that did not come is not a machine without programs: the last one stays, with
+        // the time it was read at, and the next call asks again.
+        if let (true, Some((_, last))) = (procs.is_empty(), &mut self.cached) {
+            last["screen"] = json!(screen);
+            return last.clone();
+        }
         let (groups, rest) = group_procs(&procs);
         let value = json!({
             "at": now_ms,
@@ -307,6 +308,33 @@ impl LocalReadout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A PowerShell costs up to a second and a half of CPU to start, and the load screen reads
+    /// every 20 seconds: the one that answered a reading answers the next.
+    ///
+    /// @covers HUBBR-21
+    #[cfg(windows)]
+    #[test]
+    fn two_readings_on_windows_come_from_the_same_powershell() {
+        let shells = || -> std::collections::BTreeSet<u64> {
+            let listed = parse_win_proc_lines(&list_processes());
+            listed.iter().filter(|p| p.name.eq_ignore_ascii_case("powershell")).map(|p| p.pid).collect()
+        };
+        let first = shells();
+        assert!(!first.is_empty(), "the shell that answers lists itself");
+        let second = shells();
+        assert!(first.is_subset(&second), "{first:?}, then {second:?}");
+    }
+
+    /// @covers HUBBR-21
+    #[test]
+    fn a_listing_that_did_not_come_keeps_the_last_one() {
+        let mut readout = LocalReadout::default();
+        let read = readout.reading("node|7|1,5|1048576|0\n", 1_000, "win32", 4, None);
+        assert_eq!(read["total"], 1);
+        assert_eq!(readout.reading("", 30_000, "win32", 4, None), read);
+        assert_eq!(readout.reading("node|7|1,5|1048576|0\nnode|8|1|1048576|0\n", 60_000, "win32", 4, None)["total"], 2);
+    }
 
     #[test]
     fn ps_lines_group_by_program_and_keep_a_job_apart() {

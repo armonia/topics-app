@@ -192,6 +192,16 @@ pub struct LiveWorktree {
     pub branch: Option<String>,
 }
 
+/// What the door of review says of a planted branch that has something to say.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(untagged)]
+pub enum WorkRefAnswer {
+    /// The message for the agent.
+    Refused(String),
+    /// The board declared the requirement itself: the delivery goes on from this commit.
+    Declared { tip: String },
+}
+
 /// `DispatcherDeps`. The remote lane's own needs are declared by its host trait.
 pub trait HostPorts: Send + Sync {
     fn log(&self, message: &str, error: Option<&str>);
@@ -545,7 +555,7 @@ pub trait HostPorts: Send + Sync {
     fn has_work_ref_check(&self) -> bool {
         false
     }
-    fn work_ref_before_review(&self, _task_id: &str, _branch: &str) -> Option<PortFuture<PortResult<Option<String>>>> {
+    fn work_ref_before_review(&self, _task_id: &str, _branch: &str) -> Option<PortFuture<PortResult<Option<WorkRefAnswer>>>> {
         None
     }
     fn measure_delivery(&self, _task_id: &str) -> Option<PortFuture<PortResult<()>>> {

@@ -69,6 +69,9 @@ test.beforeEach(async ({ request }) => {
 const shell = (page: Page, p: Project) => page.locator(`[data-pane-shell="${p.paneId}"]`);
 
 async function show(page: Page, p: Project): Promise<void> {
+  // The load puts one project on screen by itself, and a click on the tab already there edits its address, over the project.
+  await expect(page.locator('[data-pane-shell][data-pane-visible="1"]')).not.toHaveCount(0);
+  if (await page.locator(`[data-pane-shell="${p.paneId}"][data-pane-visible="1"]`).count()) return;
   const tab = page.getByTestId(`pane-tab-${p.paneId}`);
   if (await tab.count()) await tab.click();
   else await openProjectFromSidebar(page, new RegExp(p.name));
