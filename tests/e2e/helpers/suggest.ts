@@ -1,5 +1,5 @@
 /** The gestures of the correcting screen (FILE-32), shared by its two specs. */
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { E2E_BASE } from "./test-server";
 
 export const DRAFT = [
@@ -18,6 +18,8 @@ export const added = (page: Page) => editor(page).locator("ins.cm-suggest-ins");
 /** Select `words` in the text as it is now (struck words are not part of it). With `at`, put the caret there instead. */
 export async function select(page: Page, words: string, at?: "start" | "end") {
   await field(page).focus();
+  // The editor puts its own caret back a moment after it takes the focus: a selection made before that is lost.
+  await expect(editor(page).locator(".cm-editor")).toHaveClass(/cm-focused/);
   await field(page).evaluate((root, [needle, caret]) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement?.closest("del") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
