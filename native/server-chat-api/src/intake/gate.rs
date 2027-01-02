@@ -584,6 +584,12 @@ fn route_chat(port: &impl IntakePort, state: &IntakeState, req: &mut ChatRequest
         }
     }
 
+    // A wake holds the chat too until its stream is there to see: a pick-up that came in
+    // between opened a second stream on the turn. It is refused for nobody: that turn runs.
+    if is_woken {
+        opening = state.room.open(&session_key);
+    }
+
     // A turn already followed here is not picked up again: after a restart the card's
     // dispatcher took the turn a command's wake had just opened for the one the restart
     // had left running, and two streams wrote one row. The ledger is not asked: the turn

@@ -42,7 +42,8 @@ A request to pick a turn up again SHALL be refused while a stream of this server
 opening, a turn of that chat. Who asked, the dispatcher of a card as the boot, SHALL wait for
 that turn and read its real end: it SHALL NOT count an attempt nor send the turn again. A turn
 whose stream is gone with no end written is read from its row, and only `done` is a good end.
-While it waits, the silence of that turn SHALL be judged as that of a turn of its own.
+While it waits, the silence of that turn SHALL be judged as that of a turn of its own. A turn the CLI
+opens by itself SHALL hold the chat too until its stream is there to see.
 
 #### Scenario: A command's wake and the dispatcher after a restart
 - **GIVEN** a card at work whose chat was opened again by the wake of a finished command
@@ -53,3 +54,14 @@ While it waits, the silence of that turn SHALL be judged as that of a turn of it
 - **GIVEN** a dispatcher that waits for a turn a wake opened, whose process is alive
 - **WHEN** the turn writes nothing for the idle time of the card, and the judge finds it stuck
 - **THEN** the turn SHALL be stopped, and the dispatcher SHALL end with a stall
+
+### Requirement: TIMEDOUT-04 - A turn that never started did not end well
+
+When the provider refuses a message, or the turn fails before it starts, its end SHALL be written as
+any other, with its cause: who opened it SHALL NOT read a normal end. An end written already, such as
+the Stop of a person, SHALL stay as it is.
+
+#### Scenario: A card whose turn cannot start
+- **GIVEN** a card whose provider refuses the message
+- **WHEN** the dispatcher reads how the turn ended
+- **THEN** it SHALL read an error with its cause, and the card SHALL NOT count as delivered
