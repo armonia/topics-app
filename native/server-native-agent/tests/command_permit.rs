@@ -13,7 +13,8 @@ fn lifts(command: &str) -> Lift {
         tool_name: "Bash".into(),
         input: json!({ "command": command }),
         cwd: Some("/work/p".into()),
-        production_root: Some(PRODUCTION.into()),
+        // With a checkout to guard, a git command in a folder that is not there is refused at every level.
+        production_root: command.contains(PRODUCTION).then(|| PRODUCTION.into()),
         ..ReviewRequest::default()
     };
     assert!(fixed_refusal(&request, Chat { free: false, reviewed: true }).is_some(), "not refused to begin with: {command}");
