@@ -356,6 +356,7 @@ const APP_BOARD_IT = {
   'usage.sideCallsPurposeUnmeasured': '{purpose}: {n} ({m} non misurate), {tokens} token',
   'usage.purpose.card-title': 'Titoli delle card',
   'usage.purpose.chat-name': 'Nomi delle chat',
+  'usage.purpose.close-judge': 'Controlli se una chat aspetta ancora te',
   'usage.purpose.goal-judge': 'Controlli dell\u2019obiettivo',
   'usage.purpose.stall-judge': 'Controlli di stallo',
   'usage.purpose.commit-message': 'Messaggi di commit',

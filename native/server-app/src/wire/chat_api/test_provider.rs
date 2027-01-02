@@ -35,7 +35,7 @@ impl ProviderHolds for Makes {
 }
 
 /// `provider` as the only and default one of `app`.
-pub(in crate::wire::chat_api) fn only_provider(app: &App, provider: Arc<dyn Provider>) {
+pub(in crate::wire) fn only_provider(app: &App, provider: Arc<dyn Provider>) {
     let name = provider.name().to_string();
     let makes = Arc::new(Makes(provider));
     let registry = Registry::new(makes.clone(), makes.clone(), makes);
