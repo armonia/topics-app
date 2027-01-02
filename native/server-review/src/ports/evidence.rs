@@ -215,12 +215,14 @@ pub trait AdmissionReadings {
     fn memory_clause(&self, verdict: &AdmissionVerdict, mem: &MemoryUse) -> PortResult<Option<String>>;
 }
 
-/// `ResourceFloorVerdict`, the two fields read here.
+/// `ResourceFloorVerdict`, the three fields read here.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FloorVerdict {
     pub reason: Option<String>,
     pub memory_first_card_exempt: bool,
+    #[serde(rename = "removedFoldersGB")]
+    pub removed_folders_gb: Option<f64>,
 }
 
 /// `AdmissionVerdict`, the fields read here.
