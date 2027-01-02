@@ -44,7 +44,7 @@ fn card_sessions(db: &Connection) -> rusqlite::Result<HashSet<String>> {
 }
 
 /// Why the chat of a session takes no turns any more (`chatTakesTurns`), `None` when it does.
-fn closed_chat(db: &Connection, session_key: &str) -> Option<&'static str> {
+pub(crate) fn closed_chat(db: &Connection, session_key: &str) -> Option<&'static str> {
     let topic = db.query_row("SELECT id, COALESCE(archived, 0) FROM topics WHERE session_key = ?", [session_key], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? != 0))).optional();
     let Ok(Some((topic_id, archived))) = topic else { return Some("topic gone") };
     (!chat_takes_turns(db, Some(&topic_id), archived, session_key)).then_some("archived topic")
