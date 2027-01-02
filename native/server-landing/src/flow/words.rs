@@ -30,6 +30,8 @@ pub const TECHNICAL_ASK_NOTE: &str = "Decidi tu, con la consigliata"; // allow-i
 pub const MAX_TECHNICAL_BOUNCES: usize = 2;
 /// `review-checks.ts`.
 pub const QUEUE_DELEGATED_NOTE: &str = "**Entrata in review con la CI non misurata**: la merge queue è accesa su main, e il verdetto lo dà il gruppo di merge, che rifà la suite su main più questa card."; // allow-italian: board comment text
+/// A CI run that was cancelled, or ended with no verdict.
+pub const CI_NO_OUTCOME_NOTE: &str = "**Entrata in review con la CI senza esito**: il giro di GitHub è stato annullato o è finito senza verdetto. Non è un rosso: la review rilegge la CI da sola, e se resta muta lo scrive qui."; // allow-italian: board comment text
 pub const TOUCHED_TESTS_NAME: &str = "test:touched:review";
 pub const TOUCHED_TESTS_CMD: &str = "bun run test:touched:review";
 pub const NOT_MEASURED_EXIT: i64 = 97;

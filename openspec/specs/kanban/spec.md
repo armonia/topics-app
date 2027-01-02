@@ -1377,7 +1377,14 @@ errore.
 - **THEN** la consegna SHALL entrare in review con lo stato `unknown` e una nota che dice che il verdetto lo dà il gruppo di merge, che rifà la suite su main più la card
 - **AND** il cancello NON SHALL riallineare la consegna su main prima dei check, perché lo fa il gruppo di merge
 - **AND** un rosso misurato, un comando locale scaduto o mai partito, o un elenco di esiti più corto SHALL rimandarla all'agente come oggi
-- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare e rimandare come oggi
+- **AND** se lo stato della queue non si legge (`unknown`, errore) il cancello SHALL riallineare prima dei check
+
+#### Scenario: un giro di GitHub annullato non è un rosso
+- **GIVEN** una consegna coi comandi locali verdi, e una riga `github-ci:*` «non misurata» perché il giro su quel commit è stato annullato o è finito senza verdetto, con la merge queue in qualunque stato
+- **WHEN** il cancello pre-review dà il verdetto, anche tre volte di fila
+- **THEN** la card SHALL entrare in review con lo stato `unknown` e una nota che dice che la CI non ha dato esito, e il test pesante NON SHALL partire
+- **AND** l'agente NON SHALL essere svegliato e NON SHALL contarsi un tentativo; un rosso misurato SHALL tornare all'agente e contare
+- **AND** una riga non misurata senza nessun giro dietro (ramo senza commit propri, pull request in conflitto) SHALL rimandarla all'agente, e KANBAN-SAME-RED-01 SHALL valere come prima
 
 ### Requirement: KANBAN-16 — Un task pesante aspetta il carico NOSTRO, e non aspetta per sempre
 

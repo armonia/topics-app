@@ -318,7 +318,7 @@ fn with_an_own_commit_on_other_files_the_ci_of_the_new_head_decides() {
 #[test]
 fn a_missing_or_red_ci_is_not_a_green_round_and_the_heavy_test_does_not_run() {
     // `None`: no reader on this server.
-    for ci in [None, Some("red"), Some("silent")] {
+    for ci in [None, Some("red"), Some("silent"), Some("conflict")] {
         let mut answers = round_answers(json!({ "touched": [true] }));
         if let Some(ci) = ci {
             answers["ci"] = json!([ci]);
@@ -327,6 +327,21 @@ fn a_missing_or_red_ci_is_not_a_green_round_and_the_heavy_test_does_not_run() {
         assert!(red(leg(&c)), "{ci:?}");
         assert_eq!(c.called("run"), 1, "{ci:?}");
     }
+}
+
+/// Cards 7c73f4b8 and 0516776a: a CI run cancelled by hand came back as «i check sono rossi (3 di 3)».
+/// @covers KANBAN-15
+#[test]
+fn a_cancelled_ci_run_lets_every_delivery_into_review_unmeasured() {
+    let c = case(json!({ "status": "in_progress" }), round_answers(json!({ "touched": [true], "ci": ["cancelled"] })), json!({}));
+    for delivery in 1..=3 {
+        let leg = c.flow.run_checks_gate(&LegRequest { fresh: true, ..LegRequest::new("t1", "p1", 1) });
+        assert!(matches!(leg, Some(ChecksLeg::Verdict(v)) if v.ok), "delivery {delivery}");
+        assert_eq!(c.world.task()["checksState"], json!("unknown"), "delivery {delivery}");
+    }
+    // The local check each time, never the heavy test.
+    assert_eq!(c.called("run"), 3);
+    assert!(c.said("Entrata in review con la CI senza esito"));
 }
 
 #[test]
