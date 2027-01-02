@@ -39,7 +39,8 @@ const PROJECT = "sito-armonia";
 const [STOPPED, PINNED, QUIET, AGENT] = ["Prezzi in pagina", "Rifinire la landing", "Form contatti", "Punto del mattino"] as const;
 const NESTED = "Controllo dei link";
 const IN_KID = "Testi della vetrina";
-const QUESTIONS = ["Tengo il vecchio logo?", "Quale foto in apertura?"];
+// Of a chat on a card: each says by itself what is asked, or the server sends it back.
+const QUESTIONS = ["Tengo il vecchio logo in alto?", "Quale foto metto in apertura?"];
 const BLOCKING = "Mostro i prezzi con o senza IVA?";
 
 const chat: Record<string, { id: string; key: string }> = {};

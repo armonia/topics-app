@@ -75,7 +75,7 @@ test("BUNDLE-TOAST-03: each part that is retried comes back whole", async ({ pag
       if (!(wanted in got) && !("default" in got)) out.push(name);
     }
     return out;
-  }, [files, exportsOf.toString(), { toolWordsChunk: "toolPhrase", topicBrowserWindow: "ensureTopicWindowLoaded" } as Record<string, string>] as const);
+  }, [files, exportsOf.toString(), { toolWordsChunk: "toolPhrase", topicBrowserWindow: "ensureTopicWindowLoaded", personWait: "whyNotPerson" } as Record<string, string>] as const);
   expect(missing).toEqual([]);
 });
 
