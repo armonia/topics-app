@@ -5,7 +5,8 @@
 //! the same listing in a shell already running costs about 16 ms. The child starts
 //! on the first request, stops after `idle` without one, and by itself when the
 //! server dies: its stdin closes. One that does not answer in time is killed; its first
-//! answer has longer, since it carries the start of the shell.
+//! answer has longer, since it carries the start of the shell. The reading it did not
+//! answer is made by a child of its own, as before there was a warm one.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -33,6 +34,8 @@ struct State {
     used: Option<Instant>,
     /// A thread is waiting for the child to stay unused.
     watched: bool,
+    /// A child kept alive never gave its first answer here: one per reading until the server restarts.
+    given_up: bool,
 }
 
 #[derive(Clone)]
@@ -42,6 +45,8 @@ pub struct WarmLister {
     idle: Duration,
     first: Duration,
     timeout: Duration,
+    /// The limit of a child started for one reading.
+    pub(crate) alone: Duration,
     state: Arc<Mutex<State>>,
 }
 
@@ -56,12 +61,13 @@ impl WarmLister {
 
     /// `first` is the limit of a new child's first answer, `timeout` of the others.
     pub fn with_times(argv: Vec<String>, marker: &str, idle: Duration, first: Duration, timeout: Duration) -> Self {
-        Self { argv, marker: marker.to_owned(), idle, first, timeout, state: Arc::default() }
+        Self { argv, marker: marker.to_owned(), idle, first, timeout, alone: Duration::from_secs(60), state: Arc::default() }
     }
 
-    /// Whether a child is alive right now.
-    pub fn running(&self) -> bool {
-        lock(&self.state).running.is_some()
+    /// The child alive right now.
+    #[cfg(test)]
+    pub fn pid(&self) -> Option<u32> {
+        lock(&self.state).running.as_ref().map(|running| running.child.id())
     }
 
     fn start(&self) -> std::io::Result<Running> {
@@ -97,11 +103,28 @@ impl WarmLister {
         Ok(Running { child, answers, answered: false })
     }
 
+    /// One listing by a child of its own. Its stdin closes after the request, so it also
+    /// answers where the output of a program only comes out when it ends.
+    fn read_alone(&self) -> Option<String> {
+        let mut running = self.start().ok()?;
+        let mut stdin = running.child.stdin.take()?;
+        stdin.write_all(b"\n").ok()?;
+        drop(stdin);
+        running.answers.recv_timeout(self.alone).ok()
+    }
+
     /// One listing: what the child printed between the request and the marker. `None`
-    /// when it did not answer; the next request starts a fresh one.
+    /// when a child of its own did not answer either.
     pub fn read(&self) -> Option<String> {
-        // The lock is held across the request: the child answers one at a time.
+        // The lock is held across the request: one child at a time, one answer at a time.
         let mut state = lock(&self.state);
+        if state.given_up {
+            return self.read_alone();
+        }
+        self.read_warm(&mut state).or_else(|| self.read_alone())
+    }
+
+    fn read_warm(&self, state: &mut State) -> Option<String> {
         if state.running.is_none() {
             state.running = self.start().ok();
         }
@@ -109,9 +132,12 @@ impl WarmLister {
         let asked = running.child.stdin.as_mut().is_some_and(|stdin| stdin.write_all(b"\n").and_then(|()| stdin.flush()).is_ok());
         let limit = if running.answered { self.timeout } else { self.first };
         let answer = asked.then(|| running.answers.recv_timeout(limit).ok()).flatten();
-        running.answered = true;
-        if answer.is_none() {
+        if answer.is_some() {
+            running.answered = true;
+        } else {
+            state.given_up = !running.answered;
             state.running = None;
+            eprintln!("[warm-lister] {} gave no answer within {} s: this reading starts one of its own", self.argv[0], limit.as_secs());
         }
         state.used = Some(Instant::now());
         if state.running.is_some() && !state.watched {
@@ -155,7 +181,25 @@ mod tests {
         let (idle, first, timeout) = (Duration::from_secs(60), Duration::from_secs(5), Duration::from_millis(100));
         let lister = WarmLister::with_times(argv, "__END__", idle, first, timeout);
         assert_eq!(lister.read().as_deref(), Some("ok\n"));
-        assert_eq!(lister.read(), None);
+        assert!(lister.pid().is_some(), "the one kept alive answered");
+        assert_eq!(lister.read().as_deref(), Some("ok\n"));
+        assert_eq!(lister.pid(), None, "it hung: that reading had a child of its own");
+        assert_eq!(lister.read().as_deref(), Some("ok\n"));
+        assert!(lister.pid().is_some(), "and the next one is warm again");
+    }
+
+    /// A child that says nothing while its stdin is open: the reading is made all the same, and
+    /// the next ones do not wait for the silent one again.
+    ///
+    /// @covers HUBBR-21
+    #[test]
+    fn a_reading_nobody_answered_is_made_by_a_child_of_its_own() {
+        let lister = sh("cat >/dev/null; echo listed; echo __END__", 60_000, 2_000);
+        assert_eq!(lister.read().as_deref(), Some("listed\n"));
+        assert_eq!(lister.pid(), None);
+        let again = Instant::now();
+        assert_eq!(lister.read().as_deref(), Some("listed\n"));
+        assert!(again.elapsed() < Duration::from_millis(1_900), "{:?}", again.elapsed());
     }
 
     /// `warm-lister.test.ts`: one child answers many requests, stops when unused and comes back.
@@ -165,16 +209,16 @@ mod tests {
         let (first, second) = (lister.read().unwrap(), lister.read().unwrap());
         let pid = |answer: &str| answer.split(' ').next().unwrap().to_owned();
         assert!(first.ends_with(" 1\n") && second.ends_with(" 2\n") && pid(&first) == pid(&second), "{first:?} {second:?}");
-        assert!((0..100).any(|_| !lister.running() || (std::thread::sleep(Duration::from_millis(50)), false).1));
+        assert!((0..100).any(|_| lister.pid().is_none() || (std::thread::sleep(Duration::from_millis(50)), false).1));
         let again = lister.read().unwrap();
         assert!(again.ends_with(" 1\n") && pid(&again) != pid(&first), "{again:?}");
     }
 
     #[test]
-    fn a_child_that_does_not_answer_or_dies_is_replaced() {
-        let silent = sh("while read x; do sleep 5; done", 60_000, 100);
+    fn a_child_that_does_not_answer_or_dies_is_no_listing() {
+        let silent = sh("while read x; do sleep 1; done", 60_000, 100);
         assert_eq!(silent.read(), None);
-        assert!(!silent.running());
+        assert_eq!(silent.pid(), None);
         let dies = sh("read x; echo half; exit 0", 60_000, 5_000);
         assert_eq!(dies.read(), None);
         assert_eq!(dies.read(), None);
