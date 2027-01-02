@@ -304,7 +304,8 @@ pub(crate) enum Parsed {
     Refused(Value),
 }
 
-/// `parseTaskPatch` and `unapplicableFieldsBody`. `preview` is `acceptPreview`.
+/// `parseTaskPatch` and `unapplicableFieldsBody`. `preview` is `acceptPreview`; `asked`, whose question it is.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn parse(
     ports: &dyn Ports,
     statuses: &[String],
@@ -313,6 +314,7 @@ pub(crate) fn parse(
     scope: Scope,
     preview: &dyn Fn(&Value) -> Result<Read, PortError>,
     reserved: &Value,
+    asked: &Value,
 ) -> Result<Parsed, PortError> {
     let mut errors: Vec<(String, String)> = Vec::new();
     let mut patch = Map::new();
@@ -357,8 +359,13 @@ pub(crate) fn parse(
             if truthy(&restart) {
                 errors.push(("human_ask".into(), crate::call::string(&restart)));
             }
-            let errors_of_ask = ports.ask_patch_errors(json!(scope == Scope::Agent), Value::Object(patch.clone()))?;
+            let errors_of_ask = ports.ask_patch_errors(asked.clone(), Value::Object(patch.clone()))?;
             for error in errors_of_ask.as_array().into_iter().flatten() {
+                // A question told once what is wrong with it goes as it is, without what nobody could be shown.
+                if let Some(field) = error["leaveOut"].as_str() {
+                    patch.shift_remove(field);
+                    continue;
+                }
                 errors.push((crate::call::string(&error["field"]), crate::call::string(&error["reason"])));
             }
         }

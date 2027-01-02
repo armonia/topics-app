@@ -326,9 +326,12 @@ ports! {
     /// `restartAskRefusal(text)`.
     fn restart_ask_refusal(text);
     /// The rule of a question for a person (`tasks/ask-fields.ts`), on a PATCH, a delivery and a comment's body.
-    fn ask_patch_errors(agent, patch);
-    fn delivery_ask_refusal(body);
-    fn comment_ask_refusal(body);
+    /// `asked` is `{card, asker}` of an agent, which hears what is wrong once (`ask_once.rs`), or null for a person.
+    fn ask_patch_errors(asked, patch);
+    fn delivery_ask_refusal(asked, body);
+    fn comment_ask_refusal(asked, body);
+    /// A comment that asks with no answers to press, as the thread keeps a question; else null.
+    fn comment_as_question(body);
     fn parse_ask_class(raw);
     fn parse_requires(raw);
     /// `Date.parse(s)` in ms, `null` for NaN.

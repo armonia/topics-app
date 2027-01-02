@@ -52,4 +52,6 @@ pub(super) fn reload_table(app: &App) {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod ask_once_tests;
+#[cfg(test)]
 mod live_tests;

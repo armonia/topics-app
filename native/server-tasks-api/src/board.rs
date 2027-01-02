@@ -11,7 +11,7 @@ use crate::call::{
     either, field, flag, match_route, not_found, object, ok, param, refuse, reply, reply_text, revalidate, spread, status, str_of, string, strings, task_not_found, truthy,
     utf16_head, Call, Detached, Routed,
 };
-use crate::guards::{checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch};
+use crate::guards::{asked_on, checks_red_gate, filter_media, follow_status, parse_patch, refuse_archived, reject_delivery_patch, said_as_question};
 use crate::{owner_archive, shared::open_ticket};
 use crate::patch::{js_trim, Parsed, Scope};
 use crate::ports::PortError;
@@ -1050,7 +1050,7 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
             }
         }
         if !is_person {
-            let unanswered = call.ports.comment_ask_refusal(body.clone())?;
+            let unanswered = call.ports.comment_ask_refusal(asked_on(task_id, Some(author)), body.clone())?;
             if truthy(&unanswered) {
                 return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
             }
@@ -1076,10 +1076,11 @@ fn comment(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -> R
                 over = call.ports.stale_answer(thread, json!(answer_to), content.clone(), json!(yes))?;
             }
         }
+        let written = if is_person { body.get("content").cloned() } else { said_as_question(call, &body)? };
         let saved = call.comment(object([
             ("taskId", Some(json!(task_id))),
             ("author", Some(json!(author))),
-            ("content", body.get("content").cloned()),
+            ("content", written),
             ("mentions", mentions),
             ("media", media),
             ("projectId", Some(json!(project_id))),
@@ -1251,7 +1252,7 @@ fn patch_card(call: &mut Call, board: &Board, project_id: &str, task_id: &str) -
     if let Some(refusal) = reject_delivery_patch(&body) {
         return Ok(Some(refusal));
     }
-    let mut patch = match parse_patch(call, &body, Scope::Human)? {
+    let mut patch = match parse_patch(call, &body, Scope::Human, &Value::Null)? {
         Parsed::Patch(patch) => patch,
         Parsed::Refused(refusal) => return status(400, refusal),
     };

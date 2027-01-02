@@ -229,7 +229,10 @@ fn composed(all: &[Ask], is_child: bool) -> (String, Vec<String>, Vec<&String>) 
         let blocks: Vec<String> = all.iter().enumerate().map(|(i, one)| question_block(&body_of(one, if i == 0 { &opening } else { "" }), &one.words)).collect();
         (blocks.join("\n\n"), Vec::new())
     } else {
-        (body_of(&all[0], &format!("{intro}\n\n")), all[0].words.clone())
+        let content = body_of(&all[0], &format!("{intro}\n\n"));
+        // With no answers the writer would leave a plain line, and a card at work would say nobody asks anything.
+        let content = if all[0].words.is_empty() && !content.contains("```") { question_block::<&str>(&content, &[]) } else { content };
+        (content, all[0].words.clone())
     };
     (content, options, images)
 }

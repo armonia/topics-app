@@ -155,7 +155,7 @@ async fn a_child_answers_its_parent_in_silence_and_still_lights_for_what_only_th
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_pinned_question_that_asks_nothing_is_refused_with_every_reason_and_nobody_waits() {
     let app = world("unreadable-question").await;
-    let told = json!({ "question": "The margins of #437 go up.", "short": "The margins go up", "options": ["Yes", "No"] });
+    let told = json!({ "question": "The margins of #437 go up.", "short": "The margins go up" });
     let (status, said) = ask(&app, "POST", "/api/sessions/topic%3Ab/open-questions", &person(), told).await;
     let error = said["error"].as_str().unwrap_or_default();
     assert_eq!(status, 400, "{said}");

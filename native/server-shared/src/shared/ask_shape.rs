@@ -5,7 +5,7 @@
 use serde_json::Value;
 
 use crate::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
-use crate::shared::ask_forms::form_refusals;
+use crate::shared::ask_forms::{chat_form_refusals, form_refusals};
 use crate::shared::i18n_ask_words::{any_word, ABBREVIATIONS, NOTHING_TO_DECIDE};
 use crate::shared::relay_http::js_trim;
 
@@ -101,6 +101,11 @@ pub fn last_paragraph_asks(text: &str) -> bool {
     unquoted(text).lines().rfind(|line| line.chars().any(char::is_alphanumeric)).is_some_and(|last| !questions(last).is_empty())
 }
 
+/// Does any sentence of `text` ask something?
+pub fn asks_something(text: &str) -> bool {
+    !questions(bare(text)).is_empty()
+}
+
 /// The first sentence of `text` that stands as a title by itself: the asking one, or the first when `text` only tells.
 pub fn title_within(text: &str, asking: bool) -> Option<&str> {
     let fits = |said: &&str| said.encode_utf16().count() <= MAX_ASK_SHORT_CHARS && form_refusals(said).is_empty();
@@ -148,36 +153,61 @@ pub fn several_questions(text: &str) -> Option<String> {
     Some(format!("asks {} things, and the person answers once. Keep «{first}» and ask «{second}» on its own; what you only tell them ends with a full stop.", asked.len()))
 }
 
-/// Why a question of a chat cannot be taken: shown whole, so it may be long, but it asks one thing.
-pub fn chat_question_refusals(question: &str) -> Vec<String> {
+/// Why a question of a chat cannot be taken: shown whole, so it may be long, but it asks one thing. Its `answers` say
+/// what is asked when no sentence of it does.
+pub fn chat_question_refusals(question: &str, answers: usize) -> Vec<String> {
     let question = bare(question);
-    let mut out = form_refusals(question);
+    let mut out = chat_form_refusals(question);
     if let Some(words) = nothing_to_decide(question) {
         out.push(format!("says «{words}»: then there is nothing to answer. Tell it in your reply, without a question."));
-    } else if questions(question).is_empty() {
+    } else if asks_nothing(question, answers) {
         out.push("asks nothing: no sentence of it ends with «?». News goes in your reply; if there is a choice, end on it, e.g. \"Unisco la modifica dei colori?\".".into()); // allow-italian: an example for the agent
     }
     out.extend(several_questions(question));
     out
 }
 
-/// Why the questions of one `ask_user_question` cannot be asked, each with all its reasons.
-pub fn panel_refusal(questions: &[Value]) -> Option<String> {
-    let mut out: Vec<String> = Vec::new();
-    if questions.iter().any(|q| parse_person_ask_class(&q["class"]).is_none()) {
-        out.push(USER_ASK_REFUSAL.into());
-    }
+/// Does it leave unsaid what it asks? No sentence of it asks, and there are no answers to choose between.
+pub fn asks_nothing(question: &str, answers: usize) -> bool {
+    answers < 2 && !asks_something(question)
+}
+
+/// Is there nothing to answer at all, not even one button to press? One that says there is nothing to decide may be
+/// asking all the same: «if there is nothing to decide the number goes away».
+pub fn is_no_question(question: &str, answers: usize) -> bool {
+    answers == 0 && !asks_something(question)
+}
+
+/// Why the questions of one `ask_user_question` are refused.
+#[derive(Debug)]
+pub struct PanelRefusal {
+    /// Every reason of every question.
+    pub why: String,
+    /// One of them has no person class or asks nothing: refused however often it is sent. Otherwise only once.
+    pub always: bool,
+    /// Was anything said of how they are asked, beside the class?
+    pub of_shape: bool,
+}
+
+/// What is wrong with the questions of one `ask_user_question`, each with all its reasons.
+pub fn panel_refusal(questions: &[Value]) -> Option<PanelRefusal> {
+    let unclassed = questions.iter().any(|q| parse_person_ask_class(&q["class"]).is_none());
+    let (mut always, mut shape) = (unclassed, Vec::new());
     for (at, question) in questions.iter().enumerate() {
-        let mut reasons = question["question"].as_str().map(chat_question_refusals).unwrap_or_default();
-        if question["options"].as_array().is_none_or(|all| all.len() < 2) {
+        let answers = question["options"].as_array().map_or(0, Vec::len);
+        always |= question["question"].as_str().is_some_and(|q| is_no_question(q, answers));
+        let mut reasons = question["question"].as_str().map(|q| chat_question_refusals(q, answers)).unwrap_or_default();
+        if answers < 2 {
             reasons.push("comes without its answers: send `options`, at least two, one button each. Free words are always there beside them.".into());
         }
         if !reasons.is_empty() {
             let which = if questions.len() > 1 { format!("question {}", at + 1) } else { "question".into() };
-            out.push(format!("ask_user_question: {which} {}", reasons.join(" ")));
+            shape.push(format!("ask_user_question: {which} {}", reasons.join(" ")));
         }
     }
-    (!out.is_empty()).then(|| out.join(" "))
+    let of_shape = !shape.is_empty();
+    let why: Vec<String> = unclassed.then(|| USER_ASK_REFUSAL.to_string()).into_iter().chain(shape).collect();
+    (!why.is_empty()).then(|| PanelRefusal { why: why.join(" "), always, of_shape })
 }
 
 #[cfg(test)]
@@ -217,14 +247,20 @@ mod tests {
     /// @covers KANBAN-REVIEW-OPTIONS-01
     #[test]
     fn a_question_of_a_chat_may_be_long_but_asks_one_thing() {
-        assert!(chat_question_refusals("Il disco è al 97%. Cancello i giochi vecchi (111 GB)? Si riscaricano. Consiglio sì.").is_empty());
+        assert!(chat_question_refusals("Il disco è al 97%. Cancello i giochi vecchi (111 GB)? Si riscaricano. Consiglio sì.", 0).is_empty());
         for (text, says) in [
             ("Il disco è al 97%.", "asks nothing"),
             ("Tutto verde, niente da decidere.", "niente da decidere"),
             ("Cancello i giochi? Svuoto il cestino?", "asks 2 things"),
         ] {
-            let said = chat_question_refusals(text);
+            let said = chat_question_refusals(text, 0);
             assert!(said.len() == 1 && said[0].contains(says), "{text}: {said:?}");
         }
+        // The answers ready say what is asked, whatever the sentence ends with.
+        assert!(chat_question_refusals("Guarda le due copertine e di' quale tieni.", 2).is_empty());
+        assert!(is_no_question("Il disco è al 97%.", 0) && !is_no_question("Il disco è al 97%.", 1));
+        // It asks, and says by the way when there is nothing to decide.
+        let aside = "Se non c'è niente da decidere il numero sparisce. Lo tengo così?";
+        assert!(!is_no_question(aside, 0) && chat_question_refusals(aside, 2).len() == 1);
     }
 }

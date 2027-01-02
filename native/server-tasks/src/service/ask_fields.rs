@@ -10,9 +10,10 @@ use topics_server_shared::shared::ask_shape::{last_paragraph_asks, nothing_to_de
 use topics_server_shared::shared::workflow::{ask_needs_person, is_approval_only};
 
 use crate::pure::ask_alone::asks_alone;
-use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, ThreadRow};
+use crate::pure::board_questions::{parse_question_block, pending_question_comment, question_asks_human, question_block, ThreadRow};
 use crate::pure::js_text;
 use crate::pure::person_wait::{is_unreadable, unsaid_ask, WaitingCard};
+use crate::service::ask_once::{is_refused_now, AskedAt, Fault};
 use crate::service::thread_text::BoardWords;
 
 pub const ASK_KINDS: [&str; 6] = ["choice", "open", "password", "phone", "hands", "news"];
@@ -44,7 +45,8 @@ pub fn sentence_refusal(value: &Value, max: usize) -> Option<String> {
     joined(line_refusals(value, max))
 }
 
-/// Why the sentence a question is shown by cannot be taken. `asks`: its kind asks something; `long`: the whole question.
+/// Why the sentence a question is shown by cannot be taken. `asks`: it has to say what is asked, its kind asking
+/// something and no answers saying it; `long`: the whole question.
 pub fn short_refusal(value: &Value, asks: bool, long: &str) -> Option<String> {
     let mut reasons = line_refusals(value, MAX_ASK_SHORT_CHARS);
     reasons.extend(title_refusals(value.as_str().unwrap_or_default(), asks, long));
@@ -100,6 +102,10 @@ fn listed(options: &Value) -> Option<&Vec<Value>> {
     options.as_array().filter(|a| !a.is_empty())
 }
 
+fn answers_of(sent: &Sent) -> usize {
+    listed(&sent.options).map_or(0, Vec::len)
+}
+
 fn options_refusal(options: &Value, kind: &str) -> Option<String> {
     let Some(list) = options.as_array().filter(|a| a.iter().all(Value::is_string)) else { return Some("expected a list of strings".into()) };
     if kind == "news" {
@@ -131,7 +137,7 @@ fn field_errors(sent: &Sent, required: bool, ask: &str) -> Vec<(&'static str, St
         refuse("human_ask_kind", Some(format!("the text says «{words}», so there is nothing to answer: send human_ask_kind=\"news\"{title}, with no answers and no human_ask_yes. If there is something to decide, take those words out.")));
     }
     if !sent.short.is_null() {
-        refuse("human_ask_short", if required { short_refusal(&sent.short, asks, ask) } else { sentence_refusal(&sent.short, MAX_ASK_SHORT_CHARS) });
+        refuse("human_ask_short", if required { short_refusal(&sent.short, asks && answers_of(sent) < MIN_ASK_OPTIONS, ask) } else { sentence_refusal(&sent.short, MAX_ASK_SHORT_CHARS) });
     } else if required {
         let example = title_within(ask, asks).unwrap_or("Unisco la modifica dei colori?"); // allow-italian: an example for the agent
         refuse("human_ask_short", Some(format!("a question for a person comes in one sentence of at most {MAX_ASK_SHORT_CHARS} characters, e.g. human_ask_short=\"{example}\".")));
@@ -164,8 +170,47 @@ fn asked_errors(field: &'static str, sent: &Sent, ask: &str) -> Vec<(&'static st
     errors
 }
 
+/// What its `errors` make of the question `ask`. On a card every text may be a request («Look at the photos»), and an
+/// agent that cannot say it better has to be able to deliver: only a call with no question in it is refused every time.
+fn fault_of(errors: &[(&'static str, String)], ask: &str) -> Fault {
+    match errors {
+        [] => Fault::Nothing,
+        _ if js_text::trim(ask).is_empty() => Fault::NoQuestion,
+        _ => Fault::BadlyAsked,
+    }
+}
+
+/// Takes out of `sent` the fields a person could not be shown, when the question goes as it is: the card then says by
+/// itself that it has to be rewritten. The names of those taken out, as a PATCH calls them.
+fn leave_out_unfit(sent: &mut Sent, ask: &str, person: bool) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    // Twice: an unknown kind hides what is wrong with the rest.
+    for _pass in 0..2 {
+        for (field, _) in field_errors(sent, person, ask) {
+            let (value, name) = match field {
+                "human_ask_short" => (&mut sent.short, "humanAskShort"),
+                "human_ask_yes" => (&mut sent.yes, "humanAskYes"),
+                "human_ask_kind" => (&mut sent.kind, "humanAskKind"),
+                "human_ask_options" => (&mut sent.options, "humanAskOptions"),
+                "human_ask_topic" => (&mut sent.topic, "humanAskTopic"),
+                _ => continue,
+            };
+            if !value.is_null() {
+                *value = Value::Null;
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
 fn alone() -> Vec<(&'static str, String)> {
     vec![("human_ask", "these fields say a question: send `human_ask` in the same call.".into())]
+}
+
+/// The server's own reading of whose question it is: a technical one goes back to an agent, not to a person.
+fn is_persons(ask: &str, ask_class: &Value) -> bool {
+    ask_needs_person(&BoardWords, ask, ask_class.as_str())
 }
 
 /// An agent's `human_ask` and its fields.
@@ -173,8 +218,7 @@ fn delivery_errors(ask: &Value, ask_class: &Value, sent: &Sent) -> Vec<(&'static
     let Some(ask) = ask.as_str().filter(|a| !js_text::trim(a).is_empty()) else {
         return if sent.any() { alone() } else { Vec::new() };
     };
-    // The server's own reading of whose question it is: a technical one goes back to an agent, not to a person.
-    if ask_needs_person(&BoardWords, ask, ask_class.as_str()) {
+    if is_persons(ask, ask_class) {
         return asked_errors("human_ask", sent, ask);
     }
     field_errors(sent, false, ask)
@@ -184,14 +228,17 @@ fn error_text(errors: &[(&str, String)]) -> String {
     errors.iter().map(|(field, reason)| format!("{field}: {reason}")).collect::<Vec<_>>().join(" ")
 }
 
+fn sent_from_patch(patch: &Value) -> Sent {
+    let get = |key: &str| patch.get(key).cloned().unwrap_or(Value::Null);
+    Sent { options: get("humanAskOptions"), short: get("humanAskShort"), yes: get("humanAskYes"), kind: get("humanAskKind"), topic: get("humanAskTopic") }
+}
+
 /// `askPatchErrors`: the errors of a PATCH, as `[{field, reason}]`. A person writing on the board is asking themselves
 /// or an agent: only an agent's question must be whole.
 pub fn ask_patch_errors(agent: bool, patch: &Value) -> Value {
-    let get = |key: &str| patch.get(key).cloned().unwrap_or(Value::Null);
-    let sent = Sent { options: get("humanAskOptions"), short: get("humanAskShort"), yes: get("humanAskYes"), kind: get("humanAskKind"), topic: get("humanAskTopic") };
-    let ask = get("humanAsk");
+    let (ask, sent) = (patch.get("humanAsk").unwrap_or(&Value::Null), sent_from_patch(patch));
     let errors = if agent {
-        delivery_errors(&ask, &get("humanAskClass"), &sent)
+        delivery_errors(ask, patch.get("humanAskClass").unwrap_or(&Value::Null), &sent)
     } else if sent.any() && ask.as_str().is_none_or(str::is_empty) {
         alone()
     } else {
@@ -200,10 +247,41 @@ pub fn ask_patch_errors(agent: bool, patch: &Value) -> Value {
     json!(errors.into_iter().map(|(field, reason)| json!({ "field": field, "reason": reason })).collect::<Vec<_>>())
 }
 
-/// Why a delivery's question cannot be taken, before any check runs.
-pub fn delivery_ask_refusal(body: &Value) -> Option<String> {
-    let errors = delivery_errors(&said(body, "human_ask", "humanAsk"), &said(body, "human_ask_class", "humanAskClass"), &sent_from_body(body));
-    (!errors.is_empty()).then(|| error_text(&errors))
+/// `ask_patch_errors` for the agent at `at`, refused once: none when its question goes as it is, and then the fields a
+/// person could not be shown, as `{leaveOut}`.
+pub fn ask_patch_errors_once(db: &Connection, at: AskedAt, patch: &Value) -> Value {
+    let errors = ask_patch_errors(true, patch);
+    let mut sent = sent_from_patch(patch);
+    let ask = patch.get("humanAsk").and_then(Value::as_str).unwrap_or_default();
+    let class = patch.get("humanAskClass").unwrap_or(&Value::Null);
+    let (wrong, person) = (delivery_errors(&json!(ask), class, &sent), is_persons(ask, class));
+    if js_text::trim(ask).is_empty() && wrong.is_empty() {
+        return errors;
+    }
+    if is_refused_now(db, at, &[ask], fault_of(&wrong, ask)) {
+        return errors;
+    }
+    if wrong.is_empty() {
+        return json!([]);
+    }
+    json!(leave_out_unfit(&mut sent, ask, person).into_iter().map(|field| json!({ "leaveOut": field })).collect::<Vec<_>>())
+}
+
+fn weigh_delivery(body: &Value) -> (Option<String>, Fault, String) {
+    let (ask, sent) = (said(body, "human_ask", "humanAsk"), sent_from_body(body));
+    let class = said(body, "human_ask_class", "humanAskClass");
+    let errors = delivery_errors(&ask, &class, &sent);
+    let ask = ask.as_str().unwrap_or_default().to_string();
+    ((!errors.is_empty()).then(|| error_text(&errors)), fault_of(&errors, &ask), ask)
+}
+
+/// Why the question of a delivery cannot be taken, before any check runs. The agent at `at` hears it once.
+pub fn delivery_ask_refusal_once(db: &Connection, at: AskedAt, body: &Value) -> Option<String> {
+    let (why, fault, ask) = weigh_delivery(body);
+    if why.is_none() && js_text::trim(&ask).is_empty() {
+        return None;
+    }
+    is_refused_now(db, at, &[&ask], fault).then_some(why).flatten()
 }
 
 /// Is this comment a question for a person? One whose options a person has to choose between, or one they must read that
@@ -217,16 +295,24 @@ fn comment_asks_person(content: &Value, for_person: &Value, sent: &Sent) -> bool
     for_person == &Value::Bool(true) && (sent.says_a_question() || last_paragraph_asks(content))
 }
 
-/// Why an agent's comment cannot be taken: a question for a person carries the same fields as a delivery's.
-pub fn comment_ask_refusal(body: &Value) -> Option<String> {
+/// What is wrong with an agent's comment: a question for a person carries the same fields as a delivery's. `None`: it
+/// asks a person nothing.
+fn weigh_comment(body: &Value) -> Option<(Option<String>, Fault)> {
     let sent = sent_from_body(body);
     let get = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
     if !comment_asks_person(&get("content"), &get("forPerson"), &sent) {
         return None;
     }
     let content = get("content");
-    let errors = asked_errors("content", &sent, content.as_str().unwrap_or_default());
-    (!errors.is_empty()).then(|| error_text(&errors).replace("human_ask_options", "options"))
+    let asked = content.as_str().unwrap_or_default();
+    let errors = asked_errors("content", &sent, asked);
+    Some(((!errors.is_empty()).then(|| error_text(&errors).replace("human_ask_options", "options")), fault_of(&errors, asked)))
+}
+
+/// Why an agent's comment cannot be taken. The agent at `at` hears it once.
+pub fn comment_ask_refusal_once(db: &Connection, at: AskedAt, body: &Value) -> Option<String> {
+    let (why, fault) = weigh_comment(body)?;
+    is_refused_now(db, at, &[body["content"].as_str().unwrap_or_default()], fault).then_some(why).flatten()
 }
 
 /// The value of the column; none when there is nothing to keep. The key order is the one Bun stores.
@@ -301,9 +387,7 @@ pub(crate) fn fields_of_row(raw: Option<&str>, ask: Option<&str>, thread: Option
 /// question would be refused with today; one asked before the rule was never told them.
 pub fn unclear_ask(task: &Value, now: i64) -> Option<String> {
     let card = serde_json::from_value::<WaitingCard>(task.clone()).ok().filter(|card| is_unreadable(card, now))?;
-    let get = |key: &str| task.get(key).cloned().unwrap_or(Value::Null);
-    let sent = Sent { options: get("humanAskOptions"), short: get("humanAskShort"), yes: get("humanAskYes"), kind: get("humanAskKind"), topic: get("humanAskTopic") };
-    Some(error_text(&asked_errors("human_ask", &sent, &unsaid_ask(&card)?)))
+    Some(error_text(&asked_errors("human_ask", &sent_from_patch(task), &unsaid_ask(&card)?)))
 }
 
 /// Why a question asked in the middle of the work cannot go on a card: its row would not say what is asked. The asker is
@@ -317,16 +401,30 @@ pub fn torn_question_refusal(question: &str, by_short: bool) -> Option<String> {
     Some(format!("on a card the person reads one sentence, in a list, and this one does not say by itself what is asked. Nothing was asked: ask again now, in this turn. To do it, {short}open the question with that one sentence, e.g. \"{example}\": five words or more, naming what it is about, with the reasons after it."))
 }
 
+/// A question a comment asks a person with no answers to press, as the thread keeps a question: a plain line of a card
+/// at work is nobody's to answer. `None`: the comment is written as it came.
+pub fn comment_as_question(body: &Value) -> Option<String> {
+    let sent = sent_from_body(body);
+    let content = body["content"].as_str()?;
+    let asks = comment_asks_person(&body["content"], &body["forPerson"], &sent) && sent.kind.as_str() != Some("news");
+    (asks && listed(&sent.options).is_none() && !content.contains("```")).then(|| question_block::<&str>(content, &[]))
+}
+
 /// Keeps on the card how a comment's question is said, under the question itself. A card whose delivery asks something
 /// else keeps its own.
 pub fn store_comment_ask(db: &Connection, task_id: &str, body: &Value, by: &str) -> topics_server_core::rusqlite::Result<()> {
-    let sent = sent_from_body(body);
+    let mut sent = sent_from_body(body);
     let get = |key: &str| body.get(key).cloned().unwrap_or(Value::Null);
-    if sent.short.is_null() || !comment_asks_person(&get("content"), &get("forPerson"), &sent) {
+    let asks = comment_asks_person(&get("content"), &get("forPerson"), &sent);
+    // One that goes as it is keeps only what a person can be shown.
+    leave_out_unfit(&mut sent, body["content"].as_str().unwrap_or_default(), true);
+    if sent.short.is_null() || !asks {
         return Ok(());
     }
     let ask = js_text::trim(body.get("content").and_then(Value::as_str).unwrap_or_default());
-    db.execute("UPDATE tasks SET human_ask_fields = ? WHERE id = ? AND (human_ask IS NULL OR human_ask = ?)", params![encode(Some(ask), &sent, Some(by)), task_id, ask])?;
+    // Under the words the thread gives back: a block holds its question on one line.
+    let kept = (sent.kind.as_str() != Some("news")).then(|| parse_question_block(&question_block::<&str>(ask, &[]))).flatten().map_or(ask.to_string(), |q| q.question);
+    db.execute("UPDATE tasks SET human_ask_fields = ? WHERE id = ? AND (human_ask IS NULL OR human_ask = ?)", params![encode(Some(&kept), &sent, Some(by)), task_id, ask])?;
     Ok(())
 }
 
@@ -365,6 +463,14 @@ pub fn write_ask_fields(db: &Connection, task_id: &str, body: &Value, by: &str) 
 mod tests {
     use super::*;
 
+    fn delivery_ask_refusal(body: &Value) -> Option<String> {
+        weigh_delivery(body).0
+    }
+
+    fn comment_ask_refusal(body: &Value) -> Option<String> {
+        weigh_comment(body)?.0
+    }
+
     const ASK: &str = "Merge without the check, or fix the payment first?";
 
     /// @covers KANBAN-REVIEW-OPTIONS-01
@@ -387,6 +493,37 @@ mod tests {
         }
         assert!(sentence_refusal(&json!("x".repeat(91)), 90).unwrap().contains("at most 90 characters, got 91"));
         assert!(sentence_refusal(&json!("due\nrighe"), 90).unwrap().contains("one line"));
+    }
+
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn a_question_with_no_answers_is_read_back_whole_and_offers_none() {
+        for asked in ["The copies - 6 GB - do I delete them?", "Blue - or grey?", "Copies\n- 6 GB\n- 9 GB\nDo I delete them?", "Do I merge?"] {
+            let block = comment_as_question(&json!({ "content": asked, "forPerson": true })).expect("it asks");
+            let read = parse_question_block(&block).expect("a block");
+            assert_eq!((read.question, read.options.len()), (asked.replace('\n', " "), 0), "{block}");
+        }
+    }
+
+    /// @covers KANBAN-REVIEW-OPTIONS-01
+    #[test]
+    fn on_a_card_every_text_is_a_request_and_only_a_call_with_none_is_not() {
+        let two = json!(["Blue", "Grey"]);
+        for (body, fault) in [
+            (json!({ "human_ask_short": "Merge it?" }), Fault::NoQuestion),
+            (json!({ "human_ask": "Look at the photos, before and after." }), Fault::BadlyAsked),
+            (json!({ "human_ask": "There is nothing to decide." }), Fault::BadlyAsked),
+            (json!({ "human_ask": "Merge it?", "human_ask_kind": "soon" }), Fault::BadlyAsked),
+            (json!({ "human_ask": "Look at the two covers.", "human_ask_options": two, "human_ask_short": "Look at the two covers.", "human_ask_yes": "It goes out." }), Fault::Nothing),
+            (json!({ "human_ask": "The copies are gone.", "human_ask_kind": "news", "human_ask_short": "The copies are gone." }), Fault::Nothing),
+        ] {
+            let mut of = body.clone();
+            of["human_ask_class"] = json!("decision");
+            assert_eq!(weigh_delivery(&of).1, fault, "{body}");
+        }
+        let mut sent = sent_from_patch(&json!({ "humanAskShort": "Blue. Or grey?", "humanAskYes": "It is painted.", "humanAskKind": "soon", "humanAskOptions": ["Blue"] }));
+        assert_eq!(leave_out_unfit(&mut sent, "Blue or grey?", true), ["humanAskKind", "humanAskShort", "humanAskOptions"]);
+        assert_eq!((sent.yes, sent.short), (json!("It is painted."), Value::Null));
     }
 
     /// @covers KANBAN-REVIEW-OPTIONS-01
@@ -461,7 +598,17 @@ mod tests {
             // A paragraph as a title.
             ("Unisco il blocco? Se vuoi anche la segnalazione pubblica, dillo.", "Unisco il blocco? Se vuoi anche la segnalazione pubblica, dillo.", "human_ask_short", "Keep one, \"Unisco il blocco?\""),
         ] {
-            let errors = refused(&hurried(ask, short));
+            let mut body = hurried(ask, short);
+            let mut errors = refused(&body);
+            // Its answers say what it asks: for the missing «?» alone it is refused only without them.
+            if errors.is_empty() {
+                body["human_ask_kind"] = json!("open");
+                for answer in ["human_ask_options", "human_ask_yes"] {
+                    body.as_object_mut().unwrap().remove(answer);
+                }
+                errors = refused(&body);
+                assert!(errors.iter().all(|(_, said)| said.contains("asks nothing")), "{short}: {errors:?}");
+            }
             assert!(matches!(&errors[..], [(at, said)] if *at == field && said.contains(says)), "{short}: {errors:?}");
         }
     }

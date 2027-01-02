@@ -10,14 +10,13 @@ use axum::Router;
 use serde_json::{json, Value};
 use topics_server_chat::api::open_questions::{self as questions, QuestionBody};
 use topics_server_shared::shared::ask_class::{parse_person_ask_class, USER_ASK_REFUSAL};
-use topics_server_shared::shared::ask_shape::chat_question_refusals;
 use topics_server_chat::checks::global_orchestrator_session::{is_global_orchestrator_session, is_global_orchestrator_topic};
 use topics_server_chat::ports::AskImages;
 use topics_server_chat_around::goals::{self, js_trim, LoopUpdate};
 use topics_server_core::rusqlite::Connection;
 use topics_server_core::{card_questions, Ctx, Reply};
 
-use super::torn_question::refused_once;
+use super::refused_question::{pin_told, refused_once};
 use super::http::{body_of, topic_by_session_key, with_db};
 use crate::wire::tasks::Board;
 use crate::App;
@@ -165,30 +164,27 @@ async fn pin_question(app: Arc<App>, ctx: Ctx, Path(key): Path<String>, bytes: B
         }
         // A question in a chat is read on its own hours later, with its risks and conditions: no length, only the forms
         // and the shape. The one sentence and what a yes does are the asker's to add; on a card the sentence is required
-        // when the question does not open with one, for its row shows nothing else: refused once, then taken as it is.
+        // when the question does not open with one, for its row shows nothing else, and so are the answers. All of it is
+        // told once: asked again, the question is taken as it is.
         let card = card_questions::open_card_of_topic(db, &topic).map_err(text)?;
+        let options = questions::normalize_options(&Images, &body["options"]);
         let sent = |field: &str| body.get(field).filter(|v| !v.is_null());
-        let asked = chat_question_refusals(question).into_iter().map(|reason| format!("question: {reason}"));
-        let short = sent("short").and_then(|v| topics_server_tasks::short_refusal(v, true, question)).map(|reason| format!("short: {reason}"));
-        let yes = sent("yes").and_then(|v| topics_server_tasks::sentence_refusal(v, topics_server_tasks::MAX_ASK_YES_CHARS)).map(|reason| format!("yes: {reason}"));
-        let torn = card.as_ref().filter(|_| sent("short").is_none()).and_then(|card| refused_once(db, card, &topic, &[json!({ "question": question, "class": body["class"] })], true)).map(|reason| format!("question: {reason}"));
+        let short = sent("short").and_then(|v| topics_server_tasks::short_refusal(v, options.len() < 2, question));
+        let yes = sent("yes").and_then(|v| topics_server_tasks::sentence_refusal(v, topics_server_tasks::MAX_ASK_YES_CHARS));
+        // A sentence nobody could be shown is left out of a question taken as it is.
+        let line = |field: &str, unfit: &Option<String>| sent(field).filter(|_| unfit.is_none()).and_then(Value::as_str).map(|v| js_trim(v).to_string());
+        let (said_short, said_yes) = (line("short", &short), line("yes", &yes));
+        let others = [("short", short), ("yes", yes)].into_iter().filter_map(|(field, reason)| Some(format!("{field}: {}", reason?))).collect();
+        let told = pin_told(&body, question, &options, card.is_some(), others);
         let class = parse_person_ask_class(&body["class"]);
-        let no_class = class.is_none().then(|| USER_ASK_REFUSAL.to_string());
-        let refused: Vec<String> = no_class.into_iter().chain(asked).chain(torn).chain(short).chain(yes).collect();
-        let Some(class) = class.filter(|_| refused.is_empty()) else { return Ok(Reply::error(400, &refused.join(" "))) };
-        let line = |field: &str| body.get(field).and_then(Value::as_str).map(|v| js_trim(v).to_string());
-        let extras = QuestionBody {
-            class: Some(class),
-            images: Images.clean_image_refs(body.get("images")),
-            options: Value::Array(questions::normalize_options(&Images, &body["options"])),
-            declared: false,
-            short: line("short"),
-            yes: line("yes"),
-        };
-        let options = extras.options.as_array().map(Vec::as_slice).unwrap_or_default();
-        if let Some(refusal) = card.as_ref().and_then(|_| card_questions::card_question_refusal(options)) {
-            return Ok(Reply::error(400, refusal));
+        // Without its class it is refused every time, and hears the rest as well.
+        let why = told.why.join(" ");
+        let refused = refused_once(db, card.as_deref(), &topic, &[json!({ "question": question })], told);
+        let Some(class) = class else { return Ok(Reply::error(400, js_trim(&format!("{USER_ASK_REFUSAL} {why}")))) };
+        if let Some(refused) = refused {
+            return Ok(Reply::error(400, &refused));
         }
+        let extras = QuestionBody { class: Some(class), images: Images.clean_image_refs(body.get("images")), options: Value::Array(options), declared: false, short: said_short, yes: said_yes };
         let created = questions::ask_card_question(db, &Images, &topic, card.as_deref(), question, &extras).map_err(text)?;
         announce_questions(&announced, db, &topic)?;
         card.map(|card| asks.set(card));

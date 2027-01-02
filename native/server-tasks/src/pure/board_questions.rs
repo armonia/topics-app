@@ -93,7 +93,14 @@ pub fn resumes_nobody(comments: &[ThreadRow], content: &str) -> bool {
 /// `questionBlock`: the one layout [`parse_question_block`] reads.
 pub fn question_block<S: AsRef<str>>(question: &str, options: &[S]) -> String {
     let flat = question.replace("\r\n", " ").replace('\n', " ");
-    let mut lines = vec!["```question".to_string(), trim(&flat).to_string()];
+    let mut said = trim(&flat).to_string();
+    // A block on one line is read as «question - answer - answer»: with no answers, a question that holds a dash goes on
+    // two, broken where the next line does not begin as an answer does.
+    if options.is_empty() && said.contains(" - ") {
+        let at = said.match_indices(' ').map(|(at, _)| at).find(|at| !said[at + 1..].starts_with(['-', '*', ' ']));
+        at.into_iter().for_each(|at| said.replace_range(at..at + 1, "\n"));
+    }
+    let mut lines = vec!["```question".to_string(), said];
     lines.extend(options.iter().map(|o| format!("- {}", o.as_ref())));
     lines.push("```".into());
     lines.join("\n")

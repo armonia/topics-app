@@ -15,7 +15,7 @@ use crate::App;
 // Two seconds on a computer in use; a loaded Windows runner took longer to write the row.
 const SOON: Duration = Duration::from_secs(10);
 
-async fn call(app: &Arc<App>, method: &str, uri: &str, body: Value) -> (u16, Value) {
+pub(super) async fn call(app: &Arc<App>, method: &str, uri: &str, body: Value) -> (u16, Value) {
     let mut request = axum::http::Request::builder()
         .method(method)
         .uri(uri)
@@ -161,11 +161,11 @@ async fn a_question_left_on_a_card_at_work_lights_it_until_it_is_withdrawn() {
     until(&app, "task:busy", SOON, "idle", None).await;
 }
 
-const TORN: &str = "The copies take 6 GB. Do I delete the old copies tonight?";
+pub(super) const TORN: &str = "The copies take 6 GB. Do I delete the old copies tonight?";
 const PIN_DOOR: &str = "/api/sessions/topic%3Aof-card/open-questions";
 const ASK_DOOR: &str = "/api/sessions/topic%3Aof-card/ask-user";
 
-fn two_answers() -> Value {
+pub(super) fn two_answers() -> Value {
     json!([{ "label": "Yes", "recommended": true }, { "label": "No" }])
 }
 fn pin(question: &str, class: &str) -> Value {
@@ -185,7 +185,7 @@ fn in_thread(app: &Arc<App>) -> i64 {
     rows(app, "SELECT COUNT(*) FROM task_comments WHERE task_id = 'busy' AND content LIKE '%```question%'")
 }
 /// Why the card at work is not among the person's requests.
-async fn aside(app: &Arc<App>) -> Option<&'static str> {
+pub(super) async fn aside(app: &Arc<App>) -> Option<&'static str> {
     let (status, said) = call(app, "GET", "/api/boards/p/tasks/busy", Value::Null).await;
     assert_eq!(status, 200, "{said}");
     let card = serde_json::from_value(said["task"].clone()).expect("a card");
@@ -214,9 +214,9 @@ async fn a_refused_question_is_taken_when_it_is_asked_as_the_refusal_says() {
     assert_eq!((status, pinned(&app), aside(&app).await), (201, 1, None), "{said}");
 
     // The other, where there is no such field: the question opens with the example.
-    let (_, said) = call(&app, "POST", ASK_DOOR, leg(TORN, "decision")).await;
+    let (_, said) = call(&app, "POST", ASK_DOOR, leg("The new copies take 9 GB. Do I delete the new copies tonight?", "decision")).await;
     assert!(said["cancelled"] == true && in_thread(&app) == 0, "{said}");
-    let right = format!("{} They take 6 GB.", example(said["reason"].as_str().unwrap_or_default()));
+    let right = format!("{} They take 9 GB.", example(said["reason"].as_str().unwrap_or_default()));
     for _leg in 0..2 {
         let (_, said) = call(&app, "POST", ASK_DOOR, leg(&right, "decision")).await;
         assert_eq!((said["pending"].as_bool(), in_thread(&app)), (Some(true), 1), "{said}");

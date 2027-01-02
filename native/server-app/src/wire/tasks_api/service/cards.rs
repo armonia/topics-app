@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use topics_server_core::card_questions;
 use topics_server_tasks::side::runs::{ask_routing, attempts};
-use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::{Actor, AddCommentArgs, AskedAt, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::super::{arg, not_wired, Env};
@@ -57,10 +57,10 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     if let Some(method) = name.strip_prefix("attempts_") {
         return attempt(env, method, args);
     }
-    // The two writes of a question's fields are ports of the board's services, with no prefix of their own: without
-    // this line no route reaches them and a comment with a question answers «not wired».
+    // The rules and the writes of a question to a person are ports of the board's services, with no prefix of their own:
+    // without this line no route reaches them and a comment with a question answers «not wired».
     let method = match name {
-        "store_comment_ask" | "write_ask_fields" => name,
+        "store_comment_ask" | "write_ask_fields" | "ask_patch_errors" | "delivery_ask_refusal" | "comment_ask_refusal" => name,
         _ => name.strip_prefix("svc_")?,
     };
     Some(service(env, method, args))
@@ -221,6 +221,20 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         "keep_remote_branch" => {
             let (task, keep) = (field("taskId"), first["keep"] == json!(true));
             write(env, move |s| s.keep_remote_branch(&task, keep).map(|()| Value::Null))
+        }
+        // A person's own PATCH: nobody to tell twice.
+        "ask_patch_errors" if arg(args, 0).is_null() => Ok(topics_server_tasks::ask_patch_errors(false, arg(args, 1))),
+        "ask_patch_errors" | "delivery_ask_refusal" | "comment_ask_refusal" => {
+            let (asked, body, rule) = (arg(args, 0).clone(), arg(args, 1).clone(), method.to_string());
+            write(env, move |s| {
+                let of = |key: &str| asked[key].as_str().unwrap_or_default();
+                let at = AskedAt::card(of("card"), of("asker"));
+                Ok(match rule.as_str() {
+                    "ask_patch_errors" => topics_server_tasks::ask_patch_errors_once(s.db, at, &body),
+                    "delivery_ask_refusal" => json!(topics_server_tasks::delivery_ask_refusal_once(s.db, at, &body)),
+                    _ => json!(topics_server_tasks::comment_ask_refusal_once(s.db, at, &body)),
+                })
+            })
         }
         "store_comment_ask" => {
             let (body, by) = (arg(args, 1).clone(), text(args, 2));

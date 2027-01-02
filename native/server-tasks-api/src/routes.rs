@@ -14,7 +14,7 @@ use crate::call::{
 };
 use crate::feed::{feed_page, feed_rows, DONE_FEED_LIMIT};
 use crate::guards::{
-    after_agent_update, as_task_status, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
+    after_agent_update, as_task_status, asked_on, said_as_question, created, fail_in, fan_out_gate, filter_media, parse_patch, patch_global_orchestrator_task,
     proven_global_orchestrator, proven_session, refuse_archived, reject_delivery_patch, reject_unexpected_global_fields,
     resolve_explicit_global_board, resolve_global_task, resolve_session, review_delivery_gate, step_timeout, take_leg_ms, Chat,
 };
@@ -908,17 +908,18 @@ fn session_comment(call: &mut Call, session_key: &str, task_id: &str, origin: &s
     if requested > 0 && media.as_ref().map_or(0, Vec::len) < requested {
         return status(400, json!({ "error": "some attachments are outside the allowed dirs. Copy the file(s) into ~/.topics/media/ (or the workspace) and re-attach from there", "code": "media_path_not_allowed" }));
     }
-    let unanswered = call.ports.comment_ask_refusal(body.clone())?;
+    let unanswered = call.ports.comment_ask_refusal(asked_on(task_id, session.topic_id.as_deref()), body.clone())?;
     if truthy(&unanswered) {
         return status(400, json!({ "error": unanswered, "code": "ask_incomplete" }));
     }
+    let content = said_as_question(call, &body)?;
     guarded(call, |call| {
         let message_id = call.ports.streaming_message_id(json!(session_key))?;
         let comment = call.comment(object([
             ("taskId", Some(json!(task_id))),
             ("author", Some(json!(session.actor))),
             ("origin", Some(json!(origin))),
-            ("content", body.get("content").cloned()),
+            ("content", content),
             ("mentions", body.get("mentions").filter(|m| m.is_array()).cloned()),
             ("media", media.map(|m| json!(m))),
             ("projectId", Some(json!(session.project_id))),
@@ -1196,7 +1197,7 @@ fn session_patch(call: &mut Call, session_key: &str, task_id: &str, path: &str, 
     if let Some(gated) = review_delivery_gate(call, task_id, project, &body, leg_ms, path, chat)? {
         return Ok(Some(gated));
     }
-    let patch = match parse_patch(call, &body, Scope::Agent)? {
+    let patch = match parse_patch(call, &body, Scope::Agent, &asked_on(task_id, session.topic_id.as_deref()))? {
         Parsed::Patch(patch) => Value::Object(patch),
         Parsed::Refused(refusal) => return status(400, refusal),
     };

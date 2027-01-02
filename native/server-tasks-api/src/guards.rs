@@ -354,7 +354,7 @@ pub(crate) fn review_delivery_gate(
 ) -> Result<Option<Reply>, PortError> {
     // Said before any check runs: a delivery accepted «in the background» and refused after it wakes nobody in time.
     if str_of(body, "status") == Some("review") {
-        let unanswered = call.ports.delivery_ask_refusal(body.clone())?;
+        let unanswered = call.ports.delivery_ask_refusal(asked_on(task_id, chat.topic_id), body.clone())?;
         if truthy(&unanswered) {
             return Ok(Some(reply(&json!({ "error": unanswered, "code": "ask_incomplete" }), 400)));
         }
@@ -586,12 +586,23 @@ pub(crate) fn review_delivery_gate_now(
     Ok(None)
 }
 
+/// The card an agent writes on and the chat it writes from: a question is refused once to each.
+pub(crate) fn asked_on(task_id: &str, asker: Option<&str>) -> Value {
+    json!({ "card": task_id, "asker": asker.unwrap_or("agent") })
+}
+
+/// The words of an agent's comment as the thread keeps them.
+pub(crate) fn said_as_question(call: &Call, body: &Value) -> Result<Option<Value>, PortError> {
+    let asked = call.ports.comment_as_question(body.clone())?;
+    Ok(if asked.is_string() { Some(asked) } else { body.get("content").cloned() })
+}
+
 /// `parseTaskPatch` as the routes call it.
-pub(crate) fn parse_patch(call: &Call, body: &Value, scope: Scope) -> Result<Parsed, PortError> {
+pub(crate) fn parse_patch(call: &Call, body: &Value, scope: Scope, asked: &Value) -> Result<Parsed, PortError> {
     let statuses = strings(&call.constant("TASK_STATUSES")?);
     let classes = strings(&call.constant("ASK_CLASSES")?);
     let reserved = call.ports.resolve_reserved_ask_classes()?;
-    patch::parse(&*call.ports, &statuses, &classes, body, scope, &|raw| accept_preview(call, raw), &reserved)
+    patch::parse(&*call.ports, &statuses, &classes, body, scope, &|raw| accept_preview(call, raw), &reserved, asked)
 }
 
 /// What follows a status an agent moved: the dispatcher's queue accounting.
@@ -647,7 +658,7 @@ pub(crate) fn patch_global_orchestrator_task(
     if let Some(gated) = review_delivery_gate(call, task_id, project_id, &body, leg_ms, path, chat)? {
         return Ok(Some(gated));
     }
-    let patch = match parse_patch(call, &body, Scope::Agent)? {
+    let patch = match parse_patch(call, &body, Scope::Agent, &asked_on(task_id, session.topic_id.as_deref()))? {
         Parsed::Patch(patch) => Value::Object(patch),
         Parsed::Refused(refusal) => return Ok(Some(reply(&refusal, 400))),
     };
