@@ -7,6 +7,7 @@
 mod chat;
 pub(crate) mod chat_switch;
 mod ports;
+pub(crate) use ports::setting;
 mod routes;
 mod timers;
 mod unsigned;

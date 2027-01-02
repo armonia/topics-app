@@ -4570,6 +4570,11 @@ vuol dire «non attribuito», non «watchdog»).
 - **THEN** il banner compare da sé, con la causa in chiaro
 - **AND** la prosa già scritta resta al suo posto
 
+#### Scenario: Il modello rifiuta la richiesta
+- **GIVEN** un turno che il modello chiude con un rifiuto e senza una parola
+- **THEN** il messaggio dice che la richiesta è stata rifiutata, e perché
+- **AND** la fine registrata resta un rifiuto, non una risposta vuota: una card non rimanda le stesse parole, la passa alla persona
+
 #### Scenario: Una fine pulita non accende nessun banner
 - **GIVEN** una chat aperta con un turno che sta rispondendo
 - **WHEN** il turno finisce normalmente, senza causa di interruzione

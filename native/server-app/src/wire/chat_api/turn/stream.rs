@@ -545,9 +545,13 @@ impl StreamPorts for Ports {
         Value::Array(blocks)
     }
 
-    fn cancelled_notice(&self, info: &Value, _has_produced: bool, _resumes_by_itself: bool) -> Option<String> {
+    /// The whole notice, not `cancelled_notice`: that one knows only a cancelled turn, and a refusal
+    /// without a notice is filed as an empty answer, which a card sends again.
+    fn cancelled_notice(&self, info: &Value, has_produced: bool, resumes_by_itself: bool) -> Option<String> {
         let info: cancelled_notice::TurnEndInfo = serde_json::from_str(&info.to_string()).ok()?;
-        cancelled_notice::cancelled_notice(&info).map(str::to_string)
+        let chosen = crate::wire::metering::schedule::setting::<String>(&self.app.ctx, "time_zone");
+        let zone = topics_server_prefs::zone::device(chosen.as_deref());
+        cancelled_notice::avviso_per_turno(&info, has_produced, resumes_by_itself, zone.name())
     }
 
     fn outage_cut_picked_up(&self, _session_key: &str, _row_id: &str, _topic_id: Option<&str>) -> bool {
