@@ -544,6 +544,10 @@ impl GoalHost for GoalWorld {
             || server_waits(&app, session_key) == "wake-queued"
     }
 
+    fn declared_wait(&self, session_key: &str) -> bool {
+        self.app.upgrade().is_some_and(|app| server_waits(&app, session_key) == "running")
+    }
+
     fn gate_allows(&self, topic_id: &str) -> bool {
         self.app.upgrade().is_some_and(|app| paused_project_of_topic(&app, topic_id).is_none())
     }
@@ -859,8 +863,11 @@ mod tests {
         sql(&app, "INSERT INTO topics (id, name, slug, session_key, created_at, updated_at) VALUES ('t', 'n', 'n', 'topic:t', 'now', 'now');
             INSERT INTO local_waits (id, session_key, kind, target, expires_at, created_at) VALUES ('w', 'topic:t', 'pid', '42', '2999-01-01T00:00:00.000Z', 'now');").await;
         assert_eq!(server_waits(&app, "topic:t"), "running");
+        let world = GoalWorld { app: Arc::downgrade(&app), timers: Arc::default(), next: AtomicU64::new(0) };
+        assert!(world.declared_wait("topic:t") && !world.declared_wait("topic:other"));
         sql(&app, "UPDATE local_waits SET state = 'matched', wake_state = 'pending';").await;
         assert_eq!(server_waits(&app, "topic:t"), "wake-queued");
+        assert!(!world.declared_wait("topic:t"), "the wait is over, its wake is on the way");
         // The message is in the chat already: only the mark of its delivery is missing.
         sql(&app, "INSERT INTO messages (id, session_key, role, content, timestamp, client_message_id) VALUES ('m', 'topic:t', 'user', 'x', 'now', 'mail-wait:w');").await;
         assert_eq!(server_waits(&app, "topic:t"), "none");
