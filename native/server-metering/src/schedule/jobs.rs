@@ -78,8 +78,8 @@ impl JobsEngine for Engine {
 pub trait JobsHooks: Send + Sync {
     /// A job was made, changed, postponed, deleted or run by hand (BGVIS-11).
     fn changed(&self) {}
-    /// A job an agent created was put in pause: the person is told.
-    fn paused_by_agent(&self, _id: &str, _name: &str) {}
+    /// A job an agent created was put in pause: the person is told, with why when it was judged.
+    fn paused_by_agent(&self, _id: &str, _name: &str, _why: Option<&str>) {}
     /// A job was turned off or deleted (R20).
     fn turned_off(&self, _db: &Connection, _job: &Job) {}
     /// The directory of a project, `None` when it does not exist.
@@ -103,9 +103,10 @@ pub struct NoHooks;
 impl JobsHooks for NoHooks {}
 
 mod caller;
+mod waits;
 
 pub use caller::{Caller, StartSubject, StartVerdict, Verdict};
-use caller::{provenance_of, reaches_only_owner, started_by_agents};
+use caller::{provenance_of, reaches_only_owner, started_by_agents, stored_deliver};
 
 /// How many jobs started without the person may be on at once (PERSON-SIG-16).
 pub const AGENT_JOBS_ON_LIMIT: i64 = 20;
@@ -253,15 +254,22 @@ pub fn job_view(db: &Connection, row: &JobRow, now: i64) -> Result<Value, Fail> 
         None => Value::Null,
     };
     let last = last.map(|run| run_view(db, &run)).transpose()?;
-    Ok(json!({
+    let waiting = !job.shadow && !spent && (row.awaiting_owner == 1 || born_off);
+    let mut view = json!({
         "id": job.id, "name": job.name, "projectId": job.project_id, "schedule": job.schedule_value, "action": job.action,
         "deliver": deliver, "policy": job.policy, "enabled": job.enabled, "shadow": job.shadow,
         "nextRunAt": row.next_run_at, "createdBy": row.created_by, "createdAt": row.created_at, "updatedAt": row.updated_at,
         "contentDigest": content_digest(row),
-        "waitsForSwitchOn": !job.shadow && !spent && (row.awaiting_owner == 1 || born_off),
+        "waitsForSwitchOn": waiting,
         "lastRun": last,
         "asks": asks_of(db, &row.id)?,
-    }))
+    });
+    if waiting {
+        if let Some(why) = waits::reason(provenance_of(db, &row.id)?.0.as_deref()) {
+            view["waitsBecause"] = json!(why);
+        }
+    }
+    Ok(view)
 }
 
 /// The last day of a job, as the list draws it: one cell per outcome every
@@ -414,7 +422,8 @@ impl JobsService {
         if paused_by_agent {
             enabled = false;
         }
-        let unsigned_start = (!caller.signed).then(|| judged.map_or_else(|| UNJUDGED_START.to_string(), |v| v.record.clone()));
+        let why = if paused_by_agent { self.why_it_waits(caller, &action, project_id.as_deref(), &deliver_asked, over_limit) } else { None };
+        let unsigned_start = (!caller.signed).then(|| judged.map_or_else(|| waits::record(why.as_deref()), |v| v.record.clone()));
         let switched_off_by = (!asked).then(|| caller.author_of());
         let id = match input.get("id") {
             None => self.host.new_id(),
@@ -450,12 +459,12 @@ impl JobsService {
         )?;
         // Held by the limit: one notice for all of them, not a row each.
         if waits {
-            self.hooks.paused_by_agent(&id, &name);
+            self.hooks.paused_by_agent(&id, &name, why.as_deref());
         }
         if over_limit || (enabled && !caller.signed && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT) {
             self.hooks.agent_limit_reached(AGENT_JOBS_ON_LIMIT);
         }
-        let view = self.view_of(db, &id)?;
+        let view = self.held_view(db, &id, why)?;
         self.hooks.changed();
         Ok(view)
     }
@@ -506,6 +515,8 @@ impl JobsService {
             && (!current.enabled || (current.shadow && !shadow));
         let over_limit = joins && started_by_agents(db, id)? >= AGENT_JOBS_ON_LIMIT;
         let revoke = caller.revoke || (started.is_some() && judged.is_none()) || over_limit;
+        let outcome = input.get("deliver").cloned().unwrap_or_else(|| stored_deliver(row.deliver_json.as_deref()));
+        let why = if revoke { self.why_it_waits(caller, &action, project_id.as_deref(), &outcome, over_limit) } else { None };
         let action_changed = action != current.action || project_id != current.project_id;
         let (was_unsigned, was_off_by) = provenance_of(db, id)?;
         let unjudged = || if action_changed { Some(UNJUDGED_START.to_string()) } else { was_unsigned.clone() };
@@ -514,6 +525,8 @@ impl JobsService {
         } else {
             match judged.filter(|_| !revoke) {
                 Some(verdict) => Some(verdict.record.clone()),
+                // A limit says nothing of the job: what was judged of it stays.
+                None if why.is_some() && !over_limit => Some(waits::record(why.as_deref())),
                 None => unjudged(),
             }
         };
@@ -598,12 +611,12 @@ impl JobsService {
             self.engine.cancel_open_runs(db, id, "The job was rewritten without the person's signature.")?;
         }
         if revoke && !over_limit {
-            self.hooks.paused_by_agent(id, &name);
+            self.hooks.paused_by_agent(id, &name, why.as_deref());
         }
         if over_limit || (joins && enabled && started_by_agents(db, "")? >= AGENT_JOBS_ON_LIMIT) {
             self.hooks.agent_limit_reached(AGENT_JOBS_ON_LIMIT);
         }
-        let view = self.view_of(db, id)?;
+        let view = self.held_view(db, id, why)?;
         self.hooks.changed();
         Ok(view)
     }

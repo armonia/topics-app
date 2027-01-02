@@ -57,9 +57,18 @@ impl Caller {
         self.author.clone().unwrap_or_else(|| if self.signed { PERSON_AUTHOR.into() } else { format!("{AGENT_CREATOR_PREFIX}unknown") })
     }
 
+    fn judged(&self, action: &Value, project_id: Option<&str>) -> Option<&StartVerdict> {
+        self.start.as_ref().filter(|v| !self.signed && v.subject.action == *action && v.subject.project_id.as_deref() == project_id)
+    }
+
     /// The judgement that lets exactly this start.
     pub(super) fn allows(&self, action: &Value, project_id: Option<&str>) -> Option<&StartVerdict> {
-        self.start.as_ref().filter(|v| !self.signed && v.verdict == Verdict::Allow && v.subject.action == *action && v.subject.project_id.as_deref() == project_id)
+        self.judged(action, project_id).filter(|v| v.verdict == Verdict::Allow)
+    }
+
+    /// Why the judgement of exactly this did not let it start.
+    pub(super) fn holds(&self, action: &Value, project_id: Option<&str>) -> Option<&str> {
+        self.judged(action, project_id).filter(|v| v.verdict != Verdict::Allow).map(|v| v.reason.as_str())
     }
 }
 
@@ -68,7 +77,7 @@ pub(super) fn reaches_only_owner(deliver: &Value) -> bool {
     deliver.is_null() || deliver["to"] == "owner"
 }
 
-fn stored_deliver(text: Option<&str>) -> Value {
+pub(super) fn stored_deliver(text: Option<&str>) -> Value {
     // What cannot be read is somewhere else.
     text.filter(|t| !t.is_empty()).map_or(Value::Null, |t| serde_json::from_str(t).unwrap_or(Value::Bool(false)))
 }

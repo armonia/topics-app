@@ -430,7 +430,9 @@ impl ScheduleRouteHost for Agent {
 }
 
 /// `server/routes/scheduled-jobs.ts` and `jobs-service.ts` under `agentJobs: auto`
-/// (PERMPOL-08): only what was judged starts without the person.
+/// (PERMPOL-08): only what was judged starts without the person, and what waits says why.
+///
+/// @covers PERMPOL-14
 #[test]
 fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     let (_path, db) = database("auto");
@@ -457,10 +459,11 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
 
     assert_eq!(ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new("allowed")).0, 201);
     assert_eq!(row("allowed"), (true, false, judged.clone()));
-    // Flagged, or judged by nobody: it waits for the person.
-    for (id, verdict) in [("flagged", Some(Verdict::Flag)), ("unjudged", None)] {
-        assert_eq!(ask(verdict, "POST", "/api/scheduled-jobs", new(id)).0, 201);
-        assert_eq!(row(id), (false, true, unjudged.clone()), "{id}");
+    // Flagged, or judged by nobody: it waits for the person, and a flag says why.
+    for (id, verdict, record, why) in [("flagged", Some(Verdict::Flag), Some(json!({ "waits": "why" }).to_string()), json!("why")), ("unjudged", None, unjudged.clone(), Value::Null)] {
+        let answer = ask(verdict, "POST", "/api/scheduled-jobs", new(id));
+        assert_eq!((answer.0, &answer.1["waitsBecause"]), (201, &why), "{id}");
+        assert_eq!(row(id), (false, true, record), "{id}");
     }
     let refused = ask(Some(Verdict::Deny), "POST", "/api/scheduled-jobs", new("denied"));
     assert_eq!((refused.0, refused.1["code"].as_str()), (403, Some("permission_refused")));
@@ -469,6 +472,7 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     away["deliver"] = json!({ "to": "chat:someone" });
     let answer = ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", away);
     assert_eq!(answer.0, 201, "{}", answer.1);
+    assert!(answer.1["waitsBecause"].as_str().is_some_and(|why| why.contains("not the owner")), "{}", answer.1);
     assert_eq!(row("away").1, true);
 
     // A rewrite of what is on is a start: judged it stays on, otherwise the approval goes.
@@ -494,6 +498,8 @@ fn where_the_person_lets_them_the_judged_jobs_of_an_agent_start_on_their_own() {
     }
     assert_eq!(row("n19"), (true, false, judged.clone()));
     assert_eq!(row("n20"), (false, true, judged));
+    let over = ask(Some(Verdict::Allow), "POST", "/api/scheduled-jobs", new("n21")).1;
+    assert!(over["waitsBecause"].as_str().is_some_and(|why| why.contains("20 jobs")), "{over}");
 }
 
 /// The app before the person signed, where one model is known.

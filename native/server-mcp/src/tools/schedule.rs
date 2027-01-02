@@ -97,7 +97,9 @@ impl Bridge {
         }
         let job = answer("create_scheduled_job", self.http("POST", JOBS, Some(&Value::Object(body)), Default::default()).await?)?;
         let born = if js::truthy(js::field(&job, "enabled")) { "created and on" } else { "created PAUSED, the person turns it on" };
-        Ok(format!("{born} · {}", line(&job)))
+        // Nobody but whoever wrote it can write it again: it must read what holds it.
+        let why = js::filled(&job, "waitsBecause").map_or_else(String::new, |why| format!("\nWhat holds it: {why}"));
+        Ok(format!("{born} · {}{why}", line(&job)))
     }
 
     pub(crate) async fn list_scheduled_jobs(&self, args: &Value) -> Tool {

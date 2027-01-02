@@ -17,6 +17,9 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_metering::schedule::jobs::{StartSubject, StartVerdict, Verdict};
 use topics_server_native_agent::guard::review;
 
+/// What an agent can do about a flag.
+const REWRITE: &str = "To let it start on its own, write it again with nothing left to guess: the whole text or command instead of a file it names, no message to other people, nothing outside its folder.";
+
 /// The judgement of a job, or `None` for one the person let start.
 pub fn record_of(db: &Connection, job_id: &str) -> Option<String> {
     let sql = "SELECT unsigned_start FROM scheduled_jobs WHERE id = ?";
@@ -185,12 +188,13 @@ where
         Ok(decided) => decided,
         Err(request) => {
             let reviewed = review::review_permission(&request, ask).await;
-            let verdict = match reviewed.verdict {
-                review::Verdict::Allow => Verdict::Allow,
-                review::Verdict::Flag => Verdict::Flag,
-                review::Verdict::Deny => Verdict::Deny,
-            };
-            (verdict, format!("the reviewer: {}", reviewed.reason))
+            let said = reviewed.reason.trim_end_matches('.');
+            match (reviewed.verdict, reviewed.source) {
+                (_, review::Source::Fallback) => (Verdict::Flag, "the reviewer did not answer. Switch the job on again in a few minutes, and it is judged again".into()),
+                (review::Verdict::Allow, _) => (Verdict::Allow, format!("the reviewer: {said}")),
+                (review::Verdict::Flag, _) => (Verdict::Flag, format!("the reviewer: {said}. {REWRITE}")),
+                (review::Verdict::Deny, _) => (Verdict::Deny, format!("the reviewer: {said}")),
+            }
         }
     };
     let record = stringify(&json!({ "policy": policy, "digest": digest_of(subject.project_id.as_deref(), &subject.action) }));

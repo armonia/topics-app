@@ -335,9 +335,12 @@ pub(super) fn registry_home(home: &Path) -> std::path::PathBuf {
 }
 
 impl JobsHooks for Hooks {
-    fn paused_by_agent(&self, id: &str, name: &str) {
+    fn paused_by_agent(&self, id: &str, name: &str, why: Option<&str>) {
         let title = format!("An agent created the job \"{name}\"");
-        self.bell.record(&topics_server_attention::api::job_subject(id), &title, "It is paused until you turn it on.", &format!("agent-job:{id}"), false);
+        // The advice after the first sentence is for the agent, who can write the job again.
+        let why = why.map(|why| why.split(". ").next().unwrap_or(why).trim_end_matches('.'));
+        let body = why.map_or_else(|| "It is paused until you turn it on.".to_string(), |why| format!("It is paused until you turn it on: {why}."));
+        self.bell.record(&topics_server_attention::api::job_subject(id), &title, &body, &format!("agent-job:{id}"), false);
     }
     fn turned_off(&self, db: &Connection, job: &Job) {
         if let Err(error) = self.agent.turned_off(db, job) {
