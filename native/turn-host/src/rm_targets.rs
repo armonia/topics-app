@@ -184,7 +184,8 @@ pub fn target_followed(t: &str, cwd: Option<&str>, scope: Option<&Scope>, moves:
     }
     let Some(abs) = absolute_target(t, cwd) else { return false };
     let Some(real) = real_target(&abs, follow) else { return false };
-    if approved(scope) && !is_where_written(&abs, &real) {
+    // Where a move or a link of the same command leads is not what the target says.
+    if approved(scope) && (!moves.is_empty() || !is_where_written(&abs, &real)) {
         return false;
     }
     if !owned(&abs, scope, true) || !owned(&real, scope, true) {
@@ -244,7 +245,7 @@ pub fn glob_allowed(g: &Glob, cwd: Option<&str>, scope: Option<&Scope>, moves: &
     let Some(dir) = absolute_target(&g.dir, cwd) else { return false };
     let Some(real_dir) = real_target(&dir, true) else { return false };
     // `~/P*`: what a glob picks in the home is not written anywhere.
-    if approved(scope) && (!is_where_written(&dir, &real_dir) || scope.is_some_and(|s| beyond_permission(&dir, s.production_root))) {
+    if approved(scope) && (!moves.is_empty() || !is_where_written(&dir, &real_dir) || scope.is_some_and(|s| beyond_permission(&dir, s.production_root))) {
         return false;
     }
     if !owned(&join(&dir, &[&g.prefix]), scope, false) || !owned(&join(&real_dir, &[&g.prefix]), scope, false) {

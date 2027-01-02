@@ -57,6 +57,22 @@ fn a_yes_holds_only_while_every_folder_is_where_it_is_written() {
 
 /// @covers AGENT-PERMIT-01
 #[test]
+fn a_folder_the_command_moves_or_links_first_is_not_lifted() {
+    for command in [
+        "mv /opt/a/x /opt/b/y && rm -rf /opt/b/y",
+        "mv /opt/a/x /opt/b/; rm -rf /opt/b/x",
+        "mv /opt/a /opt/b/y\nrm -rf /opt/b/*",
+        "ln -s /opt/a/x /opt/b/l && rm -rf /opt/b/l/",
+        "ln -sfn /opt/a/x /opt/b/l; rm -rf /opt/b/l/inside",
+        "ln -s /opt/a/x /opt/b/l; find /opt/b/l/ -delete",
+        "sh -c 'mv /opt/a/x /opt/b/y; rm -rf /opt/b/y'",
+    ] {
+        assert_eq!(lifts(command), Lift::Never, "{command}");
+    }
+}
+
+/// @covers AGENT-PERMIT-01
+#[test]
 fn a_yes_does_not_reach_another_machine() {
     for command in ["ssh host 'rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four'", "ssh host rm -r /srv/a/one /srv/a/two /srv/a/three /srv/a/four", "ssh host 'rm -rf /srv/a/*'"] {
         assert_eq!(lifts(command), Lift::Never, "{command}");
