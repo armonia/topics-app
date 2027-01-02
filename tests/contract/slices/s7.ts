@@ -59,7 +59,10 @@ function writeFixtures(target: Target): Fixtures {
   if (!target.appDataDir) return { scripts, sender };
 
   mkdirSync(scripts, { recursive: true });
-  writeFileSync(join(scripts, "Makefile"), "say:\n\t@echo said\n\nhold:\n\t@echo held; sleep 60\n");
+  // `hold` outlives the stop by a moment: a recipe that dies in the same instant as `make` races GNU make 4.3,
+  // which then reports "wait: No child processes" and exits 2 instead of ending on the signal.
+  const hold = "trap 'sleep 0.2; trap - TERM; kill -TERM $$$$' TERM; echo held; sleep 60 & wait";
+  writeFileSync(join(scripts, "Makefile"), `say:\n\t@echo said\n\nhold:\n\t@${hold}\n`);
   writeFileSync(sender, "#!/bin/sh\nexit 0\n");
   chmodSync(sender, 0o755);
 
