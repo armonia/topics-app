@@ -1952,6 +1952,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       && !isDraftPaneId(topicId)
       && !closingTopic?.isGlobalOrchestrator
       && (closePolicyRef?.current?.closeArchives ?? true);
+    // Put back by an undo, it is asked for again: its project takes back only a chat that is.
+    const wasOpening = askedToOpen(topicId);
     const archivesLater = forgetReopening(topicId, archivesOnClose ? () => { void archiveReopened(topicId); } : undefined);
     let panelIndex = 0;
     {
@@ -2003,7 +2005,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       undo: () => {
         // Unarchive FIRST (optimistic archived:false this render) so the
         // re-added pane isn't immediately evicted by the validPanels effect.
-        if (archivesOnClose) reopenChat(topicId);
+        if (archivesOnClose || wasOpening) reopenChat(topicId);
         // Undo is ADDITIVE (same contract as the Cmd+Shift+T reopen path at
         // §19): UNDO_CLOSE re-inserts topicId, Effect A propagates it into
         // openPanels → the standalone tab-ordering effect (usePaneOrdering)

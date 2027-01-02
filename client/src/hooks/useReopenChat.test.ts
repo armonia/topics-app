@@ -54,12 +54,13 @@ const { createRoot } = await import('react-dom/client');
 const { topicsApi } = await import('../lib/api');
 const { ApiError } = await import('../lib/apiBase');
 const { __resetTopicNeeds, topicsOfPanes, useNeedTopics } = await import('../state/topicNeeds');
-const { __resetReopened, keepsItsTab, settleReopened, startReopening, useReopening } = await import('../state/reopenings');
+const { __resetReopened, keepsItsTab, settleReopened, startReopening, useReopening, wasPutAway } = await import('../state/reopenings');
 const { useAppEventBus } = await import('../app/useAppEventBus');
 const { usePaneStore } = await import('../state/pane/store');
 const { createPaneId } = await import('../state/pane/adapters');
 const { usePanelLifecycle } = await import('./usePanelLifecycle');
 const { useTopics } = await import('./useTopics');
+const { undo } = await import('../contexts/UndoContext');
 
 const realApi = { ...topicsApi };
 const store = usePaneStore.getState();
@@ -94,7 +95,7 @@ afterAll(async () => {
 interface Server { refuses: boolean; refusal: InstanceType<typeof ApiError>; hangs: boolean; readFails: boolean; reopenMs: number; byName: boolean }
 
 /** The window of the app, as far as tabs go, on a server that holds `closed` archived. */
-async function app(closed: Topic, over: Partial<Server> & { held?: boolean; projectTabClosed?: boolean } = {}) {
+async function app(closed: Topic, over: Partial<Server> & { held?: boolean; projectTabClosed?: boolean; closeArchives?: boolean } = {}) {
   const server: Server = { refuses: false, refusal: new ApiError(503, 'restarting'), hangs: false, readFails: false, reopenMs: 40, byName: true, ...over };
   const db: Record<string, Topic> = { [id(9)]: chat(9), [closed.id]: closed };
   const where = (ok: (t: Topic) => boolean) => Object.fromEntries(Object.values(db).filter(ok).map((t) => [t.id, { ...t }]));
@@ -134,6 +135,7 @@ async function app(closed: Topic, over: Partial<Server> & { held?: boolean; proj
     isDetached: false, detachedTopicId: null, isMobile: false, workspaceProjects: [], terminalSessions: [], pruneStaleTerminalPanes: (ids: string[]) => ids,
     terminalOps: { markRecentlyCreated: noop, addOptimisticSession: noop }, onWSMessage: () => noop, sendWS: noop, windowId: 'w',
     chatStreamHandlers: { isOwnStream: () => false, isSessionStreaming: () => false, loadHistory: noop }, setSidebarCollapsed: noop, removeClosedTab: noop, closedTabs: [],
+    closePolicyRef: { current: { closeArchives: over.closeArchives ?? true, pinnedClosable: true } },
   };
   const clicks = {
     handleProjectClick: noop, handleTerminalClick: (s: string) => { terminals.push(s); }, handleTopicClick: noop, handleQuickCreateTopic: noop,
@@ -406,6 +408,23 @@ describe('closed while its reopening travels', () => {
     await wait(400);
     expect(a.db[X].archived).toBe(false);
   });
+
+  for (const closeArchives of [true, false]) {
+    test(`a chat of a project, put back by an undo, opens in its project, closeArchives=${closeArchives}`, async () => {
+      const a = await app(chat(5, { archived: true, projectPath: '/p' }), { held: false, reopenMs: 80, closeArchives });
+      a.link();
+      await wait(40);
+      a.now.life.handlers.handleClosePanel(X);
+      await wait(5);
+      expect(wasPutAway(X)).toBe(true);
+      void undo();
+      await wait(400);
+      expect(wasPutAway(X)).toBe(false);
+      expect(a.db[X].archived).toBe(false);
+      expect(a.tabs()).toContain(PROJECT);
+      expect(a.now.life.state.pendingProjectFocus?.topicId).toBe(X);
+    });
+  }
 
   test('the coordinator is archived by design, and nothing is written', async () => {
     const a = await app(chat(5, { archived: true, isGlobalOrchestrator: true }), { held: false });

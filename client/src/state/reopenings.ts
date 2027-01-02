@@ -24,6 +24,8 @@ const emit = () => { for (const fn of [...listeners]) fn(); };
 
 /** Closed while their reopening travelled: what to do once it has landed. */
 const closedOnTheWay = new Map<string, { mine: Reopening; then: () => void }>();
+/** Closed by the person before they were seen open, until asked for again: an answer that comes later opens no tab. */
+const putAway = new Set<string>();
 
 /** Reopens a chat the person asked for. */
 export function startReopening(id: string, attempt: Attempt): void {
@@ -31,6 +33,7 @@ export function startReopening(id: string, attempt: Attempt): void {
     const mine: Reopening = { phase: 'going', retry: () => { if (asked.get(id) === mine) void run(); } };
     asked.set(id, mine);
     closedOnTheWay.delete(id);
+    putAway.delete(id);
     emit();
     const outcome = await attempt();
     const closed = closedOnTheWay.get(id);
@@ -60,6 +63,7 @@ export function forgetReopening(id: string, then?: () => void): boolean {
   const mine = asked.get(id);
   if (!mine) return false;
   asked.delete(id);
+  putAway.add(id);
   const waits = !!then && mine.phase === 'going';
   if (waits) closedOnTheWay.set(id, { mine, then });
   emit();
@@ -68,6 +72,9 @@ export function forgetReopening(id: string, then?: () => void): boolean {
 
 /** The person asked for this chat, and the windows have not placed it yet. */
 export const askedToOpen = (id: string): boolean => asked.has(id);
+
+/** The person closed it while it was being reopened: live now, it is not a chat that just arrived. */
+export const wasPutAway = (id: string): boolean => putAway.has(id);
 
 /** Archived, and its tab stays: its reopening travels or failed, or it is the coordinator, archived by design. */
 export function keepsItsTab(topic: Pick<Topic, 'id' | 'isGlobalOrchestrator'>): boolean {
@@ -82,7 +89,10 @@ export function settleReopened(topics: Record<string, Topic>, before: readonly s
     const topic = topics[id];
     const live = !!topic && !topic.archived && phase !== 'going';
     // Its own tab, or the tab of the project it is in.
-    if (live || closed.has(id) || (topic?.projectPath && closed.has(createPaneId('project', topic.projectPath)))) forgetReopening(id);
+    if (live || closed.has(id) || (topic?.projectPath && closed.has(createPaneId('project', topic.projectPath)))) {
+      asked.delete(id);
+      emit();
+    }
   }
 }
 
@@ -96,4 +106,4 @@ export function useReopening(id: string | undefined): { phase: Reopening['phase'
 }
 
 /** @knipignore Tests only. */
-export function __resetReopened(): void { asked.clear(); closedOnTheWay.clear(); }
+export function __resetReopened(): void { asked.clear(); closedOnTheWay.clear(); putAway.clear(); }
