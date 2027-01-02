@@ -15,6 +15,6 @@ here and the server does not have yet, then save.
 #### Scenario: one device pins while the other unpins
 - **GIVEN** two devices with the same tile pinned
 - **WHEN** one pins another tab and the other, not knowing it yet, removes the tile
-- **THEN** the server SHALL have the new tile and not the removed one, and so SHALL both devices
+- **THEN** the server SHALL have the new tile and not the removed one, and so SHALL the device that removed it
 
 > Tests: `client/src/hooks/useSidebarState.conflict.test.ts`, `client/src/hooks/useSidebarState.test.ts`, `tests/e2e/sidebar-pinned-tiles.spec.ts`.
