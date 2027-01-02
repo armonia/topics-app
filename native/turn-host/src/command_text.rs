@@ -9,7 +9,7 @@
 //! Also compiled into `server-native-agent` and `server-capacity`, so it uses
 //! the standard library only.
 
-const READERS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "echo", "printf", "sed", "jq", "cat", "tee", "board-card", "pgrep", "pkill"];
+const READERS: &[&str] = &["grep", "egrep", "fgrep", "rg", "ag", "git", "gh", "echo", "printf", "sed", "jq", "cat", "tee", "board-card", "pgrep", "pkill", "awk"];
 /// What a reader's output may be piped into and still not be run.
 const FILTERS: &[&str] = &["head", "tail", "wc", "sort", "uniq", "cut", "tr", "less", "column", "nl"];
 const SKIPPED: &[&str] = &["if", "then", "else", "elif", "while", "until", "do", "!", "{", "sudo", "env", "time", "nice", "nohup", "command", "timeout", "xargs"];
@@ -320,6 +320,11 @@ fn git_runs(word: &Word) -> bool {
     v.starts_with("-x") || v.starts_with("--exec=") || v.starts_with("alias.") || matches!(v, "--exec" | "run" | "foreach" | "filter-branch")
 }
 
+/// An `awk` program that hands text to a shell (`system`, `getline`, a pipe).
+fn awk_runs(word: &Word) -> bool {
+    ["system", "getline", "| \"", "|\"", "|&"].iter().any(|mark| word.value.contains(mark))
+}
+
 fn blank_spans(chars: &[char]) -> Result<Vec<Span>, Unreadable> {
     let mut scanner = Scanner { s: chars, at: 0, cmds: Vec::new(), heredocs: Vec::new(), pending: 0 };
     scanner.script(None, None, 0)?;
@@ -332,7 +337,7 @@ fn blank_spans(chars: &[char]) -> Result<Vec<Span>, Unreadable> {
     if name.contains(&"case") {
         return Err(Unreadable);
     }
-    let reads: Vec<bool> = cmds.iter().zip(&name).map(|(c, n)| READERS.contains(n) && !(*n == "git" && c.words.iter().any(git_runs))).collect();
+    let reads: Vec<bool> = cmds.iter().zip(&name).map(|(c, n)| READERS.contains(n) && !(*n == "git" && c.words.iter().any(git_runs)) && !(*n == "awk" && c.words.iter().any(awk_runs))).collect();
 
     // The files a command writes and something that can run them then names.
     let used_later = |i: usize| {
