@@ -24,6 +24,7 @@ const EMPTY = [
   { id: "__settings__", type: "settings" },
   { id: "__processes__", type: "processes" },
   { id: "__dashboard__", type: "dashboard" },
+  { id: "__board__", type: "board" },
   { id: "browser:new-e2e-blank", type: "browser" },
 ];
 const CHAT = "Menu della settimana";
