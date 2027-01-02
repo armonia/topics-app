@@ -17,7 +17,7 @@ use topics_server_core::rusqlite::{Connection, OptionalExtension};
 use topics_server_metering::schedule::jobs::{StartSubject, StartVerdict, Verdict};
 use topics_server_native_agent::guard::review;
 
-use super::channel_jobs::{Channels, Opening};
+use super::channel_jobs::{Channels, Opening, Work};
 
 /// A text an agent carries out at the hour of its job: no tool of a chat goes by this name.
 const SCHEDULED_TURN: &str = "scheduled_agent_turn";
@@ -70,6 +70,25 @@ fn spellings_of(db: &Connection, path: &str) -> Vec<String> {
 /// The folders the job touches: its project and the one it names.
 fn places_of(db: &Connection, project_path: Option<&str>, cwd: Option<&str>) -> Vec<String> {
     [project_path, cwd].into_iter().flatten().filter(|p| !p.is_empty()).flat_map(|p| spellings_of(db, p)).collect()
+}
+
+fn stricter(one: &'static str, other: &'static str) -> &'static str {
+    if policy_looseness(other) < policy_looseness(one) {
+        other
+    } else {
+        one
+    }
+}
+
+/// The policy a job of the channels is judged by: the general one too, since its folder
+/// is the service's to name and the launcher used to start where no project is.
+fn work_policy(db: &Connection, project_path: Option<&str>, folder: &str) -> &'static str {
+    stricter(place_policy(db, project_path, Some(folder)), global_permission_policy(db))
+}
+
+/// The channels open the chat of a turn in its folder: nobody can hold it to less than that.
+fn turn_is_looser(db: &Connection, work: &Work, policy: &str) -> bool {
+    work.action["kind"] == "turn" && policy_looseness(project_default_policy(db, Some(&work.folder))) > policy_looseness(policy)
 }
 
 /// The policy of those folders, whichever holds more control.
@@ -144,8 +163,12 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
         Opening::Open(work) => (&work.action, Some(work.folder.clone()), Some(work.folder.as_str()), work.away.as_deref()),
         _ => (&subject.action, start, subject.action["cwd"].as_str(), None),
     };
-    let place = place_policy(db, subject.project_path.as_deref(), named);
-    let policy = author.into_iter().chain([place]).min_by_key(|p| policy_looseness(p)).unwrap_or(place);
+    let place = match &opening {
+        Opening::Open(work) => work_policy(db, subject.project_path.as_deref(), &work.folder),
+        _ => place_policy(db, subject.project_path.as_deref(), named),
+    };
+    let policy = author.map_or(place, |author| stricter(author, place));
+    let looser = matches!(&opening, Opening::Open(work) if turn_is_looser(db, work, policy));
     let decided = |verdict, reason: &str| Ok((verdict, reason.to_string()));
     let rules = || {
         let mut rules: Vec<String> = places_of(db, subject.project_path.as_deref(), named).iter().map(|p| rules_for_path(db, Some(p))).collect();
@@ -164,9 +187,8 @@ pub fn prepare(db: &Connection, subject: StartSubject, author: Option<&'static s
     } else if action["kind"] == "turn" {
         if let Some(why) = held() {
             decided(Verdict::Flag, &why)
-        } else if policy != place {
-            // The channels open its chat, and nobody can hold it to this judgement.
-            decided(Verdict::Flag, "its agent works where the permission policy is looser than in the chat that asked")
+        } else if looser {
+            decided(Verdict::Flag, "its agent works in a folder whose permission policy is looser than the one this job is judged by")
         } else if policy != "review" {
             decided(Verdict::Allow, "no reviewer sits under this policy")
         } else {
@@ -251,13 +273,14 @@ pub fn command_start_refusal(db: &Connection, job: &Starting, production_root: O
         return Some("Not started: the command changed without the person's signature and nobody judged it.".into());
     };
     let opening = channels.open(Some(job.job_id), job.action, Some(job.cwd));
-    let (action, cwd, named) = match &opening {
+    let (action, cwd, place) = match &opening {
+        Opening::Open(work) if turn_is_looser(db, work, policy) => return Some("Not started: the permission policy of the folder its agent works in is looser than when the job was judged.".into()),
         Opening::Open(work) if work.away.is_some() => return Some("Not started: its outcome goes to a chat that is not the owner's any more.".into()),
-        Opening::Open(work) => (&work.action, work.folder.as_str(), Some(work.folder.as_str())),
+        Opening::Open(work) => (&work.action, work.folder.as_str(), work_policy(db, job.project_path, &work.folder)),
         Opening::Closed(why) => return Some(format!("Not started: {}.", why.trim_end_matches('.'))),
-        Opening::Plain => (job.action, job.cwd, job.action["cwd"].as_str()),
+        Opening::Plain => (job.action, job.cwd, place_policy(db, job.project_path, job.action["cwd"].as_str())),
     };
-    if policy_looseness(place_policy(db, job.project_path, named)) < policy_looseness(policy) {
+    if policy_looseness(place) < policy_looseness(policy) {
         return Some("Not started: the permission policy is stricter than when the job was switched on. The person can switch it on again.".into());
     }
     (action["kind"] == "command").then(|| fixed_refusal_of(action, cwd, policy, production_root.as_deref())).flatten()

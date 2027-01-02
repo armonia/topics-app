@@ -2,6 +2,8 @@
 
 Un lavoro creato dal servizio dei canali (`jarvis-channels`) parte da un lanciatore uguale per tutti. Il giudizio di PERMPOL-08 SHALL leggere il lavoro che il lanciatore farà: il comando, con la home scritta per esteso, le sue variabili e ciò che riceve da stdin, oppure il testo che un agente porterà avanti; e la cartella in cui avviene, quella che il comando nomina o quella dell'agente, mai la radice del disco per mancanza d'altro. I divieti fissi SHALL valere sul comando che il lanciatore avvia, alla creazione e a ogni avvio, chiunque abbia acceso il lavoro. Un testo per un agente SHALL NOT essere letto come una riga di shell.
 
+Il lavoro SHALL essere giudicato con la policy più severa fra quella della cartella in cui avviene e quella generale dell'installazione, alla creazione e a ogni avvio: una cartella senza revisore SHALL NOT bastare a farlo partire senza un giudizio. La chat di un testo per un agente la aprono i canali, in quella cartella, e nessuno può stringerla: se lì la policy è più larga di quella del giudizio, il lavoro SHALL aspettare la persona, e SHALL NOT partire se la cartella lo diventa dopo.
+
 Ciò che è giudicato e ciò che parte SHALL essere lo stesso testo: il lanciatore SHALL ricevere la definizione insieme all'ordine di partire, e l'avvio SHALL essere rifiutato se non è quella giudicata. SHALL aspettare la persona, senza che un modello sia interpellato, un lanciatore che non dice che cosa farà, che porta altre variabili o un'altra configurazione, l'id di un altro lavoro, un campo che Topics non conosce o un altro lanciatore dentro, e una definizione data a un programma che non è quello dei canali.
 
 Con qualunque policy, un esito che va a qualcuno che non è la proprietaria SHALL far aspettare il lavoro (PERSON-SIG-16). È della proprietaria la destinazione scritta in Topics (`scheduledDelivery.owner`), tutta intera, e la chat privata di chi il servizio dei canali conosce come suo proprietario: su Discord `user:<id>`, mai un numero da solo. Con un `thread` la chat accanto non prova niente, perché su Discord si scrive lì e la chat non viene letta: il lavoro SHALL aspettare la persona, tranne quando canale, chat e `thread` sono quelli scritti in Topics.
@@ -36,6 +38,11 @@ Un giro che il servizio dei canali rimanda (quota finita, il giro di prima ancor
 #### Scenario: un esito per un'altra persona
 - **WHEN** il lavoro manda il suo esito a una chat che non è della proprietaria, anche con la policy `auto-apply`
 - **THEN** il lavoro nasce spento, e il motivo nomina quella chat
+
+#### Scenario: la cartella dell'agente non prevede il revisore
+- **GIVEN** la policy generale `review` e la cartella dell'agente in `yolo`
+- **WHEN** dai canali nasce un testo per l'agente, e poi un comando
+- **THEN** il testo aspetta la persona, e il comando parte solo se il revisore lo lascia passare
 
 #### Scenario: un thread accanto alla chat della proprietaria
 - **WHEN** il lavoro nomina la chat privata della proprietaria su Discord e un `thread`, di un altro canale o `user:` di un'altra persona

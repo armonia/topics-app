@@ -328,6 +328,37 @@ async fn an_outcome_for_somebody_else_waits_for_the_owner() {
     }
 }
 
+/// From `/`, where the launcher used to start, the general policy was in force: a folder of the
+/// service cannot take the reviewer away.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_with_no_reviewer_lets_no_job_start_unjudged() {
+    let w = World::new("channel-loose-folder", "review").await;
+    let folder = w.agent.to_string_lossy().into_owned();
+    let insert = "INSERT INTO projects (id, name, slug, path, permission_policy, created_at, updated_at) VALUES ('loose', 'loose', 'loose', ?, 'yolo', 'x', 'x')";
+    w.app.ctx.db.write(move |db| db.execute(insert, [folder]).map(|_| ())).await.unwrap();
+    // The chat of a turn is opened by the channels in that folder, where no command is reviewed.
+    let (_, job) = w.add(&turn("turn", "Read the notes")).await;
+    assert!(state(&job) == HELD && job["waitsBecause"].as_str().is_some_and(|why| why.contains("looser")), "{job}");
+    assert_eq!(w.shown(), Vec::<String>::new());
+    // A command has no chat: it starts only with the word of the reviewer.
+    w.reviewer.silent.store(true, Ordering::SeqCst);
+    assert_eq!(state(&w.add(&command("unheard", &["ls"])).await.1), HELD);
+    w.reviewer.silent.store(false, Ordering::SeqCst);
+    assert_eq!(state(&w.add(&command("doubtful", &["echo", "Publish"])).await.1), HELD);
+    assert_eq!((state(&w.add(&command("judged", &["ls"])).await.1), w.shown().len()), (ON, 2));
+    assert_eq!(w.refusal("judged"), None);
+
+    // The folder loses its reviewer after the judgement: the turn does not start there.
+    w.sql("UPDATE projects SET permission_policy = 'review' WHERE id = 'loose'").await;
+    assert_eq!(state(&w.add(&turn("later", "Read the notes")).await.1), ON);
+    assert_eq!(w.refusal("later"), None);
+    w.sql("UPDATE projects SET permission_policy = 'yolo' WHERE id = 'loose'").await;
+    assert!(w.refusal("later").is_some_and(|why| why.contains("looser")));
+    // The general policy is asked again too.
+    w.sql("UPDATE app_settings SET default_permission_policy = 'ask'").await;
+    assert!(w.refusal("judged").is_some_and(|why| why.contains("stricter")));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_launcher_is_read_only_when_nothing_else_can_change_what_it_does() {
     let w = World::new("channel-honest", "auto-apply").await;
