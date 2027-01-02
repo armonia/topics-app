@@ -131,10 +131,13 @@ class SilentSocket {
 }
 
 function eventTarget(extra: Record<string, unknown> = {}): Record<string, unknown> {
+  const heard = new Map<string, Set<() => void>>();
   return {
     ...extra,
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type: string, fn: () => void) { heard.set(type, (heard.get(type) ?? new Set()).add(fn)); },
+    removeEventListener(type: string, fn: () => void) { heard.get(type)?.delete(fn); },
+    /** What the system or the shell says, to whoever listens. */
+    say(type: string) { for (const fn of [...heard.get(type) ?? []]) fn(); },
     dispatchEvent() { return true; },
     setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
     clearTimeout: (h: number) => clearTimeout(h),
@@ -169,7 +172,18 @@ afterEach(() => {
   for (const k of DOM_KEYS) {
     if (savedGlobals[k] === undefined) delete g[k]; else g[k] = savedGlobals[k];
   }
+  delete g.__topicsWindowUnseen;
 });
+
+const say = (to: 'window' | 'document', type: string) => (g[to] as { say(type: string): void }).say(type);
+function documentHidden(hidden: boolean): void {
+  Object.assign(g.document as object, { hidden, visibilityState: hidden ? 'hidden' : 'visible' });
+  say('document', 'visibilitychange');
+}
+function windowUnseen(unseen: boolean): void {
+  g.__topicsWindowUnseen = unseen;
+  say('window', 'topics:window-unseen');
+}
 
 /** Let every queued microtask (the IPC promises) settle. */
 async function settle(): Promise<void> {
@@ -426,6 +440,38 @@ describe('useTauriBrowser: a page that comes back', () => {
     noteWindowFocusEvent(true);
     await pass(6_000);
     expect(steps()).toEqual([]);
+    pane.harness.unmount();
+  });
+
+  for (const back of ['focus', 'sight'] as const) {
+    test(`a window kept awake while nobody sees it keeps the return for the person, back by ${back}`, async () => {
+      const pane = await openPane();
+      noteWindowFocusEvent(false);
+      documentHidden(true);
+      await pass(60_000);
+      // A turn starts: WebKit counts the covered window as visible, and the shell says it is not a moment later.
+      documentHidden(false);
+      await pass(250);
+      windowUnseen(true);
+      await pass(60_000);
+      invocations = [];
+      if (back === 'focus') noteWindowFocusEvent(true);
+      windowUnseen(false);
+      await pass(1_000);
+      expect(steps()).toEqual(['woken', 'short 4', 'placed']);
+      pane.harness.unmount();
+    });
+  }
+
+  test('a screen locked with the window held awake is a leaving, and unlocked a return', async () => {
+    const pane = await openPane();
+    invocations = [];
+    windowUnseen(true);
+    await pass(60_000);
+    expect(steps()).toEqual([]);
+    windowUnseen(false);
+    await pass(1_000);
+    expect(steps()).toEqual(['woken', 'short 4', 'placed']);
     pane.harness.unmount();
   });
 

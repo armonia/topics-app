@@ -21,7 +21,7 @@ import { renderOrbitOverview } from './orgs/orbit-overview';
 import { ORBIT_INITIAL, findCall, findItem, type OrbitState } from './orgs/orbit-state';
 
 const boardTitle = (_p: unknown, ctx: ScreenCtx) => ctx.copy.orgs.board.title;
-const boardSamples = [P.board(), P.board('orbit'), P.board('armonia'), P.board('euro')];
+const boardSamples = [P.board(), P.board('orbit'), P.board('armonia'), P.board('modello')];
 
 const callTitle = (p: Record<string, string>, ctx: ScreenCtx) => {
   const c = ctx.copy.orgs.callCenter;
@@ -80,16 +80,16 @@ const SCREENS: ScreenDef[] = [
     render: (_p, ctx) => renderOrgPage('armonia', ctx),
   },
   {
-    id: 'org-euro', path: '/org/euro', org: 'euro', nav: 'org', samples: [P.org('euro')],
-    title: () => ORGS.find((o) => o.id === 'euro')!.name,
-    render: (_p, ctx) => renderOrgPage('euro', ctx),
+    id: 'org-modello', path: '/org/modello', org: 'modello', nav: 'org', samples: [P.org('modello')],
+    title: () => ORGS.find((o) => o.id === 'modello')!.name,
+    render: (_p, ctx) => renderOrgPage('modello', ctx),
   },
 ];
 
 function search(ctx: ScreenCtx): SearchEntry[] {
   const s = ctx.copy.orgs.search;
   const [board] = ctx.slice<BoardSlice>('board', BOARD_INITIAL);
-  const orgPath = { pontesempio: P.overview(), orbit: P.orbitOverview(), armonia: P.org('armonia'), euro: P.org('euro') } as const;
+  const orgPath = { pontesempio: P.overview(), orbit: P.orbitOverview(), armonia: P.org('armonia'), modello: P.org('modello') } as const;
   const entries: SearchEntry[] = ORGS.filter((o) => ctx.persona.orgs.includes(o.id)).map((o) => ({
     id: `org:${o.id}`,
     group: s.organizations,

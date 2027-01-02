@@ -19,7 +19,8 @@ use topics_server_review::evidence::api::{ask_local_files_verdict, LocalFilesMod
 use topics_server_shared::server::ask_user_bridge::AskUserBridge;
 use topics_server_shared::server::provider_hold::ProviderHolds;
 use topics_server_tasks_api::TasksApi;
-use topics_server_tasks::ports::{BoardOwner, Completion, GitRun, RunPorts};
+use topics_server_tasks::ports::{BoardOwner, Completion, GitRun, ReplyTaken, RunPorts};
+use topics_server_tasks::side::runs::ask_routing;
 use topics_server_tasks::side::runs::auto_plan::CodingModel;
 use topics_server_tasks::AddCommentArgs;
 
@@ -367,7 +368,9 @@ impl RunPorts for Board {
         };
         let (task_id, project_id) = (args.task_id.clone(), args.project_id.clone());
         let board = std::sync::Arc::new(self.detached());
-        let written = board.write(move |svc| svc.add_comment(&args)).map_err(|e| eprintln!("[tasks] ask comment: {e}")).ok()?;
+        let again = comment["again"].as_bool() == Some(true);
+        let write = move |svc: &topics_server_tasks::TaskService| if again { svc.add_comment_again(&args) } else { svc.add_comment(&args) };
+        let written = board.write(write).map_err(|e| eprintln!("[tasks] ask comment: {e}")).ok()?;
         if let Ok(Some(detail)) = self.read(|svc| svc.get(&task_id, project_id.as_deref())) {
             self.app.ctx.events.publish(serde_json::json!({ "type": "task:updated", "projectId": project_id, "task": detail.task }));
         }
@@ -377,6 +380,17 @@ impl RunPorts for Board {
     fn ask_deliver(&self, session_key: &str, answers: Value) -> Result<bool, String> {
         let Some(asks) = self.find::<AskUserBridge>() else { return Err(not_wired("server-shared::AskUserBridge::deliver_answer")) };
         Ok(asks.deliver_answer(session_key, answers, Default::default()))
+    }
+
+    fn holds_answer(&self, session_key: &str) -> bool {
+        self.find::<AskUserBridge>().is_some_and(|asks| asks.holds_answer(session_key))
+    }
+
+    fn take_reply(&self, comment_id: &str) -> ReplyTaken {
+        let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+        let taken = self.app.ctx.db.write_blocking(|db| ask_routing::take_for_asker(db, comment_id, &now));
+        // Not written: treated as given away, and the question is asked again.
+        taken.map_err(|e| eprintln!("[tasks] reply taken: {e}")).unwrap_or(ReplyTaken::Before)
     }
 
     fn broadcast(&self, frame: Value) {

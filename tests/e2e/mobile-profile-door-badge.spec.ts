@@ -57,7 +57,7 @@ test("the door says what waits for the person, a dot for the rest, nothing for a
     await expect(count(page)).toHaveCount(0);
     await shoot("other");
 
-    const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Pick the colour of the header", status: "review", humanAsk: "Blue or green?", humanAskClass: "visual" } });
+    const created = await request.post(`${E2E_BASE}/api/boards/${boardId}/tasks`, { data: { text: "Pick the colour of the header", status: "review", humanAsk: "Do you want it blue or green?", humanAskClass: "visual" } });
     expect(created.ok(), await created.text()).toBe(true);
     card = ((await created.json()) as { id: string }).id;
     await page.reload();

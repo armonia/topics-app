@@ -16,17 +16,7 @@ import { test, expect } from "./fixtures/browser-v2.fixture";
 import type { Locator, Page } from "@playwright/test";
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { projectIdForPath } from "../../shared/board";
-import {
-  createTopic,
-  deleteTopic,
-  resetPaneStore,
-  resetProjectPanes,
-  seedPaneStore,
-  seedProjectInnerPanes,
-  seedProjectPane,
-  closeAllBrowserContexts,
-  deleteAllTerminalSessions,
-} from "./helpers/api-fixtures";
+import { askPersonOnCard, closeAllBrowserContexts, createTopic, deleteAllTerminalSessions, deleteTopic, resetPaneStore, resetProjectPanes, seedPaneStore, seedProjectInnerPanes, seedProjectPane } from "./helpers/api-fixtures";
 import { canonicalTmpDir, removeTmpDir } from "./helpers/file-project";
 import { goToApp } from "./helpers";
 import { pastePicture, readListWhileMaking, recordChat, TAB_DOCS, TAB_GUIDE, watchEveryFrame } from "./helpers/newtab-field";
@@ -317,12 +307,12 @@ test.describe("newtab-arc", () => {
     utimesSync(`${tmpDir}/GUIDE.md`, later, later);
     const board = projectIdForPath(tmpDir);
     expect((await request.patch("/api/all-boards/settings", { data: { autoDispatch: false } })).ok()).toBe(true);
-    const created = await request.post(`/api/boards/${board}/tasks`, { data: { text: "Pick the colour of the guide", status: "backlog" } });
+    const created = await request.post(`/api/boards/${board}/tasks`, { data: { text: "Pick the colour of the guide", status: "review" } });
     expect(created.ok(), await created.text()).toBe(true);
     const card = ((await created.json()) as { id: string }).id;
     try {
-      const parked = await request.post(`/api/test/tasks/${card}/dispatch-state`, { data: { state: "waited_out", error: "No answer in time" } });
-      expect(parked.ok(), await parked.text()).toBe(true);
+      // It waits for the person, and is counted, only with a question that is theirs (`whyNotPerson`).
+      await askPersonOnCard(request, board, card, "Which colour does the guide take?");
       const { scope } = await openNewTab(page, browserProcessPageV2);
       const resume = scope.getByTestId("new-tab-resume");
       await expect(resume.locator('[data-kind="file"]')).toHaveAttribute("data-value", "GUIDE.md");

@@ -1,12 +1,12 @@
 import { Kanban, SquareTerminal } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import { boardIdForPath } from '../../lib/board';
-import { useProjectWorkStart } from '../../state/signals';
 import { useBoardWorkCounts } from '../Layout/BoardTabCounts';
 import { RowCounts, type RowSegment } from './RowCounts';
 import { RowEnd } from './RowEnd';
 import { cardsBeyond, type RowTotals } from './rowTotals';
-import { useProjectRowState, type ProjectRowSignals } from './useProjectRowState';
+import type { RowState } from '../../lib/rowState';
+import type { ProjectRowSignals } from './useProjectRowState';
 import { totalSegments } from './useRowTotals';
 import { useOutsideAgents } from '../../state/outsideAgents';
 import { workCountText } from './workCountText';
@@ -17,8 +17,11 @@ import { workCountText } from './workCountText';
  * whoever opened them, and the ones its chats opened on other boards. Folded,
  * the row wears the most urgent state inside; open, it is quieter.
  */
-export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, onToggle, lastActivity }: {
+export function ProjectRowTail({ signals, state, since, name, totals, openCards, onOpenBoard, onToggle, lastActivity }: {
   signals: ProjectRowSignals;
+  state: RowState;
+  /** Since when something in it runs. */
+  since: number | undefined;
   name: string;
   totals: RowTotals;
   /** The open cards of its own board. */
@@ -29,8 +32,6 @@ export function ProjectRowTail({ signals, name, totals, openCards, onOpenBoard, 
 }) {
   const tr = useT();
   const { projectPath, folded } = signals;
-  const since = useProjectWorkStart(projectPath);
-  const state = useProjectRowState(signals);
   const counts = useBoardWorkCounts(projectPath);
   const beyond = cardsBeyond(totals.cards, new Set([boardIdForPath(projectPath)]));
   const waits = (counts.find((c) => c.kind === 'needsYou')?.n ?? 0) + beyond.waiting;

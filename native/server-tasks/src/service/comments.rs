@@ -78,6 +78,17 @@ fn is_absolute(path: &str) -> bool {
 }
 
 pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<TaskComment> {
+    write_comment(svc, args, false)
+}
+
+impl TaskService<'_> {
+    /// [`Self::add_comment`] without the ten-second dedupe: a question asked again must be seen again.
+    pub fn add_comment_again(&self, args: &AddCommentArgs) -> Result<TaskComment> {
+        write_comment(self, args, true)
+    }
+}
+
+fn write_comment(svc: &TaskService, args: &AddCommentArgs, again: bool) -> Result<TaskComment> {
     let task_id = args.task_id.as_str();
     // The kind is whitelisted: an unknown value is a plain comment.
     let kind = args.kind.as_deref().filter(|k| matches!(*k, "review-note" | "service" | "delivery")).unwrap_or("comment");
@@ -132,7 +143,7 @@ pub(crate) fn add_comment(svc: &TaskService, args: &AddCommentArgs) -> Result<Ta
         .is_some(),
         _ => false,
     };
-    if let Some(dupe) = duplicate.filter(|_| !buried) {
+    if let Some(dupe) = duplicate.filter(|_| !buried && !again) {
         let id = text(&dupe, "id").unwrap_or_default();
         for opening in &openings {
             run(

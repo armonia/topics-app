@@ -7,6 +7,7 @@ import { getMediaUrl } from '../../lib/api';
 import { useExitGhost } from '../../lib/exitGhost';
 import { isVideoPath } from '../../lib/mediaKind';
 import { MODAL_LAYER } from '../../lib/modalStyles';
+import { RECOMMENDED_VARIANT, answerLook } from '../../lib/recommendedAnswer';
 import { Button } from '../../ui/primitives/Button';
 import type { CardAnswer } from './AnswerButtons';
 
@@ -20,7 +21,7 @@ const KEEP_HERE = { onClick: stop, onPointerDown: stop, onMouseDown: stop, onTou
 function AnswerButton({ answer, onPick }: { answer: CardAnswer; onPick: (a: CardAnswer) => void }) {
   return (
     <Button
-      size="lg" variant={answer.recommended ? 'confirm' : 'outline'} testId={`viewer-answer-${answer.id}`} onClick={() => onPick(answer)}
+      size="lg" variant={answerLook(answer).filled ? RECOMMENDED_VARIANT : 'outline'} testId={`viewer-answer-${answer.id}`} onClick={() => onPick(answer)}
       className="h-auto! min-h-9 max-w-full whitespace-normal! coarse:min-h-11"
     >{answer.label}</Button>
   );

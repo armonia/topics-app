@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import type { CloseState, CloseWait } from '../../../shared/close-state';
 import { saidOf, saidWords, type WaitFacts } from './chatSaid';
 import type { BoardTask } from '../lib/board';
-import { askOfOwner } from './asksByName';
+import { askOfOwner } from '../../../shared/ask-of-owner';
 import { standsWaiting, waitsForCard, type StandingFacts } from './chatStandsWaiting';
 
 const rest: StandingFacts = { turnOpen: false, inProgress: false, tasks: [], agents: 0, state: undefined, sent: false };
@@ -32,6 +32,19 @@ describe('a chat that waits', () => {
     const person = (label: string) => saidOf(tr as never, 'it', verdict({ kind: 'person', label }), 'Attilio Cianci', none, []);
     expect([person('Attilio: sì alla mail')?.fact, person('Attilio: sì alla mail')?.text]).toEqual(['needs-you', 'chat.standing.asksYou sì alla mail']);
     expect([person('Laura: il girato')?.fact, person('chat madre: il via, dopo Attilio')?.fact, person('Attilione: x')?.fact]).toEqual(['waiting', 'waiting', 'waiting']);
+  });
+  test('a wait on a file is told by what the agent waits for, never by the name of the file', () => {
+    const tr = (key: string, vars?: Record<string, unknown>) => [key, ...Object.values(vars ?? {})].join(' ');
+    const none: WaitFacts = { agents: 0, atWork: 0, commands: 0, questions: 0, agentNames: [], own: [], resuming: false };
+    const file = [{ key: 'ready.txt', kind: 'local', label: 'ready.txt', count: 1 }];
+    const words = (state: CloseState | undefined, own: WaitFacts['own'] = []) => saidWords(saidOf(tr as never, 'it', state, null, { ...none, own }, own.length ? [] : file)!, tr as never, 'it');
+    const declared = verdict({ kind: 'goal', label: 'Six minerals' }, { kind: 'time', label: 'the renders are over' });
+    expect(words(declared)).toBe('chat.standing.waitsFor the renders are over');
+    expect(words(undefined)).toBe('localWait.short.process');
+    // The line over the field says the same, and until when.
+    const own = [{ key: 'local:1', kind: 'local' as const, text: 'Waiting for the file ready.txt to exist', until: 'until 03:00', expired: false }];
+    expect(words(declared, own)).toBe('chat.standing.waitsFor the renders are over');
+    expect(saidOf(tr as never, 'it', declared, null, { ...none, own }, [])?.until).toBe('until 03:00');
   });
 });
 

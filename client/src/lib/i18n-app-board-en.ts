@@ -63,7 +63,6 @@ const APP_BOARD_EN = {
   'board.counts.working': 'Agents at work: {n}',
   'board.counts.pending': 'Waiting: {n}',
   'topic.backgroundResuming': 'The background work reported back and the chat is about to resume. It is free meanwhile, you can write',
-  'topic.notFound': 'Topic not found',
   'personKey.alarm.mismatch.title': 'This computer cannot sign for you',
   'personKey.alarm.mismatch.body': 'Topics trusts another key. Replace it only if you changed it yourself.',
   'personKey.alarm.missing.title': 'This computer has lost its key',

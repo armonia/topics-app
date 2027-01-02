@@ -31,22 +31,36 @@ const wanted = new Set<string>();
 const listeners = createKeyedListeners<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
+/** How many ids one request names: a board draws hundreds of cards, and an address has a length. */
+const PER_REQUEST = 100;
+/** Grows when a chat is first answered for, or turns out to be gone: what `chatExists` says changed. */
+let existence = 0;
+const existenceListeners = new Set<() => void>();
+
 async function ask(): Promise<void> {
   timer = null;
-  const keys = [...wanted];
+  const all = [...wanted];
   wanted.clear();
+  for (let i = 0; i < all.length; i += PER_REQUEST) await askFor(all.slice(i, i + PER_REQUEST));
+}
+
+async function askFor(keys: readonly string[]): Promise<void> {
   const ids = (kind: string) => keys.filter((k) => k.startsWith(kind)).map((k) => encodeURIComponent(k.slice(2))).join(',');
   try {
     const res = await apiFetch(`/api/session-peers?topics=${ids('t:')}&agents=${ids('a:')}`);
     if (!res.ok) return;
     const body = await res.json() as { topics: Record<string, SessionPeer | null>; agents: Record<string, SessionPeer | null> };
     const at = Date.now();
+    const before = existence;
     for (const k of keys) {
       const peer = (k.startsWith('t:') ? body.topics : body.agents)[k.slice(2)];
       if (peer === undefined) continue;
+      const had = known.get(k);
+      if (!had || !had.peer !== !peer) existence++;
       known.set(k, { peer, at });
       listeners.emit(k);
     }
+    if (existence !== before) for (const fn of [...existenceListeners]) fn();
   } catch { /* offline: the row keeps its name and says nothing about the other end */ }
 }
 
@@ -55,6 +69,25 @@ function want(key: string): void {
   if (have && Date.now() - have.at < FRESH_MS) return;
   wanted.add(key);
   timer ??= setTimeout(() => { void ask(); }, 0);
+}
+
+const subscribeExistence = (fn: () => void) => { existenceListeners.add(fn); return () => { existenceListeners.delete(fn); }; };
+const readExistence = () => existence;
+
+/** Changes when an answer of `chatExists` can have changed. */
+export function useChatExistence(): number {
+  return useSyncExternalStore(subscribeExistence, readExistence, readExistence);
+}
+
+/**
+ * Whether the server has this chat, open or closed; `undefined` until it says so.
+ * It can be read while drawing: it only notes the id, and one request leaves for
+ * all those of the frame.
+ */
+export function chatExists(topicId: string): boolean | undefined {
+  want(`t:${topicId}`);
+  const have = known.get(`t:${topicId}`);
+  return have && !!have.peer;
 }
 
 /** @knipignore Tests only: what each peer is, without a server. */

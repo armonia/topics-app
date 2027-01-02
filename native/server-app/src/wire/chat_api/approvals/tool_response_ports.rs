@@ -23,7 +23,7 @@ use super::permission_ports::{strings, Ports};
 use super::{cards, relay};
 use super::super::topics::host::Host;
 use crate::wire::chat_api::topics::provider_for;
-use crate::wire::chat_around::outbound::answered_on_card;
+use crate::wire::chat_around::outbound::{answered_on_card, chat_answered_on_card};
 use crate::wire::chat_around::person::Person;
 use crate::wire::metering::schedule::chat_switch;
 use crate::wire::tasks::Board;
@@ -64,6 +64,15 @@ impl ToolResponsePorts for Ports {
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool {
         let headers = super::permission_ports::header_map(request);
         block_in_place(|| self.person().own_setting(&request.method, &request.target, &headers, &request.body))
+    }
+
+    fn card_ask_answered_in_chat(&self, session_key: &str, rows: &[Value], tool_call_id: &str) {
+        let (Some(board), Some(asks)) = (self.board(), self.routed_asks()) else { return };
+        let call = outlives::stored_tool_call(&stored(rows), tool_call_id);
+        let Some(questions) = call.and_then(|c| c["args"]["questions"].as_array().cloned()) else { return };
+        if let Err(error) = chat_answered_on_card(&self.host.ctx, &board, &asks, session_key, questions) {
+            eprintln!("[tasks] question answered in the chat: {error}");
+        }
     }
 
     /// The saving-phase panel has no turn: its click goes to the hold.

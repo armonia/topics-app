@@ -8,7 +8,7 @@
  * the others, because the person decides by looking: it opens with them in
  * view, and folds to its question when the conversation is needed.
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from 'lucide-react';
 import { useT } from '../../hooks/useT';
 import type { OpenQuestion, ToolUserResponse } from '../../types';
@@ -17,7 +17,7 @@ import { Button } from '../../ui/primitives/Button';
 import type { PendingAsk } from '../../state/pendingAsk';
 import { FACT_SIGNALS } from '../../lib/rowState';
 import { AskClassChip } from './AskClassChip';
-import { OpenQuestionAnswer } from './OpenQuestionAnswer';
+import { OpenQuestionAnswer, type RenderOptions } from './OpenQuestionAnswer';
 import { ToolInputForm } from './ToolInputForm';
 import { questionImageRefs } from '../../../../shared/ask-images';
 
@@ -41,10 +41,20 @@ interface Props {
   consent?: boolean;
   /** The front card stands in the flow of a page that scrolls (the card drawer on a phone): no ceiling and
    *  no scroller of its own, and a long question shows its first four lines until asked for the rest. */
-  flow?: { more: string; less: string };
+  flow?: FlowWords;
+  /** The surface's own buttons for the choices (`OpenQuestionAnswer`). */
+  renderOptions?: RenderOptions;
 }
 
-function FlowQuestion({ text, words }: { text: string; words: { more: string; less: string } }) {
+interface FlowWords {
+  more: string;
+  less: string;
+  /** A warning the surface draws on a line of its own: while typing on a phone it stands here, before the
+   *  question, so it stays in view and the first answer keeps its room. */
+  warning?: ReactNode;
+}
+
+function FlowQuestion({ text, words }: { text: string; words: FlowWords }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [whole, setWhole] = useState(false);
   const [cut, setCut] = useState(false);
@@ -59,7 +69,10 @@ function FlowQuestion({ text, words }: { text: string; words: { more: string; le
   }, [text, whole]);
   return (
     <>
-      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>{text}</span>
+      <span ref={ref} data-testid="questions-deck-question" className={`min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text ${whole ? '' : 'line-clamp-4 in-data-[keyboard=open]:line-clamp-2'}`}>
+        {words.warning && <span data-testid="questions-deck-warning" className="hidden in-data-[keyboard=open]:inline">{words.warning}</span>}
+        {text}
+      </span>
       {(cut || whole) && (
         <Button variant="ghost" size="compact" testId="questions-deck-more" expanded={whole} onClick={() => setWhole((v) => !v)} className="-ml-2.25 self-start in-data-[keyboard=open]:hidden">
           {whole ? words.less : words.more}
@@ -73,7 +86,7 @@ function FlowQuestion({ text, words }: { text: string; words: { more: string; le
 export const DECK_VISIBLE_EDGES = 2;
 const EDGE_PX = 8;
 
-export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = false, flow }: Props) {
+export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = false, flow, renderOptions }: Props) {
   const tr = useT();
   const blockingId = blocking?.ask.toolCallId ?? null;
   // A new blocking ask goes on top: the deck jumps to it (state adjusted while rendering, not in an effect).
@@ -166,7 +179,7 @@ export function QuestionsDeck({ questions, onAnswer, blocking = null, consent = 
           <>
             {flow ? <FlowQuestion text={q.question} words={flow} />
               : <span className="min-w-0 shrink-0 break-words [overflow-wrap:anywhere] text-title font-semibold leading-snug text-app-text">{q.question}</span>}
-            <OpenQuestionAnswer question={q} consent={consent} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
+            <OpenQuestionAnswer question={q} consent={consent} renderOptions={renderOptions} className="flex min-h-0" onAnswer={(answer) => onAnswer(q, answer)} />
           </>
         ) : null}
         </div>

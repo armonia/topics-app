@@ -51,10 +51,10 @@ export type Frame = { t: number; loader: boolean; row: number | null; text: numb
  * turn, which a bubble that shrank or grew would push. `scroll` is the
  * scroller's `scrollTop`.
  * A tool row whose body is open does not count as settled: a call that ran
- * past `AUTO_OPEN_DELAY_MS` opens its body by itself and closes it
- * `AUTO_OPEN_MIN_DWELL_MS` later (`toolRowDisclosure.ts`). On a loaded WebKit
- * runner an `echo` sometimes ran that long, the answer arrived inside the
- * dwell, 10 still frames went by with the body open, and its closing was
+ * past `AUTO_OPEN_DELAY_MS` opens its body by itself and folds it with its
+ * turn (`toolRowDisclosure.ts`). When that delay was 250 ms, on a loaded WebKit
+ * runner an `echo` sometimes ran that long, the answer arrived with the body
+ * open, 10 still frames went by with the body open, and its closing was
  * recorded as the end of the turn moving row and prompt by 62 px (twotool,
  * runs 42532993310 and 42632032036). That closing belongs to the tool, not
  * to the end of the turn: the sampler waits for it.

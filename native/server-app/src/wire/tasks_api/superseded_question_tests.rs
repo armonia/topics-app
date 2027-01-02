@@ -63,7 +63,7 @@ async fn card(name: &str) -> (Arc<App>, Arc<TasksApi>, Orders) {
 
 /// A question the card's agent asks, offering `label`; its row id.
 async fn ask(api: &Arc<TasksApi>, question: &str, label: &str) -> String {
-    let (code, said) = post(api, "/api/sessions/topic:t/tasks/c/comments", json!({ "content": question, "options": [label, "Not now"] })).await;
+    let (code, said) = post(api, "/api/sessions/topic:t/tasks/c/comments", json!({ "content": question, "options": [label, "Not now"], "humanAskShort": question, "humanAskYes": "The work goes on." })).await;
     assert!(code < 300, "{said}");
     said["id"].as_str().unwrap().to_string()
 }
@@ -245,6 +245,9 @@ async fn superseded_question_answered_in_the_chat_after_a_restart_takes_no_more_
         if answered {
             let said = answer_in_the_chat(&app, "Not now").await;
             assert_eq!(said["deliveredAs"], "message", "nobody waits for it: {said}");
+            let told = "SELECT COUNT(*) FROM task_comments WHERE content LIKE '%dalla chat.%' OR content LIKE '%from the chat.%'";
+            let lines = app.ctx.db.read(move |db| db.query_row(told, [], |r| r.get::<_, i64>(0))).await.unwrap();
+            assert_eq!(lines, 1, "the card says it once, whichever rule closes the question");
         }
         let pressed = press(&api, label, &id).await;
         let expected = if answered { (json!("answered"), 0) } else { (Value::Null, 1) };

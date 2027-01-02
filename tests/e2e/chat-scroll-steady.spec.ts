@@ -2,14 +2,14 @@
  * WHILE COMMANDS RUN, THE CHAT NEVER GOES BACK (CHAT-SCROLL-02).
  *
  * Reported on 27/12: "sometimes, while it runs commands, the scroll goes up
- * and down, bouncing". A command that lasts more than 250 ms opens its body by
- * itself, swaps its tail for the whole output when it ends, and closes 1.5 s
- * later (CHAT-TOOL-03). For a reader at the bottom each of those steps moves
+ * and down, bouncing". A command that lasts more than 5 s opens its body by
+ * itself, swaps its tail for the whole output when it ends, and folds with its
+ * group or its turn (CHAT-TOOL-03). For a reader at the bottom each of those steps moves
  * the whole transcript: up by the body, then down again, once per command.
  *
  * A real turn of the native runtime on a fake model (`fake-anthropic-api.ts`):
- * thirty real shells of 0 to 1.4 s, silent, chatty and failing, with a line of
- * text every sixth. Every PAINTED frame (read after the paint, so a correction
+ * thirty real shells, silent, chatty and failing, with a line of text every
+ * sixth: 0 to 1.4 s, and two of 6 s, whose bodies open. Every PAINTED frame (read after the paint, so a correction
  * made between layout and paint counts as the one frame it is) records the
  * scroll offset, the top of the prompt and the top of the live row.
  *
@@ -46,10 +46,14 @@ const SHAPES = [
   "sleep 0.4; echo 'error: missing module' >&2; exit 1",
   "for i in $(seq 1 14); do echo \"test $i passed in 0.0$i s\"; sleep 0.1; done",
 ];
+/** Long enough for its body to open by itself: one that prints as it goes, one that says it all at the end. */
+const LONG = ["for i in $(seq 1 12); do echo \"package $i built\"; sleep 0.5; done", "sleep 6; seq 1 40"];
+/** The commands of the long run that take one of those: past the first rounds, where the transcript already overflows. */
+const LONG_AT: Record<number, string> = { 10: LONG[0]!, 20: LONG[1]! };
 const ROUNDS: FakeRound[] = [
   ...Array.from({ length: COMMANDS }, (_, i): FakeRound => ({
     ...(i % 6 === 5 ? { text: `Step ${i + 1} is done, the next one reads what it left.` } : {}),
-    tools: [{ name: "bash", input: { command: SHAPES[i % SHAPES.length]! } }],
+    tools: [{ name: "bash", input: { command: LONG_AT[i] ?? SHAPES[i % SHAPES.length]! } }],
   })),
   { text: "STEADY-ANSWER every command ran.", holdMs: 4_000 },
 ];
@@ -58,7 +62,7 @@ const ROUNDS: FakeRound[] = [
 const FLOW_ROUNDS: FakeRound[] = [{ textPieces: 160, pieceMs: 60, pieceFill: " of the answer, a line that adds its own height to the chat.\n\n" }];
 
 const SHORT_ROUNDS: FakeRound[] = [
-  ...SHAPES.slice(1, 4).map((command): FakeRound => ({ tools: [{ name: "bash", input: { command } }] })),
+  ...[SHAPES[1]!, ...LONG].map((command): FakeRound => ({ tools: [{ name: "bash", input: { command } }] })),
   { text: "SHORT-ANSWER done.", holdMs: 2_500 },
 ];
 

@@ -2,8 +2,8 @@
 
 use serde_json::{json, Value};
 use topics_server_core::card_questions;
-use topics_server_tasks::side::runs::attempts;
-use topics_server_tasks::{Actor, AddCommentArgs, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
+use topics_server_tasks::side::runs::{ask_routing, attempts};
+use topics_server_tasks::{Actor, AddCommentArgs, AskedAt, CreateTaskInput, ListTasksInput, ReviewDecisionArgs, TaskError, TaskService, UpdateArgs};
 use topics_server_tasks_api::{Answer, PortError};
 
 use super::super::{arg, not_wired, Env};
@@ -57,7 +57,12 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
     if let Some(method) = name.strip_prefix("attempts_") {
         return attempt(env, method, args);
     }
-    let method = name.strip_prefix("svc_")?;
+    // The rules and the writes of a question to a person are ports of the board's services, with no prefix of their own:
+    // without this line no route reaches them and a comment with a question answers «not wired».
+    let method = match name {
+        "store_comment_ask" | "write_ask_fields" | "ask_patch_errors" | "delivery_ask_refusal" | "comment_ask_refusal" => name,
+        _ => name.strip_prefix("svc_")?,
+    };
     Some(service(env, method, args))
 }
 
@@ -110,7 +115,15 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         }
         "add_comment" => {
             let comment = parsed!(AddCommentArgs, input(&first, &[]));
-            write(env, move |s| shaped!(s.add_comment(&comment)?))
+            let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+            write(env, move |s| {
+                let saved = s.add_comment(&comment)?;
+                // A person's reply to the open question is owed to its asker, whatever happens to this process.
+                if let Err(error) = ask_routing::owe_reply(s.db, &saved.id, &now) {
+                    eprintln!("[tasks] reply owed: {error}");
+                }
+                shaped!(saved)
+            })
         }
         "set_labels" => {
             let (task, source, project) = (field("taskId"), field("source"), project());
@@ -208,6 +221,28 @@ fn service(env: &Env, method: &str, args: &[Value]) -> Answer {
         "keep_remote_branch" => {
             let (task, keep) = (field("taskId"), first["keep"] == json!(true));
             write(env, move |s| s.keep_remote_branch(&task, keep).map(|()| Value::Null))
+        }
+        // A person's own PATCH: nobody to tell twice.
+        "ask_patch_errors" if arg(args, 0).is_null() => Ok(topics_server_tasks::ask_patch_errors(false, arg(args, 1))),
+        "ask_patch_errors" | "delivery_ask_refusal" | "comment_ask_refusal" => {
+            let (asked, body, rule) = (arg(args, 0).clone(), arg(args, 1).clone(), method.to_string());
+            write(env, move |s| {
+                let of = |key: &str| asked[key].as_str().unwrap_or_default();
+                let at = AskedAt::card(of("card"), of("asker"));
+                Ok(match rule.as_str() {
+                    "ask_patch_errors" => topics_server_tasks::ask_patch_errors_once(s.db, at, &body),
+                    "delivery_ask_refusal" => json!(topics_server_tasks::delivery_ask_refusal_once(s.db, at, &body)),
+                    _ => json!(topics_server_tasks::comment_ask_refusal_once(s.db, at, &body)),
+                })
+            })
+        }
+        "store_comment_ask" => {
+            let (body, by) = (arg(args, 1).clone(), text(args, 2));
+            write(env, move |s| Ok(topics_server_tasks::store_comment_ask(s.db, &id, &body, &by).map(|()| Value::Null)?))
+        }
+        "write_ask_fields" => {
+            let (body, by) = (arg(args, 1).clone(), text(args, 2));
+            write(env, move |s| Ok(topics_server_tasks::write_ask_fields(s.db, &id, &body, &by)?))
         }
         "questions_answered" => {
             let given = card_questions::read_given_answers(arg(args, 1)).unwrap_or_default();

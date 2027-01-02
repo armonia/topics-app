@@ -1,6 +1,7 @@
 //! `native/server-browser` in the server without Bun: the engine, `/ws/browser`
 //! and the native panes.
 
+mod awake;
 pub(crate) mod pages;
 
 use std::sync::{Arc, Weak};
@@ -109,4 +110,5 @@ pub fn router(app: &Arc<App>) -> Router<Ctx> {
 pub fn start(app: &Arc<App>) {
     app.services.get::<PaneHub>().start_heartbeat();
     pages::start(app);
+    awake::start(app);
 }

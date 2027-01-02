@@ -108,6 +108,11 @@ fn session_peek(args: &[Value]) -> Value {
     serde_json::to_value(found).unwrap_or(Value::Null)
 }
 
+fn remote_peek(args: &[Value]) -> Value {
+    let task: peek::PeekTask = serde_json::from_value(arg(args, 0).clone()).unwrap_or_default();
+    serde_json::to_value(peek::remote_session_peek(&task, arg(args, 1))).unwrap_or(Value::Null)
+}
+
 fn duplicate_groups(tasks: &Value) -> Answer {
     let cards: Vec<task_similarity::SimilarTask> =
         tasks.as_array().into_iter().flatten().map(|t| serde_json::from_value(t.clone())).collect::<Result<_, _>>().map_err(|e| PortError::new(e.to_string()))?;
@@ -125,6 +130,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "budget_share" => json!(topics_server_metering::machine::budget::budget_share(first["budgetShare"].as_f64())),
         "to_feed_task" => cards(first, board_feed::to_feed_task),
         "select_task_session_peek" => session_peek(args),
+        "remote_session_peek" => remote_peek(args),
         "decode_memory_queue_ref" => json!(said.and_then(topics_server_prompt::memory_gate::decode_memory_queue_ref)),
         "is_task_label" => json!(said.is_some_and(task_labels::is_task_label)),
         "normalize_labels" => json!(task_labels::normalize_labels(first.as_array().map(Vec::as_slice).unwrap_or_default())),
@@ -163,6 +169,7 @@ pub(super) fn call(env: &Env, name: &str, args: &[Value]) -> Option<Answer> {
         "is_reminder_sync_source" => json!(agent_card_contract::is_reminder_sync_source(said)),
         "ask_class_refusal" => ask_class_refusal(first, arg(args, 1), arg(args, 2)),
         "restart_ask_refusal" => restart_ask_refusal(first),
+        "comment_as_question" => json!(topics_server_tasks::comment_as_question(first)),
         "parse_ask_class" => json!(ask_class(first)),
         "parse_requires" => match topics_server_fleet::machine::capabilities::parse_requires(first) {
             Ok(value) => json!({ "ok": true, "value": value }),

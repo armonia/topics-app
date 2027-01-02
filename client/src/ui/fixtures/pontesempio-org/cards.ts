@@ -57,7 +57,7 @@ const PEC: OrbitCard[] = [
     detail: 'San Fittizio · PEC del Comune · tratto lungo la strada comunale', place: 'San Fittizio', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:02'), 'agent:ag-pec')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-pec', 'legge la PEC e verifica la firma e la ricevuta di consegna', at('11-06', '10:03')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC del Comune di San Fittizio', 'mail', 'PEC del Comune', at('11-06', '10:01'), [ // allow-italian: fixture data, shown as written
         'Da: lavori.pubblici@pec.comune-esempio.it', // allow-italian: fixture data, shown as written
@@ -85,7 +85,7 @@ const PEC: OrbitCard[] = [
       entry('lavorazione', at('11-06', '09:30'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-pec', "cerca in CatastoPro il contribuente dal numero dell'avviso", at('11-06', '09:31')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', due: '2026-12-07', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', due: '2026-12-07', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC di una società di Scalandra', 'mail', 'PEC della società', at('11-06', '09:20'), [ // allow-italian: fixture data, shown as written
         'Da: impresa.scalandra@pec.example.it', // allow-italian: fixture data, shown as written
@@ -112,7 +112,7 @@ const PEC: OrbitCard[] = [
       entry('lavorazione', at('11-06', '08:24'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-pec', 'propone la Direzione come team e calcola i 20 giorni per rispondere', at('11-06', '08:24')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', due: '2026-11-26', priority: 'alta', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', due: '2026-11-26', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('nota', 'Nota della Regione, ricognizione dei dati', 'mail', 'PEC della Regione', at('11-06', '08:14'), [ // allow-italian: fixture data, shown as written
         'Regione Valdesempio, Giunta Regionale · Prot. n. 2026.0541234 del 05/11/2026', // allow-italian: fixture data, shown as written
@@ -142,10 +142,10 @@ const PEC: OrbitCard[] = [
     history: [
       entry('arrivo', at('11-05', '09:12'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '09:20'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
-      entry('verifica', at('11-05', '12:41'), 'cn-protocollo'), // allow-italian: fixture data, shown as written
+      entry('verifica', at('11-05', '12:41'), 'cp-protocollo'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-legale', 'legge i tre motivi del ricorso e la richiesta di sospensione', at('11-06', '09:40')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', due: '2027-01-04', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-legale', 'legge i tre motivi del ricorso e la richiesta di sospensione', at('11-06', '09:40')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', due: '2027-01-04', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il ricorso', 'mail', 'PEC dello studio legale', at('11-05', '09:12'), [ // allow-italian: fixture data, shown as written
         'Da: studio.legale@pec.example.it', // allow-italian: fixture data, shown as written
@@ -181,8 +181,8 @@ const PEC: OrbitCard[] = [
       entry('lavorazione', at('11-05', '16:31'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '17:10'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-protocollo', 'decide se è un accesso civico generalizzato o documentale', at('11-06', '09:15')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', due: '2026-12-05', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-protocollo', 'decide se è un accesso civico generalizzato o documentale', at('11-06', '09:15')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', due: '2026-12-05', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC dell\'Associazione Esempio APS', 'mail', 'PEC dell\'associazione', at('11-05', '16:20'), [ // allow-italian: fixture data, shown as written
         'Per conto di: associazione.esempio@pec.example.it', // allow-italian: fixture data, shown as written
@@ -215,8 +215,8 @@ const PEC: OrbitCard[] = [
       entry('lavorazione', at('11-05', '14:20'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '15:05'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-protocollo', 'conferma il team: è di competenza del Tecnico', at('11-06', '08:50')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', due: '2026-11-12', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-protocollo', 'conferma il team: è di competenza del Tecnico', at('11-06', '08:50')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', due: '2026-11-12', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC del Comune di Scalandra', 'mail', 'PEC del Comune', at('11-05', '14:09'), [ // allow-italian: fixture data, shown as written
         'Da: protocollo@pec.comune-scalandra-esempio.it', // allow-italian: fixture data, shown as written
@@ -241,11 +241,11 @@ const PEC: OrbitCard[] = [
     history: [
       entry('arrivo', at('11-04', '15:48'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-04', '15:55'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
-      entry('verifica', at('11-05', '09:30'), 'cn-protocollo'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '16:30'), 'cn-legale'), // allow-italian: fixture data, shown as written
+      entry('verifica', at('11-05', '09:30'), 'cp-protocollo'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '16:30'), 'cp-legale'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', "deve approvare l'incarico al legale per l'opposizione", at('11-05', '16:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-12-14', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', "deve approvare l'incarico al legale per l'opposizione", at('11-05', '16:30')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-12-14', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con la notifica del decreto', 'mail', "PEC dello studio dell'avvocato", at('11-04', '15:48'), [ // allow-italian: fixture data, shown as written
         'Da: avvocato.esempio@pec.example.it', // allow-italian: fixture data, shown as written
@@ -273,8 +273,8 @@ const PEC: OrbitCard[] = [
     title: 'Diffida ad adempiere con allegato che non si apre', // allow-italian: fixture data, shown as written
     detail: 'Studio legale (esempio) · diffida con termine 05/11 · firma p7m non leggibile', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('10-30', '17:42'), 'agent:ag-pec')], // allow-italian: fixture data, shown as written
-    worker: personWorker('cn-protocollo', 'ha scritto al mittente per farsi rimandare il file', at('11-02', '09:10')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', due: '2026-11-05', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-protocollo', 'ha scritto al mittente per farsi rimandare il file', at('11-02', '09:10')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', due: '2026-11-05', priority: 'alta', // allow-italian: fixture data, shown as written
     blocked: { reason: "l'allegato firmato non si apre: chiesto il reinvio al mittente il 02/11", since: at('11-02', '09:10') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con la diffida', 'mail', 'PEC dello studio legale', at('10-30', '17:42'), [ // allow-italian: fixture data, shown as written
@@ -303,7 +303,7 @@ const PEC: OrbitCard[] = [
       entry('fatto', at('11-03', '10:10'), 'agent:ag-pec'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-pec', 'ha protocollato in ContaPro con il numero 2026/0018302 e assegnato la PEC al Tecnico', at('11-03', '10:10')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-protocollo', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('pec', 'PEC con il certificato di collaudo', 'mail', 'PEC dello studio tecnico', at('10-30', '09:14'), [ // allow-italian: fixture data, shown as written
         'Da: studio.tecnico.esempio@pec.example.it', // allow-italian: fixture data, shown as written
@@ -330,7 +330,7 @@ const INVOICES: OrbitCard[] = [
     detail: 'Studio Tecnico Esempio · fattura 41/PA · 3.904,00 euro', place: 'Pontesempio Alta', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:11'), 'agent:ag-fatture')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-fatture', 'legge la fattura: fornitore, righe, imponibile e IVA', at('11-06', '10:12')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-ragioneria', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-ragioneria', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 41/PA, collaudo statico', 'invoice', 'SdI', at('11-06', '10:10'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 41/PA del 05/11/2026, consegnata dallo SdI il 06/11/2026', // allow-italian: fixture data, shown as written
@@ -362,7 +362,7 @@ const INVOICES: OrbitCard[] = [
       entry('lavorazione', at('11-04', '08:20'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-fatture', 'abbina le letture dei 32 punti di prelievo al contratto di fornitura', at('11-04', '08:20')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-ragioneria', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-ragioneria', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 2026/4471, energia dei pozzi', 'invoice', 'SdI', at('11-04', '08:09'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 2026/4471 del 03/11/2026, consegnata dallo SdI il 04/11/2026', // allow-italian: fixture data, shown as written
@@ -397,8 +397,8 @@ const INVOICES: OrbitCard[] = [
       entry('lavorazione', at('11-04', '16:50'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '15:30'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-ragioneria', 'confronta le 120 ore fatturate con i fogli di lavoro', at('11-06', '09:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-ragioneria', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-ragioneria', 'confronta le 120 ore fatturate con i fogli di lavoro', at('11-06', '09:05')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-ragioneria', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 96/E, noleggio escavatori', 'invoice', 'SdI', at('11-04', '16:39'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 96/E del 03/11/2026, consegnata dallo SdI il 04/11/2026', // allow-italian: fixture data, shown as written
@@ -437,8 +437,8 @@ const INVOICES: OrbitCard[] = [
       entry('lavorazione', at('10-27', '11:15'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '16:00'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-ragioneria', "confronta le righe con l'ordine 2026/0187 e con il DURC", at('11-06', '09:50')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-ragioneria', due: '2026-11-26', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-ragioneria', "confronta le righe con l'ordine 2026/0187 e con il DURC", at('11-06', '09:50')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-ragioneria', due: '2026-11-26', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 318/PA, elettropompe dei pozzi', 'invoice', 'SdI', at('10-27', '11:05'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 318/PA del 26/10/2026, consegnata dallo SdI il 27/10/2026', // allow-italian: fixture data, shown as written
@@ -479,10 +479,10 @@ const INVOICES: OrbitCard[] = [
       entry('arrivo', at('10-28', '09:30'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-28', '09:40'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-03', '11:00'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '17:00'), 'cn-ragioneria'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '17:00'), 'cp-ragioneria'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', "deve dare il visto: l'importo supera la soglia della Ragioneria", at('11-05', '17:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-27', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', "deve dare il visto: l'importo supera la soglia della Ragioneria", at('11-05', '17:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-27', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 1190/2026, gasolio', 'invoice', 'SdI', at('10-28', '09:29'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 1190/2026 del 27/10/2026, consegnata dallo SdI il 28/10/2026', // allow-italian: fixture data, shown as written
@@ -513,8 +513,8 @@ const INVOICES: OrbitCard[] = [
       entry('arrivo', at('10-02', '10:00'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-02', '10:12'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-ragioneria', 'aspetta la nota di credito e la nuova fattura dal fornitore', at('10-20', '09:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-ragioneria', due: '2026-11-01', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-ragioneria', 'aspetta la nota di credito e la nuova fattura dal fornitore', at('10-20', '09:30')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-ragioneria', due: '2026-11-01', priority: 'alta', // allow-italian: fixture data, shown as written
     blocked: { reason: 'manca il CIG sulla fattura: chiesti al fornitore la nota di credito e una nuova fattura il 20/10', since: at('10-20', '09:30') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 211, ricambi per elettropompe', 'invoice', 'SdI', at('10-02', '09:58'), [ // allow-italian: fixture data, shown as written
@@ -546,11 +546,11 @@ const INVOICES: OrbitCard[] = [
       entry('arrivo', at('10-26', '09:00'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-26', '09:10'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
       entry('verifica', at('10-29', '11:00'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('10-30', '15:00'), 'cn-ragioneria'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('10-30', '15:00'), 'cp-ragioneria'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-02', '12:20'), 'agent:ag-fatture'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-fatture', 'ha registrato la liquidazione in PersonalePro e preparato il mandato di pagamento', at('11-02', '12:20')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-ragioneria', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-ragioneria', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('fattura', 'Fattura 156, pulizia della Vasca Pigne', 'invoice', 'SdI', at('10-26', '08:59'), [ // allow-italian: fixture data, shown as written
         'Fattura elettronica n. 156 del 23/10/2026, consegnata dallo SdI il 26/10/2026', // allow-italian: fixture data, shown as written
@@ -597,7 +597,7 @@ const IRRIGATION: OrbitCard[] = [
     detail: 'Stradella · bacino n. 2 · 0,80 ha · lunedì 9 e martedì 10 novembre', place: 'Stradella', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:20'), 'agent:ag-irrigazione')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-irrigazione', 'legge la richiesta: bacino, particella, coltura e giorni', at('11-06', '10:21')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-irrigazione', due: '2026-11-09', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-irrigazione', due: '2026-11-09', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, cavolfiore a Stradella', 'form', 'modulo del sito', at('11-06', '10:19'), irrigationForm( // allow-italian: fixture data, shown as written
         'Azienda agricola Esempio Stradella s.s.', 'Stradella', 'foglio 11, particella 87', 'n. 2', 'cavolfiore', '0,80 ha', // allow-italian: fixture data, shown as written
@@ -620,8 +620,8 @@ const IRRIGATION: OrbitCard[] = [
       entry('arrivo', at('11-05', '15:30'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '15:40'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-irrigazione', 'ha chiesto la delega del proprietario al richiedente', at('11-05', '16:40')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-irrigazione', due: '2026-11-10', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-irrigazione', 'ha chiesto la delega del proprietario al richiedente', at('11-05', '16:40')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-irrigazione', due: '2026-11-10', priority: 'normale', // allow-italian: fixture data, shown as written
     blocked: { reason: 'la particella è intestata a un altro nome in CatastoPro: chiesta la delega del proprietario al richiedente', since: at('11-05', '16:40') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, spinaci a Pievetta', 'form', 'modulo del sito', at('11-05', '15:29'), irrigationForm( // allow-italian: fixture data, shown as written
@@ -646,7 +646,7 @@ const IRRIGATION: OrbitCard[] = [
       entry('lavorazione', at('11-06', '09:00'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-irrigazione', 'sceglie giorno e ora fra i turni liberi del bacino n. 5', at('11-06', '09:10')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-irrigazione', due: '2026-11-11', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-irrigazione', due: '2026-11-11', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, lattuga a Scalandra', 'form', 'modulo del sito', at('11-06', '08:54'), irrigationForm( // allow-italian: fixture data, shown as written
         'Ortaggi Esempio s.s.', 'Scalandra', 'foglio 3, particella 156', 'n. 5', 'lattuga', '0,60 ha', // allow-italian: fixture data, shown as written
@@ -670,8 +670,8 @@ const IRRIGATION: OrbitCard[] = [
       entry('lavorazione', at('11-04', '15:30'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '09:00'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-irrigazione', 'decide se spostare il turno alle 12 per non sovrapporlo', at('11-05', '10:15')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-irrigazione', due: '2026-11-12', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-irrigazione', 'decide se spostare il turno alle 12 per non sovrapporlo', at('11-05', '10:15')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-irrigazione', due: '2026-11-12', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, broccoli a San Fittizio', 'form', 'modulo del sito', at('11-04', '15:19'), irrigationForm( // allow-italian: fixture data, shown as written
         'Fratelli Esempio s.s.', 'Ortolano sul Rio', 'foglio 14, particella 63', 'n. 4', 'broccoli', '1,40 ha', // allow-italian: fixture data, shown as written
@@ -699,10 +699,10 @@ const IRRIGATION: OrbitCard[] = [
       entry('arrivo', at('11-05', '11:15'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '11:25'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '14:40'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '17:20'), 'cn-irrigazione'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '17:20'), 'cp-irrigazione'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve approvare un turno di domenica, fuori dal calendario', at('11-05', '17:20')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-07', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve approvare un turno di domenica, fuori dal calendario', at('11-05', '17:20')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-07', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, serra a Poggioprova', 'form', 'modulo del sito', at('11-05', '11:14'), irrigationForm( // allow-italian: fixture data, shown as written
         'Selvette Esempio s.s.', 'Poggioprova', 'foglio 6, particella 221', 'n. 3', 'ortaggi in serra', '0,50 ha', // allow-italian: fixture data, shown as written
@@ -727,7 +727,7 @@ const IRRIGATION: OrbitCard[] = [
       entry('fatto', at('11-04', '09:20'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-irrigazione', 'ha aggiornato il calendario e mandato un SMS al richiedente', at('11-04', '09:20')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-irrigazione', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-irrigazione', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, spinaci a Boscofinto', 'form', 'modulo del sito', at('11-03', '07:49'), irrigationForm( // allow-italian: fixture data, shown as written
         'Agricola Esempio Collina s.s.', 'Boscofinto', 'foglio 2, particella 330', 'n. 7', 'spinaci', '0,90 ha', // allow-italian: fixture data, shown as written
@@ -753,7 +753,7 @@ const IRRIGATION: OrbitCard[] = [
       entry('fatto', at('11-03', '14:05'), 'agent:ag-irrigazione'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-irrigazione', 'ha aggiornato il calendario e avvisato il richiedente', at('11-03', '14:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-irrigazione', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-irrigazione', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('modulo', 'Richiesta di turno, finocchio a San Fittizio', 'form', 'modulo del sito', at('11-02', '08:49'), irrigationForm( // allow-italian: fixture data, shown as written
         'Ortofrutticola Esempio s.s.', 'San Fittizio', 'foglio 5, particella 318', 'n. 4', 'finocchio', '1,20 ha', // allow-italian: fixture data, shown as written
@@ -779,7 +779,7 @@ const REPORTS: OrbitCard[] = [
     detail: 'Pontesempio · mail della polizia locale · tratto accanto al parcheggio del mercato', place: 'Pontesempio', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '10:12'), 'agent:ag-segnalazioni')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-segnalazioni', 'legge la mail: luogo, canale e tipo di problema', at('11-06', '10:13')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('mail', 'Mail della polizia locale', 'mail', 'mail del Comune', at('11-06', '10:11'), [ // allow-italian: fixture data, shown as written
         'Da: polizia.locale@comune-esempio.it', // allow-italian: fixture data, shown as written
@@ -805,7 +805,7 @@ const REPORTS: OrbitCard[] = [
       entry('lavorazione', at('11-06', '10:05'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-segnalazioni', 'localizza il tratto sulla mappa del reticolo', at('11-06', '10:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', priority: 'alta', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('telefonata', 'Telefonata al Consorzio', 'call', 'telefono del Consorzio', at('11-06', '09:57'), [ // allow-italian: fixture data, shown as written
         'Telefonata delle 09:52, durata 4 minuti, operatore del Consorzio', // allow-italian: fixture data, shown as written
@@ -831,7 +831,7 @@ const REPORTS: OrbitCard[] = [
       entry('lavorazione', at('11-06', '09:57'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-segnalazioni', 'confronta il luogo con le segnalazioni già aperte', at('11-06', '09:58')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', priority: 'alta', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('whatsapp', 'WhatsApp di un residente', 'mail', 'WhatsApp del Consorzio', at('11-06', '09:55'), [ // allow-italian: fixture data, shown as written
         "09:55 Buongiorno, la griglia sul Canale Airone a Castel Prova è piena e l'acqua arriva sulla strada del ponticello.", // allow-italian: fixture data, shown as written
@@ -855,7 +855,7 @@ const REPORTS: OrbitCard[] = [
       entry('lavorazione', at('11-06', '07:05'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-segnalazioni', 'sceglie la squadra e la priorità del sopralluogo', at('11-06', '07:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', due: '2026-11-09', priority: 'alta', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', due: '2026-11-09', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('mail', 'Mail della protezione civile comunale', 'mail', 'mail del Comune', at('11-06', '06:49'), [ // allow-italian: fixture data, shown as written
         'Da: protezione.civile@comune-esempio.it', // allow-italian: fixture data, shown as written
@@ -883,8 +883,8 @@ const REPORTS: OrbitCard[] = [
       entry('lavorazione', at('11-06', '07:55'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-06', '08:30'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-tecnico', "verifica l'urgenza: acqua sulla strada e un cortile allagato", at('11-06', '09:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', due: '2026-11-07', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-tecnico', "verifica l'urgenza: acqua sulla strada e un cortile allagato", at('11-06', '09:30')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', due: '2026-11-07', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('whatsapp', 'WhatsApp di un cittadino', 'mail', 'WhatsApp del Consorzio', at('11-06', '07:46'), [ // allow-italian: fixture data, shown as written
         'Cittadino (esempio) · canale WhatsApp del Consorzio · venerdì 6 novembre 2026', // allow-italian: fixture data, shown as written
@@ -916,10 +916,10 @@ const REPORTS: OrbitCard[] = [
       entry('arrivo', at('11-05', '17:40'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-05', '17:50'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-06', '08:15'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-06', '09:20'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-06', '09:20'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve approvare un intervento fuori programma da 14.600 euro', at('11-06', '09:20')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-09', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve approvare un intervento fuori programma da 14.600 euro', at('11-06', '09:20')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-09', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('rapporto', 'Rapporto del sorvegliante', 'sheet', 'sorvegliante di Castel Prova', at('11-05', '17:38'), [ // allow-italian: fixture data, shown as written
         'Rapporto del sorvegliante di Castel Prova, 05/11/2026', // allow-italian: fixture data, shown as written
@@ -945,8 +945,8 @@ const REPORTS: OrbitCard[] = [
       entry('arrivo', at('11-03', '08:40'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-03', '08:50'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-tecnico', "aspetta l'autorizzazione del proprietario per entrare nel fondo", at('11-04', '11:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', due: '2026-11-05', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-tecnico', "aspetta l'autorizzazione del proprietario per entrare nel fondo", at('11-04', '11:30')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', due: '2026-11-05', priority: 'alta', // allow-italian: fixture data, shown as written
     blocked: { reason: "il tratto è dentro un fondo privato: serve l'autorizzazione del proprietario, chiesta al Comune il 04/11", since: at('11-04', '11:30') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('telefonata', 'Telefonata del Comune di Bracciolo', 'call', 'telefono del Consorzio', at('11-03', '08:38'), [ // allow-italian: fixture data, shown as written
@@ -972,10 +972,10 @@ const REPORTS: OrbitCard[] = [
       entry('arrivo', at('11-03', '12:05'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-03', '12:15'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-03', '15:20'), 'agent:ag-segnalazioni'), // allow-italian: fixture data, shown as written
-      entry('fatto', at('11-04', '16:10'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
+      entry('fatto', at('11-04', '16:10'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-tecnico', 'ha chiuso dopo il passaggio della squadra e risposto a chi ha segnalato', at('11-04', '16:10')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-tecnico', 'ha chiuso dopo il passaggio della squadra e risposto a chi ha segnalato', at('11-04', '16:10')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('mail', 'Mail di un residente', 'mail', 'mail del residente', at('11-03', '12:04'), [ // allow-italian: fixture data, shown as written
         'Da: residente.esempio@mail.esempio.it', // allow-italian: fixture data, shown as written
@@ -1004,10 +1004,10 @@ const CONCESSIONS: OrbitCard[] = [
       entry('arrivo', at('10-19', '10:10'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-19', '10:20'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-03', '15:40'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '12:00'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '12:00'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve firmare la concessione con il parere favorevole del Tecnico', at('11-05', '12:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-13', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve firmare la concessione con il parere favorevole del Tecnico', at('11-05', '12:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-13', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('disciplinare', 'Disciplinare di concessione, bozza', 'letter', "bozza dell'agente", at('11-05', '11:30'), [ // allow-italian: fixture data, shown as written
         'Disciplinare di concessione n. 12/2026: attraversamento del Canale Tiglio con una tubazione, Castel Prova', // allow-italian: fixture data, shown as written
@@ -1038,7 +1038,7 @@ const CONCESSIONS: OrbitCard[] = [
       entry('lavorazione', at('11-04', '15:00'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-concessioni', 'legge le tavole DWG e verifica la quota di scarico', at('11-04', '15:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', due: '2026-12-03', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', due: '2026-12-03', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('richiesta', 'Richiesta di scarico', 'letter', 'PEC della società', at('11-03', '09:29'), [ // allow-italian: fixture data, shown as written
         'Oggetto: richiesta di concessione per lo scarico delle acque meteoriche del piazzale nel Canale Fosso del Mugnaio, Pontesempio', // allow-italian: fixture data, shown as written
@@ -1068,8 +1068,8 @@ const CONCESSIONS: OrbitCard[] = [
       entry('lavorazione', at('10-14', '10:30'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-04', '10:00'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-tecnico', 'prepara il sopralluogo di lunedì 9 novembre sul Canale Ginepro', at('11-05', '09:20')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', due: '2026-11-25', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-tecnico', 'prepara il sopralluogo di lunedì 9 novembre sul Canale Ginepro', at('11-05', '09:20')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', due: '2026-11-25', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('domanda', 'Domanda di concessione, protocollo 2026/0017488', 'letter', 'PEC della società', at('10-14', '10:22'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0017488 del 14/10/2026', // allow-italian: fixture data, shown as written
@@ -1100,11 +1100,11 @@ const CONCESSIONS: OrbitCard[] = [
       entry('arrivo', at('09-22', '11:00'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('09-22', '11:10'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
       entry('verifica', at('10-27', '10:30'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('10-30', '09:45'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('10-30', '09:45'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-03', '11:30'), 'agent:ag-concessioni'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-concessioni', "ha inviato la concessione via PEC e l'ha protocollata in ContaPro", at('11-03', '11:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-tecnico', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('concessione', 'Concessione 9/2026, scarico nel Canale Mulino Vecchio', 'letter', 'Direzione, firmata', at('11-03', '11:00'), [ // allow-italian: fixture data, shown as written
         'Concessione n. 9/2026: scarico di acque meteoriche nel Canale Mulino Vecchio, Mercatello di Sopra', // allow-italian: fixture data, shown as written
@@ -1139,8 +1139,8 @@ const POLICE: OrbitCard[] = [
       entry('arrivo', at('11-02', '09:05'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-02', '09:20'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-polizia', "aspetta dal Comune l'indirizzo di residenza del trasgressore", at('11-03', '12:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-polizia', due: '2027-01-25', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-polizia', "aspetta dal Comune l'indirizzo di residenza del trasgressore", at('11-03', '12:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-polizia', due: '2027-01-25', priority: 'normale', // allow-italian: fixture data, shown as written
     blocked: { reason: "il trasgressore non ha un domicilio digitale: chiesto l'indirizzo di residenza al Comune di Pievetta il 03/11", since: at('11-03', '12:00') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('verbale', 'Verbale di accertamento n. 40/2026', 'letter', "ufficiale idraulico", at('11-02', '09:04'), [ // allow-italian: fixture data, shown as written
@@ -1168,8 +1168,8 @@ const POLICE: OrbitCard[] = [
       entry('lavorazione', at('10-21', '09:30'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-04', '09:00'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-legale', 'verifica la norma citata e la sanzione prima della firma', at('11-05', '10:10')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', due: '2027-01-18', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-legale', 'verifica la norma citata e la sanzione prima della firma', at('11-05', '10:10')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', due: '2027-01-18', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('verbale', 'Verbale di accertamento n. 37/2026', 'letter', 'ufficiale idraulico', at('10-21', '09:15'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0017764 del 21/10/2026', // allow-italian: fixture data, shown as written
@@ -1199,10 +1199,10 @@ const POLICE: OrbitCard[] = [
       entry('arrivo', at('10-29', '09:00'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-29', '09:10'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-03', '10:00'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '11:00'), 'cn-legale'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '11:00'), 'cp-legale'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve firmare la notifica del verbale via SEND', at('11-05', '11:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2027-01-26', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve firmare la notifica del verbale via SEND', at('11-05', '11:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2027-01-26', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('verbale', 'Verbale di accertamento n. 41/2026', 'letter', 'ufficiale idraulico', at('10-29', '08:55'), [ // allow-italian: fixture data, shown as written
         'VERBALE DI ACCERTAMENTO DI VIOLAZIONE AMMINISTRATIVA n. 41/2026', // allow-italian: fixture data, shown as written
@@ -1230,11 +1230,11 @@ const POLICE: OrbitCard[] = [
       entry('arrivo', at('10-13', '09:20'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-13', '09:35'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
       entry('verifica', at('10-26', '10:00'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('10-30', '12:00'), 'cn-legale'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('10-30', '12:00'), 'cp-legale'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-03', '16:40'), 'agent:ag-polizia'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-polizia', 'ha notificato il verbale con SEND e segnato la data di perfezionamento', at('11-03', '16:40')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-polizia', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-polizia', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('verbale', 'Verbale di accertamento n. 35/2026', 'letter', 'ufficiale idraulico', at('10-13', '09:15'), [ // allow-italian: fixture data, shown as written
         'VERBALE DI ACCERTAMENTO DI VIOLAZIONE AMMINISTRATIVA n. 35/2026', // allow-italian: fixture data, shown as written
@@ -1268,7 +1268,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
     detail: 'Roccaprova · proprietario (esempio) · avviso 2026/0054410/01 · 96,30 euro', place: 'Roccaprova', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:40'), 'agent:ag-contributi')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-contributi', "legge l'istanza: contribuente, tributo, anno e richiesta", at('11-06', '09:41')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-catasto', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-catasto', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('istanza', 'Istanza di sgravio, terreno espropriato', 'letter', 'PEC del proprietario', at('11-06', '09:38'), [ // allow-italian: fixture data, shown as written
         'Oggetto: istanza di sgravio del contributo consortile 2026, terreno espropriato', // allow-italian: fixture data, shown as written
@@ -1294,7 +1294,7 @@ const CONTRIBUTIONS: OrbitCard[] = [
       entry('lavorazione', at('11-05', '14:05'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-contributi', 'ricalcola il contributo sulla superficie della visura e scrive la bozza', at('11-05', '14:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-catasto', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-catasto', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('istanza', 'Istanza di sgravio parziale', 'letter', 'PEC del proprietario', at('11-04', '09:58'), [ // allow-italian: fixture data, shown as written
         'Oggetto: istanza di sgravio parziale del contributo 2026 per errata superficie', // allow-italian: fixture data, shown as written
@@ -1325,8 +1325,8 @@ const CONTRIBUTIONS: OrbitCard[] = [
       entry('lavorazione', at('11-04', '11:50'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '16:20'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-catasto', 'confronta la trascrizione del 20/03/2025 con la visura e con CatastoPro', at('11-06', '09:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-catasto', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-catasto', 'confronta la trascrizione del 20/03/2025 con la visura e con CatastoPro', at('11-06', '09:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-catasto', due: '2026-12-04', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('istanza', 'Istanza di sgravio e voltura', 'letter', 'PEC della società', at('11-04', '11:37'), [ // allow-italian: fixture data, shown as written
         'IMMOBILIARE ESEMPIO S.r.l., Mercatello di Sopra (XX)', // allow-italian: fixture data, shown as written
@@ -1358,10 +1358,10 @@ const CONTRIBUTIONS: OrbitCard[] = [
       entry('arrivo', at('10-30', '10:20'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-30', '10:30'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-03', '09:00'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '10:40'), 'cn-catasto'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '10:40'), 'cp-catasto'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve firmare il diniego di sgravio', at('11-05', '10:40')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve firmare il diniego di sgravio', at('11-05', '10:40')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('istanza', 'Istanza di sgravio', 'letter', "PEC dell'azienda", at('10-30', '10:19'), [ // allow-italian: fixture data, shown as written
         'Oggetto: istanza di sgravio del contributo consortile 2025, codice contribuente C-0031207', // allow-italian: fixture data, shown as written
@@ -1391,11 +1391,11 @@ const CONTRIBUTIONS: OrbitCard[] = [
       entry('arrivo', at('10-26', '10:40'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-26', '10:50'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
       entry('verifica', at('10-29', '15:00'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-03', '11:00'), 'cn-catasto'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-03', '11:00'), 'cp-catasto'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-04', '15:30'), 'agent:ag-contributi'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-contributi', "ha notificato il provvedimento con SEND e passato l'ordine di pagamento alla Ragioneria", at('11-04', '15:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-catasto', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-catasto', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('provvedimento', 'Provvedimento di rimborso, protocollo 2026/0018318', 'letter', 'Direzione, firmato', at('11-03', '11:00'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0018318 del 03/11/2026', // allow-italian: fixture data, shown as written
@@ -1432,7 +1432,7 @@ const STAFF: OrbitCard[] = [
     detail: 'Matricola 0388 · operaio addetto ai canali (esempio) · scadenza 28/11/2026', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '07:00'), 'agent:ag-personale')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-personale', 'ha letto da PaghePro le scadenze di oggi', at('11-06', '07:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-personale', due: '2026-11-28', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-personale', due: '2026-11-28', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('elenco', 'Elenco delle scadenze di PaghePro', 'sheet', 'PaghePro, ogni giorno alle 7', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
         'PaghePro · visite mediche e certificati · elenco del 06/11/2026, ore 07:00', // allow-italian: fixture data, shown as written
@@ -1456,7 +1456,7 @@ const STAFF: OrbitCard[] = [
       entry('lavorazione', at('11-06', '07:05'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-personale', 'prepara la scheda della scadenza e la bozza di lettera', at('11-06', '07:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-personale', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-personale', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('scheda', 'Scheda del contratto, da PaghePro', 'sheet', 'PaghePro', at('11-06', '07:00'), [ // allow-italian: fixture data, shown as written
         'PaghePro · contratti a termine · elenco del 06/11/2026', // allow-italian: fixture data, shown as written
@@ -1482,8 +1482,8 @@ const STAFF: OrbitCard[] = [
       entry('lavorazione', at('11-04', '07:05'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-05', '08:10'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-personale', 'deve decidere se prenotare la visita o sospendere l\'uso del mezzo', at('11-05', '08:10')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-personale', due: '2026-11-20', priority: 'alta', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-personale', 'deve decidere se prenotare la visita o sospendere l\'uso del mezzo', at('11-05', '08:10')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-personale', due: '2026-11-20', priority: 'alta', // allow-italian: fixture data, shown as written
     originals: [
       paper('scheda', 'Scheda del certificato, da PaghePro', 'sheet', 'PaghePro', at('11-04', '07:00'), [ // allow-italian: fixture data, shown as written
         'PaghePro · certificati · elenco del 04/11/2026', // allow-italian: fixture data, shown as written
@@ -1510,10 +1510,10 @@ const STAFF: OrbitCard[] = [
       entry('arrivo', at('10-30', '07:00'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-30', '07:05'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
       entry('verifica', at('11-04', '09:30'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '17:30'), 'cn-personale'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '17:30'), 'cp-personale'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve approvare la proroga prima della lettera', at('11-05', '17:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve approvare la proroga prima della lettera', at('11-05', '17:30')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-30', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('scheda', 'Scheda del contratto, da PaghePro', 'sheet', 'PaghePro', at('10-30', '07:00'), [ // allow-italian: fixture data, shown as written
         'PaghePro · contratti a termine · elenco del 30/10/2026', // allow-italian: fixture data, shown as written
@@ -1541,11 +1541,11 @@ const STAFF: OrbitCard[] = [
       entry('arrivo', at('10-02', '07:00'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-02', '07:05'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
       entry('verifica', at('10-02', '14:00'), 'agent:ag-personale'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('10-05', '10:00'), 'cn-personale'), // allow-italian: fixture data, shown as written
-      entry('fatto', at('11-03', '10:00'), 'cn-personale'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('10-05', '10:00'), 'cp-personale'), // allow-italian: fixture data, shown as written
+      entry('fatto', at('11-03', '10:00'), 'cp-personale'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-personale', 'ha consegnato la lettera e inviato la comunicazione obbligatoria di cessazione', at('11-03', '10:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-personale', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-personale', 'ha consegnato la lettera e inviato la comunicazione obbligatoria di cessazione', at('11-03', '10:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-personale', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('ricevuta', 'Ricevuta della comunicazione obbligatoria', 'form', 'portale delle comunicazioni obbligatorie', at('11-03', '10:00'), [ // allow-italian: fixture data, shown as written
         'Comunicazione obbligatoria di cessazione del rapporto di lavoro, inviata il 03/11/2026', // allow-italian: fixture data, shown as written
@@ -1573,7 +1573,7 @@ const TENDERS: OrbitCard[] = [
     detail: 'Solata · Vallone Tufo e Vallone Castagno · convenzione di 3 anni · 120.000,00 euro', place: 'Solata', // allow-italian: fixture data, shown as written
     history: [entry('arrivo', at('11-06', '09:50'), 'agent:ag-contratti')], // allow-italian: fixture data, shown as written
     worker: agentWorker('ag-contratti', 'legge lo schema: oggetto, importo, durata e obblighi', at('11-06', '09:51')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('schema', 'Schema di convenzione, difesa del suolo', 'letter', 'PEC del Comune di Solata', at('11-06', '09:48'), [ // allow-italian: fixture data, shown as written
         "Oggetto: schema di convenzione per l'esercizio delle funzioni di difesa del suolo, ai sensi dell'art. 4 della L.R. Valdesempio 1/2020", // allow-italian: fixture data, shown as written
@@ -1600,7 +1600,7 @@ const TENDERS: OrbitCard[] = [
       entry('lavorazione', at('11-04', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-contratti', 'scrive la bozza di determina con oggetto, importo e CIG derivato', at('11-04', '10:05')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', due: '2026-11-16', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', due: '2026-11-16', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('richiesta', 'Richiesta di incarico del Tecnico', 'mail', 'Tecnico e manutenzione', at('11-03', '09:58'), [ // allow-italian: fixture data, shown as written
         "Oggetto: richiesta di incarico sul lotto 1 dell'accordo quadro per i servizi di ingegneria 2026-2028", // allow-italian: fixture data, shown as written
@@ -1627,8 +1627,8 @@ const TENDERS: OrbitCard[] = [
       entry('arrivo', at('11-03', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-04', '09:30'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-legale', 'aspetta il CIG dalla piattaforma di gara', at('11-04', '16:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', due: '2026-11-20', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-legale', 'aspetta il CIG dalla piattaforma di gara', at('11-04', '16:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', due: '2026-11-20', priority: 'normale', // allow-italian: fixture data, shown as written
     blocked: { reason: 'la piattaforma GarePro non ha ancora rilasciato il CIG: richiesto il 04/11', since: at('11-04', '16:00') }, // allow-italian: fixture data, shown as written
     originals: [
       paper('capitolato', 'Capitolato della fornitura', 'tender', 'Tecnico e manutenzione', at('11-03', '09:58'), [ // allow-italian: fixture data, shown as written
@@ -1652,10 +1652,10 @@ const TENDERS: OrbitCard[] = [
     history: [
       entry('arrivo', at('11-02', '09:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-02', '09:10'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
-      entry('verifica', at('11-05', '11:20'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
+      entry('verifica', at('11-05', '11:20'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-legale', 'verifica la determina: compenso, requisiti e rotazione', at('11-06', '09:25')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', due: '2026-11-13', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-legale', 'verifica la determina: compenso, requisiti e rotazione', at('11-06', '09:25')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', due: '2026-11-13', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('determina', 'Bozza di determina di incarico', 'letter', "bozza dell'agente", at('11-05', '11:00'), [ // allow-italian: fixture data, shown as written
         'Determina di incarico di patrocinio legale: causa di lavoro davanti al Tribunale di Borgoprova, sezione lavoro', // allow-italian: fixture data, shown as written
@@ -1680,11 +1680,11 @@ const TENDERS: OrbitCard[] = [
     history: [
       entry('arrivo', at('11-02', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('11-02', '10:10'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
-      entry('verifica', at('11-04', '09:30'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-05', '16:00'), 'cn-legale'), // allow-italian: fixture data, shown as written
+      entry('verifica', at('11-04', '09:30'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-05', '16:00'), 'cp-legale'), // allow-italian: fixture data, shown as written
     ],
-    worker: personWorker('cn-dg', 'deve firmare la determina di affidamento', at('11-05', '16:00')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-dg', due: '2026-11-10', priority: 'normale', // allow-italian: fixture data, shown as written
+    worker: personWorker('cp-dg', 'deve firmare la determina di affidamento', at('11-05', '16:00')), // allow-italian: fixture data, shown as written
+    reviewer: 'cp-dg', due: '2026-11-10', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('determina', 'Determina di affidamento, lotto 2', 'letter', 'bozza verificata', at('11-05', '15:30'), [ // allow-italian: fixture data, shown as written
         "Determina di affidamento sul lotto 2 dell'accordo quadro per i servizi di ingegneria 2026-2028", // allow-italian: fixture data, shown as written
@@ -1709,12 +1709,12 @@ const TENDERS: OrbitCard[] = [
     history: [
       entry('arrivo', at('10-28', '10:00'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
       entry('lavorazione', at('10-28', '10:10'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
-      entry('verifica', at('10-30', '09:00'), 'cn-tecnico'), // allow-italian: fixture data, shown as written
-      entry('approvazione', at('11-03', '15:00'), 'cn-legale'), // allow-italian: fixture data, shown as written
+      entry('verifica', at('10-30', '09:00'), 'cp-tecnico'), // allow-italian: fixture data, shown as written
+      entry('approvazione', at('11-03', '15:00'), 'cp-legale'), // allow-italian: fixture data, shown as written
       entry('fatto', at('11-04', '14:30'), 'agent:ag-contratti'), // allow-italian: fixture data, shown as written
     ],
     worker: agentWorker('ag-contratti', "ha protocollato la determina in ContaPro, l'ha pubblicata all'albo e ha fissato le scadenze", at('11-04', '14:30')), // allow-italian: fixture data, shown as written
-    reviewer: 'cn-legale', priority: 'normale', // allow-italian: fixture data, shown as written
+    reviewer: 'cp-legale', priority: 'normale', // allow-italian: fixture data, shown as written
     originals: [
       paper('determina', 'Determina di impegno, protocollo 2026/0018340', 'letter', 'Direzione, firmata', at('11-04', '14:00'), [ // allow-italian: fixture data, shown as written
         'Prot. n. 2026/0018340 del 04/11/2026', // allow-italian: fixture data, shown as written

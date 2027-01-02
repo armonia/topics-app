@@ -159,11 +159,21 @@ function reset(rules: () => Rules = () => () => undefined, pages?: () => Any[][]
   for (const s of sides()) s.api = new Fake(rules(), pages?.());
 }
 
+/**
+ * A node report also says what the live session is doing (MACHINE-87), a field the recording is older than: it is set
+ * aside, and everything else is held to what Bun answered.
+ */
+function recordedShape(op: string, r: Any): Any {
+  if (op !== "node.readRun" || r?.ok?.doing === undefined) return r;
+  const { doing: _newer, ...ok } = r.ok;
+  return { ...r, ok };
+}
+
 /** An operation, held to Bun's answer to the same one. Returns the answer. */
 async function both(op: string, args: Any | ((s: Side) => Any) = {}): Promise<[Any, Any]> {
   const r = await rust.ask(op, of(args, rust));
   const asked = JSON.stringify(rust.normal(of(args, rust)) ?? null);
-  expect(rust.normal(r), `${op} ${asked.slice(0, 300)}`).toEqual(bunSaid(`${op} ${asked}`));
+  expect(rust.normal(recordedShape(op, r)), `${op} ${asked.slice(0, 300)}`).toEqual(bunSaid(`${op} ${asked}`));
   return [r, r];
 }
 

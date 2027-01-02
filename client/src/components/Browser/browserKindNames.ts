@@ -4,6 +4,7 @@
  * Out of `BrowserTabChrome.tsx` because that file exports components only:
  * Fast Refresh cannot hot-swap a module that also exports a function and a hook.
  */
+import '../../lib/i18n-browser-tab-words';
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { browserTabKind, type BrowserTabKind } from './browserTabKind';
 import {

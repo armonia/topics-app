@@ -691,7 +691,12 @@ all'arrivo del risultato — non solo durante l'esecuzione. Il `ToolCall` SHALL 
 Il sistema SHALL collassare i gruppi di tool call consecutive con 3 o più call in una
 riga di sintesi con conteggi per tool e durata totale, espandibile al click nelle righe
 per-call. Con il gruppo ancora in streaming, la sintesi delle call completate e la call
-attiva (body aperto) SHALL essere visibili insieme. `waiting_for_input` e sub-agent non
+attiva (body aperto) SHALL essere visibili insieme. Finché il gruppo è in fondo a un turno
+che si sta ancora scrivendo SHALL restare aperto anche fra una call e la successiva,
+sull'ultima finita, e SHALL chiudersi una volta sola: quando segue altro o il turno finisce.
+Un click della persona SHALL prevalere anche a turno aperto: chiude il gruppo, che resta chiuso
+alle call dopo; il click seguente lo apre con tutte le sue righe.
+`waiting_for_input` e sub-agent non
 si aggregano mai; gli errori SHALL restare visibili (conteggio) anche a gruppo chiuso.
 
 #### Scenario: gruppo settled collassato con conteggi
@@ -710,6 +715,12 @@ si aggregano mai; gli errori SHALL restare visibili (conteggio) anche a gruppo c
 - **GIVEN** un turno in streaming con 5 call completate e una in esecuzione
 - **WHEN** l'utente guarda il messaggio
 - **THEN** vede la sintesi delle 5 completate e la call attiva col pannello aperto
+
+#### Scenario: fra una call e la successiva il gruppo non si chiude
+- **GIVEN** un turno in streaming che fa cinque comandi di fila, con una pausa dopo ognuno
+- **WHEN** l'utente guarda il messaggio
+- **THEN** il gruppo nasce aperto alla terza call, resta aperto nelle pause e si chiude
+  una volta sola, quando arriva il testo
 
 #### Scenario: errore visibile a gruppo chiuso
 - **GIVEN** un gruppo settled con una call in errore
@@ -761,20 +772,26 @@ chat che non è la sessione di un task il comportamento SHALL restare invariato.
 
 ### Requirement: CHAT-TOOL-03 — Niente flash del pannello per i tool rapidi
 
-Il body auto-aperto di una tool call running SHALL aprirsi solo se l'esecuzione supera
-una soglia percettiva (~250ms) e, una volta aperto, restare visibile per un tempo minimo
-(~1.5s) anche se il tool termina prima. Un toggle esplicito dell'utente SHALL sempre
+Il body auto-aperto di una tool call running SHALL aprirsi solo se l'esecuzione supera i 5 secondi; un file
+che si sta scrivendo ha la sua regola (CHAT-TOOL-19). Da chiusa la riga SHALL dire dal primo istante che cosa fa,
+col segno che lavora e i secondi che scorrono, anche se il comando non ha ancora scritto niente. Un body aperto da
+solo NON SHALL chiudersi quando il comando finisce: si piega col suo gruppo o, se è da solo, a fine turno, dopo un
+minimo di ~1.5s dall'apertura. La soglia conta dall'inizio della call: una riga
+montata di nuovo a comando già avviato (la corsa che diventa gruppo, la chat aperta a metà)
+SHALL nascere aperta. Un toggle esplicito dell'utente SHALL sempre
 prevalere sull'automatismo.
 
 #### Scenario: tool istantaneo non sfarfalla
-- **GIVEN** una tool call che completa in meno di 250ms
+- **GIVEN** una tool call che completa in meno di 5 secondi
 - **WHEN** la call passa da running a success
 - **THEN** il body non si è mai auto-aperto (nessun flash open/close)
 
-#### Scenario: tool breve resta leggibile
-- **GIVEN** una tool call che completa in ~500ms
-- **WHEN** il body si è auto-aperto
-- **THEN** resta aperto almeno il dwell minimo prima di collassare
+#### Scenario: il comando lungo si apre una volta e si chiude una volta
+- **GIVEN** un comando di 7 secondi, da solo, in un turno che poi continua
+- **WHEN** ha girato per 1 secondo
+- **THEN** la riga è chiusa e dice che cosa fa, col segno che lavora e i secondi
+- **WHEN** passano i 5 secondi, poi il comando finisce
+- **THEN** il body si apre, resta aperto finché il turno continua e si chiude quando finisce
 
 ### Requirement: CHAT-FOLD-01 — A fold opened by hand does not move the transcript
 

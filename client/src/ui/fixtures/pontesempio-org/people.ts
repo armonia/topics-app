@@ -83,34 +83,34 @@ export const PONTESEMPIO_ROLES: RoleDef[] = [
 ];
 
 export const PONTESEMPIO_PERSONAS: OrbitPersona[] = [
-  { id: 'cn-dg', name: 'Direttore generale (esempio)', short: 'Direttore gen.', monogram: 'DG', color: '#0f766e', role: 'pontesempio-direzione', area: 'direzione', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-protocollo', name: 'Responsabile del protocollo (esempio)', short: 'Resp. protocollo', monogram: 'PR', color: '#15803d', role: 'pontesempio-protocollo', area: 'protocollo', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-ragioneria', name: 'Responsabile della ragioneria (esempio)', short: 'Resp. ragioneria', monogram: 'RA', color: '#1d4ed8', role: 'pontesempio-ragioneria', area: 'ragioneria', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-catasto', name: 'Responsabile catasto e ruoli (esempio)', short: 'Resp. catasto', monogram: 'CA', color: '#92400e', role: 'pontesempio-catasto', area: 'catasto', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-tecnico', name: 'Responsabile tecnico (esempio)', short: 'Resp. tecnico', monogram: 'TE', color: '#0369a1', role: 'pontesempio-tecnica', area: 'tecnica', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-polizia', name: 'Ufficiale idraulico (esempio)', short: 'Uff. idraulico', monogram: 'UI', color: '#b45309', role: 'pontesempio-polizia', area: 'polizia', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-irrigazione', name: 'Responsabile irrigazione (esempio)', short: 'Resp. irrigazione', monogram: 'IR', color: '#0e7490', role: 'pontesempio-irrigazione', area: 'irrigazione', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-legale', name: 'Avvocato interno (esempio)', short: 'Avv. interno', monogram: 'AV', color: '#7c3aed', role: 'pontesempio-legale', area: 'legale', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
-  { id: 'cn-personale', name: 'Responsabile del personale (esempio)', short: 'Resp. personale', monogram: 'PE', color: '#be185d', role: 'pontesempio-personale', area: 'personale', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-dg', name: 'Direttore generale (esempio)', short: 'Direttore gen.', monogram: 'DG', color: '#0f766e', role: 'pontesempio-direzione', area: 'direzione', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-protocollo', name: 'Responsabile del protocollo (esempio)', short: 'Resp. protocollo', monogram: 'PR', color: '#15803d', role: 'pontesempio-protocollo', area: 'protocollo', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-ragioneria', name: 'Responsabile della ragioneria (esempio)', short: 'Resp. ragioneria', monogram: 'RA', color: '#1d4ed8', role: 'pontesempio-ragioneria', area: 'ragioneria', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-catasto', name: 'Responsabile catasto e ruoli (esempio)', short: 'Resp. catasto', monogram: 'CA', color: '#92400e', role: 'pontesempio-catasto', area: 'catasto', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-tecnico', name: 'Responsabile tecnico (esempio)', short: 'Resp. tecnico', monogram: 'TE', color: '#0369a1', role: 'pontesempio-tecnica', area: 'tecnica', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-polizia', name: 'Ufficiale idraulico (esempio)', short: 'Uff. idraulico', monogram: 'UI', color: '#b45309', role: 'pontesempio-polizia', area: 'polizia', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-irrigazione', name: 'Responsabile irrigazione (esempio)', short: 'Resp. irrigazione', monogram: 'IR', color: '#0e7490', role: 'pontesempio-irrigazione', area: 'irrigazione', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-legale', name: 'Avvocato interno (esempio)', short: 'Avv. interno', monogram: 'AV', color: '#7c3aed', role: 'pontesempio-legale', area: 'legale', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
+  { id: 'cp-personale', name: 'Responsabile del personale (esempio)', short: 'Resp. personale', monogram: 'PE', color: '#be185d', role: 'pontesempio-personale', area: 'personale', orgs: ['pontesempio'], offices: [], home: '/da-fare', example: true }, // allow-italian: fixture data, shown as written
 ];
 
 /** The teams in the order of the old preview; the nine agents are a team of their own (`PONTESEMPIO_AGENTS_TEAM`). */
 export const PONTESEMPIO_TEAMS: OrbitTeam[] = [
-  { id: 'direzione', label: 'Direzione', lead: 'cn-dg', does: 'Vede tutto, approva e firma provvedimenti, concessioni e pagamenti, decide chi può fare cosa.' }, // allow-italian: fixture data, shown as written
-  { id: 'protocollo', label: 'Protocollo e segreteria', lead: 'cn-protocollo', does: 'PEC in arrivo, protocollo e smistamento ai team, albo.' }, // allow-italian: fixture data, shown as written
-  { id: 'ragioneria', label: 'Ragioneria', lead: 'cn-ragioneria', does: 'Fatture passive, liquidazioni e pagamenti.' }, // allow-italian: fixture data, shown as written
-  { id: 'catasto', label: 'Catasto e ruoli', lead: 'cn-catasto', does: 'Catasto consortile, avvisi di contributo, sgravi e rimborsi.' }, // allow-italian: fixture data, shown as written
-  { id: 'tecnica', label: 'Tecnico e manutenzione', lead: 'cn-tecnico', does: 'Manutenzione dei canali e delle vasche, segnalazioni dal territorio, concessioni idrauliche.' }, // allow-italian: fixture data, shown as written
-  { id: 'polizia', label: 'Polizia idraulica', lead: 'cn-polizia', does: 'Vigilanza sui canali, verbali e sanzioni di polizia idraulica.' }, // allow-italian: fixture data, shown as written
-  { id: 'irrigazione', label: 'Irrigazione', lead: 'cn-irrigazione', does: 'Turni irrigui nei bacini di irrigazione collettiva, pozzi e vasche di accumulo.' }, // allow-italian: fixture data, shown as written
-  { id: 'legale', label: 'Legale e gare', lead: 'cn-legale', does: 'Ricorsi, accessi agli atti, gare, contratti e incarichi ai legali.' }, // allow-italian: fixture data, shown as written
-  { id: 'personale', label: 'Personale', lead: 'cn-personale', does: 'Contratti a termine, visite mediche, certificati e comunicazioni obbligatorie.' }, // allow-italian: fixture data, shown as written
+  { id: 'direzione', label: 'Direzione', lead: 'cp-dg', does: 'Vede tutto, approva e firma provvedimenti, concessioni e pagamenti, decide chi può fare cosa.' }, // allow-italian: fixture data, shown as written
+  { id: 'protocollo', label: 'Protocollo e segreteria', lead: 'cp-protocollo', does: 'PEC in arrivo, protocollo e smistamento ai team, albo.' }, // allow-italian: fixture data, shown as written
+  { id: 'ragioneria', label: 'Ragioneria', lead: 'cp-ragioneria', does: 'Fatture passive, liquidazioni e pagamenti.' }, // allow-italian: fixture data, shown as written
+  { id: 'catasto', label: 'Catasto e ruoli', lead: 'cp-catasto', does: 'Catasto consortile, avvisi di contributo, sgravi e rimborsi.' }, // allow-italian: fixture data, shown as written
+  { id: 'tecnica', label: 'Tecnico e manutenzione', lead: 'cp-tecnico', does: 'Manutenzione dei canali e delle vasche, segnalazioni dal territorio, concessioni idrauliche.' }, // allow-italian: fixture data, shown as written
+  { id: 'polizia', label: 'Polizia idraulica', lead: 'cp-polizia', does: 'Vigilanza sui canali, verbali e sanzioni di polizia idraulica.' }, // allow-italian: fixture data, shown as written
+  { id: 'irrigazione', label: 'Irrigazione', lead: 'cp-irrigazione', does: 'Turni irrigui nei bacini di irrigazione collettiva, pozzi e vasche di accumulo.' }, // allow-italian: fixture data, shown as written
+  { id: 'legale', label: 'Legale e gare', lead: 'cp-legale', does: 'Ricorsi, accessi agli atti, gare, contratti e incarichi ai legali.' }, // allow-italian: fixture data, shown as written
+  { id: 'personale', label: 'Personale', lead: 'cp-personale', does: 'Contratti a termine, visite mediche, certificati e comunicazioni obbligatorie.' }, // allow-italian: fixture data, shown as written
 ];
 
 /** The team the nine agents of Topics form: no leader, no permissions to give. */
 export const PONTESEMPIO_AGENTS_TEAM = { id: 'agenti', label: 'Agenti' } as const; // allow-italian: fixture data, shown as written
 
-export const PONTESEMPIO_DEFAULT_PERSONA = 'cn-dg';
+export const PONTESEMPIO_DEFAULT_PERSONA = 'cp-dg';
 
 export const PONTESEMPIO_AGENTS: OrbitAgent[] = [
   { id: 'ag-pec', name: 'Agente PEC e protocollo', does: 'legge la PEC, riconosce il tipo, propone il team e calcola le scadenze', area: 'protocollo' }, // allow-italian: fixture data, shown as written

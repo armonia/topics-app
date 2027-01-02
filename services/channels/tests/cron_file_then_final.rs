@@ -19,7 +19,7 @@ use std::time::Duration;
 use tokio::sync::mpsc::UnboundedSender;
 
 const BIN: &str = env!("CARGO_BIN_EXE_jarvis-channels");
-const FINAL: &str = "ORL Defense, sito senza 3D: il prima e dopo è nell'immagine qui sopra.";
+const FINAL: &str = "Pianoro, sito senza 3D: il prima e dopo è nell'immagine qui sopra.";
 const SENT: &str = "Sessioni: tre ferme da ieri, le ho riavviate. Nessuna aspetta te.";
 
 #[derive(Default)]

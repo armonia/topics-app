@@ -18,13 +18,11 @@ import type { Dict } from './i18n-types';
 import SPEND_IT from './i18n-spend-it';
 import CHAT_IT from './i18n-chat-it';
 import CHAT_MOVE_IT from './i18n-chat-move-it';
-import DIALOGS_IT from './i18n-dialogs-it'; import DELETE_CHAT_IT from './i18n-delete-chat-it'; import SURFACES_IT from './i18n-surfaces-it';
+import DIALOGS_IT from './i18n-dialogs-it'; import SURFACES_IT from './i18n-surfaces-it';
 import FIND_IT from './i18n-find-it'; import SESSION_DEFAULTS_IT from './i18n-session-defaults-it';
 import ATTENTION_IT from './i18n-attention-it';
-import SYSTEM_HEALTH_IT from './i18n-system-health-it';
 import PROCESSES_IT from './i18n-processes-it';
 import IDENTITY_IT from './i18n-identity-it';
-import BROWSER_TAB_IT from './i18n-browser-tab-it';
 import COLUMN_IT from './i18n-column-it';
 import APP_CONVERSATION_IT from './i18n-app-conversation-it';
 import APP_SHELL_IT from './i18n-app-shell-it';
@@ -37,19 +35,24 @@ const IT: Dict = {
   ...CHAT_IT,
   ...CHAT_MOVE_IT,
   ...DIALOGS_IT,
-  ...DELETE_CHAT_IT, ...SURFACES_IT,
+  ...SURFACES_IT,
   ...FIND_IT, ...SESSION_DEFAULTS_IT,
   ...ATTENTION_IT,
-  ...SYSTEM_HEALTH_IT,
   ...PROCESSES_IT,
   ...IDENTITY_IT,
-  ...BROWSER_TAB_IT,
   ...COLUMN_IT,
   ...APP_CONVERSATION_IT,
   ...APP_SHELL_IT,
   ...APP_WORKSPACE_IT,
   ...APP_BOARD_IT,
   ...APP_AGENTS_IT,
+  // Said by three browser screens that stay as they were: kept with the entry's words.
+  'cobrowse.frameUnavailable': 'Contenuto di {host}',
+  'cobrowse.frameUseMac': 'Usa sul Mac',
+  'browser.load.opening': 'Apro {target}…',
+  'browser.load.silent': 'Nessuna risposta da {seconds} s',
+  'browser.parked.checking': 'Controllo…',
+  'browser.parked.retry': 'Riprova',
 };
 
 

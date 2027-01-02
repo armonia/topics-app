@@ -144,7 +144,7 @@ test.describe("a link on the phone shows its thing", () => {
 });
 
 test("the phone's door to the bell has the bell's name and number", async ({ browser, request }) => {
-  for (const text of ["Rivedere i testi della home", "Approvare il nuovo listino"]) await card(request, text, "review");
+  for (const text of ["Rivedo i testi della home", "Approvi il nuovo listino adesso"]) await card(request, text, "review");
   await resetPaneStore(request, []);
   const page = await open(browser, PHONE);
   try {
@@ -180,7 +180,7 @@ test.describe("the bell with a hub", () => {
   for (const [name, size] of SIZES) {
     test(`the main buttons end on one line, at ${name}`, async ({ browser, request }) => {
       // The fake hub asks three things: with two cards the five rows on top are full.
-      for (const text of ["Rivedere i testi della home", "Approvare il nuovo listino"]) await card(request, text, "review");
+      for (const text of ["Rivedo i testi della home", "Approvi il nuovo listino adesso"]) await card(request, text, "review");
       const page = await open(browser, size);
       try {
         await (await inboxBell(page)).click();
@@ -249,7 +249,7 @@ test.describe("back, with a card open on the board", () => {
 
   for (const [name, size] of SIZES) {
     test(`it closes the card, then leaves the board, at ${name}`, async ({ browser, request }) => {
-      const id = await card(request, "Rivedere i testi della home");
+      const id = await card(request, "Rivedo i testi della home");
       await resetPaneStore(request, [chats[0]!]);
       const page = await open(browser, size, "/", "open");
       const inChat = page.locator('[data-testid="chat-input-area"]').locator("visible=true");
@@ -258,7 +258,7 @@ test.describe("back, with a card open on the board", () => {
         await board(page);
         const target = page.locator(`[data-task-card="${id}"]`).first();
         await expect(target).toBeVisible({ timeout: 20_000 });
-        await target.getByText("Rivedere i testi della home").click();
+        await target.getByText("Rivedo i testi della home").click();
         await expect(detail(page)).toBeVisible({ timeout: 15_000 });
 
         await back(page).click();
@@ -281,7 +281,7 @@ test.describe("back, with a card open on the board", () => {
   }
 
   test("a card closed by hand is not opened again by back, and a card a link opened goes back to the link", async ({ browser, request }) => {
-    const id = await card(request, "Approvare il nuovo listino");
+    const id = await card(request, "Approvi il nuovo listino adesso");
     await resetPaneStore(request, [chats[0]!]);
     const page = await open(browser, DESKTOP);
     const inChat = page.locator('[data-testid="chat-input-area"]').locator("visible=true");

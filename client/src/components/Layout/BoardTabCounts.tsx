@@ -8,9 +8,10 @@
  * tasks come from `boardTasksStore`, the same list the sidebar reads: tab bars
  * are one per split group, so a fetch per reader would mean N fetches.
  */
+import { useBoardInForYou } from '../../state/boardForYou';
 import { useEffect, useMemo } from 'react';
 import { boardWaitGroups, boardWorkCounts, type WorkCount } from '../../lib/boardTabCounts';
-import { useBoardTasks, useBoardTasksLoaded } from '../../lib/boardTasksStore';
+import { useBoardTasks, useBoardTasksLoaded, useBoardTasksSelect } from '../../lib/boardTasksStore';
 import { summarizeRunning, type RunningSummary } from '../../../../shared/work-measure';
 import { useSharedNow } from '../../state/useSharedNow';
 import { useBoardFamilies, useBoardProjects } from '../../lib/boardProjectsStore';
@@ -84,6 +85,12 @@ export function useBoardWaitGroups(projectPath?: string): TrayGroup[] {
 
 const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
 
+/** Is this board showing «Per te»? The general one has no path. */
+export function useTitleInForYou(projectPath?: string): boolean {
+  const ownId = useBoardProjectId(projectPath);
+  return useBoardInForYou(projectPath ? ownId : 'all');
+}
+
 /**
  * The three numbers of a board (`boardWorkCounts`). The tab, the global tile, a
  * project's board chip and the new tab page read this one hook, so the same board
@@ -92,13 +99,11 @@ const WORK_CACHE_PREFIX = 'topics-board-work-counts:';
  * whose path is not resolved yet says nothing rather than every board's total.
  */
 export function useBoardWorkCounts(projectPath?: string): WorkCount[] {
-  const tasks = useBoardTasks();
   const ownId = useBoardProjectId(projectPath);
   const projectId = useBoardFamilyIds(ownId);
-  const live = useMemo(
-    () => (projectPath && !ownId ? [] : boardWorkCounts(tasks, projectId)),
-    [tasks, projectId, ownId, projectPath],
-  );
+  // As text, so a card that moves on another board wakes nobody here.
+  const text = useBoardTasksSelect((tasks) => (projectPath && !ownId ? '[]' : JSON.stringify(boardWorkCounts(tasks, projectId))));
+  const live = useMemo(() => JSON.parse(text) as WorkCount[], [text]);
   // Live only once BOTH inputs exist: the feed, and, for a project tab, its
   // board id. Before that the live value is an empty list that means «not yet»,
   // not «zero», and remembering it would erase a real count.

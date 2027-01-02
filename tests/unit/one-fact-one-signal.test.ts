@@ -19,7 +19,7 @@ const TABLE = new Set(["lib/rowState.ts", "lib/statusVisual.ts"]);
 const SURFACES = [
   "components/Sidebar/TopicItem.tsx", "components/Sidebar/StateGlyph.tsx", "components/Shared/StateSign.tsx", "components/Shared/FactSign.tsx", "components/Sidebar/RowEnd.tsx",
   "components/Sidebar/RowSecondLine.tsx", "components/Sidebar/QuestionsChip.tsx", "components/Sidebar/useProjectRowState.ts", "components/Sidebar/SidebarFolders.tsx",
-  "components/Sidebar/TopicTree.tsx", "components/Sidebar/PinnedTile.tsx", "components/Sidebar/ChannelRow.tsx", "components/Sidebar/TopicCardsNest.tsx",
+  "components/Sidebar/TopicTree.tsx", "components/Sidebar/ProjectRowHead.tsx", "components/Sidebar/PinnedTile.tsx", "components/Sidebar/ChannelRow.tsx", "components/Sidebar/TopicCardsNest.tsx",
   "components/Sidebar/SpaceGroups.tsx", "components/Sidebar/BoardTileCounts.tsx", "components/Sidebar/RowCounts.tsx",
   "components/Sidebar/InboxPanel.tsx", "components/Sidebar/BellAskRows.tsx", "components/Layout/PaneTabBar.tsx", "components/Layout/TabSlot.tsx",
   "components/Board/Card.tsx", "components/Board/CardChain.tsx", "components/Board/constants.ts", "components/Board/atoms.tsx",

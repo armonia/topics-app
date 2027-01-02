@@ -890,6 +890,10 @@ pub trait PermissionPorts: ChatRows {
 
     // The card thread.
     fn outbound_hold_of_session(&self, session_key: &str) -> bool;
+    /// Why this question cannot be asked as it is: said once, and never of one the thread of its card already holds.
+    fn question_refusal(&self, _session_key: &str, _questions: &serde_json::Value) -> Option<String> {
+        None
+    }
     fn route_ask_to_task_thread(
         &self,
         session_key: &str,
@@ -966,6 +970,8 @@ pub trait ToolResponsePorts: ChatRows {
     fn is_person_for_own_setting(&self, request: &RequestInfo) -> bool;
     /// `None`: the saving hold does not own this panel. `Some(None)`: neither button.
     fn saving_hold_answer(&self, session_key: &str, tool_call_id: &str, answers: &serde_json::Value) -> Option<Option<serde_json::Value>>;
+    /// The chat answered this question: what the card held for the same one is no longer owed.
+    fn card_ask_answered_in_chat(&self, session_key: &str, rows: &[serde_json::Value], tool_call_id: &str);
     fn row_carrying_ask(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<String>;
     fn stored_tool_call(&self, rows: &[serde_json::Value], tool_call_id: &str) -> Option<serde_json::Value>;
     fn patch_live_tool(&self, session_key: &str, tool_call_id: &str, patch: serde_json::Value);

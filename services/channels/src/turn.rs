@@ -3392,7 +3392,7 @@ impl TurnQueue {
                 ask_again = true;
             } else if quiet && !sent && owner_awaits_reply(&self.db, &r, worked, &self.our_bot_ids(&r.channel)) && !failed {
                 // il proprietario ha chiesto qualcosa e il turno si è chiuso in silenzio, senza un invio: non è una scelta (11/11,
-                // Migrazione server Giuseppe: «che modello stai usando? pare che ti stai perdendo pezzi» rimasto senza
+                // Migrazione server Studio: «che modello stai usando? pare che ti stai perdendo pezzi» rimasto senza
                 // risposta). Un giro, come per l'ospite, ma qui NO_REPLY non vale, salvo per un messaggio entrato nel turno in
                 // volo dopo che qualcosa è già uscito (vedi `ask_owner_again`)
                 note(&self.db, "proprietario_senza_risposta", &format!("turno:{} {}", r.id, r.text.chars().take(120).collect::<String>()));

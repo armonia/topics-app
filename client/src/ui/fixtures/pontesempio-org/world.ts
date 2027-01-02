@@ -105,7 +105,7 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
   key: 'pontesempio',
   name: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
   shortName: 'Consorzio di Pontesempio', // allow-italian: fixture data, shown as written
-  monogram: 'CN',
+  monogram: 'CP',
   color: '#15803d',
   words: PONTESEMPIO_WORDS,
 
@@ -159,8 +159,8 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
     viewerRole: 'pontesempio-lettura', // allow-italian: role id, compared by value
     managerTeam: 'direzione', // allow-italian: team id, compared by value
     viewerTeam: 'lettura', // allow-italian: team id, compared by value
-    directorId: 'cn-dg',
-    legalLeadId: 'cn-legale',
+    directorId: 'cp-dg',
+    legalLeadId: 'cp-legale',
     contractsAgentId: 'ag-contratti',
   },
 
@@ -205,7 +205,7 @@ export const PONTESEMPIO_WORLD: OrgWorld = {
   samples: {
     cards: ['PEC-2418', 'SG-2420', 'CT-2398', 'VP-2395'],
     cardOriginals: [['PEC-2418', 'pec'], ['CT-2398', 'schema']], // allow-italian: original ids, compared by value
-    persons: ['cn-legale', 'ag-contratti', 'cn-protocollo', 'ag-segnalazioni'],
+    persons: ['cp-legale', 'ag-contratti', 'cp-protocollo', 'ag-segnalazioni'],
     flows: ['pontesempio-pec', 'pontesempio-contratti', 'pontesempio-fatture'],
     flowSteps: [['pontesempio-pec', 's3'], ['pontesempio-contratti', 's6']],
     programs: ['comunepro', 'visurepro', 'pagapro', 'qgis'],

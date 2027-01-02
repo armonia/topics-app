@@ -26,6 +26,8 @@ use super::permission_policy::decide_cloud_permission;
 use super::push_refusal::{watch_push, PushWatch};
 use super::repo_refusals::{RepoRefusal, RepoRefusals};
 use super::declared_wait::declared_wait;
+use super::doing::DoingWatch;
+use topics_server_tasks::pure::task_session_peek::TaskSessionDoing;
 use super::session_prompt::{session_prompt, CreateRunBody};
 use super::slots::{is_quota_refusal, measure_cloud_slots, CloudSlots, Measure, SlotProbe, CLOUD_SLOTS_CEILING};
 use super::{js, lock, Clock};
@@ -165,6 +167,9 @@ pub struct RunReport {
     /// Time of the last cloud event.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alive_at: Option<i64>,
+    /// What the live session is doing now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub doing: Option<TaskSessionDoing>,
 }
 
 impl RunReport {
@@ -182,6 +187,7 @@ impl RunReport {
             account: None,
             alive_at: None,
             wait_minutes: None,
+            doing: None,
         }
     }
 
@@ -240,6 +246,7 @@ struct CloudRun {
     /// The lane swallows the first report: it stays empty on purpose.
     reported: bool,
     done: bool,
+    doing: DoingWatch,
     background: Option<Background>,
     /// A turn ended well while background work was at it: an update, not the delivery.
     held_result: bool,
@@ -273,6 +280,7 @@ impl CloudRun {
             cursor: None,
             reported: false,
             done: false,
+            doing: DoingWatch::default(),
             background: None,
             held_result: false,
             replaying: false,
@@ -304,6 +312,7 @@ impl CloudRun {
 
     fn apply(&mut self, ev: &Value, with_bridge: bool) {
         watch_push(&mut self.pushes, ev);
+        self.doing.watch(ev);
         let kind = text(ev, "type").unwrap_or_default();
         let subtype = text(ev, "subtype");
         if with_bridge && kind == "assistant" && !js::truthy(ev.get("parent_tool_use_id")) {
@@ -988,7 +997,7 @@ impl Shared {
             }
         }
         if first {
-            return Ok(RunReport::working(comments));
+            return Ok(RunReport { doing: Some(lock(&run).doing.doing()), ..RunReport::working(comments) });
         }
 
         let (done, held, background, waiting, last_event_at) = {
@@ -1005,7 +1014,7 @@ impl Shared {
             lock(&run).done = true;
         } else if !done {
             if !silent {
-                return Ok(RunReport { alive_at: Some(last_event_at), ..RunReport::working(comments) });
+                return Ok(RunReport { alive_at: Some(last_event_at), doing: Some(lock(&run).doing.doing()), ..RunReport::working(comments) });
             }
             let minutes = js::minutes(silence_ms);
             self.stop(sid).await?;

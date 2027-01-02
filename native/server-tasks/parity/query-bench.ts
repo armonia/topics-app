@@ -117,7 +117,7 @@ export async function bench(cases: ReturnType<typeof recordedCases>, seed: (db: 
           const want = cases.take(`${fn} ${Bun.hash(JSON.stringify(args)).toString(36)}`);
           const got = await rust.ask({ fn, args, db: pair.rustPath, now, answers: opts as Record<string, unknown> });
           const { calls: rustCalls = [], ...outcome } = sharedWithBun(got);
-          expect(answered(outcome, rustCalls), `${fn} ${JSON.stringify(args)}: ${JSON.stringify(outcome)}`).toEqual(want);
+          expect(answered(asRecorded(outcome), rustCalls), `${fn} ${JSON.stringify(args)}: ${JSON.stringify(outcome)}`).toEqual(want);
           return outcome as Outcome & { ok?: any };
         },
         sameRows() {
@@ -128,6 +128,16 @@ export async function bench(cases: ReturnType<typeof recordedCases>, seed: (db: 
     },
   };
 }
+
+/**
+ * `question_of_an_older_turn` now asks where Bun had it queued (`review-cards.ts`). Only the two fields that say so are
+ * put back as recorded, and only while they say exactly that: anything else that moves still changes the answer's print.
+ */
+const asRecorded = <T>(outcome: T): T => JSON.parse(JSON.stringify(outcome), (_key, v) => {
+  if (v?.id !== "question_of_an_older_turn" || v.reviewPlace?.reason?.key !== "board.review.ask.question" || v.waitOnPerson?.reason !== "question") return v;
+  const { waitOnPerson: _newer, ...card } = v;
+  return { ...card, reviewPlace: { section: "moving", at: { key: "board.review.at.queued" }, lands: true } };
+}) as T;
 
 /** An answer and its side calls, as a case records them. */
 export const answered = (outcome: unknown, calls: unknown[]) => ({

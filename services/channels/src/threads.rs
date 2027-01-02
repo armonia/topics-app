@@ -472,9 +472,9 @@ mod tests {
 
     #[test]
     fn a_marker_carries_title_and_card() {
-        let m = marker("  Migrazione   siti di Giuseppe ", Some("97e3951f"));
+        let m = marker("  Migrazione   siti dimostrativi ", Some("97e3951f"));
         assert!(is_marker(Some(&m)));
-        assert_eq!(parse(&m), Some(("Migrazione siti di Giuseppe".into(), Some("97e3951f".into()))));
+        assert_eq!(parse(&m), Some(("Migrazione siti dimostrativi".into(), Some("97e3951f".into()))));
         assert_eq!(parse(&marker("", None)), Some(("Nuovo discorso".into(), None)));
         assert!(parse("1000000000000000006").is_none());
         assert_eq!(parse(&marker(&"x".repeat(300), None)).unwrap().0.chars().count(), MAX_TITLE);

@@ -28,6 +28,7 @@ use topics_server_shared::services::app_settings::resolve_output_language;
 use topics_server_shared::shared::{comment_author, free_models, media_kind, provider_hold as hold_keys};
 use topics_server_tasks::pure::board;
 use topics_server_tasks::pure::task_coding_models::{self, Scope};
+use topics_server_tasks::side::runs::ask_routing;
 
 use super::{lock, not_wired_once, DispatcherHost};
 
@@ -40,6 +41,27 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 impl ClaimPorts for DispatcherHost {}
 
 impl CorePorts for DispatcherHost {
+    fn mark_replies_sent(&self, comment_ids: &[String]) -> Vec<String> {
+        let now = topics_server_core::js::iso_time(topics_server_core::js::now_ms());
+        let kept = self.app.ctx.db.write_blocking(|db| {
+            let mut kept = Vec::new();
+            for id in comment_ids {
+                if ask_routing::mark_sent(db, id, &now)? {
+                    kept.push(id.clone());
+                }
+            }
+            Ok(kept)
+        });
+        // Not written: the message goes out, as it always did.
+        kept.unwrap_or_else(|e| {
+            eprintln!("[dispatcher] replies sent: {e}");
+            comment_ids.to_vec()
+        })
+    }
+    fn replies_held_by_asker(&self, comment_ids: &[String]) -> Vec<String> {
+        let held = self.app.ctx.db.read_blocking(|db| Ok(comment_ids.iter().filter(|id| ask_routing::held_by_asker(db, id)).cloned().collect()));
+        held.unwrap_or_default()
+    }
     fn provider_hold(&self, now_ms: i64, key: Option<&str>) -> Option<Value> {
         serde_json::to_value(self.holds()?.provider_hold(now_ms as f64, key)?).ok()
     }

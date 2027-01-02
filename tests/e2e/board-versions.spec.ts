@@ -19,7 +19,7 @@ import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
 import { projectRow } from "./helpers/project-row";
 import { openAddMenuItem } from "./helpers/add-menu";
 import { openGlobalBoard } from "./helpers/board-topbar";
-import { boardCommand, closeBoardSheet, openBoardSettings, openBoardSheet } from "./helpers/board-sheet";
+import { boardCommand, closeBoardSheet, openBoardSettings, openBoardSheet, showOnBoard } from "./helpers/board-sheet";
 import { projectIdForPath } from "../../shared/board";
 import type { TriageDecision, TriageModes } from "../../shared/triage";
 
@@ -55,6 +55,21 @@ async function openBoard(page: Page, projectPath = PROJECT_PATH) {
 const columns = (page: Page) => page.getByTestId("kanban-columns-row");
 const versionCard = (page: Page, title: string) => page.getByTestId("goal-card").filter({ hasText: title });
 
+/**
+ * Reads the board while the checks of the stuck card run. A seeded «running» has no run behind it: the server takes it
+ * back every thirty seconds, and the card then waits for the person. It is said again until `read` has seen it whole;
+ * the PATCH after it is what tells the windows.
+ */
+async function whileChecksRun(page: Page, read: () => Promise<void>) {
+  await expect(async () => {
+    const seeded = await page.request.post(`${E2E_BASE}/api/test/tasks/${ids[STUCK]}/checks`, { data: { state: "running" } });
+    expect(seeded.ok(), await seeded.text()).toBe(true);
+    const told = await page.request.patch(`${E2E_BASE}/api/boards/${PROJECT_ID}/tasks/${ids[STUCK]}`, { data: { priority: 3 } });
+    expect(told.ok(), await told.text()).toBe(true);
+    await read();
+  }).toPass({ timeout: 30_000 });
+}
+
 /** Answers the triage routes with one proposal for the loose card. */
 async function stubTriage(page: Page) {
   const modes: TriageModes = { version: "propose", branch: "apply", dependency: "apply", duplicate: "apply", newVersion: "propose", closeVersion: "propose", moveDate: "propose" };
@@ -89,10 +104,14 @@ test.describe("Versions", () => {
       ids[text!] = (await post<{ id: string }>(`/api/boards/${PROJECT_ID}/tasks`, { text, status })).id;
     }
     // Both delivered: one with nothing to ask, one with a question for a person.
-    for (const [text, humanAsk] of [[STUCK, undefined], [ASKS, "Quale pagina prezzi pubblico?"]]) {
-      await post(`/api/test/tasks/${ids[text!]}/bind-topic`, { topicId });
-      const res = await request.patch(`${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${topicId!.slice(0, 8)}`)}/tasks/${ids[text!]}`, {
-        data: { status: "review", summary: "**Cosa e perché**: done.", humanAsk },
+    const question = {
+      humanAsk: "Quale pagina prezzi pubblico?", humanAskShort: "Quale pagina prezzi pubblico?",
+      humanAskYes: "La pagina scelta va sul sito.", humanAskOptions: ["Quella con tre piani", "Quella con due piani"],
+    };
+    for (const [text, asks] of [[STUCK, {}], [ASKS, question]] as const) {
+      await post(`/api/test/tasks/${ids[text]}/bind-topic`, { topicId });
+      const res = await request.patch(`${E2E_BASE}/api/sessions/${encodeURIComponent(`topic:${topicId!.slice(0, 8)}`)}/tasks/${ids[text]}`, {
+        data: { status: "review", summary: "**Cosa e perché**: done.", ...asks },
       });
       expect(res.status(), await res.text()).toBe(200);
     }
@@ -135,12 +154,14 @@ test.describe("Versions", () => {
   test("a technical wait stays inside its version, a person's does not", async ({ page }) => {
     await openBoard(page);
     const card = versionCard(page, VERSION);
-    await expect(card.getByTestId("goal-technical")).toContainText("1");
-    await expect(card.getByTestId("goal-waiting")).toContainText("1");
-    await expect(columns(page).getByText(ASKS)).toBeVisible();
-    await expect(columns(page).getByText(STUCK)).toHaveCount(0);
+    await whileChecksRun(page, async () => {
+      await expect(card.getByTestId("goal-technical")).toContainText("1", { timeout: 2_500 });
+      await expect(card.getByTestId("goal-waiting")).toContainText("1", { timeout: 2_500 });
+      await expect(columns(page).getByText(ASKS)).toBeVisible({ timeout: 2_500 });
+      await expect(columns(page).getByText(STUCK)).toHaveCount(0, { timeout: 2_500 });
+    });
     await card.click();
-    await expect(page.getByTestId("goal-technical-list").getByText(STUCK)).toBeVisible();
+    await whileChecksRun(page, () => expect(page.getByTestId("goal-technical-list").getByText(STUCK)).toBeVisible({ timeout: 2_500 }));
   });
 
   test("on a phone the two waits line up and the proposals chip is whole", async ({ page }) => {
@@ -148,9 +169,19 @@ test.describe("Versions", () => {
     await openBoard(page);
     await page.setViewportSize({ width: 375, height: 812 });
     const card = versionCard(page, VERSION);
-    const box = async (testId: string, within: typeof card) => (await within.getByTestId(testId).boundingBox())!;
-    const [waiting, technical] = [await box("goal-waiting", card), await box("goal-technical", card)];
-    expect([technical.y, technical.height]).toEqual([waiting.y, waiting.height]);
+    // Both read in one frame, and compared outside the retry: two chips out of line fail at once.
+    let lines: number[][] = [];
+    await whileChecksRun(page, async () => {
+      await expect(card.getByTestId("goal-technical")).toContainText("1", { timeout: 2_500 });
+      await expect(card.getByTestId("goal-waiting")).toContainText("1", { timeout: 2_500 });
+      lines = await card.evaluate((el) => ["goal-waiting", "goal-technical"].flatMap((id) => {
+        const box = el.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+        return box ? [[box.y, box.height]] : [];
+      }), undefined, { timeout: 2_500 });
+      expect(lines).toHaveLength(2);
+    });
+    const [waiting, technical] = lines;
+    expect(technical).toEqual(waiting);
     // A phone's filters are in the sheet of the bar, the proposals among them.
     await openBoardSheet(page);
     const chip = (await page.getByTestId("board-proposals").boundingBox())!;
@@ -240,12 +271,13 @@ test.describe("Versions", () => {
 
   test("«no version» left on does not empty the board of a project without versions", async ({ page }) => {
     await openBoard(page, BARE_PATH);
-    await page.getByRole("button", { name: "Tutti i progetti" }).click();
+    await showOnBoard(page, "Tutti i progetti");
     await (await boardCommand(page, "board-unversioned")).click();
     await closeBoardSheet(page);
     await expect(columns(page).getByText(ASKS)).toHaveCount(0);
-    await page.getByRole("button", { name: "Questo progetto" }).click();
+    await showOnBoard(page, "Questo progetto");
     await expect(columns(page).getByText(BARE_CARD)).toBeVisible();
+    await openBoardSheet(page);
     await expect(page.getByTestId("board-unversioned")).toHaveCount(0);
   });
 

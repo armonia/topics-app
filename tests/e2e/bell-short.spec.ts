@@ -27,15 +27,17 @@ const note = (id: string, title: string, ageDays: number): FakeHubItem => ({ id:
 const ASKS: [askClass: string, ask: string][] = [
   ["money", "Rinnovo la licenza delle fatture per lo studio?"],
   ["people", "Scrivo ad Ada per la ricevuta?"],
-  ["public", "Pubblico la pagina nuova?"],
+  ["public", "Pubblico oggi la pagina nuova?"],
   ["irreversible", "Cancello le copie vecchie in /srv/dati/copie-vecchie?"],
-  ["irreversible", "Sposto l'archivio sull'altro disco?"],
+  ["irreversible", "Sposto l'archivio vecchio sull'altro disco?"],
   ["visual", "Il logo piccolo va bene?"],
   ["visual", "I colori del tema scuro vanno bene?"],
-  ["decision", "Unisco i due rami?"],
+  ["decision", "Unisco adesso i due rami?"],
 ];
-/** What the board counts and the bell only lists: whoever runs the board sorts them. */
-const SORTED: [askClass: string | null, ask: string | null][] = [[null, "Quale memoria svuoto?"], [null, null], [null, null]];
+/** A question with no class is the person's all the same: the board and the bell count it. */
+const BARE: [askClass: string | null, ask: string | null][] = [[null, "Quale memoria svuoto per prima?"]];
+/** What neither the board nor the bell counts, and the bell lists under «Other»: whoever runs the board sorts them. */
+const SORTED: [askClass: string | null, ask: string | null][] = [[null, null], [null, null]];
 const NOTES = [
   note("same", "Fatture: problema col rinnovo della licenza dello studio", 1),
   note("twice-a", "Mando i trenta ordini al cliente?", 1),
@@ -56,7 +58,7 @@ test.beforeAll(async ({ request }) => {
     return snap.attesa?.data?.items?.length ?? 0;
   }, { timeout: 30_000 }).toBeGreaterThan(10);
   await ensureBoardProject(request, BOARD);
-  for (const [humanAskClass, humanAsk] of [...ASKS, ...SORTED]) {
+  for (const [humanAskClass, humanAsk] of [...ASKS, ...BARE, ...SORTED]) {
     const made = await request.post(`${E2E_BASE}/api/boards/${BOARD}/tasks`, { data: { text: humanAsk ? `Card ${humanAsk.split(" ").slice(1, 3).join(" ")}` : `Card finita ${cards.length}`, status: "todo" } });
     expect(made.ok(), await made.text()).toBe(true);
     const { id } = (await made.json()) as { id: string };
@@ -80,18 +82,18 @@ for (const [width, height] of [[390, 844], [834, 1112], [1440, 900]] as const) {
         await page.goto("/");
         await (await inboxBell(page)).click();
         const now = panel(page).getByTestId("inbox-panel-now");
-        // Eight cards and two notes: the twin says it once, the one that sounds like the licence card counts apart. And the
+        // Nine cards and two notes: the twin says it once, the one that sounds like the licence card counts apart. And the
         // automation of the hub that failed, in sight under the five (AUTO-05).
-        await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("11", { timeout: 30_000 });
+        await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("12", { timeout: 30_000 });
         await expect(panel(page).getByTestId("bell-failed")).toHaveAttribute("data-count", "1");
         const top = panel(page).getByTestId("inbox-waiting").locator("li");
         await expect(top).toHaveCount(5);
         for (const [i, [, ask]] of ASKS.slice(0, 3).entries()) await expect(top.nth(i)).toContainText(ask);
         const groups = panel(page).getByTestId("bell-then").locator("[data-bell-group]");
-        expect(await groups.evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.bellGroup, (e as HTMLElement).dataset.count]))).toEqual([["visual", "2"], ["decisions", "2"]]);
-        // The board counts eleven: the three the bell leaves out are listed, not lost.
-        if (width >= 1000) await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", "11");
-        await expect(panel(page).getByTestId("inbox-now-count")).toHaveAttribute("title", "10 cose a cui puoi rispondere solo tu · Un’automazione non riuscita");
+        expect(await groups.evaluateAll((els) => els.map((e) => [(e as HTMLElement).dataset.bellGroup, (e as HTMLElement).dataset.count]))).toEqual([["visual", "2"], ["decisions", "3"]]);
+        // The board counts the same nine cards: the two that ask nothing are listed, not lost.
+        if (width >= 1000) await expect(page.getByTestId("board-count-review")).toHaveAttribute("data-notification-count", "9");
+        await expect(panel(page).getByTestId("inbox-now-count")).toHaveAttribute("title", "11 cose a cui puoi rispondere solo tu · Un’automazione non riuscita");
         await expect(panel(page).getByTestId("bell-other-toggle")).toHaveAttribute("aria-expanded", "false");
         await expect(panel(page).getByTestId("bell-stale")).toHaveCount(0);
         // The question is read, not guessed: no title of the top is cut.
@@ -113,7 +115,7 @@ for (const [width, height] of [[390, 844], [834, 1112], [1440, 900]] as const) {
         await expect(panel(page)).toBeVisible();
         await openOther(page, "sorted");
         await expect(panel(page).getByTestId("bell-group-similar")).toHaveAttribute("data-count", "1");
-        await expect(panel(page).getByTestId("bell-group-sorted")).toHaveAttribute("data-count", "3");
+        await expect(panel(page).getByTestId("bell-group-sorted")).toHaveAttribute("data-count", "2");
         await expect(panel(page).getByTestId("bell-group-stale")).toHaveAttribute("data-count", "12");
         expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
       } finally { await context.close(); }
@@ -136,20 +138,20 @@ test("«not needed any more» closes a note for good, «later» puts it away unt
   try {
     await page.goto("/");
     await (await inboxBell(page)).click();
-    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("13", { timeout: 40_000 });
+    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("14", { timeout: 40_000 });
     await panel(page).getByTestId("bell-group-decisions").getByTestId("bell-fold").click();
     await expect(await pick("Tengo il vecchio dominio?", "Non serve più")).toHaveCount(0);
     await expect(await pick("Chiamo il fornitore?", "Più tardi")).toHaveCount(0);
-    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("11", { timeout: 20_000 });
+    await expect(panel(page).getByTestId("inbox-now-count")).toHaveText("12", { timeout: 20_000 });
     const closes = hub!.posts.map((p) => p as { ref?: string; until?: number }).filter((b) => b.ref?.startsWith("short-"));
     expect(closes.find((b) => b.ref === `short-${drop}`)?.until).toBeUndefined();
     const until = new Date(closes.find((b) => b.ref === `short-${later}`)!.until!);
     expect(until.getTime()).toBeGreaterThan(Date.now());
 
     // A card: said before it leaves, and it leaves the board with its question.
-    await pick("Pubblico la pagina nuova?", "Non serve più");
+    await pick("Pubblico oggi la pagina nuova?", "Non serve più");
     await page.getByRole("button", { name: "Archivia la card" }).click();
     await expect.poll(async () => (await request.get(`${E2E_BASE}/api/boards/${BOARD}/tasks/${cards[2]}`)).json().then((b) => Boolean((b.task ?? b).archived))).toBe(true);
-    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "10", { timeout: 20_000 });
+    await expect(page.getByTestId("inbox-count")).toHaveAttribute("data-notification-count", "11", { timeout: 20_000 });
   } finally { await context.close(); }
 });

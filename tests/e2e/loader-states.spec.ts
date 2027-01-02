@@ -38,7 +38,7 @@ import { test } from "./fixtures/chat.fixture";
 import { hermetic } from "./fixtures/hermetic";
 import { goToApp } from "./helpers";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
-import { createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
+import { askPersonOnCard, createTopic, deleteTopic, resetPaneStore, seedProjectInnerChats, seedProjectPane, waitForPaneStoreQuiet } from "./helpers/api-fixtures";
 import { interceptWebSocket } from "./helpers/ws-helpers";
 import { attentionUpdated, stageAttention } from "./helpers/attention";
 import { E2E_BASE, canonicalTmpRoot } from "./helpers/test-server";
@@ -100,9 +100,10 @@ test("loader states: working, pending and needs-you side by side, the Board tab 
       pending: await sessionKeyOf(page, pending.id),
       waiting: await sessionKeyOf(page, waiting.id),
     };
-    // Three real cards: one in review (it needs you), one in progress with its
+    // Three real cards: one in review with a question for you (it needs you), one in progress with its
     // agent at work, one in progress past its agent waiting on its checks.
     const review = await createCard(page, `E2E-Review-${STAMP}`, "review");
+    await askPersonOnCard(page.request, "_none", review.id, "Va bene la pagina nuova?");
     const atWork = await createCard(page, `E2E-AlLavoro-${STAMP}`, "in_progress");
     const checks = await createCard(page, `E2E-Controlli-${STAMP}`, "in_progress");
     const deferred = await createCard(page, `E2E-Rinviata-${STAMP}`, "todo");

@@ -184,6 +184,7 @@ const APP_SHELL_EN = {
   'sidebar.collapse': 'Collapse sidebar',
   'sidebar.expand': 'Reopen the sidebar',
   'sidebar.tree': 'Sidebar',
+  'sidebar.archiveWait': 'Loading the closed chats…',
   'sidebar.archivedMore.one': 'Show the last archived chat',
   'sidebar.archivedMore.many': 'Show {count} more archived, {remaining} left',
   'sidebar.pinned': 'Pinned',

@@ -18,7 +18,8 @@ export function OwedAnswers({ task, className = '' }: { task: Asking; className?
 /** What the agent is doing while its card asks: the system reads it off the turn, nobody declares it. In review it has delivered. */
 export function AgentNow({ task, stopped }: { task: Asking; stopped: boolean }) {
   const tr = useT();
-  const word = task.status !== 'in_progress' ? null : stopped ? 'board.review.agentWaits' : isAgentWorking(task.dispatchState) ? 'board.review.agentGoesOn' : null;
+  // Stopped on the question needs no line: «Up to you» says it. Going on meanwhile is the news.
+  const word = task.status === 'in_progress' && !stopped && isAgentWorking(task.dispatchState) ? 'board.review.agentGoesOn' : null;
   return (
     <>
       <OwedAnswers task={task} className="mt-1.5" />

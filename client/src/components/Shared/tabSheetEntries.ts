@@ -21,6 +21,8 @@
  * list, the rename row) are `control` entries: the body draws them, the tree
  * only says where they go.
  */
+import '../../lib/i18n-delete-chat-words';
+import '../../lib/i18n-browser-tab-words';
 import type { ComponentType } from 'react';
 import {
   Hand, CornerUpLeft, ArrowUpRight, ArrowLeft, ArrowRight, Search, Square, Settings, RotateCw, Wrench,

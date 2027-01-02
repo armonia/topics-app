@@ -53,7 +53,7 @@ const still = () => () => {};
  * answer changes: twenty rows that move once a minute cost twenty comparisons
  * a tick, not twenty renders. `running = false` does not subscribe at all.
  */
-export function useSharedNowSelect(select: (now: number) => number, running: boolean): number {
+export function useSharedNowSelect<T extends number | string>(select: (now: number) => T, running: boolean): T {
   const snapshot = () => select(now);
   return useSyncExternalStore(running ? subscribe : still, snapshot, snapshot);
 }
