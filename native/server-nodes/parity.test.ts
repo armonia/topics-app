@@ -108,7 +108,7 @@ beforeAll(async () => {
   const before = process.env.TOPICS_CONTRACT_SERVER_CMD;
   process.env.TOPICS_CONTRACT_SERVER_CMD = JSON.stringify([join(import.meta.dir, "../../server-rs/target/release", process.platform === "win32" ? "topics-server-rs.exe" : "topics-server-rs")]);
   try {
-    target = await startTarget({ env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1" } });
+    target = await startTarget({ lan: true, env: { TOPICS_RUST_SOLO: "1", TOPICS_RUST_GATE: "1" } });
   } finally {
     if (before === undefined) delete process.env.TOPICS_CONTRACT_SERVER_CMD;
     else process.env.TOPICS_CONTRACT_SERVER_CMD = before;

@@ -126,6 +126,9 @@ fn watch_signals(started: Arc<AtomicBool>) -> Result<Stop, Error> {
             println!("[Shutdown] Received {name}");
         }
     };
+    // A test server ends with its run, the same way a signal ends it.
+    let end_of_run = heard.clone();
+    crate::trial_end::watch(move || end_of_run("the end of its test run"));
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};

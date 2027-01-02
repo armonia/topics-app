@@ -290,7 +290,7 @@ impl RemoteNodeLane {
 
     /// `svc.get(id)?.task`.
     fn card(&self, task_id: &str) -> Option<Value> {
-        self.host.get_task(task_id)?.get("task").filter(|t| !t.is_null()).cloned()
+        self.host.card_alone(task_id)
     }
 
     fn status_of(&self, task_id: &str) -> String {

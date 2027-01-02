@@ -2,7 +2,10 @@
 //! whose message names the card or the branch, or the same patch landed under
 //! another card's name. It only retires an accusation, never makes one.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
 use super::text::{lines, trim};
 use super::{with_files, Git};
@@ -19,7 +22,22 @@ pub struct SquashLanded<'a> {
     pub own_commits: &'a [String],
 }
 
-pub fn squash_landed_on_main(git: Git<'_>, text: &dyn LandText, repo: &str, input: &SquashLanded<'_>, main_ref: &str) -> bool {
+/// The patches already read, by commit. The patch itself can be megabytes: two hashes of
+/// it are kept, a hundred and twenty-eight bits.
+#[derive(Default)]
+pub struct Prints(RefCell<HashMap<String, Option<(u64, u64)>>>);
+
+fn print_of(patch: &str) -> (u64, u64) {
+    let hash = |salt: u8| {
+        let mut hasher = DefaultHasher::new();
+        (salt, patch).hash(&mut hasher);
+        hasher.finish()
+    };
+    (hash(0), hash(1))
+}
+
+/// `prints` serves the many cards of one pass.
+pub fn squash_landed_with(git: Git<'_>, text: &dyn LandText, repo: &str, input: &SquashLanded<'_>, main_ref: &str, prints: &Prints) -> bool {
     let own: Vec<&str> = input.own_commits.iter().map(|c| trim(c)).filter(|c| !c.is_empty()).collect();
     if own.is_empty() {
         return false;
@@ -53,10 +71,19 @@ pub fn squash_landed_on_main(git: Git<'_>, text: &dyn LandText, repo: &str, inpu
         return false;
     }
     let fingerprint = |commit: &str| {
+        if let Some(known) = prints.0.borrow().get(commit) {
+            return *known;
+        }
         let out = git.run(repo, &["show", "--format=", "--no-color", "--no-ext-diff", commit]);
-        (out.code == 0).then(|| normalize_patch(&out.stdout)).flatten()
+        // A git that did not answer is asked again by the next card.
+        if out.code != 0 {
+            return None;
+        }
+        let print = normalize_patch(&out.stdout).map(|patch| print_of(&patch));
+        prints.0.borrow_mut().insert(commit.to_owned(), print);
+        print
     };
-    let on_main: HashSet<String> = lines(&since.stdout).filter_map(fingerprint).collect();
+    let on_main: HashSet<(u64, u64)> = lines(&since.stdout).filter_map(fingerprint).collect();
     // EVERY own commit must find its match: a card still owes the part it wrote itself.
     !on_main.is_empty() && own.iter().all(|c| fingerprint(c).is_some_and(|f| on_main.contains(&f)))
 }
@@ -69,7 +96,7 @@ mod tests {
 
     fn landed(repo: &Repo, own: &[String]) -> bool {
         let input = SquashLanded { task_id: "abcdef12-3", branch: Some("topics/x"), own_commits: own };
-        squash_landed_on_main(Git::query(&LocalRunner), &Text, repo.path(), &input, "main")
+        squash_landed_with(Git::query(&LocalRunner), &Text, repo.path(), &input, "main", &Prints::default())
     }
 
     #[test]
@@ -89,5 +116,36 @@ mod tests {
         let sha = other.git(&["rev-parse", "HEAD"]);
         other.commit("z", "z", "unrelated (card abcdef12)");
         assert!(landed(&other, &[sha]));
+    }
+
+    struct Counted(std::sync::Mutex<usize>);
+
+    impl crate::ports::Runner for Counted {
+        fn run(&self, command: &crate::ports::Command<'_>) -> crate::ports::Output {
+            if command.argv.contains(&"--no-ext-diff") {
+                *self.0.lock().unwrap() += 1;
+            }
+            LocalRunner.run(command)
+        }
+    }
+
+    /// @covers PERF-ROUNDS-02
+    #[test]
+    fn a_commit_of_main_is_read_once_for_all_the_cards_of_a_pass() {
+        let repo = Repo::new("squash-prints");
+        for n in 0..4 {
+            repo.commit("a", &format!("{n}\n"), "main goes on");
+        }
+        repo.git(&["switch", "-qc", "topics/x"]);
+        repo.commit("a", "work\n", "work");
+        let own = [repo.git(&["rev-parse", "HEAD"])];
+        let (runner, prints) = (Counted(Default::default()), Prints::default());
+        let ask = || {
+            let input = SquashLanded { task_id: "abcdef12-3", branch: Some("topics/x"), own_commits: &own };
+            assert!(!squash_landed_with(Git::query(&runner), &Text, repo.path(), &input, "main", &prints));
+            *runner.0.lock().unwrap()
+        };
+        let first = ask();
+        assert_eq!((first, ask()), (5, 5));
     }
 }

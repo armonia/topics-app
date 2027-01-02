@@ -1,5 +1,5 @@
 /**
- * @covers NATIVEOPS-01, LINK-TAB-01, BROWSER-PROFILE-02
+ * @covers NATIVEOPS-01, NATIVEOPS-07, LINK-TAB-01, BROWSER-PROFILE-02
  */
 import { test, expect } from 'bun:test';
 import {
@@ -117,6 +117,31 @@ test('browser_open on a non-http url waits on readyState alone (no origin to mat
   expect(out).toEqual({
     result: { ok: true, url: 'about:blank', requested: 'about:blank', ready: true },
   });
+});
+
+/** A sandboxed HTML file in WKWebView: the blank document before it answers,
+ *  the committed one refuses every script, and only the view knows its state. */
+function sandboxedPageInvoke(pageUrl: string, loadingReads = 1): Invoke {
+  let navigated = false;
+  let blankProbes = 1;
+  let loading = loadingReads;
+  return async (cmd, args) => {
+    if (cmd === 'browser_navigate') navigated = true;
+    if (cmd === 'browser_page_state') return { url: pageUrl, loading: loading-- > 0 } as never;
+    if (cmd !== 'browser_eval_js') return '' as never;
+    const { js } = args as { js: string };
+    if (!navigated) return '' as never;
+    if (!js.startsWith('window.') && blankProbes-- > 0) {
+      return JSON.stringify({ origin: 'null', href: 'about:blank', ready: 'complete' }) as never;
+    }
+    throw new Error('Cannot execute JavaScript in this document');
+  };
+}
+
+test('browser_open answers ok on a loaded page that refuses every script', async () => {
+  const url = 'https://x.com/api/media?path=%2Fm%2Fpage.html';
+  const out = await executeNativeBrowserOp('ctx', 'browser_open', { url }, sandboxedPageInvoke(url));
+  expect(out).toEqual({ result: { ok: true, url, requested: url, ready: true } });
 });
 
 /** Runs the script the way the macOS command does: as the body of an async

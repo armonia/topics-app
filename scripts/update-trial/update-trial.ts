@@ -11,8 +11,9 @@
  * the runner that name is this machine (mirror.ts). The signature it checks is
  * the real one, and a package with one byte changed is tried first.
  *
- * From 3.0 the server must be the Rust one, below it the Bun one, so the trial
- * can be proved between two published releases before the draft exists.
+ * From 3.0 the server must be the Rust one, below it the Bun one, on both sides
+ * of the update: the trial can be proved between two published releases before the
+ * draft exists, and a release on Rust can start from another one on Rust.
  *
  * It installs Topics, edits the hosts file, trusts a certificate and kills
  * processes: a hosted runner only, never a computer somebody uses.
@@ -96,7 +97,8 @@ async function until<T>(what: string, seconds: number, probe: () => T | Promise<
 
 const manifest = JSON.parse(readFileSync(join(toFolder, "latest.json"), "utf8")) as { version: string; platforms: Record<string, { url: string; signature: string }> };
 const TARGET = manifest.version;
-const EXPECTED: "rust" | "bun" = Number(TARGET.split(".")[0]) >= 3 ? "rust" : "bun";
+const engineOf = (version: string): "rust" | "bun" => (Number(version.split(".")[0]) >= 3 ? "rust" : "bun");
+const EXPECTED = engineOf(TARGET);
 
 interface Kind {
   name: string;
@@ -596,7 +598,7 @@ async function refusesTampered(kind: Kind, program: string, from: string) {
   const mark = requests().length;
   const logMark = shellLog().length;
   const app = await launch(program, `${kind.name}-tampered`);
-  await serving("bun");
+  await serving(engineOf(from));
   await press(app);
   await until("the app downloads the changed package", OS === "macos" ? 180 : 120, () => {
     if (packagesAskedSince(mark).length > 0) return true;
@@ -632,7 +634,7 @@ async function trial(kind: Kind) {
   const from = installedVersion(program);
   check(from && from !== TARGET, `installed ${from}, the update goes to ${TARGET}`);
   const first = await launch(program, `${kind.name}-seed`, false);
-  await serving("bun");
+  await serving(engineOf(from));
   const seeded = await seed();
   await readsBack(seeded);
   await quit(first);
@@ -642,7 +644,7 @@ async function trial(kind: Kind) {
   step(`${from} updates itself to ${TARGET} (${kind.name})`);
   const mark = requests().length;
   const app = await launch(program, `${kind.name}-update`);
-  await serving("bun");
+  await serving(engineOf(from));
   check((await reportedVersion()).startsWith(from), `the old app runs and says ${from}`);
   const before = content(DATABASE);
   note(`before: ${before.topics.length} chats, ${before.tasks.length} cards, ${before.messages.length} messages`);
@@ -664,8 +666,10 @@ async function trial(kind: Kind) {
 
   step("5: nothing of the old version is left running");
   // The one thing allowed to stay is the chat daemon, and only while it runs a
-  // session. Between two Bun releases it stays by design, taken over.
-  const kept = (p: Proc) => (EXPECTED === "bun" || session !== null) && oldDaemon(p);
+  // session. Between two releases on the same engine it stays by design, taken over:
+  // from 3.0 it is a program of its own, and the new server finds it on the socket.
+  const sameEngine = engineOf(from) === EXPECTED;
+  const kept = (p: Proc) => (sameEngine ? oldDaemon(p) || AI_BRIDGE.test(p.args) : session !== null && oldDaemon(p));
   const left = () => {
     const now = new Set(owned().map((p) => p.pid));
     return old.filter((p) => now.has(p.pid) && !kept(p));
@@ -687,7 +691,8 @@ async function trial(kind: Kind) {
       await until("the daemon of the old version leaves with its last session", 120, () => !processes().some(oldDaemon));
       ok(`the old daemon left ${Math.round((Date.now() - over) / 1000)} s after its last session`);
     }
-  } else if (processes().some(oldDaemon)) note(`the chat daemon of ${from} is still up, taken over by the new server as designed`);
+  }
+  if (sameEngine && old.some((p) => kept(p) && alive(p.pid))) note(`the chat daemon of ${from} is still up, taken over by the new server as designed`);
 
   step("3: same counts and texts");
   sameContent(before, content(DATABASE), "database");
@@ -697,7 +702,7 @@ async function trial(kind: Kind) {
   half.close();
 
   step("4: the copy of the database taken before");
-  if (EXPECTED === "rust") {
+  if (EXPECTED === "rust" && !sameEngine) {
     const copies = readdirSync(join(DATA, "data")).filter((f) => f.startsWith("topics.db.before-rust-"));
     check(copies.length === 1, `one copy kept (${copies.join(", ") || "none"})`);
     const copy = join(work, "copy.db");
@@ -707,7 +712,7 @@ async function trial(kind: Kind) {
     db.close();
     check(verdict === "ok", `the copy opens and integrity_check says ${verdict}`);
     sameContent(before, content(copy), "copy");
-  } else note(`not applicable: ${TARGET} is still on Bun, which takes no copy`);
+  } else note(`not applicable: ${from} and ${TARGET} are both on ${EXPECTED}, and the copy is for the change of engine`);
 
   step("6: stop and start again");
   // The updater started this process, not the trial: on Linux nothing drives its page.

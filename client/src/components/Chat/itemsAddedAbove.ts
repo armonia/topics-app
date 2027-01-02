@@ -32,3 +32,18 @@ export function countItemsAddedAbove(
   const now = next.findIndex((item) => item.id === target);
   return now > 0 ? now : 0;
 }
+
+/**
+ * How many items arrived at the BOTTOM since the last render, what the jump
+ * button counts for a reader who scrolled up: the growth of the list minus
+ * what was prepended. The rest of the history merged above grows the list too,
+ * and those rows are not news (CHAT-HIST-01).
+ */
+export function countItemsArrivedBelow(
+  prevCount: number,
+  prev: readonly CoalescedMessage[],
+  next: readonly CoalescedMessage[],
+  carrierById: ReadonlyMap<string, string>,
+): number {
+  return next.length - prevCount - countItemsAddedAbove(prev, next, carrierById);
+}

@@ -11,7 +11,7 @@ leaves, and the stored references rewritten. A file that a kept page, stylesheet
 `url()`, `@import`, a Markdown link) SHALL be copied with it, keeping its place beside it. The search of the stored
 messages SHALL NOT stop the server: it SHALL read them in steps, holding no write lock, and of the other chats only what
 was written since the archived chat exists. A file the agent only worked with SHALL leave with the folder. Folders
-that already exist elsewhere under the media folder SHALL NOT be touched.
+elsewhere under the media folder SHALL NOT be touched, except those WORKTREE-25 gives to the chat.
 
 #### Scenario: A file of the folder can be attached
 - **WHEN** the database folder of the server is not under the app data root and a chat puts a file in its folder

@@ -193,8 +193,8 @@ impl Engine {
         let in_flight: Vec<String> = self.core.in_flight.borrow().keys().cloned().collect();
         for task_id in in_flight {
             // A card that cannot be read has moved: it is no longer at work here.
-            let Ok(found) = self.ports.get(&task_id, None) else { continue };
-            let topic = found.as_ref().and_then(|f| f.get("task")).and_then(|t| t.assigned_topic_id()).map(str::to_string);
+            let Ok(found) = self.ports.card(&task_id) else { continue };
+            let topic = found.as_ref().and_then(|t| t.assigned_topic_id()).map(str::to_string);
             let runtime = topic.and_then(|id| self.ports.topic_model_selection(&id)).and_then(|s| text(&s, "provider").map(str::to_string));
             let key = match runtime {
                 Some(runtime) => self.ports.provider_hold_key(&runtime).unwrap_or(runtime),
@@ -389,7 +389,7 @@ Torna in coda senza consumare un tentativo e riparte da solo appena la macchina 
             self.clear_no_check_reservation(&task_id);
         }
         // Read BEFORE the release: after it the binding is gone.
-        let before = self.ports.get(&task_id, None)?.and_then(|f| f.get("task").cloned());
+        let before = self.ports.card(&task_id)?;
         let bound_topic = before.as_ref().and_then(|t| t.assigned_topic_id()).map(str::to_string);
         let was_done = before.as_ref().is_some_and(|t| t.status() == "done");
         let task = self.ports.release(args.clone())?;
