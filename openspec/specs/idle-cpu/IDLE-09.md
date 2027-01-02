@@ -14,8 +14,16 @@ hold within half a minute or so. The hold SHALL end with the connection between
 shell and server, and a server that starts again SHALL hold only for turns it has.
 The hold SHALL NOT keep the computer itself from sleeping.
 
-Kept awake and not on screen, the page SHALL paint nothing (IDLE-08) and SHALL
-take a new version of the client by itself, as a hidden one does.
+Kept awake and not on screen, the page SHALL paint nothing (IDLE-08) and its
+periodic reads SHALL stop as in a hidden one, each read again once when the window
+is back in view; what follows the live channel SHALL go on. It SHALL take a new
+version of the client by itself, as a hidden one does, but never while an agent
+uses a page of the window or left text typed in it: then it SHALL show the notice,
+and reload when that page is no longer in use, if the window is still out of view.
+
+NOT covered: a window closed with its red button, hidden with Cmd+H or minimised
+is suspended by WebKit all the same, hold or not. That needs a change in the
+desktop app.
 
 #### Scenario: two chats work behind another app
 - **GIVEN** the desktop app behind other windows, on mains
@@ -23,6 +31,20 @@ take a new version of the client by itself, as a hidden one does.
 - **THEN** the shell gets one hold and the page keeps following both
 - **WHEN** both have ended and two minutes pass
 - **THEN** the shell gets one release and the app may sleep
+
+#### Scenario: a new version while an agent fills a form
+- **GIVEN** the window covered and kept awake, and an agent's page with a form half filled
+- **WHEN** a new version of the client arrives
+- **THEN** the window does not reload and the form stays as it was
+- **WHEN** the page is no longer in use
+- **THEN** the window reloads by itself
+
+#### Scenario: the window is covered for hours
+- **GIVEN** the window fully covered and kept awake
+- **WHEN** time passes
+- **THEN** the periodic reads of system state, processes and presence do not run
+- **WHEN** the window is in view again
+- **THEN** each of them reads at once
 
 #### Scenario: on battery
 - **GIVEN** a laptop on battery with a turn at work
