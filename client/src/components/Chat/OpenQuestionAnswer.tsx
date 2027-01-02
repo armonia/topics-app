@@ -12,7 +12,7 @@ import { useT } from '../../hooks/useT';
 import { useTextDraft } from '../../hooks/useTextDraft';
 import { isConsentClass } from '../../lib/answerKeys';
 import { ARIA_MOD_ENTER } from '../../lib/shortcutLabel';
-import { RECOMMENDED_VARIANT, recommendedFirst } from '../../lib/recommendedAnswer';
+import { RECOMMENDED_VARIANT, answerLook, recommendedFirst } from '../../lib/recommendedAnswer';
 import { holdsSecretAnswer } from '../../lib/secretAnswer';
 import { questionDraftKey } from '../../state/textDrafts';
 import type { OpenQuestion } from '../../types';
@@ -82,11 +82,12 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
   ) : (
     <div className={inRow ? PHOTO_ROW : 'flex flex-wrap gap-2'} data-testid={optionsTestId}>
       {question.options.map((opt, i) => {
-        const fill = !!opt.recommended && !busy && !disabled;
+        const look = answerLook(opt);
+        const fill = look.filled && !busy && !disabled;
         const button = (
           <Button
             key={opt.label}
-            variant={opt.recommended ? RECOMMENDED_VARIANT : 'secondary'}
+            variant={look.filled ? RECOMMENDED_VARIANT : 'secondary'}
             size="lg"
             className={`min-h-11 max-md:h-auto max-md:whitespace-normal max-md:py-1.5 md:min-h-9 ${pictured && opt.image ? 'w-full' : 'max-md:w-full'}`}
             title={opt.description}
@@ -97,7 +98,7 @@ export function OpenQuestionAnswer({ question: asked, onAnswer, className = '', 
             onClick={busy || disabled ? false : () => send(opt.label)}
           >
             <OptionNumber at={i} on={at === i} fill={fill} />
-            {opt.recommended ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}
+            {look.said ? `${readRecommendation(opt).label} · ${tr('ask.recommended')}` : opt.label}
           </Button>
         );
         return pictured && opt.image ? (

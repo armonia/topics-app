@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { columnOfCard, reviewPlaceOf, reviewPlaceText, type CardReviewPlace } from '../../lib/reviewPlace';
 import { splitReview } from '../../lib/reviewPlaceRule';
 import { waitsOnPerson } from '../../lib/waitsOnPerson';
-import { AnswerButtons } from './AnswerButtons';
+import { AnswerButtons, type CardAnswer } from './AnswerButtons';
 import { DecideWhenChoice, ReviewSections } from './ReviewSections';
 
 const you = (code: string, question?: string): CardReviewPlace => ({ section: 'you', reason: { key: `board.review.ask.${code}`, vars: question ? { question } : {} }, lands: true });
@@ -48,6 +48,11 @@ describe('Review in two parts', () => {
     const html = renderToStaticMarkup(<AnswerButtons marked={0} enter="" busy={false} onPicture={() => {}} answers={[{ id: 'send', label: 'Manda', recommended: true, onPick: () => {} }, { id: 'leave', label: 'Lascia stare', onPick: () => {} }]} />);
     expect(html.match(/bg-emerald-700/g)).toHaveLength(1);
     expect(html.indexOf('bg-emerald-700')).toBeLessThan(html.indexOf('Manda'));
+  });
+  test('«recommended» is said of the asker\'s pick alone: «Approve» is green without it, «Try again» is neither', () => {
+    const draws = (answer: Partial<CardAnswer>) => renderToStaticMarkup(<AnswerButtons marked={null} enter="" busy={false} onPicture={() => {}} answers={[{ id: 'a', label: 'Una', onPick: () => {}, ...answer }]} />);
+    const seen = (html: string) => [html.includes('bg-emerald-700'), html.includes('consigliata')];
+    expect([draws({ recommended: true }), draws({ main: true }), draws({})].map(seen)).toEqual([[true, true], [true, false], [false, false]]);
   });
   test('one choice is on, and only a choice for every project says where a single one has its own', () => {
     const at = (everyProject: boolean) => renderToStaticMarkup(<DecideWhenChoice value="always" onChange={() => {}} everyProject={everyProject} />);

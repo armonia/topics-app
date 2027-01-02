@@ -176,7 +176,7 @@ export function useCardDecision(task: BoardTask, around: Around) {
     }
     if (spent) {
       return [
-        { id: 'retry', label: tr('board.review.retry'), recommended: true, onPick: () => act({ id: 'requeue', tone: 'primary', ...taskActionWord('requeue', tr) }, tr('board.review.retry'), tr('board.review.retryNext'), false) },
+        { id: 'retry', label: tr('board.review.retry'), onPick: () => act({ id: 'requeue', tone: 'primary', ...taskActionWord('requeue', tr) }, tr('board.review.retry'), tr('board.review.retryNext'), false) },
         { id: 'close', label: tr('board.review.close'), onPick: () => act({ id: 'drop', tone: 'danger', ...taskActionWord('drop', tr) }, tr('board.review.close'), tr('board.review.closeNext'), true) },
         free(tr('board.review.other')),
       ];
@@ -184,10 +184,10 @@ export function useCardDecision(task: BoardTask, around: Around) {
     // GREEN IS THE ASKER'S OWN PICK: a question that came without answers has none, so neither button of it is filled.
     // And «Approve» is not there at all when asked what, which or «this or that»: a yes would say nothing.
     const approves = !!decisions.approve && approvalOnFace(openQuestion, question);
-    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), recommended: !openQuestion && decisions.correctFirst };
+    const back = { ...free(tr(openQuestion ? 'board.review.reply' : 'board.review.sendBack'), 'correct'), main: !openQuestion && decisions.correctFirst };
     if (!approves || !decisions.approve || task.status !== 'review') return [back];
     const approve: CardAnswer = {
-      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', recommended: !openQuestion && !decisions.correctFirst,
+      id: 'approve', label: decisions.approve.label, title: decisions.approve.title, testId: 'task-choice-accept', main: !openQuestion && !decisions.correctFirst,
       onPick: () => act(decisions.approve!, tr('board.review.approved'), goesIn, true),
     };
     return decisions.correctFirst ? [back, approve] : [approve, back];

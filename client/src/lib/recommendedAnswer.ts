@@ -5,6 +5,13 @@ import { STATUS_CHIP } from './statusVisual';
  * the questions pinned over the composer and the panel of a stopped agent all take it from here.
  */
 
+/**
+ * Whose pick an answer is. `recommended`: whoever asked named it, and that alone is said in words. `main`: the card's own
+ * action, which is filled and recommended by nobody. An answer with neither is left to the person, and looks like it.
+ */
+export const answerLook = ({ recommended, main }: { recommended?: boolean; main?: boolean }): { filled: boolean; said: boolean } =>
+  ({ filled: !!recommended || !!main, said: !!recommended });
+
 /** The button of the recommended answer. */
 export const RECOMMENDED_VARIANT = 'confirm';
 /** The word beside it, where an answer is a line to tick and not a button. */

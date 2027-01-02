@@ -6,7 +6,7 @@ import { useT } from '../../hooks/useT';
 import { REFLEX_MS } from '../../lib/answerKeys';
 import { getMediaUrl } from '../../lib/api';
 import { isVideoPath } from '../../lib/mediaKind';
-import { RECOMMENDED_VARIANT } from '../../lib/recommendedAnswer';
+import { RECOMMENDED_VARIANT, answerLook } from '../../lib/recommendedAnswer';
 
 /** One answer the card offers. The recommended one is filled and comes first. */
 export interface CardAnswer {
@@ -17,6 +17,8 @@ export interface CardAnswer {
   picture?: string;
   title?: string;
   recommended?: boolean;
+  /** The card's own action, with nobody asking: filled, and no one's recommendation. */
+  main?: boolean;
   testId?: string;
   /** A second way (the free answer): it opens something instead of deciding, so it weighs less. */
   quiet?: boolean;
@@ -52,9 +54,10 @@ function useRest(appears: boolean): boolean {
 
 function Answer({ answer, at, enterKey, keys, busy, rests, lost, neutral, className }: { answer: CardAnswer; at: number; enterKey: string | null; keys: boolean; busy: boolean; rests: boolean; lost: boolean; neutral: boolean; className: string }) {
   const tr = useT();
-  const filled = !!answer.recommended && !neutral;
+  const look = answerLook(answer);
+  const filled = look.filled && !neutral;
   // The word says whose pick it is; the colour only adds to it.
-  const pick = answer.recommended && <span className="text-mini font-normal opacity-70"> · {tr('board.review.recommendedPick')}</span>;
+  const pick = look.said && <span className="text-mini font-normal opacity-70"> · {tr('board.review.recommendedPick')}</span>;
   return (
     <span className={`relative flex min-w-0 max-w-full ${className}`}>
       {keys && <KeyMark keys={`${at + 1}${enterKey ?? ''}`} />}

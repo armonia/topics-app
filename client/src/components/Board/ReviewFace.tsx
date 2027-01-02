@@ -6,6 +6,7 @@ import type { Locale } from '../../lib/i18n';
 import type { BoardTask, CardComment, LandingTicket } from '../../lib/board';
 import { getMinuteClockSnapshot, subscribeMinuteClock } from '../../lib/minuteClock';
 import { isComposingKey } from '../../lib/isComposingKey';
+import { answerLook } from '../../lib/recommendedAnswer';
 import { ENTER, MOD_ENTER } from '../../lib/shortcutLabel';
 import { useAnswerKeys } from '../../hooks/useAnswerKeys';
 import { changeDecision, dropDecision, useDecision, useUnsentAt, type CardDecision } from '../../state/cardDecisions';
@@ -107,7 +108,7 @@ export function ReviewFace({ task, project, title, locale, asked, change, commen
   const lostAt = useUnsentAt(task.id, shown);
   const marked = useAnswerKeys(card, {
     id: `${task.id}:${step}:${decision?.phase ?? ''}`,
-    recommended: shown[0]?.recommended && !cannotUndo ? 0 : null,
+    recommended: shown[0] && answerLook(shown[0]).filled && !cannotUndo ? 0 : null,
     consent, leaves: true, busy,
     canSend: replying && !!reply.text.trim(),
     onPick: (at) => shown[at]?.onPick(),

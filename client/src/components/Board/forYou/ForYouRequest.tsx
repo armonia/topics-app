@@ -118,11 +118,10 @@ export function ForYouRequest({ keys, task, project, position, total, locale, na
   const own = answers.filter((a) => /^\d+$/.test(a.id) || a.id === 'retry' || a.id === 'close');
   // One shape for every answer of a question: its detail under its name, and where one has it they stand one per row.
   const detailed = own.some((a) => a.why);
-  const offered = own.map((a) => ({ ...a, recommended: a.id === 'retry' ? false : a.recommended }));
   const choicesNow: CardAnswer[] = kind === 'news'
     // «Read it» asks for nothing back: where the card can be closed it closes it.
     ? [{ id: 'read', label: tr('board.forYou.read'), onPick: approve ? approve.onPick : () => say(tr('board.forYou.read'), tr('board.forYou.read')) }]
-    : offered.length ? offered
+    : own.length ? own
     : kind === 'open' || (kind && HANDS_KINDS.has(kind)) ? []
     : group === 'look' ? [yesWords(tr('board.forYou.fine')), noWords(tr('board.forYou.notLikeThat'))]
     : asksYesNo(question) || approve ? [yesWords(tr('board.forYou.yes')), noWords(tr('board.forYou.noWhy'))]
