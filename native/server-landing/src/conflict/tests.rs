@@ -8,6 +8,8 @@ use topics_server_core::rusqlite::Connection;
 
 use super::git::*;
 use super::log::*;
+use crate::history::delivery_conflict_gate::conflict_refusal_for_branch;
+use crate::history::fakes::Text;
 use crate::ports::{Command, Runner};
 use crate::testing::LocalRunner;
 
@@ -87,6 +89,11 @@ impl Repo {
         let (repo, scratch) = (self.at(), self.0.join("scratch").to_string_lossy().into_owned());
         refresh_base(&Signed, &Delivered { repo: &repo, base: "origin/main", branch, commit }, &scratch, regenerate)
     }
+    /// Origin's main born again from one commit: no ancestor in common with the local one.
+    fn mirror_origin(&self) {
+        let root = self.git(&["commit-tree", "HEAD^{tree}", "-m", "mirror"]);
+        self.git(&["push", "-qf", "origin", &format!("{root}:main")]);
+    }
     fn on_origin(&self, branch: &str) -> String {
         git(&self.0.join("origin.git"), &["rev-parse", branch])
     }
@@ -133,6 +140,43 @@ fn a_conflict_names_its_files_and_the_cards_that_changed_them() {
     let who = changed_by(&Signed, &at, "origin/main", &sha, &["shared.txt".into()], &delivered);
     let said: Vec<_> = who.iter().map(|w| (w.card.as_deref().unwrap_or(""), w.title.as_str())).collect();
     assert_eq!(said, [("abcdef12", "again, card/abcdef12"), ("12345678", "The other card")]);
+}
+
+/// @covers KANBAN-CONFLICT-REBASE-01
+#[test]
+fn under_an_unrelated_origin_the_local_main_is_the_base() {
+    let repo = Repo::new(&[("shared.txt", "base\n")]);
+    let conflicting = repo.branch("topics/x", "shared.txt", "mine\n");
+    let clean = repo.branch("topics/y", "other.txt", "mine\n");
+    repo.mirror_origin();
+    commit(&repo.work(), "shared.txt", "theirs\n", "theirs");
+    let at = repo.at();
+    let base = main_ref_of(&Signed, &at);
+    assert_eq!(probe_merge(&Signed, &names, &at, &base, &conflicting), MergeProbe::Conflict(vec!["shared.txt".into()]));
+    assert_eq!(probe_merge(&Signed, &names, &at, &base, &clean), MergeProbe::Clean);
+    assert_eq!(base, "main");
+    // The door of a delivery from another machine, and what its author is told to do.
+    let door = |branch: &str| conflict_refusal_for_branch(&Signed, &Text, &at, branch, None);
+    let said = door("topics/x").expect("sent back");
+    assert!(said.contains("- shared.txt") && said.contains("`git rebase main`") && !said.contains("git rebase origin/main"), "{said}");
+    assert_eq!(door("topics/y"), None);
+}
+
+#[test]
+fn a_related_origin_is_still_the_base_when_the_local_main_is_behind() {
+    let repo = Repo::new(&[("shared.txt", "base\n")]);
+    let sha = repo.branch("topics/x", "shared.txt", "mine\n");
+    repo.move_main("shared.txt", "theirs\n", "theirs");
+    repo.git(&["reset", "-q", "--hard", "HEAD~1"]);
+    let at = repo.at();
+    assert_eq!(main_ref_of(&Signed, &at), "origin/main");
+    assert_eq!(probe_merge(&Signed, &names, &at, "origin/main", &sha), MergeProbe::Conflict(vec!["shared.txt".into()]));
+    let said = conflict_refusal_for_branch(&Signed, &Text, &at, "topics/x", None).expect("sent back");
+    assert!(said.contains("git rebase origin/main"), "{said}");
+    // With no local main to compare, origin's it stays.
+    repo.git(&["switch", "-q", "topics/x"]);
+    repo.git(&["branch", "-qD", "main"]);
+    assert_eq!(main_ref_of(&Signed, &at), "origin/main");
 }
 
 #[test]

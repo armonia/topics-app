@@ -120,6 +120,8 @@ pub struct Instructions<'a> {
     pub node: bool,
     /// The branch the base is redone on; `None` = `main`.
     pub work: Option<&'a str>,
+    /// `origin/<work>` shares no commit with it: the base is the local branch.
+    pub unrelated: bool,
 }
 
 /// What the author reads: the files, who changed them, and how to redo the base.
@@ -145,6 +147,11 @@ pub fn conflict_instructions(i: &Instructions<'_>) -> String {
         let who: Vec<String> = i.who.iter().map(|w| format!("- {}{}", w.card.as_ref().map(|c| format!("card {c}: ")).unwrap_or_default(), w.title)).collect();
         parts.push(format!("Su {work} li ha cambiati:\n{}\nIl loro lavoro deve restare, insieme al tuo.", who.join("\n"))); // allow-italian: the message the agent reads
     }
-    parts.push(format!("{branch}Rifai la base: `git fetch origin {work} && git rebase origin/{work}` (senza un remote: `git rebase {work}`), mai un merge di {work} nel ramo; risolvi durante la rebase e `git rebase --continue`. {publish}Infine rimetti in review.")); // allow-italian: the message the agent reads
+    let rebase = if i.unrelated {
+        format!("`git rebase {work}` (il {work} di questa macchina: `origin/{work}` non ha antenati comuni, non usarlo)") // allow-italian: the message the agent reads
+    } else {
+        format!("`git fetch origin {work} && git rebase origin/{work}` (senza un remote: `git rebase {work}`)") // allow-italian: the message the agent reads
+    };
+    parts.push(format!("{branch}Rifai la base: {rebase}, mai un merge di {work} nel ramo; risolvi durante la rebase e `git rebase --continue`. {publish}Infine rimetti in review.")); // allow-italian: the message the agent reads
     parts.join("\n\n")
 }

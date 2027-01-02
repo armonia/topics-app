@@ -151,3 +151,41 @@ fn the_built_turn_host_is_lent_and_without_one_a_red_says_nothing() {
     };
     assert!(why.contains("no turn-host binary"), "{why}");
 }
+
+/// `shared.txt` is delivered and main adds its own; `mirror` first makes origin's main a
+/// history born again from one commit, with nothing in common with the local one.
+fn main_moves(b: &Bench, mirror: bool) {
+    let run = |args: &[&str]| assert_eq!(git(&b.repo, args).code, 0, "git {args:?}");
+    run(&["checkout", "-q", "main"]);
+    if mirror {
+        let root = git(&b.repo, &["commit-tree", "HEAD^{tree}", "-m", "mirror"]).stdout;
+        run(&["push", "-qf", "origin", &format!("{root}:main")]);
+        assert_eq!(b.inspect(&["shared.txt"], &InspectOptions::default()), green(&[]));
+    }
+    write(&b.repo.join("shared.txt"), "theirs");
+    run(&["add", "shared.txt"]);
+    run(&["commit", "-qm", "theirs"]);
+}
+
+fn conflict(unrelated: bool) -> InspectionReport {
+    InspectionReport::Conflict { files: vec!["shared.txt".into()], unrelated }
+}
+
+/// @covers KANBAN-CONFLICT-REBASE-01
+#[test]
+fn under_an_unrelated_origin_a_conflict_with_the_local_main_is_seen() {
+    let b = Bench::new("unrelated", &["shared.txt"], 0);
+    main_moves(&b, true);
+    assert_eq!(b.inspect(&["shared.txt"], &InspectOptions::default()), conflict(true));
+}
+
+#[test]
+fn a_related_origin_is_still_the_main_of_the_inspection() {
+    let b = Bench::new("related", &["shared.txt"], 0);
+    main_moves(&b, false);
+    // Not published yet: origin's main is what the delivery has to merge into.
+    assert_eq!(b.inspect(&["shared.txt"], &InspectOptions::default()), green(&[]));
+    assert_eq!(git(&b.repo, &["push", "-q", "origin", "main"]).code, 0);
+    assert_eq!(git(&b.repo, &["reset", "-q", "--hard", "HEAD~1"]).code, 0);
+    assert_eq!(b.inspect(&["shared.txt"], &InspectOptions::default()), conflict(false));
+}

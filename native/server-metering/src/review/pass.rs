@@ -91,7 +91,12 @@ pub struct TestFailure {
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum InspectionReport {
     Unmeasured { why: String },
-    Conflict { files: Vec<String> },
+    Conflict {
+        files: Vec<String>,
+        /// `origin/<work>` shares no commit with the local branch, which was compared.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unrelated: bool,
+    },
     Red { failures: Vec<TestFailure> },
     Green { tested: Vec<String> },
 }
@@ -175,10 +180,15 @@ pub fn scheduled_review_due(card: &ScheduledReviewCard, now_ms: f64, every_minut
 pub fn scheduled_review_message(commit: &str, work: &str, report: &InspectionReport) -> Option<String> {
     let head = format!("Ripasso a orario su `{}`:", short(commit));
     match report {
-        InspectionReport::Conflict { files } => Some(format!(
-            "{head} il merge con {work} non è pulito, conflitto in {}. Rifai la base: `git fetch origin {work} && git rebase origin/{work}`, risolvi i conflitti e rimetti in review.",
-            files.iter().take(5).cloned().collect::<Vec<_>>().join(", ")
-        )),
+        InspectionReport::Conflict { files, unrelated } => {
+            let rebase = if *unrelated {
+                format!("`git rebase {work}` (il {work} di questa macchina: `origin/{work}` non ha antenati comuni, non usarlo)") // allow-italian: the message the agent reads
+            } else {
+                format!("`git fetch origin {work} && git rebase origin/{work}`") // allow-italian: the message the agent reads
+            };
+            let named = files.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+            Some(format!("{head} il merge con {work} non è pulito, conflitto in {named}. Rifai la base: {rebase}, risolvi i conflitti e rimetti in review."))
+        }
         InspectionReport::Red { failures } => {
             let named: Vec<String> = failures
                 .iter()
@@ -521,7 +531,7 @@ mod work_branch_words {
     /// @covers LAND-23
     #[test]
     fn the_pass_sends_a_conflict_back_naming_the_branch_the_repository_works_on() {
-        let conflict = InspectionReport::Conflict { files: vec!["a.rs".into()] };
+        let conflict = InspectionReport::Conflict { files: vec!["a.rs".into()], unrelated: false };
         let said = scheduled_review_message("abcdef1234", "trunk", &conflict).unwrap();
         assert!(said.contains("il merge con trunk non è pulito") && said.contains("git rebase origin/trunk") && !said.contains("main"), "{said}");
     }
