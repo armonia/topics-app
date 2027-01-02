@@ -49,6 +49,11 @@ pub type PortResult<T> = Result<T, PortError>;
 pub trait TaskStore: Send + Sync {
     /// `{ task, comments, children }` or `None`.
     fn get(&self, task_id: &str, project_id: Option<&str>) -> PortResult<Option<Value>>;
+    /// The `task` of [`TaskStore::get`] alone. The thread of a card can be thousands of
+    /// comments: who asks for its status does not read them.
+    fn card(&self, task_id: &str) -> PortResult<Option<Value>> {
+        Ok(self.get(task_id, None)?.and_then(|got| got.get("task").filter(|t| !t.is_null()).cloned()))
+    }
     fn list(&self, input: Value) -> PortResult<Vec<Value>>;
     /// The atomic compare-and-set of `tasks.ts`: the claimed card, or `None`.
     fn claim(&self, args: Value) -> PortResult<Option<Value>>;

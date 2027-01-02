@@ -14,7 +14,7 @@ const lanNeeded = process.env.TOPICS_CONTRACT_NO_LAN !== "1";
 const json = { "content-type": "application/json" };
 
 let target: Target;
-beforeAll(async () => { target = await startTarget(); }, 120_000);
+beforeAll(async () => { target = await startTarget({ lan: true }); }, 120_000);
 afterAll(async () => { await target?.stop(); }, 60_000);
 
 interface Client {

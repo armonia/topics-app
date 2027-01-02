@@ -33,13 +33,21 @@ fn card_of(svc: &TaskService, found: Option<Row>) -> Result<Option<Task>> {
     }
 }
 
+fn counted(svc: &TaskService, row: &Row) -> Result<Option<Task>> {
+    Ok(with_subtask_counts(svc, vec![row_to_task(svc, row)?])?.into_iter().next())
+}
+
+pub(crate) fn card(svc: &TaskService, task_id: &str) -> Result<Option<Task>> {
+    get_task_row(svc, task_id)?.map_or(Ok(None), |row| counted(svc, &row))
+}
+
 pub(crate) fn get(svc: &TaskService, task_id: &str, project_id: Option<&str>) -> Result<Option<TaskDetail>> {
     let Some(row) = get_task_row(svc, task_id)? else { return Ok(None) };
     if project_id.is_some_and(|p| !p.is_empty() && text(&row, "project_id").as_deref() != Some(p)) {
         return Ok(None);
     }
+    let Some(task) = counted(svc, &row)? else { return Ok(None) };
     let comments = rows(svc.db, "SELECT * FROM task_comments WHERE task_id = ? ORDER BY created_at ASC", &[&task_id])?;
-    let Some(task) = with_subtask_counts(svc, vec![row_to_task(svc, &row)?])?.into_iter().next() else { return Ok(None) };
     let mut senders = CommentSenders::default();
     let comments = comments
         .iter()
@@ -108,6 +116,10 @@ fn list_filter(svc: &TaskService, input: &ListTasksInput, project_id: Option<&st
         }
         f.clauses.push("status = ?".into());
         f.params.push(status.as_str().into());
+    }
+    if let Some(chip) = &input.dispatch_state {
+        f.clauses.push("dispatch_state = ?".into());
+        f.params.push(chip.as_str().into());
     }
     if let Some(ids) = &input.ids {
         if ids.is_empty() {

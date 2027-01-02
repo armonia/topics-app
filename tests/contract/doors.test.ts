@@ -19,7 +19,7 @@ describe("TLS and the tunnel ports", () => {
   let tunnelHttp = 0;
   beforeAll(async () => {
     [tunnel, tunnelHttp] = [await freeTcpPort(), await freeTcpPort()];
-    target = await startTarget({ tls: true, env: { TOPICS_TUNNEL_PORT: String(tunnel), TOPICS_TUNNEL_HTTP_PORT: String(tunnelHttp) } });
+    target = await startTarget({ lan: true, tls: true, env: { TOPICS_TUNNEL_PORT: String(tunnel), TOPICS_TUNNEL_HTTP_PORT: String(tunnelHttp) } });
   }, 120_000);
   afterAll(async () => { await target?.stop(); }, 60_000);
 
@@ -89,7 +89,7 @@ describe("TLS and the tunnel ports", () => {
 describe("Range on files", () => {
   let target: Target;
   beforeAll(async () => {
-    target = await startTarget();
+    target = await startTarget({ lan: true });
     const downloads = join(target.appDataDir, "media/browser/downloads");
     mkdirSync(downloads, { recursive: true });
     writeFileSync(join(target.appDataDir, "media/clip.mp4"), "0123456789".repeat(100));

@@ -110,6 +110,32 @@ impl Engine {
         Ok(all.into_iter().filter(|t| is_mirror_card(Some(t))).collect())
     }
 
+    /// A todo card whose chat is gone and whose attempts are spent: with work on it,
+    /// it is reviewed; with none, it waits for a person. True when the card moved.
+    fn hand_over_spent_binding(self: &Rc<Self>, task: &Task) -> bool {
+        let work = ["deliveryBranch", "priorBranch", "deliveryCommit"].iter().find_map(|key| text(task, key).filter(|v| !v.is_empty()));
+        let reason = match work {
+            Some(work) => format!("Il topic dell'agent precedente non esiste più e i tentativi sono finiti, ma c'è già del lavoro in {work}. Manca il controllo: guardalo e decidi se unirlo o rimandarlo."), // allow-italian: card thread text
+            None => "Il topic dell'agent precedente non esiste più, i tentativi sono finiti e non c'è nessuna consegna. Serve una persona: la card riparte solo se la rimetti in Todo.".to_string(), // allow-italian: card thread text
+        };
+        // With work the card stays put for the review move below; with none it leaves the queue.
+        let args = match work {
+            Some(_) => json!({ "taskId": task.id(), "requeue": false, "keepInTodo": true, "reason": reason }),
+            None => json!({ "taskId": task.id(), "requeue": false, "parkState": CHIP_BLOCKED, "reason": reason }),
+        };
+        if let Err(error) = self.release_and_emit(args, true) {
+            self.log_error(&format!("heal dead binding failed for {}", task.id()), &error);
+            return false;
+        }
+        if work.is_some() {
+            match self.ports.deliver_to_review_by_system(json!({ "taskId": task.id(), "reason": "", "cause": "retries_exhausted" })) {
+                Ok(delivered) => self.emit(&delivered),
+                Err(error) => self.log_error(&format!("deliverToReviewBySystem failed for {}", task.id()), &error),
+            }
+        }
+        true
+    }
+
     fn unblocked(self: &Rc<Self>, task: &Task) -> bool {
         self.ports.is_dispatch_blocked(task.id()).is_ok_and(|blocked| !blocked)
     }
@@ -166,11 +192,17 @@ impl Engine {
             }
         };
         let mut todos = list("list todo failed")?;
+        let retry_cap = settings.get("dispatchRetryCap").and_then(Value::as_f64).unwrap_or(f64::from(DEFAULT_RETRY_CAP));
         // A todo card still bound to a topic that is gone would never dispatch.
         let mut healed = false;
         for task in &todos {
             let Some(topic) = task.assigned_topic_id() else { continue };
             if self.ports.topic_exists(topic) != Some(false) {
+                continue;
+            }
+            if attempts_of(task) >= retry_cap {
+                // No attempt left: «it restarts» would be followed at once by «failed».
+                healed |= self.hand_over_spent_binding(task);
                 continue;
             }
             let args = json!({ "taskId": task.id(), "requeue": true, "reason": "Il topic dell'agent precedente non esiste più (ripulito): binding morto azzerato, il task riparte." }); // allow-italian: card thread text
@@ -198,7 +230,6 @@ impl Engine {
         if !over_cap.is_empty() {
             todos.retain(|t| !over_cap.iter().any(|id| id == t.id()));
         }
-        let retry_cap = settings.get("dispatchRetryCap").and_then(Value::as_f64).unwrap_or(f64::from(DEFAULT_RETRY_CAP));
         // A spent attempt budget never retries: say so on the card, once.
         let exhausted: Vec<Task> = todos.iter().filter(|t| ready(t) && attempts_of(t) >= retry_cap && t.dispatch_state() != Some(CHIP_FAILED)).cloned().collect();
         let mut told_exhausted = false;
@@ -566,6 +597,7 @@ mod tests {
     use std::cell::RefCell;
 
     use super::*;
+    use crate::fake::{with_engine, Fake};
 
     #[derive(Default)]
     struct Store(RefCell<Vec<(String, String)>>);
@@ -597,6 +629,19 @@ mod tests {
             36
         }
         fn log(&self, _message: &str, _error: Option<&str>) {}
+    }
+
+    /// @covers KANBAN-SPENT-CARD-01
+    #[test]
+    fn a_dead_binding_with_no_attempt_left_is_not_failed() {
+        with_engine(Fake::new(), |engine, fake| async move {
+            fake.add_card("work", "p", json!({ "assignedTopicId": "gone-1", "dispatchAttempts": 2, "priorBranch": "topics/halcyon-eve" }));
+            fake.add_card("empty", "p", json!({ "assignedTopicId": "gone-2", "dispatchAttempts": 2 }));
+            engine.tick("p").await;
+            let state = |id: &str| (fake.card(id)["status"].clone(), fake.card(id)["dispatchState"].clone());
+            assert_eq!(state("work").0, "review");
+            assert_eq!(state("empty"), (json!("backlog"), json!("blocked")));
+        });
     }
 
     #[test]

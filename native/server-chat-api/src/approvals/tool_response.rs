@@ -70,6 +70,9 @@ fn deliver_as_message<P: ToolResponsePorts>(ports: &P, late: &Late, answers: Val
         "rowId": late.row,
         "content": ports.answer_as_next_message(texts, &answers),
     }));
+    if let Some(asked) = &late.asked {
+        ports.answered_without_asker(&late.sk, asked);
+    }
 }
 
 /// A person's answer that names cards is their ok on them. Best effort.

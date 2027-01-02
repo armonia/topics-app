@@ -13,7 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::gh::{said, spawn};
-use super::merge_queue_ejection::{classify_ejection, failed_log, is_summary, pull_request_files, together, EjectionVerdict};
+use super::merge_queue_ejection::{classify_ejection, failed_log, pull_request_files, sums_up, together, EjectionVerdict};
 use super::merge_queue_graphql::{group_commit, parse, Jobs};
 use super::text::{encode_component, nullable, pattern};
 use crate::ports::{GithubJob, Got, Runner};
@@ -251,7 +251,7 @@ impl Reader<'_> {
         let EjectionVerdict::Own { job, step } = classify_ejection(jobs, None) else { return None };
         // The summary jobs name no test: their logs are not worth a download.
         let own = |j: &GithubJob| matches!(classify_ejection(std::slice::from_ref(j), None), EjectionVerdict::Own { .. });
-        let mut red: Vec<&GithubJob> = jobs.iter().filter(|j| j.conclusion.as_deref() == Some("failure") && !is_summary(&j.name) && own(j)).collect();
+        let mut red: Vec<&GithubJob> = jobs.iter().filter(|j| j.conclusion.as_deref() == Some("failure") && !sums_up(j) && own(j)).collect();
         if red.is_empty() {
             red.push(&job);
         }

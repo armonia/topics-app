@@ -1,22 +1,18 @@
 /**
- * board-cloud-card.spec.ts — a card that runs on «Cloud Claude» goes from todo
- * to review without a single agent process on this Mac.
+ * board-cloud-card.spec.ts — a card is sent to «Cloud Claude» from its page, and
+ * reads as such on the board.
  *
  * The cloud is a machine like a paired node: chosen in the card's "where it
- * runs" picker, read in the column as «su Cloud Claude», driven by the same
- * remote lane. What differs is the far end: a Claude Code cloud session, which
- * clones from origin, pushes its branch there and ends with a `result`. Here
- * that session is a fake (`helpers/fake-claude-cloud.ts`) that does the same
- * push on a local bare origin, so the bundle, the planted branch and the move
- * to review are the production path.
- *
- * The bar: the branch the session pushed is in THIS checkout, with the file it
- * wrote, and the card says where the session lives.
+ * runs" picker, read in the column as «su Cloud Claude». This spec is the part
+ * only a browser can see. What the machine then does with the card (session,
+ * branch on origin, bundle planted in the checkout, delivery comment, review)
+ * runs on the real server without a browser in
+ * `server-rs/tests/cloud_card_lane.rs`, so nothing is dispatched here:
+ * the dispatcher stays off and the sessions API points at a closed port.
  */
 import { openAddMenuItem } from "./helpers/add-menu";
 import { test } from "./fixtures/layout.fixture";
 import { expect, type Page } from "@playwright/test";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { projectRow } from "./helpers/project-row";
@@ -25,28 +21,21 @@ import { beat, didascalia } from "./helpers/evidence";
 import { E2E_BASE } from "./helpers/test-server";
 import { hermetic } from "./fixtures/hermetic";
 import { canonicalTmpRoot, removeTmpDir } from "./helpers/file-project";
-import { startFakeClaudeCloud, type FakeClaudeCloud } from "./helpers/fake-claude-cloud";
 import { VIDEO_ON } from "./video-evidence";
 import { boardIdFor, ensureBoardProject } from "./helpers/board-project";
 
 hermetic(test);
-// The video IS the proof of the bar: it is kept even when the test passes.
+// The video is the delivery clip: it is kept even when the test passes.
 test.use({ video: VIDEO_ON });
-test.describe.configure({ timeout: 150_000 });
-
 const BASE = E2E_BASE;
 const STAMP = Date.now();
 const ROOT = join(realpathSync(canonicalTmpRoot()), `e2e-cloud-${STAMP}`);
-const ORIGIN = join(ROOT, "origin.git");
 const PROJECT_PATH = join(ROOT, "e2e-cloud-progetto");
 const PROJECT_ID = boardIdFor(PROJECT_PATH);
 const CARD_TEXT = "Aggiungi il file CIAO.md con un saluto";
 const SUMMARY = "Aggiunto CIAO.md con il saluto, verificato con cat.";
 
-const git = (cwd: string, args: string[]) =>
-  execFileSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd, encoding: "utf8" }).trim();
-
-type TaskRow = { task: { status: string; machineId: string | null; dispatchState: string | null }; comments: Array<{ content: string; author: string }> };
+type TaskRow = { task: { machineId: string | null } };
 
 async function readTask(request: any, id: string): Promise<TaskRow> {
   const res = await request.get(`${BASE}/api/boards/${PROJECT_ID}/tasks/${id}`);
@@ -68,33 +57,22 @@ async function openProjectBoard(page: Page) {
   await expect(board).toBeVisible({ timeout: 10000 });
 }
 
-test("una card su «Cloud Claude» gira nel cloud e torna in review col suo ramo", async ({ page, request }) => {
+test("a card is sent to «Cloud Claude» from its page and reads as such in the column", async ({ page, request }) => {
   test.info().annotations.push({ type: "spec", description: "KANBAN-76" });
-  let cloud: FakeClaudeCloud | null = null;
   let topicId: string | null = null;
   let taskId: string | null = null;
   let cloudMachineId: string | null = null;
-  let original: { autoDispatch: boolean; dispatchUseWorktree: boolean } | null = null;
   try {
-    // The project: a checkout with an origin, like a GitHub repo.
-    mkdirSync(ROOT, { recursive: true });
-    git(ROOT, ["init", "--bare", "-q", "-b", "main", ORIGIN]);
-    git(ROOT, ["clone", "-q", ORIGIN, PROJECT_PATH]);
+    mkdirSync(PROJECT_PATH, { recursive: true });
     writeFileSync(join(PROJECT_PATH, "package.json"), JSON.stringify({ name: "e2e-cloud" }));
-    git(PROJECT_PATH, ["add", "."]);
-    git(PROJECT_PATH, ["commit", "-q", "-m", "base"]);
-    git(PROJECT_PATH, ["push", "-q", "origin", "main"]);
 
-    cloud = await startFakeClaudeCloud({ originPath: ORIGIN, file: { path: "CIAO.md", content: "ciao dal cloud\n" }, summary: SUMMARY, workMs: 4000 });
-    const armed = await request.post(`${BASE}/api/test/claude-cloud`, { data: { apiBase: cloud.baseUrl } });
+    const armed = await request.post(`${BASE}/api/test/claude-cloud`, { data: { apiBase: "http://127.0.0.1:9" } });
     expect(armed.ok(), await armed.text()).toBe(true);
     cloudMachineId = ((await armed.json()) as { machine: { id: string } }).machine.id;
 
     const registered = await request.post(`${BASE}/api/projects`, { data: { name: "e2e-cloud-progetto", path: PROJECT_PATH } });
     expect(registered.ok(), await registered.text()).toBe(true);
     topicId = (await createTopic(request, `E2E-Cloud-${STAMP}`, { projectPath: PROJECT_PATH })).id;
-    const settings = await request.get(`${BASE}/api/boards/${PROJECT_ID}/settings`);
-    original = await settings.json();
     await resetPaneStore(page.request, []);
     await resetProjectPanes(page.request, PROJECT_PATH);
     await seedProjectPane(page.request, PROJECT_PATH);
@@ -132,35 +110,19 @@ test("una card su «Cloud Claude» gira nel cloud e torna in review col suo ramo
     await didascalia(page, "Dalla colonna: «su Cloud Claude»");
     await beat(page, 1800);
 
-    // The go: queued and dispatcher on.
-    const go = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: { autoDispatch: true, dispatchUseWorktree: false } });
-    expect(go.ok(), await go.text()).toBe(true);
-    const queued = await request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, { data: { status: "todo" } });
-    expect(queued.ok(), await queued.text()).toBe(true);
-
-    await expect.poll(() => cloud!.sessions.length, { timeout: 45000, message: "il dispatcher ha aperto la sessione cloud" }).toBe(1);
-    const session = cloud.sessions[0]!;
-    expect(session.branch).toMatch(new RegExp(`^claude/card-${taskId.slice(0, 8)}-`));
-    expect(session.prompt).toContain(CARD_TEXT);
-    await expect.poll(async () => (await readTask(request, taskId!)).task.dispatchState, { timeout: 20000 }).toBe("working");
-    await didascalia(page, "La sessione lavora nel cloud: su questo Mac nessun agente");
-    await beat(page, 2000);
-
-    await expect.poll(async () => (await readTask(request, taskId!)).task.status, { timeout: 60000, message: "la card è tornata in review" }).toBe("review");
-    const done = await readTask(request, taskId);
-    const delivery = done.comments.find((c) => c.content.includes(`https://claude.ai/code/${session.id}`));
-    expect(delivery?.content).toContain(SUMMARY);
-
-    // The real proof: the session's branch is in THIS checkout, with the file it wrote.
-    expect(git(PROJECT_PATH, ["show", `${session.branch}:CIAO.md`])).toBe("ciao dal cloud");
+    // Delivered by the agent's own route, so the thread holds a real delivery row.
+    expect((await request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, { data: { status: "in_progress" } })).ok()).toBe(true);
+    const bound = await request.post(`${BASE}/api/test/tasks/${taskId}/bind-topic`, { data: { topicId } });
+    expect(bound.ok(), await bound.text()).toBe(true);
+    const delivered = await request.patch(`${BASE}/api/sessions/${encodeURIComponent(`topic:${topicId.slice(0, 8)}`)}/tasks/${taskId}`, { data: { status: "review", summary: SUMMARY } });
+    expect(delivered.ok(), await delivered.text()).toBe(true);
 
     await cardEl.getByText(CARD_TEXT).click();
     await expect(drawer).toBeVisible({ timeout: 10000 });
     await expect(drawer).toContainText(SUMMARY, { timeout: 15000 });
-    await didascalia(page, "In review, col riassunto della sessione e il suo ramo già qui");
+    await didascalia(page, "In review, col riassunto della consegna");
     await beat(page, 2600);
   } finally {
-    if (original) await request.patch(`${BASE}/api/boards/${PROJECT_ID}/settings`, { data: original }).catch(() => {});
     if (taskId) {
       await request.patch(`${BASE}/api/boards/${PROJECT_ID}/tasks/${taskId}`, { data: { machineId: null } }).catch(() => {});
       await deleteTask(request, PROJECT_ID, taskId).catch(() => {});
@@ -168,7 +130,6 @@ test("una card su «Cloud Claude» gira nel cloud e torna in review col suo ramo
     await request.post(`${BASE}/api/test/claude-cloud`, { data: { apiBase: null } }).catch(() => {});
     if (cloudMachineId) await request.delete(`${BASE}/api/machines/${cloudMachineId}`).catch(() => {});
     if (topicId) await deleteTopic(request, topicId).catch(() => {});
-    await cloud?.close();
     removeTmpDir(ROOT);
   }
 });

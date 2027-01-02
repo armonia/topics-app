@@ -74,6 +74,9 @@ const server = spawn("bash", [join(REPO_ROOT, "scripts", "start-test-server.sh")
     TOPICS_PUBLIC_DIR: bundleDir,
     // A card that changes the server has no program of its own here: see start-test-server.sh.
     TOPICS_PREVIEW_ANY_SERVER: "1",
+    // The server ends with whoever started this script, not with this script:
+    // `bun run` is a parent that can be killed alone, leaving the child alive.
+    TOPICS_TEST_SERVER_OWNER_PID: String(process.ppid),
   }),
 });
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => server.kill(sig));

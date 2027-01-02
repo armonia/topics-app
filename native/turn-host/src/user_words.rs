@@ -20,6 +20,8 @@ const PERSON_WORD_MAX: usize = 4_000;
 const PERSON_WORD_MIN: usize = 80;
 /// The line the loop writes to continue a reply cut by the output cap: a `user` message nobody typed.
 pub const MAX_TOKENS_RESUME_PROMPT: &str = "Output token limit hit. Resume directly, no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break the remaining work into smaller pieces.";
+/// What a turn whose connection dropped halfway through an answer tells the model.
+pub const DROPPED_RESUME_PROMPT: &str = "The connection dropped while you were writing. Everything you wrote before this message has already reached the reader: continue from its very next character, even in the middle of a word, without repeating any of it, with no apology and no recap. A tool call you were writing did not run: make it again if it is still needed.";
 /// `MACHINE_TEXT_PREFIXES` of `shared/prompt-number.ts`.
 const MACHINE_TEXT_PREFIXES: [&str; 6] = [
     "[Chat messages since your last reply",
@@ -207,7 +209,7 @@ pub fn words_in_history(removed: &[Value]) -> Vec<PersonWord> {
     removed
         .iter()
         .flat_map(user_texts)
-        .filter(|t| *t != MAX_TOKENS_RESUME_PROMPT && !MACHINE_TEXT_PREFIXES.iter().any(|p| t.starts_with(p)))
+        .filter(|t| ![MAX_TOKENS_RESUME_PROMPT, DROPPED_RESUME_PROMPT].contains(t) && !MACHINE_TEXT_PREFIXES.iter().any(|p| t.starts_with(p)))
         .map(|text| PersonWord { at: None, text: text.to_string(), files: Vec::new() })
         .collect()
 }
