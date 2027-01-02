@@ -46,6 +46,10 @@ pub(crate) fn ask_parked_children(svc: &TaskService, task_id: &str, by: Option<&
     if status == "todo" && (text(&row, "dispatch_state").as_deref() == Some("queued") || int(&row, "dispatch_attempts").unwrap_or(0) == 0) {
         return Ok(None);
     }
+    // So is one with a date: it starts again by itself, steps included.
+    if text(&row, "wake_at").is_some_and(|at| at > svc.ports.now()) {
+        return Ok(None);
+    }
     if !even_if_live && has_live_turn(&row) {
         return Ok(None);
     }
@@ -227,4 +231,35 @@ pub(crate) fn resolve_parked_children_quoted(
     let task = release(svc, &serde_json::json!({ "taskId": task_id, "requeue": true, "reason": note, "by": signature }))?;
     settle_review_approval(svc, task_id, "expired", signature, &ts, None);
     Ok(Some(ParkedResolution { task, children }))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::fake::FakePorts;
+    use crate::service::write::tests::database;
+    use crate::TaskService;
+
+    const NOW: &str = "2027-01-01T10:00:00.000Z";
+
+    /// A card worked once, then stopped with one open step; `wake_at` is the date it starts again.
+    fn asked(wake_at: &str) -> usize {
+        let db = database();
+        db.execute_batch(&format!(
+            "INSERT INTO projects (id, name, slug, path, created_at, updated_at) VALUES ('p', 'p', 'p', '/w/p', '{NOW}', '{NOW}');
+             INSERT INTO tasks (id, project_id, text, status, dispatch_attempts, in_progress_at, wake_at, created_at, updated_at) VALUES
+               ('parent', 'p', 'parent', 'backlog', 1, '{NOW}', {wake_at}, '{NOW}', '{NOW}'), ('step', 'p', 'step', 'todo', 0, NULL, NULL, '{NOW}', '{NOW}');
+             UPDATE tasks SET parent_task_id = 'parent' WHERE id = 'step';"
+        ))
+        .unwrap();
+        TaskService::new(&db, &FakePorts::at(NOW)).sweep_parked_children(None, &|_| true).unwrap().len()
+    }
+
+    /// @covers KANBAN-19
+    #[test]
+    fn a_stopped_card_asks_about_its_steps_unless_it_has_a_date() {
+        assert_eq!(asked("NULL"), 1);
+        assert_eq!(asked("'2027-01-01T22:15:00.000Z'"), 0);
+        // A date already gone promises nothing.
+        assert_eq!(asked("'2027-01-01T09:00:00.000Z'"), 1);
+    }
 }

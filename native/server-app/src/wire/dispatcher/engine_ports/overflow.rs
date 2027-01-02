@@ -186,9 +186,11 @@ impl OverflowPorts for DispatcherHost {
     fn overflow_note(&self, machine_name: &str) -> String {
         overflow_note_immediate(machine_name)
     }
+    /// Asked only about this machine: a node is judged by its report (`Nodes`).
     fn missing_capabilities(&self, caps: &Value, requires: &[String]) -> Vec<String> {
         let caps: Option<capabilities::MachineCapabilities> = serde_json::from_value(caps.clone()).ok();
-        capabilities::missing_capabilities(caps.as_ref(), requires)
+        let home = topics_server_core::dirs::home();
+        capabilities::missing_here(caps.as_ref(), requires, &|name| capabilities::command_here(name, &home))
     }
     fn capability_wait_reason(&self, missing: &[String], holder: Option<&str>) -> String {
         capabilities::capability_wait_reason(missing, holder)

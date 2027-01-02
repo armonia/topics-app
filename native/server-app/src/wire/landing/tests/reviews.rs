@@ -418,7 +418,8 @@ async fn a_scheduled_pass_clears_a_green_card_and_lands_it() {
 async fn a_scheduled_reject_goes_back_to_the_agent_with_the_reason() {
     let rig = Rig::new("scheduled-reject", &[judged("reject", "why", "it counts cards in review as taking places")]).scheduled();
 
-    rig.swept_until(|rig| status_of_card(&rig.app) != "review").await;
+    // Written after the card has moved: waiting for the move alone, it was read too early 13 times in 40 on a busy machine.
+    rig.swept_until(|rig| rig.one("SELECT MAX(outcome) FROM scheduled_review_outcomes").is_some()).await;
 
     assert!(["in_progress", "todo"].contains(&status_of_card(&rig.app).as_str()));
     assert!(rig.thread().contains("taking places"), "{}", rig.thread());
