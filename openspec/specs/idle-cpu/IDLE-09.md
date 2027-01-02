@@ -20,6 +20,8 @@ is back in view; what follows the live channel SHALL go on. It SHALL take a new
 version of the client by itself, as a hidden one does, but never while an agent
 uses a page of the window or left text typed in it: then it SHALL show the notice,
 and reload when that page is no longer in use, if the window is still out of view.
+A page in a pane is in use while the turn of its chat goes on or stands on a
+permission, and not once that turn is over and waits to be read.
 
 NOT covered: a window closed with its red button, hidden with Cmd+H or minimised
 is suspended by WebKit all the same, hold or not. That needs a change in the
