@@ -100,6 +100,7 @@ fn window(object: &Object, window_id: String, topic_ids: Vec<String>) -> Option<
         detached: optional(object, "detached", Value::as_bool)?,
         space_id: optional(object, "spaceId", string)?,
         topic_ids,
+        shown_topic_ids: optional(object, "shownTopicIds", strings)?,
         focused_topic_id: optional(object, "focusedTopicId", string)?,
         tabs: optional(object, "tabs", tabs)?,
     })

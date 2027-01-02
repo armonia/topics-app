@@ -106,6 +106,10 @@ pub struct CloseState {
     /// The cards it opened and left to the board: nothing it waits for.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub handed_cards: Vec<String>,
+    /// On a closable chat: the cards among those that still need it, so it does not
+    /// archive itself.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kept_by: Vec<CloseWait>,
 }
 
 /// What the agent declared at the end of its work, as stored.
@@ -119,12 +123,13 @@ pub struct Declaration {
     pub owner_ruling: Option<(Ruling, f64)>,
 }
 
-/// A wait read from a table. `parked`: a backlog card, which an explicit
-/// "it can be closed" outranks.
+/// A wait read from a table. `parked` (a backlog card) and `carries_itself` (a card
+/// with a column, a description and a bar) are outranked by an explicit "it can be closed".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pending {
     pub wait: CloseWait,
     pub parked: bool,
+    pub carries_itself: bool,
 }
 
 /// What the last assistant messages say, their waits resolved by the reader.
@@ -149,6 +154,8 @@ pub struct CloseFacts<'a> {
     pub pending: Vec<Pending>,
     /// Keys of the pull requests ended and of the cards done.
     pub settled: &'a HashSet<String>,
+    /// Keys of the open cards that carry their own work (SQL `CARRIES_ITSELF`).
+    pub carried: &'a HashSet<String>,
     pub now: i64,
 }
 
@@ -158,6 +165,8 @@ pub struct Verdict {
     pub waits: Vec<CloseWait>,
     /// Somebody said the chat can go, and nothing newer took it back.
     pub explicit: bool,
+    /// The declaration is what says so: closable, or waiting only for carried cards.
+    pub declared: bool,
 }
 
 /// Does this wait end by itself, and has it?
@@ -169,9 +178,11 @@ fn is_settled(wait: &CloseWait, settled: &HashSet<String>, now: i64) -> bool {
     }
 }
 
-/// - A fact in the tables always counts, except a parked card against a closing
-///   statement.
-/// - A declared wait leaves only by settling; once the person has written, a
+/// - A fact in the tables always counts, except two kinds of card against a closing
+///   statement: a parked one and one that carries its own work.
+/// - A declared wait on a card that carries its own work holds nothing: with no
+///   other declared wait left, the declaration says the chat can go.
+/// - Any other declared wait leaves only by settling; once the person has written, a
 ///   closing statement also ends the declared waits nobody can check.
 /// - "It can be closed" holds only while nothing but the end-of-work turn
 ///   follows it, the last turn ended well and no question is left.
@@ -179,11 +190,16 @@ fn is_settled(wait: &CloseWait, settled: &HashSet<String>, now: i64) -> bool {
 pub fn close_verdict(facts: CloseFacts) -> Verdict {
     let CloseFacts { declaration, text, .. } = &facts;
     let wrote = text.stands && !text.questions && text.verdict == Some(Said::Closable);
-    let declared = declaration.is_some_and(|d| d.closable) && facts.declaration_stands && !text.questions;
+    let carried = |w: &CloseWait| w.kind == WaitKind::Card && facts.carried.contains(&w.key);
+    // Waiting, but only for what comes from a card by itself (the rest is over already).
+    let released = declaration.filter(|d| !d.closable).is_some_and(|d| {
+        d.waits.iter().any(carried) && d.waits.iter().all(|w| carried(w) || (w.checkable() && is_settled(w, facts.settled, facts.now)))
+    });
+    let declared = (declaration.is_some_and(|d| d.closable) || released) && facts.declaration_stands && !text.questions;
     let mut said: Vec<CloseWait> = Vec::new();
     let mut stated: Vec<&CloseWait> = Vec::new();
     if let Some(d) = declaration.filter(|d| !d.closable) {
-        said.extend(d.waits.iter().filter(|w| !(facts.person_wrote_since && wrote) || w.checkable()).cloned());
+        said.extend(d.waits.iter().filter(|w| !carried(w) && (!(facts.person_wrote_since && wrote) || w.checkable())).cloned());
         if facts.declaration_stands {
             stated.extend(&d.waits);
         }
@@ -211,8 +227,8 @@ pub fn close_verdict(facts: CloseFacts) -> Verdict {
 
     let explicit = (wrote || declared) && !keeps_open;
     let mut waits: Vec<CloseWait> = Vec::new();
-    for Pending { wait, parked } in &facts.pending {
-        if *parked && explicit {
+    for Pending { wait, parked, carries_itself } in &facts.pending {
+        if (*parked || *carries_itself) && explicit {
             continue;
         }
         match waits.iter_mut().find(|w| w.key == wait.key) {
@@ -234,5 +250,5 @@ pub fn close_verdict(facts: CloseFacts) -> Verdict {
     } else {
         Phase::Undeclared
     };
-    Verdict { phase, waits, explicit }
+    Verdict { phase, waits, explicit, declared }
 }

@@ -10,7 +10,7 @@ use topics_server_core::js::{iso_time, stringify};
 use topics_server_core::rusqlite::{self, Connection};
 
 use super::declaration::CloseRefused;
-use super::reader::{handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, ExternalWait, OpenCards, OpenTopic, ParentChat};
+use super::reader::{card_wait, handed_cards, read_declarations, read_followed, read_open_cards, read_open_topics, read_owner_names, read_pending, read_settled, resolve_text_waits, CardRow, ExternalWait, OpenCards, OpenTopic, ParentChat};
 use super::ruling::{Ruling, Unruled};
 use super::tail::{agent_spoke_last, follow_up_done, owner_wrote_after, person_wrote_after, read_tail, ChatTail};
 use super::verdict::{close_verdict, CloseFacts, CloseState, CloseWait, Declaration, HandoffOffer, Pending, Phase, TextFacts, Verdict, WaitKind};
@@ -26,7 +26,8 @@ const FOLLOW_UP_GRACE_MS: i64 = 120_000;
 /// announces: it is read again this often, for as long as that write is tried.
 const UNSETTLED_AGAIN_MS: i64 = 2_000;
 const UNSETTLED_FOR_MS: i64 = 20 * 60_000;
-const CARD_FIELDS: [&str; 7] = ["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId"];
+const CARD_FIELDS: [&str; 11] =
+    ["status", "archived", "openerTopicId", "text", "topicId", "assignedTopicId", "parentTaskId", "description", "descriptionPreview", "bar", "dispatchState"];
 /// The frames after which the last words of a chat may be others.
 const MESSAGE_FRAMES: [&str; 4] = ["message:new", "stream:end", "stream:error", "topic:created"];
 /// `local-wait:changed` stands for the `schedule()` Bun calls beside that frame.
@@ -161,6 +162,12 @@ pub struct CloseStates {
     unruled: Vec<Unruled>,
 }
 
+/// The cards a chat left to the board that still need it, which keeps the automatic archive off.
+/// One in the backlog never held it, and one that carries its own work lives without it.
+fn still_needing<'a>(topic_id: &str, handed: &'a HashMap<&str, Vec<String>>, cards: &'a OpenCards) -> impl Iterator<Item = &'a CardRow> + 'a {
+    handed.get(topic_id).into_iter().flatten().filter_map(|id| cards.get(id)).filter(|c| c.status != "backlog" && !c.carries_itself)
+}
+
 /// The declaration as it reads; the one on record keeps its words.
 fn waits_on_parent(d: &Declaration, parent: &ParentChat) -> Declaration {
     let read = |w: &CloseWait| match w.kind {
@@ -277,6 +284,7 @@ impl CloseStates {
         }
         let named = inputs.iter().flat_map(|i| i.waits.iter().chain(declarations.get(&i.topic.id).into_iter().flat_map(|d| &d.waits)));
         let settled = read_settled(db, named, &cards)?;
+        let carried = cards.carried();
 
         self.wake_at = again;
         let mut verdicts = IndexMap::new();
@@ -289,7 +297,7 @@ impl CloseStates {
             let answers = self.answers.entry(topic.id.clone()).or_default();
             let mut facts = pending.remove(&topic.id).unwrap_or_default();
             if let Some(asked) = (pass.asking)(&topic.id) {
-                facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false });
+                facts.push(Pending { wait: CloseWait::new("question:on-screen", WaitKind::Question, asked), parked: false, carries_itself: false });
             }
             let parent = followed.get(&topic.id);
             let names_a_person = declaration.is_some_and(|d| d.waits.iter().any(|w| w.kind == WaitKind::Person));
@@ -344,6 +352,7 @@ impl CloseStates {
                 cut_short: tail.cut_short,
                 pending: facts,
                 settled: &settled,
+                carried: &carried,
                 now: pass.now,
             });
             // The turn is over, it declared nothing since, and its words did not close the chat.
@@ -351,7 +360,7 @@ impl CloseStates {
                 let request: Vec<&str> = d.waits.iter().filter(|w| names_owner(w, &owners)).map(|w| w.label.as_str()).collect();
                 to_rule.push(Unruled { topic_id: topic.id.clone(), session_key: topic.session_key.clone(), declared_at: d.declared_at.clone(), wrote_at, request: request.join("\n") });
             }
-            let declared = declaration.filter(|d| d.closable && stands);
+            let declared = declaration.filter(|_| verdict.declared);
             let ended = verdict.explicit && verdict.phase == Phase::Closable;
             let followed = match if ended { (pass.hook)(topic) } else { ClosingHook::None } {
                 ClosingHook::None => true,
@@ -385,9 +394,7 @@ impl CloseStates {
                     followers.entry(wait.key.clone()).or_default().push(topic);
                 }
             }
-            // The automatic archive still keeps a chat whose card goes on; one in the backlog never held it.
-            let card_goes_on = handed.get(topic.id.as_str()).is_some_and(|ids| ids.iter().filter_map(|id| cards.get(id)).any(|c| c.status != "backlog"));
-            let archivable = ended && (declared.is_some() || tail.phrase_is_last) && followed && !card_goes_on;
+            let archivable = ended && (declared.is_some() || tail.phrase_is_last) && followed && still_needing(&topic.id, &handed, &cards).next().is_none();
             verdicts.insert(topic.id.clone(), TopicVerdict { archivable, verdict });
         }
 
@@ -397,12 +404,17 @@ impl CloseStates {
         for (id, TopicVerdict { verdict, .. }) in verdicts.iter().filter(|(id, _)| !board.contains_key(id.as_str())) {
             let handoff = if verdict.phase == Phase::Waiting { offer_of(id, &verdict.waits, &followers, &cards, &self.tails) } else { None };
             let follow_up = unfollowed.contains(id).then_some("missing");
+            let kept_by = match verdict.explicit && verdict.phase == Phase::Closable {
+                true => still_needing(id, &handed, &cards).map(card_wait).collect(),
+                false => Vec::new(),
+            };
             let state = CloseState {
                 phase: verdict.phase,
                 waits: verdict.waits.clone(),
                 follow_up,
                 handoff,
                 handed_cards: handed.get(id.as_str()).cloned().unwrap_or_default(),
+                kept_by,
             };
             states.insert(id.clone(), state);
         }
@@ -440,7 +452,7 @@ impl CloseStates {
     pub fn answer_for(&self, topic_id: &str) -> CloseState {
         self.published.get(topic_id).cloned().unwrap_or_else(|| {
             let known = self.verdicts.get(topic_id).map(|v| &v.verdict);
-            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None, handed_cards: Vec::new() }
+            CloseState { phase: known.map_or(Phase::Working, |v| v.phase), waits: known.map(|v| v.waits.clone()).unwrap_or_default(), follow_up: None, handoff: None, handed_cards: Vec::new(), kept_by: Vec::new() }
         })
     }
 

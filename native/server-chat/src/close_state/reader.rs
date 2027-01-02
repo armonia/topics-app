@@ -32,6 +32,8 @@ pub struct CardRow {
     pub parent: Option<String>,
     pub topic_id: Option<String>,
     pub assigned_topic_id: Option<String>,
+    /// Whoever works on it needs nothing from the chat that opened it (SQL `CARRIES_ITSELF`).
+    pub carries_itself: bool,
     pub created_at: String,
 }
 
@@ -45,6 +47,11 @@ pub struct OpenCards {
 impl OpenCards {
     pub fn get(&self, id: &str) -> Option<&CardRow> {
         self.by_id.get(id).map(|at| &self.list[*at])
+    }
+
+    /// The wait keys of the cards that carry their own work.
+    pub fn carried(&self) -> HashSet<String> {
+        self.list.iter().filter(|c| c.carries_itself).map(|c| card_wait_key(&c.id)).collect()
     }
 
     /// The chats a card not finished runs in: the board closes those.
@@ -102,7 +109,15 @@ pub fn read_declarations(db: &Connection) -> rusqlite::Result<HashMap<String, De
     rows
 }
 
-const CARD_COLUMNS: &str = "id, text, status, COALESCE(origin_topic_id, created_by_topic_id), parent_task_id, topic_id, assigned_topic_id, created_at";
+/// Queued, planned, at work or in review, saying what to do and how it is known to
+/// be done: the card lives on its own. Without one of the two texts whoever works
+/// on it has only the chat to ask; a failed dispatch is waiting for somebody.
+const CARRIES_ITSELF: &str = "status IN ('todo', 'in_progress', 'review') AND COALESCE(dispatch_state, '') <> 'failed' \
+    AND trim(COALESCE(description, ''), ' ' || char(9, 10, 13)) <> '' AND trim(COALESCE(bar, ''), ' ' || char(9, 10, 13)) <> ''";
+
+fn card_columns() -> String {
+    format!("id, text, status, COALESCE(origin_topic_id, created_by_topic_id), parent_task_id, topic_id, assigned_topic_id, created_at, ({CARRIES_ITSELF})")
+}
 
 fn card_of(r: &Row) -> rusqlite::Result<CardRow> {
     Ok(CardRow {
@@ -114,12 +129,13 @@ fn card_of(r: &Row) -> rusqlite::Result<CardRow> {
         topic_id: r.get(5)?,
         assigned_topic_id: r.get(6)?,
         created_at: r.get::<_, Option<String>>(7)?.unwrap_or_default(),
+        carries_itself: r.get::<_, Option<bool>>(8)?.unwrap_or(false),
     })
 }
 
 /// The `+` keeps the planner on the status index: the few open ones, not every card kept.
 pub fn read_open_cards(db: &Connection) -> rusqlite::Result<OpenCards> {
-    let sql = format!("SELECT {CARD_COLUMNS} FROM tasks WHERE +archived = 0 AND status IN ('backlog', 'todo', 'in_progress', 'review')");
+    let sql = format!("SELECT {} FROM tasks WHERE +archived = 0 AND status IN ('backlog', 'todo', 'in_progress', 'review')", card_columns());
     let list = db.prepare_cached(&sql)?.query_map([], card_of)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let by_id = list.iter().enumerate().map(|(at, c)| (c.id.clone(), at)).collect();
     Ok(OpenCards { list, by_id })
@@ -127,13 +143,13 @@ pub fn read_open_cards(db: &Connection) -> rusqlite::Result<OpenCards> {
 
 /// The card an id names, whole or by its first 8 characters, only when it can be no other.
 pub fn find_card(db: &Connection, id: &str) -> rusqlite::Result<Option<CardRow>> {
-    let exact = db.prepare_cached(&format!("SELECT {CARD_COLUMNS} FROM tasks WHERE id = ?"))?.query_row([id], card_of).optional()?;
+    let exact = db.prepare_cached(&format!("SELECT {} FROM tasks WHERE id = ?", card_columns()))?.query_row([id], card_of).optional()?;
     if exact.is_some() || !(8..=35).contains(&id.len()) || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return Ok(exact);
     }
     let low = id.to_lowercase();
     let mut list = db
-        .prepare_cached(&format!("SELECT {CARD_COLUMNS} FROM tasks WHERE id >= ? AND id < ? LIMIT 2"))?
+        .prepare_cached(&format!("SELECT {} FROM tasks WHERE id >= ? AND id < ? LIMIT 2", card_columns()))?
         .query_map([&low, &format!("{low}g")], card_of)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(if list.len() == 1 { list.pop() } else { None })
@@ -209,9 +225,9 @@ pub fn read_pending(
 ) -> rusqlite::Result<HashMap<String, Vec<Pending>>> {
     let mut out: HashMap<String, Vec<Pending>> = topics.iter().map(|t| (t.id.clone(), Vec::new())).collect();
     let by_session: HashMap<&str, &str> = topics.iter().map(|t| (t.session_key.as_str(), t.id.as_str())).collect();
-    let mut add = |topic: Option<&str>, wait: CloseWait, parked: bool| {
+    let mut add = |topic: Option<&str>, wait: CloseWait, parked: bool, carries_itself: bool| {
         if let Some(list) = topic.and_then(|t| out.get_mut(t)) {
-            list.push(Pending { wait, parked });
+            list.push(Pending { wait, parked, carries_itself });
         }
     };
     let session = |key: &str| by_session.get(key).copied();
@@ -220,7 +236,7 @@ pub fn read_pending(
     let mut prs = db.prepare_cached("SELECT session_key, repo, pr_number FROM pr_waits WHERE (state = 'open' AND expires_at > ?) OR wake_state = 'pending'")?;
     for row in prs.query_map([now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))? {
         let (key, repo, number) = row?;
-        add(session(&key), CloseWait::pr(&repo, number), false);
+        add(session(&key), CloseWait::pr(&repo, number), false, false);
     }
     for card in &cards.list {
         // A step whose parent the same chat opened is that card's checklist, not a second wait.
@@ -230,10 +246,10 @@ pub fn read_pending(
         if card.opener.as_deref().and_then(|o| handed.get(o)).is_some_and(|ids| ids.contains(&card.id)) {
             continue;
         }
-        add(card.opener.as_deref(), card_wait(card), card.status == "backlog");
+        add(card.opener.as_deref(), card_wait(card), card.status == "backlog", card.carries_itself);
     }
     for (topic, card) in cards.chats() {
-        add(Some(topic), card_wait(card), false);
+        add(Some(topic), card_wait(card), false, false);
     }
     for (sql, prefix, kind) in [
         ("SELECT id, topic_id, question FROM open_questions WHERE status = 'open'", "question", WaitKind::Question),
@@ -242,11 +258,11 @@ pub fn read_pending(
         let mut query = db.prepare_cached(sql)?;
         for row in query.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, String>(2)?)))? {
             let (id, topic, label) = row?;
-            add(topic.as_deref(), CloseWait::new(format!("{prefix}:{id}"), kind, label), false);
+            add(topic.as_deref(), CloseWait::new(format!("{prefix}:{id}"), kind, label), false, false);
         }
     }
     for wait in external {
-        add(session(&wait.session_key), CloseWait::new(wait.id, wait.kind, wait.label), false);
+        add(session(&wait.session_key), CloseWait::new(wait.id, wait.kind, wait.label), false, false);
     }
     Ok(out)
 }

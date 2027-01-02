@@ -139,6 +139,16 @@ fn a_sub_agents_chat_refuses_other_agents() {
     assert_eq!((status, body["code"].as_str()), (409, Some("subagent_chat")));
 }
 
+/// @covers TOPIC-DONE-01
+#[test]
+fn a_person_writing_into_a_chat_the_sweep_closed_reopens_it() {
+    let closed = json!({ "topic": { "id": "t1", "sessionKey": "topic:t1", "provider": "topics", "archived": true }, "autoArchived": true });
+    assert!(names(&run(closed.clone(), say("one more thing")).1).contains(&"reopen".to_string()));
+    let mut by_agent = say("a report");
+    by_agent["fromAgent"] = true.into();
+    assert!(!names(&run(closed, by_agent).1).contains(&"reopen".to_string()), "nobody else brings it back");
+}
+
 #[test]
 fn owed_answers_go_first_and_return_when_the_turn_does_not_start() {
     let owed = json!({ "relay": true, "owed": { "answers": [{ "content": "yes" }] } });

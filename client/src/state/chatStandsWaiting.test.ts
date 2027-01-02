@@ -29,6 +29,10 @@ describe('a chat that waits', () => {
     expect(saidOf(tr as never, 'it', undefined, null, { ...none, commands: 1 }, [])?.fact).toBe('working');
     expect(saidOf(tr as never, 'it', verdict({ kind: 'question' }), null, none, [])?.fact).toBe('needs-you');
     // The person of the app by name is asked; a colleague or another chat is waited for.
+    // Finished and kept by a card it left to the board: the row names the card (CHAT-CLOSE-02).
+    const card = { key: 'card:1', kind: 'card' as const, label: 'Prezzi' };
+    const kept = saidOf(tr as never, 'it', { phase: 'closable', waits: [], handoff: null, keptBy: [card] }, null, none, []);
+    expect([kept?.kind, kept?.text, kept?.links]).toEqual(['finished', 'chat.standing.finishedKept', [card]]);
     const person = (label: string) => saidOf(tr as never, 'it', verdict({ kind: 'person', label }), 'Attilio Cianci', none, []);
     expect([person('Attilio: sì alla mail')?.fact, person('Attilio: sì alla mail')?.text]).toEqual(['needs-you', 'chat.standing.asksYou sì alla mail']);
     expect([person('Laura: il girato')?.fact, person('chat madre: il via, dopo Attilio')?.fact, person('Attilione: x')?.fact]).toEqual(['waiting', 'waiting', 'waiting']);

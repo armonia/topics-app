@@ -1180,6 +1180,11 @@ impl AttentionStore {
         }
     }
 
+    /// What a window said it has in front, and whether it is awake. A guest's is never kept.
+    pub fn socket_focus(&self, socket: &str) -> Option<&Focus> {
+        self.focus.get(socket)
+    }
+
     /// The `focus` frame of a socket; a guest's does not count.
     pub fn set_socket_focus(&mut self, socket: &str, focus: Option<Focus>, guest: bool) {
         if guest {

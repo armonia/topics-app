@@ -20,6 +20,8 @@ pub struct Window {
     pub detached: Option<bool>,
     pub space_id: Option<String>,
     pub topic_ids: Vec<String>,
+    /// The chats with a box in the layout; a client that does not say leaves every tab as shown.
+    pub shown_topic_ids: Option<Vec<String>>,
     pub focused_topic_id: Option<String>,
     pub tabs: Option<Vec<Tab>>,
 }
@@ -73,7 +75,7 @@ mod tests {
     use super::*;
 
     fn window(id: &str, label: Option<&str>) -> Window {
-        Window { window_id: id.into(), label: label.map(Into::into), detached: None, space_id: None, topic_ids: vec![], focused_topic_id: None, tabs: None }
+        Window { window_id: id.into(), label: label.map(Into::into), detached: None, space_id: None, topic_ids: vec![], shown_topic_ids: None, focused_topic_id: None, tabs: None }
     }
 
     fn ids(sockets: &[(&str, Window)]) -> Vec<String> {

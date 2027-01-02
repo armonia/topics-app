@@ -1016,7 +1016,7 @@ From the registry a chat row SHALL open in place on its own instructions and on 
 
 ### Requirement: TOPIC-DONE-01 - A chat that says it is done is archived
 
-A topic SHALL be archived like any other archive when all of these hold: its last message is an assistant reply untouched for 30 minutes; somebody SAID it is done, either with `declare_close_state` or with one of the phrases in `finishedSessionPhrases` (defaults built in, not negated) in that last message, and nothing took it back (CHAT-CLOSE-02: no person, no wake, no other hook's turn, no failed turn, no question after it); its close verdict is `closable`, so nothing is pending; no work of the session is alive and its todo list has nothing open; its own checkout, when it has one, holds no uncommitted work (a git that does not answer counts as unsaved; a chat in the shared project folder is not read, since a change there cannot be told to be its own); and, when `turn-end` hooks run on that chat, the end-of-work turn is on record after the statement and ended well. That turn is the one asked for by a hook its owner declared `endOfWork` (HOOKS-04): with `turn-end` hooks and none declared so, no chat SHALL be archived by itself. A missing end-of-work turn SHALL be shown beside the button, which it does not block. A chat that is merely quiet SHALL NOT be archived. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived, declared chats included.
+A topic SHALL be archived like any other archive when all of these hold: its last message is an assistant reply untouched for 30 minutes; somebody SAID it is done, either with `declare_close_state` or with one of the phrases in `finishedSessionPhrases` (defaults built in, not negated) in that last message, and nothing took it back (CHAT-CLOSE-02: no person, no wake, no other hook's turn, no failed turn, no question after it); its close verdict is `closable`, so nothing is pending (a card that carries its own work is not, CHAT-CLOSE-02); no card it left to the board is still going on without carrying its own work (one in the backlog never counts); no person has it on screen (an awake window with it in front or in a pane that has a box in the layout, never a tab behind another; the next pass tries again); no work of the session is alive and its todo list has nothing open; its own checkout, when it has one, holds no uncommitted work (a git that does not answer counts as unsaved; a chat in the shared project folder is not read, since a change there cannot be told to be its own); and, when `turn-end` hooks run on that chat, the end-of-work turn is on record after the statement and ended well. That turn is the one asked for by a hook its owner declared `endOfWork` (HOOKS-04): with `turn-end` hooks and none declared so, no chat SHALL be archived by itself. A missing end-of-work turn SHALL be shown beside the button, which it does not block. A chat that is merely quiet SHALL NOT be archived. With the setting unset the built-in defaults SHALL apply, and with `off` nothing SHALL be archived, declared chats included. A chat archived this way SHALL be reopened, where it was, when a person opens it or writes into it; the card it opened SHALL keep a link to it. A chat a person brought back from the archive SHALL NOT be archived by itself until it has a newer assistant reply. A chat that had a tab SHALL be listed, under its name, in the history of closed tabs, however it was archived by somebody other than the window.
 
 #### Scenario: Only the quiet finished chat is archived
 - **GIVEN** three open chats: one ended with the phrase 90 minutes ago, one where the user wrote after the phrase, one ended with it a minute ago
@@ -1039,6 +1039,25 @@ A topic SHALL be archived like any other archive when all of these hold: its las
 - **GIVEN** a chat declared closable an hour ago, after which a person wrote from a channel, a wake brought news, a turn died or a question was left
 - **WHEN** the sweep runs
 - **THEN** it SHALL NOT be archived
+
+#### Scenario: A person is looking
+- **GIVEN** a finished chat in front in an awake window
+- **WHEN** the sweep runs
+- **THEN** it SHALL stay open
+- **WHEN** the person puts something else in front and the sweep runs again
+- **THEN** it SHALL be archived
+
+#### Scenario: Written into after the sweep
+- **GIVEN** a chat the sweep archived
+- **WHEN** a person sends a message into it
+- **THEN** it SHALL be open again, with its tab, before the turn starts
+
+#### Scenario: Reopened to be read
+- **GIVEN** a chat the sweep archived
+- **WHEN** a person reopens it, reads it and goes elsewhere
+- **THEN** the sweep SHALL leave it open
+- **WHEN** a newer reply says again it can be closed and stays untouched for 30 minutes
+- **THEN** it SHALL be archived
 
 #### Scenario: Unsaved work in the chat's own checkout
 - **GIVEN** a finished chat whose own checkout holds an uncommitted file

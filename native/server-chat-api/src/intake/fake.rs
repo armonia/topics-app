@@ -65,6 +65,14 @@ impl FakePort {
 #[allow(unused_variables)]
 impl IntakePort for FakePort {
     fn is_internal(&self) -> bool { self.flag("internal") }
+    fn reopen_if_auto_archived(&self, topic: &Value) -> Option<Value> {
+        self.flag("autoArchived").then(|| {
+            self.record("reopen", topic["id"].clone());
+            let mut open = topic.clone();
+            open["archived"] = false.into();
+            open
+        })
+    }
     fn agent_auth_ok(&self) -> bool { self.flag("agentAuth") }
     fn request_identity(&self) -> Value { self.world["identity"].clone() }
     fn parse_sender(&self, raw: &Value) -> Option<Value> { if raw.is_null() { None } else { self.some("sender") } }

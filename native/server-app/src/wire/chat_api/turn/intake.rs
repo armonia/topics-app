@@ -137,6 +137,10 @@ impl IntakePort for Ports {
         self.db("permission policy", |db| Ok(crate::wire::chat_api::effective_policy(db, topic)))?
     }
 
+    fn reopen_if_auto_archived(&self, topic: &Value) -> Option<Value> {
+        around::reopen_auto_archived(self, topic["id"].as_str()?)
+    }
+
     fn is_internal(&self) -> bool {
         self.internal
     }

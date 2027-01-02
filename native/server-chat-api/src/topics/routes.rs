@@ -464,8 +464,7 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
         if archived {
             // The first retirement row wins (RETIRE-01): this road's reason goes in before the steps.
             ports.record_retirement(&id, &now, "bulk-archive");
-            // The same steps as a single archive. The flag and the unread are already written
-            // above, so it repeats neither write nor frame.
+            // The steps of a single archive; flag and unread are written above, not repeated.
             if let Some(error) = update::archive_with_checkpoints(ports, topic).purge_error.filter(|e| !e.is_empty()) {
                 failures.push(json!({ "topicId": id, "error": error }));
             }
@@ -473,6 +472,7 @@ pub fn bulk_archive(ports: &dyn TopicsPorts, req: &Request) -> Answer {
             ui_state::restore_topic_in_ui_state(ports, &id);
             ports.clear_retirement(&id);
             ports.set_topic_closed(&id, false);
+            ports.note_reopened(&id);
         }
     }
     // The project's own tabs and pin, after the chats' purge (PROJECT-16).

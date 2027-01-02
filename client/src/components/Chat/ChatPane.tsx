@@ -33,6 +33,7 @@ import { readPictureSize, sizesByPath, type PendingSize } from './attachmentSize
 import { dragLeftHost } from '../../lib/dragLeave';
 import { errMessage } from '../../lib/errMessage';
 import { BAND_OWN_PROPERTY, CHAT_NOTICE_PROPERTY, chatNoticeHeight } from '../../lib/selectionStyles';
+import { usePaneAlive } from '../../state/paneLiveness';
 import { sendFocusTopic } from '../../lib/focusMessaging';
 import { useMentionDraft } from '../../hooks/useMentionDraft';
 import { mentionsPresent } from '../../lib/mentionSearch';
@@ -99,7 +100,7 @@ import { useSessionFlagValue } from '../../state/sessionFlags';
 import { uploadImages, withAttachedFiles } from '../../lib/messageAttachments';
 import { loadDraftAttachments, saveDraftAttachments } from '../../state/draftAttachments';
 import { useServedFromCache } from '../../state/historyFromCache';
-import { holdTopic } from '../../state/topicSubscriptions';
+import { holdShownTopic, holdTopic } from '../../state/topicSubscriptions';
 import { FindBar } from '../Shared/FindBar';
 import { FindPaneContext, useFindPaneId } from '../../state/findRegistry';
 import { useChatFinder } from './useChatFinder';
@@ -587,6 +588,9 @@ function ChatPaneComponent({
   // Solo il ping di focus: l'azzeramento locale e la POST di lettura li fa
   // `sendWS`, e solo quando c'è davvero qualcosa di non letto.
   useEffect(() => { if (isFocused && topic.id) { sendFocusTopic(sendWS, topic.id); } }, [isFocused, topic.id, sendWS]);
+  // Said to the server only while this pane has a box: it does not close a chat under somebody's eyes.
+  const hasBox = usePaneAlive();
+  useEffect(() => (hasBox && topic.id ? holdShownTopic(topic.id) : undefined), [hasBox, topic.id]);
 
   // The AI names the chat after an answer, and looks once more when the talk has
   // gone on; the same call finds the project. Only when a turn ends in front of

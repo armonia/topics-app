@@ -47,6 +47,12 @@ pub trait IntakePort {
         matches!(topic["archived"], Value::Null | Value::Bool(false))
     }
 
+    /// A chat the automatic archive closed, brought back where it was because a
+    /// person wrote into it: the topic as it is now. One a person closed: `None`.
+    fn reopen_if_auto_archived(&self, _topic: &Value) -> Option<Value> {
+        None
+    }
+
     // the request
     fn is_internal(&self) -> bool;
     fn agent_auth_ok(&self) -> bool;
@@ -419,6 +425,8 @@ pub trait TopicsPorts: Send + Sync {
     /// wired with `topics::ui_state`.
     fn archive_topic_fully(&self, id: &str) -> ArchiveOutcome;
     fn reopen_topic_fully(&self, id: &str) -> Option<serde_json::Value>;
+    /// A person asked for this chat back: the automatic archive is told.
+    fn note_reopened(&self, _id: &str) {}
     /// Runs `rewrite` on every ui_state record in one immediate transaction,
     /// stores the changed ones with fresh `server_seq`, and returns them.
     fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String>;

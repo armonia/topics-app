@@ -106,7 +106,13 @@ export function saidOf(tr: Tr, locale: string, state: CloseState | null | undefi
     const key = w && STOPPED_WHY[w.kind];
     return { kind: 'stopped', fact: 'still', text: tr('chat.standing.stoppedFor', { why: !w ? tr('chat.standing.nobody') : key ? tr(key) : tr('chat.standing.why.waits', { what: waitText(w, tr, locale) }) }) };
   }
-  if (standing) return { kind: 'finished', fact: 'still', text: tr('chat.standing.finished') };
+  if (standing) {
+    // Finished, and still here: the cards that keep it from archiving itself are named.
+    const kept = state?.keptBy;
+    return kept?.length
+      ? { kind: 'finished', fact: 'still', text: tr('chat.standing.finishedKept'), links: kept }
+      : { kind: 'finished', fact: 'still', text: tr('chat.standing.finished') };
+  }
   // A wait that ran out with nothing else to say: the mail did not come.
   const lapsed = c.own.find((w) => w.expired);
   return lapsed ? { kind: 'onItsOwn', fact: 'waiting', text: lapsed.text, until: lapsed.until, names: 'own', still: true } : null;

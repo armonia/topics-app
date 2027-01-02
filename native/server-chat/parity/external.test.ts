@@ -572,10 +572,11 @@ describe("finished chats", () => {
     db.run("INSERT INTO messages VALUES ('k:carded', 'assistant', 'line', '2026-05-01T11:59:00Z', 2, NULL, ?)", ['[{"kind":"card-born"}]']);
     // Every chat but `held`: whether one may go is its close verdict, compared elsewhere.
     add("held", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
-    const archivable = ["done", "carded", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty"];
+    add("watched", [["assistant", say, "2026-05-01T09:00:00Z", 1]]);
+    const archivable = ["done", "carded", "fresh", "offset", "answered", "undated", "live", "archived", "fails", "empty", "watched"];
     for (const todoKey of ["k:todo", "k:bad", "k:done"]) {
       const bun = recorded.take("finished sweep");
-      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], fail: "fails", todoKey })).toEqual(bun);
+      expect(await rust("finishedSweep", { db: path, phrases: [say.slice(0, -1)], archivable, now, live: ["k:live"], watched: ["watched"], fail: "fails", todoKey })).toEqual(bun);
     }
   });
 });

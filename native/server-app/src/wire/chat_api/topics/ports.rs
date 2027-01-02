@@ -382,6 +382,12 @@ impl TopicsPorts for Ports<'_> {
             None
         })
     }
+    fn note_reopened(&self, id: &str) {
+        let (topic, at) = (id.to_string(), iso_time(self.now_ms()));
+        self.0.write(move |db| {
+            db.execute("INSERT OR REPLACE INTO topic_reopens (topic_id, reopened_at) VALUES (?, ?)", params![topic, at]).map(drop)
+        });
+    }
     fn rewrite_ui_state(&self, rewrite: &mut dyn FnMut(&str, &str) -> Option<String>) -> Result<Vec<UiStateRow>, String> {
         let rows: Vec<(String, String)> = self
             .0

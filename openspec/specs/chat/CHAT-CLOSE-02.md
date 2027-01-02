@@ -21,10 +21,23 @@ Sono fatti: turno aperto, lavoro in background, sotto-agenti e comandi; attese s
 (`pr_waits`); card aperte dalla chat e non `done`; domande appuntate; obiettivo attivo; attese
 di mail; lavori programmati che tornano nella chat; l'ultimo messaggio della persona rimasto
 senza risposta. Un fatto pendente SHALL valere più di qualunque frase o dichiarazione, con
-due eccezioni: una card ferma in `backlog` non trattiene una chat dichiarata chiudibile, e una card
-aperta PRIMA di una dichiarazione `closable` è lasciata alla board (`handedCards`): in qualunque stato
-NON SHALL trattenere la chat, nemmeno quando la dichiarazione decade perché la persona scrive. Torna
-un'attesa solo con una dichiarazione nuova; una card aperta dopo, o nominata, trattiene.
+tre eccezioni:
+- una card ferma in `backlog` non trattiene una chat dichiarata chiudibile;
+- una card che vive per conto suo, cioè in `todo` (in coda o in calendario), `in_progress` o `review`,
+  con descrizione e barra, e il cui lancio non è fallito, non trattiene una chat dichiarata chiudibile
+  (con lo strumento o a parole), anche se aperta dopo la dichiarazione: l'esito arriva dalla card. Vale
+  anche per un'attesa dichiarata (`waiting`) su una card così, aperta da questa chat o da un'altra: se
+  non resta altra attesa dichiarata (se non già sciolta) la dichiarazione vale come «si può chiudere».
+  Una frase «non chiudere» scritta nel messaggio continua invece a valere;
+- una card aperta PRIMA di una dichiarazione `closable` è lasciata alla board (`handedCards`): in
+  qualunque stato NON SHALL trattenere la chat, nemmeno quando la dichiarazione decade perché la persona
+  scrive. Torna un'attesa solo con una dichiarazione nuova. L'archiviazione automatica (TOPIC-DONE-01)
+  resta però ferma finché va avanti una di quelle card che non vive per conto suo, e la riga della chat
+  la nomina (`keptBy`) accanto al tasto «Archivia».
+
+Una card che non vive per conto suo e non è lasciata alla board (senza descrizione o senza barra, fallita,
+aperta dopo o nominata in un'attesa), o che è lavorata nella chat stessa, SHALL trattenerla, e la riga la
+nomina.
 
 La domanda con cui un sotto-agente chiude un turno chiesto da un agente, con la chat madre aperta, va a
 quell'agente e NON SHALL risultare un'attesa sulla persona. Lo restano una domanda appuntata, un permesso
@@ -120,3 +133,18 @@ finita non ha stato: la chiude la board.
 - **GIVEN** una chat che ha dichiarato di aspettare una persona
 - **WHEN** passano quaranta giorni senza altri messaggi
 - **THEN** lo stato è ancora `waiting`
+
+#### Scenario: La card pianificata che vive per conto suo
+- **GIVEN** una chat dichiarata chiudibile la cui sola attesa è una card da lei creata, in calendario, con descrizione e barra
+- **THEN** lo stato è `closable` e la chat si archivia da sola (TOPIC-DONE-01), la card resta com'era e porta il collegamento alla chat
+- **WHEN** alla card manca la barra ed è aperta dopo la dichiarazione
+- **THEN** lo stato è `waiting` e nomina la card
+- **WHEN** è aperta prima della dichiarazione
+- **THEN** lo stato è `closable`, la chat non si archivia da sola e la riga dice che resta aperta per quella card
+
+#### Scenario: L'attesa dichiarata su una card che vive per conto suo
+- **GIVEN** una chat che ha dichiarato di aspettare una card in calendario, con descrizione e barra
+- **THEN** lo stato è `closable` e la chat si archivia da sola (TOPIC-DONE-01)
+- **WHEN** ha dichiarato di aspettare anche una persona
+- **THEN** lo stato è `waiting` e nomina solo la persona
+

@@ -59,6 +59,18 @@ pub fn last_assistant_messages(db: &Connection) -> rusqlite::Result<Vec<Finished
     rows
 }
 
+/// The sessions a person brought back from the archive and that have not been
+/// answered since: the sweep leaves them open.
+pub fn reopened_and_not_answered_since(db: &Connection) -> rusqlite::Result<HashSet<String>> {
+    let mut query = db.prepare(
+        "SELECT t.session_key FROM topics t JOIN topic_reopens r ON r.topic_id = t.id
+          WHERE t.archived = 0 AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_key = t.session_key
+                AND m.role = 'assistant' AND julianday(m.timestamp) > julianday(r.reopened_at))",
+    )?;
+    let rows = query.query_map([], |r| Ok(r.get::<_, Option<String>>(0)?.unwrap_or_default()))?.collect();
+    rows
+}
+
 /// What the server knows of a session's live work, one probe per source.
 pub trait LiveProbes {
     fn turn_running(&self, session_key: &str) -> bool;
@@ -115,6 +127,8 @@ pub fn sweep_finished_sessions(
     archivable: &HashSet<String>,
     now: i64,
     is_live: &dyn Fn(&str) -> bool,
+    // A chat a person has on screen: nothing closes under their eyes, the next pass tries again.
+    is_watched: &dyn Fn(&str) -> bool,
     archive: &dyn Fn(&str) -> Result<(), String>,
     log: &dyn Fn(String),
 ) -> rusqlite::Result<Vec<String>> {
@@ -123,7 +137,7 @@ pub fn sweep_finished_sessions(
     }
     let candidates = last_assistant_messages(db)?;
     let picked: HashSet<String> = pick_finished(&candidates, archivable, now, FINISHED_IDLE_MS).into_iter().collect();
-    let ids: Vec<&String> = candidates.iter().filter(|c| picked.contains(&c.topic_id) && !is_live(&c.session_key)).map(|c| &c.topic_id).collect();
+    let ids: Vec<&String> = candidates.iter().filter(|c| picked.contains(&c.topic_id) && !is_live(&c.session_key) && !is_watched(&c.topic_id)).map(|c| &c.topic_id).collect();
     let mut done = Vec::new();
     for id in ids {
         match archive(id) {

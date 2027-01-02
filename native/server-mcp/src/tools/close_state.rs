@@ -140,6 +140,10 @@ fn answer(closable: bool, sent: &[Value], state: Option<&Value>) -> String {
     if phase == Some("closable") {
         return "Declared, but nothing you listed is still pending: the chat can be closed.".into();
     }
+    // Cards only, and none left while the turn runs: they are over, or each carries its own work.
+    if working && pending.is_empty() && sent.iter().all(|w| js::string(w, "kind") == Some("card")) {
+        return "Declared: nothing you listed holds this chat, it can be closed once this turn ends.".into();
+    }
     let waited = if pending.is_empty() { sent.iter().map(describe_declared).collect::<Vec<_>>().join(", ") } else { pending };
     format!("Declared: waiting for {waited}.{}", if working { " It shows once this turn ends." } else { "" })
 }

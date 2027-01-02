@@ -78,6 +78,12 @@ export interface CloseState {
   followUp?: "missing";
   /** The cards it opened and left to the board, by id: it declared it can be closed after opening them. */
   handedCards?: string[];
+  /**
+   * On a closable chat: the cards among `handedCards` that still need it (no
+   * description or bar, or a failed launch). The automatic archive waits for
+   * them; the button does not.
+   */
+  keptBy?: CloseWait[];
 }
 
 /** WS `close-state:updated`: the whole verdict of one chat, null when it has none (archived, or run by a card). */

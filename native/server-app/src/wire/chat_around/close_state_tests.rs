@@ -6,7 +6,7 @@ use axum::http::{Method, Request};
 use tower::ServiceExt;
 use topics_server_chat::close_state::ruling::Ruling;
 use topics_server_chat::close_state::verdict::Phase;
-use topics_server_chat::external::finished_session_archive::{sweep_finished_sessions, FINISHED_IDLE_MS};
+use topics_server_chat::external::finished_session_archive::{reopened_and_not_answered_since, sweep_finished_sessions, FINISHED_IDLE_MS};
 use topics_server_core::js::iso_time;
 use topics_server_core::Caller;
 use topics_server_providers::{Capability, ChatMessage, CompletionOptions, CompletionResult, Handler, Provider, ProviderError, SendOptions, SendOutcome};
@@ -106,7 +106,7 @@ impl World {
         self.now += FINISHED_IDLE_MS + 60_000;
         self.pass();
         let (archivable, now) = (self.states.archivable(), self.now);
-        self.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| Ok(()), &|_| {})).unwrap()
+        self.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| false, &|_| Ok(()), &|_| {})).unwrap()
     }
 }
 
@@ -320,7 +320,9 @@ async fn a_card_left_to_the_board_holds_nobody_even_after_the_person_writes() {
     assert_eq!(kinds(&w.of("a")), ["card"], "opened and nothing declared: the chat follows it");
     w.now += 1_000;
     w.declare("a", json!({ "state": "closable", "reason": "the check is on its card" })).unwrap();
-    assert_eq!(w.of("a"), json!({ "phase": "closable", "waits": [], "handoff": null, "handedCards": ["check"] }));
+    // It has no description nor bar, so it still needs the chat: the row can name it.
+    let kept = json!([{ "key": "card:check", "kind": "card", "label": "Card check", "taskId": "check" }]);
+    assert_eq!(w.of("a"), json!({ "phase": "closable", "waits": [], "handoff": null, "handedCards": ["check"], "keptBy": kept }));
     assert!(!w.states.archivable().contains("a"), "the button, not the automatic archive, while its card goes on");
     w.run("UPDATE tasks SET status = 'backlog'", []);
     w.pass();
@@ -574,4 +576,120 @@ async fn the_routes_answer_as_bun() {
     assert_eq!(call(Method::PUT, "/api/sessions/none/close-state", json!({ "state": "closable" })).await, (404, json!({ "error": "no open chat for this id", "code": "not_found" })));
     assert_eq!(call(Method::POST, "/api/topics/a/close-handoff", json!({})).await, (400, json!({ "error": "toTopicId required", "code": "invalid" })));
     assert_eq!(call(Method::DELETE, "/api/topics/a/close-handoff/none", json!({})).await, (404, json!({ "error": "no such hand-over", "code": "not_found" })));
+}
+
+/// The real case of 31/12: the chat had declared a wait on the card it planned.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_wait_on_a_card_that_carries_its_own_work_does_not_hold_the_chat() {
+    let mut w = World::new("declared-carried");
+    w.card("0b8c1f2a-0000-4222-8333-000000000001", None, "todo");
+    w.card("0b8c1f2b-0000-4222-8333-000000000002", None, "todo");
+    w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card' WHERE id LIKE '0b8c1f2a%'", []);
+    let carried = json!({ "kind": "card", "task_id": "0b8c1f2a" });
+    let bare = json!({ "kind": "card", "task_id": "0b8c1f2b" });
+    let person = json!({ "kind": "person", "who": "the client" });
+    for (id, waits) in [("alone", json!([carried])), ("both", json!([carried, person])), ("bare", json!([bare]))] {
+        w.chat(id, &[("user", "x"), ("assistant", "Delivered, the measure is on its card.")]);
+        w.declare(id, json!({ "state": "waiting", "reason": "measure", "waits": waits })).unwrap();
+    }
+    assert_eq!(w.of("alone"), json!({ "phase": "closable", "waits": [], "handoff": null }));
+    assert_eq!((kinds(&w.of("both")), kinds(&w.of("bare"))), (vec!["person"], vec!["card"]));
+    assert_eq!(w.swept(), ["alone"]);
+}
+
+/// The card is opened before the declaration (left to the board) or after it: one that
+/// carries its own work holds the chat neither way.
+///
+/// @covers CHAT-CLOSE-02, TOPIC-DONE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_that_carries_its_own_work_does_not_hold_the_chat_that_opened_it() {
+    for before in [true, false] {
+        let mut w = World::new(if before { "carries-before" } else { "carries-after" });
+        for (id, status) in [("queued", "todo"), ("working", "in_progress"), ("delivered", "review"), ("nobar", "todo"), ("failed", "todo")] {
+            w.chat(id, &[("user", "Do it"), ("assistant", "Delivered.")]);
+            let open = |w: &World| {
+                w.card(&format!("c-{id}"), Some(id), status);
+                w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card' WHERE origin_topic_id = ?", [id]);
+            };
+            if before {
+                open(&w);
+            }
+            w.declare(id, json!({ "state": "closable", "reason": "delivered" })).unwrap();
+            if !before {
+                w.now += 1_000;
+                open(&w);
+            }
+        }
+        // Planned for a date, as in the real case.
+        w.run("UPDATE tasks SET scheduled_at = '2027-01-05T09:00:00Z', scheduled_by = 'assistant' WHERE id = 'c-queued'", []);
+        w.run("UPDATE tasks SET bar = ' ' WHERE id = 'c-nobar'", []);
+        w.run("UPDATE tasks SET dispatch_state = 'failed' WHERE id = 'c-failed'", []);
+        let card = |w: &World| {
+            let sql = "SELECT origin_topic_id || status || description || bar || scheduled_at || updated_at FROM tasks WHERE id = 'c-queued'";
+            w.app.ctx.db.read_blocking(|db| db.query_row(sql, [], |r| r.get::<_, String>(0))).unwrap()
+        };
+        let kept = card(&w);
+        assert_eq!(w.of("queued")["phase"], "closable");
+        assert!(kinds(&w.of("queued")).is_empty());
+        // A bare card opened after the declaration is named; one left to the board is not.
+        let bare = if before { vec![] } else { vec!["card"] };
+        assert_eq!((kinds(&w.of("nobar")), kinds(&w.of("failed"))), (bare.clone(), bare), "before: {before}");
+        // Left to the board, it is no wait; it is still said why the chat stays.
+        let named = if before { json!("c-nobar") } else { Value::Null };
+        assert_eq!(w.of("nobar")["keptBy"][0]["taskId"], named, "before: {before}");
+        assert_eq!(w.of("queued")["keptBy"], Value::Null);
+        let mut swept = w.swept();
+        swept.sort();
+        assert_eq!(swept, ["delivered", "queued", "working"], "before: {before}");
+        assert_eq!(card(&w), kept, "the card is untouched and still names its chat");
+    }
+}
+
+/// @covers CHAT-CLOSE-02, TOPIC-DONE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_question_an_agent_at_work_and_work_in_the_chat_keep_it_open() {
+    let mut w = World::new("keeps-open");
+    for id in ["asks", "busy", "own"] {
+        w.chat(id, &[("user", "Do it"), ("assistant", "Delivered.")]);
+        w.card(&format!("c-{id}"), Some(id), "todo");
+        w.declare(id, json!({ "state": "closable", "reason": "delivered" })).unwrap();
+    }
+    w.run("UPDATE tasks SET description = 'Measure it', bar = 'The number is on the card'", []);
+    w.run("INSERT INTO open_questions (id, topic_id, question, status, created_at) VALUES ('q', 'asks', 'Which account?', 'open', 'x')", []);
+    w.run("UPDATE tasks SET assigned_topic_id = 'own', status = 'in_progress' WHERE id = 'c-own'", []);
+    w.working.insert("busy".into());
+    assert_eq!(w.of("asks")["waits"][0]["label"], "Which account?");
+    assert_eq!(w.of("busy")["phase"], "working");
+    assert!(w.swept().is_empty());
+    w.working.clear();
+    assert_eq!(w.swept(), ["busy"], "archived once its agent is done");
+}
+
+/// @covers TOPIC-DONE-01
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_on_screen_is_not_archived_under_the_persons_eyes() {
+    let mut w = World::new("on-screen");
+    w.chat("a", &[("user", "x"), ("assistant", DONE)]);
+    w.now += FINISHED_IDLE_MS + 60_000;
+    w.pass();
+    let (archivable, now) = (w.states.archivable(), w.now);
+    let sweep = |watched: bool| {
+        w.app.ctx.db.read_blocking(|db| sweep_finished_sessions(db, &["x".into()], &archivable, now, &|_| false, &|_| watched, &|_| Ok(()), &|_| {})).unwrap()
+    };
+    assert!(sweep(true).is_empty());
+    assert_eq!(sweep(false), ["a"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_a_person_brought_back_waits_for_a_newer_reply() {
+    let mut w = World::new("reopened");
+    w.chat("a", &[("user", "x"), ("assistant", DONE)]);
+    assert_eq!(w.swept(), ["a"]);
+    let reopened = |w: &World| w.app.ctx.db.read_blocking(reopened_and_not_answered_since).unwrap();
+    assert!(reopened(&w).is_empty());
+    w.run("INSERT INTO topic_reopens (topic_id, reopened_at) VALUES ('a', ?)", [iso_time(w.now)]);
+    assert!(reopened(&w).contains("sk-a"), "opened only to be read: it stays");
+    w.now += 60_000;
+    w.say("a", "assistant", DONE, None, Some("done"));
+    assert!(reopened(&w).is_empty(), "answered since: the sweep may take it again");
 }
