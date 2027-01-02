@@ -1,0 +1,14 @@
+{
+  "runId": "53284634011",
+  "url": "https://github.com/armonia/topics-app/actions/runs/53284634011",
+  "sha": "15a001d2c78737ad45a657b405aeee66a8df7278",
+  "at": "2027-01-02T10:27:47Z",
+  "result": "failure",
+  "reds": [
+    {
+      "file": "pane-return-cls.spec.ts",
+      "line": 342,
+      "title": "a return does not move the dashboard (1440x900)"
+    }
+  ]
+}
