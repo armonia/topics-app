@@ -17,11 +17,11 @@ const contextMenu = read('..', 'Modals', 'ContextMenu.tsx');
 
 describe('global Kanban coordinator lifecycle', () => {
   test('keeps the durable coordinator outside every close, reopen, and project-window archive transition', () => {
-    expect(lifecycle).toContain('!resolvedTopic.isGlobalOrchestrator');
     expect(lifecycle).toContain('!t.isGlobalOrchestrator');
-    expect(lifecycle).toContain('!topicsRef.current[id]?.isGlobalOrchestrator');
+    // Every road that reopens a chat is one function, which never unarchives the coordinator.
+    expect(lifecycle).not.toMatch(/archiveTopic\([^)]*, false\)/);
+    expect(read('..', '..', 'hooks', 'useReopenChat.ts')).toContain("if (held && (!held.archived || held.isGlobalOrchestrator)) return { found: 'reopened' };");
     expect(lifecycle).toContain('!closingTopic.isGlobalOrchestrator');
-    expect(lifecycle).toContain('!topicsRef.current[pane.topicId]?.isGlobalOrchestrator');
   });
 
   test('removes only archive affordances while preserving normal topic controls', () => {

@@ -80,6 +80,7 @@ import { useTopicTask } from '../../state/taskSessions';
 import { ChangedFilesStrip } from './ChangedFilesStrip';
 import { PreviewButton } from './PreviewButton';
 import { UnsentStrip } from './UnsentStrip';
+import { ReopenStrip } from './ReopenStrip';
 import { selectLatestTodo } from './selectLatestTodo';
 import { useVoiceRecording } from './useVoiceRecording';
 import { useRefMirror } from '../../hooks/useRefMirror';
@@ -1271,6 +1272,7 @@ function ChatPaneComponent({
         {/* What this chat wrote and never reached the server: in flow, right
             above the composer that would send it again, never over it. */}
         <UnsentStrip sessionKey={topic.sessionKey} />
+        <ReopenStrip topicId={topic.id} />
         {commandAnswer && <CommandAnswerCard answer={commandAnswer} isMobile={isMobile} onDismiss={() => { if (commandAnswer.kind === 'running') compactWatchRef.current = null; setCommandAnswer(null); }} />}
         {sideQuestion.state && <SideQuestionPanel state={sideQuestion.state} onClose={sideQuestion.close} tr={tr} />}
         </div>

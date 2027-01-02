@@ -132,6 +132,9 @@ import { markTabPermanent, markTabRestored, restoreSlot, insertAtRestoreSlot } f
 import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
+import { useReopenChat } from './useReopenChat';
+import type { EnsureTopic, TopicAskOpts } from './useTopics';
+import { askedToOpen, forgetReopening, keepsItsTab, settleReopened } from '../state/reopenings';
 import { expandForPanes, initialExpanded, loadFolderChoices, rememberFolderChoice } from '../lib/projectFolderState';
 import { openFoldersAround } from '../lib/sidebarFoldersStore';
 import { projectItemKey } from '../../../shared/sidebar-folders';
@@ -281,13 +284,13 @@ export interface UsePanelLifecycleArgs {
   // 2-state model (open ⟺ non-archived): opening a chat unarchives it, the
   // explicit user-close of a chat tab archives it. Threaded in so both the
   // open and close funnels can keep tab-state and archived in lockstep.
-  archiveTopic: (topicId: string, archive: boolean) => Promise<boolean>;
+  archiveTopic: (topicId: string, archive: boolean, opts?: TopicAskOpts) => Promise<boolean>;
   // ONE topic the map does not have yet: the boot list is the LIVE topics
   // only, so a link, a board card or a notification can name a closed chat
   // before the archive has loaded. `reopen` unarchives it on the server
   // before it enters the map - the 2-state model's "open" for a topic the
   // open funnel could not see. See useTopics.ensureTopic.
-  ensureTopic: (topicId: string, opts?: { reopen?: boolean }) => Promise<Topic | null>;
+  ensureTopic: EnsureTopic;
   workspaceProjects: string[];
   // Terminal lifecycle (no setters cross seam)
   terminalSessions: TerminalSessionInfo[];
@@ -455,6 +458,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   const focusedPanelIdRef = useRefMirror(focusedPanelId);
   const openPanelsRef = useRefMirror(openPanels);
   const topicsRef = useRefMirror(topics);
+  const reopenChat = useReopenChat({ topicsRef, archiveTopic, ensureTopic });
   // Mirrored so the stable handleFocusPanel callback (deps: [openPanel]) can
   // read the current project paths + sessions when applying the broad-path
   // guard — without these it would close over the first render's values.
@@ -756,6 +760,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       const topicsChanged = topics !== prevTopicsForValidation.current;
       prevTopicsForValidation.current = topics;
       if (!panelsChanged && !topicsChanged) return;
+      const panelsBefore = prevOpenPanelsForValidation.current;
 
       const projectPanesToAdd: string[] = [];
       // paneId → projectPath, so we can register the pane ENTITY below before
@@ -771,6 +776,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       // setOpenPanels call below — so the removal lands in the store and
       // the outbound sync clears ui_state on the server too.
       const orphanTopicIdsToPurge: string[] = [];
+      let placed: PendingProjectFocus | null = null;
       const validPanels = openPanels.filter(id => {
         // An archived chat's browser tab restored from this window's saved
         // store: drop it and purge it, so it is not synced back (TOPIC-PURGE-01).
@@ -798,6 +804,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           return false;
         }
         if (topic.archived) {
+          // One the person is opening is archived until the server has reopened it.
+          if (keepsItsTab(topic)) return true;
           // Purged, not only filtered: REORDER_PANES cannot drop a pane, so one
           // left in the store comes back with every store change and is evicted
           // again, until React stops the app ("Maximum update depth exceeded").
@@ -818,10 +826,10 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
           if (!orphanTopicIdsToPurge.includes(id)) orphanTopicIdsToPurge.push(id);
           // A project tab the user closed (durable tombstone, pane not
           // registered) stays closed when a new chat appears in it: the chat
-          // shows in the sidebar. Every click route registers the pane first,
-          // which retracts the tombstone, so a click always reopens.
+          // shows in the sidebar. A chat the person asked for always reopens it.
           const paneState = usePaneStore.getState();
-          if (paneState.tombstones?.[paneId] && !paneState.panes[paneId]) return false;
+          if (askedToOpen(id)) placed = { projectPath: topic.projectPath!, topicId: id };
+          else if (paneState.tombstones?.[paneId] && !paneState.panes[paneId]) return false;
           projectPanePaths.set(paneId, topic.projectPath!);
           if (!projectPanesToAdd.includes(paneId)) projectPanesToAdd.push(paneId);
           return false;
@@ -835,6 +843,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       if (changed) {
         prevOpenPanelsForValidation.current = validPanels;
         setOpenPanels(validPanels);
+        // In front of its project even when the person has moved to another tab meanwhile.
+        if (placed) setPendingProjectFocus(placed);
         // Register the project pane ENTITIES before Effect B dispatches
         // REORDER_PANES for the new openPanels — otherwise the reducer drops
         // these ids (no `state.panes` entity) and the project tab never opens.
@@ -869,6 +879,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       } else {
         prevOpenPanelsForValidation.current = openPanels;
       }
+      settleReopened(topics, panelsBefore, openPanels);
     }
   }, [topics, topicsLoading, isDetached, openPanels, focusedPanelId, setPendingProjectFocus]);
 
@@ -1366,8 +1377,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // messaggio nuovo — cioè per sempre, che è esattamente il buco da chiudere.
   // UNA richiesta per tutte le chat: il server risponde con una query batch.
   //
-  // THE LIVE ONES ONLY. The archived previews come with the archived list,
-  // from `ensureArchivedTopics` (useTopics): the boot draws open rows.
+  // THE LIVE ONES ONLY: the boot draws open rows. The archived previews are asked
+  // with the archived rows (App).
   useEffect(() => { void hydrateTopicPreviews(); }, []);
 
   // WS Cluster 2: message sync (notifications, media, clear, agents-spawned)
@@ -1609,17 +1620,11 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // (which evicts archived ids) keeps the freshly-opened tab.
     // The coordinator is the exception: it lives archived by design, so
     // opening its tab must never unarchive it.
-    if (resolvedTopic?.archived && !resolvedTopic.isGlobalOrchestrator) {
-      void archiveTopic(topicId, false);
-    }
-    // Not in the map at all: a closed chat the archive has not delivered yet
-    // (the boot list is the live topics only), reached through a link, a board
-    // card or a notification. The tab opens now - the validation below keeps a
-    // UUID it does not know - and the topic is fetched and unarchived on the
-    // server BEFORE it lands in the map, so that same validation never sees it
-    // archived and evicts the tab it just kept. A caller that already handed us
+    // Not in the map at all: a closed chat this window does not hold, reached
+    // through a link, a board card or a notification. The tab opens now, and stays
+    // while the server reopens it (`useReopenChat`). A caller that already handed us
     // the projection needs no fetch: that topic is fresh from the server.
-    else if (!resolvedTopic) void ensureTopic(topicId, { reopen: true });
+    if (!resolvedTopic || resolvedTopic.archived) reopenChat(topicId);
     // Project chat / TASK WORKSPACE session → open its PROJECT PANE (splittable
     // window), not a loose chat. For a task workspace this is what gives the
     // agent's browser/output panes a home (they route by the task's unique
@@ -1632,7 +1637,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
         setOpenPanels([projectPaneId]);
         setSidebarCollapsed(true);
       } else if (!openPanels.includes(projectPaneId)) {
-        setOpenPanels(prev => [...prev, projectPaneId]);
+        setOpenPanels(prev => (prev.includes(projectPaneId) ? prev : [...prev, projectPaneId]));
       }
       setFocusedPanelId(projectPaneId);
       setPendingProjectFocus({ projectPath: opTopic.projectPath, topicId, preview: mode === 'preview' });
@@ -1660,7 +1665,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     if (autoFocus) setFocusedPanelId(topicId);
     setPreviewPanelId(mode === 'preview' ? topicId : null);
     setNextPanelMode(mode === 'below' ? 'below' : 'side');
-  }, [openPanels, previewPanelId, isMobile, topics, archiveTopic, ensureTopic, setSidebarCollapsed, setPendingProjectFocus]);
+  }, [openPanels, previewPanelId, isMobile, topics, reopenChat, setSidebarCollapsed, setPendingProjectFocus]);
 
   // Open a TOPIC as a chat tab from any surface (e.g. the global board's task
   // drawer "apri la sessione" — its hosts have no openPanel in scope). Same
@@ -1724,6 +1729,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useEffect(() => {
     const onArchive = (e: Event) => {
       const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
+      if (id) forgetReopening(id);
       const t = id ? topicsRef.current[id] : undefined;
       // Pinned (Fissati) chats archive on close like every other chat — BOTH
       // archive funnels share the one contract. `archived` is the durable,
@@ -1742,7 +1748,8 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     };
     const onUnarchive = (e: Event) => {
       const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
-      if (id && !topicsRef.current[id]?.isGlobalOrchestrator) void archiveTopic(id, false);
+      if (!id) return;
+      reopenChat(id);
     };
     window.addEventListener('topic-archive-on-close', onArchive);
     window.addEventListener('topic-unarchive-on-open', onUnarchive);
@@ -1750,7 +1757,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       window.removeEventListener('topic-archive-on-close', onArchive);
       window.removeEventListener('topic-unarchive-on-open', onUnarchive);
     };
-  }, [archiveTopic, topicsRef, closePolicyRef]);
+  }, [archiveTopic, reopenChat, topicsRef, closePolicyRef]);
 
   // A closed chat whose record falls off the bounded closed stack is archived
   // (`agedOutChats`): without it the chat had neither a closed row nor an
@@ -1775,7 +1782,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     // `standalone` non-task topic falls through to the loose-chat funnel.
     if (opensAsProjectPane(topic)) {
       // 2-state model: opening an (archived = closed) project chat restores it.
-      if (topic!.archived && !topic!.isGlobalOrchestrator) void archiveTopic(topicId, false);
+      if (topic!.archived) reopenChat(topicId);
       const projectPaneId = createPaneId('project', topic!.projectPath!);
       ensurePaneRegistered({ id: projectPaneId, type: 'project', projectPath: topic!.projectPath!, title: topic!.name });
       if (isMobile) {
@@ -1800,7 +1807,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       openPanel(topicId, 'preview');
     }
     if (isMobile) setSidebarCollapsed(true);
-  }, [openPanel, isMobile, topics, openPanels, setSidebarCollapsed, archiveTopic, releaseFocusIntents, setPendingProjectFocus]);
+  }, [openPanel, isMobile, topics, openPanels, setSidebarCollapsed, reopenChat, releaseFocusIntents, setPendingProjectFocus]);
 
   // A pin closed before pins stopped closing, or on a device that lets them
   // close, opens again (asked on 24/11: reopen them as tabs). Projects and chats only:
@@ -1865,6 +1872,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // stays stable while .current always holds the latest closure; only invoked from
   // event handlers / undo, never read during render.
   handleClosePanelRef.current = (topicId: string, opts?: { silent?: boolean }) => {
+    forgetReopening(topicId);
     // Dedup rapid double-invokes: a fast double-click on a tab's close button
     // fires two discrete click events, and React flushes the first close between
     // them. openPanelsRef is a render-time mirror, so by the second call topicId
@@ -1990,7 +1998,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       undo: () => {
         // Unarchive FIRST (optimistic archived:false this render) so the
         // re-added pane isn't immediately evicted by the validPanels effect.
-        if (archivesOnClose) void archiveTopic(topicId, false);
+        if (archivesOnClose) reopenChat(topicId);
         // Undo is ADDITIVE (same contract as the Cmd+Shift+T reopen path at
         // §19): UNDO_CLOSE re-inserts topicId, Effect A propagates it into
         // openPanels → the standalone tab-ordering effect (usePaneOrdering)
@@ -2936,13 +2944,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
       }
       const pane = await reopenClosedTab(record);
       // 2-state model: reopening a closed chat tab restores it -> unarchive.
-      if (
-        pane.type === 'chat'
-        && pane.topicId
-        && !topicsRef.current[pane.topicId]?.isGlobalOrchestrator
-      ) {
-        void archiveTopic(pane.topicId, false);
-      }
+      if (pane.type === 'chat' && pane.topicId) reopenChat(pane.topicId);
       // BACK IN ITS SLOT, not at the end. The record knows the index the tab was
       // closed from; the store and `openPanels` must agree on it in the SAME
       // turn, or Effect B (React -> store) immediately reorders the group to
@@ -2977,7 +2979,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
     } finally {
       reopeningRef.current.delete(record.id);
     }
-  }, [removeClosedTab, archiveTopic, topicsRef]);
+  }, [removeClosedTab, reopenChat]);
 
   // ---- 20. Detached auto-close ----
   useEffect(() => {
