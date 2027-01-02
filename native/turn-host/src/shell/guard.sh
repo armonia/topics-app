@@ -5,8 +5,8 @@
 if [ "${0##*/}" = kill ] && [ "$1" = -0 ] && [[ "${*:2}" =~ ^[0-9]+(\ [0-9]+)*$ ]]; then
   IFS=:
   for d in $PATH; do
-    case "$d" in */topics-signal-guard*) continue ;; esac
-    [ -x "$d/kill" ] && exec "$d/kill" "$@"
+    case "$d" in "${0%/*}"|*/topics-signal-guard*) continue ;; esac
+    [ -f "$d/kill" ] && [ -x "$d/kill" ] && exec "$d/kill" "$@"
   done
   unset IFS
 fi

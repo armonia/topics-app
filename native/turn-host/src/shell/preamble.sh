@@ -2,7 +2,10 @@
 # BASH_ENV by every non-interactive bash below it (so 'bash -c' children too).
 # Every bash below an agent runs this first: no process to find its own folder.
 __tsg_self=${BASH_SOURCE[0]}
-case "$__tsg_self" in /*) ;; *) __tsg_self=$(cd "$(dirname "$__tsg_self")" && pwd)/${__tsg_self##*/} ;; esac
+# An untidy one is made plain: PATH must hold it as the guard names itself.
+case "$__tsg_self" in [!/]*|*//*|*/./*|*/../*)
+  __tsg_self=$(cd "$(dirname "$__tsg_self")" && pwd)/${__tsg_self##*/} ;;
+esac
 export __tsg_dir=${__tsg_self%/*}
 case "$0" in "$__tsg_dir"/*) return 0 ;; esac  # the guard scripts themselves
 if [ -z "$TOPICS_SIGNAL_GUARD_ROOT" ]; then
