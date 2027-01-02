@@ -220,8 +220,10 @@ test.describe("Scelte sempre presenti sulla card", () => {
     await page.keyboard.press("Escape");
     await beat(page);
     await choice(taskIds.piano, "accept").click();
+    // An approval can be taken back for 8 s and is then read as sent for 1.5 s
+    // (`HOLD_MS` and `LEFT_MS`): only after that does the card move to Done.
     await expect(page.getByTestId("kanban-column-body-done").locator(`[data-task-card="${taskIds.piano}"]`))
-      .toBeVisible({ timeout: 10000 });
+      .toBeVisible({ timeout: 20_000 });
     await beat(page);
 
     // ── 3. In corso: fermarsi o farsi consegnare quello che c'è ───────────────
