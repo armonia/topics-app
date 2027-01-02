@@ -7,7 +7,7 @@ nothing answers.
 
 @covers LOSSLESS-04
 """
-import contextlib, importlib.machinery, importlib.util, io, os, unittest, urllib.error
+import contextlib, importlib.machinery, importlib.util, io, json, os, unittest, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 loader = importlib.machinery.SourceFileLoader("node_prep", os.path.join(HERE, "node-prep"))
@@ -17,6 +17,16 @@ loader.exec_module(prep)
 
 class R:
     def __init__(self, rc=0, out=""): self.returncode, self.stdout = rc, out
+
+
+class Names(unittest.TestCase):
+    def test_the_node_starts_the_server_the_app_ships(self):
+        with open(os.path.join(HERE, "..", "..", "desktop-tauri", "src-tauri", "tauri.conf.json")) as f:
+            conf = json.load(f)
+        server = next(b.split("/")[-1] for b in conf["bundle"]["externalBin"] if "topics-server" in b)
+        for script in ("start-node.ps1", "install-node.ps1", "win-node-watchdog.ps1", "node-prep"):
+            with open(os.path.join(HERE, script)) as f:
+                self.assertIn(server, f.read(), script)
 
 
 class WakeAndWait(unittest.TestCase):

@@ -1,7 +1,6 @@
 //! `server/lib/board-alias.ts`: a board id learned from an old path of a
 //! project (a symlink) reads and moves as the board of the real path.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use topics_server_core::rusqlite::Connection;
@@ -101,16 +100,17 @@ pub fn board_of_project_row(db: &Connection, id: &str) -> String {
     path.ok().flatten().filter(|p| !p.is_empty()).map_or_else(|| id.to_string(), |p| project_id_for_path(&p))
 }
 
-/// The aliases, with the memory of when a board with no card was last looked for.
+/// The aliases, with the memory of when the disk was last scanned for one. A scan
+/// learns every link at once, so one serves all the boards with no card.
 #[derive(Default)]
 pub struct BoardAliases {
     pub home: PathBuf,
-    last_miss_scan: HashMap<String, i64>,
+    last_miss_scan: i64,
 }
 
 impl BoardAliases {
     pub fn new(home: PathBuf) -> Self {
-        Self { home, last_miss_scan: HashMap::new() }
+        Self { home, last_miss_scan: 0 }
     }
 
     pub fn canonical_board_id_for_path(&self, project_path: &str) -> String {
@@ -172,8 +172,8 @@ impl BoardAliases {
         for hop in 0..MAX_HOPS {
             let mut next = lookup(db, &current);
             let now = topics_server_core::js::now_ms();
-            if next.is_none() && hop == 0 && !has_cards(db, &current) && now - self.last_miss_scan.get(&current).copied().unwrap_or(0) > SCAN_MIN_INTERVAL_MS {
-                self.last_miss_scan.insert(current.clone(), now);
+            if next.is_none() && hop == 0 && !has_cards(db, &current) && now - self.last_miss_scan > SCAN_MIN_INTERVAL_MS {
+                self.last_miss_scan = now;
                 self.sync(db, ports);
                 next = lookup(db, &current);
             }
@@ -246,6 +246,34 @@ mod tests {
         .unwrap();
         db.execute("INSERT INTO projects (id, path) VALUES (?, '/proj/one')", [UUID]).unwrap();
         db
+    }
+
+    /// @covers PERF-IDLE-READS-01
+    #[test]
+    fn boards_with_no_card_share_one_scan_of_the_disk() {
+        let dir = std::env::temp_dir().join(format!("board-alias-scan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("real/project");
+        std::fs::create_dir_all(&project).unwrap();
+        let project = canonical_project_path(&project.to_string_lossy(), &dir);
+        let link = |name: &str| {
+            let path = Path::new(&project).with_file_name(name);
+            std::os::unix::fs::symlink(&project, &path).unwrap();
+            project_id_for_path(&path.to_string_lossy())
+        };
+        let db = db();
+        let ports = FakePorts { answers: serde_json::json!({ "projectPaths": [&project] }), ..Default::default() };
+        let mut aliases = BoardAliases::new(dir.clone());
+
+        let first = link("first");
+        assert_eq!(aliases.resolve(&db, &ports, &first), project_id_for_path(&project));
+        // Made after the scan, asked inside its interval: no second scan.
+        let second = link("second");
+        assert_eq!(aliases.resolve(&db, &ports, &second), second);
+        // Once the interval is over the next miss scans again.
+        aliases.last_miss_scan -= SCAN_MIN_INTERVAL_MS + 1;
+        assert_eq!(aliases.resolve(&db, &ports, &second), project_id_for_path(&project));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -18,6 +18,8 @@ pub(super) struct Fake {
     aborts: Mutex<Vec<AbortReason>>,
     /// `Some`: it can pick a turn up again, and how many times it was asked to.
     reattached: Mutex<Option<usize>>,
+    /// `Some`: why it refuses every message.
+    refuses: Mutex<Option<&'static str>>,
     /// The judge of the silent turns is asked under the name of Claude Code.
     named: std::sync::OnceLock<&'static str>,
     /// What it says when asked whether a silent turn is stuck.
@@ -37,7 +39,10 @@ impl Provider for Fake {
     }
     fn start(&self) {}
     async fn send_chat(&self, _: &str, _: &str, _: Handler, _: SendOptions) -> Result<SendOutcome, ProviderError> {
-        Ok(SendOutcome::default())
+        match *lock(&self.refuses) {
+            Some(why) => Err(ProviderError(why.into())),
+            None => Ok(SendOutcome::default()),
+        }
     }
     async fn complete(&self, _: Vec<ChatMessage>, _: CompletionOptions) -> Result<CompletionResult, ProviderError> {
         Ok(CompletionResult { content: lock(&self.verdict).to_string(), ..CompletionResult::default() })
@@ -241,6 +246,64 @@ async fn who_waits_for_a_followed_turn_never_takes_a_cut_for_a_good_end() {
         let end = tokio::time::timeout(Duration::from_secs(20), dispatcher).await.expect("it waits for ever").expect("join").expect("end");
         assert_eq!(end["end"], expected, "{name}: {end}");
     }
+}
+
+/// A turn the provider refused wrote no end, and who had opened it read a normal one: a card
+/// counted as delivered with nothing done. The end of a Stop already written stays.
+/// @covers TIMEDOUT-04
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_that_never_started_is_not_a_turn_that_ended_well() {
+    use topics_server_chat::api::{run_headless_turn, HeadlessOptions};
+    for (name, why, cause) in [("live-refused", "spawn ENOENT", "provider-error"), ("live-limited", "429 rate limit", "rate-limit")] {
+        let (app, fake) = with_fake(name).await;
+        crate::wire::chat::start(&app);
+        *lock(&fake.refuses) = Some(why);
+        let headless = app.services.get::<crate::wire::chat::Headless>();
+        let card = tokio::task::spawn_blocking(move || run_headless_turn(&*headless, "topic:b", "go", HeadlessOptions::default(), None, &[]));
+        let end = tokio::time::timeout(Duration::from_secs(30), card).await.expect("it waits for ever").expect("join").expect("end");
+        assert_eq!((&end["end"], &end["cause"]), (&json!("error"), &json!(cause)), "{name}: {end}");
+    }
+
+    let (app, _fake) = with_fake("live-stopped-first").await;
+    let mut turn = silent_turn(&app, 600_000, 600_000);
+    let ends = app.services.get::<crate::wire::chat::TurnEnds>();
+    ends.record("topic:b", json!({ "end": "cancelled", "cause": "user" }));
+    turn.close_turn_with_failure("aborted");
+    assert_eq!(ends.read("topic:b").expect("an end").0["cause"], "user", "a person's Stop became an error, and the card tries again");
+}
+
+/// Its stream was closed between the refusal and the first look: the wait ran out, and the turn
+/// was sent again.
+/// @covers TIMEDOUT-03
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_that_ended_as_it_was_refused_is_read_from_its_row() {
+    use topics_server_chat::ports::HeadlessHost;
+    let (app, _fake) = with_fake("live-ended-meanwhile").await;
+    crate::wire::chat::start(&app);
+    let turn = silent_turn(&app, 600_000, 600_000);
+    let row = turn.row_id().to_string();
+    app.services.get::<crate::wire::chat::TurnEnds>().record("topic:b", json!({ "end": "max_tokens" }));
+    app.services.get::<topics_server_prompt::service::PromptService>().streams().forget("topic:b");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let headless = app.services.get::<crate::wire::chat::Headless>();
+    let waited = tokio::task::spawn_blocking(move || headless.follow_live("topic:b", Some(&row), topics_server_core::js::now_ms(), 600_000));
+    let end = tokio::time::timeout(Duration::from_secs(10), waited).await.expect("it waits for a turn that is over").expect("join").expect("end");
+    assert_eq!(end["end"], "max_tokens");
+
+    // Its stream still there: an end from before it opened is of an earlier try of the same message.
+    let (app, _fake) = with_fake("live-earlier-try").await;
+    crate::wire::chat::start(&app);
+    app.services.get::<crate::wire::chat::TurnEnds>().record("topic:b", json!({ "end": "end_turn" }));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let turn = silent_turn(&app, 600_000, 600_000);
+    let (row, closed) = (turn.row_id().to_string(), turn.row_id().to_string());
+    let headless = app.services.get::<crate::wire::chat::Headless>();
+    let waited = tokio::task::spawn_blocking(move || headless.follow_live("topic:b", Some(&row), topics_server_core::js::now_ms(), 600_000));
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    app.ctx.db.write(move |db| db.execute("UPDATE messages SET partial = 0, end_reason = 'error' WHERE id = ?", [closed])).await.expect("row");
+    app.services.get::<topics_server_prompt::service::PromptService>().streams().forget("topic:b");
+    let end = tokio::time::timeout(Duration::from_secs(20), waited).await.expect("it waits for ever").expect("join").expect("end");
+    assert_eq!(end["end"], "error", "{end}");
 }
 
 /// The end of the turn before, written late, was read as the one of the turn followed; and an end
