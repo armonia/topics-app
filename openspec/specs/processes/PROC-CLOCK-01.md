@@ -75,6 +75,12 @@ which no zone moves. A date of an earlier server says no zone: in another one it
 two dates are apart by what zones are apart (quarters of an hour, from UTC-12 to UTC+14) and the process
 started within a minute of its row, whose time is UTC. Any other difference is another process.
 
+For a command that was paused, or slowed for the heat, the doubt goes the other way: one left stopped is
+lost, while continuing one that runs does nothing. So only two identities that can be compared and differ
+SHALL leave it stopped. A date that says no zone, and a line with no start, SHALL NOT: the process SHALL be
+continued. This SHALL hold for the server at its start, for the thaw of a command while the server runs, and
+for the guard, a shell that outlives them both.
+
 #### Scenario: the first start after the update
 - **GIVEN** a command still running whose row holds the date `ps` told an earlier server
 - **WHEN** the server starts
@@ -89,3 +95,9 @@ started within a minute of its row, whose time is UTC. Any other difference is a
 #### Scenario: a paused command of an earlier server
 - **GIVEN** a paused command on Linux recorded with a date, and a server that reads the kernel's marks
 - **THEN** it SHALL be continued
+
+#### Scenario: a command paused in Rome, and a flight
+- **GIVEN** a command stopped and written down in Rome, by this server or by an earlier one
+- **WHEN** the server, or the guard, looks at it in New York
+- **THEN** it SHALL be continued
+- **AND** another process that holds its pid by then SHALL get no signal

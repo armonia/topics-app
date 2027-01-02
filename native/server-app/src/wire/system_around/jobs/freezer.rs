@@ -342,7 +342,8 @@ impl FreezerProcesses for World<'_> {
         proc_resident_kb(pid)
     }
     fn lstart_of(&mut self, pids: &[i64]) -> Option<HashMap<i64, String>> {
-        Some(ps_column("lstart", pids)?.into_iter().collect())
+        // In the words the boot compares with: a date with no zone changes with a flight.
+        crate::wire::metering::money::start_times(pids)
     }
     fn stat_of(&mut self, pids: &[i64]) -> Option<BTreeMap<i64, String>> {
         Some(ps_column("stat", pids)?.into_iter().collect())
