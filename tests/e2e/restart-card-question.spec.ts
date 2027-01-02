@@ -116,7 +116,7 @@ test("a card's question answered on the card after a restart: asked once, answer
 
     // From the card, the way a person gets there: the chat of a card's agent is born archived and has no row of its own.
     await drawer.getByTestId("task-open-session-tab").click();
-    const panel = page.locator(`[data-testid="chat-panel"][data-chat-topic-id="${session}"]`);
+    const panel = page.locator(`[data-chat-topic-id="${session}"]`).first();
     const row = panel.locator(`[data-testid="tool-call-row-${toolUseId}"]`);
     // Three actions in a row stand as one closed group: opened, as who wants to read them does.
     await expect(async () => {
