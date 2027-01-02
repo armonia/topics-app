@@ -13,6 +13,10 @@ paused, or whose tab changed meanwhile SHALL NOT be moved or brought on screen
 (`NATIVEPARK-01`); a return found under a still SHALL run when the still comes off,
 and the return of a view shown before it has a place SHALL run when it gets one.
 
+A window the shell keeps awake while nobody can see it (`IDLE-08`) counts as left,
+though its document says visible: that SHALL NOT use up the return, which SHALL
+run when the window is seen or focused again.
+
 A slot that changes size during a return SHALL send the view its new size and
 SHALL NOT end the return: a page that had not answered yet still gets its resize.
 
@@ -41,6 +45,11 @@ SHALL write nothing.
 - **GIVEN** a return whose page has not answered yet
 - **WHEN** the person switches to another tab
 - **THEN** no later step of that return SHALL reach the view
+
+#### Scenario: work starts while the window is covered
+- **GIVEN** a page on screen in a window the person has left behind another app
+- **WHEN** the shell keeps the window awake for some work, and the person comes back later
+- **THEN** the page SHALL be woken and resized when they come back
 
 #### Scenario: a slow page
 - **GIVEN** a page that answers after 1.2 seconds
