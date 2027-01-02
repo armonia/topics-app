@@ -192,6 +192,15 @@ fn bridge(base_url: String) -> Bridge {
     b
 }
 
+/// The bridge of a chat `tool` is offered to: the tools of every board are only the orchestrator's.
+fn offering(tool: &str, base_url: String) -> Bridge {
+    if !tool.contains("_global_") {
+        return bridge(base_url);
+    }
+    let args = BridgeArgs { base_url, session_key: "topic:t".into(), profile: Some("global-orchestrator".into()), ..BridgeArgs::default() };
+    Bridge::new(args, Arc::new(Fake::default()))
+}
+
 async fn text_of(bridge: &Bridge, tool: &str, args: Value) -> (bool, String) {
     let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": tool, "arguments": args } });
     let answer = bridge.handle_message(&message, &|_| {}).await.unwrap();
@@ -303,12 +312,12 @@ async fn a_step_put_in_todo_under_an_idle_parent_says_it_will_not_start() {
     for (tool, args) in [("create_task", &create), ("update_task", &update), ("update_global_task", &update)] {
         for parent in [r#"{"task":{"id":"p","status":"backlog"}}"#, r#"{"task":{"id":"p","status":"review"}}"#] {
             let (url, ..) = serve(vec![Reply::Json(200, CHILD), Reply::Json(200, parent)]).await;
-            let (failed, text) = text_of(&bridge(url), tool, args.clone()).await;
+            let (failed, text) = text_of(&offering(tool, url), tool, args.clone()).await;
             assert!(!failed && text.contains("will NOT start by itself") && text.contains("blockedByTaskIds"), "{tool}: {text}");
         }
         for silent in [Reply::Json(200, r#"{"task":{"id":"p","status":"in_progress"}}"#), Reply::Json(500, "{}")] {
             let (url, ..) = serve(vec![Reply::Json(200, CHILD), silent]).await;
-            let (failed, text) = text_of(&bridge(url), tool, args.clone()).await;
+            let (failed, text) = text_of(&offering(tool, url), tool, args.clone()).await;
             assert!(!failed && !text.contains("WARNING"), "{tool}: {text}");
         }
     }
