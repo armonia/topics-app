@@ -47,7 +47,7 @@ export interface SubjectAttention {
   lit: boolean;
   /** The number on the tab and the row: `max(1, unread)` while lit, else 0. */
   count: number;
-  /** When the subject entered its state, in ms (0 when unknown). */
+  /** Since when it stands as it does, in ms (0 when unknown): at work, when its turn began or the last one closed (`standsSince`). */
   since: number;
   reason: AttentionReason | null;
   /** One line: the question, the tool, the reason of the park, the error. */
@@ -96,6 +96,14 @@ function isLitRow(row: AttentionSnapshot): boolean {
   return tier === 'needs-you' || tier === 'done' || tier === 'error';
 }
 
+/**
+ * A chat that waits for something of its own stays `working` from one turn to the
+ * next, so the hour of its state can be days old while it works since a minute
+ * and its row read as abandoned. The latest of the three is the true one.
+ */
+const standsSince = (row: AttentionSnapshot): number =>
+  row.state === 'working' ? Math.max(ms(row.since), ms(row.turnSince), ms(row.lastTurnAt)) : ms(row.since);
+
 /** One subject, read from its row (or from nothing: idle). */
 export function attentionOfRow(row: AttentionSnapshot | undefined, subject = row?.subject ?? ''): SubjectAttention {
   if (!row) return idle(subject);
@@ -106,7 +114,7 @@ export function attentionOfRow(row: AttentionSnapshot | undefined, subject = row
     tier,
     lit,
     count: lit ? Math.max(1, row.unread || 0) : 0,
-    since: ms(row.since),
+    since: standsSince(row),
     reason: row.reason,
     detail: row.detail,
     background: row.background.length ? row.background : NO_TASKS,
@@ -223,7 +231,7 @@ function sameTasks(a: readonly AttentionTask[], b: readonly AttentionTask[]): bo
 
 function sameRow(a: AttentionSnapshot, b: AttentionSnapshot): boolean {
   return a.state === b.state && a.reason === b.reason && a.outcome === b.outcome && a.detail === b.detail
-    && a.since === b.since && a.epoch === b.epoch && a.seenEpoch === b.seenEpoch && a.lit === b.lit
+    && a.since === b.since && (a.turnSince ?? null) === (b.turnSince ?? null) && a.epoch === b.epoch && a.seenEpoch === b.seenEpoch && a.lit === b.lit
     && a.unread === b.unread && a.turnUnseen === b.turnUnseen && a.lastTurnAt === b.lastTurnAt
     && (a.permissionCall ?? null) === (b.permissionCall ?? null)
     && (a.projectId ?? null) === (b.projectId ?? null) && (a.cardTitle ?? null) === (b.cardTitle ?? null)
@@ -246,6 +254,7 @@ function asSnapshot(raw: unknown): AttentionSnapshot | null {
     outcome: r.outcome ?? null,
     detail: r.detail ?? null,
     since: typeof r.since === 'string' ? r.since : '',
+    turnSince: typeof r.turnSince === 'string' ? r.turnSince : null,
     epoch: typeof r.epoch === 'number' ? r.epoch : 0,
     seenEpoch: typeof r.seenEpoch === 'number' ? r.seenEpoch : 0,
     lit: !!r.lit,

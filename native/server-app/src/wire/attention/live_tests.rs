@@ -133,6 +133,27 @@ async fn a_permission_asked_mid_turn_lights_the_chat_until_the_answer() {
     assert_eq!(asked.await.unwrap().1["decision"], "allow");
 }
 
+/// ATTN-19: a turn picked up after a restart keeps its hour; a new one has its own, whatever row an old cut turn left open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_says_when_it_began_also_when_it_is_picked_up() {
+    let app = server("live-turn-since").await;
+    let write = |sql: &'static str| app.ctx.db.write(move |db| db.execute_batch(sql));
+    let since = |open: bool| {
+        let store = app.services.get::<Mutex<AttentionStore>>();
+        tokio::task::spawn_blocking(move || {
+            let mut store = locked(&store);
+            if open { store.turn_started("topic:chat", None, None) } else { store.turn_ended("topic:chat", Default::default()) };
+            store.get_attention("topic:chat")["turnSince"].as_str().map(str::to_string)
+        })
+    };
+    write("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('m1', 'topic:chat', 'assistant', '', 1, '2026-01-01T10:00:00.000Z', 1);").await.unwrap();
+    assert_eq!(since(true).await.unwrap().as_deref(), Some("2026-01-01T10:00:00.000Z"));
+    assert_eq!(since(false).await.unwrap(), None);
+    write("INSERT INTO messages (id, session_key, role, content, partial, timestamp, sort_order) VALUES ('m2', 'topic:chat', 'user', 'go', 0, '2026-01-02T10:00:00.000Z', 2);").await.unwrap();
+    let fresh = since(true).await.unwrap().expect("a turn is open");
+    assert!(fresh.as_str() > "2026-01-02T10:00:00.000Z", "{fresh}");
+}
+
 /// Asked in a chat it lights the chat; asked by a board agent, its card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_question_that_stops_the_agent_lights_its_chat_or_its_card() {
