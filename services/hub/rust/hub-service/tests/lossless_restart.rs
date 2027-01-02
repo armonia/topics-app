@@ -211,6 +211,20 @@ fn state_and_usage_follow_the_new_worker() {
 }
 
 #[test]
+fn a_stop_leaves_the_unclaimed_usage_to_the_next_start() {
+    let mut h = Hub::start("lossless-unclaimed");
+    assert_eq!(call(h.proxy, "POST", "/v1/messages", "", STREAM).unwrap().0, 200);
+    h.signal("-TERM");
+    h.proc.0.wait().unwrap();
+    let rows: Vec<Value> = std::fs::read_dir(h.dir.join("state/usage-left"))
+        .expect("il consumo non attribuito resta su disco")
+        .map(|f| serde_json::from_slice(&std::fs::read(f.unwrap().path()).unwrap()).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["output"].as_f64(), Some(2.0));
+}
+
+#[test]
 fn a_broken_new_binary_never_takes_the_place() {
     let h = Hub::start("lossless-broken");
     let first = h.report()["worker"].as_u64().unwrap();

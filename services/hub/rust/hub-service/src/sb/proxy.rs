@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-// Total ceiling per forwarded request; a long streamed answer must not be cut at 5 minutes.
+// Total ceiling per forwarded request, body included: a long streamed answer must not be cut at 5 minutes.
 const PROXY_TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// The whole cause chain of an error: reqwest prints only "error sending request for url (...)" and hides whether it
@@ -608,20 +608,26 @@ impl Sb {
     async fn forward(&self, method: &Method, url: &str, headers: &[(String, String)], body: &Bytes, timeout: Duration) -> reqwest::Result<reqwest::Response> {
         let full = format!("{}{}", self.cfg.upstream.trim_end_matches('/'), url);
         let m = reqwest::Method::from_bytes(method.as_str().as_bytes()).unwrap_or(reqwest::Method::POST);
-        let mut rb = self.http.request(m, full).timeout(timeout);
-        for (k, v) in headers {
-            if k == "content-length" {
-                continue;
+        let gz: Option<Bytes> = should_gzip(&self.cfg.upstream, url, headers, body).then(|| gzip_body(body)).flatten().map(Into::into);
+        let build = |client: &reqwest::Client| {
+            let mut rb = client.request(m.clone(), full.as_str()).timeout(timeout);
+            for (k, v) in headers {
+                if k == "content-length" {
+                    continue;
+                }
+                rb = rb.header(k.as_str(), v.as_str());
             }
-            rb = rb.header(k.as_str(), v.as_str());
-        }
-        if !body.is_empty() {
-            match should_gzip(&self.cfg.upstream, url, headers, body).then(|| gzip_body(body)).flatten() {
-                Some(gz) => rb = rb.header("content-encoding", "gzip").body(gz),
-                None => rb = rb.body(body.clone()),
+            match &gz {
+                _ if body.is_empty() => rb,
+                Some(gz) => rb.header("content-encoding", "gzip").body(gz.clone()),
+                None => rb.body(body.clone()),
             }
+        };
+        let (res, switched) = self.route.send(build).await;
+        if switched == super::route::Switched::ToAlt {
+            self.log("network", "Direct way to Anthropic does not open: going through the fallback proxy");
         }
-        rb.send().await
+        res
     }
 
     /// updateAccountState of dashboard.mjs: in-memory reading, persisted reading, history.
@@ -659,10 +665,11 @@ impl Sb {
         g.hist5.record(&fp, u5h, u7d, now);
         g.hist7.record(&fp, u5h, u7d, now);
         let st = g.sm.get(token).cloned().unwrap_or_default();
+        let read_at = if acct::is_reading(h) { now } else { kf("updatedAt") };
         update_persisted(
             &mut g,
             &fp,
-            &json!({"utilization5h": num(u5h), "utilization7d": num(u7d), "resetAt": num(r5), "resetAt7d": num(r7), "noFiveHour": no_five,
+            &json!({"updatedAt": num(read_at), "utilization5h": num(u5h), "utilization7d": num(u7d), "resetAt": num(r5), "resetAt7d": num(r7), "noFiveHour": no_five,
                     "limited": st.limited, "retryAfter": num(st.retry_after), "blockKind": st.block_kind}),
         );
         drop(g);
@@ -670,7 +677,7 @@ impl Sb {
         self.save_history();
     }
 
-    fn mark_limited(&self, token: &str, name: &str, retry_sec: f64, kind: &str) {
+    pub(super) fn mark_limited(&self, token: &str, name: &str, retry_sec: f64, kind: &str) {
         let now = now_ms();
         let mut g = self.lock();
         g.sm.mark_limited(token, name, retry_sec, Some(kind), now);
@@ -722,7 +729,42 @@ impl Sb {
         acct::pick_any_untried(&alive, tried, Some(&g.sm), now)
     }
 
+    /// No subscription is left for this request: API key, then the reserve, then the 429 that carries the reset time.
+    async fn exhausted(self: &Arc<Self>, req: &Req, api_body: &Bytes, compat: bool, total: usize) -> Response<Body> {
+        // Il giro sugli abbonamenti è finito tutto in 429 (succede quando un account sembrava libero, per
+        // esempio subito dopo il rinnovo del token): prima del 429 si provano le chiavi API, come quando
+        // nessun account è selezionabile. Senza questo le chat di Topics morivano in 429 col credito ancora lì (09/12).
+        if !compat {
+            if let Some(r) = self.api_fallback(&req.method, &req.url, &req.headers, api_body).await {
+                return tag(r, "api-fallback-after-429");
+            }
+        }
+        // The accounts tried were the free ones: if one is held back only by our cap, ask for it (reserve.rs).
+        if self.reserve_confirmed_until() == 0.0 {
+            let reserve = self.reserve_accounts(&self.accounts());
+            if !reserve.is_empty() {
+                return self.reserve_stop(&reserve);
+            }
+        }
+        err(429, "rate_limit_error", &format!("All {total} accounts rate limited. Earliest reset: {}", self.earliest_reset_text()))
+    }
+
+    /// Another account is only waiting for its usage window: the request is out of quota, whatever this one answered.
+    fn others_wait_for_quota(&self, token: &str) -> bool {
+        let accounts = self.accounts();
+        let now = now_ms();
+        let g = self.lock();
+        accounts.iter().filter(|a| a.token != token).any(|a| {
+            g.sm.get(&a.token).is_some_and(|s| s.limited && s.retry_after > now && !matches!(s.block_kind.as_deref(), Some("billing" | "permission")))
+        })
+    }
+
+    /// An automatic switch. The request goes out with the chosen account either way; the active login is left alone
+    /// while a failed write is still recent.
     fn switch_to(&self, a: &Account, why: &str) {
+        if self.login.held_off() {
+            return;
+        }
         if let Err(e) = self.write_active(&a.creds) {
             self.log("warn", &format!("Active credentials write failed during {why} switch: {e}"));
         }
@@ -759,7 +801,7 @@ impl Sb {
         let headers = res.headers().clone();
         let buf = drain(res).await;
         if status == 400 && buf.is_empty() {
-            self.lock().active_cache = None;
+            self.login.expire();
             let fresh = self.active_token();
             let current = get(&fwd, "authorization").map(|a| a.trim_start_matches("Bearer ").trim_start_matches("bearer ").to_string());
             if let Some(fresh) = fresh.filter(|f| Some(f) != current.as_ref()) {
@@ -1039,7 +1081,8 @@ impl Sb {
             };
             if let Some(p) = pick.account {
                 let old = active_acct.as_ref().map(|a| a.display().to_string()).unwrap_or_else(|| "none".into());
-                let same = active_acct.as_ref().is_some_and(|a| a.name == p.name);
+                // With the write held off the active login stays behind: saying "switch" at every request would be noise.
+                let same = active_acct.as_ref().is_some_and(|a| a.name == p.name) || self.login.held_off();
                 let reason = if pick.rotated { self.setting_str("rotationStrategy") } else { "unavailable".into() };
                 if !same {
                     self.log("proactive", &format!("{old} -> switch to {} ({reason})", p.display()));
@@ -1199,22 +1242,7 @@ impl Sb {
                 }
                 self.log("switch", "  -> all accounts exhausted, returning 429");
                 self.log_event("all-exhausted", json!({}));
-                // Il giro sugli abbonamenti è finito tutto in 429 (succede quando un account sembrava libero, per
-                // esempio subito dopo il rinnovo del token): prima del 429 si provano le chiavi API, come quando
-                // nessun account è selezionabile. Senza questo le chat di Topics morivano in 429 col credito ancora lì (09/12).
-                if !compat {
-                    if let Some(r) = self.api_fallback(&req.method, &req.url, &req.headers, &api_body).await {
-                        return tag(r, "api-fallback-after-429");
-                    }
-                }
-                // The accounts tried were the free ones: if one is held back only by our cap, ask for it (reserve.rs).
-                if self.reserve_confirmed_until() == 0.0 {
-                    let reserve = self.reserve_accounts(&self.accounts());
-                    if !reserve.is_empty() {
-                        return self.reserve_stop(&reserve);
-                    }
-                }
-                return err(429, "rate_limit_error", &format!("All {} accounts rate limited. Earliest reset: {}", all.len(), self.earliest_reset_text()));
+                return self.exhausted(req, &api_body, compat, all.len()).await;
             }
 
             if status == 401 {
@@ -1267,8 +1295,18 @@ impl Sb {
                     .and_then(|p| p.pointer("/error/details/error_code").or_else(|| p.pointer("/error/message")).and_then(|x| x.as_str()).map(String::from))
                     .unwrap_or_else(|| "permission denied".into());
                 self.log("switch", &format!("{name} -> 403 {reason}"));
-                self.mark_limited(&token, &name, PERMISSION_BLOCK_SEC, "permission");
-                self.log_event("permission-blocked", json!({"account": name, "reason": reason}));
+                if super::api::is_billing_block(&eb) {
+                    // A failed payment, not a permission: rechecked every 30 min, the record says what to pay.
+                    self.mark_limited(&token, &name, super::api::BILLING_RECHECK_SEC, "billing");
+                    if let Some(file) = acct.as_ref().map(|a| a.name.clone()) {
+                        self.note_billing(&file);
+                        tokio::spawn(self.clone().fill_billing(file, token.clone()));
+                    }
+                    self.log_event("billing-blocked", json!({"account": name, "reason": reason}));
+                } else {
+                    self.mark_limited(&token, &name, PERMISSION_BLOCK_SEC, "permission");
+                    self.log_event("permission-blocked", json!({"account": name, "reason": reason}));
+                }
                 if self.setting_bool("autoSwitch") {
                     if let Some(next) = self.pick_next(&tried, true) {
                         self.switch_to(&next, "403");
@@ -1276,6 +1314,13 @@ impl Sb {
                         self.log_event("auto-switch", json!({"from": name, "to": next.display(), "reason": "403"}));
                         continue;
                     }
+                }
+                // 22/12 22:53: five accounts out of quota and the sixth unpaid, tried last. Its 403 reached the clients, which
+                // read a dead login instead of a wait with a time, and none of them resumed by itself.
+                if self.others_wait_for_quota(&token) {
+                    self.log("switch", "  -> the other accounts are out of quota, returning 429");
+                    self.log_event("all-exhausted", json!({}));
+                    return self.exhausted(req, &api_body, compat, all.len()).await;
                 }
                 let mut r = Response::new(Body::from(eb));
                 *r.status_mut() = StatusCode::FORBIDDEN;

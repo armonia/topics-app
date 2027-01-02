@@ -21,7 +21,7 @@ const DEFAULT_CHANGE_TASK: &str = "Automation «{key}»: the operator asked for 
 
 /// Whether a path belongs to the hub endpoints (the origin guard and the router agree on this one list).
 pub fn is_hub_path(path: &str) -> bool {
-    path == "/api/overview" || path.starts_with("/api/feedback") || path == "/api/automations" || path.starts_with("/api/automations/")
+    path == "/api/overview" || path == "/api/reset-credits/use" || path.starts_with("/api/feedback") || path == "/api/automations" || path.starts_with("/api/automations/")
 }
 
 /// A browser page can POST to 127.0.0.1, but it adds its own Origin: only this machine's hub pages may write
@@ -142,6 +142,8 @@ mod tests {
     #[test]
     fn hub_paths_and_origin_guard() {
         assert!(is_hub_path("/api/overview") && is_hub_path("/api/feedback") && is_hub_path("/api/automations/summary"));
+        // spends a quota reset: the account port answers it too, and no foreign page may call it
+        assert!(is_hub_path("/api/reset-credits/use"));
         assert!(!is_hub_path("/api/profiles") && !is_hub_path("/api/automationsx"));
         assert!(origin_allowed("http://127.0.0.1:3360", &[]) && origin_allowed("http://localhost:41000", &[41000]));
         assert!(!origin_allowed("http://evil.example", &[41000]) && !origin_allowed("http://127.0.0.1:41000", &[]));

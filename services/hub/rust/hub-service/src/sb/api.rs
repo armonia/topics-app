@@ -16,6 +16,26 @@ const PROBE_BACKOFF_MS: f64 = 60_000.0;
 const PROBE_INPUT_TOKENS: f64 = 11.0;
 const PROBE_OUTPUT_TOKENS: f64 = 5.0;
 const STALE_SESSION_MS: f64 = 24.0 * 3_600_000.0;
+/// How long an account with an unpaid invoice stays limited: when it lapses the unblock sweep probes it again, so a
+/// paid invoice frees the account within about this long without anyone touching it.
+pub(super) const BILLING_RECHECK_SEC: f64 = 1800.0;
+/// The 403 Anthropic gives an OAuth token whose organization has an overdue invoice (subscription "past_due").
+const BILLING_ERROR_CODE: &str = "oauth_not_allowed_for_organization";
+
+/// What the rate-limit probe saw.
+enum ProbeOutcome {
+    /// A 200 or a 429: the reading, with or without limit headers.
+    Reading(Value),
+    /// A 403 saying the organization cannot use OAuth because a payment failed.
+    Billing,
+    /// Anything else (network error, other status): nothing learned.
+    Failed,
+}
+
+/// Whether an upstream 403 body is the "payment failed" block rather than any other permission error.
+pub(super) fn is_billing_block(body: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(body).ok().and_then(|v| v.pointer("/error/details/error_code").and_then(|c| c.as_str()).map(|c| c == BILLING_ERROR_CODE)).unwrap_or(false)
+}
 
 fn query(q: &str, key: &str) -> Option<String> {
     q.split('&').find_map(|kv| {
@@ -180,21 +200,17 @@ impl Sb {
     /// What no session took within the grace: filed by the folder its own caller declared (repo, branch and commit
     /// of that folder), with `via` kept. Returns how many rows were written.
     pub(crate) async fn attribute_unclaimed(&self, now: f64) -> usize {
-        let left: Vec<usage::RecentUsage> = {
-            let mut g = self.lock();
-            let mut out = Vec::new();
-            for e in g.recent_usage.iter_mut() {
-                if !e.claimed && e.ts <= now - UNCLAIMED_GRACE_MS {
-                    e.claimed = true;
-                    out.push(e.clone());
-                }
-            }
-            out
+        // Le righe lasciate da un altro worker: senza una sessione aperta nessun altro le raccoglie.
+        self.collect_left_usage();
+        let due = |e: &usage::RecentUsage| !e.claimed && e.ts <= now - UNCLAIMED_GRACE_MS;
+        let (any, cwds) = {
+            let g = self.lock();
+            let cwds: HashSet<String> = g.recent_usage.iter().filter(|e| due(e)).filter_map(|e| e.cwd.clone()).collect();
+            (g.recent_usage.iter().any(due), cwds)
         };
-        if left.is_empty() {
+        if !any {
             return 0;
         }
-        let cwds: HashSet<String> = left.iter().filter_map(|e| e.cwd.clone()).collect();
         let infos: std::collections::HashMap<String, (String, String, String)> =
             tokio::task::spawn_blocking(move || cwds.into_iter().map(|c| {
                 let info = session_info(&c);
@@ -202,6 +218,19 @@ impl Sb {
             }).collect())
             .await
             .unwrap_or_default();
+        // Segnate solo adesso, senza più attese prima della scrittura: il passaggio del posto interrompe questo lavoro
+        // mentre aspetta git, e una riga già segnata non la conterebbe più nessuno.
+        let left: Vec<usage::RecentUsage> = {
+            let mut g = self.lock();
+            let mut out = Vec::new();
+            for e in g.recent_usage.iter_mut() {
+                if due(e) && e.cwd.as_ref().is_none_or(|c| infos.contains_key(c)) {
+                    e.claimed = true;
+                    out.push(e.clone());
+                }
+            }
+            out
+        };
         let rows: Vec<Value> = left
             .iter()
             .map(|e| {
@@ -241,8 +270,68 @@ impl Sb {
             .collect()
     }
 
+    /// The billing record of an account (`<name>.billing`): what the hub knows about its failed payment, or None.
+    pub(super) fn read_billing(&self, name: &str) -> Option<Value> {
+        super::read_json(&self.account_side(name, "billing")).filter(|v| v.is_object())
+    }
+
+    /// Records (or refreshes) the billing block of `name` without touching the network: `since` keeps the first time
+    /// it was seen, status and invoice keep what an earlier profile lookup found.
+    pub(super) fn note_billing(&self, name: &str) {
+        self.write_billing(name, None, None);
+    }
+
+    fn write_billing(&self, name: &str, status: Option<Value>, invoice: Option<Value>) {
+        let now = num(now_ms());
+        let prev = self.read_billing(name).unwrap_or(json!({}));
+        let keep = |k: &str| prev.get(k).cloned().filter(|v| !v.is_null()).unwrap_or(Value::Null);
+        let rec = json!({
+            "status": status.filter(|v| !v.is_null()).unwrap_or_else(|| keep("status")),
+            "invoiceUrl": invoice.filter(|v| !v.is_null()).unwrap_or_else(|| keep("invoiceUrl")),
+            "since": prev.get("since").cloned().filter(|v| v.is_number()).unwrap_or_else(|| now.clone()),
+            "checkedAt": now,
+        });
+        if let Err(e) = super::write_atomic(&self.account_side(name, "billing"), rec.to_string().as_bytes()) {
+            self.log("warn", &format!("{name}: billing record write failed: {e}"));
+        }
+    }
+
+    /// Fills status and invoice link of an existing billing record from /api/oauth/profile. A failed lookup leaves the
+    /// record as it is; a record removed meanwhile (the account answered again) is not brought back.
+    pub(super) async fn fill_billing(self: Arc<Sb>, name: String, token: String) {
+        let url = format!("{}/api/oauth/profile", self.cfg.upstream.trim_end_matches('/'));
+        let profile = async {
+            let r = self.http.get(url).header("authorization", format!("Bearer {token}")).header("anthropic-beta", "oauth-2025-04-20").timeout(Duration::from_secs(10)).send().await.ok()?;
+            if r.status().as_u16() != 200 {
+                return None;
+            }
+            serde_json::from_slice::<Value>(&r.bytes().await.ok()?).ok()
+        }
+        .await;
+        let Some(p) = profile else { return };
+        if self.read_billing(&name).is_none() {
+            return;
+        }
+        let org = p.get("organization").cloned().unwrap_or(Value::Null);
+        let pick = |k: &str| org.get(k).cloned().filter(|v| v.is_string());
+        self.write_billing(&name, pick("subscription_status"), pick("payment_auth_hosted_invoice_url"));
+    }
+
+    /// The account answered with real limits: whatever blocked it for billing is over.
+    fn clear_billing(&self, token: &str, name: &str) {
+        let path = self.account_side(name, "billing");
+        if path.exists() {
+            let _ = std::fs::remove_file(&path);
+            self.log("billing", &format!("{name}: answering again - payment block lifted"));
+        }
+        let mut g = self.lock();
+        if g.sm.get(token).is_some_and(|s| s.block_kind.as_deref() == Some("billing")) {
+            g.sm.clear_billing_cooldown(token, now_ms());
+        }
+    }
+
     /// fetchRateLimits: a one-token Haiku request whose only purpose is the rate-limit headers.
-    async fn fetch_rate_limits(&self, token: &str) -> Option<Value> {
+    async fn fetch_rate_limits(&self, token: &str) -> ProbeOutcome {
         let body = r#"{"model":"claude-haiku-4-5-20251001","max_tokens":1,"messages":[{"role":"user","content":"."}]}"#;
         let url = format!("{}/v1/messages", self.cfg.upstream.trim_end_matches('/'));
         let r = self
@@ -256,13 +345,16 @@ impl Sb {
             .body(body)
             .timeout(Duration::from_secs(10))
             .send()
-            .await
-            .ok()?;
+            .await;
+        let Ok(r) = r else { return ProbeOutcome::Failed };
         let status = r.status().as_u16();
         let h = lower_headers(r.headers());
-        let _ = r.bytes().await;
+        let body = r.bytes().await.unwrap_or_default();
+        if status == 403 && is_billing_block(&body) {
+            return ProbeOutcome::Billing;
+        }
         if status != 200 && status != 429 {
-            return None;
+            return ProbeOutcome::Failed;
         }
         let keys = [
             "anthropic-ratelimit-unified-status",
@@ -281,7 +373,7 @@ impl Sb {
         }
         let f = |k: &str| h.get(k).and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(0.0);
         let s = |k: &str, d: &str| h.get(k).cloned().unwrap_or_else(|| d.to_string());
-        Some(json!({
+        ProbeOutcome::Reading(json!({
             "hasLimits": !rate.is_empty(),
             "rateHeaders": rate,
             "status": s("anthropic-ratelimit-unified-status", if status == 429 { "limited" } else { "unknown" }),
@@ -304,9 +396,20 @@ impl Sb {
             let log: Vec<Value> = g.probe_log.iter().map(|t| json!({"ts": num(*t)})).collect();
             let _ = super::write_atomic(&self.cfg.state.join("probe-log.json"), Value::Array(log).to_string().as_bytes());
         }
-        let data = self.fetch_rate_limits(&token).await;
+        let outcome = self.fetch_rate_limits(&token).await;
+        if matches!(outcome, ProbeOutcome::Billing) {
+            // Unpaid invoice: limited until the next recheck, the reading stays the last good one.
+            self.mark_limited(&token, &name, BILLING_RECHECK_SEC, "billing");
+            self.note_billing(&name);
+            self.clone().fill_billing(name.clone(), token.clone()).await;
+        }
+        let data = match outcome {
+            ProbeOutcome::Reading(d) => Some(d),
+            _ => None,
+        };
         let good = data.as_ref().is_some_and(|d| d["hasLimits"] == json!(true));
         if let Some(data) = data.filter(|_| good) {
+            self.clear_billing(&token, &name);
             let seen: Headers = data["rateHeaders"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
             let mut merged = data.clone();
             let prev = self.lock().persisted.get(&fp).cloned().unwrap_or(json!({}));
@@ -327,6 +430,9 @@ impl Sb {
             if no_five {
                 merged["fiveH"] = Value::Null;
             }
+            // a refusal that only says the status is not a reading: the figures keep their date
+            let read_at = if acct::is_reading(&seen) { num(now_ms()) } else { prev.get("updatedAt").cloned().unwrap_or(json!(0)) };
+            merged["fetchedAt"] = read_at.clone();
             {
                 let mut g = self.lock();
                 g.rate_limit_cache.insert(fp.clone(), (merged.clone(), now_ms()));
@@ -339,6 +445,7 @@ impl Sb {
                         "resetAt": merged.pointer("/fiveH/reset").cloned().unwrap_or(json!(0)),
                         "resetAt7d": merged["sevenD"]["reset"].clone(),
                         "noFiveHour": no_five,
+                        "updatedAt": read_at,
                     }),
                 );
             }
@@ -355,18 +462,6 @@ impl Sb {
         let still = data["status"] == json!("limited") || data.pointer("/fiveH/status") == Some(&json!("limited"));
         let mut h = Headers::new();
         h.insert("anthropic-ratelimit-unified-status".into(), if still { "limited".into() } else { "allowed".into() });
-        let fresh5 = if acct::five_hour_window_gone(seen) == Some(true) { Some(0.0) } else { seen.get("anthropic-ratelimit-unified-5h-utilization").and_then(|v| v.parse::<f64>().ok()) };
-        let fresh7 = seen.get("anthropic-ratelimit-unified-7d-utilization").and_then(|v| v.parse::<f64>().ok());
-        if seen.get("anthropic-ratelimit-unified-status").map(|s| s.as_str()) == Some("allowed") {
-            if let (Some(a), Some(b)) = (fresh5, fresh7) {
-                let mut g = self.lock();
-                let prev = g.sm.get(token).cloned().unwrap_or_default();
-                let probe = json!({"blockKind": prev.block_kind, "retryAfter": num(prev.retry_after), "utilization5h": num(a), "utilization7d": num(b)});
-                if a >= 0.0 && b >= 0.0 && acct::is_misfiled_model_cooldown(&probe, now_ms()) {
-                    g.sm.clear_billing_cooldown(token, now_ms());
-                }
-            }
-        }
         let copy = |h: &mut Headers, k: &str, v: Option<&Value>| {
             if seen.contains_key(k) {
                 h.insert(k.into(), v.and_then(|x| x.as_f64()).map(|x| format!("{x}")).unwrap_or_default());
@@ -391,7 +486,7 @@ impl Sb {
                 return d;
             }
         }
-        if let Some(s) = st.filter(|s| s.updated_at != 0.0 && now - s.updated_at < RATE_LIMIT_CACHE_TTL) {
+        if let Some(s) = st.filter(|s| s.updated_at != 0.0 && now - s.checked_at < RATE_LIMIT_CACHE_TTL) {
             let lim = if s.limited { "limited" } else { "ok" };
             return json!({
                 "status": lim,
@@ -400,6 +495,7 @@ impl Sb {
                 "fetchedAt": num(s.updated_at),
             });
         }
+        let checked_at = persisted.as_ref().map_or(0.0, |p| ["checkedAt", "updatedAt"].iter().filter_map(|k| p.get(*k).and_then(|v| v.as_f64())).fold(0.0, f64::max));
         let mut from_p = persisted.filter(|p| p.get("updatedAt").and_then(|u| u.as_f64()).unwrap_or(0.0) != 0.0).map(|p| {
             let g = |k: &str| p.get(k).cloned().unwrap_or(json!(0));
             json!({
@@ -410,7 +506,7 @@ impl Sb {
             })
         });
         if let Some(fp_v) = &from_p {
-            if !allow_probe || now - fp_v["fetchedAt"].as_f64().unwrap_or(0.0) < RATE_LIMIT_CACHE_TTL {
+            if !allow_probe || now - checked_at < RATE_LIMIT_CACHE_TTL {
                 return fp_v.clone();
             }
         }
@@ -472,7 +568,7 @@ impl Sb {
             } else {
                 let (persisted, has_state) = {
                     let g = self.lock();
-                    (g.persisted.get(&fp).cloned(), g.sm.get(&token).is_some_and(|s| s.updated_at != 0.0))
+                    (g.persisted.get(&fp).cloned(), g.sm.get(&token).is_some_and(|s| s.checked_at != 0.0))
                 };
                 let mut allow = true;
                 if strategy == "conserve" && !is_active {
@@ -527,11 +623,14 @@ impl Sb {
             let cooldown = st.as_ref().map(|s| s.retry_after).unwrap_or(0.0) > now;
             let login_dead = failure.as_ref().is_some_and(|f| f.get("invalidGrant").and_then(|x| x.as_bool()).unwrap_or(false)) && expires_at != 0.0 && expires_at <= now;
             let disabled = self.account_side(&name, "disabled").exists();
+            let billing = self.read_billing(&name);
             let prev_kind = st.as_ref().and_then(|s| s.block_kind.clone());
             let block_kind: Option<&str> = if disabled {
                 Some("disabled")
             } else if proxy_expired || login_dead {
                 Some("auth")
+            } else if billing.is_some() {
+                Some("billing")
             } else if u5 >= 0.9 {
                 Some("quota-5h")
             } else if u7 >= super::acct::WEEK_FULL {
@@ -598,6 +697,7 @@ impl Sb {
             p.insert("limited".into(), json!(block_kind.is_some()));
             p.insert("retryAfter".into(), num(st.as_ref().map(|s| s.retry_after).unwrap_or(0.0)));
             p.insert("blockKind".into(), block_kind.map(|b| json!(b)).unwrap_or(Value::Null));
+            p.insert("billing".into(), billing.unwrap_or(Value::Null));
             let blocks: Vec<Value> = self.lock().model_blocks.active(&name, now).into_iter().map(|(k, u)| json!({"key": k, "label": super::models::model_label(&k), "until": num(u)})).collect();
             p.insert("modelBlocks".into(), Value::Array(blocks));
             p.insert("myTokens5h".into(), num(t5));
@@ -1018,7 +1118,8 @@ impl Sb {
                     Err(e) => return json_response(400, json!({"ok": false, "error": e})),
                 };
                 let fp = |c: &Value| c.pointer("/claudeAiOauth/accessToken").and_then(|t| t.as_str()).map(acct::fingerprint);
-                if let (Some(a), Some(b)) = (self.read_active().as_ref().and_then(fp), fp(&creds)) {
+                self.login.expire();
+                if let (Some(a), Some(b)) = (self.active_creds().as_ref().and_then(fp), fp(&creds)) {
                     if a == b {
                         return json_response(400, json!({"ok": false, "error": "Cannot remove the active account. Switch to another account first."}));
                     }
@@ -1225,6 +1326,246 @@ mod tests {
         assert_eq!(blind["repo"], json!(NO_CWD_REPO));
         assert_eq!(sb.attribute_unclaimed(now_ms()).await, 0, "a row is filed once");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Il passaggio del posto interrompe il giro mentre aspetta git: le righe restano da attribuire, non spariscono.
+    #[tokio::test]
+    async fn an_interrupted_attribution_loses_no_row() {
+        use futures_util::FutureExt;
+        let (sb, dir) = sb_in("interrupted");
+        measured_at(&sb, now_ms() - UNCLAIMED_GRACE_MS - 1_000.0, dir.to_str(), None, 5.0);
+        assert!(sb.attribute_unclaimed(now_ms()).now_or_never().is_none(), "il giro doveva essere in attesa di git");
+        assert_eq!(sb.attribute_unclaimed(now_ms()).await, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Ciò che un worker lascia uscendo entra nel consumo anche se non c'è nessuna sessione aperta.
+    #[tokio::test]
+    async fn usage_left_by_a_worker_is_filed_without_sessions() {
+        let (old, dir) = sb_in("left-usage");
+        let ts = now_ms() - UNCLAIMED_GRACE_MS - 1_000.0;
+        measured_at(&old, ts, None, None, 3.0);
+        measured_at(&old, ts, None, Some("topics"), 4.0);
+        old.lock().recent_usage[0].claimed = true;
+        old.leave_unclaimed();
+        let new = Sb::open(super::super::Config::bench(&dir));
+        assert_eq!(new.attribute_unclaimed(now_ms()).await, 1, "solo la riga non ancora attribuita");
+        assert_eq!(new.attribute_unclaimed(now_ms()).await, 0, "una volta sola");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const BILLING_403: &str = r#"{"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}}}"#;
+    const OTHER_403: &str = r#"{"type":"error","error":{"type":"permission_error","message":"This organization has been disabled."}}"#;
+    const PROFILE: &str = r#"{"account":{"email":"a@example.com"},"organization":{"uuid":"org-1","subscription_status":"past_due","payment_auth_hosted_invoice_url":"https://claude.ai/settings/billing/org-1?action=pay_overdue_invoice"}}"#;
+
+    /// A stand-in for api.anthropic.com. /v1/messages: `tok-bill` gets the payment 403 until `paid` is set, `tok-perm`
+    /// another 403, anything else a 200 with the plan headers. /api/oauth/profile: the past-due organization.
+    async fn fake_upstream(paid: Arc<std::sync::atomic::AtomicBool>) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut c, _)) = l.accept().await else { return };
+                let paid = paid.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16384];
+                    let n = c.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                    let line = req.lines().next().unwrap_or("").to_string();
+                    let auth = req.lines().find(|l| l.to_lowercase().starts_with("authorization:")).unwrap_or("").to_lowercase();
+                    let (status, extra, body) = if line.starts_with("GET /api/oauth/profile") {
+                        (200, String::new(), PROFILE)
+                    } else if auth.ends_with("bearer tok-bill") && !paid.load(std::sync::atomic::Ordering::SeqCst) {
+                        (403, String::new(), BILLING_403)
+                    } else if auth.ends_with("bearer tok-perm") {
+                        (403, String::new(), OTHER_403)
+                    } else {
+                        let reset = (now_ms() / 1000.0) as u64;
+                        let h = format!(
+                            "anthropic-ratelimit-unified-status: allowed\r\nanthropic-ratelimit-unified-5h-utilization: 0.1\r\nanthropic-ratelimit-unified-5h-status: allowed\r\nanthropic-ratelimit-unified-5h-reset: {}\r\nanthropic-ratelimit-unified-7d-utilization: 0.2\r\nanthropic-ratelimit-unified-7d-status: allowed\r\nanthropic-ratelimit-unified-7d-reset: {}\r\n",
+                            reset + 3600,
+                            reset + 3 * 86400
+                        );
+                        (200, h, r#"{"id":"msg_x","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}"#)
+                    };
+                    let _ = c.write_all(format!("HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n{extra}content-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        port
+    }
+
+    /// A switcher toward the fake upstream with one account, `name`, holding `token` and active.
+    fn sb_toward(port: u16, tag: &str, name: &str, token: &str) -> (Arc<Sb>, std::path::PathBuf) {
+        let d = std::env::temp_dir().join(format!("sb-billing-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("accounts")).unwrap();
+        let mut cfg = super::super::Config::bench(&d);
+        cfg.upstream = format!("http://127.0.0.1:{port}");
+        let sb = Sb::open(cfg);
+        let c = json!({"claudeAiOauth": {"accessToken": token, "refreshToken": format!("rt-{name}"), "expiresAt": 9_999_999_999_999f64}});
+        std::fs::write(d.join(format!("accounts/{name}.json")), c.to_string()).unwrap();
+        sb.write_active(&c).unwrap();
+        sb.invalidate_accounts();
+        (sb, d)
+    }
+
+    fn profile_of(profiles: &[Value], name: &str) -> Value {
+        profiles.iter().find(|p| p["name"] == json!(name)).cloned().unwrap_or(Value::Null)
+    }
+
+    #[test]
+    fn only_the_oauth_not_allowed_code_is_a_billing_block() {
+        assert!(is_billing_block(BILLING_403.as_bytes()));
+        assert!(!is_billing_block(OTHER_403.as_bytes()));
+        assert!(!is_billing_block(b"not json"));
+        assert!(!is_billing_block(br#"{"error":{"message":"oauth_not_allowed_for_organization"}}"#), "the code, not the words");
+    }
+
+    // 20/12, claude2: an unpaid invoice turned every probe into a silent 403 and the hub only said "stale".
+    #[tokio::test]
+    async fn probe_403_for_payment_records_billing_and_a_paid_invoice_clears_it() {
+        let paid = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let port = fake_upstream(paid.clone()).await;
+        let (sb, d) = sb_toward(port, "probe", "auto-6", "tok-bill");
+        let fp = acct::fingerprint("tok-bill");
+        sb.clone().probe("tok-bill".into(), fp.clone(), "auto-6".into()).await;
+        let rec = sb.read_billing("auto-6").expect("billing side file written");
+        assert_eq!(rec["status"], json!("past_due"), "{rec}");
+        assert_eq!(rec["invoiceUrl"], json!("https://claude.ai/settings/billing/org-1?action=pay_overdue_invoice"));
+        let since = rec["since"].as_f64().unwrap();
+        assert!(rec["checkedAt"].as_f64().unwrap() >= since);
+        let st = sb.lock().sm.get("tok-bill").cloned().unwrap();
+        assert_eq!(st.block_kind.as_deref(), Some("billing"));
+        assert!(st.limited);
+        let left = st.retry_after - now_ms();
+        assert!(left > 1_790_000.0 && left <= 1_800_000.0, "rechecked in 30 min, not 6 h: {left}");
+        let profiles = sb.load_profiles().await;
+        let p = profile_of(&profiles, "auto-6");
+        assert_eq!(p["blockKind"], json!("billing"), "{p}");
+        assert_eq!(p["limited"], json!(true));
+        assert_eq!(p["billing"]["status"], json!("past_due"));
+        assert!(!acct::is_available("tok-bill", 0.0, &sb.lock().sm, now_ms()), "a billing block is never picked");
+
+        // seen again: the first sighting stays
+        sb.lock().probe_failed_until.clear();
+        sb.clone().probe("tok-bill".into(), fp.clone(), "auto-6".into()).await;
+        assert_eq!(sb.read_billing("auto-6").unwrap()["since"].as_f64(), Some(since), "since keeps the first sighting");
+
+        // invoice paid: the next probe reads real limits and the block is gone
+        paid.store(true, std::sync::atomic::Ordering::SeqCst);
+        sb.lock().probe_failed_until.clear();
+        sb.clone().probe("tok-bill".into(), fp.clone(), "auto-6".into()).await;
+        assert!(!d.join("accounts/auto-6.billing").exists(), "side file removed");
+        let st = sb.lock().sm.get("tok-bill").cloned().unwrap();
+        assert_eq!(st.block_kind, None);
+        assert!(!st.limited, "{st:?}");
+        let p = profile_of(&sb.load_profiles().await, "auto-6");
+        assert_eq!(p["blockKind"], Value::Null, "{p}");
+        assert_eq!(p["billing"], Value::Null);
+        assert_eq!(p["limited"], json!(false));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test]
+    async fn proxy_403_for_payment_blocks_for_billing_and_records_it() {
+        let port = fake_upstream(Arc::new(std::sync::atomic::AtomicBool::new(false))).await;
+        let (sb, d) = sb_toward(port, "proxy-bill", "auto-6", "tok-bill");
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("content-type", HeaderValue::from_static("application/json"));
+        let body = r#"{"model":"claude-sonnet-4-5","max_tokens":8,"messages":[{"role":"user","content":"x"}]}"#;
+        let r = sb.handle_proxy(Method::POST, "/v1/messages".into(), h, Body::from(body)).await;
+        assert_eq!(r.status().as_u16(), 403, "the 403 still reaches the client");
+        let st = sb.lock().sm.get("tok-bill").cloned().unwrap();
+        assert_eq!(st.block_kind.as_deref(), Some("billing"));
+        let left = st.retry_after - now_ms();
+        assert!(left > 1_790_000.0 && left <= 1_800_000.0, "{left}");
+        assert!(d.join("accounts/auto-6.billing").exists(), "recorded at once, without waiting for the profile");
+        assert!(sb.lock().events.iter().any(|e| e["type"] == json!("billing-blocked")), "billing-blocked event");
+        // the profile lookup runs on its own: it fills the record shortly after
+        for _ in 0..50 {
+            if sb.read_billing("auto-6").is_some_and(|r| r["status"] == json!("past_due")) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(sb.read_billing("auto-6").unwrap()["invoiceUrl"], json!("https://claude.ai/settings/billing/org-1?action=pay_overdue_invoice"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[tokio::test]
+    async fn proxy_403_for_anything_else_stays_a_permission_block() {
+        let port = fake_upstream(Arc::new(std::sync::atomic::AtomicBool::new(false))).await;
+        let (sb, d) = sb_toward(port, "proxy-perm", "auto-7", "tok-perm");
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("content-type", HeaderValue::from_static("application/json"));
+        let body = r#"{"model":"claude-sonnet-4-5","max_tokens":8,"messages":[{"role":"user","content":"x"}]}"#;
+        let r = sb.handle_proxy(Method::POST, "/v1/messages".into(), h, Body::from(body)).await;
+        assert_eq!(r.status().as_u16(), 403);
+        let st = sb.lock().sm.get("tok-perm").cloned().unwrap();
+        assert_eq!(st.block_kind.as_deref(), Some("permission"));
+        assert!(st.retry_after - now_ms() > 5.9 * 3_600_000.0, "6 h as before");
+        assert!(!d.join("accounts/auto-7.billing").exists());
+        assert!(sb.lock().events.iter().any(|e| e["type"] == json!("permission-blocked")));
+        assert!(!sb.lock().events.iter().any(|e| e["type"] == json!("billing-blocked")));
+        let p = profile_of(&sb.load_profiles().await, "auto-7");
+        assert_eq!(p["blockKind"], json!("permission"), "{p}");
+        assert_eq!(p["billing"], Value::Null);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The sweep's probe on a model block held for days: the fake upstream answers allowed, 10% and 20% used.
+    #[tokio::test]
+    async fn probe_lifts_a_long_model_block() {
+        let port = fake_upstream(Arc::new(std::sync::atomic::AtomicBool::new(false))).await;
+        let (sb, d) = sb_toward(port, "probe-model", "auto-8", "tok-model");
+        sb.mark_limited("tok-model", "auto-8", 5.0 * 86400.0, "model");
+        sb.clone().probe("tok-model".into(), acct::fingerprint("tok-model"), "auto-8".into()).await;
+        let st = sb.lock().sm.get("tok-model").cloned().unwrap();
+        assert!(!st.limited, "{st:?}");
+        assert_eq!(st.block_kind, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_lifted_model_block_is_written_to_disk() {
+        let (sb, d) = sb_toward(1, "lift-disk", "auto-8", "tok-model");
+        sb.mark_limited("tok-model", "auto-8", 5.0 * 86400.0, "model");
+        let h: Headers = [("anthropic-ratelimit-unified-status", "allowed"), ("anthropic-ratelimit-unified-7d-utilization", "0.01")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        sb.update_account_state("tok-model", "auto-8", &h, None, false);
+        let disk: Value = serde_json::from_slice(&std::fs::read(d.join("account-state.json")).unwrap()).unwrap();
+        let row = &disk[acct::fingerprint("tok-model")];
+        assert_eq!(row["limited"], json!(false), "{row}");
+        assert_eq!(row["blockKind"], Value::Null, "{row}");
+        assert_eq!(row["retryAfter"], json!(0), "{row}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A real 429 whose own headers still read allowed and low must leave the account blocked.
+    #[tokio::test]
+    async fn headers_of_a_429_do_not_undo_it() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = l.accept().await {
+                let mut buf = vec![0u8; 64 * 1024];
+                let _ = c.read(&mut buf).await;
+                let _ = c.write_all(b"HTTP/1.1 429 X\r\nretry-after: 400000\r\nanthropic-ratelimit-unified-status: allowed\r\nanthropic-ratelimit-unified-7d-utilization: 0.01\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}").await;
+            }
+        });
+        let (sb, d) = sb_toward(port, "proxy-429", "auto-9", "tok-429");
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("content-type", HeaderValue::from_static("application/json"));
+        let body = r#"{"max_tokens":8,"messages":[{"role":"user","content":"x"}]}"#;
+        let r = sb.handle_proxy(Method::POST, "/v1/messages".into(), h, Body::from(body)).await;
+        assert_eq!(r.status().as_u16(), 429);
+        let st = sb.lock().sm.get("tok-429").cloned().unwrap();
+        assert!(st.limited, "{st:?}");
+        assert_eq!(st.block_kind.as_deref(), Some("model"));
+        assert!(st.retry_after - now_ms() > 3.9e8, "{st:?}");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

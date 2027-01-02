@@ -29,7 +29,7 @@ impl Sb {
         self.migrate_state(old_tok, new_tok, &fingerprint(old_tok), &fingerprint(new_tok), name);
         self.trace_discovery(&format!("known: {how} -> updated in place"), &fingerprint(new_tok), &format!("-> {name}"));
         self.invalidate_accounts();
-        self.lock().active_cache = None;
+        self.login.expire();
     }
 
     /// `email` is the label of the new login when known (switchboard resolved it with a profile call; the proxy

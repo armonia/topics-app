@@ -76,7 +76,12 @@ async fn hub_role(State(h): State<Arc<HubRole>>, req: axum::extract::Request) ->
 async fn handle(h: &HubRole, req: axum::extract::Request) -> Response {
     let path = req.uri().path().to_string();
     if req.method() == Method::GET && path == "/health" {
-        return json(StatusCode::OK, format!("{{\"status\":\"ok\",\"service\":\"hub-service\",\"uptime\":{}}}", h.svc.started.elapsed().as_secs()));
+        return json(StatusCode::OK, format!(
+            "{{\"status\":\"ok\",\"service\":\"hub-service\",\"uptime\":{},\"build\":{{\"commit\":\"{}\",\"tree\":\"{}\"}}}}",
+            h.svc.started.elapsed().as_secs(),
+            env!("HUB_BUILD_COMMIT"),
+            env!("HUB_BUILD_TREE")
+        ));
     }
     // the hub's own prefix for the account API (and the one from before the rename): same router, no hop through Node
     for prefix in ["/switchboard", "/vdm"] { // legacy-alias: vecchio prefisso di rotta
@@ -547,6 +552,7 @@ fn main() {
                     if let Some(d) = &mut duty {
                         d.stop();
                     }
+                    sb.leave_unclaimed();
                     if sb.lock().monitor.close_all(hub_service::sb::acct::now_ms()) {
                         sb.save_session_history();
                     }
