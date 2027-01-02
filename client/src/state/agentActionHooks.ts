@@ -11,6 +11,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { isToolWaitName, type AgentAction } from '../../../shared/agent-action';
 import { useTopics, useTerminalSessions } from '../contexts/TopicsContext';
 import { rollupAction, subjectActionFrom, useAgentActionStore, type ActionEntry } from './agentActions';
+import { openTurnTopics } from './openTurns';
 import { useTaskTopicId } from './taskSessions';
 import { useTopicAtWork } from './childWork';
 import { loaderStateFor, subjectLoaderState, type LoaderState } from '../components/Layout/loaderState';
@@ -79,22 +80,19 @@ export function useProjectAction(projectPath: string | undefined): AgentAction |
   const waiting = useProjectAwaitingInput(projectPath);
   const topics = useTopics();
   const terminalSessions = useTerminalSessions();
-  const { live, hydrated, phaseActive } = useSignalsStore(useShallow((s) => ({
-    live: s.liveStreamTopics,
-    hydrated: s.hydratedStreamTopics,
-    phaseActive: s.claudePhaseActiveTermIds,
-  })));
+  const turns = useSignalsStore(openTurnTopics);
+  const phaseActive = useSignalsStore((s) => s.claudePhaseActiveTermIds);
   // The working children's keys, joined: a string, so the selector below only
   // changes identity when the set of children does.
   const childKeys = useMemo(() => {
     if (!projectPath || !loading || waiting) return '';
-    const keys = openChatsOfProject(projectPath, topics, live, hydrated);
+    const keys = openChatsOfProject(projectPath, topics, turns);
     for (const ts of terminalSessions) {
       if (ts.type === 'shell' || !ts.cwd || !terminalBelongsToProject(ts.cwd, projectPath)) continue;
       if (phaseActive.has(ts.id)) keys.push(ts.id);
     }
     return keys.join('\n');
-  }, [projectPath, loading, waiting, topics, terminalSessions, live, hydrated, phaseActive]);
+  }, [projectPath, loading, waiting, topics, terminalSessions, turns, phaseActive]);
   // A primitive out of the action store: a folder redraws when ITS rollup
   // changes, not on every action change of every subject in the app.
   const rolled = useAgentActionStore(useCallback((s: { actions: ReadonlyMap<string, ActionEntry> }) => {
@@ -127,18 +125,15 @@ export function useTaskAction(taskId: string | undefined): AgentAction | undefin
  */
 export function useDominantAction(): AgentAction | undefined {
   const actions = useAgentActionStore((s) => s.actions);
-  const { live, hydrated, phaseActive } = useSignalsStore(useShallow((s) => ({
-    live: s.liveStreamTopics,
-    hydrated: s.hydratedStreamTopics,
-    phaseActive: s.claudePhaseActiveTermIds,
-  })));
+  const turns = useSignalsStore(openTurnTopics);
+  const phaseActive = useSignalsStore((s) => s.claudePhaseActiveTermIds);
   return useMemo(() => {
     const working: ActionEntry[] = [];
     for (const [key, e] of actions) {
-      if (live.has(key) || hydrated.has(key) || phaseActive.has(key)) working.push(e);
+      if (turns.has(key) || phaseActive.has(key)) working.push(e);
     }
     return rollupAction(working, { waitWins: false });
-  }, [actions, live, hydrated, phaseActive]);
+  }, [actions, turns, phaseActive]);
 }
 
 // ---- Loader states -----------------------------------------------------------
