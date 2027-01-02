@@ -49,7 +49,7 @@ import { FoldArrow } from '../../ui/primitives/FoldArrow';
 
 
 /** The census is recomputed at most every 30 s by the hub: reading faster buys nothing. */
-const POLL_MS = 15_000;
+const POLL_MS = 30_000;
 /** Rows drawn before the "N more processes" line. */
 const TOP_ROWS = 8;
 

@@ -7,7 +7,7 @@
  * `wsConnected` for everybody), and each poll re-rendered every mounted
  * project sidebar and its file tree with an identical list.
  *
- * @covers PROCESS-01
+ * @covers PROCESS-01, PROC-PANEL-01
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { __scriptsStoreForTests as store } from './useScripts';
@@ -167,6 +167,47 @@ describe('what the poll costs the server', () => {
     store.markPorts(false);
     await poll();
     expect(asked.at(-1)).toBe('/api/scripts');
+  });
+
+  test('with the panel open, only a command that was not running before is asked its port', async () => {
+    answer = [script(), script({ processId: 'agent', ports: [] })];
+    listen();
+    store.markPorts(true);
+    cleanups.push(() => store.markPorts(false));
+    await poll();
+    asked = [];
+    const frame = (...rows: ScriptProcessInfo[]) => rows.map((r) => ({ ...r, ports: [] }));
+    const portsOf = (id: string) => store.getSnapshot().find((s) => s.processId === id)?.ports;
+
+    // Agents at work: frames come all the time, and a plain command never has a port.
+    for (let i = 0; i < 5; i++) store.handleWSUpdate(frame(script({ output: [String(i)] } as Partial<ScriptProcessInfo>), script({ processId: 'agent' })));
+    store.handleWSUpdate(frame(script(), script({ processId: 'agent', status: 'done', exitCode: 0 })));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(asked).toEqual([]);
+    expect(portsOf('p1')).toEqual([5173]);
+
+    // A server starts: its port is read at once, one time.
+    answer = [script(), script({ processId: 'new', ports: [8080] })];
+    store.handleWSUpdate(frame(script(), script({ processId: 'new' })));
+    store.handleWSUpdate(frame(script(), script({ processId: 'new' })));
+    await poll();
+    expect(portsOf('new')).toEqual([8080]);
+    expect(asked.filter((a) => a === '/api/scripts?ports=1').length).toBeLessThanOrEqual(2);
+  });
+
+  test('a command that starts while a read is in flight is read after it', async () => {
+    listen();
+    store.markPorts(true);
+    cleanups.push(() => store.markPorts(false));
+    await poll();
+    const reading = store.fetchScripts();
+    answer = [script(), script({ processId: 'late', ports: [9090] })];
+    asked = [];
+    store.handleWSUpdate([script({ ports: [] }), script({ processId: 'late', ports: [] })]);
+    await reading;
+    await new Promise((r) => setTimeout(r, 5));
+    expect(asked).toEqual(['/api/scripts?ports=1']);
+    expect(store.getSnapshot().find((s) => s.processId === 'late')?.ports).toEqual([9090]);
   });
 
   test('a hidden page arms no poll, and coming back fetches at once', async () => {

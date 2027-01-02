@@ -29,6 +29,8 @@ let subscriberCount = 0;
  */
 let portsConsumers = 0;
 let fetchingNow = false;
+/** A command started while a read was in flight: that answer may not hold its port. */
+let portsOwed = false;
 let currentInterval = POLL_VISIBLE;
 let visibleCount = 0; // number of visible subscribers
 /**
@@ -76,6 +78,9 @@ async function fetchScripts() {
     // ignore errors
   } finally {
     fetchingNow = false;
+    const owed = portsOwed;
+    portsOwed = false;
+    if (owed && portsConsumers > 0) void fetchScripts();
   }
 }
 
@@ -132,16 +137,21 @@ function subscribe(listener: () => void) {
 
 // Called by WS handler when scripts:updated arrives
 function handleWSUpdate(incoming: ScriptProcessInfo[]) {
-  publish(incoming);
-  // The broadcast snapshot omits ports (broadcastScriptsUpdate skips the lsof
-  // lookup to stay cheap), so a freshly-started server shows its running dot
-  // instantly but its :port link would otherwise wait up to one poll interval
-  // (15s while WS-connected). Backfill the port-enriched list once. The 2s
-  // server-side response cache + the `fetchingNow` guard prevent a fetch storm,
-  // and scripts:updated only fires on discrete start/stop events (no loop).
-  if (portsConsumers > 0 && incoming.some(s => s.status === 'running' && (!s.ports || s.ports.length === 0))) {
-    fetchScripts();
-  }
+  // The broadcast snapshot omits ports (the server skips the lsof lookup to
+  // stay cheap): a row already known keeps the ones it had, and only a command
+  // that was not running before is worth a read now, or its :port link would
+  // wait for the next poll. Asking whenever a running row had no port asked at
+  // every start and stop of anything: most commands never open one, and with
+  // agents at work that was 19 more reads a minute, each with its lsof.
+  const known = new Map(scripts.filter((s) => s.status === 'running').map((s) => [s.processId, s]));
+  const running = incoming.filter((s) => s.status === 'running');
+  publish(incoming.map((s) => {
+    const before = s.status === 'running' && !s.ports?.length ? known.get(s.processId)?.ports : undefined;
+    return before?.length ? { ...s, ports: before } : s;
+  }));
+  if (portsConsumers === 0 || running.every((s) => known.has(s.processId))) return;
+  if (fetchingNow) portsOwed = true;
+  else void fetchScripts();
 }
 
 // Called when a consumer that draws ports mounts (true) or unmounts (false).
