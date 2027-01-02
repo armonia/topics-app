@@ -67,7 +67,7 @@ jobs:
         # Niente E2E_TIER: il piano copre la suite intera, come fa lo shard.
         run: |
           bash scripts/ci-state-file.sh get e2e-durations.json scripts/e2e-durations.json
-          if bun run scripts/e2e-plan-shards.ts 4 --out plan; then
+          if bun run scripts/e2e-plan-shards.ts 9 --out plan; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
@@ -87,10 +87,10 @@ jobs:
     strategy:
       # Nobody waits for the night: half of the shards at a time (each runs up to two hours),
       # the other machines stay with the pull requests and the merge queue.
-      max-parallel: 2
+      max-parallel: 9
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/build-test-server
@@ -180,8 +180,8 @@ jobs:
             readarray -t SELECTORS < "$PLAN_FILE"
             npx playwright test "${SELECTORS[@]}" --reporter=line,json
           else
-            echo "[nightly] piano non disponibile, fallback a --shard=${{ matrix.shard }}/4"
-            npx playwright test --shard=${{ matrix.shard }}/4 --reporter=line,json
+            echo "[nightly] piano non disponibile, fallback a --shard=${{ matrix.shard }}/9"
+            npx playwright test --shard=${{ matrix.shard }}/9 --reporter=line,json
           fi
         env:
           CHROMIUM_PATH: ${{ steps.chromium.outputs.path }}
