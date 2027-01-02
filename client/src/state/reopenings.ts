@@ -5,34 +5,50 @@
  * An archived chat has no tab: the windows close it. But a tab the person has just
  * opened is archived too until the server answers, and stays so when the server is
  * restarting. What is noted here keeps its tab and says what happened; it is let go
- * once the chat is seen live, or its tab is closed.
+ * once the chat is seen live, or its tab is closed: a mark left behind would hold a tab
+ * the person has closed when another device sends it back.
  */
 import { useSyncExternalStore } from 'react';
 import type { Topic } from '../types';
+import { createPaneId } from './pane/adapters/paneConfig';
 
 /** What one attempt found: `gone` is a chat the server does not have. */
-type Attempt = () => Promise<'reopened' | 'failed' | 'gone'>;
-interface Reopening { phase: 'going' | 'failed' | 'done'; retry: () => void }
+type Attempt = () => Promise<{ found: 'reopened' | 'gone' } | Failure>;
+/** `reason`: what the server said, when it answered and refused. */
+interface Failure { found: 'failed'; reason?: string }
+interface Reopening { phase: 'going' | 'failed' | 'done'; reason?: string; retry: () => void }
 
 const asked = new Map<string, Reopening>();
 const listeners = new Set<() => void>();
 const emit = () => { for (const fn of [...listeners]) fn(); };
 
-/** Reopens a chat the person asked for; `onFail` is told how to try again. */
-export function startReopening(id: string, attempt: Attempt, onFail: (retry: () => void) => void): void {
+/** Reopens a chat the person asked for. */
+export function startReopening(id: string, attempt: Attempt): void {
   const run = async () => {
     const mine: Reopening = { phase: 'going', retry: () => { if (asked.get(id) === mine) void run(); } };
     asked.set(id, mine);
     emit();
-    const found = await attempt();
+    const outcome = await attempt();
     // Closed in the meantime, or asked again: this answer is nobody's.
     if (asked.get(id) !== mine) return;
-    if (found === 'gone') asked.delete(id);
-    else asked.set(id, Object.assign(mine, { phase: found === 'failed' ? 'failed' : 'done' }));
+    if (outcome.found === 'gone') asked.delete(id);
+    else if (outcome.found === 'failed') Object.assign(mine, { phase: 'failed', reason: outcome.reason });
+    else mine.phase = 'done';
     emit();
-    if (found === 'failed') onFail(mine.retry);
   };
   void run();
+}
+
+/** The server says this chat is open, whoever opened it: an attempt still out, or failed, has nothing left to say. */
+export function reopenedOnServer(id: string): void {
+  if (!asked.has(id) || asked.get(id)!.phase === 'done') return;
+  asked.set(id, { phase: 'done', retry: () => {} });
+  emit();
+}
+
+/** The person closed its tab. */
+export function forgetReopening(id: string): void {
+  if (asked.delete(id)) emit();
 }
 
 /** The person asked for this chat, and the windows have not placed it yet. */
@@ -46,19 +62,22 @@ export function keepsItsTab(topic: Pick<Topic, 'id' | 'isGlobalOrchestrator'>): 
 
 /** After a window placed its tabs: what is live is settled, and what lost its tab is closed. */
 export function settleReopened(topics: Record<string, Topic>, before: readonly string[], now: readonly string[]): void {
+  const closed = new Set(before.filter((pane) => !now.includes(pane)));
   for (const [id, { phase }] of [...asked]) {
-    const live = !!topics[id] && !topics[id].archived && phase !== 'going';
-    if (live || (before.includes(id) && !now.includes(id))) asked.delete(id);
+    const topic = topics[id];
+    const live = !!topic && !topic.archived && phase !== 'going';
+    // Its own tab, or the tab of the project it is in.
+    if (live || closed.has(id) || (topic?.projectPath && closed.has(createPaneId('project', topic.projectPath)))) forgetReopening(id);
   }
 }
 
 const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 
-/** Where the reopening of this chat stands, for the body of a tab that has no chat to draw. */
-export function useReopening(id: string | undefined): { phase: Reopening['phase'] | undefined; retry: () => void } {
+/** Where the reopening of this chat stands. */
+export function useReopening(id: string | undefined): { phase: Reopening['phase'] | undefined; reason: string | undefined; retry: () => void } {
   const read = () => (id ? asked.get(id)?.phase : undefined);
   const phase = useSyncExternalStore(subscribe, read, read);
-  return { phase, retry: () => { if (id) asked.get(id)?.retry(); } };
+  return { phase, reason: phase && asked.get(id!)?.reason, retry: () => { if (id) asked.get(id)?.retry(); } };
 }
 
 /** @knipignore Tests only. */

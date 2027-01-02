@@ -20,7 +20,7 @@ describe('global Kanban coordinator lifecycle', () => {
     expect(lifecycle).toContain('!t.isGlobalOrchestrator');
     // Every road that reopens a chat is one function, which never unarchives the coordinator.
     expect(lifecycle).not.toMatch(/archiveTopic\([^)]*, false\)/);
-    expect(read('..', '..', 'hooks', 'useReopenChat.ts')).toContain("if (held?.isGlobalOrchestrator) return 'reopened';");
+    expect(read('..', '..', 'hooks', 'useReopenChat.ts')).toContain("if (held && (!held.archived || held.isGlobalOrchestrator)) return { found: 'reopened' };");
     expect(lifecycle).toContain('!closingTopic.isGlobalOrchestrator');
   });
 

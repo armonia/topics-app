@@ -504,7 +504,7 @@ describe('useProjectChatSync, a closed chat', () => {
       return applied.flatMap((r) => r.remove);
     };
     expect(removed()).toEqual(['chat:B']);
-    startReopening('B', () => new Promise(() => {}), () => {});
+    startReopening('B', () => new Promise(() => {}));
     try {
       expect(removed()).toEqual([]);
     } finally { __resetReopened(); }

@@ -3,7 +3,7 @@ import { useStableCallback } from '../../hooks/useStableCallback';
 import { pinKeyFromPaneId } from '../../state/pane/adapters/paneConfig';
 import type { TerminalAgentType } from '../../../../shared/terminal-session-types';
 import type { Topic, ChatMessage, WSMessage, UpdateTopicRequest, Pane, PaneType, CompactionMarker } from '../../types';
-import { LazyPane, MissingChat, ReopenedChat } from './LazyPane';
+import { LazyPane, MissingChat } from './LazyPane';
 import { getProjectLabel } from '../../lib/projectLabel';
 import { ProjectToolPane } from './ProjectToolPane';
 import { lazyWarm } from '../../lib/lazyWarm';
@@ -544,7 +544,6 @@ export function ProjectWindowPane({
         const pinOnInteract = pane.preview ? () => pinPaneById(pane.id) : undefined;
         return (
           <div className="contents" onPointerDownCapture={pinOnInteract} onKeyDownCapture={pinOnInteract} data-preview-tab={pane.preview ? 'true' : undefined}>
-          <ReopenedChat topicId={topic.id}>
           <Suspense fallback={<ChatOpening topicId={topic.id} sessionKey={topic.sessionKey} isMobile={window.innerWidth < 768} />}>
             <ChatPane
               topic={topic}
@@ -572,7 +571,6 @@ export function ProjectWindowPane({
               onOpenFile={handleOpenFile}
             />
           </Suspense>
-          </ReopenedChat>
           </div>
         );
       }

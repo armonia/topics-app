@@ -6,7 +6,7 @@ Of the archive the window SHALL hold a sample: of each folder its latest chat an
 
 An archived chat named on screen (an open tab, a pin, a lit chat, the chat of a card) SHALL be asked to the server by id. An open tab SHALL close when the server answers that its chat is archived, and SHALL NOT close because the answer is late or fails. News of an archived chat the window does not hold SHALL be ignored. The global coordinator SHALL NOT be unarchived by being opened.
 
-A closed chat the person opens, by any road, SHALL keep its tab until the server has reopened it. When the reopening fails the tab SHALL stay, say what happened and offer to try again. A chat of a project SHALL open its project, even one whose tab was closed. While the reopening travels, and after a failure until the next attempt is due, the chat SHALL NOT be asked to the server again. A chat the window does not know SHALL NOT be counted among those that need the person.
+A closed chat the person opens, by any road, SHALL keep its tab until the server has reopened it. When the reopening fails the tab SHALL stay, say what happened and offer to try again. It SHALL say it in one row above the field where the person writes, with the messages and the draft left in view and in use, and with the reason the server gave, if it gave one. A reopening with no answer after 20 seconds SHALL count as failed. The row SHALL go away when the chat is reopened from elsewhere. A chat the window holds as open SHALL NOT be asked to be reopened, and a refusal SHALL leave it as it was. A tab the person has closed, in a project too, SHALL NOT be held open by an earlier attempt. A chat of a project SHALL open its project, even one whose tab was closed. While the reopening travels, and after a failure until the next attempt is due, the chat SHALL NOT be asked to the server again. A chat the window does not know SHALL NOT be counted among those that need the person.
 
 #### Scenario: The window starts after a chat was archived elsewhere
 - **GIVEN** a chat this device keeps a copy of, archived from another device
@@ -37,6 +37,16 @@ A closed chat the person opens, by any road, SHALL keep its tab until the server
 - **GIVEN** a closed chat the window does not hold
 - **WHEN** the person opens it from a link or with ⇧⌘T and the server refuses
 - **THEN** its tab SHALL stay and SHALL say it could not be reopened, and «Retry» SHALL reopen it in the same tab
+
+#### Scenario: The server refuses to reopen a chat, and says why
+- **GIVEN** a closed chat whose working copy cannot be restored
+- **WHEN** the person opens it
+- **THEN** one row above the field SHALL give the reason of the server, and the messages and the draft SHALL stay in view
+
+#### Scenario: The server restarts while an open chat comes back with ⇧⌘T
+- **GIVEN** a chat whose tab was closed and that is not archived
+- **WHEN** the person presses ⇧⌘T and the server does not answer
+- **THEN** the tab SHALL come back with its messages, and the chat SHALL NOT become archived
 
 #### Scenario: A closed chat of a project whose tab was closed
 - **GIVEN** a project whose tab the person closed

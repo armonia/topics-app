@@ -14,6 +14,7 @@ import { Suspense, type ReactNode } from 'react';
 import { SpinnerFallback } from '../Shared/Spinner';
 import { useSlowLoad } from '../../lib/slowLoad';
 import { useReopening } from '../../state/reopenings';
+import { reopenFailure } from '../../lib/reopenFailure';
 import { PaneSkeleton, type PaneSkeletonKind } from './PaneSkeletons';
 
 /**
@@ -45,17 +46,12 @@ function SlowLoadSign() {
 /** A chat tab with no chat to draw: gone, or a closed one the server has not reopened (yet). */
 export function MissingChat({ topicId }: { topicId?: string }) {
   const tr = useT();
-  const { phase, retry } = useReopening(topicId);
+  const { phase, reason, retry } = useReopening(topicId);
   if (phase === 'going' || phase === 'done') return <>{LazySpinner}</>;
   return (
     <div role={phase ? 'alert' : undefined} className="flex-1 flex flex-col gap-3 items-center justify-center text-app-text-muted text-body-lg leading-5">
-      {tr(phase ? 'chat.reopenFailed' : 'surface.chatNotFound')}
+      {phase ? reopenFailure(tr, reason) : tr('surface.chatNotFound')}
       {phase && <button type="button" data-testid="chat-reopen-retry" onClick={retry} className="text-app-text-primary underline underline-offset-2">{tr('common.retry')}</button>}
     </div>
   );
-}
-
-/** A chat whose reopening failed says so in place of its messages, for as long as it is closed: a toast alone goes away. */
-export function ReopenedChat({ topicId, children }: { topicId: string; children: ReactNode }) {
-  return useReopening(topicId).phase === 'failed' ? <MissingChat topicId={topicId} /> : <>{children}</>;
 }

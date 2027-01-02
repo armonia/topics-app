@@ -133,8 +133,8 @@ import { pushUndo } from '../contexts/UndoContext';
 import { subscribeLifecycle } from '../lib/wsFrameBus';
 import { useRefMirror } from './useRefMirror';
 import { useReopenChat } from './useReopenChat';
-import type { EnsureTopic } from './useTopics';
-import { askedToOpen, keepsItsTab, settleReopened } from '../state/reopenings';
+import type { EnsureTopic, TopicAskOpts } from './useTopics';
+import { askedToOpen, forgetReopening, keepsItsTab, settleReopened } from '../state/reopenings';
 import { expandForPanes, initialExpanded, loadFolderChoices, rememberFolderChoice } from '../lib/projectFolderState';
 import { openFoldersAround } from '../lib/sidebarFoldersStore';
 import { projectItemKey } from '../../../shared/sidebar-folders';
@@ -284,7 +284,7 @@ export interface UsePanelLifecycleArgs {
   // 2-state model (open ⟺ non-archived): opening a chat unarchives it, the
   // explicit user-close of a chat tab archives it. Threaded in so both the
   // open and close funnels can keep tab-state and archived in lockstep.
-  archiveTopic: (topicId: string, archive: boolean) => Promise<boolean>;
+  archiveTopic: (topicId: string, archive: boolean, opts?: TopicAskOpts) => Promise<boolean>;
   // ONE topic the map does not have yet: the boot list is the LIVE topics
   // only, so a link, a board card or a notification can name a closed chat
   // before the archive has loaded. `reopen` unarchives it on the server
@@ -1729,6 +1729,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   useEffect(() => {
     const onArchive = (e: Event) => {
       const id = (e as CustomEvent<{ topicId?: string }>).detail?.topicId;
+      if (id) forgetReopening(id);
       const t = id ? topicsRef.current[id] : undefined;
       // Pinned (Fissati) chats archive on close like every other chat — BOTH
       // archive funnels share the one contract. `archived` is the durable,
@@ -1871,6 +1872,7 @@ export function usePanelLifecycle(args: UsePanelLifecycleArgs): UsePanelLifecycl
   // stays stable while .current always holds the latest closure; only invoked from
   // event handlers / undo, never read during render.
   handleClosePanelRef.current = (topicId: string, opts?: { silent?: boolean }) => {
+    forgetReopening(topicId);
     // Dedup rapid double-invokes: a fast double-click on a tab's close button
     // fires two discrete click events, and React flushes the first close between
     // them. openPanelsRef is a render-time mirror, so by the second call topicId

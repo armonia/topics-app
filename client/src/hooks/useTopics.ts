@@ -28,6 +28,7 @@ import {
   type TopicBuckets,
 } from './topicBuckets';
 import { forgetTopicPreviews } from '../state/topicPreviews';
+import { reopenedOnServer } from '../state/reopenings';
 import { attachArchive, neededTopics, subscribeNeededTopics } from '../state/topicNeeds';
 import { topicBySessionKey } from '../lib/topicList';
 import { shouldRetryTopicsLoad, topicsRetryDelayMs } from './topicsRetry';
@@ -103,8 +104,10 @@ function getInitialWorkspaceProjects(): string[] {
   return [];
 }
 
-/** ONE topic by id; `null` when it is gone (`onGone`) or the server did not answer. */
-export type EnsureTopic = (id: string, opts?: { reopen?: boolean; onGone?: () => void }) => Promise<Topic | null>;
+/** For who waits for the answer and says itself what went wrong. */
+export interface TopicAskOpts { signal?: AbortSignal; onFail?: (err: unknown) => void }
+/** ONE topic by id; `null` when it is gone or the server did not answer. */
+export type EnsureTopic = (id: string, opts?: TopicAskOpts & { reopen?: boolean }) => Promise<Topic | null>;
 
 export function useTopics() {
   const [buckets, setBuckets] = useState<TopicBuckets>(getInitialBuckets);
@@ -164,8 +167,8 @@ export function useTopics() {
     const known = bucketsRef.current.live[id] ?? bucketsRef.current.archived[id];
     if (known) return known;
     const read = async (): Promise<Topic> => {
-      const topic = toListShape(await topicsApi.get(id));
-      return opts?.reopen && topic.archived && !topic.isGlobalOrchestrator ? toListShape(await topicsApi.archive(id, false)) : topic;
+      const topic = toListShape(await topicsApi.get(id, opts?.signal));
+      return opts?.reopen && topic.archived && !topic.isGlobalOrchestrator ? toListShape(await topicsApi.archive(id, false, opts.signal)) : topic;
     };
     try {
       const topic = await (opts?.reopen ? whileReopening(id, read) : read());
@@ -173,7 +176,7 @@ export function useTopics() {
       return topic;
     } catch (err) {
       console.warn(`Topic ${id} could not be resolved:`, err);
-      if (err instanceof ApiError && err.status === 404) opts?.onGone?.();
+      opts?.onFail?.(err);
       return null;
     }
   }, [bucketsRef, whileReopening]);
@@ -469,13 +472,14 @@ export function useTopics() {
     }
   }, []);
 
-  const archiveTopic = useCallback(async (id: string, archived: boolean = true): Promise<boolean> => {
+  const archiveTopic = useCallback(async (id: string, archived: boolean = true, opts?: TopicAskOpts): Promise<boolean> => {
+    const before = bucketsRef.current.live[id] ?? bucketsRef.current.archived[id];
+    const stamp = new Date().toISOString();
     // The flag flip moves the topic from one half to the other: `upsertTopics`
     // reads the flag and does the move, optimistic and reconciled alike.
-    const flip = (prev: TopicBuckets, to: boolean): TopicBuckets => {
+    const flip = (prev: TopicBuckets, to: boolean, when: (t: Topic) => boolean = () => true): TopicBuckets => {
       const topic = prev.live[id] ?? prev.archived[id];
-      if (!topic) return prev;
-      return upsertTopics(prev, [{ ...topic, archived: to, updatedAt: new Date().toISOString() }]);
+      return topic && when(topic) ? upsertTopics(prev, [{ ...topic, archived: to, updatedAt: stamp }]) : prev;
     };
     try {
       setError(null);
@@ -484,18 +488,20 @@ export function useTopics() {
       if (archived) markRowLeaving(topicRowExitKey(id));
       // Optimistic update: immediately set archived flag to prevent count flash
       setBuckets(prev => flip(prev, archived));
-      const topic = await (archived ? topicsApi.archive(id, true) : whileReopening(id, () => topicsApi.archive(id, false)));
+      const topic = await (archived ? topicsApi.archive(id, true) : whileReopening(id, () => topicsApi.archive(id, false, opts?.signal)));
       // Reconcile with server response
       setBuckets(prev => upsertTopics(prev, [topic]));
       return true;
     } catch (err) {
       console.error('Failed to archive topic:', err);
-      // Rollback optimistic update on failure
-      setBuckets(prev => flip(prev, !archived));
-      setError(err instanceof Error ? err.message : tNow('topics.archiveFailed'));
+      // Rollback to what it was, and not to the opposite of what was asked: a chat that was
+      // open already became archived here alone. What the server said meanwhile stays.
+      setBuckets(prev => flip(prev, before?.archived ?? !archived, (t) => t.updatedAt === stamp));
+      if (opts?.onFail) opts.onFail(err);
+      else setError(err instanceof Error ? err.message : tNow('topics.archiveFailed'));
       return false;
     }
-  }, [whileReopening]);
+  }, [bucketsRef, whileReopening]);
 
   /** `false` when refused; a restore answers with what the archive had been told to `remember`. */
   const archiveProject = useCallback(async (projectPath: string, archived: boolean = true, closedTabs: ClosedTabRecord[] = [], remember?: unknown): Promise<false | { remember?: unknown }> => {
@@ -597,6 +603,7 @@ export function useTopics() {
   // the half: a `topic:archived` for a chat closed elsewhere moves it over. News of
   // a closed chat this window does not hold is nobody's: it is not taken in.
   const applyTopicFromWS = useCallback((topic: Topic) => {
+    if (!topic.archived) reopenedOnServer(topic.id);
     whenArrivalsOpen(() => {
       const announced = announcedRef.current;
       announced.last.set(topic.id, ++announced.count);

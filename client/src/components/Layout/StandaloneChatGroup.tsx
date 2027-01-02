@@ -12,7 +12,7 @@ import { useTopics, useTerminalSessions } from '../../contexts/TopicsContext';
 import { PaneTabBar } from './PaneTabBar';
 import { PhoneProjectCrumb, PhoneTitle } from './PhoneTitle';
 import { ChatPanel } from './ChatPanel';
-import { LazyPane, MissingChat, ReopenedChat } from './LazyPane';
+import { LazyPane, MissingChat } from './LazyPane';
 import { useShallow } from 'zustand/react/shallow';
 import { usePaneStore } from '../../state/pane/store';
 import { ProjectToolPane } from './ProjectToolPane';
@@ -1078,7 +1078,6 @@ export function StandaloneChatGroup({
     if (!topic) return <MissingChat topicId={paneId} />;
     const isDraft = isDraftPaneId(paneId);
     return (
-      <ReopenedChat topicId={paneId}>
       <ChatPanel
         topic={topic}
         isFocused={isPaneActive && focusedPanelId === paneId}
@@ -1102,7 +1101,6 @@ export function StandaloneChatGroup({
         initialTab={panelInitialTab?.[paneId]}
         onInitialTabConsumed={onPanelInitialTabConsumed ? () => onPanelInitialTabConsumed(paneId) : undefined}
       />
-      </ReopenedChat>
     );
   };
 

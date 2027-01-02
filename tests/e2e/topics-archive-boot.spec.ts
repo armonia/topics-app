@@ -238,22 +238,31 @@ test.describe("Topics — the archive is off the boot path", () => {
     let refuses = true;
     let byName = 0;
     page.on("response", (r) => { if (isByName(r.url()) && r.url().includes(topic.id)) byName++; });
-    await page.route((url) => url.pathname.startsWith(`/api/topics/${topic.id}`), (route) => (refuses ? route.fulfill({ status: 503, body: "{}" }) : route.continue()));
+    await page.route((url) => url.pathname.startsWith(`/api/topics/${topic.id}`), (route) => (refuses ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "no", details: "no room on the disk" }) }) : route.continue()));
     await topicPage.goto();
     await page.evaluate((id) => window.dispatchEvent(new CustomEvent("topics:open-topic", { detail: { topicId: id, mode: "permanent" } })), topic.id);
     const tab = page.locator(`[data-testid="panel-tab-bar"] [data-pane-id="${topic.id}"]`);
     const retry = page.getByTestId("chat-reopen-retry");
     await expect(retry).toBeVisible({ timeout: 10000 });
     await expect(tab).toBeVisible();
-    // The window now hears that the chat is there, and closed: what it says stays.
+    // The window now hears that the chat is there, and closed: it is drawn with its
+    // messages and its field, and the notice is one row above the field.
     await expect.poll(() => byName, { timeout: 15000 }).toBeGreaterThan(0);
-    await expect(retry).toBeVisible();
-    await expect(page.locator(`[data-chat-topic-id="${topic.id}"]`)).toHaveCount(0);
+    const chat = page.locator(`[data-chat-topic-id="${topic.id}"]`);
+    const strip = chat.getByTestId("reopen-strip");
+    await expect(strip).toBeVisible({ timeout: 10000 });
+    await expect(strip).toContainText("no room on the disk");
+    const field = chat.getByTestId("composer-card");
+    await field.locator("textarea").fill("a draft");
+    const [row, box] = [await strip.boundingBox(), await field.boundingBox()];
+    expect(row!.y + row!.height).toBeLessThanOrEqual(box!.y + 1);
+    expect(row!.height).toBeLessThan(60);
     await page.screenshot({ path: "test-results/reopen-failed.png" });
     refuses = false;
     await retry.click();
     await expect.poll(async () => (await fetchTopic(request, topic.id))?.archived, { timeout: 10000 }).toBe(false);
-    await expect(page.locator(`[data-chat-topic-id="${topic.id}"]`)).toBeVisible({ timeout: 10000 });
     await expect(tab).toBeVisible();
+    await expect(strip).toHaveCount(0);
+    await expect(field.locator("textarea")).toHaveValue("a draft");
   });
 });

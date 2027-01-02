@@ -99,9 +99,10 @@ export const topicsApi = {
     });
   },
 
-  async archive(id: string, archived: boolean = true): Promise<Topic> {
+  async archive(id: string, archived: boolean = true, signal?: AbortSignal): Promise<Topic> {
     return request<Topic>(`/topics/${id}`, {
       method: 'DELETE',
+      signal,
       body: JSON.stringify({ archived }),
     });
   },
