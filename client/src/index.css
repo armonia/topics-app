@@ -2647,6 +2647,8 @@ input[type="range"]::-webkit-slider-thumb {
   .nav-tile > .row-actions { right: 0; }
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::before,
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { content: ''; flex: 1 1 0; }
+  /* A group wider than what is left of its tile runs over on the free side, never under the circle. */
+  .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge) { justify-content: flex-end; }
   /* Neither spacer takes a gap of its own from the group. */
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::before { margin-right: calc(var(--spacing) * -1.5); }
   .nav-row:not(:has(> :nth-child(3))) .nav-tile:has(> .row-actions):has(.nav-tile-badge)::after { order: 2; margin-left: calc(var(--spacing) * -1.5); min-width: var(--close-room, 0px); }
